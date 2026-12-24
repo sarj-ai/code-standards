@@ -39,9 +39,9 @@ _BOOL_FACTORY = (
 )
 
 
-def _check(body: str, path: str = "app/routing.py") -> list[str]:
+def _check(body: str, path: str = "app/routing.py", severity: Severity = Severity.ERROR) -> list[str]:
     diagnostics = NoStateDependentNullable().check(Path(path), _HEADER + body)
-    assert all(item.severity is Severity.WARNING for item in diagnostics)
+    assert all(item.severity is severity for item in diagnostics)
     return [item.message for item in diagnostics]
 
 
@@ -141,7 +141,7 @@ def test_message_names_the_field_and_its_members() -> None:
 def test_bool_literal_groups_handle_zero_and_explicit_none() -> None:
     factory = _BOOL_FACTORY.replace("Timeout(enabled=False)", "Timeout(enabled=False, seconds=None, retries=None)")
 
-    messages = _check("class Timeout(BaseModel):\n" + _BOOL_FIELDS + factory)
+    messages = _check("class Timeout(BaseModel):\n" + _BOOL_FIELDS + factory, severity=Severity.WARNING)
 
     assert len(messages) == 1
     assert "`seconds` only for True, `retries` only for True (tag `enabled`)" in messages[0]
@@ -200,127 +200,147 @@ def test_bool_groups_report_once_with_other_rules(tmp_path: Path, config: str, c
     assert [(item.code, item.severity) for item in diagnostics] == [(code, severity)]
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        pytest.param(
-            "@dataclass(frozen=True)\n"
-            "class Sent:\n"
-            "    step: Step\n"
-            "    code: int | None = None\n"
-            "def send(code: int | None) -> Sent:\n"
-            "    if code is None:\n"
-            "        return Sent(Step.REFUSE)\n"
-            "    if code >= 400:\n"
-            "        return Sent(Step.REFUSE, code)\n"
-            "    return Sent(Step.ADD, code)\n",
-            id="field-passed-and-omitted-for-one-member",
+def test_stays_silent(subtests: pytest.Subtests) -> None:
+    for case, body in [
+        (
+            "field-passed-and-omitted-for-one-member",
+            (
+                "@dataclass(frozen=True)\n"
+                "class Sent:\n"
+                "    step: Step\n"
+                "    code: int | None = None\n"
+                "def send(code: int | None) -> Sent:\n"
+                "    if code is None:\n"
+                "        return Sent(Step.REFUSE)\n"
+                "    if code >= 400:\n"
+                "        return Sent(Step.REFUSE, code)\n"
+                "    return Sent(Step.ADD, code)\n"
+            ),
         ),
-        pytest.param(
-            "@dataclass(frozen=True)\n"
-            "class Mapping:\n"
-            "    step: Step\n"
-            "    code: str | None = None\n"
-            "TABLE = {\n"
-            "    'a': Mapping(Step.ADD, 'dup'),\n"
-            "    'b': Mapping(Step.REFUSE),\n"
-            "}\n",
-            id="module-level-table",
+        (
+            "module-level-table",
+            (
+                "@dataclass(frozen=True)\n"
+                "class Mapping:\n"
+                "    step: Step\n"
+                "    code: str | None = None\n"
+                "TABLE = {\n"
+                "    'a': Mapping(Step.ADD, 'dup'),\n"
+                "    'b': Mapping(Step.REFUSE),\n"
+                "}\n"
+            ),
         ),
-        pytest.param(
-            "@dataclass(frozen=True)\n"
-            "class Result:\n"
-            "    step: Step\n"
-            "    reason: str | None = None\n"
-            "def run(ok: bool, step: Step) -> Result:\n"
-            "    return Result(step) if ok else Result(Step.REFUSE, 'no')\n",
-            id="tag-not-a-literal-member",
+        (
+            "tag-not-a-literal-member",
+            (
+                "@dataclass(frozen=True)\n"
+                "class Result:\n"
+                "    step: Step\n"
+                "    reason: str | None = None\n"
+                "def run(ok: bool, step: Step) -> Result:\n"
+                "    return Result(step) if ok else Result(Step.REFUSE, 'no')\n"
+            ),
         ),
-        pytest.param(
-            "@dataclass(frozen=True)\n"
-            "class Result:\n"
-            "    step: Step | Other\n"
-            "    reason: str | None = None\n"
-            "def run(ok: bool) -> Result:\n"
-            "    return Result(Other.ONE) if ok else Result(Step.REFUSE, 'no')\n",
-            id="members-of-two-enums",
+        (
+            "members-of-two-enums",
+            (
+                "@dataclass(frozen=True)\n"
+                "class Result:\n"
+                "    step: Step | Other\n"
+                "    reason: str | None = None\n"
+                "def run(ok: bool) -> Result:\n"
+                "    return Result(Other.ONE) if ok else Result(Step.REFUSE, 'no')\n"
+            ),
         ),
-        pytest.param(
-            "@dataclass(frozen=True)\n"
-            "class Result:\n"
-            "    step: Step\n"
-            "    reason: str | None = None\n"
-            "def run() -> Result:\n"
-            "    return Result(Step.REFUSE, 'no')\n",
-            id="one-construction",
+        (
+            "one-construction",
+            (
+                "@dataclass(frozen=True)\n"
+                "class Result:\n"
+                "    step: Step\n"
+                "    reason: str | None = None\n"
+                "def run() -> Result:\n"
+                "    return Result(Step.REFUSE, 'no')\n"
+            ),
         ),
-        pytest.param(
-            "@dataclass(frozen=True)\n"
-            "class Result:\n"
-            "    step: Step\n"
-            "    reason: str | None = None\n"
-            "def run(ok: bool, extra: dict[str, str]) -> Result:\n"
-            "    return Result(Step.ADD, **extra) if ok else Result(Step.REFUSE, 'no')\n",
-            id="unpacked-keywords",
+        (
+            "unpacked-keywords",
+            (
+                "@dataclass(frozen=True)\n"
+                "class Result:\n"
+                "    step: Step\n"
+                "    reason: str | None = None\n"
+                "def run(ok: bool, extra: dict[str, str]) -> Result:\n"
+                "    return Result(Step.ADD, **extra) if ok else Result(Step.REFUSE, 'no')\n"
+            ),
         ),
-        pytest.param(
-            "@dataclass(frozen=True)\n"
-            "class Base:\n"
-            "    origin: str = ''\n"
-            "@dataclass(frozen=True)\n"
-            "class Result(Base):\n"
-            "    step: Step = Step.ADD\n"
-            "    reason: str | None = None\n"
-            "def run(ok: bool) -> Result:\n"
-            "    return Result('x', Step.ADD) if ok else Result('y', Step.REFUSE, 'no')\n",
-            id="positional-with-inherited-fields",
+        (
+            "positional-with-inherited-fields",
+            (
+                "@dataclass(frozen=True)\n"
+                "class Base:\n"
+                "    origin: str = ''\n"
+                "@dataclass(frozen=True)\n"
+                "class Result(Base):\n"
+                "    step: Step = Step.ADD\n"
+                "    reason: str | None = None\n"
+                "def run(ok: bool) -> Result:\n"
+                "    return Result('x', Step.ADD) if ok else Result('y', Step.REFUSE, 'no')\n"
+            ),
         ),
-        pytest.param(
-            "@dataclass(frozen=True)\n"
-            "class Added:\n"
-            "    route: str\n"
-            "@dataclass(frozen=True)\n"
-            "class Refused:\n"
-            "    reason: str\n"
-            "def run(ok: bool) -> Added | Refused:\n"
-            "    return Added('r') if ok else Refused('no')\n",
-            id="record-per-state",
+        (
+            "record-per-state",
+            (
+                "@dataclass(frozen=True)\n"
+                "class Added:\n"
+                "    route: str\n"
+                "@dataclass(frozen=True)\n"
+                "class Refused:\n"
+                "    reason: str\n"
+                "def run(ok: bool) -> Added | Refused:\n"
+                "    return Added('r') if ok else Refused('no')\n"
+            ),
         ),
-        pytest.param(
-            "@dataclass(frozen=True)\n"
-            "class Result:  # sarj-noqa: SARJ796 -- legacy\n"
-            "    step: Step\n"
-            "    reason: str | None = None\n"
-            "def run(ok: bool) -> Result:\n"
-            "    return Result(Step.ADD) if ok else Result(Step.REFUSE, 'no')\n",
-            id="suppressed",
+        (
+            "suppressed",
+            (
+                "@dataclass(frozen=True)\n"
+                "class Result:  # sarj-noqa: SARJ796 -- legacy\n"
+                "    step: Step\n"
+                "    reason: str | None = None\n"
+                "def run(ok: bool) -> Result:\n"
+                "    return Result(Step.ADD) if ok else Result(Step.REFUSE, 'no')\n"
+            ),
         ),
-        pytest.param(
-            "class Plain:\n"
-            "    def __init__(self, step: Step, reason: str | None = None) -> None:\n"
-            "        self.step, self.reason = step, reason\n"
-            "def run(ok: bool) -> Plain:\n"
-            "    return Plain(Step.ADD) if ok else Plain(Step.REFUSE, 'no')\n",
-            id="not-a-record",
+        (
+            "not-a-record",
+            (
+                "class Plain:\n"
+                "    def __init__(self, step: Step, reason: str | None = None) -> None:\n"
+                "        self.step, self.reason = step, reason\n"
+                "def run(ok: bool) -> Plain:\n"
+                "    return Plain(Step.ADD) if ok else Plain(Step.REFUSE, 'no')\n"
+            ),
         ),
-        pytest.param(
-            "FAST = 'fast-1'\nDEEP = 'deep-2'\n"
-            "@dataclass(frozen=True)\n"
-            "class Engine:\n"
-            "    step: Step\n"
-            "    name: str\n"
-            "    effort: str | None = None\n"
-            "PLAIN = Engine(Step.KEEP, FAST)\n"
-            "def deep(effort: str) -> Engine:\n"
-            "    return Engine(Step.ADD, DEEP, effort=effort)\n"
-            "def other(effort: str) -> Engine:\n"
-            "    return Engine(Step.REFUSE, 'other-3', effort)\n",
-            id="catalog-keyed-by-constant",
+        (
+            "catalog-keyed-by-constant",
+            (
+                "FAST = 'fast-1'\nDEEP = 'deep-2'\n"
+                "@dataclass(frozen=True)\n"
+                "class Engine:\n"
+                "    step: Step\n"
+                "    name: str\n"
+                "    effort: str | None = None\n"
+                "PLAIN = Engine(Step.KEEP, FAST)\n"
+                "def deep(effort: str) -> Engine:\n"
+                "    return Engine(Step.ADD, DEEP, effort=effort)\n"
+                "def other(effort: str) -> Engine:\n"
+                "    return Engine(Step.REFUSE, 'other-3', effort)\n"
+            ),
         ),
-    ],
-)
-def test_stays_silent(body: str) -> None:
-    assert _check(body) == []
+    ]:
+        with subtests.test(case):
+            assert _check(body) == []
 
 
 def test_skips_tests() -> None:

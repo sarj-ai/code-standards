@@ -5339,7 +5339,8 @@
       "family": "python",
       "ruleId": "no-state-dependent-nullable",
       "state": "complete",
-      "outcome": "Promoted to ERROR after calibrated corpus audit (4/4 TP across platform and banking, 0 FP)."
+      "evidence": "Construction findings, about 8,800 Python files in seven repositories: six, all in Banking. The four with an enum tag were true positives: three were split into per-state types and one became an enum because its field was never read. Of the two with a Boolean tag, one became an optional record and one is a fixed response contract. The other six repositories report nothing.",
+      "outcome": "Promoted the enum-tag construction findings from warning to ERROR; the guard findings were already ERROR (4/4 true positives). Boolean-tag findings stay a warning because two examples are too few."
     },
     {
       "task": "rule-audit/python/inline-single-use-fixture",

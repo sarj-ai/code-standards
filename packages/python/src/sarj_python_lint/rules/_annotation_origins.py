@@ -204,7 +204,7 @@ class AnnotationOrigins:
 
     def builtin(self, node: ast.expr, name: str, at: ast.AST) -> bool:
         if not (
-            self.provenance.builtin_namespace_untouched
+            self.provenance.builtin_namespace_only_read
             and isinstance(node, ast.Name)
             and node.id == name
             and not type_parameter_shadow(name, at, self.context)
