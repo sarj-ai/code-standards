@@ -1173,6 +1173,7 @@ def _allows_autofix_owner(
         return _only_called(function.name, context)
     if (
         not isinstance(owner, ast.ClassDef)
+        or not _only_called(function.name, context)
         or _passed_as_attribute(function.name, context)
         or _overridden_in_module(function.name, owner, context, local_bases)
     ):

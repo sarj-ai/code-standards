@@ -790,6 +790,11 @@ def test_autofix_rewrites_safe_container_heads(tmp_path: Path, source: str, expe
             "from collections.abc import \\\n    Sequence, Set\n\n\ndef count(items: Sequence[str]) -> int:\n    return len(items)\n",
             id="backslash-continued-import-sorted-first",
         ),
+        pytest.param(
+            "from collections.abc import \\\n    Mapping; print()\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            "from collections.abc import \\\n    Mapping, Sequence; print()\n\n\ndef count(items: Sequence[str]) -> int:\n    return len(items)\n",
+            id="backslash-continued-import-before-a-call",
+        ),
     ],
 )
 def test_autofix_adds_a_missing_import(tmp_path: Path, source: str, expected: str) -> None:
@@ -998,6 +1003,18 @@ def test_autofix_respects_suppression_and_unicode_separator(tmp_path: Path) -> N
         pytest.param(
             "import re\n\n\nclass Agent:\n    def __init__(self) -> None:\n        self.tools = [function_tool(self._pick)]\n\n    def _pick(self, ids: set[str]) -> int:\n        return len(ids)\n",
             id="method-passed-as-a-value",
+        ),
+        pytest.param(
+            "import re\n\n\nclass Agent:\n    def _pick(self, ids: set[str]) -> int:\n        return len(ids)\n\n    tools = [function_tool(_pick)]\n",
+            id="method-passed-as-a-value-in-the-class-body",
+        ),
+        pytest.param(
+            "import re\n\n\nclass Agent:\n    @staticmethod\n    def pick(ids: set[str]) -> int:\n        return len(ids)\n\n    tools = {'pick': pick}\n",
+            id="static-method-stored-in-the-class-body",
+        ),
+        pytest.param(
+            "from collections.abc import (\n    Mapping as\n    M,\n)\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            id="alias-split-over-lines",
         ),
         pytest.param(
             "import re\n\n\nclass Base:\n    def _hook(self, xs: list[str]) -> int:\n        return len(xs)\n\n\nclass Sub(Base):\n    def _hook(self, xs: list[str]) -> int:\n        xs.append('a')\n        return len(xs)\n",

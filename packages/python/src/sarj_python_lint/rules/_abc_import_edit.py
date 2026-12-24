@@ -59,10 +59,13 @@ def _extended_import(statement: ast.ImportFrom, symbol: str, context: PythonFile
     if statement.end_lineno == statement.lineno:
         return import_edit(names, symbol)
     lines = context.source_lines
-    if _has_comment(lines[statement.lineno - 1 : statement.end_lineno]):
+    if _has_comment(lines[statement.lineno - 1 : statement.end_lineno]) or any(
+        alias.end_lineno != alias.lineno for alias in names
+    ):
         return None
     rows = [statement.lineno, *(alias.lineno for alias in names)]
-    parenthesized = lines[(statement.end_lineno or statement.lineno) - 1].rstrip().endswith(")")
+    last_line = lines[(statement.end_lineno or statement.lineno) - 1].encode("utf-8")
+    parenthesized = last_line[: statement.end_col_offset].endswith(b")")
     if not parenthesized or any(first >= second for first, second in pairwise(rows)):
         return import_edit(names, symbol)
     if (following := next((alias for alias in names if alias.name > symbol), None)) is None:
