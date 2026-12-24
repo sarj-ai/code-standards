@@ -47,7 +47,12 @@ FORMAT_EXTENSIONS: Final = frozenset({
     "jsx", "less", "markdown", "md", "mdx", "mjs", "mts", "pcss", "scss", "toml", "ts", "tsx", "vue", "yaml", "yml",
 })  # fmt: skip
 _NEVER_FORMATTED_SUFFIXES: Final = frozenset({
-    ".bash", ".hcl", ".kt", ".kts", ".py", ".pyi", ".sh", ".sql", ".swift", ".tf", ".tfvars", ".zsh",
+    ".bash", ".cfg", ".conf", ".dockerfile", ".hcl", ".hogql", ".ini", ".jsonl", ".kt", ".kts", ".patch", ".pdf",
+    ".png", ".pro", ".properties", ".py", ".pyi", ".service", ".sh", ".sql", ".svg", ".swift", ".tf", ".tfvars",
+    ".tftpl", ".timer", ".tmpl", ".ttf", ".txt", ".typed", ".xml", ".zsh",
+})  # fmt: skip
+_NEVER_FORMATTED_NAMES: Final = frozenset({
+    ".dockerignore", ".gcloudignore", ".gitattributes", ".gitignore", "Dockerfile", "LICENSE", "Makefile", "uv.lock",
 })  # fmt: skip
 _PRETTIER_EXTENSIONS: Final = FORMAT_EXTENSIONS - {"gs", "toml"}
 _BIOME_LANGUAGES: Final[Mapping[str, frozenset[str]]] = {
@@ -213,7 +218,8 @@ def selected_owners(
 
 
 def may_format(path: Path) -> bool:
-    return path.suffix.lower() not in _NEVER_FORMATTED_SUFFIXES or path.is_dir()
+    skipped = path.suffix.lower() in _NEVER_FORMATTED_SUFFIXES or path.name in _NEVER_FORMATTED_NAMES
+    return not skipped or path.is_dir()
 
 
 def _missing_config(project: Path, root: Path) -> ToolReport:
