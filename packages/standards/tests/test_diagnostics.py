@@ -359,6 +359,21 @@ def test_text_names_the_warning_that_blocks_among_advisory_ones(tmp_path: Path) 
     assert report.exit_code == 1
 
 
+def test_text_names_errors_beside_a_blocking_warning_and_repeats_no_plain_error(tmp_path: Path) -> None:
+    error = Diagnostic("SARJ012", "credential", Severity.ERROR, "sarj-python-lint", Location("a.py"))
+    rejected = Diagnostic("new", "rejected", Severity.WARNING, "repo-standards", Location("b.sql"))
+    python = ToolReport("sarj-python-lint", Completion.COMPLETE, diagnostics=(error,))
+    repository = ToolReport("repo-standards", Completion.COMPLETE, diagnostics=(rejected,), policy_failed=True)
+
+    mixed = to_text(report_from_tools(tmp_path, (python, repository)))
+
+    assert [line for line in mixed.splitlines() if line.startswith("code-standards blocking: ")] == [
+        "code-standards blocking: a.py: error SARJ012 credential [sarj-python-lint]",
+        "code-standards blocking: b.sql: warning new rejected [repo-standards]",
+    ]
+    assert "code-standards blocking: " not in to_text(report_from_tools(tmp_path, (python,)))
+
+
 def test_policy_failure_cannot_lose_its_diagnostic_evidence() -> None:
     with pytest.raises(ValueError, match="retain diagnostic evidence"):
         ToolReport("fixture", Completion.COMPLETE, policy_failed=True)

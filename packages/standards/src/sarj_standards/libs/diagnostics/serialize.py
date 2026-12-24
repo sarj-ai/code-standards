@@ -20,8 +20,6 @@ from .models import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from pydantic import JsonValue
 
 
@@ -117,7 +115,8 @@ def to_text(report: AnalysisReport, *, max_diagnostics: int | None = None) -> st
     lines.extend(_coverage_line(item.source, item.reason, item.file_count) for item in report.coverage)
     lines.extend(_rule_execution_lines(report))
     lines.extend(_baseline_lines(report))
-    lines.extend(_blocking_lines(_policy_rejected_warnings(report)))
+    if _policy_rejected_warnings(report):
+        lines.extend(_blocking_lines(report))
     lines.extend(_policy_failure_lines(report))
     lines.append(_summary(report))
     return "\n".join(lines) + "\n"
@@ -156,15 +155,10 @@ def to_github(report: AnalysisReport, *, max_annotations_per_level: int = _GITHU
     lines.extend(_coverage_line(item.source, item.reason, item.file_count) for item in report.coverage)
     lines.extend(_rule_execution_lines(report))
     lines.extend(_baseline_lines(report))
-    lines.extend(_github_log_findings(report))
+    lines.extend(_blocking_lines(report))
     lines.extend(_policy_failure_lines(report))
     lines.append(_summary(report))
     return "\n".join(lines) + "\n"
-
-
-def _github_log_findings(report: AnalysisReport) -> list[str]:
-    errors = [item for tool in report.tools for item in tool.diagnostics if item.severity is Severity.ERROR]
-    return _blocking_lines([*errors, *_policy_rejected_warnings(report)])
 
 
 def _policy_rejected_warnings(report: AnalysisReport) -> list[Diagnostic]:
@@ -177,7 +171,9 @@ def _policy_rejected_warnings(report: AnalysisReport) -> list[Diagnostic]:
     ]
 
 
-def _blocking_lines(blocking: Sequence[Diagnostic]) -> list[str]:
+def _blocking_lines(report: AnalysisReport) -> list[str]:
+    errors = [item for tool in report.tools for item in tool.diagnostics if item.severity is Severity.ERROR]
+    blocking = [*errors, *_policy_rejected_warnings(report)]
     listed = nsmallest(_LOG_FINDING_LIMIT, blocking, key=_diagnostic_priority)
     lines = [
         f"code-standards blocking: {' '.join(_text_diagnostic(item).split()).replace('##[', '## [')}" for item in listed
