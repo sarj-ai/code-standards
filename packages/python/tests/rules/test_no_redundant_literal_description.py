@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_python_lint._autofix import fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_redundant_literal_description import NoRedundantLiteralDescription
 
@@ -157,6 +158,7 @@ def test_reports_local_literal_alias_and_live_clause_shape() -> None:
         "Valid values: 'chat' or 'call'.",
         "Must be either 'call' or 'chat'.",
         "Should be one of: 'call', 'chat'.",
+        "Must be call or chat.",
     ],
 )
 def test_reports_exact_closed_domain_clause_variants(description: str) -> None:
@@ -312,3 +314,60 @@ def test_warns_on_name_only_descriptions(field: str) -> None:
 def test_keeps_descriptions_that_add_meaning(description: str) -> None:
     source = f"from pydantic import BaseModel, Field\nclass Call(BaseModel):\n    id: str = Field(description={description!r})\n"
     assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "How the customer is reached, call or chat",
+        "Purpose of the contact, it can be call, chat",
+        "Channel (`call` or `chat`).",
+        "call or chat",
+    ],
+)
+def test_warns_on_bare_domain_lists(description: str) -> None:
+    source = f"""\
+        from typing import Literal
+        from pydantic import BaseModel, Field
+        class Request(BaseModel):
+            kind: Literal["call", "chat"] = Field(description={description!r})
+    """
+    assert [finding.severity for finding in _check(source)] == [Severity.WARNING]
+
+
+@pytest.mark.parametrize(
+    "description",
+    [
+        "Channel, call for urgent work or chat for the rest",
+        "Channel: call.",
+        "Channel: call, chat or email",
+        "Channel: call or chat; null when unknown",
+    ],
+)
+def test_keeps_lists_that_differ_from_the_domain(description: str) -> None:
+    source = f"""\
+        from typing import Literal
+        from pydantic import BaseModel, Field
+        class Request(BaseModel):
+            kind: Literal["call", "chat"] | None = Field(description={description!r})
+            mode: Literal["call", "chat"] = Field(description={description!r})
+    """
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("description", "fixed"),
+    [
+        ("How the customer is reached. Must be 'call' or 'chat'.", "How the customer is reached."),
+        ("Retry channel, must be 'call' or 'chat'", "Retry channel, must be 'call' or 'chat'"),
+    ],
+)
+def test_autofix_keeps_text_outside_the_domain_sentence(description: str, fixed: str) -> None:
+    source = (
+        "from typing import Literal\nfrom pydantic import BaseModel, Field\nclass Request(BaseModel):\n"
+        "    kind: Literal['call', 'chat'] = Field(description={!r})\n"
+    )
+    path = Path("app/models.py")
+    result = fix_source(path, source.format(description), rule_ids=[NoRedundantLiteralDescription.id])
+    assert result == source.format(fixed)
+    assert fix_source(path, result, rule_ids=[NoRedundantLiteralDescription.id]) == result

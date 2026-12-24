@@ -41,6 +41,7 @@ _DOMAIN_CLAUSE = re.compile(
     r"(?P<body>.+?)\s*[.!]?\s*$",
     re.IGNORECASE,
 )
+_LISTED_DOMAIN = re.compile(r"\A|[,:(]|\bcan\s+be\b", re.IGNORECASE)
 _QUOTED_VALUE = re.compile(r"(?P<quote>['\"`])(?P<value>.+?)(?P=quote)")
 _IDENTIFIER_VALUE = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
 _NAME_FILLER = frozenset({"a", "an", "at", "for", "of", "the"})
@@ -65,10 +66,11 @@ class NoRedundantLiteralDescription(Rule):
         autofix=AutofixPolicy.SAFE,
         aliases=("no-redundant-literal-description",),
         limitations=(
-            "Safe fixes remove only the description keyword of a comment-free, error-level inert Field call whose entire literal description repeats the complete declared domain. Schema-ownership warnings remain review-only.",
+            "Safe fixes apply only to a comment-free, error-level inert Field call. They remove the description when all of it repeats the domain, or only the closing sentence that does; any other surrounding text is left for review.",
             "Only direct fields on classes with a direct BaseModel base are inspected.",
             "Domains are resolved only from direct string Literals and static Literal aliases or string-valued Enums in the same module.",
             "Descriptions are reported only when a narrow clause repeats the complete domain without mapping or rationale.",
+            "A bare list of the complete domain, on its own or after a comma, colon, parenthesis or 'can be', is a review-only warning.",
             "ERROR requires an inert direct model with no json_schema_extra options; custom construction, schema metadata, local aliases and Enum annotations retain WARNING with schema-ownership review guidance.",
             "Name restatement is a review-only warning: every word of a digit-free literal description, apart from articles and of/for/at, must match a field, model or annotation name part.",
             "Test and generated files are excluded.",
@@ -146,7 +148,10 @@ class NoRedundantLiteralDescription(Rule):
                 if not (
                     isinstance(description, ast.Constant)
                     and isinstance(description.value, str)
-                    and _repeats_domain(description.value, domain)
+                    and (
+                        (required := _requires_domain(description.value, domain))
+                        or _lists_domain(description.value, domain)
+                    )
                 ):
                     continue
                 diagnostics.append(
@@ -159,7 +164,7 @@ class NoRedundantLiteralDescription(Rule):
                             f"`{field_name}` repeats its declared Literal or Enum domain; "
                             "remove the repeated list only after preserving required schema metadata and behavioral guidance."
                         ),
-                        severity=severity,
+                        severity=severity if required else Severity.WARNING,
                     )
                 )
 
@@ -373,14 +378,27 @@ def _closed_union_domain(
     return frozenset(values)
 
 
-def _repeats_domain(description: str, domain: frozenset[str]) -> bool:
+def domain_clause_start(description: str) -> int | None:
     match = _DOMAIN_CLAUSE.search(description)
-    if match is None:
-        return False
-    body = match.group("body")
+    return None if match is None else match.start()
+
+
+def _requires_domain(description: str, domain: frozenset[str]) -> bool:
+    match = _DOMAIN_CLAUSE.search(description)
+    return match is not None and _is_domain_list(match.group("body"), domain)
+
+
+def _lists_domain(description: str, domain: frozenset[str]) -> bool:
+    return len(domain) > 1 and any(
+        _is_domain_list(description[match.end() :].rstrip().rstrip(".!"), domain)
+        for match in _LISTED_DOMAIN.finditer(description)
+    )
+
+
+def _is_domain_list(body: str, domain: frozenset[str]) -> bool:
     quoted = tuple(item.group("value") for item in _QUOTED_VALUE.finditer(body))
     values = frozenset(quoted) if quoted else frozenset(_IDENTIFIER_VALUE.findall(body))
-    if values != domain:
+    if values - ({"and", "or"} - domain) != domain:
         return False
     residue = _QUOTED_VALUE.sub("", body) if quoted else _IDENTIFIER_VALUE.sub("", body)
     residue = re.sub(r"\b(?:and|or)\b|[\s,\[\](){}]", "", residue, flags=re.IGNORECASE)

@@ -42,6 +42,7 @@ from sarj_python_lint.rules._ast_index import object_list
 from sarj_python_lint.rules._closed_helpers import dynamic_namespace
 from sarj_python_lint.rules._comments import has_legal_notice
 from sarj_python_lint.rules._resource_provenance import ResourceProvenance
+from sarj_python_lint.rules.no_redundant_literal_description import domain_clause_start
 from sarj_python_lint.rules.prefer_match_type_dispatch import body_terminates
 
 
@@ -1057,8 +1058,21 @@ def _description_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
         if isinstance(keyword, ast.keyword) and keyword.arg == "description" and isinstance(call, ast.Call):
             if _type_parameter_reference(call.func, source.context):
                 continue
-            return _replace_call_keywords(source, call, [item for item in call.keywords if item is not keyword])
+            return _without_domain_clause(source, call, keyword, description)
     return []
+
+
+def _without_domain_clause(
+    source: _Source, call: ast.Call, keyword: ast.keyword, description: ast.Constant
+) -> list[TextEdit]:
+    if not isinstance(description.value, str) or (start := domain_clause_start(description.value)) is None:
+        return []
+    kept = description.value[:start].rstrip()
+    if not kept:
+        return _replace_call_keywords(source, call, [item for item in call.keywords if item is not keyword])
+    if not kept.endswith((".", "!", "?")) or source.comments_between(description.lineno, _last_line(description)):
+        return []
+    return [source.replace(description, ast.unparse(ast.Constant(kept)))]
 
 
 def _self_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
