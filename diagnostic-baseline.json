@@ -12856,7 +12856,7 @@
       "source": "sarj-python-lint",
       "ruleId": "prefer-digest-field-type",
       "path": "packages/standards/src/sarj_standards/libs/release/reviewed_analysis.py",
-      "count": 3
+      "count": 1
     },
     {
       "fingerprint": "380b4a0361df8361ee28f377e066d443205ea49ea833cc711356aa5097fa4142",

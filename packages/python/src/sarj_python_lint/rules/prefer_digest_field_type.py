@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 from typing import TYPE_CHECKING, final, override
 
 from sarj_python_lint.rule_base import (
@@ -23,7 +24,8 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_DIGEST_NAMES = frozenset({"sha", "sha256", "sha1", "md5"})
+_DIGEST_NAMES = frozenset({"sha", "sha1", "sha224", "sha256", "sha384", "sha512", "md5"})
+_FIELD_PROVIDERS = frozenset({"pydantic.Field", "pydantic.fields.Field"})
 _MESSAGE = (
     "Declare this digest field with a named type that preserves its accepted representation, such as an "
     "Annotated str with StringConstraints for the hexadecimal width and case. Outside Pydantic the type documents the format."
@@ -42,8 +44,8 @@ class PreferDigestFieldType(ProjectRule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Checks a bare str or optional str field with a final name token of sha, sha1, sha256 or md5 in a model, settings class, dataclass, NamedTuple or TypedDict.",
-            "Other hash, fingerprint and digest names can represent unrelated encodings. Tests, generated files, aliases and Annotated metadata are excluded.",
+            "Checks a bare str or optional str field, or a mapping to such text, with a final name token of md5, sha, sha1, sha224, sha256, sha384 or sha512 in a model, settings class, dataclass, NamedTuple or TypedDict.",
+            "Other hash, fingerprint and digest names can represent unrelated encodings. Tests, generated files, aliases, Annotated metadata and a Pydantic Field with a pattern are excluded.",
             "A Python annotation on an ordinary record documents the format. Use a Pydantic boundary when the format must be validated at run time.",
         ),
         examples={
@@ -88,5 +90,14 @@ class PreferDigestFieldType(ProjectRule):
             for name, field in contracts.model_fields(model).items()
             if name.lower().rsplit("_", 1)[-1] in _DIGEST_NAMES
             and not context.suppressions.is_suppressed(field.lineno, self.code)
-            and plain_str(field.annotation, origins, contracts)
+            and not _declares_pattern(field.value, origins)
+            and plain_str(origins.mapping_value(field.annotation) or field.annotation, origins, contracts)
         ]
+
+
+def _declares_pattern(default: ast.expr | None, origins: AnnotationOrigins) -> bool:
+    return (
+        isinstance(default, ast.Call)
+        and any(keyword.arg == "pattern" for keyword in default.keywords)
+        and origins.qualified(default.func, default) in _FIELD_PROVIDERS
+    )

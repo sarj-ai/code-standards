@@ -113,7 +113,7 @@ class NpmArtifact:
     identity: PackageIdentity
     attestation_url: str
     expected_subject: str
-    sha512: str
+    sha512: Annotated[str, "128 lowercase hexadecimal characters"]
 
 
 def _fail(message: str) -> NoReturn:
