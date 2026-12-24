@@ -420,9 +420,11 @@ def test_subscripted_adapters() -> None:
         "checked = p.TypeAdapter[int](int, config=p.ConfigDict(strict=True))\n"
         "checked.validate_python('1', strict=False)\n"
         "lax = p.TypeAdapter[int](int, config=p.ConfigDict(strict=False))\n"
+        "union = p.TypeAdapter[int | str](int | str, config=p.ConfigDict(strict=False))\n"
+        "plain_union = p.TypeAdapter(int | str, config=p.ConfigDict(strict=False))\n"
     )
     findings = NoPydanticValidationOptOut().check(_MODEL_PATH, source)
-    assert [finding.line for finding in findings] == [2, 4, 5]
+    assert [finding.line for finding in findings] == [2, 4, 5, 6, 7]
 
 
 def test_json_value_adapters() -> None:

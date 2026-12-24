@@ -257,8 +257,11 @@ def _config_superseded(call: ast.Call, context: PythonFileContext) -> bool:
                     return False
         case ast.keyword(arg="config") as keyword:
             match context.parents.get(keyword):
-                case ast.Call(func=func):
-                    return _import_name(_generic_origin(func), context) in _VALIDATE_CALL | _ADAPTERS
+                case ast.Call(func=func) as owner:
+                    qualified = _import_name(_generic_origin(func), context)
+                    return qualified in _VALIDATE_CALL or (
+                        qualified in _ADAPTERS and _lax_adapter_schema(owner, context)
+                    )
                 case _:
                     return False
         case _:
