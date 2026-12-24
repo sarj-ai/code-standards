@@ -186,8 +186,8 @@
       "findings": "Platform 8 (2 outside tests)"
     },
     "@tanstack/query/prefer-query-options": {
-      "level": "warn",
-      "findings": "Platform 28 (22 outside tests)"
+      "level": "error",
+      "findings": "Platform 17 (3 outside tests), Banking 0"
     },
     "react/no-array-index-key": {
       "level": "error",

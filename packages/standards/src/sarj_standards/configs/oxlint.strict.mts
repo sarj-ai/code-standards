@@ -1238,7 +1238,7 @@ const RULES = {
 
   // Added with the switch to Oxlint (packages/typescript/scripts/oxlint/stage2-rule-additions.json).
   "@tanstack/query/exhaustive-deps": "error",
-  "@tanstack/query/prefer-query-options": "warn",
+  "@tanstack/query/prefer-query-options": "error",
   "@tanstack/query/stable-query-client": "error",
   "@tanstack/query/no-rest-destructuring": "error",
   "@tanstack/query/no-unstable-deps": "error",
