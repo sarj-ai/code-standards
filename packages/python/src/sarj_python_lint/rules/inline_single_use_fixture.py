@@ -8,6 +8,7 @@ from io import StringIO
 import tokenize
 from typing import TYPE_CHECKING, final, override
 
+from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint._prepared_sources import NeedsSerialSourceError
 from sarj_python_lint.rule_base import (
@@ -15,7 +16,7 @@ from sarj_python_lint.rule_base import (
     Diagnostic,
     ExampleOutcome,
     Fix,
-    Rule,
+    ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
@@ -25,6 +26,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk
 from sarj_python_lint.rules._model_scope import parse_annotation
 from sarj_python_lint.rules._pytest import collected_tests
+from sarj_python_lint.rules.prefer_pytest_dependency_fixtures import PreferPytestDependencyFixtures
 from sarj_python_lint.rules.pytest_fixture_returns_bare_tuple import fixture_declarations, fixture_yields
 
 
@@ -32,7 +34,6 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
-    from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import SourceUnit
     from sarj_python_lint.rules.pytest_fixture_returns_bare_tuple import FixtureDeclaration
 
@@ -130,7 +131,7 @@ class _ModuleFacts:
 
 
 @final
-class InlineSingleUseFixture(Rule):
+class InlineSingleUseFixture(ProjectRule):
     id = "inline-single-use-fixture"
     code = "SARJ797"
     documentation = RuleDocumentation(
@@ -147,6 +148,7 @@ class InlineSingleUseFixture(Rule):
             "Only `test_*.py` and `*_test.py` modules outside `testing/` directories are analyzed; `conftest.py` fixtures are shared and never reported.",
             "Reports module-level or `Test*` class fixtures whose only decorator arguments are `autouse=False` or `scope='function'`, without `yield`, and with at most three statements spanning at most six lines after the `def` line.",
             "A `type[...]` fixture that only returns a class reference, after an optional docstring, is the typed factory seam `prefer-pytest-dependency-fixtures` asks for and is never reported.",
+            "A fixture that builds a collaborator, directly or through a factory it returns, is never reported when `prefer-pytest-dependency-fixtures` would report the same construction inside the test.",
             "Exactly one collected test in the module, in the fixture's class for a class fixture, must request the fixture. A fixture parameter, a `Name` read outside that test, a string literal naming it (as in `usefixtures`, `getfixturevalue`, `parametrize` or `__all__`) or a second definition skips it.",
             "Requests from other modules, plugins and `conftest.py` overrides are not visible.",
             (
@@ -203,6 +205,7 @@ class InlineSingleUseFixture(Rule):
             and not _typed_factory(fixture.node)
             and (test := _only_request(fixture, requests.get(fixture.name, []), reads[fixture.name], context))
             is not None
+            and not _builds_reported_collaborator(context, fixture.node, test)
         ]
         fixes_by_fixture: Mapping[int, tuple[Fix, ...]] = (
             _build_fixes(context, tree, fixtures, matched, reads=reads, blocked=blocked, rule_code=self.code)
@@ -285,6 +288,59 @@ def _only_request(
             return test if inside == reads else None
         case _:
             return None
+
+
+def _builds_reported_collaborator(context: PythonFileContext, fixture: _Function, test: _Function) -> bool:
+    if not any(isinstance(node, ast.Call) for statement in fixture.body for node in walk(statement)):
+        return False
+    tree = ast.parse(context.source)
+    functions = {
+        (node.lineno, node.col_offset): node
+        for node in walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    inlined = functions[test.lineno, test.col_offset]
+    if (setup := _inline_setup(functions[fixture.lineno, fixture.col_offset], inlined)) == 0:
+        return False
+    position = [*collected_tests(tree.body)].index(inlined)
+    preview = PythonFileContext(context.path, ast.unparse(tree), session=context.session)
+    if preview.tree is None:
+        return False
+    body = [*collected_tests(preview.tree.body)][position].body
+    lines = range(body[0].lineno, (body[setup - 1].end_lineno or body[setup - 1].lineno) + 1)
+    return any(finding.line in lines for finding in PreferPytestDependencyFixtures().check_context(preview))
+
+
+def _inline_setup(fixture: _Function, test: _Function) -> int:
+    match fixture.body:
+        case [
+            *setup,
+            ast.FunctionDef(name=factory, body=[ast.Return(value=ast.expr() as value)]),
+            ast.Return(value=ast.Name(id=returned)),
+        ] if returned == factory:
+            pass
+        case [*setup, ast.Return(value=ast.Lambda(body=value))] | [*setup, ast.Return(value=ast.expr() as value)]:
+            pass
+        case _:
+            return 0
+    arguments = test.args
+    for group in (arguments.posonlyargs, arguments.args, arguments.kwonlyargs):
+        group[:] = [argument for argument in group if argument.arg != fixture.name]
+    requested = frozenset(_parameters(test))
+    borrowed = [
+        argument
+        for argument in (*fixture.args.posonlyargs, *fixture.args.args, *fixture.args.kwonlyargs)
+        if argument.arg not in requested
+    ]
+    arguments.kwonlyargs += borrowed
+    arguments.kw_defaults += [None] * len(borrowed)
+    fixture.decorator_list = []
+    statements = [
+        *setup,
+        ast.copy_location(ast.Assign(targets=[ast.Name(id=fixture.name, ctx=ast.Store())], value=value), value),
+    ]
+    test.body[:0] = statements
+    return len(statements)
 
 
 def _build_fixes(
