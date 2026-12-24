@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 import re
 import sys
-from typing import TYPE_CHECKING, final, override
+from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.interpreter_argv import (
     UnprovableCommandError,
@@ -59,7 +59,7 @@ _WORKFLOW = """jobs:
       - run: python3 scripts/resolve_environment.py --stack dev --ref main
 """
 _EXAMPLE_PATH = ".github/workflows/release.yml"
-_EXAMPLE_FILES = {
+_EXAMPLE_FILES: Final[Mapping[str, str]] = {
     ".sarj-standards.toml": "# Repository root for the checked launch.\n",
     "scripts/resolve_environment.py": _SCRIPT,
 }

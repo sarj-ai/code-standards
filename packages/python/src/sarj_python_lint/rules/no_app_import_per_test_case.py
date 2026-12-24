@@ -1,7 +1,7 @@
 import ast
 from itertools import pairwise
 from textwrap import dedent
-from typing import TYPE_CHECKING, ClassVar, final, override
+from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -33,7 +33,7 @@ _SEQUENCE_LAUNCHERS = frozenset(
 )
 _VARIADIC_LAUNCHERS = frozenset({"asyncio.create_subprocess_exec"})
 _PARAMETRIZE = "pytest.mark.parametrize"
-_FILES = {
+_FILES: Final[Mapping[str, str]] = {
     "pyproject.toml": '[project]\nname = "shop"\n',
     "shop/__init__.py": "NAME = 'shop'\n",
     "shop/main.py": "def start(region):\n    return region\n",
