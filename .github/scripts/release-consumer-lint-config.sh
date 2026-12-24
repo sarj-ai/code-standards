@@ -12,7 +12,8 @@ HELP
 fi
 
 cli=$1
-repo="$(cd "$(mktemp -d)" && pwd -P)"
+temporary="$(mktemp -d)"
+repo="$(cd "$temporary" && pwd -P)"
 printf '{ "name": "consumer", "private": true }\n' >"$repo/package.json"
 "$cli" --root "$repo" setup --no-install
 mkdir "$repo/src"
