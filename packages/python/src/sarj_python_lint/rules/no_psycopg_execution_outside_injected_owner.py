@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, comprehension_results, walk as walk_ast
+from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._suppression_comments import node_is_suppressed as _node_is_suppressed
 
 
@@ -87,7 +88,7 @@ class NoPsycopgExecutionOutsideInjectedOwner(Rule):
         limitations=(
             "Only import-proven psycopg connection/cursor and psycopg_pool ConnectionPool or AsyncConnectionPool flows are classified. A free helper receiving an imported Cursor or AsyncCursor retains external execution ownership.",
             "Execution covers execute, executemany, stream, and copy, including on the connection a cursor exposes. Module type aliases are followed, also inside a TYPE_CHECKING block; aliases imported from another module are not.",
-            "Straightforward constructor injection, connection and cursor context managers, aliases, rebindings, and conservative control-flow joins are followed. Mutated module namespaces and class-local annotation shadows abstain. Cursor parameters of class methods have unknown interprocedural ownership and do not establish an external execution origin.",
+            "Straightforward constructor injection, connection and cursor context managers, aliases, rebindings, and conservative control-flow joins are followed. A function used as a context manager whose first positional argument is an injected pool, connection or cursor is assumed to lend a connection; what it yields is not checked. Classes, tuple targets, keyword arguments and external pools abstain. Mutated module namespaces and class-local annotation shadows abstain. Cursor parameters of class methods have unknown interprocedural ownership and do not establish an external execution origin.",
             "Collected test modules, conftest.py, migrations, generated files, conventional operational-script roots, and literal SELECT 1 probes are excluded. Shared test-support helpers must use an injected owner.",
         ),
         examples={
@@ -595,7 +596,12 @@ class _FunctionAnalyzer:
         for item in items:
             self._inspect(item.context_expr, current)
             if item.optional_vars is not None:
-                self._bind(item.optional_vars, self._context_origin(item.context_expr, current), current)
+                lent = (
+                    self._context_origin(item.context_expr, current)
+                    if isinstance(item.optional_vars, ast.Name)
+                    else None
+                )
+                self._bind(item.optional_vars, lent, current)
                 self._shadowed.update(_target_names(item.optional_vars))
         return self._block(body, current)
 
@@ -780,11 +786,19 @@ class _FunctionAnalyzer:
             return self._context_origin(node.value, state)
         if _database_creator(node, self._types, self._shadowed):
             return _Origin.EXTERNAL
-        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+        if not isinstance(node, ast.Call):
             return None
-        if node.func.attr not in {"connection", "cursor"}:
+        called = terminal_name(node.func)
+        if (
+            isinstance(node.func, ast.Attribute)
+            and called in {"connection", "cursor"}
+            and (owner := self._expression_origin(node.func.value, state)) is not None
+        ):
+            return owner
+        if called is None or called.lstrip("_")[:1].isupper() or not node.args:
             return None
-        return self._expression_origin(node.func.value, state)
+        lending_pool = self._expression_origin(node.args[0], state)
+        return lending_pool if lending_pool is _Origin.INJECTED else None
 
     @staticmethod
     def _bind(target: ast.expr, origin: _Origin | None, state: dict[str, _Origin]) -> None:

@@ -150,9 +150,8 @@ def _composed_source(expression: str) -> str:
     return "from psycopg.sql import SQL, Identifier\n" + _source(expression)
 
 
-@pytest.mark.parametrize(
-    ("expression", "expected"),
-    [
+def test_extracts_proven_psycopg_compositions(subtests: pytest.Subtests) -> None:
+    for expression, expected in [
         ("SQL('SELECT a FROM calls')", "SELECT a FROM calls"),
         ("SQL('SELECT ') + SQL('a FROM calls')", "SELECT a FROM calls"),
         ("SQL('SELECT {}').format(SQL('a'))", "SELECT a"),
@@ -168,18 +167,16 @@ def _composed_source(expression: str) -> str:
         ),
         ("SQL('SELECT ') + SQL(', ').join((SQL('a'), SQL('b')))", "SELECT a, b"),
         ("SQL('SELECT {} UNION SELECT {}').format(SQL('a'), SQL('a, b'))", "SELECT a UNION SELECT a, b"),
-    ],
-)
-def test_extracts_proven_psycopg_compositions(expression: str, expected: str) -> None:
-    extracted = extract_sql_literals(Path("store.py"), _composed_source(expression))
+    ]:
+        with subtests.test(expression=expression, expected=expected):
+            extracted = extract_sql_literals(Path("store.py"), _composed_source(expression))
 
-    assert [literal.text for literal in extracted.literals] == [expected]
-    assert not extracted.gaps
+            assert [literal.text for literal in extracted.literals] == [expected]
+            assert not extracted.gaps
 
 
-@pytest.mark.parametrize(
-    "expression",
-    [
+def test_unresolved_or_unsupported_compositions_remain_coverage_gaps(subtests: pytest.Subtests) -> None:
+    for expression in [
         "SQL(query_builder())",
         "SQL('SELECT {field}').format(field=column)",
         "SQL('SELECT {}').format('a')",
@@ -198,13 +195,12 @@ def test_extracts_proven_psycopg_compositions(expression: str, expected: str) ->
         "SQL(', ').join(['a'])",
         "SQL(', ').join([SQL('a'), unknown])",
         "SQL('SELECT {field}').format(**fields)",
-    ],
-)
-def test_unresolved_or_unsupported_compositions_remain_coverage_gaps(expression: str) -> None:
-    extracted = extract_sql_literals(Path("store.py"), _composed_source(expression))
+    ]:
+        with subtests.test(expression=expression):
+            extracted = extract_sql_literals(Path("store.py"), _composed_source(expression))
 
-    assert not extracted.literals
-    assert len(extracted.gaps) == 1
+            assert not extracted.literals
+            assert len(extracted.gaps) == 1
 
 
 def test_formatted_fragments_keep_their_own_source_locations() -> None:
@@ -405,3 +401,47 @@ def test_render_work_budget_is_reset_for_each_execution() -> None:
 
     assert [literal.text for literal in extracted.literals] == ["SELECT 2"]
     assert len(extracted.gaps) == 1
+
+
+def test_follows_a_connection_that_a_helper_lends_from_an_injected_pool(subtests: pytest.Subtests) -> None:
+    template = (
+        "from psycopg import AsyncConnection\n"
+        "from psycopg_pool import AsyncConnectionPool\n"
+        "class Store:\n"
+        "    def __init__(self, pool: AsyncConnectionPool, conn: AsyncConnection, name):\n"
+        "        self.pool = pool\n"
+        "        self.conn = conn\n"
+        "        self.name = name\n"
+        "    async def read(self):\n"
+        "        async with OPENED as conn, conn.cursor() as cursor:\n"
+        "            await cursor.execute('SELECT a FROM calls')\n"
+    )
+    for opened, followed in (
+        ("one_trip_read(self.pool)", True),
+        ("reads.one_trip_read(self.pool, timeout=1)", True),
+        ("leases.connection(self.pool)", True),
+        ("one_trip_read(self.conn)", True),
+        ("one_trip_read(self.name)", False),
+        ("one_trip_read()", False),
+        ("one_trip_read(self.name, self.pool)", False),
+        ("JobRunner(self.pool)", False),
+        ("jobs.JobRunner(self.pool)", False),
+        ("_JobRunner(self.pool)", False),
+    ):
+        with subtests.test(opened):
+            extracted = extract_sql_literals(Path("store.py"), template.replace("OPENED", opened))
+            assert bool(extracted.literals) is followed
+
+
+def test_does_not_follow_a_helper_that_yields_several_values() -> None:
+    source = (
+        "from psycopg_pool import AsyncConnectionPool\n"
+        "class Store:\n"
+        "    def __init__(self, pool: AsyncConnectionPool):\n"
+        "        self.pool = pool\n"
+        "    async def read(self):\n"
+        "        async with lend(self.pool) as (conn, audit):\n"
+        "            await audit.execute('SELECT a FROM calls')\n"
+    )
+
+    assert not extract_sql_literals(Path("store.py"), source).literals

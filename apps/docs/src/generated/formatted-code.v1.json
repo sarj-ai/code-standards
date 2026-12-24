@@ -28816,7 +28816,7 @@
       "optionsSchemaSource": null
     },
     "python:no-psycopg-execution-outside-injected-owner": {
-      "sourceSha256": "b14b69b7e6e6ac0bba768f5d368ea7bbfe6b2584b381cebe77ca8986ac36f3ab",
+      "sourceSha256": "182f1794d92fecf554f99d4fb88a978a1de0d0e2248d928ccc19b72bdcfbae7b",
       "examples": [
         {
           "expectedCount": 1,
