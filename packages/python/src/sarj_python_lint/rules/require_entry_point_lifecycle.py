@@ -63,7 +63,7 @@ class RequireEntryPointLifecycle(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Checks direct module-level `if __name__ == '__main__'` guards in either operand order and `__main__.py`.",
-            "Without a guard, a file with a Python shebang is an entry point when it calls something at module level.",
+            "Without a guard, a file with a Python shebang is an entry point when a top-level statement is a bare call.",
             "Skips stubs, unparseable files, tests, test support, generated files and console or GUI script targets in the nearest pyproject.toml.",
             "A `_tests.py` launcher that calls imported `pytest.main` is test support.",
             "Each declaration is a single-name assignment or annotated assignment to a string literal at module level.",
