@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import children as child_nodes
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._logging import LOG_METHODS, is_logger_expr
 from sarj_python_lint.rules._paths import is_test_path
 
@@ -409,7 +409,7 @@ def _configures_model(member: ast.stmt) -> bool:
         (isinstance(node, ast.Name) and node.id == "model_config")
         or (isinstance(node, ast.alias) and (node.asname or node.name) in {"model_config", "*"})
         or (isinstance(node, ast.ClassDef) and node.name == "Config")
-        for node in ast.walk(member)
+        for node in walk_ast(member)
     )
 
 
