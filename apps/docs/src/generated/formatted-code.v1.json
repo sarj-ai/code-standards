@@ -24414,8 +24414,67 @@
       "optionsSchemaSource": null
     },
     "python:no-duplicate-type-alias": {
-      "sourceSha256": "581e9dcce9d96f9d92706a188b6591ad11ad7a10521c600ba1e792cb9223b089",
+      "sourceSha256": "c825e8437388e041ac888708f3bff80929d3636a9a062c2803df5f104dbe8b32",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/types.py",
+              "source": "from typing import Annotated\nfrom pydantic import StringConstraints\n\nNonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\nName = str\n"
+            },
+            {
+              "path": "app/verifier.py",
+              "source": "from typing import Annotated\nfrom pydantic import StringConstraints\nfrom app.types import Name\n\nNonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\n\n\ndef verify(token: NonEmptyStr, name: Name) -> None: ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/types.py",
+              "source": "from typing import Annotated\nfrom pydantic import StringConstraints\n\nNonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\nName = str\n"
+            },
+            {
+              "path": "app/verifier.py",
+              "source": "from typing import Annotated\nfrom pydantic import StringConstraints\nfrom app.types import Name, NonEmptyStr\n\n\ndef verify(token: NonEmptyStr, name: Name) -> None: ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "focusPath": "app/verifier.py",
+          "id": "copy-beside-import",
+          "outcome": "reject",
+          "scenarioId": "copy-beside-import",
+          "title": "A module copies an alias from a module it already imports from"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/types.py",
+              "source": "from typing import Annotated\nfrom pydantic import StringConstraints\n\nNonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\nName = str\n"
+            },
+            {
+              "path": "app/verifier.py",
+              "source": "from typing import Annotated\nfrom pydantic import StringConstraints\nfrom app.types import Name, NonEmptyStr\n\n\ndef verify(token: NonEmptyStr, name: Name) -> None: ...\n"
+            },
+            {
+              "path": "pyproject.toml",
+              "source": "[project]\nname = \"example\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/verifier.py",
+          "id": "copy-beside-import-fixed",
+          "outcome": "accept",
+          "scenarioId": "copy-beside-import",
+          "title": "The existing import supplies the alias"
+        },
         {
           "expectedCount": 0,
           "files": [

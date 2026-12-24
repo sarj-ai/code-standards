@@ -4,7 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
-from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.no_duplicate_type_alias import NoDuplicateTypeAlias
 
 
@@ -16,6 +16,12 @@ def test_documented_examples() -> None:
 
 
 def _project(root: Path, files: dict[str, str]) -> list[tuple[str, int, Severity]]:
+    return sorted(
+        (item.path.relative_to(root).as_posix(), item.line, item.severity) for item in _diagnostics(root, files)
+    )
+
+
+def _diagnostics(root: Path, files: dict[str, str]) -> list[Diagnostic]:
     (root / "pyproject.toml").write_text('[project]\nname = "example"\n', encoding="utf-8")
     paths: list[Path] = []
     for name, source in files.items():
@@ -23,10 +29,7 @@ def _project(root: Path, files: dict[str, str]) -> list[tuple[str, int, Severity
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(source, encoding="utf-8")
         paths.append(path)
-    return sorted(
-        (item.path.relative_to(root).as_posix(), item.line, item.severity)
-        for item in analyze([NoDuplicateTypeAlias.id], paths)
-    )
+    return list(analyze([NoDuplicateTypeAlias.id], paths))
 
 
 @pytest.mark.parametrize(
@@ -62,3 +65,80 @@ def test_accepts_distinct_domains(tmp_path: Path, other: str) -> None:
 
 def test_test_modules_are_ignored(tmp_path: Path) -> None:
     assert _project(tmp_path, {"app/a_types.py": _NON_EMPTY, "tests/test_types.py": _NON_EMPTY}) == []
+
+
+_VALIDATED = (
+    "from typing import Annotated\nfrom pydantic import BeforeValidator\n"
+    "def _text(value: object) -> str | None:\n    return {body}\n"
+    "CallId = Annotated[str, BeforeValidator(_text)]\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [("str(value) if value else None", [("app/b.py", 5, Severity.ERROR)]), ("str(value).lower()", [])],
+    ids=["same-validator", "different-validator"],
+)
+def test_compares_the_local_validator_an_alias_names(
+    tmp_path: Path, body: str, expected: list[tuple[str, int, Severity]]
+) -> None:
+    files = {
+        "app/a.py": _VALIDATED.format(body="str(value) if value else None"),
+        "app/b.py": _VALIDATED.format(body=body),
+    }
+    assert _project(tmp_path, files) == expected
+
+
+@pytest.mark.parametrize(
+    ("alpha", "beta", "expected"),
+    [("", "", []), ("", "alpha", ["beta"]), ("beta", "", ["alpha"])],
+    ids=["unrelated", "second-depends-on-first", "first-depends-on-second"],
+)
+def test_reports_only_a_copy_that_can_import_the_shared_one(
+    tmp_path: Path, alpha: str, beta: str, expected: list[str]
+) -> None:
+    for name, dependency in (("alpha", alpha), ("beta", beta)):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "pyproject.toml").write_text(
+            f'[project]\nname = "{name}"\ndependencies = [{f"{dependency!r}" if dependency else ""}]\n',
+            encoding="utf-8",
+        )
+    files = {f"{name}/{name}/types.py": _NON_EMPTY for name in ("alpha", "beta")}
+    assert _project(tmp_path, files) == [(f"{name}/{name}/types.py", 3, Severity.ERROR) for name in expected]
+
+
+def test_names_the_copy_another_copy_already_imports_from(tmp_path: Path) -> None:
+    files = {
+        "app/a_case.py": f"from app.b_base import Result\n{_NON_EMPTY}",
+        "app/b_base.py": f"{_NON_EMPTY}Result = str\n",
+    }
+    assert _project(tmp_path, files) == [("app/a_case.py", 4, Severity.ERROR)]
+
+
+def test_names_a_package_module_before_a_script(tmp_path: Path) -> None:
+    files = {"app/scripts/load.py": _NON_EMPTY, "app/scripts/save.py": _NON_EMPTY, "app/verifier.py": _NON_EMPTY}
+    assert _project(tmp_path, files) == [
+        ("app/scripts/load.py", 3, Severity.ERROR),
+        ("app/scripts/save.py", 3, Severity.ERROR),
+    ]
+
+
+_USE = "def verify(token: NonEmptyStr) -> None: ...\n"
+
+
+@pytest.mark.parametrize(
+    "copy",
+    [
+        f"{_NON_EMPTY}{_USE}",
+        f"{_NON_EMPTY}from app.types import Name\n{_USE}",
+        f"if True:\n    from app.types import Name\n{_NON_EMPTY}{_USE}",
+        f"from app.types import Name\n{_NON_EMPTY}",
+        f"from app.types import Name\n{_NON_EMPTY}{_USE}".replace("NonEmptyStr =", "# Tokens.\nNonEmptyStr ="),
+        f"from app.types import Name\n{_NON_EMPTY}{_USE}".replace("NonEmptyStr =", "type NonEmptyStr ="),
+        f"from app.types import Name\n{_NON_EMPTY}{_USE}".replace("NonEmptyStr =", "size = 1; NonEmptyStr ="),
+    ],
+    ids=["no-import", "import-below", "nested-import", "unused", "comment", "other-statement-kind", "shared-line"],
+)
+def test_offers_no_fix_when_the_import_may_not_replace_the_copy(tmp_path: Path, copy: str) -> None:
+    findings = _diagnostics(tmp_path, {"app/types.py": f"{_NON_EMPTY}Name = str\n", "app/verifier.py": copy})
+    assert [item.fixes for item in findings] == [()]
