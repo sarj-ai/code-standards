@@ -60,7 +60,7 @@ class RequireExplicitServiceContract(ProjectRule):
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Module-level service, store, and provider roles qualify when a public operation invokes a directly retained constructor collaborator. A class also takes a service role, whatever its name or a final decorator, when its constructor retains a parameter annotated with a project-indexed first-party service, store, or provider type; classes with a nominal base, and third-party or unindexed annotations, do not establish it. Classes that dispatch retained callbacks through asyncio or issue requests through locally constructed httpx clients also qualify without a role name or directory.",
+            "Module-level service, store, and provider roles qualify when a public operation invokes a directly retained constructor collaborator. A class also takes a service role, whatever its name or a final decorator, when its constructor retains a parameter annotated with a project-indexed first-party service, store, or provider type; a data value that only shares a module with services, classes with a nominal base, and third-party or unindexed annotations, do not establish it. Classes that dispatch retained callbacks through asyncio or issue requests through locally constructed httpx clients also qualify without a role name or directory.",
             "Resolvable inherited ABC and Protocol operations, including private and generic contracts, satisfy this policy; unresolved ancestry is not treated as a missing contract.",
             "Generated code, tests, data values, abstract declarations, descriptors, static/class helpers, and unknown rewriting decorators are excluded.",
             "The bounded analysis follows directly retained constructor parameters and private instance helpers; dynamic field aliases and structurally implemented Protocols declared only by external consumers are not inferred.",
@@ -447,11 +447,19 @@ def _retains_first_party_boundary(node: ast.ClassDef, context: PythonFileContext
         if parameter.annotation is None or not stored.get(parameter.arg):
             continue
         module, _, name = (context.module_imports.resolved_qualified_name(parameter.annotation) or "").rpartition(".")
-        if (
-            name.endswith(BOUNDARY_SUFFIXES) or not BOUNDARY_DIRECTORIES.isdisjoint(module.split("."))
-        ) and project.source_unit(module) is not None:
+        unit = project.source_unit(module)
+        if unit is not None and (
+            name.endswith(BOUNDARY_SUFFIXES)
+            or (not BOUNDARY_DIRECTORIES.isdisjoint(module.split(".")) and not _declares_data_type(unit, name))
+        ):
             return True
     return False
+
+
+def _declares_data_type(unit: SourceUnit, name: str) -> bool:
+    return unit.tree is not None and any(
+        isinstance(item, ast.ClassDef) and item.name == name and is_data_type(item) for item in unit.tree.body
+    )
 
 
 def _collaborator_operations(

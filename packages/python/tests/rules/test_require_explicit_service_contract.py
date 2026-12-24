@@ -1102,6 +1102,9 @@ _AUDIO_CACHE = (
         ("from app.stores.task_store import Tasks", "class AudioCache:", ["SARJ465"]),
         ("from app.task_store import TaskStore as Tasks", "class AudioCache:", ["SARJ465"]),
         ("from app.task_queue import Tasks", "class AudioCache:", []),
+        ("from app.stores.task_store import TaskRecord as Tasks", "class AudioCache:", []),
+        ("from app.stores.task_store import TaskPlan as Tasks", "class AudioCache:", []),
+        ("from app.stores.task_store import MemoryStore as Tasks", "class AudioCache:", ["SARJ465"]),
         ("from httpx import AsyncClient as Tasks", "class AudioCache:", []),
         ("from app.stores.task_store import Tasks, TaskStore", "class AudioCache(TaskStore):", []),
     ],
@@ -1113,7 +1116,17 @@ def test_retained_first_party_boundary_establishes_a_service_role(
     (package / "stores").mkdir(parents=True)
     (package.parent / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
     for module in ("stores/task_store", "task_store", "task_queue"):
-        (package / f"{module}.py").write_text("class Tasks: ...\nclass TaskStore: ...\n")
+        (package / f"{module}.py").write_text(
+            "from dataclasses import dataclass\n"
+            "from pydantic import BaseModel\n"
+            "class Tasks: ...\n"
+            "class TaskStore: ...\n"
+            "class TaskRecord(BaseModel): ...\n"
+            "@dataclass\n"
+            "class TaskPlan: ...\n"
+            "@dataclass\n"
+            "class MemoryStore: ...\n"
+        )
     cache = package / "audio_cache.py"
     cache.write_text(
         _AUDIO_CACHE.replace("from app.stores.task_store import Tasks", dependency).replace(
