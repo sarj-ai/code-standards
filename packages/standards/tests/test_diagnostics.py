@@ -329,6 +329,36 @@ def test_native_policy_failure_preserves_warning_severity_in_every_report_format
     assert report_from_tools(tmp_path, (filtered,)).exit_code == 1
 
 
+def test_text_names_the_warning_that_blocks_among_advisory_ones(tmp_path: Path) -> None:
+    advice = tuple(
+        Diagnostic("SARJ205", f"advice {index}", Severity.WARNING, "sarj-iac-lint", Location(f"a{index}.tfvars"))
+        for index in range(15)
+    )
+    rejected = Diagnostic(
+        "repository/artifacts/migration-consolidation",
+        "adds 2 SQL migrations",
+        Severity.WARNING,
+        "repo-standards",
+        Location("migrations/2.sql", position=Position(0, 0, 0)),
+    )
+    accepted = Diagnostic("known", "accepted before", Severity.INFO, "repo-standards", Location("old.sql"))
+    report = report_from_tools(
+        tmp_path,
+        (
+            ToolReport("sarj-iac-lint", Completion.COMPLETE, diagnostics=advice),
+            ToolReport("repo-standards", Completion.COMPLETE, diagnostics=(rejected, accepted), policy_failed=True),
+        ),
+    )
+    named = (
+        "code-standards blocking: migrations/2.sql:1:1: warning repository/artifacts/migration-consolidation "
+        "adds 2 SQL migrations [repo-standards]"
+    )
+
+    for output in (to_text(report), to_text(report, max_diagnostics=2), to_github(report)):
+        assert [line for line in output.splitlines() if line.startswith("code-standards blocking: ")] == [named]
+    assert report.exit_code == 1
+
+
 def test_policy_failure_cannot_lose_its_diagnostic_evidence() -> None:
     with pytest.raises(ValueError, match="retain diagnostic evidence"):
         ToolReport("fixture", Completion.COMPLETE, policy_failed=True)

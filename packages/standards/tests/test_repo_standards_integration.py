@@ -815,6 +815,7 @@ def test_canonical_repository_gate_enforces_only_opted_in_new_warnings(
         output = capsys.readouterr().out
         assert _OPERATIONAL_TEST_RULE in output
         assert ("retry the commit" in output) is include_warnings
+        assert ("code-standards blocking: .github/scripts/app.test.mts" in output) is include_warnings
 
 
 def test_repository_baseline_does_not_suggest_the_diagnostic_baseline_command(

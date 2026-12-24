@@ -20,6 +20,8 @@ from .models import (
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from pydantic import JsonValue
 
 
@@ -34,7 +36,7 @@ class _DiagnosticPriority(NamedTuple):
 
 
 _GITHUB_ANNOTATION_LIMIT = 10
-_GITHUB_LOG_FINDING_LIMIT = 50
+_LOG_FINDING_LIMIT = 50
 
 
 def to_json(report: AnalysisReport, *, indent: int | None = 2, include_fix_source_hashes: bool = False) -> str:
@@ -115,6 +117,7 @@ def to_text(report: AnalysisReport, *, max_diagnostics: int | None = None) -> st
     lines.extend(_coverage_line(item.source, item.reason, item.file_count) for item in report.coverage)
     lines.extend(_rule_execution_lines(report))
     lines.extend(_baseline_lines(report))
+    lines.extend(_blocking_lines(_policy_rejected_warnings(report)))
     lines.extend(_policy_failure_lines(report))
     lines.append(_summary(report))
     return "\n".join(lines) + "\n"
@@ -160,13 +163,22 @@ def to_github(report: AnalysisReport, *, max_annotations_per_level: int = _GITHU
 
 
 def _github_log_findings(report: AnalysisReport) -> list[str]:
-    blocking = [
+    errors = [item for tool in report.tools for item in tool.diagnostics if item.severity is Severity.ERROR]
+    return _blocking_lines([*errors, *_policy_rejected_warnings(report)])
+
+
+def _policy_rejected_warnings(report: AnalysisReport) -> list[Diagnostic]:
+    return [
         item
         for tool in report.tools
+        if tool.policy_failed
         for item in tool.diagnostics
-        if item.severity is Severity.ERROR or (tool.policy_failed and item.severity is Severity.WARNING)
+        if item.severity is Severity.WARNING
     ]
-    listed = nsmallest(_GITHUB_LOG_FINDING_LIMIT, blocking, key=_diagnostic_priority)
+
+
+def _blocking_lines(blocking: Sequence[Diagnostic]) -> list[str]:
+    listed = nsmallest(_LOG_FINDING_LIMIT, blocking, key=_diagnostic_priority)
     lines = [
         f"code-standards blocking: {' '.join(_text_diagnostic(item).split()).replace('##[', '## [')}" for item in listed
     ]
