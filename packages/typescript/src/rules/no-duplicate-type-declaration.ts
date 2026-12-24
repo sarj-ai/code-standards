@@ -25,7 +25,7 @@ const SKIPPED_DIRECTORY = /^(?:node_modules|dist|build|coverage|out|tests?|__tes
 const GENERATED_DIRECTORY = /^(?:generated|__generated__|openapi-gen|vendor|vendored|third[-_]?party)$/iu;
 const TYPE_OR_INTERFACE_NAME = /\b(interface|type)(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\r\n\u2028\u2029]*(?![^\r\n\u2028\u2029]))+([A-Za-z_$][\w$]*)/gu;
 const CONST_NAME = /\bconst(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\r\n\u2028\u2029]*(?![^\r\n\u2028\u2029]))+([A-Za-z_$][\w$]*)/gu;
-const HAS_ZOD_SHAPE = /\bz(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\r\n]*(?![^\r\n]))*\.\s*(?:object|strictObject|looseObject|discriminatedUnion|union|enum|tuple)\b/u;
+const HAS_ZOD_SHAPE = /\bz(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|\/\/[^\r\n]*(?![^\r\n]))*\.\s*(?:object|strictObject|looseObject|discriminatedUnion|union|enum|tuple)\b|\bbrand\b/u;
 const COMMENT_RE = /\/\*[\s\S]*?\*\/|\/\/[^\r\n\u2028\u2029]*/gu;
 const IDENTIFIER_TOKEN = /[A-Za-z_$][\w$]*/gu;
 const ZOD_SHAPES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject", "discriminatedUnion", "union", "enum", "tuple"]);
@@ -124,15 +124,17 @@ function isTypeShape(type: ESTree.TSType): boolean {
   return type.type === "TSUnionType" && type.types.length >= MIN_MEMBERS && type.types.every((member) => member.type === "TSLiteralType");
 }
 
-/** `z.object({...})`, `z.enum([...])` and the other compound Zod factories, optionally followed by method calls. */
+/** `z.object({...})`, `z.enum([...])` and the other compound Zod factories, optionally followed by method calls, or any schema with a named brand. */
 function isZodShape(expression: ESTree.Expression): boolean {
   let current: ESTree.Node = expression;
+  let branded = false;
   while (current.type === "CallExpression" && current.callee.type === "MemberExpression") {
     const object: ESTree.Node = current.callee.object;
     const property: ESTree.Node = current.callee.property;
     if (object.type === "Identifier" && object.name === "z" && property.type === "Identifier") {
-      return ZOD_SHAPES.has(property.name) && current.arguments.some(hasMembers);
+      return branded || ZOD_SHAPES.has(property.name) && current.arguments.some(hasMembers);
     }
+    branded ||= property.type === "Identifier" && property.name === "brand" && current.typeArguments?.params[0]?.type === "TSLiteralType";
     current = object;
   }
   return false;

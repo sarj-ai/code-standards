@@ -39,6 +39,7 @@ const listedOwner = "type Listed = { id: string; count: number };\nexport type {
 files["src/listed-owner.ts"] = listedOwner;
 files["src/semicolon-owner.ts"] = "export type Terminated = 'a' | 'b';";
 files["src/lowercase-owner.ts"] = schema("export const lowercase = z.object({ id: z.string(), count: z.number() });");
+files["src/branded-owner.ts"] = schema("export const InviteIdSchema = z.uuid().brand<'InviteId'>();\nexport const PlainIdSchema = z.uuid();\nexport const OpenIdSchema = z.uuid().brand();");
 files["src/deep-owner.ts"] = schema("export const DeepSchema = z.object({ id: z.string(), state: z.literal('open') });");
 files["src/decoded-owner.ts"] = "export type Decoded = '\\u00e9' | 'end';";
 files["src/alias-owner.ts"] = "type Alias = 'a' | 'b'; type Other = number; export type { Other as Alias };";
@@ -75,6 +76,9 @@ it("compares a deeply chained schema with its same-name peer", () => {
 
 ruleTester({ cwd: root }).run("no-duplicate-type-declaration", rule, {
   valid: [
+    { filename: at("src/brand-other-copy.ts"), code: schema("const InviteIdSchema = z.uuid().brand<'TeamInviteId'>();") },
+    { filename: at("src/brand-base-copy.ts"), code: schema("const InviteIdSchema = z.string().brand<'InviteId'>();") },
+    { filename: at("src/unbranded-copy.ts"), code: schema("const PlainIdSchema = z.uuid();\nconst OpenIdSchema = z.uuid().brand();") },
     { filename: at("src/alias-copy.ts"), code: "export type Alias = 'a' | 'b';" },
     { filename: at("src/reexport-copy.ts"), code: "export type Reexported = 'a' | 'b';" },
     ...nearMisses.map(([caseName, , code]) => ({ filename: at(`src/${caseName}-copy.ts`), code })),
@@ -90,6 +94,7 @@ ruleTester({ cwd: root }).run("no-duplicate-type-declaration", rule, {
     { filename: at("src/editor/direction.ts"), code: "export type Direction = 'ltr' | 'rtl';\n" },
   ],
   invalid: [
+    { filename: at("src/branded-copy.ts"), code: schema('const InviteIdSchema = z\n  .uuid()\n  .brand<"InviteId">();'), errors: [{ messageId: "duplicateType" }] },
     { filename: at("src/listed-copy.ts"), code: "type Listed = { id: string; count: number };", errors: [{ messageId: "duplicateType" }] },
     { filename: at("src/semicolon-copy.ts"), code: "type Terminated = 'a' | 'b'", errors: [{ messageId: "duplicateType" }] },
     { filename: at("src/lowercase-copy.ts"), code: schema("const lowercase = z.object({ id: z.string(), count: z.number() });"), errors: [{ messageId: "duplicateType" }] },
