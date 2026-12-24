@@ -32,12 +32,12 @@ class PreferRuntimeValidation(Rule):
         default_level=Severity.WARNING,
         summary="Prefer runtime validation to TypeGuard assertions.",
         rationale="TypeGuard tells the type checker to trust a predicate's claimed result; its annotation performs no runtime validation. Returning a validated domain value keeps the accepted schema and downstream contract together.",
-        remediation="At data boundaries, validate into a named Pydantic model or TypeAdapter and return the validated value. For type dispatch, use actual isinstance checks or match class patterns. Do not replace TypeGuard with a cast or merely change its annotation to TypeIs. Explain indispensable low-level refinements with a local exact-code exception.",
+        remediation="At data boundaries, validate into a named Pydantic model or TypeAdapter and return the validated value. For type dispatch, use actual isinstance checks or match class patterns; for a generic class, returning the capture of a class pattern (case Tool() as tool) keeps the declared type arguments. Do not replace TypeGuard with a cast or merely change its annotation to TypeIs. Explain indispensable low-level refinements with a local exact-code exception.",
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Warns on import-proven typing/typing_extensions TypeGuard return annotations, including quoted annotations and stable module type aliases. This is an architecture preference even when a particular guard correctly validates its result.",
-            "Shadowed or mutated imports, dynamic namespaces, wildcard imports, generated/vendor files and unresolved imported application aliases abstain. Boolean predicates and TypeIs are outside this policy; existing guard correctness rules still check unsafe narrowing.",
+            "Shadowed or mutated imports, wildcard imports, generated/vendor files and unresolved imported application aliases abstain. Runtime namespace access such as vars() does not, because type checkers read the annotation statically. Boolean predicates and TypeIs are outside this policy; existing guard correctness rules still check unsafe narrowing.",
             "No automatic rewrite: validated values, boolean predicates and rejecting parsers have different APIs and error behavior. Runtime validation must actually inspect or construct the accepted value.",
         ),
         examples={
@@ -66,7 +66,7 @@ class PreferRuntimeValidation(Rule):
         if "TypeGuard" not in context.symbol_source or context.tree is None or context.generated:
             return []
         facts = AnnotationOrigins(context)
-        if facts.provenance.wildcard or facts.provenance.dynamic_namespace:
+        if facts.provenance.wildcard:
             return []
         return [
             Diagnostic(
