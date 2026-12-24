@@ -5,12 +5,14 @@
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { declaresPackage } from "../utils/is-frontend-source.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
 import { importBinding, isImportedCall } from "./_import-binding.js";
 
 const NAME = "no-zustand-unselected-store";
 const ZUSTAND_MODULES: ReadonlySet<string> = new Set(["zustand", "zustand/traditional"]);
+const ZUSTAND_PACKAGE: ReadonlySet<string> = new Set(["zustand"]);
 const ZUSTAND_CREATORS: ReadonlySet<string> = new Set(["create", "createWithEqualityFn"]);
 const ZUSTAND_USE_STORE_HOOKS: ReadonlySet<string> = new Set(["useStore", "useStoreWithEqualityFn"]);
 const STORE_HOOK_NAME = /^use[A-Z]\w*Store$/u;
@@ -31,7 +33,7 @@ const ALLOCATING_CONSTRUCTORS: ReadonlySet<string> = new Set(["Set", "Map", "Dat
 
 type Identifier = Extract<Node, { type: "Identifier" }>;
 
-function isZustandStoreHook(sourceCode: SourceCode, callee: Identifier): boolean {
+function isZustandStoreHook({ filename, sourceCode }: { readonly filename: string; readonly sourceCode: SourceCode }, callee: Identifier): boolean {
   const variable = findVariable(sourceCode.getScope(callee), callee.name);
   const definition = variable?.defs[0];
   if (definition === undefined) return false;
@@ -43,7 +45,7 @@ function isZustandStoreHook(sourceCode: SourceCode, callee: Identifier): boolean
     return false;
   }
   const exportedName = binding.imported === "default" ? callee.name : binding.imported;
-  return STORE_HOOK_NAME.test(exportedName);
+  return STORE_HOOK_NAME.test(exportedName) && declaresPackage(filename, ZUSTAND_PACKAGE);
 }
 
 function isLocalSpecifier(source: string): boolean {
@@ -187,7 +189,7 @@ export default defineRule({
           return;
         }
 
-        if (node.arguments.length > 1 || !isZustandStoreHook(sourceCode, callee)) return;
+        if (node.arguments.length > 1 || !isZustandStoreHook(context, callee)) return;
         const [selector] = node.arguments;
         if (selector === undefined) {
           context.report({ node, messageId: "noZustandUnselectedStore", data: { name: callee.name } });

@@ -1,14 +1,33 @@
-import { expect, it } from "vitest";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { afterAll, expect, it } from "vitest";
 
 import { RULES } from "../../src/catalog.js";
 import rule from "../../src/rules/no-zustand-unselected-store.js";
 import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
-import { ruleTester } from "./_tester.js";
+import { ruleTester, withDefaults } from "./_tester.js";
 
 const flagged = [{ messageId: "noZustandUnselectedStore" }];
 const unmemoized = [{ messageId: "noZustandUnmemoizedSelector" }];
 
-ruleTester().run("no-zustand-unselected-store", rule, {
+const TEMP = mkdtempSync(join(tmpdir(), "zustand-package-"));
+afterAll(() => {
+  rmSync(TEMP, { recursive: true, force: true });
+});
+
+function packageFile(name: string, dependencies: Record<string, string>): string {
+  const directory = join(TEMP, name);
+  mkdirSync(directory);
+  writeFileSync(join(directory, "package.json"), JSON.stringify({ dependencies }));
+  return join(directory, "src/header.tsx");
+}
+
+const ZUSTAND = packageFile("zustand", { zustand: "5" });
+const CONTEXT_ONLY = packageFile("context-only", { react: "19" });
+
+ruleTester({ lang: "tsx" }).run("no-zustand-unselected-store", rule, withDefaults({ filename: ZUSTAND }, {
   valid: [
     { name: "same-file store with atomic selector", code: "import { create } from 'zustand'; const useAuthStore = create(() => ({ user: null })); const user = useAuthStore((s) => s.user);" },
     { name: "same-file curried store with selector", code: "import { create } from 'zustand'; const useAuthStore = create<{ user: string | null }>()(() => ({ user: null })); const user = useAuthStore((s) => s.user);" },
@@ -22,6 +41,7 @@ ruleTester().run("no-zustand-unselected-store", rule, {
     { name: "wrapper hook from store module", code: "import { useAuth } from '@/stores/auth'; const auth = useAuth();" },
     { name: "non-zustand external package useStore", code: "import { useStore } from 'react-redux'; const store = useStore();" },
     { name: "test file", filename: "src/stores/auth.test.ts", code: "import { useAuthStore } from '@/stores/auth'; const state = useAuthStore();" },
+    { name: "context hook from a store module in a package without zustand", filename: CONTEXT_ONLY, code: "import { useAppStore } from '@/context/app-store'; const { ready, room } = useAppStore();" },
   ],
   invalid: [
     { name: "same-file create store without selector", code: "import { create } from 'zustand'; const useAuthStore = create(() => ({ user: null })); const { user } = useAuthStore();", errors: flagged },
@@ -46,8 +66,9 @@ ruleTester().run("no-zustand-unselected-store", rule, {
     { name: "selector returning logical-or fresh object literal without useShallow", code: "import { useAuthStore } from '@/stores/auth'; const cfg = useAuthStore((s) => s.config || {});", errors: unmemoized },
     { name: "selector returning fresh Set instance without useShallow", code: "import { useAuthStore } from '@/stores/auth'; const ids = useAuthStore((s) => new Set(s.ids));", errors: unmemoized },
     { name: "selector returning fresh Map instance without useShallow", code: "import { useAuthStore } from '@/stores/auth'; const map = useAuthStore((s) => new Map(s.entries));", errors: unmemoized },
+    { name: "zustand useStore without selector in a package that inherits zustand", filename: CONTEXT_ONLY, code: "import { useStore } from 'zustand'; const state = useStore(authStore);", errors: flagged },
   ],
-});
+}));
 
 it("executes the documented examples", async () => {
   await expect(verifyRuleExamples(RULES["no-zustand-unselected-store"])).resolves.toBeGreaterThan(0);
