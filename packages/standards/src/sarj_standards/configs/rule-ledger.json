@@ -522,6 +522,7 @@
       "redundant-depends-on",
       "require-bounded-terraform-version",
       "require-closed-string-enum-validation",
+      "require-cloud-run-service-settings",
       "require-cloud-sql-encrypted-connections",
       "require-computed-pod-template-annotations",
       "require-deletion-protection",
@@ -1395,7 +1396,8 @@
       "SARJ268",
       "SARJ269",
       "SARJ270",
-      "SARJ271"
+      "SARJ271",
+      "SARJ272"
     ],
     "text": [
       "SARJ300",

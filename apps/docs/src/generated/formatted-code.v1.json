@@ -3418,6 +3418,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-cloud-run-service-settings": {
+      "sourceSha256": "934c2f778479f3d7647538d8201888889fc1daf48eb67787024a523fd7bcfec6",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    containers {\n      image = var.image\n\n      resources {\n        limits = { cpu = \"1\", memory = \"512Mi\" }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "limits-only",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Billing mode, concurrency and timeout are left to whatever was set before"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = 80\n    timeout                          = \"300s\"\n\n    containers {\n      image = var.image\n\n      resources {\n        limits   = { cpu = \"1\", memory = \"512Mi\" }\n        cpu_idle = true\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "stated-settings",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The source says how the service runs"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-cloud-sql-encrypted-connections": {
       "sourceSha256": "c555491b3871d2ad8a54c9f100905e6705560e49265aab1b5834b9ef71de25cd",
       "examples": [
