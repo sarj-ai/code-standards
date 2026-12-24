@@ -824,9 +824,9 @@ def _report_updated(
 
 
 def _report_failed_update(root: Path, status: int) -> int:
-    from sarj_standards.libs.adoption import doctor  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
+    from sarj_standards.libs.adoption import doctor, transaction  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
 
-    print("error: update failed; tracked configuration files were restored", file=sys.stderr)
+    print(transaction.UPDATE_RESTORED, file=sys.stderr)
     remaining = [finding for finding in doctor.diagnose(root) if finding.level is doctor.Level.DRIFT]
     for finding in remaining:
         print(f"error: {finding.id} {finding.where} -- {finding.detail}", file=sys.stderr)

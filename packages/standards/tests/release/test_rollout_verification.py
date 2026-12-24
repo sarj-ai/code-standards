@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_standards.libs.adoption import transaction
 from sarj_standards.libs.release import rollout
 
 
@@ -227,20 +228,24 @@ def test_verification_detail_preserves_both_output_streams(stdout: str, stderr: 
     assert len(detail) <= 4000
 
 
-def test_failed_update_keeps_the_installer_error_that_long_diagnosis_follows() -> None:
-    installer_error = "YN0016: oxc-parser@npm:0.164.0: All versions satisfying the range are quarantined"
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+def test_failed_update_keeps_the_installer_error_that_long_drift_follows(stream: str) -> None:
+    installer_error = "oxc-parser@0.164.0 was published within the minimumReleaseAge cutoff"
+    plan = "update: package.json\n" * 400
+    drift = f"{transaction.UPDATE_RESTORED}\n" + "error: doctor.version.pin\n" * 400
     error = subprocess.CalledProcessError(
         1,
         ("code-standards", "update"),
-        output="update: package.json\n" * 400 + installer_error,
-        stderr="error: doctor.version.pin\n" * 400,
+        output=plan + (installer_error if stream == "stdout" else ""),
+        stderr=(f"{installer_error}\n" if stream == "stderr" else "") + drift,
     )
 
     detail = rollout.process_failure_detail(error)
 
     assert installer_error in detail
-    assert detail.endswith("error: doctor.version.pin")
-    assert len(detail) == 4000
+    assert detail.endswith(transaction.UPDATE_RESTORED)
+    assert "doctor.version.pin" not in detail
+    assert len(detail) <= 4000
 
 
 @pytest.mark.parametrize("jobs", [1, 2])

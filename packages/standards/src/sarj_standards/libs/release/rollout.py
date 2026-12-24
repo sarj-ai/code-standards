@@ -2284,8 +2284,10 @@ def verification_detail(result: subprocess.CompletedProcess[str]) -> str:
 def process_failure_detail(error: subprocess.CalledProcessError) -> str:
     stdout: object = error.stdout  # pyright: ignore[reportAny] - subprocess exception boundary
     stderr: object = error.stderr  # pyright: ignore[reportAny] - subprocess exception boundary
-    detail = _both_stream_tails(stdout if isinstance(stdout, str) else "", stderr if isinstance(stderr, str) else "")
-    return detail or str(error).strip()
+    cause, restored, _drift_left_by_the_restore = (stderr if isinstance(stderr, str) else "").partition(
+        adoption_transaction.UPDATE_RESTORED
+    )
+    return _both_stream_tails(stdout if isinstance(stdout, str) else "", cause + restored) or str(error).strip()
 
 
 def _both_stream_tails(stdout: str, stderr: str) -> str:
