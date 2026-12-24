@@ -30,33 +30,38 @@ ruleTester().run("no-raw-history-search-manipulation", rule, {
   valid: [
     {
       name: "uses router navigation",
-      filename: TANSTACK,
+      filename: REACT_ROUTER,
       code: "export function setTab(router: { navigate: (url: string) => void }, tab: string) { router.navigate(`?tab=${tab}`); }",
     },
     {
       name: "updates state metadata without a URL argument",
-      filename: TANSTACK,
+      filename: REACT_ROUTER,
       code: "export function saveScroll() { window.history.replaceState({ y: 10 }, ''); }",
     },
     {
       name: "passes null as URL argument",
-      filename: TANSTACK,
+      filename: REACT_ROUTER,
       code: "export function saveState() { history.pushState({ step: 1 }, '', null); }",
     },
     {
       name: "shadowed local history variable",
-      filename: TANSTACK,
+      filename: REACT_ROUTER,
       code: "export function replay(history: { pushState: (a: unknown, b: string, c: string) => void }) { history.pushState({}, '', '/next'); }",
     },
     {
       name: "test file is skipped",
-      filename: join(TEMP, "tanstack/src/routes/calls.test.tsx"),
+      filename: join(TEMP, "react-router/src/routes/calls.test.tsx"),
       code: "window.history.replaceState({}, '', '?tab=all');",
     },
     {
       name: "Next.js App Router syncs native history",
       filename: NEXT,
       code: `'use client';\nimport { useSearchParams } from 'next/navigation';\n${SET_FILTER}`,
+    },
+    {
+      name: "TanStack Router syncs native history",
+      filename: TANSTACK,
+      code: SET_FILTER,
     },
     {
       name: "package without a router",
@@ -66,8 +71,8 @@ ruleTester().run("no-raw-history-search-manipulation", rule, {
   ],
   invalid: [
     {
-      name: "TanStack Router package",
-      filename: TANSTACK,
+      name: "React Router package",
+      filename: REACT_ROUTER,
       code: SET_FILTER,
       errors: [{ messageId: "noRawHistoryManipulation" }],
     },
@@ -85,31 +90,31 @@ ruleTester().run("no-raw-history-search-manipulation", rule, {
     },
     {
       name: "bare global history.replaceState with URL",
-      filename: TANSTACK,
+      filename: REACT_ROUTER,
       code: "export function clearFilters() { history.replaceState(null, '', '/quality'); }",
       errors: [{ messageId: "noRawHistoryManipulation" }],
     },
     {
       name: "globalThis.history.pushState with URL",
-      filename: TANSTACK,
+      filename: REACT_ROUTER,
       code: "export function go(nextUrl: string) { globalThis.history.pushState({}, '', nextUrl); }",
       errors: [{ messageId: "noRawHistoryManipulation" }],
     },
     {
       name: "computed string history['replaceState'] with URL",
-      filename: TANSTACK,
+      filename: REACT_ROUTER,
       code: "export function clearFilters() { window.history['replaceState'](null, '', '/quality'); }",
       errors: [{ messageId: "noRawHistoryManipulation" }],
     },
     {
       name: "self.history.pushState with URL",
-      filename: TANSTACK,
+      filename: REACT_ROUTER,
       code: "export function go(nextUrl: string) { self.history.pushState({}, '', nextUrl); }",
       errors: [{ messageId: "noRawHistoryManipulation" }],
     },
     {
       name: "computed window['history'].replaceState with URL",
-      filename: TANSTACK,
+      filename: REACT_ROUTER,
       code: "export function clearFilters() { window['history'].replaceState(null, '', '/quality'); }",
       errors: [{ messageId: "noRawHistoryManipulation" }],
     },
