@@ -74,7 +74,7 @@ _NON_BLANK_VALIDATOR_FINGERPRINT_ANCHOR = (
     "`NonEmptyStr = Annotated[str, StringConstraints(pattern=r'\\S')]`, adding strip_whitespace=True only when trimming is intended."
 )
 _AGENT_INSTRUCTION_BUDGET_FINGERPRINT_ANCHOR = "Keep agent instructions within 1,000 words."
-_LINE_REFERENCE = re.compile(r"(\bline |\.(?:py|[cm]?tsx?):)\d+")
+_LINE_REFERENCE = re.compile(r"(\bline |(?:\.(?:py|[cm]?tsx?)|<path>):)\d+")
 _LINE_REFERENCE_RULES = frozenset(
     {
         ("oxlint", "@sarj/no-duplicate-type-declaration"),
