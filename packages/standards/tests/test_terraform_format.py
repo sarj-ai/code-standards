@@ -117,7 +117,17 @@ def test_real_cli_fixes_the_rest_when_one_module_is_refused(
     assert main(["--root", str(mixed_repository), "fix", *arguments]) == 1
 
     assert {name: (mixed_repository / name).read_bytes() for name in _MIXED_SOURCES} == _MIXED_FIXED
-    assert "not fixed: Terraform module iac/hashed: it reads files" in capsys.readouterr().err
+    assert "not fixed: Terraform module iac/hashed: its .tf files read other files" in capsys.readouterr().err
+
+
+def test_the_check_still_reports_a_refused_unformatted_module(
+    mixed_repository: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert main(["--root", str(mixed_repository), "check", "--fix", "iac/hashed/main.tf"]) > 0
+
+    output = capsys.readouterr()
+    assert "not fixed: Terraform module iac/hashed" in output.err
+    assert "iac/hashed/main.tf: error fmt" in output.out
 
 
 def test_a_module_that_hashes_itself_keeps_every_file_while_another_moves_declarations(tmp_path: Path) -> None:

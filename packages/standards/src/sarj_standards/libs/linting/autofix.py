@@ -26,8 +26,8 @@ if TYPE_CHECKING:
 
 
 REFUSED_MODULE: Final = (
-    "it reads files, runs a provisioner or uses an external data source, so an edit could change its plan; "
-    "review and fix this module by hand"
+    "its .tf files read other files, run a provisioner or use an external data source, so an edit to them could "
+    "change the plan; review and fix them by hand"
 )
 
 
@@ -95,6 +95,7 @@ class NativeFixes:
 class BaselineFixResult:
     files: int
     removed: int
+    refused_modules: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -284,7 +285,7 @@ def fix_baselined(
     plan = _baselined_plan(Policy.from_manifest(root, adopted), paths, ledger=ledger, selector=selector, source=source)
     transaction.assert_expected(root, ledger, original_ledger)
     if not plan.changes:
-        return BaselineFixResult(0, 0)
+        return BaselineFixResult(0, 0, plan.refused_modules)
 
     changed = [str(change.path) for change in plan.changes]
     before = _rule_counts(root, changed, analyze(changed), selector=selector, source=source)
@@ -305,7 +306,7 @@ def fix_baselined(
         pruned = baseline.prune_resolved(ledger, remaining)
         if pruned.removed:
             mutation.write_text(ledger, pruned.contents)
-    return BaselineFixResult(len(changed), pruned.removed)
+    return BaselineFixResult(len(changed), pruned.removed, plan.refused_modules)
 
 
 def _baselined_plan(policy: Policy, paths: Sequence[str], *, ledger: Path, selector: str, source: str) -> _FixPlan:
