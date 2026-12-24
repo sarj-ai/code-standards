@@ -41,7 +41,7 @@ def staged_analysis(root: Path) -> Callable[[], ToolReport | None]:
         if early is not None and early.root == root:
             try:
                 report = early.receive()
-            except EOFError:
+            except EOFError, OSError:
                 report = None
             if isinstance(report, ToolReport):
                 return report

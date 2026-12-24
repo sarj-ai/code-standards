@@ -735,11 +735,13 @@ def _send_nothing(_sender: object, _root: Path) -> None:
     return
 
 
-def test_early_repository_process_supplies_one_staged_report(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_staged_check_reports_from_the_early_repository_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     _typed_policy_repository(tmp_path, include_warnings=True, rule_id=_OPERATIONAL_TEST_RULE)
-    (tmp_path / "app.test.mts").write_text("export {};\n", encoding="utf-8")
-    subprocess.run(("git", "add", "app.test.mts"), cwd=tmp_path, check=True)
-    expected = repo_standards.analyze(tmp_path, staged=True)
+    (tmp_path / ".github/scripts").mkdir(parents=True)
+    (tmp_path / ".github/scripts/app.test.mts").write_text("export {};\n", encoding="utf-8")
+    subprocess.run(("git", "add", ".github/scripts/app.test.mts"), cwd=tmp_path, check=True)
     inline: list[bool] = []
 
     def analyze_inline(_root: Path, *, staged: bool) -> None:
@@ -748,13 +750,13 @@ def test_early_repository_process_supplies_one_staged_report(tmp_path: Path, mon
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- tell a report from the started process apart from one read in this process.
         repo_standards, "analyze", analyze_inline
     )
+    capsys.readouterr()
 
-    with repository_process.started(tmp_path):
-        assert repository_process.staged_analysis(tmp_path)() == expected
-        assert inline == []
-        assert repository_process.staged_analysis(tmp_path)() is None
+    assert main(["--root", str(tmp_path), "check", "--staged", "--format", "json"]) == 1
+    assert _OPERATIONAL_TEST_RULE in capsys.readouterr().out
+    assert inline == []
     assert repository_process.staged_analysis(tmp_path)() is None
-    assert inline == [True, True]
+    assert inline == [True]
 
 
 def test_repository_checks_run_inline_when_the_early_process_sends_nothing(
