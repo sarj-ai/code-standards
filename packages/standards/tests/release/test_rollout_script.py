@@ -82,7 +82,7 @@ def test_unavailable_process_groups_retain_original_runner(
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- exercises the portable fallback without changing the operating system.
         rollout, "SUPPORTS_VERIFICATION_PROCESS_GROUPS", False
     )
-    with rollout.consumer_verification_runner(consumer(), runner, "a" * 40) as selected:
+    with rollout.consumer_verification_runner(consumer(), runner, "a" * 40, upgrade_paths=frozenset()) as selected:
         assert selected is runner
 
 
@@ -1444,6 +1444,22 @@ def managed_open_pr_payload(
     )
 
 
+def moved_base_sha(base_sha: str, moved_path: str) -> str:
+    return "c" * 40 if moved_path else base_sha
+
+
+def moved_base_comparison(moved_path: str) -> str:
+    return json.dumps({"status": "ahead", "files": [{"filename": moved_path}]})
+
+
+def assert_never_published(commands: Sequence[tuple[str, ...]]) -> None:
+    assert not any(command[:2] == ("gh", "pr") or "push" in command for command in commands)
+
+
+def assert_auto_merge_left_off(commands: Sequence[tuple[str, ...]]) -> None:
+    assert not any(command[:3] == ("gh", "pr", "merge") for command in commands)
+
+
 def live_base_ref_payload(base_sha: str, *, moves: bool = False, runs: int = 1, early: bool = False) -> str:
     if moves and (runs or early):
         base_sha = "c" * 40
@@ -1583,7 +1599,7 @@ class TestStatus:
         runner = FakeRunner([(returncode, response)])
 
         with pytest.raises(rollout.RolloutError) as raised:
-            rollout.assert_consumer_base_current(consumer(), "a" * 40, runner)
+            rollout.assert_consumer_base_current(consumer(), "a" * 40, runner, upgrade_paths=frozenset())
 
         assert type(raised.value) is rollout.RolloutError
         assert str(raised.value) == expected_detail
@@ -1900,7 +1916,7 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         (
             "returncodes",
             "dirty_runs",
-            "target_moves",
+            "moved_path",
             "head_refreshes",
             "auto_merge",
             "expected_state",
@@ -1908,14 +1924,16 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
             "early_move",
         ),
         [
-            ((1, 0), frozenset({1}), False, True, False, "pr-open", 2, False),
-            ((1,), frozenset[int](), False, True, False, "blocked", 1, False),
-            ((0, 0), frozenset({1}), False, True, False, "pr-open", 2, False),
-            ((0, 0), frozenset({1, 2}), False, True, False, "blocked", 2, False),
-            ((0,), frozenset[int](), True, True, True, "missing", 1, False),
-            ((0,), frozenset[int](), False, False, True, "missing", 1, False),
-            ((0,), frozenset[int](), False, True, True, "pr-open", 1, False),
-            ((0,), frozenset[int](), True, True, True, "missing", 0, True),
+            ((1, 0), frozenset({1}), "", True, False, "pr-open", 2, False),
+            ((1,), frozenset[int](), "", True, False, "blocked", 1, False),
+            ((0, 0), frozenset({1}), "", True, False, "pr-open", 2, False),
+            ((0, 0), frozenset({1, 2}), "", True, False, "blocked", 2, False),
+            ((0,), frozenset[int](), "docs/readme.md", True, True, "missing", 1, False),
+            ((1,), frozenset[int](), "docs/readme.md", True, True, "blocked", 1, False),
+            ((0,), frozenset[int](), "bootstrap.sh", True, True, "restarted", 1, False),
+            ((0,), frozenset[int](), "", False, True, "missing", 1, False),
+            ((0,), frozenset[int](), "", True, True, "pr-open", 1, False),
+            ((0,), frozenset[int](), "uv.lock", True, True, "restarted", 0, True),
         ],
     )
     def test_verification_autofix_amends_a_clean_candidate_once(
@@ -1926,7 +1944,7 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         *,
         returncodes: tuple[int, ...],
         dirty_runs: frozenset[int],
-        target_moves: bool,
+        moved_path: str,
         head_refreshes: bool,
         auto_merge: bool,
         expected_state: str,
@@ -2016,15 +2034,13 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
                     "repos/example/consumer/pulls?state=closed&head=example%3Astandards-rollout%2Fcurrent&base=main&per_page=100",
                 ):
                     return subprocess.CompletedProcess(rendered, 0, "[]", "")
-                if rendered[:3] == ("gh", "repo", "clone"):
+                if rendered[:3] in {("gh", "repo", "clone"), ("git", "fetch", "origin")}:
                     return subprocess.CompletedProcess(rendered, 0, "", "")
                 if rendered[:4] == ("git", "-c", "core.hooksPath=/dev/null", "push"):
                     self.push_environments.append(env)
                     return subprocess.CompletedProcess(rendered, 0, "", "")
-                if rendered == ("git", "fetch", "origin", "main"):
-                    return subprocess.CompletedProcess(rendered, 0, "", "")
                 if rendered == ("git", "rev-parse", "FETCH_HEAD"):
-                    return subprocess.CompletedProcess(rendered, 0, base_sha + "\n", "")
+                    return subprocess.CompletedProcess(rendered, 0, moved_base_sha(base_sha, moved_path) + "\n", "")
                 if rendered[:3] == ("gh", "pr", "create"):
                     return subprocess.CompletedProcess(rendered, 0, "https://github.com/example/consumer/pull/1\n", "")
                 if rendered[:3] == ("gh", "pr", "merge"):
@@ -2057,9 +2073,11 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
                     )
                 if rendered == ("gh", "api", "repos/example/consumer/git/ref/heads%2Fmain"):
                     payload = live_base_ref_payload(
-                        base_sha, moves=target_moves, runs=self.verification_runs, early=early_move
+                        base_sha, moves=bool(moved_path), runs=self.verification_runs, early=early_move
                     )
                     return subprocess.CompletedProcess(rendered, 0, payload, "")
+                if rendered[:2] == ("gh", "api") and rendered[2].startswith("repos/example/consumer/compare/"):
+                    return subprocess.CompletedProcess(rendered, 0, moved_base_comparison(moved_path), "")
                 if "uvx" in rendered and rendered[-1] == "--version":
                     return subprocess.CompletedProcess(rendered, 0, "code-standards 5.8.1", "")
                 if "update" in rendered:
@@ -2185,13 +2203,12 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
             rollout, "pull_request", managed_pull_request
         )
 
-        if early_move:
-            with pytest.raises(rollout.RolloutError, match=r"base moved.*before verification"):
+        if expected_state == "restarted":
+            with pytest.raises(rollout.ConsumerBaseMovedError, match=f"changed upgrade inputs: {moved_path}"):
                 rollout.apply_one(selected_consumer, "5.8.1", runner)
-            assert runner.doctor_runs == 0
-            assert runner.verification_runs == 0
-            assert runner.push_environments == []
-            assert runner.commands[-1] == ("gh", "api", "repos/example/consumer/git/ref/heads%2Fmain")
+            assert runner.doctor_runs == expected_verification_runs
+            assert runner.verification_runs == expected_verification_runs
+            assert_never_published(runner.commands)
             return
 
         result = rollout.apply_one(selected_consumer, "5.8.1", runner)
@@ -2250,14 +2267,15 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         assert "## Risk and rollback" in pull_request_body
         if dirty_runs == frozenset({1, 2}):
             assert "did not converge" in pull_request_body
-        if target_moves:
+        if moved_path:
+            assert_auto_merge_left_off(runner.commands)
+        if moved_path and expected_state == "missing":
             assert base_sha in result.detail
             assert "c" * 40 in result.detail
             assert runner.commands[-1] == ("gh", "api", "repos/example/consumer/git/ref/heads%2Fmain")
-            assert not any(command[:3] == ("gh", "pr", "merge") for command in runner.commands)
         if not head_refreshes:
             assert "has not refreshed to the pushed commit" in result.detail
-            assert not any(command[:3] == ("gh", "pr", "merge") for command in runner.commands)
+            assert_auto_merge_left_off(runner.commands)
         if auto_merge and expected_state == "pr-open":
             merge_command = next(command for command in runner.commands if command[:3] == ("gh", "pr", "merge"))
             validated_sha = subprocess.run(
@@ -2274,7 +2292,7 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         base_sha = "a" * 40
         runner = FakeRunner([(0, ""), (0, base_sha)])
 
-        rollout.assert_consumer_base_unchanged(tmp_path, consumer(), base_sha, runner)
+        rollout.assert_consumer_base_unchanged(tmp_path, consumer(), base_sha, runner, upgrade_paths=frozenset())
 
         assert runner.commands == [
             ("git", "fetch", "origin", "main"),
@@ -2284,10 +2302,10 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
     def test_pre_push_base_recheck_rejects_target_movement(self, tmp_path: Path) -> None:
         old_base = "a" * 40
         live_base = "b" * 40
-        runner = FakeRunner([(0, ""), (0, live_base)])
+        runner = FakeRunner([(0, ""), (0, live_base), (0, '{"status": "diverged", "files": []}')])
 
         with pytest.raises(rollout.RolloutError, match="consumer base moved") as caught:
-            rollout.assert_consumer_base_unchanged(tmp_path, consumer(), old_base, runner)
+            rollout.assert_consumer_base_unchanged(tmp_path, consumer(), old_base, runner, upgrade_paths=frozenset())
 
         assert old_base in str(caught.value)
         assert live_base in str(caught.value)
@@ -2297,7 +2315,7 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         runner = FakeRunner([(0, ""), (0, "short")])
 
         with pytest.raises(rollout.RolloutError, match="did not resolve to a full commit SHA"):
-            rollout.assert_consumer_base_unchanged(tmp_path, consumer(), "a" * 40, runner)
+            rollout.assert_consumer_base_unchanged(tmp_path, consumer(), "a" * 40, runner, upgrade_paths=frozenset())
 
     def test_identical_patch_on_the_same_base_keeps_the_remote_head_without_pushing(self, tmp_path: Path) -> None:
         base_sha, previous_sha, head_sha, tree_sha = "a" * 40, "b" * 40, "c" * 40, "d" * 40
@@ -2305,7 +2323,14 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         runner = FakeRunner([(0, ""), (0, base_sha), (0, head_sha), (0, tree_sha)])
 
         pushed = rollout.push_rollout_head(
-            tmp_path, consumer(), preparation, base_sha, runner, version="5.8.1", environment={}
+            tmp_path,
+            consumer(),
+            preparation,
+            base_sha,
+            runner,
+            version="5.8.1",
+            environment={},
+            upgrade_paths=frozenset(),
         )
 
         assert pushed == previous_sha
@@ -2345,7 +2370,14 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         runner = FakeRunner([(0, ""), (0, base_sha), (0, head_sha), (0, tree_sha), (0, "")])
 
         pushed = rollout.push_rollout_head(
-            tmp_path, consumer(), preparation, base_sha, runner, version="5.8.1", environment={"PATH": "/tools"}
+            tmp_path,
+            consumer(),
+            preparation,
+            base_sha,
+            runner,
+            version="5.8.1",
+            environment={"PATH": "/tools"},
+            upgrade_paths=frozenset(),
         )
 
         assert pushed == head_sha
