@@ -11,7 +11,7 @@ export const NO_RAW_ENV_DOCUMENTATION = {
     "Define a Zod settings schema, call SettingsSchema.parse(process.env) once at startup, and export or inject that single parsed settings object. Use Pydantic/Pydantic Settings for the equivalent Python boundary. Required values must fail before remote effects; preserve independent security policy and existing optional defaults.",
   category: "correctness",
   limitations: [
-    "Host markers, assignment targets, tests, ordinary scripts and build config retain their policy exemptions. Boundary-named modules, including env.mjs and settings.ts, are checked and accept any proven parse; elsewhere a proven flow must end in a parse or loader call whose (awaited) result initializes a module-scope const. Native named process env imports and simple const { env } = process aliases follow the same read policy; foreign, type-only, shadowed and mutable sources are not inferred.",
+    "Host markers, assignment targets, tests, ordinary scripts and build config retain their policy exemptions. Boundary-named modules, including env.mjs and settings.ts, are checked and accept any proven parse; elsewhere a proven flow must end in a parse or loader call whose (awaited) result initializes a module-scope const, or start in an environment loader. An environment loader is a module-level function declaration or const-held function (inline default exports are not followed) whose only parameter is a plain identifier defaulting to the whole environment, and whose every read of it passes it unchanged as the first argument of a parse or loader call in its own body. Raw field reads, returns, aliases, nested closures, further parameters, single-variable defaults, methods and callbacks keep the startup policy. How often a loader is called is not checked. Native named process env imports and simple const { env } = process aliases follow the same read policy; foreign, type-only, shadowed and mutable sources are not inferred.",
     "Each raw value must reach a parse/safeParse argument or supported environment loader, directly or through stable nonexported const aliases whose every use reaches validation. Directly awaited parseAsync/safeParseAsync calls also count; unawaited promises or later await-through-alias flows do not. Conditional tests and logical-and conditions are control inputs, not the parsed result, except a truthiness or undefined/null/\"\" presence test of a stable alias that a value arm of the same conditional also selects; value arms and existing nullish/logical-or defaults remain supported. A value returned by a stable nonexported synchronous same-file function reaches validation when every direct call does.",
     "Simple nonexported const object patterns may select static keys into plain identifier bindings when every ordinary read of each selected field reaches validation. Type-only references are ignored. Native whole-environment host marker keys retain their exemptions, including through stable aliases; an arbitrary raw field with a marker-shaped property does not. Unused, unparsed, escaping or later-written ordinary fields fail the proof. Opaque computed keys, defaults, rest and nested patterns remain unsupported.",
     "Renamed value imports of createEnv from @t3-oss/env-core or @t3-oss/env-nextjs retain loader ownership. Existing unresolved project parse/safeParse and legacy createEnv protocols remain accepted; this is not a proof of their implementation. A narrowly proven private identity adapter only forwards its input: that input must still reach an actual parser.",
@@ -249,6 +249,38 @@ export const NO_RAW_ENV_DOCUMENTATION = {
         },
       ],
       focusPath: "src/instrumentation-config.ts",
+      expectedCount: 0,
+      public: true,
+    },
+    {
+      id: "environment-loader-raw-field",
+      scenarioId: "environment-loader",
+      title: "A loader that also returns a raw field does not validate its environment",
+      outcome: "match",
+      files: [
+        {
+          path: "src/config.ts",
+          source:
+            'import { z } from "zod";\nconst SettingsSchema = z.object({ API_ORIGIN: z.url() });\nexport function loadConfig(environment: NodeJS.ProcessEnv = process.env) {\n  const settings = SettingsSchema.parse(environment);\n  return { origin: settings.API_ORIGIN, token: environment["API_TOKEN"] };\n}',
+        },
+      ],
+      focusPath: "src/config.ts",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "environment-loader-parsed",
+      scenarioId: "environment-loader",
+      title: "A loader can take the environment as its one parameter and parse it",
+      outcome: "no-match",
+      files: [
+        {
+          path: "src/config.ts",
+          source:
+            'import { z } from "zod";\nconst SettingsSchema = z.object({ API_ORIGIN: z.url(), API_TOKEN: z.string().min(1) });\nexport function loadConfig(environment: NodeJS.ProcessEnv = process.env) {\n  const settings = SettingsSchema.parse(environment);\n  return { origin: settings.API_ORIGIN, token: settings.API_TOKEN };\n}',
+        },
+      ],
+      focusPath: "src/config.ts",
       expectedCount: 0,
       public: true,
     },

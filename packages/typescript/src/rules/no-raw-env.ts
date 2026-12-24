@@ -27,7 +27,7 @@ import { findVariable, getPropertyName } from "../utils/static-string.js";
 /** Build / test / tooling config: `vite.config.ts`, `vitest.config.mts`, `playwright.config.ts`. */
 const CONFIG_FILE_RE = /(^|[\\/])[\w.-]+\.config\.[cm]?[jt]sx?$/;
 
-/** Any proven parse validates here; elsewhere only a module-scope startup parse does. */
+/** Any proven parse validates here; elsewhere only a module-scope startup parse or an environment loader does. */
 const ENV_BOUNDARY_FILE_RE =
   /(^|[\\/])(?:env|settings|client-env|server-env|client-settings|server-settings)\.[cm]?[jt]sx?$/;
 
@@ -152,6 +152,8 @@ function reachesValidation(
     }
     case "VariableDeclarator":
       return parent.init === node && validatedAlias(parent, sourceCode, seen, depth, flow);
+    case "AssignmentPattern":
+      return parent.right === node && loaderParsesEnvironment(parent, sourceCode);
     case "MemberExpression":
       return (
         parent.object === node && reachesValidation(parent, sourceCode, seen, depth + 1, flow)
@@ -214,6 +216,74 @@ const FUNCTION_TYPES: ReadonlySet<string> = new Set([
   "FunctionExpression",
   "ArrowFunctionExpression",
 ]);
+
+/** A module-level loader takes the whole environment as its only input and hands it, whole, to a parser. */
+function loaderParsesEnvironment(
+  pattern: Extract<Node, { type: "AssignmentPattern" }>,
+  sourceCode: SourceCode,
+): boolean {
+  const loader = parentOf(pattern);
+  if (
+    pattern.left.type !== "Identifier" ||
+    loader === null ||
+    moduleFunctionArity(loader) !== 1 ||
+    !isWholeEnvironment(pattern.right, sourceCode)
+  )
+    return false;
+  const variable = stableAliasBinding(pattern.left, sourceCode, new Set());
+  const reads =
+    variable?.references.filter((ref) => ref.isRead() && !typeOnlyReference(ref)) ?? [];
+  return (
+    reads.length > 0 &&
+    reads.length <= 128 &&
+    reads.every((ref) => {
+      const input = outerExpression(ref.identifier);
+      const call = parentOf(input);
+      return (
+        call?.type === "CallExpression" &&
+        call.arguments[0] === input &&
+        !isClosedIdentityAdapter(call, sourceCode) &&
+        isValidationCall(call, sourceCode) &&
+        enclosingFunction(call) === loader
+      );
+    })
+  );
+}
+
+function enclosingFunction(node: Node): Node | null {
+  let owner = parentOf(node);
+  for (let ancestors = 64; owner !== null && !FUNCTION_TYPES.has(owner.type); ancestors--) {
+    if (ancestors <= 0) return null;
+    owner = parentOf(owner);
+  }
+  return owner;
+}
+
+/** Count the parameters of a function the module itself declares; callbacks, methods and nested helpers have none. */
+function moduleFunctionArity(node: Node): number | null {
+  let declaration: Node | null;
+  switch (node.type) {
+    case "FunctionDeclaration":
+      declaration = node;
+      break;
+    case "FunctionExpression":
+    case "ArrowFunctionExpression": {
+      const declarator = parentOf(node);
+      if (declarator?.type !== "VariableDeclarator" || declarator.init !== node) return null;
+      declaration = parentOf(declarator);
+      if (declaration?.type !== "VariableDeclaration" || declaration.kind !== "const") return null;
+      break;
+    }
+    default:
+      return null;
+  }
+  if (node.generator || declaration === null) return null;
+  const owner = parentOf(declaration);
+  return owner?.type === "Program" ||
+    (owner?.type === "ExportNamedDeclaration" && parentOf(owner)?.type === "Program")
+    ? node.params.length
+    : null;
+}
 
 /** A returned value reaches validation when every call of its stable private helper does. */
 function helperResultValidated(
