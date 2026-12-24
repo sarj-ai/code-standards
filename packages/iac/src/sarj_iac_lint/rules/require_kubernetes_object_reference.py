@@ -29,7 +29,9 @@ _MANIFEST = "kubernetes_manifest"
 _ADDRESS_PARTS = 2
 _PER_INSTANCE = re.compile(r"\b(?:each|count)\.")
 _CERT_MANAGER = "cert-manager.io"
-_CLUSTER_SCOPED = frozenset({"ClusterIssuer", "ClusterSecretStore"})
+_GATEWAY_API = "gateway.networking.k8s.io"
+_GATEWAY_KINDS = frozenset({"Gateway", "GatewayClass"})
+_CLUSTER_SCOPED = frozenset({"ClusterIssuer", "ClusterSecretStore", "GatewayClass"})
 _OWNERS: Final[Mapping[str, str]] = {
     "kubernetes_config_map": "ConfigMap",
     "kubernetes_config_map_v1": "ConfigMap",
@@ -39,12 +41,14 @@ _OWNERS: Final[Mapping[str, str]] = {
     "kubernetes_persistent_volume_claim_v1": "PersistentVolumeClaim",
     "kubernetes_secret": "Secret",
     "kubernetes_secret_v1": "Secret",
+    "kubernetes_service": "Service",
     "kubernetes_service_account": "ServiceAccount",
     "kubernetes_service_account_v1": "ServiceAccount",
+    "kubernetes_service_v1": "Service",
     "kubernetes_stateful_set": "StatefulSet",
     "kubernetes_stateful_set_v1": "StatefulSet",
 }
-_MANIFEST_OWNERS = frozenset({*_OWNERS.values(), "Issuer", "SecretStore", *_CLUSTER_SCOPED})
+_MANIFEST_OWNERS = frozenset({*_OWNERS.values(), "Gateway", "Issuer", "SecretStore", *_CLUSTER_SCOPED})
 _REFERENCES: Final[Mapping[str, tuple[str, ...]]] = {
     "config_map": ("ConfigMap", "name"),
     "config_map_key_ref": ("ConfigMap", "name"),
@@ -64,6 +68,14 @@ _MANIFEST_REFERENCES: Final[Mapping[str, tuple[str, ...]]] = {
     "secretRef": ("Secret", "name"),
 }
 _KIND_REFERENCES = frozenset({"issuerRef", "scaleTargetRef", "scale_target_ref", "secretStoreRef"})
+_NAME_FIELDS: Final[Mapping[str, str]] = {"gatewayClassName": "GatewayClass", "serviceAccountName": "ServiceAccount"}
+_GATEWAY_DEFAULT_KINDS: Final[Mapping[str, str]] = {
+    "backendRefs": "Service",
+    "certificateRefs": "Secret",
+    "parentRefs": "Gateway",
+    "targetRef": "",
+    "targetRefs": "",
+}
 _OPEN = frozenset("{[(")
 _CLOSE = frozenset("}])")
 
@@ -96,6 +108,7 @@ class _Reference:
     kind: str
     name: str
     at: Attribute
+    namespace: str | None = None
 
 
 def _store_and_secret(name: str, tail: str) -> str:
@@ -130,12 +143,14 @@ class RequireKubernetesObjectReference(Rule):
             (
                 "Only plain string names are compared, and only with an object of the same kind in the same module directory whose "
                 "namespace expression and provider alias are written the same way. A name that two resources declare is skipped, and so "
-                "are a namespace that reads each or count, metadata that is not a plain object and a reference with a namespace of its own."
+                "are a namespace that reads each or count and metadata that is not a plain object. A reference with a namespace of its own is "
+                "compared by that namespace in Gateway API fields and skipped elsewhere."
             ),
             (
                 "Read are environment and volume sources for Secrets, ConfigMaps and volume claims, service account names, scale "
-                "targets, secret stores and issuers with a written kind. Role bindings, Ingress backends, Gateway routes, image pull "
-                "secrets, a dynamic block that is itself the reference, YAML text, Helm values and module inputs are not."
+                "targets, secret stores and issuers with a written kind, and in manifests gatewayClassName, parentRefs, backendRefs, "
+                "certificateRefs and targetRef. Role bindings, Ingress backends, image pull secrets, parametersRef, a dynamic block "
+                "that is itself the reference, YAML text, Helm values and module inputs are not."
             ),
             "A Secret counts as declared by a Secret, by an ExternalSecret that owns its target, or by a Certificate. The last two are skipped when their spec or target is not a plain object.",
             "A declaration with count is matched only by a resource with the same count expression. Those with for_each are skipped.",
@@ -209,11 +224,11 @@ def _name(parts: Sequence[str]) -> str | None:
 
 
 def _target(block: Block, reference: _Reference) -> _Object | None:
-    return _object(block, reference.kind, reference.name)
+    return _object(block, reference.kind, reference.name, reference.namespace)
 
 
-def _object(block: Block, kind: str, name: str) -> _Object | None:
-    namespace = "" if kind in _CLUSTER_SCOPED else _namespace(block)
+def _object(block: Block, kind: str, name: str, foreign: str | None = None) -> _Object | None:
+    namespace = "" if kind in _CLUSTER_SCOPED else foreign or _namespace(block)
     if namespace is None or _PER_INSTANCE.search(namespace) is not None:
         return None
     return _Object(kind, name, namespace, _text(block.attribute("provider")) or "")
@@ -281,6 +296,8 @@ def _manifest_owner(block: Block) -> _Declaration | None:
         if "name" in target:
             parts, field = target["name"], "manifest.spec.target.name"
     name = _name(parts)
+    if kind in _GATEWAY_KINDS and not (_name(manifest.get("apiVersion", ())) or "").startswith(f"{_GATEWAY_API}/"):
+        return None
     return None if kind not in _MANIFEST_OWNERS or name is None else _Declaration(kind, name, field)
 
 
@@ -316,18 +333,42 @@ def _manifest_references(attribute: Attribute) -> Iterator[_Reference]:
         if parts[index + 1] not in {"=", ":"}:
             continue
         key = literal_string(part) or part
-        if key == "serviceAccountName":
+        if (named := _NAME_FIELDS.get(key)) is not None:
             compared = parts[index + 3 : index + 4] in {("==",), ("!=",)}
-            kind, name = "ServiceAccount", None if compared else literal_string(parts[index + 2])
+            if not compared and (name := literal_string(parts[index + 2])) is not None:
+                yield _Reference(key, named, name, attribute)
+        elif (default := _GATEWAY_DEFAULT_KINDS.get(key)) is not None:
+            yield from _gateway_references(key, default, _group(parts, index + 2), attribute)
         elif key in _MANIFEST_REFERENCES or key in _KIND_REFERENCES:
-            members = _members(_group(parts, index + 2))
-            kind, *fields = _MANIFEST_REFERENCES.get(key, (_name(members.get("kind", ())) or "", "name"))
-            foreign = key == "issuerRef" and _name(members.get("group", (f'"{_CERT_MANAGER}"',))) != _CERT_MANAGER
-            name = None if foreign or "namespace" in members else _referenced_name(members, fields)
-        else:
-            continue
-        if name is not None:
-            yield _Reference(key, kind, name, attribute)
+            yield from _object_reference(key, _members(_group(parts, index + 2)), attribute)
+
+
+def _object_reference(key: str, members: Mapping[str, tuple[str, ...]], attribute: Attribute) -> Iterator[_Reference]:
+    kind, *fields = _MANIFEST_REFERENCES.get(key, (_name(members.get("kind", ())) or "", "name"))
+    foreign = key == "issuerRef" and _name(members.get("group", (f'"{_CERT_MANAGER}"',))) != _CERT_MANAGER
+    if not foreign and "namespace" not in members and (name := _referenced_name(members, fields)) is not None:
+        yield _Reference(key, kind, name, attribute)
+
+
+def _gateway_references(key: str, default: str, value: tuple[str, ...], attribute: Attribute) -> Iterator[_Reference]:
+    for start in _object_starts(value):
+        members = _members(_group(value, start))
+        kind = _name(members["kind"]) if "kind" in members else default
+        name = _name(members.get("name", ()))
+        foreign = kind in _GATEWAY_KINDS and _name(members.get("group", (f'"{_GATEWAY_API}"',))) != _GATEWAY_API
+        if kind and name is not None and not foreign:
+            yield _Reference(key, kind, name, attribute, "".join(members.get("namespace", ())) or None)
+
+
+def _object_starts(value: tuple[str, ...]) -> tuple[int, ...]:
+    if value[:1] != ("[",):
+        return (0,) if value[:1] == ("{",) else ()
+    depth, starts = 0, list[int]()
+    for index, part in enumerate(value):
+        if part == "{" and depth == 1:
+            starts.append(index)
+        depth += (part in _OPEN) - (part in _CLOSE)
+    return tuple(starts)
 
 
 def _referenced_name(members: Mapping[str, tuple[str, ...]], fields: Sequence[str]) -> str | None:
