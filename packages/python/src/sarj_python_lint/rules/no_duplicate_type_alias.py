@@ -22,10 +22,11 @@ from sarj_python_lint.rules._paths import is_test_path
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._alias_structures import AliasDefinition
-    from sarj_python_lint.rules._project_index import ProjectIndexSet
+    from sarj_python_lint.rules._project_index import SourceUnit
 
 
 _SHARED_FILES: Final[Mapping[str, str]] = {
@@ -49,8 +50,8 @@ class NoDuplicateTypeAlias(ProjectRule):
         limitations=(
             "Compares module-level aliases (type statements, TypeAlias annotations and plain assignments of Annotated, Optional or Union) in non-test, non-generated modules of the analyzed project. Imported names are compared by their qualified origin and keyword order is ignored.",
             "Both the name and the structure must match: differently named aliases with equal structure can mark distinct domains, such as two NewType-like identifiers over the same constraint. A module-level name inside the alias is followed to its definition when it has one plain definition; relative and wildcard imports and names bound in other ways are compared as written. Literal aliases are left to prefer-named-literal-alias.",
-            "Copies are ordered so that a module comes after the copies it already imports from and after those only it can import, then by dotted module name. Each copy after the first is reported with an earlier one it can import, so a chain of distributions can name more than one home. Inside an existing import cycle, or when a cycle would pass through a third module, the named home may not be importable.",
-            "A module can import a copy in its own distribution or in a distribution its [project] dependencies declare. A nested pyproject.toml marks a separate distribution. A copy in a `scripts` directory is offered only to modules in that directory. Otherwise the copy is not reported.",
+            "A copy is reported with the first matching definition, by dotted module name, that its module can import: one in its own distribution or in a distribution its [project] dependencies declare. Within one distribution every copy after the first is reported; across distributions the dependent one is. Copies in distributions that cannot import each other are not reported. A nested pyproject.toml, setup.cfg or setup.py marks a separate distribution.",
+            "Existing imports are not considered, so the named module may already import this one. Move the definition first when another module is the better home.",
         ),
         examples={
             "redeclared-alias": RuleExample(
@@ -94,11 +95,11 @@ class NoDuplicateTypeAlias(ProjectRule):
         if not local_aliases or project is None or (unit := project.unit(context.path)) is None or unit.module is None:
             return []
         definitions = project_aliases_for_names(project, frozenset(name for name, _, _ in local_aliases))
-        homes = _Homes(context, project)
+        comparer = DefinitionComparer(project)
         findings: list[Diagnostic] = []
         for name, value, statement in local_aliases:
             copies = [item for item in definitions.get(structure(value, imports), ()) if item.name == name]
-            if (shared := homes.shared(copies, unit.module)) is None:
+            if (shared := _shared(context, comparer, unit, copies)) is None:
                 continue
             findings.append(
                 Diagnostic(
@@ -113,57 +114,30 @@ class NoDuplicateTypeAlias(ProjectRule):
         return findings
 
 
-@final
-class _Homes:
-    def __init__(self, context: PythonFileContext, project: ProjectIndexSet) -> None:
-        self._session = context.session
-        self._project = project
-        self._comparer = DefinitionComparer(project)
-
-    def shared(self, copies: Sequence[AliasDefinition], module: str) -> AliasDefinition | None:
-        if (own := next((item for item in copies if item.module == module), None)) is None:
-            return None
-        same = [
+def _shared(
+    context: PythonFileContext, comparer: DefinitionComparer, own: SourceUnit, copies: Sequence[AliasDefinition]
+) -> AliasDefinition | None:
+    return next(
+        (
             item
             for item in copies
-            if item is own or (item.module != module and self._comparer.same_definition(own.path, item.path, own.name))
-        ]
-        homes = [item for item in self._before(own, same) if self._can_import(own, item)]
-        return next((item for item in homes if self._imports_from(own, item)), homes[0] if homes else None)
+            if item.path != own.path
+            and _can_import(context, own.path, source=item.path)
+            and (item.module < (own.module or "") or not _can_import(context, item.path, source=own.path))
+            and comparer.same_definition(own.path, item.path, item.name)
+        ),
+        None,
+    )
 
-    def _before(self, own: AliasDefinition, copies: Sequence[AliasDefinition]) -> list[AliasDefinition]:
-        earlier: list[AliasDefinition] = []
-        pending = sorted(copies, key=lambda item: item.module)
-        while (following := self._first(pending)) is not own:
-            earlier.append(following)
-            pending = [item for item in pending if item is not following]
-        return earlier
 
-    def _first(self, pending: Sequence[AliasDefinition]) -> AliasDefinition:
-        return next((item for item in pending if not any(self._follows(item, other) for other in pending)), pending[0])
-
-    def _follows(self, copy: AliasDefinition, other: AliasDefinition) -> bool:
-        return (self._can_import(copy, other) and not self._can_import(other, copy)) or (
-            self._imports_from(copy, other) and not self._imports_from(other, copy)
-        )
-
-    def _can_import(self, copy: AliasDefinition, shared: AliasDefinition) -> bool:
-        if shared.path.parent.name == "scripts" and copy.path.parent != shared.path.parent:
-            return False
-        facts = self._session.first_party
-        own = distribution_root(copy.path, facts=facts)
-        return (
-            own is None
-            or own == distribution_root(shared.path, facts=facts)
-            or self._session.nominal_project.owns_source(copy.path, shared.path, facts)
-        )
-
-    def _imports_from(self, copy: AliasDefinition, shared: AliasDefinition) -> bool:
-        unit = self._project.unit(copy.path)
-        return unit is not None and any(
-            shared.module in {reference.module, f"{reference.module}.{reference.name}"}
-            for reference in unit.imports.values()
-        )
+def _can_import(context: PythonFileContext, path: Path, *, source: Path) -> bool:
+    facts = context.session.first_party
+    root = distribution_root(path, facts=facts)
+    return (
+        root is None
+        or root == distribution_root(source, facts=facts)
+        or context.session.nominal_project.owns_source(path, source, facts)
+    )
 
 
 def _literal(value: ast.expr, imports: ImportIndex) -> bool:

@@ -104,32 +104,6 @@ def test_reports_only_a_copy_that_can_import_the_shared_one(
     assert _project(tmp_path, files) == [(f"{name}/{name}/types.py", 3, Severity.ERROR) for name in expected]
 
 
-def test_names_the_copy_another_copy_already_imports_from(tmp_path: Path) -> None:
-    files = {
-        "app/a_case.py": f"from app.b_base import Result\n{_NON_EMPTY}",
-        "app/b_base.py": f"{_NON_EMPTY}Result = str\n",
-    }
-    assert _project(tmp_path, files) == [("app/a_case.py", 4, Severity.ERROR)]
-
-
-def test_names_a_package_module_before_a_script(tmp_path: Path) -> None:
-    files = {"app/scripts/load.py": _NON_EMPTY, "app/scripts/save.py": _NON_EMPTY, "app/verifier.py": _NON_EMPTY}
-    assert _project(tmp_path, files) == [
-        ("app/scripts/load.py", 3, Severity.ERROR),
-        ("app/scripts/save.py", 3, Severity.ERROR),
-    ]
-
-
-def test_never_names_a_home_that_imports_the_copy(tmp_path: Path) -> None:
-    files = {
-        "app/a.py": f"{_NON_EMPTY}X = str\n",
-        "app/b.py": f"from app.a import X\n{_NON_EMPTY}Y = str\n",
-        "app/c.py": f"from app.b import Y\n{_NON_EMPTY}",
-        "app/d.py": f"from app.b import Y\n{_NON_EMPTY}",
-    }
-    assert [path for path, _, _ in _project(tmp_path, files)] == ["app/b.py", "app/c.py", "app/d.py"]
-
-
 def test_reports_each_copy_along_a_chain_of_distributions(tmp_path: Path) -> None:
     for name, dependency in (("aleaf", "'mid'"), ("mid", "'zbase'"), ("zbase", "")):
         (tmp_path / name).mkdir()
@@ -140,13 +114,11 @@ def test_reports_each_copy_along_a_chain_of_distributions(tmp_path: Path) -> Non
     assert [path for path, _, _ in _project(tmp_path, files)] == ["aleaf/aleaf/types.py", "mid/mid/types.py"]
 
 
-def test_does_not_confuse_modules_that_share_a_name(tmp_path: Path) -> None:
+def test_tells_apart_distributions_that_share_a_module_name(tmp_path: Path) -> None:
     for name in ("a", "b"):
         (tmp_path / name).mkdir()
         (tmp_path / name / "pyproject.toml").write_text(f'[project]\nname = "{name}"\n', encoding="utf-8")
-    files = {
-        "a/app/types.py": f"{_NON_EMPTY}Name = str\n",
-        "b/app/types.py": "Name = str\n",
-        "b/app/verifier.py": f"from app.types import Name\n{_NON_EMPTY}",
-    }
-    assert _project(tmp_path, files) == []
+    files = {"a/main.py": _NON_EMPTY, "b/main.py": _NON_EMPTY, "b/config.py": _NON_EMPTY}
+    expected = [("b/main.py", 3, Severity.ERROR)]
+    assert _project(tmp_path, files) == expected
+    assert _project(tmp_path, dict(reversed(files.items()))) == expected

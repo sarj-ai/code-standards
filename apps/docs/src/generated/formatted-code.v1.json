@@ -24414,7 +24414,7 @@
       "optionsSchemaSource": null
     },
     "python:no-duplicate-type-alias": {
-      "sourceSha256": "66b9fdf922bee783aba9db556b2825310bac309a425ccbd2559081067b24ce23",
+      "sourceSha256": "560859c86b964501d2244ac351d1767747ffe962d59d1b66b41b13c909030667",
       "examples": [
         {
           "expectedCount": 0,
