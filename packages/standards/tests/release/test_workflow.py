@@ -804,9 +804,9 @@ def test_release_fallback_requires_successful_terminal_ci(tmp_path: Path, filena
         check=False,
         timeout=10,
     )
-    assert (process.returncode == 0) is (
-        terminal in {"success", "package-success", "package-list-growing"}
-    ), process.stderr
+    assert (process.returncode == 0) is (terminal in {"success", "package-success", "package-list-growing"}), (
+        process.stderr
+    )
     assert ("waiting for the complete job list" in process.stdout) is list_grows
     calls = (tmp_path / "calls.jsonl").read_text().splitlines()
     expected = [

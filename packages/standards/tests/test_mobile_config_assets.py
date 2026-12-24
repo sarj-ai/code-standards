@@ -10,10 +10,10 @@ from sarj_standards.libs.yaml_boundary import parse_yaml
 _CONFIGS = Path(__file__).resolve().parents[1] / "src/sarj_standards/configs"
 _VERSIONS = {
     "detekt": "1.23.8",
-    "ktlint": "1.8.0",
+    "ktlint": "2.0.0",
     "mint": "0.18.0",
     "mobsfscan": "1.2.0",
-    "semgrep": "1.189.0",
+    "semgrep": "1.190.0",
     "swiftformat": "0.64.8",
     "swiftformat_commit": "907437ed88aae927eb2c29b9aeeeb203b5ae40ef",
     "swiftlint": "0.65.1",

@@ -7,7 +7,7 @@
  * keyed on the state whose cleanup revokes it covers committed values, but cannot own an allocation that never commits.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode, type SourceCode, type TsVariable } from "../types.js";
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
@@ -69,7 +69,7 @@ function inlinePublicationAfterAwait(allocation: ESTree.CallExpression): boolean
   const property = parentOf(argument);
   if (property?.type === "Property") {
     const object = parentOf(property);
-    if (object?.type !== "ObjectExpression" || plainKey(property as ESTree.ObjectProperty, argument) === null) return false;
+    if (object?.type !== "ObjectExpression" || plainKey(property as ObjectPropertyNode, argument) === null) return false;
     argument = outerExpression(object);
   }
   const setter = parentOf(argument);
@@ -194,7 +194,7 @@ function storedExpression(source: SourceCode, expr: Node): StoredUrl | null {
   if (parent?.type === "Property") {
     const object = parentOf(parent);
     if (object?.type !== "ObjectExpression") return null;
-    property = plainKey(parent as ESTree.ObjectProperty, value);
+    property = plainKey(parent as ObjectPropertyNode, value);
     if (property === null) return null;
     value = outerExpression(object);
     parent = parentOf(value);
@@ -236,7 +236,7 @@ function stateOfUseStateCall(source: SourceCode, call: ESTree.CallExpression): T
   return state !== undefined && stableValueBinding(state) ? state : null;
 }
 
-function plainKey(property: ESTree.ObjectProperty, value: Node): string | null {
+function plainKey(property: ObjectPropertyNode, value: Node): string | null {
   if (property.value !== value || property.computed || property.kind !== "init" || property.method) return null;
   const key = property.key;
   if (key.type === "Identifier") return key.name;

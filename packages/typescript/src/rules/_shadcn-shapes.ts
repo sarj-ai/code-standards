@@ -3,7 +3,7 @@
 import { readdirSync } from "node:fs";
 import { join } from "node:path";
 
-import type { ESTree, Node } from "../types.js";
+import type { ESTree, Node, ObjectPropertyNode } from "../types.js";
 import { forEachOwnAstChild, unwrapExpression } from "../utils/ast.js";
 import { unconditionalClasses } from "../utils/jsx-class-names.js";
 import { getPropertyName, staticString } from "../utils/static-string.js";
@@ -189,7 +189,7 @@ function localComponentExports(program: ESTree.Program): readonly { readonly loc
   });
 }
 
-function objectProperties(node: Node | undefined | null): readonly ESTree.ObjectProperty[] {
+function objectProperties(node: Node | undefined | null): readonly ObjectPropertyNode[] {
   const expression = node == null ? null : unwrapExpression(node);
   return expression?.type === "ObjectExpression"
     ? expression.properties.flatMap((property) => property.type === "Property" ? [property] : [])

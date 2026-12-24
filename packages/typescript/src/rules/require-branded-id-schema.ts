@@ -1,6 +1,6 @@
 /** @fileoverview require-branded-id-schema — preserve identifier roles at Zod parse boundaries. */
 
-import { defineRule, type Context, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
+import { defineRule, type Context, type ESTree, type Identifier, type Node, type ObjectPropertyNode, type SourceCode } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
@@ -157,8 +157,8 @@ function checkShape(shape: ESTree.ObjectExpression, context: Context): void {
 }
 
 /** A spread or unknown computed key can replace fields declared before it. */
-function directFields(shape: ESTree.ObjectExpression): Iterable<readonly [string, ESTree.ObjectProperty]> {
-  const fields = new Map<string, ESTree.ObjectProperty>();
+function directFields(shape: ESTree.ObjectExpression): Iterable<readonly [string, ObjectPropertyNode]> {
+  const fields = new Map<string, ObjectPropertyNode>();
   for (const property of shape.properties) {
     const key = property.type === "Property" ? getPropertyName(property) : null;
     if (property.type !== "Property" || key === null) {

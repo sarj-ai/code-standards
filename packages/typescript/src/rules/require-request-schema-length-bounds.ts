@@ -7,6 +7,7 @@ import {
   type ESTree,
   type Identifier,
   type Node,
+  type ObjectPropertyNode,
   type SourceCode,
   tsVariable,
   type TsVariable,
@@ -152,7 +153,7 @@ export default defineRule({
           namedDeclarators.push(node);
         }
       },
-      Property(node: ESTree.ObjectProperty) {
+      Property(node: ObjectPropertyNode) {
         if (!hasZodImport || getPropertyName(node) !== "request") return;
         const value = unwrapExpression(node.value);
         if (value.type === "ObjectExpression") collectRequestPropertySchemas(value, false, explicitCandidates);

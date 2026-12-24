@@ -4,7 +4,7 @@
  * Port of the 18.x `require-fetch-timeout` rule. Untyped.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode, type SourceCode } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { nativeFetchReference } from "../utils/native-fetch-reference.js";
@@ -75,7 +75,7 @@ function initSignalState(
   return state;
 }
 
-function hasUnprovedPrototype(property: ESTree.ObjectProperty): boolean {
+function hasUnprovedPrototype(property: ObjectPropertyNode): boolean {
   if (
     property.computed ||
     property.method ||

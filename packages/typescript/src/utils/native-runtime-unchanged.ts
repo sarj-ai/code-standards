@@ -1,6 +1,6 @@
 /** @fileoverview native-runtime-unchanged — invalidate local native semantics after visible mutation capabilities. */
 
-import type { ESTree, Node, SourceCode, TsReference, TsVariable } from "../types.js";
+import type { ESTree, Node, ObjectPropertyNode, SourceCode, TsReference, TsVariable } from "../types.js";
 import { tsReference } from "../types.js";
 import { forEachAstChild, outerExpression, parentOf } from "./ast.js";
 import { typeOnlyReference } from "./stable-value-binding.js";
@@ -27,7 +27,7 @@ export function nativeRuntimeUnchanged(sourceCode: Readonly<SourceCode>, name: "
   const changed = index.nodes.some((node) =>
     (node.type === "MemberExpression" && staticPropertyName(node, sourceCode) === "constructor") ||
     (name === "fetch" && node.type === "Property" && parentOf(node)?.type === "ObjectPattern" &&
-      staticPropertyName(node as ESTree.ObjectProperty, sourceCode) === "constructor") ||
+      staticPropertyName(node as ObjectPropertyNode, sourceCode) === "constructor") ||
     (name === "RegExp" && node.type === "Literal" && "regex" in node)) ||
     index.references.some((reference) => (name !== "fetch" || !typeOnlyReference(reference)) &&
       unsafeReference(reference.identifier, sourceCode, name, index));
@@ -141,7 +141,7 @@ function fetchProjection(node: Node, sourceCode: Readonly<SourceCode>, index: Ru
   if (declaration?.type !== "VariableDeclarator" || declaration.init !== node ||
     declaration.id.type !== "ObjectPattern" || declaration.id.properties.length !== 1) return false;
   const [property] = declaration.id.properties;
-  if (property?.type !== "Property" || staticPropertyName(property as ESTree.ObjectProperty, sourceCode) !== "fetch" ||
+  if (property?.type !== "Property" || staticPropertyName(property as ObjectPropertyNode, sourceCode) !== "fetch" ||
     property.value.type !== "Identifier") return false;
   const binding = stableConstBinding(property.value, sourceCode);
   return binding !== null && fetchAliasRead(binding, sourceCode, index);

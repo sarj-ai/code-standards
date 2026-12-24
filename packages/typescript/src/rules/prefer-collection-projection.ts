@@ -2,7 +2,7 @@
 
 import type { Comment, Fixer } from "@oxlint/plugins";
 
-import { defineRule, type ESTree, type Identifier, type Node, type Scope, type SourceCode, tsReference } from "../types.js";
+import { defineRule, type ESTree, type Identifier, type Node, type ObjectPropertyNode, type Scope, type SourceCode, tsReference } from "../types.js";
 import { forEachAstChild, forEachOwnAstChild, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
@@ -242,7 +242,7 @@ function hasConstructorAccess(source: Readonly<SourceCode>): boolean {
       (current.type === "MemberExpression" && staticPropertyName(current, source) === "constructor") ||
       (current.type === "Property" &&
         parentOf(current)?.type === "ObjectPattern" &&
-        staticPropertyName(current as ESTree.ObjectProperty, source) === "constructor")
+        staticPropertyName(current as ObjectPropertyNode, source) === "constructor")
     ) {
       found = true;
       break;

@@ -61,20 +61,20 @@
       "subpath": "next"
     }
   ],
-  "sourceLockSha256": "360c5199b6fcbe41dd98d7d4186d388ae6079021b2c3fcc1ed760e07d58e21f6",
+  "sourceLockSha256": "ad6f85e48dedc06a6621a1ceba77a00be1c666b7b126bdb9c1d8e292f24b0f15",
   "files": {
-    "effects.js": "b68a93f0e3828b30f77f3b24c54148b7bf96f302a929cb58922f680f9401e032",
-    "jsdoc-js.js": "fbc66004165bf3d14a542b91699822fdbfda5fb86d8c5eee9a977e71565c2060",
-    "next.js": "b701bb25486f4d21254c701f591758861992b85e5ab15390c1b8bab4fd6e7db0",
+    "effects.js": "a65d4b575de56890058391bba86d67e489d76afe71891314de6e154387100be7",
+    "jsdoc-js.js": "fa73e248647d70dbb18b7410ac35145d8e692f8ba9ea6e81337d8215a19e5a8b",
+    "next.js": "325734589e295b3ea71de62e4095f2ce27b4def7fe7b516d4fbbb021c1cd99b5",
     "node-test.js": "b7ec8fba5b388002c4e171dd6ab57dff007e0bfc6b75ecc2b6deb4a349058ace",
-    "playwright.js": "9dffed98f66b013b75dd18d82b28cc55a22c6eed835ed7f77d205f2fd499a500",
-    "query.js": "f70a09b054c95d36d6428d9af63d6528d0f36033f88d228350fc5f88890e4656",
-    "react-correctness.js": "b16b1f9023f3b9de2d8d029855035e73e5af33c4bea9288a85daa5ac5d5253e9",
-    "react-js.js": "0a8ac0ce339f7e30db50edf2a67d074f0db980793b5254c1bffb8595f5c3e47b",
-    "regexp.js": "faebe1bce53481ed81fb6ac58b8a505eaffe29a22606a24ef9ba9a623acf9e01",
+    "playwright.js": "dd6754e08fb040fcf4ff917d4604a43c403b21bec2e8d036258db77a69aa1edb",
+    "query.js": "b3e21a2e715a2db745cab229a07f7758334b58962d96e0a4310df45ff6c83997",
+    "react-correctness.js": "b0d18c66ff372b314d05cae656d593dea311cf618314afe09fea8cf4f98ba7af",
+    "react-js.js": "f17524cd1499bbe3c64e3aaefdf86a09a011e9206861dfe84924b76b7ee21460",
+    "regexp.js": "80ef5284939bb0817727ccde63fcaa177e13927b4c2cf89b8d673fa30eda73bd",
     "security.js": "eee0b8694a40f2bf99ea24bb437f8813a8597a679740a66984f05563ea54d776",
-    "testing-library.js": "c6787ed2199e04f6e1c10324cdc3cd14564cd2592aeb0c84de71de3e3faf5fe5",
-    "unicorn-js.js": "35208b9abdb35fb3a302d0e5767063f68fc149d027198f6606c84063f38dd158",
-    "THIRD_PARTY_NOTICES.txt": "d1db0867a1c2ca2cfe043a1a788f1449a39b332846f03197816093dd169219ec"
+    "testing-library.js": "2d08e59bb4ce259c337824f8b7e51f456802f30930c87ae2777aa265b47a52dd",
+    "unicorn-js.js": "35018820d3d767621a1e36aca8949aa6faafa5fff721402be59b467f16608e8b",
+    "THIRD_PARTY_NOTICES.txt": "eb6701ca25663d280f88ed157806403d8ceaaaec1a0aa9781f72a652fa9d3c70"
   }
 }

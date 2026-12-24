@@ -104,7 +104,7 @@ def test_react_doctor_overlaps_source_tools_and_reports_last(tmp_path: Path) -> 
         assert request.cancellation is not None
         if request.argv[1:] == ("--version",):
             started.wait()
-            return ProcessOutput(0, "version: 0.11.0\n", "")
+            return ProcessOutput(0, "version: 0.12.0\n", "")
         if request.argv[0] == "shellcheck":
             return ProcessOutput(0, '{"comments": []}', "")
         started.wait()

@@ -275,7 +275,7 @@ export function Player({ url }) {
     "resetLater(); // Synchronous default value.",
   ]);
   expect(diagnostics[0]?.message).toBe(
-    'This effect updates "loading" in response to "url". Derive it during render or guard a render-time adjustment by comparing the dependencies with their previous values. Keep external synchronization in the effect.',
+    "This effect updates `loading` in response to `url`. Derive it during render or guard a render-time adjustment by comparing the dependencies with their previous values. Keep external synchronization in the effect.",
   );
 });
 
@@ -319,15 +319,15 @@ export function Editor({ onChange }) {
     diagnostics: { code: string; message: string; labels: { span: { line: number } }[] }[];
   };
   const reports = diagnostics.map(({ code, labels, message }) =>
-    [labels[0]!.span.line, code, /(?:lift|fetch) (.+) (?:to|in) the parent/u.exec(message)?.[1]]);
+    [labels[0]!.span.line, code, /(?:lift|load or compute) (.+) (?:to|in) the parent/u.exec(message)?.[1]]);
   expect(reports.toSorted((left, right) => String(left).localeCompare(String(right)))).toEqual([
-    [13, "effects(no-pass-live-state-to-parent)", '"form"'],
-    [14, "effects(no-pass-live-state-to-parent)", '"saving"'],
-    [15, "effects(no-pass-live-state-to-parent)", '"draft"'],
-    [16, "effects(no-pass-data-to-parent)", '"row"'],
-    [17, "effects(no-pass-data-to-parent)", '"remote"'],
-    [18, "effects(no-pass-data-to-parent)", '"row"'],
-    [18, "effects(no-pass-live-state-to-parent)", '"draft"'],
+    [13, "effects(no-pass-live-state-to-parent)", "`form`"],
+    [14, "effects(no-pass-live-state-to-parent)", "`saving`"],
+    [15, "effects(no-pass-live-state-to-parent)", "`draft`"],
+    [16, "effects(no-pass-data-to-parent)", "`row`"],
+    [17, "effects(no-pass-data-to-parent)", "`remote`"],
+    [18, "effects(no-pass-data-to-parent)", "`row`"],
+    [18, "effects(no-pass-live-state-to-parent)", "`draft`"],
   ]);
 });
 

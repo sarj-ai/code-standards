@@ -5,7 +5,7 @@
  * and to timeouts that exceed the framework default.
  */
 
-import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } from "../types.js";
+import { defineRule, type ESTree, type Identifier, type Node, type ObjectPropertyNode, type SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isTestFile } from "../utils/paths.js";
@@ -106,7 +106,7 @@ function retryObjectCount(
 }
 
 function nextRetryCount(
-  property: ESTree.ObjectProperty,
+  property: ObjectPropertyNode,
   source: Readonly<SourceCode>,
   previous: RetryCount | undefined,
 ): RetryCount {

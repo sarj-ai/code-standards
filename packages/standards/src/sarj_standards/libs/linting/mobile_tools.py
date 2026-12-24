@@ -25,7 +25,7 @@ _MAX_ARTIFACT_BYTES: Final = 80 * 1024 * 1024
 _MAX_MOBSF_RULE_BYTES: Final = 16 * 1024 * 1024
 _READ_BYTES: Final = 1024 * 1024
 _USER_AGENT: Final = "code-standards-mobile-tools/1"
-SEMGREP_VERSION: Final = "1.189.0"
+SEMGREP_VERSION: Final = "1.190.0"
 
 
 def semgrep_command(*, offline: bool = True) -> tuple[str, ...]:
@@ -73,9 +73,9 @@ _ARTIFACTS: Final[Mapping[str, _Artifact]] = MappingProxyType(
         ),
         "ktlint": _Artifact(
             "ktlint",
-            "1.8.0",
-            "https://github.com/pinterest/ktlint/releases/download/1.8.0/ktlint",
-            "a3fd620207d5c40da6ca789b95e7f823c54e854b7fade7f613e91096a3706d75",
+            "2.0.0",
+            "https://github.com/ktlint/ktlint/releases/download/2.0.0/ktlint",
+            "863fb449dff3d682a28eef9d00efec86e7da80228a413a11d235eda7472478e5",
         ),
         "swiftlint": _Artifact(
             "swiftlint",

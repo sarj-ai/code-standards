@@ -10,7 +10,7 @@
 
 import type { Fix, Fixer } from "@oxlint/plugins";
 
-import { defineRule, type ESTree, type Node, type Scope, type SourceCode, type TsVariable } from "../types.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode, type Scope, type SourceCode, type TsVariable } from "../types.js";
 import { tsVariable } from "../types.js";
 import { parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
@@ -44,7 +44,7 @@ type Identifier = Extract<Node, { type: "Identifier" }>;
 function closedPrimitiveReturnFix(
   sourceCode: SourceCode,
   node: ESTree.VariableDeclarator,
-  property: ESTree.ObjectProperty,
+  property: ObjectPropertyNode,
   source: TsVariable,
   target: TsVariable,
 ): ReportFix | null {
@@ -84,7 +84,7 @@ function isRequiredPrimitive(parameter: Identifier): boolean {
 function renamesParameter(sourceCode: SourceCode, alias: {
   readonly parameter: Identifier;
   readonly init: Identifier;
-  readonly property: ESTree.ObjectProperty;
+  readonly property: ObjectPropertyNode;
   readonly source: TsVariable;
   readonly target: TsVariable;
 }): boolean {
@@ -95,7 +95,7 @@ function renamesParameter(sourceCode: SourceCode, alias: {
 }
 
 /** The second statement returns the object literal whose only member is `property`. */
-function returnsOnly(body: ESTree.BlockStatement, property: ESTree.ObjectProperty): boolean {
+function returnsOnly(body: ESTree.BlockStatement, property: ObjectPropertyNode): boolean {
   const returned = body.body[1];
   const object = parentOf(property);
   return returned?.type === "ReturnStatement" && returned.argument === object &&
@@ -120,7 +120,7 @@ function keepsLineEndings(text: string, span: readonly [number, number], boundar
 }
 
 /** The lone shorthand `{ alias }` object property that is the alias's only read, in the alias's own function. */
-function shorthandFieldRead(target: TsVariable, variableScope: Scope): ESTree.ObjectProperty | null {
+function shorthandFieldRead(target: TsVariable, variableScope: Scope): ObjectPropertyNode | null {
   const reads = target.references.filter(reference => reference.isRead());
   const read = reads[0];
   if (reads.length !== 1 || read === undefined || target.references.some(reference => reference.isWrite() && !reference.init) ||
@@ -128,7 +128,7 @@ function shorthandFieldRead(target: TsVariable, variableScope: Scope): ESTree.Ob
   const property = parentOf(read.identifier);
   if (property?.type !== "Property" || !property.shorthand || property.value !== read.identifier ||
     parentOf(property)?.type !== "ObjectExpression" || property.computed || property.method || property.kind !== "init") return null;
-  return property as ESTree.ObjectProperty;
+  return property as ObjectPropertyNode;
 }
 
 export default defineRule({

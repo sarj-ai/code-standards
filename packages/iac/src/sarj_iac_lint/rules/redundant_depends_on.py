@@ -224,7 +224,9 @@ def _references(block: Block, *, top: bool) -> Iterator[str]:
 
 
 def _local_values(top: Sequence[Block]) -> dict[str, str]:
-    return {attribute.name: attribute.value for block in top if block.type == "locals" for attribute in block.attributes}
+    return {
+        attribute.name: attribute.value for block in top if block.type == "locals" for attribute in block.attributes
+    }
 
 
 def _with_locals(references: set[str], local_values: Mapping[str, str]) -> set[str]:

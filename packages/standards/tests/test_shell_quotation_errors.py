@@ -172,5 +172,4 @@ def test_shell_quotation_errors_preserve_exact_debt_and_native_suppressions(
         (str(path),), root=tmp_path, trust=TrustMode.SAFE, capabilities=frozenset({"shellcheck"})
     )
     assert suppressed.completion is Completion.COMPLETE
-    # ShellCheck reports an unknown directive before processing its annotations.
-    assert any(item.rule_id == rule for item in suppressed.diagnostics) is (rule == "SC1107")
+    assert not any(item.rule_id == rule for item in suppressed.diagnostics)

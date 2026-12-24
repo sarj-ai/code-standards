@@ -5,7 +5,7 @@
  * untyped, so the port covers all of it.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode, type SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
@@ -81,7 +81,7 @@ export default defineRule({
         const file = { filename: context.filename, cwd: context.cwd };
         if (!ADAPTER_BASENAME_RE.test(basename) || isGeneratedFile(file, context.sourceCode.text) || isTestFile(file, ["fixtureTree"])) return false;
       },
-      Property(node: ESTree.ObjectProperty): void {
+      Property(node: ObjectPropertyNode): void {
         if (node.computed || node.method || node.shorthand) return;
         const key = node.key.type === "Identifier" ? node.key.name : null;
         const value = memberName(node.value);

@@ -138,7 +138,7 @@ _SECURITY_BATCH_SIZE = 250
 _MAX_OXLINT_PROJECTS = 128
 _MAX_PYTHON_PROJECTS = 32
 _SHELLCHECK_BATCH_SIZE = 250
-_SHELLCHECK_VERSION: Final = "0.11.0"
+_SHELLCHECK_VERSION: Final = "0.12.0"
 _SHELLCHECK_VERSION_RE: Final = re.compile(r"^version:\s*(?P<version>\S+)\s*$", re.MULTILINE)
 _BASEDPYRIGHT_BASELINE_SHRINK_RE: Final = re.compile(
     r"updated [^\r\n]+ with (?:1 error|(?:0|[2-9]|[1-9][0-9]+) errors) "

@@ -31,12 +31,12 @@ if TYPE_CHECKING:
 @pytest.mark.parametrize(
     ("payload", "status"),
     [
-        pytest.param("version: 0.11.0-beta", 0, id="prerelease"),
-        pytest.param("version: 0.11.0 extra", 0, id="trailing-data"),
-        pytest.param("version: 0.11.00", 0, id="wrong-version"),
-        pytest.param("version: 0.11.0\nversion: 0.11.0", 0, id="duplicate-versions"),
-        pytest.param("version:\n0.11.0", 0, id="split-line"),
-        pytest.param("version: 0.11.0", 1, id="failed-process"),
+        pytest.param("version: 0.12.0-beta", 0, id="prerelease"),
+        pytest.param("version: 0.12.0 extra", 0, id="trailing-data"),
+        pytest.param("version: 0.12.00", 0, id="wrong-version"),
+        pytest.param("version: 0.12.0\nversion: 0.12.0", 0, id="duplicate-versions"),
+        pytest.param("version:\n0.12.0", 0, id="split-line"),
+        pytest.param("version: 0.12.0", 1, id="failed-process"),
         pytest.param("", 0, id="missing-version"),
     ],
 )
@@ -53,10 +53,10 @@ def test_shellcheck_rejects_nonexact_version_protocol(*, tmp_path: Path, payload
 @pytest.mark.parametrize(
     "payload",
     [
-        "version: 0.11.0",
-        "ShellCheck\nversion: 0.11.0\nlicense: GNU",
-        "version:  0.11.0\t",
-        "ShellCheck\r\nversion: 0.11.0\r\nlicense: GNU\r\n",
+        "version: 0.12.0",
+        "ShellCheck\nversion: 0.12.0\nlicense: GNU",
+        "version:  0.12.0\t",
+        "ShellCheck\r\nversion: 0.12.0\r\nlicense: GNU\r\n",
     ],
 )
 def test_shellcheck_accepts_exact_version_line(*, tmp_path: Path, payload: str) -> None:
@@ -65,7 +65,7 @@ def test_shellcheck_accepts_exact_version_line(*, tmp_path: Path, payload: str) 
         assert tuple(argv) == ("shellcheck", "--version")
         return ProcessOutput(0, payload, "")
 
-    assert checked_tool("shellcheck", root=tmp_path, runner=FakeProcessExecutor(runner)).version == "0.11.0"
+    assert checked_tool("shellcheck", root=tmp_path, runner=FakeProcessExecutor(runner)).version == "0.12.0"
 
 
 def test_tflint_core_version_uses_packaged_config_with_injected_runner(*, tmp_path: Path) -> None:
@@ -123,7 +123,7 @@ def test_doctor_preserves_native_finding_identity(
     assert findings[0].level is (doctor.Level.OK if state == "valid" else doctor.Level.DRIFT)
 
 
-@pytest.mark.parametrize("payload", [None, "version: 0.10.0", "version: 0.11.0"])
+@pytest.mark.parametrize("payload", [None, "version: 0.10.0", "version: 0.12.0"])
 def test_canonical_discovery_keeps_missing_and_invalid_distinct(
     *, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, payload: str | None
 ) -> None:
@@ -150,7 +150,7 @@ def test_canonical_discovery_keeps_missing_and_invalid_distinct(
         with pytest.raises(NativeToolMissingError):
             checked_tool("shellcheck", root=tmp_path, runner=RequestExecutor(runner, ProcessCapabilities()))
         assert not calls
-    elif payload != "version: 0.11.0":
+    elif payload != "version: 0.12.0":
         with pytest.raises(NativeToolError, match="exact version") as error:
             checked_tool("shellcheck", root=tmp_path, runner=RequestExecutor(runner, ProcessCapabilities()))
         assert not isinstance(error.value, NativeToolMissingError)

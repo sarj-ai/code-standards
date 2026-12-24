@@ -38,7 +38,7 @@ def test_actionlint_clean_empty_protocol(tmp_path: Path) -> None:
         assert cwd == tmp_path
         calls.append(tuple(argv))
         return ProcessOutput(
-            0, "version: 0.11.0" if argv[0] == "shellcheck" else "1.7.12" if "-version" in argv else "", ""
+            0, "version: 0.12.0" if argv[0] == "shellcheck" else "1.7.12" if "-version" in argv else "", ""
         )
 
     reports = analyze_sources(
@@ -59,7 +59,7 @@ def test_actionlint_broken_protocol_is_fatal(tmp_path: Path, status: int, payloa
     def runner(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
         assert cwd == tmp_path
         return (
-            ProcessOutput(0, "version: 0.11.0", "")
+            ProcessOutput(0, "version: 0.12.0", "")
             if argv[0] == "shellcheck"
             else ProcessOutput(0, "1.7.12", "")
             if "-version" in argv
@@ -96,7 +96,7 @@ def test_actionlint_preserves_declared_runners_without_importing_ignores(tmp_pat
     def runner(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
         assert cwd == tmp_path
         if argv[0] == "shellcheck":
-            return ProcessOutput(0, "version: 0.11.0", "")
+            return ProcessOutput(0, "version: 0.12.0", "")
         if "-version" in argv:
             return ProcessOutput(0, "1.7.12", "")
         configurations.append(parse_json(Path(argv[argv.index("-config-file") + 1]).read_text(encoding="utf-8")))
@@ -120,7 +120,7 @@ def test_actionlint_invalid_runner_labels_fail_closed(tmp_path: Path, declaratio
     def runner(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
         assert cwd == tmp_path
         assert argv[0] == "shellcheck"
-        return ProcessOutput(0, "version: 0.11.0", "")
+        return ProcessOutput(0, "version: 0.12.0", "")
 
     reports = analyze_sources(
         root=tmp_path,
@@ -185,7 +185,7 @@ def test_hadolint_selects_dockerfile_variants_without_ignore_files(
     def runner(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
         assert cwd == tmp_path
         calls.append(tuple(argv))
-        return ProcessOutput(0, "Haskell Dockerfile Linter 2.16.1" if "--version" in argv else "[]", "")
+        return ProcessOutput(0, "Haskell Dockerfile Linter 2.17.0" if "--version" in argv else "[]", "")
 
     reports = analyze_sources(
         root=tmp_path, paths=(name,), selected=frozenset({"hadolint"}), runner=FakeProcessExecutor(runner)

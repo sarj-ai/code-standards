@@ -8,14 +8,14 @@
  * materializing tokens.
  */
 
-import type { ESTree, Node, SourceCode } from "../types.js";
+import type { ESTree, Node, ObjectPropertyNode, SourceCode } from "../types.js";
 import { forEachOwnAstChild, unwrapExpression } from "./ast.js";
 import { findVariable, getPropertyName } from "./static-string.js";
 
 export function exportedNextConfigProperty(
   sourceCode: Readonly<SourceCode>,
   path: readonly string[],
-): ESTree.ObjectProperty | null {
+): ObjectPropertyNode | null {
   const resolve = (input: Node, seen = new Set<Node>()): Node | null => {
     const node = unwrapExpression(input);
     if (node.type !== "Identifier") return node;
@@ -33,7 +33,7 @@ export function exportedNextConfigProperty(
   const exported = exportedConfig(sourceCode);
   if (exported === null) return null;
   let current: Node | null = resolve(exported);
-  let selected: ESTree.ObjectProperty | null = null;
+  let selected: ObjectPropertyNode | null = null;
   for (const name of path) {
     if (current?.type !== "ObjectExpression" || current.properties.some((property) =>
       property.type !== "Property" || getPropertyName(property) === null || property.kind !== "init")) return null;
@@ -60,8 +60,8 @@ function exportedConfig(sourceCode: Readonly<SourceCode>): Node | null {
   return exported;
 }
 
-function objectProperty(node: ESTree.ObjectExpression, name: string): ESTree.ObjectProperty | null {
-  let selected: ESTree.ObjectProperty | null = null;
+function objectProperty(node: ESTree.ObjectExpression, name: string): ObjectPropertyNode | null {
+  let selected: ObjectPropertyNode | null = null;
   for (const property of node.properties) {
     if (property.type !== "Property") continue;
     const key = getPropertyName(property);

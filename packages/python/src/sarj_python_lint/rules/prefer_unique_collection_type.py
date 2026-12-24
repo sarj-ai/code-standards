@@ -232,8 +232,9 @@ def _shadows_builtin(name: str, function: _Function, context: PythonFileContext)
 
 def _set_projection(node: ast.expr) -> tuple[ast.expr, _Key] | None:
     match node:
-        case ast.Call(func=ast.Name(id="set" | "frozenset"), args=[source], keywords=[]) | ast.Set(
-            elts=[ast.Starred(value=source)]
+        case (
+            ast.Call(func=ast.Name(id="set" | "frozenset"), args=[source], keywords=[])
+            | ast.Set(elts=[ast.Starred(value=source)])
         ):
             return source, ()
         case ast.SetComp(elt=element, generators=[generator]):

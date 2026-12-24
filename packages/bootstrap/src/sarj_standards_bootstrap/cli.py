@@ -1,5 +1,3 @@
-from __future__ import annotations
-
 from dataclasses import dataclass
 import hashlib
 import json
@@ -24,9 +22,9 @@ if TYPE_CHECKING:
 
 MANIFEST_NAME: Final = ".sarj-standards.toml"
 SUPPORTED_MANIFEST_SCHEMAS: Final = frozenset({3, 4})
-TOOL_PYTHON: Final = "3.15.2"
+TOOL_PYTHON: Final = "3.15.3"
 _PYTHON315_BUNDLE: Final = (8, 40, 0)
-_PYTHON_DOWNLOADS: Final = "https://raw.githubusercontent.com/astral-sh/uv/4cfccfead462cb297673f397d565449fd187d2e2/crates/uv-python-managed/download-metadata.json"
+_PYTHON_DOWNLOADS: Final = "https://raw.githubusercontent.com/astral-sh/uv/5fa93ac02c84eea0a6dd6eb672562b94d79a75a6/crates/uv-python-managed/download-metadata.json"
 _VERSION: Final = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
 _CACHE_SCHEMA: Final = 1
 _READY_STAMP: Final = ".sarj-ready.json"
@@ -234,11 +232,10 @@ def _cached_command(
     executable = _verified_cached_executable(env_dir, selected_bundle, python_version)
     if executable is not None:
         _touch_stamp(env_dir)
-    else:
-        if (uv := _sibling_uv(uvx)) is None:
-            return None
-        if (executable := _provision_env(uv, env_dir, selected_bundle, python_version, environment)) is None:
-            return None
+    elif (uv := _sibling_uv(uvx)) is None or (
+        executable := _provision_env(uv, env_dir, selected_bundle, python_version, environment)
+    ) is None:
+        return None
     _prepend_bin_to_path(executable.parent, environment)
     return (str(executable), "--root", str(root), *arguments)
 

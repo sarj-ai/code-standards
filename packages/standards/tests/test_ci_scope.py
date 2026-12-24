@@ -757,7 +757,7 @@ def test_parallel_static_gate_propagates_every_background_failure(tmp_path: Path
         "#!/usr/bin/env bash\n"
         '[[ "$MISE_OFFLINE" == true ]] || exit 98\n'
         'case "$*" in\n'
-        '  "--no-config --no-env --no-hooks exec aqua:koalaman/shellcheck@0.11.0 -- "*) label=shellcheck ;;\n'
+        '  "--no-config --no-env --no-hooks exec aqua:koalaman/shellcheck@0.12.0 -- "*) label=shellcheck ;;\n'
         '  "--no-config --no-env --no-hooks exec aqua:mvdan/sh@3.14.1 -- "*) label=shfmt ;;\n'
         "  *) exit 99 ;;\n"
         "esac\n"

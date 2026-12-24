@@ -5,7 +5,7 @@
  * excluded files are skipped and recorded namespaces are reset in `before()`.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode, type SourceCode, type TsVariable } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
@@ -48,7 +48,7 @@ function isFsSpecifier(node: Node): boolean {
   return node.type === "Literal" && (node.value === "node:fs" || node.value === "fs");
 }
 
-function propertyName(node: ESTree.ObjectProperty | ESTree.BindingProperty): string | null {
+function propertyName(node: ObjectPropertyNode | ESTree.BindingProperty): string | null {
   if (!node.computed && node.key.type === "Identifier") return node.key.name;
   if (node.key.type === "Literal" && typeof node.key.value === "string") return node.key.value;
   return null;

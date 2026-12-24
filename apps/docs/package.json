@@ -23,32 +23,32 @@
     "audit:dependencies": "node scripts/audit-dependencies.ts"
   },
   "dependencies": {
-    "@astrojs/starlight": "0.43.3",
+    "@astrojs/starlight": "0.43.4",
     "@sarj/design": "0.5.0",
-    "astro": "7.5.1",
+    "astro": "7.5.3",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@astrojs/check": "0.9.12",
     "@astrojs/sitemap": "3.7.8",
     "@sarj/eslint-plugin": "file:../../packages/typescript",
-    "oxlint": "1.95.0",
-    "prettier": "3.10.2",
+    "oxlint": "1.99.0",
+    "prettier": "3.10.3",
     "prettier-plugin-sh": "0.20.2",
     "prettier-plugin-toml": "4.1.0",
     "oxlint-plugin-react-doctor": "0.9.23",
     "oxlint-tsgolint": "7.1.2000",
-    "sql-formatter": "15.10.0",
+    "sql-formatter": "15.10.1",
     "typescript": "npm:@typescript/typescript6@6.0.2",
     "tsrs": "7.1.0",
-    "wrangler": "4.173.1",
+    "wrangler": "4.177.0",
     "@types/node": "26.6.12"
   },
   "engines": {
     "node": "^22.22.2 || >=24.15.0"
   },
   "overrides": {
-    "minimatch": "11.0.12",
+    "minimatch": "11.0.22",
     "css-what": "8.1.0",
     "domutils": "4.1.2",
     "postcss-selector-parser": "7.2.1",
@@ -56,11 +56,11 @@
     "sharp": "0.35.6",
     "miniflare": {
       "undici": "8.14.1",
-      "ws": "8.23.2"
+      "ws": "8.23.4"
     },
     "@sarj/design": {
       "@astrojs/starlight": "$@astrojs/starlight"
     },
-    "minimatch@^10.0.0": "11.0.12"
+    "minimatch@^10.0.0": "11.0.22"
   }
 }

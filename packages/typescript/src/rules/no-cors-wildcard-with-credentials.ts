@@ -7,7 +7,7 @@
 
 import type { Definition, Reference, Variable } from "@oxlint/plugins";
 
-import { defineRule, tsReference, type ESTree, type Node } from "../types.js";
+import { defineRule, tsReference, type ESTree, type Node, type ObjectPropertyNode } from "../types.js";
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
@@ -272,8 +272,8 @@ function scalarLiteralText(node: Node | undefined): string | null {
   return value?.type === "Literal" && SCALAR_HEADER_VALUE_TYPES.has(typeof value.value) ? String(value.value) : null;
 }
 
-function effectiveProperties(node: ESTree.ObjectExpression): ReadonlyMap<string, ESTree.ObjectProperty> | null {
-  const properties = new Map<string, ESTree.ObjectProperty>();
+function effectiveProperties(node: ESTree.ObjectExpression): ReadonlyMap<string, ObjectPropertyNode> | null {
+  const properties = new Map<string, ObjectPropertyNode>();
   for (const entry of node.properties) {
     const entries = propertyEntries(entry);
     if (entries === null) return null;
@@ -282,7 +282,7 @@ function effectiveProperties(node: ESTree.ObjectExpression): ReadonlyMap<string,
   return properties;
 }
 
-function propertyEntries(entry: ESTree.ObjectPropertyKind): Iterable<readonly [string, ESTree.ObjectProperty]> | null {
+function propertyEntries(entry: ESTree.ObjectPropertyKind): Iterable<readonly [string, ObjectPropertyNode]> | null {
   if (entry.type === "SpreadElement") {
     const value = unwrapExpression(entry.argument);
     return value.type === "ObjectExpression" ? effectiveProperties(value) : null;

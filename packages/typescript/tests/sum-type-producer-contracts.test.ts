@@ -130,7 +130,7 @@ it("a Boolean-pair union retains independent optional and nullable payloads", ()
 });
 
 it("direct eval in a default parameter can erase switch input witnesses", () => {
-  const result = nativeContract('function state(command:string,force:undefined=eval("command=\\\"start\\\"")):{phase:"queued"|"complete";ticket?:string}{switch(command){case "start":return{phase:"queued",ticket:"t"};default:return{phase:"complete"};}}for(const command of ["start","other",""]){if(state(command).phase!=="queued")throw Error("input was not replaced");}');
+  const result = nativeContract('function state(command:string,force:undefined=eval("command=\\"start\\"")):{phase:"queued"|"complete";ticket?:string}{switch(command){case "start":return{phase:"queued",ticket:"t"};default:return{phase:"complete"};}}for(const command of ["start","other",""]){if(state(command).phase!=="queued")throw Error("input was not replaced");}');
   expect(result.codes).toEqual([]);
   expect(() => { runInNewContext(result.emitted); }).not.toThrow();
 });

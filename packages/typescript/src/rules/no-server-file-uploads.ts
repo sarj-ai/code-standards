@@ -6,7 +6,7 @@
  * aliases) are computed in `before()`.
  */
 
-import { defineRule, type ESTree, type Node } from "../types.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode } from "../types.js";
 import { parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
@@ -128,7 +128,7 @@ export default defineRule({
       VariableDeclarator(node: ESTree.VariableDeclarator): void {
         if (node.id.type !== "ObjectPattern" || node.init?.type !== "Identifier") return;
         for (const property of node.id.properties) {
-          if (property.type === "Property" && staticPropertyName(property as unknown as ESTree.ObjectProperty, context.sourceCode) === "File" &&
+          if (property.type === "Property" && staticPropertyName(property as unknown as ObjectPropertyNode, context.sourceCode) === "File" &&
             nativeNamespace(node.init) && inServer(node)) {
             context.report({ node: property, messageId: "serverFile" });
           }

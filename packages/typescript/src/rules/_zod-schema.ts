@@ -1,6 +1,6 @@
 /** @fileoverview _zod-schema — recognize local Zod constructors, schema chains and object fields. */
 
-import type { ESTree, Node, SourceCode } from "../types.js";
+import type { ESTree, Node, ObjectPropertyNode, SourceCode } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { stableValueBinding } from "../utils/stable-value-binding.js";
@@ -126,7 +126,7 @@ export function zodExtensionShape(call: ESTree.CallExpression): ESTree.ObjectExp
 
 export interface ZodObjectField {
   readonly name: string;
-  readonly property: ESTree.ObjectProperty;
+  readonly property: ObjectPropertyNode;
 }
 
 /** Inspect only properties whose effective value cannot be replaced by a later opaque key. Passing `source` also resolves `const` keys. */

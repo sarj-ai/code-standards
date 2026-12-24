@@ -2,7 +2,7 @@
  * @fileoverview no-transition-all — Avoid transition-all in Tailwind classes; transition specific properties instead.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode, type SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
@@ -165,7 +165,7 @@ export default defineRule({
         if (!isClassFnCall(node) || isNestedInsideClassContext(node)) return;
         for (const fragment of collectClassFragments(node)) inspectFragment(fragment);
       },
-      "JSXAttribute[name.name='style'] ObjectExpression > Property"(node: ESTree.ObjectProperty): void {
+      "JSXAttribute[name.name='style'] ObjectExpression > Property"(node: ObjectPropertyNode): void {
         const key = staticPropertyKey(node.key, node.computed);
         if (key !== "transition" && key !== "transitionProperty") return;
         visitStaticStringValues(node.value, (value) => {

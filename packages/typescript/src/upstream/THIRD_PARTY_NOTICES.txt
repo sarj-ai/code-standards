@@ -58,9 +58,9 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-=== @es-joy/jsdoccomment@1.2.2 (MIT) ===
+=== @es-joy/jsdoccomment@1.2.14 (MIT) ===
 
-Source package: https://www.npmjs.com/package/@es-joy/jsdoccomment/v/1.2.2
+Source package: https://www.npmjs.com/package/@es-joy/jsdoccomment/v/1.2.14
 
 LICENSE-MIT.txt
 Copyright JS Foundation and other contributors, https://js.foundation
@@ -141,37 +141,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== @eslint-react/ast@5.30.6 (MIT) ===
+=== @eslint-react/ast@5.30.10 (MIT) ===
 
-Source package: https://www.npmjs.com/package/@eslint-react/ast/v/5.30.6
-
-LICENSE
-MIT License
-
-Copyright (c) 2023 Rel1cx and Other Contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
-=== @eslint-react/core@5.30.6 (MIT) ===
-
-Source package: https://www.npmjs.com/package/@eslint-react/core/v/5.30.6
+Source package: https://www.npmjs.com/package/@eslint-react/ast/v/5.30.10
 
 LICENSE
 MIT License
@@ -197,37 +169,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== @eslint-react/eslint@5.30.6 (MIT) ===
+=== @eslint-react/core@5.30.10 (MIT) ===
 
-Source package: https://www.npmjs.com/package/@eslint-react/eslint/v/5.30.6
-
-LICENSE
-MIT License
-
-Copyright (c) 2023 Rel1cx and Other Contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
-=== @eslint-react/eslint-plugin@5.30.6 (MIT) ===
-
-Source package: https://www.npmjs.com/package/@eslint-react/eslint-plugin/v/5.30.6
+Source package: https://www.npmjs.com/package/@eslint-react/core/v/5.30.10
 
 LICENSE
 MIT License
@@ -253,37 +197,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== @eslint-react/jsx@5.30.6 (MIT) ===
+=== @eslint-react/eslint@5.30.10 (MIT) ===
 
-Source package: https://www.npmjs.com/package/@eslint-react/jsx/v/5.30.6
-
-LICENSE
-MIT License
-
-Copyright (c) 2023 Rel1cx and Other Contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
-=== @eslint-react/shared@5.30.6 (MIT) ===
-
-Source package: https://www.npmjs.com/package/@eslint-react/shared/v/5.30.6
+Source package: https://www.npmjs.com/package/@eslint-react/eslint/v/5.30.10
 
 LICENSE
 MIT License
@@ -309,9 +225,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== @eslint-react/var@5.30.6 (MIT) ===
+=== @eslint-react/eslint-plugin@5.30.10 (MIT) ===
 
-Source package: https://www.npmjs.com/package/@eslint-react/var/v/5.30.6
+Source package: https://www.npmjs.com/package/@eslint-react/eslint-plugin/v/5.30.10
 
 LICENSE
 MIT License
@@ -337,10 +253,95 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== @next/eslint-plugin-next@16.4.6 (MIT) ===
+=== @eslint-react/jsx@5.30.10 (MIT) ===
 
-Source package: https://www.npmjs.com/package/@next/eslint-plugin-next/v/16.4.6
+Source package: https://www.npmjs.com/package/@eslint-react/jsx/v/5.30.10
 
+LICENSE
+MIT License
+
+Copyright (c) 2023 Rel1cx and Other Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+=== @eslint-react/shared@5.30.10 (MIT) ===
+
+Source package: https://www.npmjs.com/package/@eslint-react/shared/v/5.30.10
+
+LICENSE
+MIT License
+
+Copyright (c) 2023 Rel1cx and Other Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+=== @eslint-react/var@5.30.10 (MIT) ===
+
+Source package: https://www.npmjs.com/package/@eslint-react/var/v/5.30.10
+
+LICENSE
+MIT License
+
+Copyright (c) 2023 Rel1cx and Other Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+=== @next/eslint-plugin-next@16.5.3 (MIT) ===
+
+Source package: https://www.npmjs.com/package/@next/eslint-plugin-next/v/16.5.3
+
+license.md
 The MIT License (MIT)
 
 Copyright (c) 2025 Vercel, Inc.
@@ -364,9 +365,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== @tanstack/eslint-plugin-query@5.108.4 (MIT) ===
+=== @tanstack/eslint-plugin-query@5.108.9 (MIT) ===
 
-Source package: https://www.npmjs.com/package/@tanstack/eslint-plugin-query/v/5.108.4
+Source package: https://www.npmjs.com/package/@tanstack/eslint-plugin-query/v/5.108.9
 
 LICENSE
 MIT License
@@ -392,37 +393,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== @typescript-eslint/scope-manager@8.74.0 (MIT) ===
+=== @typescript-eslint/scope-manager@8.77.0 (MIT) ===
 
-Source package: https://www.npmjs.com/package/@typescript-eslint/scope-manager/v/8.74.0
-
-LICENSE
-MIT License
-
-Copyright (c) 2019 typescript-eslint and other contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
-=== @typescript-eslint/types@8.74.0 (MIT) ===
-
-Source package: https://www.npmjs.com/package/@typescript-eslint/types/v/8.74.0
+Source package: https://www.npmjs.com/package/@typescript-eslint/scope-manager/v/8.77.0
 
 LICENSE
 MIT License
@@ -448,9 +421,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== @typescript-eslint/utils@8.74.0 (MIT) ===
+=== @typescript-eslint/types@8.77.0 (MIT) ===
 
-Source package: https://www.npmjs.com/package/@typescript-eslint/utils/v/8.74.0
+Source package: https://www.npmjs.com/package/@typescript-eslint/types/v/8.77.0
 
 LICENSE
 MIT License
@@ -476,9 +449,37 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== @typescript-eslint/visitor-keys@8.74.0 (MIT) ===
+=== @typescript-eslint/utils@8.77.0 (MIT) ===
 
-Source package: https://www.npmjs.com/package/@typescript-eslint/visitor-keys/v/8.74.0
+Source package: https://www.npmjs.com/package/@typescript-eslint/utils/v/8.77.0
+
+LICENSE
+MIT License
+
+Copyright (c) 2019 typescript-eslint and other contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+=== @typescript-eslint/visitor-keys@8.77.0 (MIT) ===
+
+Source package: https://www.npmjs.com/package/@typescript-eslint/visitor-keys/v/8.77.0
 
 LICENSE
 MIT License
@@ -712,9 +713,9 @@ LICENSE
    limitations under the License.
 
 
-=== acorn@8.19.0 (MIT) ===
+=== acorn@8.19.2 (MIT) ===
 
-Source package: https://www.npmjs.com/package/acorn/v/8.19.0
+Source package: https://www.npmjs.com/package/acorn/v/8.19.2
 
 LICENSE
 MIT License
@@ -794,9 +795,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== baseline-browser-mapping@2.11.40 (Apache-2.0) ===
+=== baseline-browser-mapping@2.11.46 (Apache-2.0) ===
 
-Source package: https://www.npmjs.com/package/baseline-browser-mapping/v/2.11.40
+Source package: https://www.npmjs.com/package/baseline-browser-mapping/v/2.11.46
 
 LICENSE.txt
                                  Apache License
@@ -1002,9 +1003,9 @@ LICENSE.txt
    limitations under the License.
 
 
-=== browserslist@4.29.6 (MIT) ===
+=== browserslist@4.30.0 (MIT) ===
 
-Source package: https://www.npmjs.com/package/browserslist/v/4.29.6
+Source package: https://www.npmjs.com/package/browserslist/v/4.30.0
 
 LICENSE
 The MIT License (MIT)
@@ -1113,9 +1114,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== caniuse-lite@1.0.30001828 (CC-BY-4.0) ===
+=== caniuse-lite@1.0.30001835 (CC-BY-4.0) ===
 
-Source package: https://www.npmjs.com/package/caniuse-lite/v/1.0.30001828
+Source package: https://www.npmjs.com/package/caniuse-lite/v/1.0.30001835
 
 LICENSE
 Attribution 4.0 International
@@ -1570,9 +1571,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== core-js-compat@3.51.0 (MIT) ===
+=== core-js-compat@3.52.0 (MIT) ===
 
-Source package: https://www.npmjs.com/package/core-js-compat/v/3.51.0
+Source package: https://www.npmjs.com/package/core-js-compat/v/3.52.0
 
 LICENSE
 Copyright (c) 2013–2025 Denis Pushkarev (zloirock.ru)
@@ -1696,9 +1697,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== electron-to-chromium@1.5.495 (ISC) ===
+=== electron-to-chromium@1.5.514 (ISC) ===
 
-Source package: https://www.npmjs.com/package/electron-to-chromium/v/1.5.495
+Source package: https://www.npmjs.com/package/electron-to-chromium/v/1.5.514
 
 LICENSE
 Copyright 2018 Kilian Valkhof
@@ -1995,9 +1996,9 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-=== eslint-plugin-jsdoc@65.5.7 (BSD-3-Clause) ===
+=== eslint-plugin-jsdoc@65.10.0 (BSD-3-Clause) ===
 
-Source package: https://www.npmjs.com/package/eslint-plugin-jsdoc/v/65.5.7
+Source package: https://www.npmjs.com/package/eslint-plugin-jsdoc/v/65.10.0
 
 LICENSE
 Copyright (c) 2018, Gajus Kuizinas (http://gajus.com/)
@@ -2026,9 +2027,9 @@ ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-=== eslint-plugin-playwright@2.12.2 (MIT) ===
+=== eslint-plugin-playwright@2.12.3 (MIT) ===
 
-Source package: https://www.npmjs.com/package/eslint-plugin-playwright/v/2.12.2
+Source package: https://www.npmjs.com/package/eslint-plugin-playwright/v/2.12.3
 
 LICENSE
 MIT License
@@ -2082,37 +2083,9 @@ SOFTWARE.
 
 
 
-=== eslint-plugin-react-dom@5.30.6 (MIT) ===
+=== eslint-plugin-react-dom@5.30.10 (MIT) ===
 
-Source package: https://www.npmjs.com/package/eslint-plugin-react-dom/v/5.30.6
-
-LICENSE
-MIT License
-
-Copyright (c) 2023 Rel1cx and Other Contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
-=== eslint-plugin-react-jsx@5.30.6 (MIT) ===
-
-Source package: https://www.npmjs.com/package/eslint-plugin-react-jsx/v/5.30.6
+Source package: https://www.npmjs.com/package/eslint-plugin-react-dom/v/5.30.10
 
 LICENSE
 MIT License
@@ -2138,37 +2111,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== eslint-plugin-react-naming-convention@5.30.6 (MIT) ===
+=== eslint-plugin-react-jsx@5.30.10 (MIT) ===
 
-Source package: https://www.npmjs.com/package/eslint-plugin-react-naming-convention/v/5.30.6
-
-LICENSE
-MIT License
-
-Copyright (c) 2023 Rel1cx and Other Contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
-=== eslint-plugin-react-rsc@5.30.6 (MIT) ===
-
-Source package: https://www.npmjs.com/package/eslint-plugin-react-rsc/v/5.30.6
+Source package: https://www.npmjs.com/package/eslint-plugin-react-jsx/v/5.30.10
 
 LICENSE
 MIT License
@@ -2194,37 +2139,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== eslint-plugin-react-web-api@5.30.6 (MIT) ===
+=== eslint-plugin-react-naming-convention@5.30.10 (MIT) ===
 
-Source package: https://www.npmjs.com/package/eslint-plugin-react-web-api/v/5.30.6
-
-LICENSE
-MIT License
-
-Copyright (c) 2023 Rel1cx and Other Contributors
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
-
-
-=== eslint-plugin-react-x@5.30.6 (MIT) ===
-
-Source package: https://www.npmjs.com/package/eslint-plugin-react-x/v/5.30.6
+Source package: https://www.npmjs.com/package/eslint-plugin-react-naming-convention/v/5.30.10
 
 LICENSE
 MIT License
@@ -2250,9 +2167,93 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== eslint-plugin-react-you-might-not-need-an-effect@1.3.3 (MIT) ===
+=== eslint-plugin-react-rsc@5.30.10 (MIT) ===
 
-Source package: https://www.npmjs.com/package/eslint-plugin-react-you-might-not-need-an-effect/v/1.3.3
+Source package: https://www.npmjs.com/package/eslint-plugin-react-rsc/v/5.30.10
+
+LICENSE
+MIT License
+
+Copyright (c) 2023 Rel1cx and Other Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+=== eslint-plugin-react-web-api@5.30.10 (MIT) ===
+
+Source package: https://www.npmjs.com/package/eslint-plugin-react-web-api/v/5.30.10
+
+LICENSE
+MIT License
+
+Copyright (c) 2023 Rel1cx and Other Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+=== eslint-plugin-react-x@5.30.10 (MIT) ===
+
+Source package: https://www.npmjs.com/package/eslint-plugin-react-x/v/5.30.10
+
+LICENSE
+MIT License
+
+Copyright (c) 2023 Rel1cx and Other Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+=== eslint-plugin-react-you-might-not-need-an-effect@1.4.1 (MIT) ===
+
+Source package: https://www.npmjs.com/package/eslint-plugin-react-you-might-not-need-an-effect/v/1.4.1
 
 LICENSE
 MIT License
@@ -2565,9 +2566,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== eslint-plugin-unicorn@80.0.0 (MIT) ===
+=== eslint-plugin-unicorn@81.0.2 (MIT) ===
 
-Source package: https://www.npmjs.com/package/eslint-plugin-unicorn/v/80.0.0
+Source package: https://www.npmjs.com/package/eslint-plugin-unicorn/v/81.0.2
 
 license
 MIT License
@@ -3241,9 +3242,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== globals@17.14.0 (MIT) ===
+=== globals@17.15.1 (MIT) ===
 
-Source package: https://www.npmjs.com/package/globals/v/17.14.0
+Source package: https://www.npmjs.com/package/globals/v/17.15.1
 
 license
 MIT License
@@ -3526,9 +3527,9 @@ SOFTWARE.
 
 
 
-=== is-core-module@2.18.0 (MIT) ===
+=== is-core-module@2.19.0 (MIT) ===
 
-Source package: https://www.npmjs.com/package/is-core-module/v/2.18.0
+Source package: https://www.npmjs.com/package/is-core-module/v/2.19.0
 
 LICENSE
 The MIT License (MIT)
@@ -3694,9 +3695,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== jsdoc-type-pratt-parser@9.5.0 (MIT) ===
+=== jsdoc-type-pratt-parser@9.5.1 (MIT) ===
 
-Source package: https://www.npmjs.com/package/jsdoc-type-pratt-parser/v/9.5.0
+Source package: https://www.npmjs.com/package/jsdoc-type-pratt-parser/v/9.5.1
 
 LICENSE
 MIT License
@@ -3750,6 +3751,68 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
+=== minimatch@11.0.22 (BlueOak-1.0.0) ===
+
+Source package: https://www.npmjs.com/package/minimatch/v/11.0.22
+
+LICENSE.md
+# Blue Oak Model License
+
+Version 1.0.0
+
+## Purpose
+
+This license gives everyone as much permission to work with
+this software as possible, while protecting contributors
+from liability.
+
+## Acceptance
+
+In order to receive this license, you must agree to its
+rules. The rules of this license are both obligations
+under that agreement and conditions to your license.
+You must not do anything with this software that triggers
+a rule that you cannot or will not follow.
+
+## Copyright
+
+Each contributor licenses you to do everything with this
+software that would otherwise infringe that contributor's
+copyright in it.
+
+## Notices
+
+You must ensure that everyone who gets a copy of
+any part of this software from you, with or without
+changes, also gets the text of this license or a link to
+<https://blueoakcouncil.org/license/1.0.0>.
+
+## Excuse
+
+If anyone notifies you in writing that you have not
+complied with [Notices](#notices), you can keep your
+license by taking all practical steps to comply within 30
+days after the notice. If you do not do so, your license
+ends immediately.
+
+## Patent
+
+Each contributor licenses you to do everything with this
+software that would otherwise infringe any patent claims
+they can license or become able to license.
+
+## Reliability
+
+No contributor can revoke this license.
+
+## No Liability
+
+**_As far as the law allows, this software comes as is,
+without any warranty or condition, and no contributor
+will be liable to anyone for any damages related to this
+software or this license, under any kind of legal claim._**
+
+
 === node-exports-info@1.6.2 (MIT) ===
 
 Source package: https://www.npmjs.com/package/node-exports-info/v/1.6.2
@@ -3800,9 +3863,9 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR
 IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 
-=== node-releases@2.0.66 (MIT) ===
+=== node-releases@2.0.71 (MIT) ===
 
-Source package: https://www.npmjs.com/package/node-releases/v/2.0.66
+Source package: https://www.npmjs.com/package/node-releases/v/2.0.71
 
 LICENSE
 The MIT License
@@ -4423,9 +4486,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
-=== string-ts@2.4.0 (MIT) ===
+=== string-ts@3.0.0 (MIT) ===
 
-Source package: https://www.npmjs.com/package/string-ts/v/2.4.0
+Source package: https://www.npmjs.com/package/string-ts/v/3.0.0
 
 LICENSE
 MIT License

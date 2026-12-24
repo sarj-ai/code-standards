@@ -89,23 +89,23 @@
   "dependencies": {
     "@eslint/css-tree": "4.1.5",
     "change-case": "5.4.4",
-    "oxc-parser": "0.162.0"
+    "oxc-parser": "0.164.0"
   },
   "devDependencies": {
-    "@oxlint/plugins": "1.95.0",
+    "@oxlint/plugins": "1.99.0",
     "@types/node": "26.6.12",
     "esbuild": "0.28.2",
-    "eslint-plugin-zod": "5.5.0",
+    "eslint-plugin-zod": "5.6.2",
     "jsonc-parser": "3.3.1",
-    "oxfmt": "0.80.0",
-    "oxlint": "1.95.0",
-    "oxlint-plugin-eslint": "1.95.0",
+    "oxfmt": "0.84.0",
+    "oxlint": "1.99.0",
+    "oxlint-plugin-eslint": "1.99.0",
     "oxlint-plugin-react-doctor": "0.9.23",
     "oxlint-tsgolint": "7.1.2000",
-    "postcss": "8.5.34",
-    "prettier": "3.10.2",
-    "stylelint": "18.2.0",
-    "syncpack": "15.5.0",
+    "postcss": "8.5.35",
+    "prettier": "3.10.3",
+    "stylelint": "18.3.0",
+    "syncpack": "15.6.0",
     "tsrs": "7.1.0",
     "tsup": "9.0.0",
     "typescript": "npm:@typescript/typescript6@6.0.2",
@@ -126,7 +126,7 @@
     "fsevents@2.3.3": true
   },
   "overrides": {
-    "brace-expansion@^5.0.0": "5.1.4",
+    "brace-expansion@^5.0.0": "5.1.6",
     "esbuild": "0.28.2",
     "nanoid@<3.3.20": "3.3.20"
   },

@@ -5,7 +5,7 @@
  * the test-file gate are read per file in `before()`.
  */
 
-import { defineRule, type ESTree, type Node } from "../types.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { createLogMatcher, LOGGING_OPTION_PROPERTIES, type LoggingOptions, type LogMatcher } from "../utils/logging.js";
@@ -79,7 +79,7 @@ function valueName(node: Node): string | null {
   return node.type === "MemberExpression" ? getPropertyName(node) : null;
 }
 
-function isRawSecretValue(prop: ESTree.ObjectProperty): boolean {
+function isRawSecretValue(prop: ObjectPropertyNode): boolean {
   if (prop.shorthand) {
     return true;
   }
@@ -169,7 +169,7 @@ function isRawBlobName(name: string): boolean {
 }
 
 /** The static string name of an object-property key, or null when not statically named. */
-function propertyKeyName(prop: ESTree.ObjectProperty): string | null {
+function propertyKeyName(prop: ObjectPropertyNode): string | null {
   if (prop.computed) {
     return null;
   }
@@ -284,8 +284,8 @@ export default defineRule({
       }
     }
 
-    function literalProperties(value: ESTree.ObjectExpression): ESTree.ObjectProperty[] {
-      const effective = new Map<string, ESTree.ObjectProperty>();
+    function literalProperties(value: ESTree.ObjectExpression): ObjectPropertyNode[] {
+      const effective = new Map<string, ObjectPropertyNode>();
       for (const entry of value.properties) {
         if (entry.type === "SpreadElement") {
           if (entry.argument.type !== "ObjectExpression") {
@@ -351,7 +351,7 @@ export default defineRule({
       return request ? `${receiver.name}.${method}()` : null;
     }
 
-    function reportSecretProperty(prop: ESTree.ObjectProperty): boolean {
+    function reportSecretProperty(prop: ObjectPropertyNode): boolean {
       const keyName = propertyKeyName(prop);
       const value = valueName(prop.value);
       if (value !== null && hasRedactionMarker(value)) return false;

@@ -157,7 +157,7 @@ def test_request_repr_keeps_policy_summaries_without_captured_private_data(tmp_p
 
 
 @pytest.mark.parametrize("decorated", [False, True], ids=("bare", "recording"))
-@pytest.mark.parametrize("version", ["0.11.0", "0.10.0"], ids=("exact", "wrong-version"))
+@pytest.mark.parametrize("version", ["0.12.0", "0.10.0"], ids=("exact", "wrong-version"))
 def test_shellcheck_adapter_uses_selected_executor_for_attestation_and_analysis(
     tmp_path: Path, version: str, *, decorated: bool
 ) -> None:
@@ -182,7 +182,7 @@ def test_shellcheck_adapter_uses_selected_executor_for_attestation_and_analysis(
     assert seen[0].argv == ("shellcheck", "--version")
     assert seen[0].timeout_seconds == 5
     assert seen[0].cwd == tmp_path
-    if version == "0.11.0":
+    if version == "0.12.0":
         assert len(seen) == 2
         assert seen[1].argv[0] == "shellcheck"
         assert str(source) in seen[1].argv

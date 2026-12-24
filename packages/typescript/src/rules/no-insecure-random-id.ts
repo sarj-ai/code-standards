@@ -4,7 +4,7 @@
  * Port of the 18.x `no-insecure-random-id` rule. Untyped.
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode, type SourceCode } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { existingUuidProviderFix } from "../utils/existing-uuid-provider-fix.js";
@@ -86,14 +86,14 @@ function findEnclosingNames(node: Node): string[] {
 /** Records the name `parent` gives `child`; returns whether the value still is the bound value itself. */
 function appendStepName(parent: Node, child: Node, directBinding: boolean, names: string[]): boolean {
   if ((parent.type === "Property" || parent.type === "PropertyDefinition") && parent.value === child) {
-    appendPropertyName(parent as ESTree.ObjectProperty | ESTree.PropertyDefinition, names);
+    appendPropertyName(parent as ObjectPropertyNode | ESTree.PropertyDefinition, names);
     return false;
   }
   if (parent.type === "AssignmentExpression" && parent.right === child && directBinding) appendAssignedName(parent, names);
   return directBinding && parent.type !== "ObjectExpression" && parent.type !== "ArrayExpression";
 }
 
-function appendPropertyName(property: ESTree.ObjectProperty | ESTree.PropertyDefinition, names: string[]): void {
+function appendPropertyName(property: ObjectPropertyNode | ESTree.PropertyDefinition, names: string[]): void {
   const key = property.key;
   if (!property.computed && key.type === "Identifier") names.push(key.name);
   if (key.type === "Literal" && typeof key.value === "string") names.push(key.value);

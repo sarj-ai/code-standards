@@ -4,5 +4,4 @@
 external-sources=false
 extended-analysis=true
 enable=check-extra-masked-returns
-severity=info
 source-path=SCRIPTDIR
