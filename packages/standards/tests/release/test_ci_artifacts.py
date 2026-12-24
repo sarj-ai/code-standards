@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import timedelta
 import hashlib
 import json
 from pathlib import Path
@@ -8,6 +9,7 @@ from zipfile import ZipFile
 
 import pytest
 
+from sarj_standards.libs.release import ci_artifacts
 from sarj_standards.libs.release.ci_artifacts import (
     ArtifactLookup,
     AwaitingArtifact,
@@ -53,6 +55,7 @@ def _lookup(
     gate_name: str | None = "CI packages",
     gate_status: str = "completed",
     gate_conclusion: str = "success",
+    partial_job_lists: int = 0,
 ) -> ArtifactLookup:
     run = {
         "id": 1,
@@ -73,6 +76,7 @@ def _lookup(
             "total_count": total_count,
             "workflow_runs": [run],
         },
+        *({"total_count": len(jobs), "jobs": jobs[:1]} for _ in range(partial_job_lists)),
         job_response,
         {
             "total_count": 1,
@@ -105,6 +109,24 @@ def _lookup(
         return ProcessResult(0, json.dumps(responses.pop(0)))
 
     return find_tested_artifact(root, "owner/repo", SHA, runner=runner)
+
+
+@pytest.fixture
+def _immediate_rereads(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- test keeps the number of rereads and drops their delays
+        ci_artifacts, "_JOB_LIST_RETRY_DELAYS", (timedelta(0),) * 4
+    )
+
+
+@pytest.mark.usefixtures("_immediate_rereads")
+def test_job_list_that_is_still_growing_is_read_again(tmp_path: Path) -> None:
+    assert isinstance(_lookup(tmp_path, partial_job_lists=4), VerifiedArtifact)
+
+
+@pytest.mark.usefixtures("_immediate_rereads")
+def test_job_list_that_stays_incomplete_cannot_qualify(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="incomplete CI job response"):
+        _lookup(tmp_path, partial_job_lists=5)
 
 
 def test_successful_exact_main_job_reuses_only_its_artifact(tmp_path: Path) -> None:

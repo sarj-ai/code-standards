@@ -716,6 +716,7 @@ def test_release_tag_preflight_rejects_malformed_manifest(tmp_path: Path) -> Non
         "package-skipped",
         "package-rerun",
         "package-missing",
+        "package-list-growing",
     ],
 )
 def test_release_fallback_requires_successful_terminal_ci(tmp_path: Path, filename: str, terminal: str | None) -> None:
@@ -753,7 +754,8 @@ def test_release_fallback_requires_successful_terminal_ci(tmp_path: Path, filena
         jobs.append({"name": "CI complete", "status": "completed", "conclusion": terminal})
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
-    _write_executable(fake_bin / "sleep", "#!/bin/sh\nexit 99\n")
+    list_grows = terminal == "package-list-growing"
+    _write_executable(fake_bin / "sleep", f"#!/bin/sh\nexit {0 if list_grows else 99}\n")
     _write_executable(
         fake_bin / "gh",
         f"""
@@ -763,7 +765,10 @@ def test_release_fallback_requires_successful_terminal_ci(tmp_path: Path, filena
             log.write(json.dumps(sys.argv[1:]) + '\\n')
         endpoint = sys.argv[4]
         if endpoint.endswith('/jobs'):
-            print(os.environ['JOBS'])
+            document = json.loads(os.environ['JOBS'])
+            if {list_grows} and open(os.environ['CALLS']).read().count('/jobs') == 1:
+                document['total_count'] += 1
+            print(json.dumps(document))
         elif '/workflows/' in endpoint:
             run = {{'head_sha': os.environ['TARGET_SHA'], 'head_branch': os.environ['TARGET_BRANCH'], 'event': 'push', 'path': '.github/workflows/' + endpoint.split('/workflows/')[1].split('/')[0], 'head_repository': {{'full_name': os.environ['GITHUB_REPOSITORY']}}, 'id': 42, 'run_attempt': 1, 'conclusion': json.loads(os.environ['RUN_CONCLUSION']) if '/ci.yml/' in endpoint else 'success'}}
             wrong_sha = {{**run, 'head_sha': 'b' * 40, 'conclusion': 'success'}}
@@ -799,7 +804,10 @@ def test_release_fallback_requires_successful_terminal_ci(tmp_path: Path, filena
         check=False,
         timeout=10,
     )
-    assert (process.returncode == 0) is (terminal in {"success", "package-success"}), process.stderr
+    assert (process.returncode == 0) is (
+        terminal in {"success", "package-success", "package-list-growing"}
+    ), process.stderr
+    assert ("waiting for the complete job list" in process.stdout) is list_grows
     calls = (tmp_path / "calls.jsonl").read_text().splitlines()
     expected = [
         [
@@ -816,10 +824,13 @@ def test_release_fallback_requires_successful_terminal_ci(tmp_path: Path, filena
         ]
         for workflow in ("repo-ci.yml", "private-refs.yml", "ci.yml")
     ]
-    expected.append(
-        ["api", "--method", "GET", "repos/example/repo/actions/runs/42/attempts/1/jobs", "-f", "per_page=100"]
-    )
-    if terminal in {"success", "package-success", "package-rerun"}:
+    if list_grows:
+        expected.append(expected[-1])
+    jobs_call = ["api", "--method", "GET", "repos/example/repo/actions/runs/42/attempts/1/jobs", "-f", "per_page=100"]
+    expected[3:3] = [jobs_call]
+    if list_grows:
+        expected.append(jobs_call)
+    if terminal in {"success", "package-success", "package-rerun", "package-list-growing"}:
         expected.append(["api", "--method", "GET", "repos/example/repo/actions/runs/42"])
     assert [json.loads(call) for call in calls] == expected
 
