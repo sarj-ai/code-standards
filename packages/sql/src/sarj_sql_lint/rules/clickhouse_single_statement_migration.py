@@ -41,7 +41,13 @@ _GOOD: Final = (
     "-- migrate:down transaction:false\n"
     "DROP TABLE IF EXISTS events_a;\n"
 )
+_COMMENT_MARK: Final = re.compile(r"/\*|\*/")
 _QUOTES: Final = frozenset({"'", '"', "`"})
+_UNESCAPED_LITERAL: Final = re.compile(
+    r"(?<![\w$])(?P<tag>\$\w*\$).*?(?P=tag)|\N{LEFT SINGLE QUOTATION MARK}.*?\N{RIGHT SINGLE QUOTATION MARK}|"
+    r"\N{LEFT DOUBLE QUOTATION MARK}.*?\N{RIGHT DOUBLE QUOTATION MARK}",
+    re.DOTALL,
+)
 
 
 @final
@@ -49,7 +55,7 @@ class ClickhouseSingleStatementMigration(Rule):
     id = "clickhouse-single-statement-migration"
     code = "SARJ142"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Keep each ClickHouse dbmate migration section to a single SQL statement.",
         rationale=(
             "The ClickHouse driver executes one statement per query. Putting multiple statements inside a single "
@@ -69,8 +75,9 @@ class ClickhouseSingleStatementMigration(Rule):
                 "and files without markers."
             ),
             (
-                "Counts statements by splitting on semicolons outside single-quoted, double-quoted, and backticked "
-                "literals and SQL comments; does not validate ClickHouse DDL syntax."
+                "Counts statements by splitting on semicolons outside quoted literals, heredocs and SQL comments; "
+                "does not validate ClickHouse DDL syntax. Rows written inline after INSERT ... FORMAT count as SQL, so "
+                "a semicolon in them needs a suppression."
             ),
         ),
         examples={
@@ -116,7 +123,7 @@ class ClickhouseSingleStatementMigration(Rule):
                         self.code,
                         f"ClickHouse migrate:{section.name} section contains {len(statement_lines)} statements; "
                         "split into one statement per migration file.",
-                        severity=DefaultLevel.WARNING,
+                        severity=DefaultLevel.ERROR,
                     )
                 )
         return findings
@@ -174,10 +181,10 @@ def _statement_start_lines(body: str, *, base_line: int) -> list[int]:
             line += comment_skip.line_delta
             continue
         char = body[index]
-        if char in _QUOTES:
+        advance = _skip_quoted(body, index, char) if char in _QUOTES else _skip_unescaped_literal(body, index)
+        if advance is not None:
             if current_start is None:
                 current_start = line
-            advance = _skip_quoted(body, index, char)
             index = advance.cursor
             line += advance.line_delta
             continue
@@ -196,14 +203,27 @@ def _statement_start_lines(body: str, *, base_line: int) -> list[int]:
 
 
 def _skip_comment(body: str, index: int) -> _ScanAdvance | None:
-    if body.startswith("--", index):
+    if body.startswith(("--", "//", "# ", "#!"), index):
         newline = body.find("\n", index)
         return _ScanAdvance(len(body), 0) if newline < 0 else _ScanAdvance(newline + 1, 1)
     if body.startswith("/*", index):
-        end = body.find("*/", index + 2)
-        chunk = body[index:] if end < 0 else body[index : end + 2]
-        return _ScanAdvance(len(body) if end < 0 else end + 2, chunk.count("\n"))
+        return _ScanAdvance((end := _block_comment_end(body, index)), body.count("\n", index, end))
     return None
+
+
+def _block_comment_end(body: str, start: int) -> int:
+    depth = 0
+    for mark in _COMMENT_MARK.finditer(body, start):
+        depth += 1 if mark[0] == "/*" else -1
+        if depth == 0:
+            return mark.end()
+    first_close = body.find("*/", start + 2)
+    return len(body) if first_close < 0 else first_close + 2
+
+
+def _skip_unescaped_literal(body: str, start: int) -> _ScanAdvance | None:
+    literal = _UNESCAPED_LITERAL.match(body, start)
+    return None if literal is None else _ScanAdvance(literal.end(), literal[0].count("\n"))
 
 
 def _skip_quoted(body: str, start: int, quote: str) -> _ScanAdvance:

@@ -42304,7 +42304,7 @@
       "optionsSchemaSource": null
     },
     "sql:clickhouse-single-statement-migration": {
-      "sourceSha256": "fbde1bf596110e681c7b9c4435178843989d67842a7ac22415f7db9fc08bcfc7",
+      "sourceSha256": "54e74e1bc5b2642c7d6c5a5f61776e4b536e747659c70a22efc8359be1ad0b80",
       "examples": [
         {
           "expectedCount": 1,
