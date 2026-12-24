@@ -29,7 +29,7 @@ interface Registry {
 
 interface PartialTable {
   readonly kind: "partialRecord";
-  readonly annotation: ESTree.TSTypeAnnotation;
+  readonly annotation: ESTree.TSTypeAnnotation | ESTree.TSType;
   readonly initializer: ESTree.ObjectExpression;
   readonly exported: boolean;
   readonly variable: TsVariable;
@@ -50,7 +50,7 @@ interface TextReplacement {
 }
 
 interface ReportFinding {
-  readonly node: ESTree.TSTypeAnnotation;
+  readonly node: ESTree.TSTypeAnnotation | ESTree.TSType;
   readonly messageId: "total" | "partial";
   readonly data: { readonly domain: string; readonly missing: string };
   readonly replacement: TextReplacement | null;
@@ -116,9 +116,20 @@ function unwrapReadonly(node: ESTree.TSType): { readonly type: ESTree.TSType; re
   return { type: node, readonlyName: null };
 }
 
-function staticObjectTableVariable(node: ESTree.VariableDeclarator, source: SourceCode): TsVariable | null {
-  if (node.id.type !== "Identifier" || node.init?.type !== "ObjectExpression" ||
-    node.init.properties.length === 0 || node.init.properties.some((property) =>
+/** The object and type of `{ ... } satisfies T`, also when the object is written `{ ... } as const`. */
+function satisfiesTable(init: ESTree.Expression | null) {
+  if (init?.type !== "TSSatisfiesExpression") return null;
+  const value = init.expression.type === "TSAsExpression" ? init.expression.expression : init.expression;
+  return value.type === "ObjectExpression" ? { initializer: value, type: init.typeAnnotation } : null;
+}
+
+function staticObjectTableVariable(
+  node: ESTree.VariableDeclarator,
+  initializer: ESTree.ObjectExpression,
+  source: SourceCode,
+): TsVariable | null {
+  if (node.id.type !== "Identifier" ||
+    initializer.properties.length === 0 || initializer.properties.some((property) =>
       property.type !== "Property" || property.computed || property.kind !== "init") ||
     hasIdentifierNamed(source, "eval")) return null;
   const identifier = node.id;
@@ -409,24 +420,27 @@ export default defineRule({
       VariableDeclarator(node) {
         const declaration = parentOf(node);
         if (declaration === null || !isModuleLevelConst(declaration) ||
-          node.id.type !== "Identifier" || node.init?.type !== "ObjectExpression") return;
+          node.id.type !== "Identifier") return;
         const annotation = node.id.typeAnnotation;
         if (!annotation) return;
+        const checked = stringRecordAnnotation(annotation.typeAnnotation) ? satisfiesTable(node.init) : null;
+        const initializer = checked?.initializer ?? node.init;
+        if (initializer?.type !== "ObjectExpression") return;
         const exported = parentOf(declaration)?.type === "ExportNamedDeclaration" || exportedNames.has(node.id.name);
-        const partial = partialRecordAnnotation(annotation.typeAnnotation);
+        const partial = partialRecordAnnotation(checked?.type ?? annotation.typeAnnotation);
         if (partial !== null) {
-          const variable = staticObjectTableVariable(node, context.sourceCode);
+          const variable = staticObjectTableVariable(node, initializer, context.sourceCode);
           if (variable !== null) {
-            candidates.push({ kind: "partialRecord", annotation, initializer: node.init, exported, variable, ...partial });
+            candidates.push({ kind: "partialRecord", annotation: checked?.type ?? annotation, initializer, exported, variable, ...partial });
           }
           return;
         }
-        if (!stringRecordAnnotation(annotation.typeAnnotation)) return;
+        if (checked !== null || !stringRecordAnnotation(annotation.typeAnnotation)) return;
         const reads = closedRegistryMembers(node, context.sourceCode);
         if (reads === undefined) return;
         const lookups = registryLookups(reads);
         if (lookups !== undefined) {
-          candidates.push({ kind: "stringIndex", annotation, initializer: node.init, exported, ...lookups });
+          candidates.push({ kind: "stringIndex", annotation, initializer, exported, ...lookups });
         }
       },
       "Program:exit"() {
