@@ -19,6 +19,7 @@ _FIXES = [
         '{ "a/b" = null, "false" = 2, "for" = [1, { x = "é" }], "with-dash" = {} }',
     ),
     (r'"[\"a\\\"b\\\\c\"]"', r'["a\"b\\c"]'),
+    (r'"[\"\\\\bword\"]"', r'["\\bword"]'),
 ]
 
 
@@ -40,7 +41,9 @@ def test_documented_examples() -> None:
     verify_native_rule(NoEscapedJson, analyze)
 
 
-@pytest.mark.parametrize(("escaped", "expression"), _FIXES, ids=["list", "object", "awkward-keys", "escapes"])
+@pytest.mark.parametrize(
+    ("escaped", "expression"), _FIXES, ids=["list", "object", "awkward-keys", "escapes", "escaped-backslash"]
+)
 def test_fix_writes_the_same_value_with_jsonencode(escaped: str, expression: str) -> None:
     fixed = _fix(_local(escaped))
 
@@ -76,6 +79,8 @@ def test_terraform_returns_the_original_text_for_every_fix(tmp_path: Path) -> No
         r'"[\"$${name}\"]"',
         r'"[\"x\",1.50]"',
         rf'"[\"x\",{10**160 + 7}]"',
+        r'"[\"\\bword\"]"',
+        r'"{\"a\\\\\\f\":1}"',
         '"{\\"e\u0301\\":1,\\"f\\":2}"',
         rf'"{"[" * 1000}\"x\"{"]" * 1000}"',
     ],
@@ -87,6 +92,8 @@ def test_terraform_returns_the_original_text_for_every_fix(tmp_path: Path) -> No
         "literal-template",
         "float",
         "big-integer",
+        "backspace-escape",
+        "form-feed-after-backslash",
         "decomposed-key",
         "deep-nesting",
     ],
