@@ -33,14 +33,28 @@ esac
 environment="$RUNNER_TEMP/$package-$format"
 uv venv --python "${STANDARDS_PYTHON:-3.15}" "$environment"
 # Siblings may have been published earlier in this run. Refresh cached registry
-# metadata so these installs can resolve the newly published versions.
+# metadata, and wait while PyPI's index, cached for ten minutes, omits one.
+install() {
+  local attempt log="$RUNNER_TEMP/$package-$format-install.log"
+  for attempt in {1..33}; do
+    if uv pip install --refresh --python "$environment/bin/python" "$@" 2>"$log"; then
+      cat "$log" >&2
+      return 0
+    fi
+    cat "$log" >&2
+    if [[ "$attempt" == 33 ]] || ! grep -q 'there is no version of sarj-' "$log"; then
+      return 1
+    fi
+    sleep 20
+  done
+}
 case "$format" in
-  wheel) uv pip install --refresh --python "$environment/bin/python" dist/*.whl ;;
+  wheel) install dist/*.whl ;;
   sdist)
     if [[ "$package" == standards ]]; then
-      uv pip install --refresh --python "$environment/bin/python" --find-links dist/deps dist/*.tar.gz
+      install --find-links dist/deps dist/*.tar.gz
     else
-      uv pip install --refresh --python "$environment/bin/python" dist/*.tar.gz
+      install dist/*.tar.gz
     fi
     ;;
   *) exit 64 ;;

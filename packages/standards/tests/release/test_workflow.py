@@ -303,6 +303,120 @@ def test_failed_release_tags_each_package_whose_publish_job_succeeded(
     ]
 
 
+@pytest.mark.parametrize(
+    ("unreadable", "published"),
+    [
+        ("none", " --published iac=second --published standards=first"),
+        ("jobs-8.json", " --published standards=first"),
+        ("runs.json", ""),
+    ],
+)
+def test_release_detection_learns_what_the_last_finished_releases_published(
+    tmp_path: Path, unreadable: str, published: str
+) -> None:
+    binaries = tmp_path / "bin"
+    scripts = tmp_path / ".github/scripts"
+    binaries.mkdir()
+    scripts.mkdir(parents=True)
+    runs = [
+        {"id": 9, "head_sha": "replaced", "conclusion": "cancelled"},
+        {"id": 8, "head_sha": "second", "conclusion": "failure"},
+        {"id": 7, "head_sha": "first", "conclusion": "success"},
+    ]
+    jobs = {
+        8: {"publish-iac": "success", "publish-standards": "failure", "build-python": "success"},
+        7: {"publish-standards": "success", "publish-sql": "skipped"},
+    }
+    (tmp_path / "runs.json").write_text(json.dumps({"workflow_runs": runs}), encoding="utf-8")
+    for run, conclusions in jobs.items():
+        listed = [{"name": name, "conclusion": conclusion} for name, conclusion in conclusions.items()]
+        (tmp_path / f"jobs-{run}.json").write_text(json.dumps({"jobs": listed}), encoding="utf-8")
+    _write_executable(
+        binaries / "gh",
+        """
+        #!/usr/bin/env bash
+        case "$*" in
+          *branch=main*) source=runs.json ;;
+          *runs/8/jobs*) source=jobs-8.json ;;
+          *runs/7/jobs*) source=jobs-7.json ;;
+          *) exit 1 ;;
+        esac
+        [ "$source" != "$UNREADABLE" ] || { echo '{"message": "Server Error"}'; exit 1; }
+        jq -r "${@: -1}" "$source"
+        """,
+    )
+    _write_executable(scripts / "release-python.sh", '#!/bin/sh\nprintf "%s\\n" "$*" > detect-called\n')
+
+    subprocess.run(
+        ("bash", str(REPO_ROOT / ".github/scripts/release-detect.sh")),
+        cwd=tmp_path,
+        env={
+            "PATH": f"{binaries}:/usr/bin:/bin",
+            "GITHUB_REPOSITORY": "sarj-ai/code-standards",
+            "GITHUB_REF_NAME": "main",
+            "GITHUB_OUTPUT": "outputs",
+            "UNREADABLE": unreadable,
+            "BEFORE": "before",
+            "AFTER": "after",
+        },
+        check=True,
+        timeout=10,
+    )
+
+    called = (tmp_path / "detect-called").read_text().strip()
+    assert called.endswith(f"--github-output outputs{published}")
+
+
+@pytest.mark.parametrize(
+    ("message", "failures", "installs", "exit_code"),
+    [
+        ("Because there is no version of sarj-rule-contracts==0.13.0", 2, 3, 0),
+        ("Because there is no version of typer==99.0.0", 2, 1, 1),
+        ("Because there is no version of sarj-rule-contracts==0.13.0", 99, 33, 1),
+    ],
+    ids=("sibling-appears-late", "other-package-is-missing", "sibling-never-appears"),
+)
+def test_smoke_install_waits_only_for_a_sibling_that_the_index_omits(
+    tmp_path: Path, message: str, failures: int, installs: int, exit_code: int
+) -> None:
+    binaries = tmp_path / "bin"
+    environment = tmp_path / "contracts-wheel/bin"
+    binaries.mkdir()
+    environment.mkdir(parents=True)
+    _write_executable(binaries / "sleep", "#!/bin/sh\n")
+    _write_executable(environment / "python", "#!/bin/sh\n")
+    _write_executable(
+        binaries / "uv",
+        """
+        #!/bin/sh
+        [ "$1" = pip ] || exit 0
+        echo install >> installs
+        [ "$(wc -l < installs)" -gt "$FAILURES" ] && exit 0
+        echo "$MESSAGE" >&2
+        exit 1
+        """,
+    )
+
+    completed = subprocess.run(
+        ("bash", str(REPO_ROOT / ".github/scripts/release-smoke-distribution.sh"), "contracts", "wheel"),
+        cwd=tmp_path,
+        env={
+            "PATH": f"{binaries}:/usr/bin:/bin",
+            "RUNNER_TEMP": str(tmp_path),
+            "MESSAGE": message,
+            "FAILURES": str(failures),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+
+    assert completed.returncode == exit_code
+    assert len((tmp_path / "installs").read_text().splitlines()) == installs
+    assert message in completed.stderr
+
+
 def test_maintenance_uses_its_successful_publisher_identity_and_never_rolls_out() -> None:
     preflight = _steps("release-tags.yml", "preflight")
     lane_index, lane = next((index, step) for index, step in enumerate(preflight) if step.get("id") == "lane")

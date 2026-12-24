@@ -116,9 +116,10 @@ jobs:
           --ref "$SOURCE_REF" --commit "$SOURCE_SHA" --github-output "$GITHUB_OUTPUT"
       - id: c
         env:
+          GH_TOKEN: ${{ github.token }}
           BEFORE: ${{ github.event.before || github.sha }}
           AFTER: ${{ github.sha }}
-        run: bash .github/scripts/release-python.sh -m sarj_standards.libs.release.release_detect --root . --before "$BEFORE" --after "$AFTER" --github-output "$GITHUB_OUTPUT"
+        run: bash .github/scripts/release-detect.sh
       - name: Reject maintenance sibling publication
         if: steps.lane.outputs.lane == 'standards-maintenance'
         env:
