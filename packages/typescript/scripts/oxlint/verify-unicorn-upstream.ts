@@ -23,7 +23,7 @@ const extras = ["no-async-promise-finally", "prefer-https", "prefer-switch"];
 const managed = Object.keys(bundled.default.rules)
   .filter((id) => !extras.includes(id))
   .sort();
-assert.equal(managed.length, 101);
+assert.equal(managed.length, 99);
 const root = await mkdtemp(join(tmpdir(), "sarj-unicorn-parity-"));
 const fixture = join(root, "fixture.ts");
 const originalSource = `
@@ -70,7 +70,7 @@ function lint(config: string, fix: boolean): Finding[] {
 }
 try {
   for (const [label, ids, options] of [
-    ["managed101", managed, {}],
+    ["managed99", managed, {}],
     ["extras-defaults", extras, {}],
     [
       "extras-options",

@@ -438,7 +438,9 @@ def test_rollout_version_looks_up_the_upgrade_release_only_for_the_schedule(
     assert Path(recorder.environment["GITHUB_OUTPUT"]).read_text(encoding="utf-8") == (
         f"version={expected}\n" if expected else ""
     )
-    assert [command[0] for command in _recorded_commands(recorder.commands)] == (["curl"] if event == "schedule" else [])
+    assert [command[0] for command in _recorded_commands(recorder.commands)] == (
+        ["curl"] if event == "schedule" else []
+    )
 
 
 @pytest.mark.parametrize(
