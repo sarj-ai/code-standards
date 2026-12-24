@@ -550,7 +550,7 @@ _TARGETS = (
         ),
         pytest.param(
             "def points(rows, points):\n"
-            "    for bucket, inbound in rows:\n"
+            "    for bucket, inbound in rows.result_rows:\n"
             "        points.append(Point.model_validate({'bucket': bucket, 'inbound': inbound}))\n",
             "positional fields of each `(bucket, inbound)`",
             id="unpacked-row-fields-in-a-loop",
@@ -581,11 +581,16 @@ def test_keeps_per_item_shapes_with_extra_data_or_named_access(subtests: pytest.
         "def points(rows):\n    return [Point.model_validate({'bucket': row.a, 'inbound': row.b}) for row in rows]\n",
         "def pairs(rows):\n    return {kb: count for kb, count in rows}\n",
         "def points(flags):\n    return [Point.model_validate({'bucket': k, 'inbound': v}) for k, v in flags.items()]\n",
-        "def points(rows, kind):\n    return [Point.model_validate({'bucket': b, 'inbound': kind}) for b, _ in rows]\n",
-        "def points(rows):\n    for b, n in rows:\n        point = Point.model_validate({'bucket': b, 'inbound': n})\n        if point.inbound:\n            return point\n",
-        "async def points(rows, send):\n    for b, n in rows:\n        await send(Point.model_validate({'bucket': b, 'inbound': n}))\n",
-        "async def points(rows, send):\n    for b, n in rows:\n        point = Point.model_validate({'bucket': b, 'inbound': n})\n        await send(point)\n",
-        "def points(rows, log):\n    for b, n in rows:\n        try:\n            log(Point.model_validate({'bucket': b, 'inbound': n}))\n        except ValueError:\n            log(b)\n",
+        "def points(rows, kind):\n    return [Point.model_validate({'bucket': b, 'inbound': kind}) for b, _ in rows.result_rows]\n",
+        "def points(rows):\n    for b, n in rows.result_rows:\n        point = Point.model_validate({'bucket': b, 'inbound': n})\n        if point.inbound:\n            return point\n",
+        "async def points(rows, send):\n    for b, n in rows.result_rows:\n        await send(Point.model_validate({'bucket': b, 'inbound': n}))\n",
+        "async def points(rows, send):\n    for b, n in rows.result_rows:\n        point = Point.model_validate({'bucket': b, 'inbound': n})\n        await send(point)\n",
+        "def points(rows, log):\n    for b, n in rows.result_rows:\n        try:\n            log(Point.model_validate({'bucket': b, 'inbound': n}))\n        except ValueError:\n            log(b)\n",
+        "def points(cursor, sink):\n    for b, n in cursor:\n        point = Point.model_validate({'bucket': b, 'inbound': n})\n        sink.write(point)\n",
+        "def points(reader, sink):\n    for r in reader:\n        point = Point.model_validate({'bucket': r[0], 'inbound': r[1]})\n        sink.write(point)\n",
+        "def points(result, out):\n    total = 0\n    for b, n in result.result_rows:\n        point = Point.model_validate({'bucket': b, 'inbound': n + total})\n        total += point.inbound\n        out.append(point)\n",
+        "def points(flags):\n    items = flags.items()\n    return [Point.model_validate({'bucket': k, 'inbound': v}) for k, v in items]\n",
+        "def points(result):\n    return [Point.model_validate({'bucket': b, 'inbound': b + 1}) for b, _ in result.result_rows]\n",
         "def convert(updates, out):\n    for u in updates:\n        field = Field.model_validate(u.model_dump())\n        out.append(field)\n",
         "def pairs(raw):\n    return {kb: count for kb, count in Point.model_validate(raw).model_dump().items()}\n",
     ]:
