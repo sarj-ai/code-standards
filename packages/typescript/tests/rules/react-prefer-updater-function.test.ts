@@ -35,6 +35,7 @@ ruleTester({ lang: "tsx" }).run("react-prefer-updater-function", rule, {
     { name: "type-only state read", filename: "view.tsx", code: view(LIST, "const reset = () => setItems([] as typeof items);") },
     { name: "ref read with a state-like member", filename: "view.tsx", code: view(`${COUNT} const latest = useRef(0);`, "const sync = () => setCount(latest.current + 1);") },
     { name: "local alias is outside the direct-argument model", filename: "view.tsx", code: view(LIST, "const add = () => { const next = [...items, item]; setItems(next); };") },
+    { name: "awaited server result for the state", filename: "view.tsx", code: view(LIST, "const save = async (send: (rows: string[]) => Promise<string[]>) => setItems(await send(items));") },
     { name: "aliased setter is outside the binding model", filename: "view.tsx", code: view(LIST, "const update = setItems; const add = () => update([...items, item]);") },
     { name: "object-destructured state is outside the binding model", filename: "view.tsx", code: view("const [{ total }, setStats] = useState({ total: 0 });", "const add = () => setStats({ total: total + 1 });") },
     { name: "spread arguments", filename: "view.tsx", code: view(LIST, "const add = (...next: [string[]]) => setItems(...next);") },
@@ -104,6 +105,84 @@ ruleTester({ lang: "tsx" }).run("react-prefer-updater-function", rule, {
       code: `${IMPORT}function Editor({ onAdd }: { onAdd: () => void }) { return <button type="button" onClick={onAdd} />; } export function View() { ${LIST} return <Editor onAdd={() => setItems([...items, 'next'])} />; }`,
       errors: [STALE],
     },
+  ],
+});
+
+const OPEN = "const [open, setOpen] = useState(false);";
+const FORM = "const [form, setForm] = useState({ name: '' });";
+
+function clickable(state: string, handler: string, before = ""): string {
+  const name = /^const \[(\w+)/u.exec(state)?.[1] ?? "";
+  return `${IMPORT}export function View({ item, step }: { item: string; step: number }) { ${state} ${before} return <button type="button" onClick={${handler}}>{String(${name})}</button>; }`;
+}
+
+const FIXED = [
+  ["a toggle", OPEN, "() => setOpen(!open)", "() => setOpen((previous) => !previous)"],
+  ["a block body", OPEN, "() => { setOpen(!open); }", "() => { setOpen((previous) => !previous); }"],
+  ["a boolean type argument", "const [open, setOpen] = useState<boolean>(Boolean(Date.now()));", "() => setOpen(!open)", "() => setOpen((previous) => !previous)"],
+  ["an increment", COUNT, "() => setCount(count + 1)", "() => setCount((previous) => previous + 1)"],
+  ["every read of the state", COUNT, "() => setCount(count > 9 ? 0 : count + 1)", "() => setCount((previous) => previous > 9 ? 0 : previous + 1)"],
+  ["an array spread", LIST, "() => setItems([...items, 'next'])", "() => setItems((previous) => [...previous, 'next'])"],
+  ["an object spread", FORM, "() => setForm({ ...form, name: 'next' })", "() => setForm((previous) => ({ ...previous, name: 'next' }))"],
+  ["a shorthand state field", "const [count, setCount] = useState({ count: {} });", "() => setCount({ count })", "() => setCount((previous) => ({ count: previous }))"],
+  ["a commented argument", COUNT, "() => setCount(/* next */ count + 1)", "() => setCount(/* next */ (previous) => previous + 1)"],
+] as const;
+
+const MANUAL = [
+  ["a named handler, which may have two callers", OPEN, "run", "const run = () => setOpen(!open);"],
+  ["a second statement", OPEN, "() => { console.info(item); setOpen(!open); }"],
+  ["a second write to the state", OPEN, "() => setOpen(!open)", "const close = () => { setOpen(false); };"],
+  ["a setter that is passed on", OPEN, "() => setOpen(!open)", "console.info(setOpen);"],
+  ["a callback inside the handler", OPEN, "() => { console.info(!open, { done: () => setOpen(!open) }); }"],
+  ["an event field, which React clears before an updater runs", FORM, "(event) => setForm({ ...form, name: event.currentTarget.value })"],
+  ["a ref read", `${COUNT} const latest = useRef(1);`, "() => setCount(count + latest.current)"],
+  ["a call", LIST, "() => setItems([...items, crypto.randomUUID()])"],
+  ["a call on the state", LIST, "() => setItems(items.filter((value) => value !== item))"],
+  ["a member of the state", "const [box, setBox] = useState({ value: 0 });", "() => setBox({ value: box.value + 1 })"],
+  ["a render local", LIST, "() => setItems([...items, local])", "const local = item.trim();"],
+  ["a spread of another object", LIST, "(extra: string[]) => setItems([...items, ...(extra ?? [])])"],
+  ["a template of an untyped parameter", "const [label, setLabel] = useState('');", "(parts) => setLabel(`${label}${parts}`)"],
+  ["a parameter that may be an updater", OPEN, "(next) => setOpen(open || next)"],
+  ["a state that a guard can narrow", "const [user, setUser] = useState<{ name: string } | null>(null);", "() => setUser({ ...user, name: 'next' })"],
+  ["a state that may be any", "const [open, setOpen] = useState(JSON.parse('false'));", "() => setOpen(!open)"],
+  ["an initial object that may spread any", "const [form, setForm] = useState({ ...JSON.parse('{}'), name: '' });", "() => setForm({ ...form, name: 'next' })"],
+  ["a cast state tuple", "const [label, setLabel] = useState('') as [string, (next: string) => void];", "() => setLabel(label + 'a')"],
+  ["an annotated state tuple", "const [open, setOpen]: [boolean, (next: boolean) => void] = useState(false);", "() => setOpen(!open)"],
+  ["a cast of the whole value", FORM, "() => setForm({ ...form, name: 'next' } as typeof form)"],
+  ["a name that is already taken", COUNT, "(previous: number) => setCount(count + previous)"],
+] as const;
+
+function screen(body: string): string {
+  return `${IMPORT}export function Screen() { ${OPEN} return ${body}; }`;
+}
+
+ruleTester({ lang: "tsx" }).run("react-prefer-updater-function autofix", rule, {
+  valid: FIXED.map(([name, state, , after]) => ({ name: `keeps the fixed form of ${name}`, filename: "view.tsx", code: clickable(state, after) })),
+  invalid: [
+    ...FIXED.map(([name, state, before, after]) => ({
+      name: `fixes ${name}`, filename: "view.tsx", code: clickable(state, before), output: clickable(state, after), errors: [STALE],
+    })),
+    ...MANUAL.map(([name, state, handler, before = ""]) => ({
+      name: `leaves ${name}`, filename: "view.tsx", code: clickable(state, handler, before), output: null, errors: [STALE],
+    })),
+    {
+      name: "fixes a list row that compares the state with a number parameter",
+      filename: "view.tsx",
+      code: `${IMPORT}export function Rows() { ${COUNT} return [1, 2].map((row: number) => <button key={row} onClick={() => setCount(count === row ? 0 : row)}>{count}</button>); }`,
+      output: `${IMPORT}export function Rows() { ${COUNT} return [1, 2].map((row: number) => <button key={row} onClick={() => setCount((previous) => previous === row ? 0 : row)}>{count}</button>); }`,
+      errors: [STALE],
+    },
+    {
+      name: "leaves nested click targets, whose updaters would cancel out",
+      filename: "view.tsx",
+      code: screen("<div onClick={() => setOpen(!open)}><button onClick={() => setOpen(!open)}>{String(open)}</button></div>"),
+      output: null,
+      errors: [STALE, STALE],
+    },
+    { name: "leaves a component prop, which may run twice", filename: "view.tsx", code: screen("<Dialog open={open} onToggle={() => setOpen(!open)} />"), output: null, errors: [STALE] },
+    { name: "leaves a prop that is not an event", filename: "view.tsx", code: screen("<button ref={() => setOpen(!open)}>{String(open)}</button>"), output: null, errors: [STALE] },
+    { name: "leaves an element that can nest in itself", filename: "view.tsx", code: screen("<li onClick={() => setOpen(!open)}>{String(open)}</li>"), output: null, errors: [STALE] },
+    { name: "leaves the only read of the state, which would become unused", filename: "view.tsx", code: screen("<button onClick={() => setOpen(!open)} />"), output: null, errors: [STALE] },
   ],
 });
 

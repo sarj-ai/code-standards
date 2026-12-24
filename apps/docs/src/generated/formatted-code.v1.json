@@ -18713,7 +18713,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:react-prefer-updater-function": {
-      "sourceSha256": "724832f191660da89c87364d37d4aab7eef229fdbb6adc15eaaa4c736574556e",
+      "sourceSha256": "a593e715b37838302ae417bef8f66fab6d6021ebe28bdaef76fd6d149c3a10e9",
       "examples": [
         {
           "expectedCount": 1,
@@ -18729,6 +18729,41 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Append to the render snapshot after an await"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/disclosure.tsx",
+              "source": "import { useState } from \"react\";\nexport function Disclosure() {\n  const [open, setOpen] = useState(false);\n  return (\n    <button type=\"button\" onClick={() => setOpen(!open)}>\n      {open ? \"Hide\" : \"Show\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/disclosure.tsx",
+              "source": "import { useState } from \"react\";\nexport function Disclosure() {\n  const [open, setOpen] = useState(false);\n  return (\n    <button type=\"button\" onClick={() => setOpen((previous) => !previous)}>\n      {open ? \"Hide\" : \"Show\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "focusPath": "src/disclosure.tsx",
+          "id": "toggle-in-handler",
+          "outcome": "reject",
+          "scenarioId": "toggle",
+          "title": "Toggle from the render snapshot"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/disclosure.tsx",
+              "source": "import { useState } from \"react\";\nexport function Disclosure() {\n  const [open, setOpen] = useState(false);\n  return (\n    <button type=\"button\" onClick={() => setOpen((previous) => !previous)}>\n      {open ? \"Hide\" : \"Show\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/disclosure.tsx",
+          "id": "toggle-with-updater",
+          "outcome": "accept",
+          "scenarioId": "toggle",
+          "title": "Toggle from the latest state"
         },
         {
           "expectedCount": 0,
