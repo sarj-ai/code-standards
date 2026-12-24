@@ -107,7 +107,7 @@ def module_consumers(
     internal_modules: Collection[str] = (),
 ) -> ModuleConsumers:
     modules = _modules(sources)
-    flow = _Flow(modules, frozenset(external_outputs), frozenset(internal_modules))
+    flow = _Flow(modules, frozenset(external_outputs), _closed_world(modules, internal_modules))
     outputs = flow.unused()
     if any(is_terraform_override(PurePosixPath(path)) for path in sources) or not _complete_inputs(modules):
         return ModuleConsumers(outputs, inputs=None, unused_defaults=None)
@@ -132,6 +132,21 @@ def _modules(sources: Mapping[str, str]) -> dict[str, _Module]:
         for block in blocks:
             _collect(module, block, path=path, directory=directory)
     return modules
+
+
+def _closed_world(modules: Mapping[str, _Module], declared: Collection[str]) -> frozenset[str]:
+    called = {call.target for module in modules.values() for call in module.calls.values() if call.target is not None}
+    internal: set[str] = set()
+    for entry in declared:
+        if not entry.endswith("/**"):
+            internal.add(entry)
+            continue
+        below = {path for path in called if path.startswith(entry.removesuffix("**"))}
+        if not below:
+            message = f"No local module call reaches a module below the declared folder: {entry}"
+            raise ValueError(message)
+        internal |= below
+    return frozenset(internal)
 
 
 def _unused_inputs(flow: _Flow) -> tuple[UnusedModuleInput, ...]:

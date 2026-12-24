@@ -46,7 +46,7 @@ class NoUnusedModuleInputs(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Uses the existing complete selected Git HEAD/index module-output graph, including unchanged callers and multiple roots; the file-local API cannot prove non-use.",
-            "Only modules reviewed as closed-world in iac.no-unused-module-outputs.internal_modules are eligible; unknown/public modules retain their interfaces.",
+            "Only modules reviewed as closed-world in iac.no-unused-module-outputs.internal_modules are eligible; unknown/public modules retain their interfaces. An entry that ends in /** covers the called modules below that folder.",
             "Variables without a syntactic reference remain owned by native TFLint terraform_unused_declarations, avoiding duplicate findings.",
             "Whole-object and dynamic consumption retain the input; merge arguments and their evaluation/error dependencies are conservative. This rule does not diagnose individual type attributes or prove that a referenced exposed input is architecturally necessary.",
             "Variable validations, output preconditions, public exports, external modules, templates and dynamic blocks remain consumers. Unresolved modules or malformed source fail project analysis.",

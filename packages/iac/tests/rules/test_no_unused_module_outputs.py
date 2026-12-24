@@ -64,5 +64,27 @@ def test_exact_external_contract_is_retained_and_stale_contract_fails(tmp_path: 
         NoUnusedModuleOutputs.check_project(tmp_path, sources, external_outputs=(("child", "missing"),))
 
 
+def test_folder_entry_covers_only_called_modules_below_it(tmp_path: Path) -> None:
+    unread = 'output "unread" { value = true }'
+    sources = {
+        PurePosixPath("iac/main.tf"): (
+            'module "network" { source = "./modules/network" }\n'
+            'module "zone" { source = "./modules/network/zone" }\n'
+            'module "public" { source = "./modules-public/shared" }\n'
+        ),
+        PurePosixPath("iac/modules/network/outputs.tf"): unread,
+        PurePosixPath("iac/modules/network/zone/outputs.tf"): unread,
+        PurePosixPath("iac/modules/standalone/outputs.tf"): unread,
+        PurePosixPath("iac/modules-public/shared/outputs.tf"): unread,
+    }
+    findings = NoUnusedModuleOutputs.check_project(tmp_path, sources, internal_modules=("iac/modules/**",))
+    assert [finding.path.relative_to(tmp_path).as_posix() for finding in findings] == [
+        "iac/modules/network/outputs.tf",
+        "iac/modules/network/zone/outputs.tf",
+    ]
+    with pytest.raises(ValueError, match="below the declared folder: iac/moved/"):
+        NoUnusedModuleOutputs.check_project(tmp_path, sources, internal_modules=("iac/moved/**",))
+
+
 def test_file_local_api_cannot_prove_non_use(tmp_path: Path) -> None:
     assert NoUnusedModuleOutputs().check(tmp_path / "outputs.tf", 'output "contract" { value = true }') == []

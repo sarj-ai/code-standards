@@ -14,6 +14,7 @@ from sarj_standards.libs.adoption.manifest import (
     TerraformOutputContract,
     adopted_version,
     load,
+    terraform_internal_modules,
     terraform_output_contracts,
 )
 from sarj_standards.libs.diagnostics import Completion
@@ -60,6 +61,19 @@ def _report(root: Path, *, staged: bool = True, files: tuple[str, ...] = ()) -> 
     return analyze(
         files, root=root, staged=staged, use_guard_contracts=False, rule_selection=RuleSelection.from_values((_RULE,))
     )
+
+
+def test_folder_entry_in_the_manifest_finds_the_unused_export(tmp_path: Path) -> None:
+    root = _repository(tmp_path)
+    (root / ".sarj-standards.toml").write_text(replace(_manifest(), terraform_internal_modules=("infra/**",)).render())
+    _git(root, "add", ".")
+    assert [finding.location.path for finding in _report(root).diagnostics] == ["infra/child/outputs.tf"]
+
+
+@pytest.mark.parametrize("entry", ["infra/*", "infra/**/child", "**", "/**", "./**", "../infra/**"])
+def test_only_a_whole_folder_can_be_declared_with_a_wildcard(entry: str) -> None:
+    with pytest.raises(ValueError, match=r"canonical|nonempty"):
+        terraform_internal_modules({"iac": {"no-unused-module-outputs": {"internal_modules": [entry]}}})
 
 
 def test_staged_check_finds_unused_export_even_without_changed_iac_files(tmp_path: Path) -> None:

@@ -198,8 +198,8 @@ class _TerraformOutputOptions(BaseModel):
             message = "duplicate closed-world Terraform module contract"
             raise ValueError(message)
         for value in values:
-            TerraformOutputContract.canonical_path(value)
-            if not value.strip():
+            TerraformOutputContract.canonical_path(value.removesuffix("/**"))
+            if value == "./**" or not value.strip():
                 message = "closed-world Terraform module paths must be nonempty"
                 raise ValueError(message)
         return values
