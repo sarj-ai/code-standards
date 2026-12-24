@@ -2364,7 +2364,7 @@ def _changed_file_names(root: Path, base: str) -> list[str]:
         msg = "git is required for pull-request change scoping"
         raise OSError(msg)
     completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed argv, no shell.
-        [git, "diff", "--name-only", "--diff-filter=ACDMR", "-z", f"{base}...HEAD", "--"],
+        [git, "diff", "--name-only", "--diff-filter=ACDMRT", "-z", f"{base}...HEAD", "--"],
         cwd=root,
         check=True,
         capture_output=True,
@@ -3036,10 +3036,11 @@ def _print_baseline_group(label: str, values: Iterable[tuple[str, int]]) -> None
 
 
 def _write_diagnostic_baseline(root: Path, output: Path, rendered: str, recorded: int) -> int:
+    from sarj_standards.libs.adoption import transaction  # ruff: ignore[import-outside-top-level] -- defer transaction off CLI startup
+
     try:
-        output.parent.mkdir(parents=True, exist_ok=True)
-        output.write_text(rendered, encoding="utf-8")
-    except OSError as exc:
+        transaction.atomic_write_text(output.parent, output, rendered)
+    except (OSError, ValueError) as exc:
         print(f"error: cannot write diagnostic baseline {output}: {exc}", file=sys.stderr)
         return 2
     print(f"baseline written: {output} ({recorded} diagnostic(s) recorded)")

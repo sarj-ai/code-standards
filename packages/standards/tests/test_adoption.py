@@ -2600,6 +2600,8 @@ def test_pull_request_change_scope_selects_only_files_changed_from_the_exact_bas
     unchanged = tmp_path / "unchanged.py"
     changed.write_text("before\n", encoding="utf-8")
     unchanged.write_text("same\n", encoding="utf-8")
+    former_link = tmp_path / "former_link.py"
+    former_link.symlink_to("unchanged.py")
     subprocess.run(("git", "add", "."), cwd=tmp_path, check=True)
     subprocess.run(("git", "commit", "-qm", "base"), cwd=tmp_path, check=True)
     base = subprocess.run(
@@ -2610,6 +2612,8 @@ def test_pull_request_change_scope_selects_only_files_changed_from_the_exact_bas
         text=True,
     ).stdout.strip()
     changed.write_text("after\n", encoding="utf-8")
+    former_link.unlink()
+    former_link.write_text("own content\n", encoding="utf-8")
     subprocess.run(("git", "add", "."), cwd=tmp_path, check=True)
     subprocess.run(("git", "commit", "-qm", "change"), cwd=tmp_path, check=True)
 
@@ -2618,7 +2622,7 @@ def test_pull_request_change_scope_selects_only_files_changed_from_the_exact_bas
         base,
     )
 
-    assert selected == [str(changed.resolve())]
+    assert selected == [str(changed.resolve()), str(former_link.resolve())]
     assert str(unchanged.resolve()) not in selected
 
 
