@@ -186,6 +186,8 @@ _RELAY = "from app.body import channel_body as body\nfrom app.kinds import Chann
     [
         pytest.param('"mail"', ["send.py:6"], id="member-value"),
         pytest.param("Channel.CHAT", ["relay.py:5", "send.py:6"], id="member"),
+        pytest.param("str(Channel.CHAT)", ["relay.py:5", "send.py:6"], id="stringified-member"),
+        pytest.param("str(next_channel())", ["send.py:6"], id="stringified-unknown-call"),
     ],
 )
 def test_reports_shared_receiver_every_caller_feeds_members(tmp_path: Path, other: str, expected: list[str]) -> None:
@@ -204,6 +206,18 @@ def test_reports_shared_receiver_every_caller_feeds_members(tmp_path: Path, othe
         pytest.param("body(channel=f'{Channel.MAIL}-copy')\n", id="formatted-text"),
         pytest.param("body(channel=ReportKind.DAILY.value)\n", id="other-enum"),
         pytest.param("def relay(target: str) -> None:\n    body(channel=target)\n", id="str-parameter"),
+        pytest.param("from app.names import FALLBACK\n\nbody(channel=FALLBACK)\n", id="imported-constant"),
+        pytest.param("from typing import Final\n\nVOICE: Final = 'voice'\nbody(channel=VOICE)\n", id="final-constant"),
+        pytest.param("import uuid\n\nbody(channel=str(uuid.uuid4()))\n", id="stringified-new-uuid"),
+        pytest.param(
+            "from uuid import uuid4\n\n\ndef relay() -> None:\n    new = uuid4()\n    body(channel=str(new))\n",
+            id="stringified-local-uuid",
+        ),
+        pytest.param(
+            "from uuid import UUID\n\n\ndef relay(row: UUID | None) -> None:\n    body(channel=str(row))\n",
+            id="stringified-uuid-parameter",
+        ),
+        pytest.param("def relay(row: int) -> None:\n    body(channel=str(row))\n", id="stringified-int-parameter"),
         pytest.param(
             "class Transport:\n"
             "    def __init__(self, *, channel: str) -> None:\n"
@@ -216,7 +230,51 @@ def test_reports_shared_receiver_every_caller_feeds_members(tmp_path: Path, othe
     ],
 )
 def test_ignores_shared_receiver_another_module_feeds_outside_values(tmp_path: Path, relay: str) -> None:
-    assert _analyze(tmp_path, {**_SHARED, "app/relay.py": _RELAY + relay}) == []
+    files = {
+        **_SHARED,
+        "app/names.py": "from typing import Final\n\nFALLBACK: Final = 'voice'\n",
+        "app/relay.py": _RELAY + relay,
+    }
+    assert _analyze(tmp_path, files) == []
+
+
+@pytest.mark.parametrize(
+    ("receiver", "expected"),
+    [
+        pytest.param("def _open(kind: str = 'daily') -> None:\n    print(kind)\n", 1, id="member-default"),
+        pytest.param("def _open(kind: str = 'other') -> None:\n    print(kind)\n", 0, id="outside-default"),
+        pytest.param("def _open(*, id: str = '', kind: str = '0') -> None:\n    print(kind)\n", 0, id="keyword-only"),
+        pytest.param("class _open(BaseModel):\n    kind: str = 'other'\n", 0, id="field-default"),
+    ],
+)
+def test_counts_the_default_of_the_receiver_as_a_producer(tmp_path: Path, receiver: str, expected: int) -> None:
+    source = f"{_KINDS}\n\n{receiver}\n\ndef send(report: Report) -> None:\n    _open(kind=report.kind.value)\n"
+    assert len(_analyze(tmp_path, {"app/open.py": source})) == expected
+
+
+@pytest.mark.parametrize(
+    ("store", "expected"),
+    [
+        pytest.param("event.kind = text", [], id="text"),
+        pytest.param("event.kind = ReportKind.DAILY", ["emit.py:6"], id="member"),
+        pytest.param("report.kind = text", ["emit.py:6"], id="other-record"),
+    ],
+)
+def test_counts_assignments_to_a_record_field_as_a_producer(tmp_path: Path, store: str, expected: list[str]) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/kinds.py": _KINDS,
+        "app/event.py": "from pydantic import BaseModel\n\n\nclass Event(BaseModel):\n    kind: str\n",
+        "app/emit.py": (
+            "from app.event import Event\nfrom app.kinds import Report\n\n\n"
+            "def emit(report: Report) -> Event:\n    return Event(kind=report.kind.value)\n"
+        ),
+        "app/change.py": (
+            "from app.event import Event\nfrom app.kinds import Report, ReportKind\n\n\n"
+            f"def change(event: Event, report: Report, text: str) -> None:\n    {store}\n"
+        ),
+    }
+    assert _analyze(tmp_path, files) == expected
 
 
 def test_ignores_method_fed_by_a_str_parameter(tmp_path: Path) -> None:
@@ -333,3 +391,23 @@ def test_resolves_posonly_init_parameter_and_final_method(tmp_path: Path) -> Non
         + "        print(kind)\n"
     )
     assert _analyze(tmp_path, {"app/speaker.py": source}) == ["speaker.py:33"]
+
+
+@pytest.mark.parametrize(
+    ("argument", "expected"),
+    [
+        pytest.param('"mail"', ["send.py:6"], id="member-value"),
+        pytest.param("str(uuid4())", [], id="new-uuid"),
+    ],
+)
+def test_resolves_imports_into_a_project_directory_that_is_also_a_package(
+    tmp_path: Path, argument: str, expected: list[str]
+) -> None:
+    names = {name: name.replace("app/", "libs/common/app/") for name in _SHARED}
+    files = {
+        "libs/common/__init__.py": "",
+        "libs/common/pyproject.toml": '[project]\nname = "common"\n',
+        **{names[name]: source for name, source in _SHARED.items()},
+        "libs/common/app/relay.py": f"from uuid import uuid4\n\n{_RELAY}body(channel={argument})\n",
+    }
+    assert _analyze(tmp_path, files) == expected

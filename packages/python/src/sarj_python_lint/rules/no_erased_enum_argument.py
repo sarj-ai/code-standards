@@ -1,4 +1,5 @@
 import ast
+from collections import defaultdict
 from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
@@ -60,6 +61,7 @@ _OPEN_PARAMETER: Final = re.compile(
     r"model|model_id|msg|name|path|prefix|prompt|query|suffix|summary|tag|template|text|title|url|value)s?$"
 )
 
+_UUID_FACTORIES: Final = frozenset(f"uuid.{name}" for name in ("UUID", *(f"uuid{version}" for version in range(1, 9))))
 _TOKEN: Final = re.compile(r"[A-Za-z][A-Za-z0-9_]*")
 
 _PATH = "app/jobs.py"
@@ -193,6 +195,7 @@ class _ProjectCalls:
         self._callers: Mapping[str, tuple[SourceUnit, ...]] | None = None
         self._callers_by_name: dict[str, tuple[SourceUnit, ...]] = {}
         self._scripts: Mapping[Path, SourceUnit] | None = None
+        self._projects: Mapping[str, tuple[SourceUnit, ...]] | None = None
         self._callers_by_path: dict[Path, _Caller | None] = {}
 
     def sites(self, context: PythonFileContext, name: str) -> Iterator[_CallSite]:
@@ -213,6 +216,18 @@ class _ProjectCalls:
             names.update(name for _, name in self.project.direct_subclasses(unit, slot.owner))
         for name in sorted(names):
             yield from self.sites(context, name)
+
+    def stores_outside(self, context: PythonFileContext, slot: _Slot, enum: ResolvedClass) -> bool:
+        if not isinstance(slot.declaration, ast.ClassDef):
+            return False
+        tokens = (slot.owner, f".{slot.name}", "=")
+        return any(
+            caller.resolver.stores_outside(slot, enum)
+            for unit in self.project.source_units
+            if not is_test_path(unit.path)
+            and ProjectIndexSet.unit_may_contain_all(unit, tokens)
+            and (caller := self.caller(unit, context)) is not None
+        )
 
     def _caller_units(self, name: str) -> tuple[SourceUnit, ...]:
         if self._callers is not None:
@@ -243,6 +258,19 @@ class _ProjectCalls:
             self._scripts = {unit.path.with_suffix(""): unit for unit in units if unit.path.parent not in packages}
         return self._scripts.get(path)
 
+    def in_project(self, name: str) -> SourceUnit | None:
+        if self._projects is None:
+            projects: defaultdict[str, list[SourceUnit]] = defaultdict(list)
+            for unit in self.project.source_units:
+                if unit.module is not None:
+                    projects[unit.module.partition(".")[2]].append(unit)
+            self._projects = {module: tuple(units) for module, units in projects.items()}
+        match [unit for unit in self._projects.get(name, ()) if _project_directory(unit)]:
+            case [unit]:
+                return unit
+            case _:
+                return None
+
 
 @final
 class NoErasedEnumArgument(ProjectRule):
@@ -272,12 +300,14 @@ class NoErasedEnumArgument(ProjectRule):
             ),
             (
                 "A receiver stays silent when any call in the project outside tests passes it a value outside the "
-                "enum: a string literal that is not a member value, an f-string, a concatenation, an open-text "
+                "enum: a string literal or constant that is not a member value, an f-string, a concatenation, an open-text "
                 "attribute such as `error.message`, a `str`-annotated parameter, local, `self` attribute or model "
-                "field, a local assigned one of these, or a member of a different enum. Calls of a direct subclass "
-                "of the declaring record count for its fields. Typing a receiver shared with such callers with "
+                "field, `str(...)` of a UUID or a number, a local assigned one of these, or a member of a different enum. Calls of a direct subclass "
+                "of the declaring record count for its fields, and so do assignments to a record's field and the "
+                "receiver's own default. Typing a receiver shared with such callers with "
                 "the enum would be wrong. Callers in a script directory without `__init__.py` may import the receiver from "
-                "a sibling script (`from bundle import read_sources`)."
+                "a sibling script (`from bundle import read_sources`). Imports also resolve into a project directory "
+                "that holds both `pyproject.toml` and `__init__.py`, whose own name is not part of the import."
             ),
             (
                 "The receiving field or parameter must be annotated exactly `str` or `str | None`; parameter names "
@@ -333,7 +363,7 @@ class NoErasedEnumArgument(ProjectRule):
         project = self.project_indexes
         if project is not None and (self._calls is None or self._calls.project is not project):
             self._calls = _ProjectCalls(project)
-        resolver = _ArgumentResolver(context)
+        resolver = _ArgumentResolver(context) if self._calls is None else _ProjectResolver(context, self._calls)
         findings: list[Diagnostic] = []
         for call in context.nodes(ast.Call):
             for found in resolver.slots(call):
@@ -363,6 +393,8 @@ class NoErasedEnumArgument(ProjectRule):
     def _fed_outside(
         self, context: PythonFileContext, resolver: _ArgumentResolver, slot: _Slot, enum: ResolvedClass
     ) -> bool:
+        if _outside_text(_default(slot), enum):
+            return True
         receiver = _receiver(slot)
         local = (_CallSite(resolver, call) for call in context.nodes(ast.Call))
         project = () if self.project_indexes is None or self._calls is None else self._calls.slot_sites(context, slot)
@@ -372,7 +404,7 @@ class NoErasedEnumArgument(ProjectRule):
             and site.resolver.outside(found.value, enum)
             for site in chain(local, project)
             for found in site.resolver.slots(site.call)
-        )
+        ) or (self._calls is not None and self._calls.stores_outside(context, slot, enum))
 
 
 class _ArgumentResolver(ClassResolver):
@@ -398,9 +430,8 @@ class _ArgumentResolver(ClassResolver):
         match argument:
             case ast.IfExp(body=body, orelse=orelse):
                 return self.outside(body, enum, depth + 1) or self.outside(orelse, enum, depth + 1)
-            case ast.Constant(value=str() as value):
-                members = _member_values(enum.node)
-                return _TOKEN.fullmatch(value) is None if members is None else value not in members
+            case ast.Constant(value=str()):
+                return _outside_text(argument, enum)
             case ast.JoinedStr() | ast.BinOp(op=ast.Add()):
                 return True
             case ast.Attribute(attr=attr) if attr != "value" and _OPEN_PARAMETER.search(attr) is not None:
@@ -411,7 +442,58 @@ class _ArgumentResolver(ClassResolver):
             return self.qualified_name(found) != self.qualified_name(enum)
         if (value := self._assigned(argument)) is not None:
             return self.outside(value, enum, depth + 1)
-        return self._str_typed(argument)
+        return (
+            self._str_typed(argument)
+            or self._stringified_scalar(argument)
+            or _outside_text(self._constant(argument), enum)
+        )
+
+    def stores_outside(self, slot: _Slot, enum: ResolvedClass) -> bool:
+        return any(
+            isinstance(target, ast.Attribute)
+            and target.attr == slot.name
+            and self._may_hold(target.value, slot)
+            and self.outside(statement.value, enum)
+            for statement in self.local.context.nodes(ast.Assign)
+            for target in statement.targets
+        )
+
+    def _may_hold(self, receiver: ast.expr, slot: _Slot) -> bool:
+        if (model := self._declared_model(receiver)) is None:
+            return True
+        field = self._fields(model, 0).get(slot.name)
+        return field is not None and _receiver(field) == _receiver(slot)
+
+    def _constant(self, argument: ast.expr) -> ast.expr | None:
+        if not isinstance(argument, ast.Name):
+            return None
+        match self.local.provenance.runtime_binding(argument.id, argument):
+            case ast.Name() as binding:
+                return _assigned_value(binding, self.local)
+            case ast.alias() as binding:
+                symbol = self._import_symbol(argument, binding, self.local)
+            case _:
+                return None
+        if symbol is None or (facts := self._module(symbol.module)) is None:
+            return None
+        match facts.provenance.bindings.get(facts.context.tree, {}).get(symbol.name, ()):
+            case [ast.Name() as binding]:
+                return _assigned_value(binding, facts)
+            case _:
+                return None
+
+    def _stringified_scalar(self, argument: ast.expr) -> bool:
+        match argument:
+            case ast.Call(func=ast.Name() as function, args=[value], keywords=[]) if self.local.builtin(
+                function, "str", argument
+            ):
+                pass
+            case _:
+                return False
+        source = self._assigned(value) or value
+        if isinstance(source, ast.Call):
+            return self.local.qualified(source.func, source.func) in _UUID_FACTORIES
+        return (declared := self.declared(source)) is not None and _scalar_annotation(*declared)
 
     def _assigned(self, argument: ast.expr) -> ast.expr | None:
         if not isinstance(argument, ast.Name):
@@ -667,8 +749,7 @@ class _ArgumentResolver(ClassResolver):
         return any(self.local.builtin(decorator, name, decorator) for name in _CLASS_LEVEL)
 
 
-@final
-class _CallerResolver(_ArgumentResolver):
+class _ProjectResolver(_ArgumentResolver):
     def __init__(self, context: PythonFileContext, calls: _ProjectCalls) -> None:
         super().__init__(context)
         self.calls = calls
@@ -676,19 +757,21 @@ class _CallerResolver(_ArgumentResolver):
     @override
     def _module(self, name: str) -> AnnotationOrigins | None:
         found = super()._module(name)
-        if found is not None or "." in name:
-            return found
-        script = self.calls.script(self.local.context.path.with_name(name))
-        context = PythonFileContext(script.path, script.source, self.local.context.session) if script else None
-        self.modules[name] = (
-            AnnotationOrigins(context)
-            if context is not None
-            and context.tree is not None
-            and not context.has_wildcard_import
-            and not context.dynamic_namespace
-            else None
-        )
-        return self.modules[name]
+        if found is None and (unit := self._unit(name)) is not None:
+            context = PythonFileContext(unit.path, unit.source, self.local.context.session)
+            if context.tree is not None and not context.has_wildcard_import and not context.dynamic_namespace:
+                found = self.modules[name] = AnnotationOrigins(context)
+        return found
+
+    def _unit(self, name: str) -> SourceUnit | None:
+        return self.calls.in_project(name) if "." in name else None
+
+
+@final
+class _CallerResolver(_ProjectResolver):
+    @override
+    def _unit(self, name: str) -> SourceUnit | None:
+        return super()._unit(name) if "." in name else self.calls.script(self.local.context.path.with_name(name))
 
 
 def _signature_slots(
@@ -727,6 +810,49 @@ def _str_annotation(annotation: ast.expr, facts: AnnotationOrigins) -> bool:
             return facts.builtin(member, "str", annotation)
         case _:
             return False
+
+
+def _assigned_value(binding: ast.Name, facts: AnnotationOrigins) -> ast.expr | None:
+    statement = facts.context.parents.get(binding)
+    return statement.value if isinstance(statement, ast.Assign | ast.AnnAssign) else None
+
+
+def _outside_text(value: ast.expr | None, enum: ResolvedClass) -> bool:
+    match value:
+        case ast.Constant(value=str() as text):
+            members = _member_values(enum.node)
+            return _TOKEN.fullmatch(text) is None if members is None else text not in members
+        case _:
+            return False
+
+
+def _default(slot: _Slot) -> ast.expr | None:
+    match slot.declaration:
+        case ast.FunctionDef(args=arguments) | ast.AsyncFunctionDef(args=arguments):
+            defaults = [
+                *zip(reversed([*arguments.posonlyargs, *arguments.args]), reversed(arguments.defaults), strict=False),
+                *zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True),
+            ]
+            return next((default for parameter, default in defaults if parameter.annotation is slot.annotation), None)
+        case ast.ClassDef(body=body):
+            return next(
+                (
+                    statement.value
+                    for statement in body
+                    if isinstance(statement, ast.AnnAssign) and statement.annotation is slot.annotation
+                ),
+                None,
+            )
+        case _:
+            return None
+
+
+def _scalar_annotation(annotation: ast.expr, facts: AnnotationOrigins) -> bool:
+    return any(
+        facts.qualified(member, annotation) == "uuid.UUID"
+        or (isinstance(member, ast.Name) and any(facts.builtin(member, name, annotation) for name in ("int", "float")))
+        for member in facts.context.annotation_semantics.transparent_members(annotation)
+    )
 
 
 def _method(declaration: ast.ClassDef, name: str) -> _Function | None:
@@ -831,6 +957,11 @@ def _units_calling_name(units: Iterable[SourceUnit], target: str) -> tuple[Sourc
         ):
             found.append(unit)
     return tuple(found)
+
+
+def _project_directory(unit: SourceUnit) -> bool:
+    depth = (unit.module or "").count(".") + (unit.path.name == "__init__.py")
+    return (unit.path.parents[depth - 1] / "pyproject.toml").is_file()
 
 
 def _renamed(tree: ast.Module) -> Mapping[str, str]:

@@ -24775,7 +24775,7 @@
       "optionsSchemaSource": null
     },
     "python:no-erased-enum-argument": {
-      "sourceSha256": "888e84d8f30d7c537f96f578c97a5d1bef6c6ab599fe813fce5d1714424ec75d",
+      "sourceSha256": "22a4575bc31f6a94d07466092f7735d2503e8d98d2d4508fe0c9d8839c28c15d",
       "examples": [
         {
           "expectedCount": 2,
