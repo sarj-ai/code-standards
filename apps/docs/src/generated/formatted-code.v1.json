@@ -4781,7 +4781,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-adjacent-boolean-parameters": {
-      "sourceSha256": "5613faaa12ca141348e29b0602c886aff1e3f787d0edbe078dfd12ae14d5c6a2",
+      "sourceSha256": "5774e30595389c4097a35c31c440dc821e4cda95bdaa8f40921abe6a757b5e0b",
       "examples": [
         {
           "expectedCount": 0,
