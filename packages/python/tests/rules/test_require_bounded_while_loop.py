@@ -203,6 +203,32 @@ async def keep_items(client):
         ),
         pytest.param(
             """
+import asyncio
+
+async def keep_retrying_upload(client, payload):
+    while True:
+        try:
+            await client.post(payload)
+            return
+        except OSError:
+            await asyncio.sleep(1)
+""",
+            id="keep-function-that-retries-until-sent",
+        ),
+        pytest.param(
+            """
+import asyncio
+
+async def keep_polling(client):
+    ready = False
+    while not ready:
+        ready = await client.ready()
+        await asyncio.sleep(1)
+""",
+            id="keep-function-that-polls-until-ready",
+        ),
+        pytest.param(
+            """
 async def collect(client, out):
     cursor = None
     while (page := await client.fetch(cursor)) is not None:
@@ -620,6 +646,26 @@ async def keep_lease(beat, interval: float):
 """,
         ),
         (
+            "read-size-counts-down-from-a-grown-buffer",
+            """
+async def read_exactly(reader, size: int):
+    buf = b""
+    while chunk := await reader.read(min(65536, size - len(buf))):
+        buf += chunk
+    return buf
+""",
+        ),
+        (
+            "adaptive-read-size",
+            """
+async def copy(reader, out):
+    size = 1024
+    while chunk := await reader.read(size):
+        size = min(size * 2, 65536)
+        out.write(chunk)
+""",
+        ),
+        (
             "remaining-byte-budget",
             """
 async def copy(reader, remaining: int, out):
@@ -753,6 +799,30 @@ async def collect(client, sink):
         if (page := await client.fetch(cursor)) is None:
             break
         cursor = page.next
+""",
+        ),
+        (
+            "cursor-on-the-receiver",
+            """
+async def collect(self, sink):
+    while True:
+        if not (page := await self.client.list_items(self.params)):
+            break
+        sink.extend(page.items)
+        self.params["cursor"] = page.next_cursor
+""",
+        ),
+        (
+            "status-poll",
+            """
+import asyncio
+
+async def wait_released(lock):
+    while True:
+        if (owner := await lock.owner()) is None:
+            return
+        print(owner)
+        await asyncio.sleep(5)
 """,
         ),
         (
