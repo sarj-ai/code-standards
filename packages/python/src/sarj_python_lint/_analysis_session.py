@@ -7,6 +7,7 @@ from sarj_python_lint.rules._first_party import FirstPartyFacts
 from sarj_python_lint.rules._local_source import LocalSourceFacts
 from sarj_python_lint.rules._nominal_project import NominalProjectFacts
 from sarj_python_lint.rules._paths import GeneratedPathFacts
+from sarj_python_lint.rules._pytest_config import PytestConfigFacts
 from sarj_python_lint.vendor_boundary_options import VendorBoundaryFacts
 
 
@@ -29,6 +30,7 @@ class AnalysisSession:
             LocalSourceFacts() if source_inputs is None else LocalSourceFacts(source_inputs=source_inputs)
         )
         self.python_target = PythonTargetFacts()
+        self.pytest_config = PytestConfigFacts()
         self.generated_paths = GeneratedPathFacts()
         self.nominal_project = NominalProjectFacts(self.generated_paths)
         self.feature_flags = FeatureFlagFacts()

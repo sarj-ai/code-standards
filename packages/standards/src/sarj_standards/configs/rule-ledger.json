@@ -64,6 +64,7 @@
       "no-app-import-per-test-case",
       "no-async-client-in-constructor",
       "no-async-function-cache",
+      "no-asyncio-mark-in-auto-mode",
       "no-bare-test-phase-comments",
       "no-base-http-middleware",
       "no-before-validator-input-mutation",
@@ -1282,7 +1283,8 @@
       "SARJ801",
       "SARJ802",
       "SARJ803",
-      "SARJ804"
+      "SARJ804",
+      "SARJ805"
     ],
     "sql": [
       "SARJ101",

@@ -6656,6 +6656,14 @@
       "state": "pending",
       "evidence": "Run on every Python test directory of one consumer repository: 132 findings covering 1,700 rows. All 132 bodies were read; each checks one pure function or one model validation, and none needs state of its own. The fix rewrote 79 tests (916 fewer collected tests); type checks stayed clean, and a second run changed nothing. It is withheld on 53 tests, mostly because a type checker would infer another type for a dict, list or named-type column. This repository has 761 more findings, not yet folded. Labeled near misses cover small tables, tables by name, fixtures, async tests, extra marks, autouse and setup hooks, branches, assignments, indirect parameters and older pytest versions. Autouse fixtures in conftest.py are a known blind spot.",
       "outcome": "Introduce at WARNING with an autofix. Evaluate error promotion after a warning release, once consumers have applied the fix and this repository's own tables are folded or recorded."
+    },
+    {
+      "task": "rule-audit/python/no-asyncio-mark-in-auto-mode",
+      "family": "python",
+      "ruleId": "no-asyncio-mark-in-auto-mode",
+      "state": "pending",
+      "evidence": "Calibrated on every tracked Python file of three consumer repositories: 512 findings (408, 104 and 0), each a bare mark below a pytest configuration with asyncio_mode = \"auto\" and no conftest.py that reads it. An independent scanner lists the same 512 sites. No false positive. 282 more bare marks stay silent because a conftest.py chooses fixtures by the mark, and two because their configuration is not in auto mode.",
+      "outcome": "Introduce at WARNING with a safe autofix that deletes the decorator line. Evaluate error promotion after consumers are clean."
     }
   ]
 }

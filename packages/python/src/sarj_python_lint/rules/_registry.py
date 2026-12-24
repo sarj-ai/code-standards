@@ -295,6 +295,7 @@ from sarj_python_lint.rules.nan_hidden_by_builtin_min import NanHiddenByBuiltinM
 from sarj_python_lint.rules.no_all_string_record import NoAllStringRecord
 from sarj_python_lint.rules.no_app_import_per_test_case import NoAppImportPerTestCase
 from sarj_python_lint.rules.no_async_client_in_constructor import NoAsyncClientInConstructor
+from sarj_python_lint.rules.no_asyncio_mark_in_auto_mode import NoAsyncioMarkInAutoMode
 from sarj_python_lint.rules.no_bool_coupled_nullable_slot import NoBoolCoupledNullableSlot
 from sarj_python_lint.rules.no_boolean_state_soup import NoBooleanStateSoup
 from sarj_python_lint.rules.no_call_recording_double import NoCallRecordingDouble
@@ -477,6 +478,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoAsyncioMarkInAutoMode.id: NoAsyncioMarkInAutoMode,
         PytestLargeTableAsCases.id: PytestLargeTableAsCases,
         NoAppImportPerTestCase.id: NoAppImportPerTestCase,
         PreferContextvarTokenWith.id: PreferContextvarTokenWith,

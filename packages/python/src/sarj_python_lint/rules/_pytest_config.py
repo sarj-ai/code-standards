@@ -1,0 +1,66 @@
+from configparser import ConfigParser, Error as ConfigParserError
+import tomllib
+from typing import TYPE_CHECKING, Final, NamedTuple, final
+
+from sarj_python_lint.json_boundary import is_object_mapping
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+_MAX_ANCESTORS: Final = 24
+_DEDICATED_FILES: Final = ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini")
+_FILES_IN_PYTEST_ORDER: Final = (*_DEDICATED_FILES, "pyproject.toml", "tox.ini", "setup.cfg")
+
+
+class PytestConfig(NamedTuple):
+    directory: Path
+    asyncio_auto: bool
+
+
+@final
+class PytestConfigFacts:
+    def __init__(self) -> None:
+        self._configs: dict[Path, PytestConfig | None] = {}
+
+    def nearest(self, path: Path) -> PytestConfig | None:
+        for directory in list(path.absolute().parents)[:_MAX_ANCESTORS]:
+            if directory not in self._configs:
+                self._configs[directory] = _directory_config(directory)
+            if (config := self._configs[directory]) is not None:
+                return config
+        return None
+
+
+def _directory_config(directory: Path) -> PytestConfig | None:
+    for name in _FILES_IN_PYTEST_ORDER:
+        path = directory / name
+        if not path.is_file():
+            continue
+        try:
+            options = _options(path)
+        except OSError, UnicodeError, tomllib.TOMLDecodeError, ConfigParserError:
+            return PytestConfig(directory, asyncio_auto=False)
+        if is_object_mapping(options):
+            overridden = "asyncio" in str(options.get("addopts", ""))
+            return PytestConfig(directory, options.get("asyncio_mode") == "auto" and not overridden)
+        if name in _DEDICATED_FILES:
+            return PytestConfig(directory, asyncio_auto=False)
+    return None
+
+
+def _options(path: Path) -> object:
+    text = path.read_text(encoding="utf-8")
+    if path.suffix == ".toml":
+        document = tomllib.loads(text)
+        table = _entry(_entry(document, "tool") if path.name == "pyproject.toml" else document, "pytest")
+        return _entry(table, "ini_options") or table
+    parser = ConfigParser(interpolation=None)
+    parser.read_string(text)
+    section = "tool:pytest" if path.name == "setup.cfg" else "pytest"
+    return dict(parser.items(section)) if parser.has_section(section) else None
+
+
+def _entry(table: object, key: str) -> object:
+    return table.get(key) if is_object_mapping(table) else None
