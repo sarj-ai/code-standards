@@ -597,7 +597,11 @@ def test_precommit_hook_uses_pinned_uvx_after_its_install_cache_is_removed(
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercepts installation process routing
         "sarj_standards.libs.adoption.lifecycle._precommit_hook_path", installed_hook
     )
-    binaries = tmp_path / "bin"
+    installed_uvx = tmp_path / "mise/installs/uv/0.13.14/uvx"
+    installed_uvx.parent.mkdir(parents=True)
+    installed_uvx.write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    installed_uvx.chmod(0o755)
+    binaries = tmp_path / "mise/shims"
     binaries.mkdir()
     capture = tmp_path / "uvx-args"
     uvx = binaries / "uvx"
@@ -606,7 +610,7 @@ def test_precommit_hook_uses_pinned_uvx_after_its_install_cache_is_removed(
     original_which = shutil.which
 
     def select_binary(name: str, mode: int = os.F_OK | os.X_OK, path: str | None = None) -> str | None:
-        return str(uvx) if name == "uvx" else original_which(name, mode=mode, path=path)
+        return str(installed_uvx) if name == "uvx" else original_which(name, mode=mode, path=path)
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercepts installation process routing
         "sarj_standards.libs.adoption.lifecycle.shutil.which", select_binary
@@ -618,7 +622,7 @@ def test_precommit_hook_uses_pinned_uvx_after_its_install_cache_is_removed(
     completed = subprocess.run(
         (bash, str(hook)),
         check=False,
-        env={"PATH": f"{binaries}{os.pathsep}/usr/bin:/bin", "CAPTURE": str(capture)},
+        env={"PATH": "/usr/bin:/bin", "CAPTURE": str(capture)},
     )
 
     assert completed.returncode == 0

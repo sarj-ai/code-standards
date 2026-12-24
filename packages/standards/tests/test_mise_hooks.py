@@ -31,6 +31,20 @@ def test_setup_and_doctor_repair_ignore_mise_and_are_idempotent(tmp_path: Path, 
     assert scaffold.standards_check_workflows(tmp_path) == (tmp_path / ".github" / "workflows" / "standards.yml",)
 
 
+@pytest.mark.parametrize(
+    ("shim", "directory"),
+    [("mise/shims/uvx", "mise/shims"), ("mise/shims/node", "mise/installs/uv/0.13.14/.mise-bins")],
+    ids=("shimmed", "without-its-own-shim"),
+)
+def test_hooks_keep_no_version_of_a_tool_that_mise_shims(tmp_path: Path, shim: str, directory: str) -> None:
+    executable = tmp_path / "mise/installs/uv/0.13.14/.mise-bins/uvx"
+    for path in (executable, tmp_path / shim):
+        path.parent.mkdir(parents=True)
+        path.touch(mode=0o755)
+
+    assert hooks.version_independent_directory(executable) == tmp_path / directory
+
+
 def test_precommit_generation_uses_same_bootstrap_for_both_stages(tmp_path: Path) -> None:
     text = "repos:\n" + scaffold.precommit_block()
     (tmp_path / ".pre-commit-config.yaml").write_text(text, encoding="utf-8")

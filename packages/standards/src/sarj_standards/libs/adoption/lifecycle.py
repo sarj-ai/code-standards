@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Final
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.linting import mobile_tools, runner, security_tools
 
-from . import manifest, packagemanager, scaffold, transaction
+from . import hooks, manifest, packagemanager, scaffold, transaction
 
 
 if TYPE_CHECKING:
@@ -561,7 +561,8 @@ def harden_precommit_hook(root: Path, *, hook_type: str = "pre-commit") -> None:
         msg = "uvx is required to harden managed pre-commit hooks"
         raise OSError(msg)
     lines = [line for line in text.splitlines() if _MANAGED_UVX_PATH_MARKER not in line]
-    uvx_path = f'export PATH={shlex.quote(Path(uvx).parent.as_posix())}:"$PATH" {_MANAGED_UVX_PATH_MARKER}'
+    uvx_directory = hooks.version_independent_directory(Path(uvx))
+    uvx_path = f'export PATH={shlex.quote(uvx_directory.as_posix())}:"$PATH" {_MANAGED_UVX_PATH_MARKER}'
     lines.insert(1, uvx_path)
     hardened = "\n".join(lines) + "\n"
     if _PRECOMMIT_UVX_MARKER not in hardened:

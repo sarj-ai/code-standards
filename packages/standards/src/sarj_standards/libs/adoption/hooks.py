@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+import os
 from pathlib import Path
 import re
 import shlex
@@ -66,6 +67,14 @@ class LefthookWrite(NamedTuple):
 
 class _UniqueKeyLoader(_BaseYamlSafeLoader):
     pass
+
+
+def version_independent_directory(executable: Path) -> Path:
+    for parent in executable.parents:
+        shims = parent.parent / "shims"
+        if parent.name == "installs" and os.access(shims / executable.name, os.X_OK):
+            return shims
+    return executable.parent
 
 
 def _construct_unique_mapping(
