@@ -58,8 +58,8 @@ def missing_tools_text(missing: Sequence[MissingTool]) -> str:
     listed = "".join(f"  missing {place}: {', '.join(names)}\n" for place, names in places.items())
     setup = "".join(f"  {command}\n" for command in dict.fromkeys(tool.setup for tool in missing))
     return (
-        "Not checked: tools this change needs are not installed here, so your code was not judged.\n"
-        f"{listed}Install them, then run the same command again:\n{setup}"
+        "Not checked: this change needs tools or files that are missing here, so your code was not judged.\n"
+        f"{listed}Get them, then run the same command again:\n{setup}"
     )
 
 

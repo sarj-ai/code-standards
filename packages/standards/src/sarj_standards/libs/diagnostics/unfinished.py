@@ -31,6 +31,26 @@ def unfinished_steps_text(report: AnalysisReport) -> str:
     return (
         f"code-standards: no complete result from {causes}{more}. {findings} "
         "After a timeout or a killed process, repeat the command once; fix any other cause.\n"
+        f"{_undownloaded_history_text(report)}"
+    )
+
+
+def _undownloaded_history_text(report: AnalysisReport) -> str:
+    if all(issue.kind != "guard-contract-failure" for issue in report.issues):
+        return ""
+    from sarj_standards.libs.adoption import manifest  # ruff: ignore[import-outside-top-level] -- only a failed guard proof needs the adoption manifest.
+    from sarj_standards.libs.linting.guard_history import undownloaded_history  # ruff: ignore[import-outside-top-level] -- only a failed guard proof asks what this clone lacks.
+
+    try:
+        adopted = manifest.load(report.root)
+    except OSError, TypeError, ValueError:
+        return ""
+    if (history := undownloaded_history(report.root, adopted, staged=False)) is None:
+        return ""
+    return (
+        f"code-standards: the Terraform guards were not judged: this partial clone lacks at least {history.count} older "
+        "file version(s) they are compared with. Download all older .tf versions once, then run the same command again:\n"
+        f"  {history.download}\n"
     )
 
 

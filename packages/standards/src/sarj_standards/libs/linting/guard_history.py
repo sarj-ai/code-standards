@@ -62,7 +62,8 @@ def undownloaded_history(root: Path, adopted: Manifest | None, *, staged: bool) 
 
 def _promisor_remote(root: Path) -> str | None:
     listed = _git(root, "config", "--type=bool", "--get-regexp", r"^remote\..*\.promisor$")
-    return next((match["name"] for line in listed.splitlines() if (match := _PROMISOR.fullmatch(line))), None)
+    names = [match["name"] for line in listed.splitlines() if (match := _PROMISOR.fullmatch(line))]
+    return "origin" if "origin" in names else next(iter(names), None)
 
 
 def _count_undownloaded(root: Path, names: Sequence[str]) -> NonNegativeInt:
@@ -72,10 +73,10 @@ def _count_undownloaded(root: Path, names: Sequence[str]) -> NonNegativeInt:
 
 def _download_command(remote: str) -> str:
     return (
-        "git log --full-history -m --diff-filter=d --no-renames --format= --raw --no-abbrev HEAD"
-        f" -- '*.tf' {CONTRACT_PATH} | cut -d' ' -f4 | sort -u"
+        "git -c log.showRoot=true log --full-history --diff-merges=separate --diff-filter=d --no-renames --format= --raw"
+        f" --no-abbrev HEAD -- ':(top)*.tf' ':(top){CONTRACT_PATH}' | cut -d' ' -f4 | sort -u"
         " | git --no-lazy-fetch cat-file --batch-check | sed -n 's/ missing$//p'"
-        f" | git fetch --quiet --no-write-fetch-head --stdin {shlex.quote(remote)}"
+        f" | xargs -r -n 500 git fetch --quiet --no-tags --no-write-fetch-head {shlex.quote(remote)}"
     )
 
 

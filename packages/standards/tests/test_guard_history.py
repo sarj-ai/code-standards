@@ -5,8 +5,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from sarj_standards.libs.adoption import doctor
+from sarj_standards.api import Standards
 from sarj_standards.libs.adoption.manifest import Manifest, load
+from sarj_standards.libs.diagnostics.unfinished import unfinished_steps_text
 from sarj_standards.libs.linting import needed_tools
 from sarj_standards.libs.linting.guard_history import UndownloadedHistory, undownloaded_history
 from sarj_standards.libs.linting.iac_guard_contracts import CONTRACT_PATH, CoreIAC
@@ -29,7 +30,6 @@ resource "terraform_data" "protected" {
 }
 """
 _GREW = 'variable "region" {\n  type = string\n}\n'
-_FINDING = "doctor.git.undownloaded-guard-history"
 
 
 def _git(root: Path, *arguments: str) -> None:
@@ -106,17 +106,56 @@ def test_local_commits_do_not_break_the_command(tmp_path: Path) -> None:
     assert CoreIAC(clone).prepare() is not None
 
 
-def test_a_commit_and_a_waiting_check_both_say_that_nothing_was_judged(tmp_path: Path) -> None:
+def test_a_check_keeps_its_findings_and_names_the_download(tmp_path: Path) -> None:
+    clone = _grown_partial_clone(tmp_path)
+    (clone / "pyproject.toml").write_text(
+        '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n'
+    )
+    (clone / "bad.py").write_text("from __future__ import annotations\n")
+    _git(clone, "add", "--all")
+
+    report = Standards(clone).analyze(["bad.py"], staged=True)
+
+    assert report.exit_code == 2
+    assert "SARJ714" in {item.code for tool in report.tools for item in tool.diagnostics}
+    text = unfinished_steps_text(report)
+    assert "Terraform guards were not judged" in text
+    subprocess.run(("sh", "-c", text.splitlines()[-1]), cwd=clone, check=True)
+    repaired = Standards(clone).analyze(["bad.py"], staged=True)
+    assert "guard-contract-failure" not in {issue.kind for issue in repaired.issues}
+    assert "Terraform guards" not in unfinished_steps_text(repaired)
+
+
+def test_a_waiting_check_lists_the_download(tmp_path: Path) -> None:
     clone = _grown_partial_clone(tmp_path)
 
-    (finding,) = (item for item in doctor.diagnose_adoption_health(clone) if item.id == _FINDING)
     missing = needed_tools.missing_tools_text(needed_tools.missing_tools(clone, [], trusted=False, typescript=False))
 
-    assert finding.level is doctor.Level.DRIFT
-    assert "your code was not judged" in finding.detail
-    assert finding.remediation is not None
-    assert "git fetch" in finding.remediation
     assert "missing in this partial Git clone: older Terraform file versions" in missing
+    assert "git fetch" in missing
+
+
+def test_the_command_works_from_a_folder_and_with_unusual_log_settings(tmp_path: Path) -> None:
+    clone = _grown_partial_clone(tmp_path)
+    folder = clone / "docs"
+    folder.mkdir()
+    _git(clone, "config", "log.showRoot", "false")
+    _git(clone, "config", "log.diffMerges", "off")
+    history = _undownloaded(clone)
+
+    assert history is not None
+    subprocess.run(("sh", "-c", history.download), cwd=folder, check=True)
+    assert CoreIAC(clone).prepare() is not None
+
+
+def test_the_command_fetches_nothing_when_nothing_is_missing(tmp_path: Path) -> None:
+    clone = _grown_partial_clone(tmp_path)
+    history = _undownloaded(clone)
+    assert history is not None
+    subprocess.run(("sh", "-c", history.download), cwd=clone, check=True)
+    _git(clone, "remote", "set-url", "origin", (tmp_path / "gone").as_uri())
+
+    subprocess.run(("sh", "-c", history.download), cwd=clone, check=True)
 
 
 @pytest.mark.parametrize("options", [(), ("--filter=blob:none",)], ids=["full", "partial"])
