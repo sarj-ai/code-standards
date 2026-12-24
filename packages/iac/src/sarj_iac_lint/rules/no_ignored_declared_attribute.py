@@ -41,7 +41,8 @@ class NoIgnoredDeclaredAttribute(Rule):
         ),
         remediation=(
             'Ignore only the keys another owner writes, for example annotations["cloud.google.com/neg"], or stop '
-            "declaring the value and name its owner."
+            "declaring the value and name its owner. Read the plan before you apply: it can overwrite the live value and "
+            "remove live keys that are neither declared nor ignored."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -49,6 +50,7 @@ class NoIgnoredDeclaredAttribute(Rule):
             "Reports an ignore_changes entry that names a whole map attribute whose keys the resource body declares, or a string-keyed map entry the body assigns.",
             "ignore_changes = all, whole blocks such as traffic or node_config, and leaf attributes such as image or replicas are not reported.",
             "Map keys are read only from object literals written in the body.",
+            "A value that a deploy pipeline owns after create, or that sits on an immutable field, is reported too.",
         ),
         examples={
             "whole-map": RuleExample(
@@ -95,7 +97,8 @@ class NoIgnoredDeclaredAttribute(Rule):
                 ignored.col,
                 self.code,
                 f"ignore_changes covers {'.'.join(entry)}, which this resource declares; the declared value is never "
-                "enforced after create, so ignore only the keys another owner writes",
+                "enforced after create, so ignore only the keys another owner writes. Read the plan before you apply: it can "
+                "overwrite the live value and remove live keys that are neither declared nor ignored",
                 severity=DefaultLevel.WARNING,
             )
             for block in top

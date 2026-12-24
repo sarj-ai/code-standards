@@ -126,6 +126,12 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
         "Before {name}, check handle.exception() is None and that the speech was not interrupted."
     ),
 }
+_ADDED_TEXT: Final[Mapping[str, str]] = {
+    "sarj-iac-lint:no-authoritative-iam": ". Destroying it ",
+    "sarj-iac-lint:no-ignored-declared-attribute": ". Read the plan ",
+    "sarj-python-lint:no-empty-string-absence-default": " and is checked for absence at ",
+    "sarj-python-lint:no-guarded-flag-pair": " Because `",
+}
 _RATCHET_SEARCH_SPAN = 10_000
 _IAC_PROJECT_RULES = frozenset(
     {
@@ -416,8 +422,8 @@ def _fingerprint_anchor(diagnostic: Diagnostic) -> str:
         if diagnostic.message.startswith(ITERATED_COMPUTED_PREFIX):
             return WRITE_ONLY_REMEDIATION
         return diagnostic.message.partition(". An ephemeral value ")[0]
-    if diagnostic.source == "sarj-iac-lint" and diagnostic.rule_id == "no-authoritative-iam":
-        return diagnostic.message.partition(". Destroying it ")[0]
+    if (added := _ADDED_TEXT.get(f"{diagnostic.source}:{diagnostic.rule_id}")) is not None:
+        return diagnostic.message.partition(added)[0]
     if diagnostic.source == "sarj-python-lint" and diagnostic.rule_id == "no-create-verb-in-post-path":
         return _POST_CREATE_FINGERPRINT_ANCHOR
     if diagnostic.source == "sarj-python-lint" and diagnostic.rule_id == "prefer-exception-propagation":
@@ -430,10 +436,6 @@ def _fingerprint_anchor(diagnostic: Diagnostic) -> str:
         return _NON_BLANK_VALIDATOR_FINGERPRINT_ANCHOR
     if diagnostic.source == "sarj-text-lint" and diagnostic.rule_id == "agent-instruction-budget":
         return _AGENT_INSTRUCTION_BUDGET_FINGERPRINT_ANCHOR
-    if diagnostic.source == "sarj-python-lint" and diagnostic.rule_id == "no-guarded-flag-pair":
-        return diagnostic.message.partition(" Because `")[0]
-    if diagnostic.source == "sarj-python-lint" and diagnostic.rule_id == "no-empty-string-absence-default":
-        return diagnostic.message.partition(" and is checked for absence at ")[0]
     if (diagnostic.source, diagnostic.rule_id) in _LINE_REFERENCE_RULES:
         return _LINE_REFERENCE.sub(r"\1N", diagnostic.message)
     return diagnostic.message
