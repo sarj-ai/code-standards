@@ -68,6 +68,18 @@ const CENTERING_TRANSLATES: ReadonlyMap<string, RegExp> = new Map(
   ]),
 );
 
+// A popper side and a custom property named for a side are physical, so they must not mirror in RTL.
+const SIDE_VARIANT_RE = /data-(?:\[side=|side=)(?:left|right)\]/u;
+const MEASURED_VALUE = String.raw`(?:\(--(?:[\w-]+-)?SIDE\)|\[var\(--(?:[\w-]+-)?SIDE\)\])`;
+const MEASURED_INSETS = (["left", "right"] as const).map((side) => {
+  const value = MEASURED_VALUE.replaceAll("SIDE", side);
+  return {
+    side,
+    inset: new RegExp(`^${side}-${value}$`, "u"),
+    translate: new RegExp(`^translate-x-${value}$`, "u"),
+  };
+});
+
 const ARBITRARY_PHYSICAL_PROP_RE = /^\[([a-z-]+):([^\]]+)\]$/iu;
 const ARBITRARY_PROP_LOGICAL: Readonly<Record<string, string>> = {
   "margin-left": "margin-inline-start",
@@ -123,6 +135,44 @@ function isCenteringOffset(variant: string, base: string, tokens: readonly strin
     translate !== undefined &&
     tokens.some((token) => token.startsWith(variant) && translate.test(token.slice(variant.length))) &&
     !tokens.some((token) => DIRECTION_TRANSLATE_RE.test(token))
+  );
+}
+
+function isPhysicalInset(variant: string, base: string, tokens: readonly string[]): boolean {
+  const inset = base.replace(/^!?-?|!$/gu, "");
+  const measured = MEASURED_INSETS.find(({ side }) => inset.startsWith(`${side}-`));
+  if (measured === undefined) return false;
+  return (
+    measured.inset.test(inset) ||
+    tokens.some((token) => SIDE_VARIANT_RE.test(tailwindVariantPrefix(token))) ||
+    (tokens.some((token) => token.startsWith(variant) && measured.translate.test(token.slice(variant.length))) &&
+      !tokens.some((token) => DIRECTION_TRANSLATE_RE.test(token)))
+  );
+}
+
+/** `side === "left" && "left-0 border-r"`: the caller asked for a physical side. */
+function isPhysicalSideBranch(fragment: Node): boolean {
+  let child = fragment;
+  let parent = child.parent;
+  while (parent && parent.type !== "JSXAttribute" && parent.type !== "CallExpression") {
+    if (
+      (parent.type === "ConditionalExpression" && parent.test !== child && comparesToSide(parent.test)) ||
+      (parent.type === "LogicalExpression" && parent.right === child && comparesToSide(parent.left))
+    )
+      return true;
+    child = parent;
+    parent = child.parent;
+  }
+  return false;
+}
+
+function comparesToSide(test: Node): boolean {
+  return (
+    test.type === "BinaryExpression" &&
+    test.left.type === "Identifier" &&
+    test.left.name === "side" &&
+    test.right.type === "Literal" &&
+    (test.right.value === "left" || test.right.value === "right")
   );
 }
 
@@ -189,6 +239,7 @@ export default defineRule({
     let options: Options | undefined;
 
     function reportFragment(fragment: ClassFragment, reportNode: Node): void {
+      if (isPhysicalSideBranch(fragment.node)) return;
       const utilities: string[] = [];
       const replacements: string[] = [];
       const checkInsets = options?.checkInsets ?? false;
@@ -197,7 +248,13 @@ export default defineRule({
       for (const utility of new Set(tokens)) {
         const variant = tailwindVariantPrefix(utility);
         const base = utility.slice(variant.length);
-        if (allowed?.has(base) || isCenteringOffset(variant, base, tokens)) continue;
+        if (
+          allowed?.has(base) ||
+          SIDE_VARIANT_RE.test(variant) ||
+          isCenteringOffset(variant, base, tokens) ||
+          isPhysicalInset(variant, base, tokens)
+        )
+          continue;
         const replacement = replacementFor(utility, checkInsets);
         if (replacement !== null) {
           utilities.push(utility);
