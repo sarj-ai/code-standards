@@ -28,13 +28,13 @@ const uniformPolicy = firstProviderRule !== undefined
   && allProviderRules.every(
     (rule) => thirdPartyRulePolicySignature(rule) === thirdPartyRulePolicySignature(firstProviderRule),
   );
-const profileLabel: Record<ThirdPartyProfile, string> = { application: 'Legacy application alias', standard: 'Legacy standard alias' };
+const profileLabel: Readonly<Record<ThirdPartyProfile, string>> = { application: 'Legacy application alias', standard: 'Legacy standard alias' };
 const fixLabel = (rule: ThirdPartyRule) => {
   if (rule.autofix === 'always' || rule.autofix === 'available') return 'Fix';
   if (rule.autofix === 'sometimes') return 'Conditional';
   return rule.hasSuggestions ? 'Suggestion' : 'No fix';
 };
-const fixDetail: Record<ThirdPartyAutofix, string> = {
+const fixDetail: Readonly<Record<ThirdPartyAutofix, string>> = {
   always: 'Always autofixable',
   available: 'Autofix available',
   none: 'No autofix',
