@@ -1798,6 +1798,8 @@ def _merged_npm_overrides(
     updated_runtime, updated_peers = (
         _pinned_peers(remaining_runtime, remaining) if peers else _PinnedPeers(remaining_runtime, remaining)
     )
+    if peers and client is PackageManager.NPM:
+        updated_peers = {**updated_peers, **_released_with_pinned_peers(remaining)}
     if (scripts := _migrated_scripts(parsed, package.scripts)) is not None:
         data["scripts"] = scripts
         changed = True
@@ -1847,7 +1849,6 @@ def _pinned_peers(runtime: Mapping[str, _PackageValue], development: Mapping[str
             raise ValueError(msg)
         updated_runtime[name] = peer_version
         updated_development.pop(name, None)
-    updated_development.update(_released_with_pinned_peers(development))
     return _PinnedPeers(updated_runtime, updated_development)
 
 
