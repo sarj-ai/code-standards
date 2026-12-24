@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from difflib import SequenceMatcher
 from importlib import import_module
 from pathlib import Path, PurePosixPath
 import shutil
@@ -24,8 +25,10 @@ if TYPE_CHECKING:
 
     from sarj_standards.libs.adoption.lifecycle import Command
     from sarj_standards.libs.diagnostics import AnalysisReport
+    from sarj_standards.libs.diagnostics.baseline import KnownChangedLines, Row
 
 
+_PYTHON_ENGINE: Final = "sarj-python-lint"
 REFUSED_MODULE: Final = (
     "its .tf files read other files, run a provisioner or use an external data source, so an edit to them could "
     "change the plan; review and fix them by hand"
@@ -125,10 +128,12 @@ def run(
     policy = Policy.from_manifest(root, adopted)
     selection = _selection(root, paths, policy=policy, default_scope=default_scope)
     selected = selection.formatter
-    format_only_paths |= _historical_paths(root, selected)
+    historical = _historical_paths(root, selected) - format_only_paths
+    format_only_paths |= historical
     targets = tuple(Path(path) for path in selected)
     transaction.validate_targets(root, targets)
     originals = {path: path.read_bytes() for path in targets}
+    checked = policy
     if rules:
         policy = _only_rules(policy, selection.native, rules)
     native = apply_native_fixes(
@@ -138,6 +143,16 @@ def run(
         staged=staged,
         terraform=adopted is None or "terraform" in adopted.enabled_capabilities,
     )
+    if adopted is not None and adopted.diagnostic_baseline is not None:
+        beside = _beside_baselined_plan(
+            tuple(path for path in selection.native if policy.relative(path) in historical),
+            ledger=root / adopted.diagnostic_baseline,
+            policy=policy,
+            checked=checked,
+            ruff="ruff" in adopted.enabled_capabilities,
+        )
+        with _applied_plan(root, beside):
+            pass
     commands = (
         []
         if rules
@@ -203,6 +218,107 @@ def _historical_paths(root: Path, paths: Sequence[str]) -> frozenset[str]:
             if any(count > 0 for count in rules.values()):
                 protected.add((command.cwd / path).relative_to(root).as_posix())
     return frozenset(protected)
+
+
+def _beside_baselined_plan(
+    paths: Sequence[str], *, ledger: Path, policy: Policy, checked: Policy, ruff: bool
+) -> _FixPlan:
+    from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- baseline handling is needed only for files with accepted findings.
+
+    names = frozenset(policy.relative(path) for path in paths if Path(path).suffix.lower() in {".py", ".pyi"})
+    if not names:
+        return _FixPlan((), {}, {})
+    accepted: defaultdict[str, list[baseline.Row]] = defaultdict(list)
+    for row in baseline.matching_rows(ledger, selectors=frozenset(), paths=names):
+        accepted[row.path].append(row)
+    comparable = [str(policy.root / name) for name, rows in accepted.items() if _only_native_python(rows)]
+    engine = _native("sarj_python_lint", _PYTHON_ENGINE, runner.group_paths(sorted(comparable), policy=policy).python)
+    changes = [
+        change
+        for path in map(Path, engine.paths)
+        if (change := _unaccepted_rules_change(engine, path, accepted[policy.relative(path)], policy=policy))
+        and (not ruff or _ruff_accepts(policy, change))
+        and _keeps_accepted_findings(change, accepted[policy.relative(path)], policy=checked)
+    ]
+    return _FixPlan(tuple(changes), {}, {})
+
+
+def _only_native_python(rows: Sequence[Row]) -> bool:
+    return all(row.source == _PYTHON_ENGINE for row in rows)
+
+
+def _unaccepted_rules_change(engine: _Engine, path: Path, rows: Sequence[Row], *, policy: Policy) -> _Change | None:
+    accepted = {row.rule_id for row in rows}
+    rules = [
+        rule
+        for rule in _selected_rules(policy, engine, path, guarded=False)
+        if accepted.isdisjoint((rule, engine.codes[rule]))
+    ]
+    original = path.read_bytes()
+    encoding = _encoding(path, original)
+    replacement = engine.fix(path, original.decode(encoding), rules).encode(encoding)
+    return None if replacement == original else _Change(path, original, replacement)
+
+
+def _keeps_accepted_findings(change: _Change, rows: Sequence[Row], *, policy: Policy) -> bool:
+    from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- baseline handling is needed only for files with accepted findings.
+
+    after = _python_findings(change.path, change.replacement, policy=policy)
+    if after is None:
+        return False
+    remaining = Counter(item.fingerprint for item in after)
+    accepted = {row.fingerprint: row.count for row in rows}
+    if remaining != accepted:
+        before = _python_findings(change.path, change.original, policy=policy)
+        if before is None:
+            return False
+        counts = Counter(item.fingerprint for item in before)
+        if not remaining <= counts or any(remaining[fingerprint] != counts[fingerprint] for fingerprint in accepted):
+            return False
+    scope = _edited_lines(policy.relative(change.path), change)
+    accepted_rules = {row.rule_id for row in rows}
+    return not any(
+        not accepted_rules.isdisjoint((item.rule_id, item.code)) and baseline.touches_changed_lines(item, scope)
+        for item in after
+    )
+
+
+def _python_findings(path: Path, raw: bytes, *, policy: Policy) -> tuple[Diagnostic, ...] | None:
+    from .analysis import analyze  # ruff: ignore[import-outside-top-level] -- only a fix beside accepted findings is linted before it is written.
+
+    report = analyze(
+        (str(path),),
+        root=policy.root,
+        policy=policy,
+        grouped=runner.group_paths([str(path)], policy=policy),
+        revision={path.resolve(): raw},
+    )
+    if report.issues:
+        return None
+    return tuple(item for item in report.iter_diagnostics() if item.source == _PYTHON_ENGINE)
+
+
+def _ruff_accepts(policy: Policy, change: _Change) -> bool:
+    from sarj_standards.libs.adoption import lifecycle  # ruff: ignore[import-outside-top-level] -- the Ruff commands of the ordinary fix are planned there.
+
+    return all(
+        lifecycle.accepts_stdin(command, change.replacement)
+        for command in lifecycle.ruff_stdin_commands(policy.root, change.path, policy)
+    )
+
+
+def _edited_lines(name: str, change: _Change) -> KnownChangedLines:
+    from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- baseline handling is needed only for files with accepted findings.
+
+    lines: set[int] = set()
+    cuts: set[int] = set()
+    matcher = SequenceMatcher(None, change.original.splitlines(), change.replacement.splitlines(), autojunk=False)
+    for tag, _, _, start, end in matcher.get_opcodes():
+        if tag == "delete":
+            cuts.add(start)
+        elif tag != "equal":
+            lines.update(range(start + 1, end + 1))
+    return baseline.KnownChangedLines(frozenset({name}), {name: frozenset(lines)}, frozenset(), {name: frozenset(cuts)})
 
 
 def _with_local_oxlint(command: Command, root: Path) -> Command:

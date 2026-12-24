@@ -41,6 +41,8 @@ TYPESCRIPT_CAPABILITY: Final = manifest.TYPESCRIPT_CONFIGS[0]
 
 _PROJECT_SKIP_DIRS = frozenset({".git", ".venv", "build", "dist", "node_modules", "target", "vendor"})
 _COMMAND_TIMEOUT = timedelta(minutes=10)
+_RUFF_STDIN_SECONDS: Final = 30
+_RUFF_WRITES: Final = frozenset({"--fix", "--no-unsafe-fixes"})
 _GIT_DISCOVERY_TIMEOUT = timedelta(seconds=5)
 _GIT_SAFE_ENV = frozenset(
     {"HOME", "LANG", "LC_ALL", "LC_CTYPE", "PATH", "SYSTEMDRIVE", "SYSTEMROOT", "TMPDIR", "XDG_CONFIG_HOME"}
@@ -352,6 +354,32 @@ def _ruff_fix_commands(root: Path, paths: Sequence[str], policy: Policy) -> list
             )
         )
     return commands
+
+
+def ruff_stdin_commands(root: Path, path: Path, policy: Policy) -> tuple[Command, ...]:
+    return tuple(
+        replace(
+            command,
+            argv=(
+                *(argument for argument in command.argv[: command.argv.index("--")] if argument not in _RUFF_WRITES),
+                *(("--check",) if "format" in command.argv else ()),
+                "--stdin-filename",
+                command.argv[-1],
+                "-",
+            ),
+        )
+        for command in _ruff_fix_commands(root, (str(path),), policy)
+    )
+
+
+def accepts_stdin(command: Command, source: bytes) -> bool:
+    try:
+        completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed Ruff argv; the source travels as inert stdin.
+            command.argv, cwd=command.cwd, input=source, check=False, capture_output=True, timeout=_RUFF_STDIN_SECONDS
+        )
+    except subprocess.TimeoutExpired:
+        return False
+    return completed.returncode == 0
 
 
 def oxlint_fix_commands(
