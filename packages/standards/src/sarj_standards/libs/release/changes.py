@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import timedelta
 import re
 import time
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, NamedTuple
 
 from sarj_standards.libs.release.process import ProcessFailureError, ProcessRunner, run_process
 from sarj_standards.libs.release.registry import (
@@ -24,7 +24,7 @@ from sarj_standards.libs.release.tags import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
     from pathlib import Path
 
     type ReleaseTagVerifier = Callable[..., tuple[str, ...]]
@@ -34,6 +34,11 @@ _ADDED_JSON_VERSION = re.compile(r'(?m)^\+\s*"version"\s*:')
 _ADDED_TOML_VERSION = re.compile(r"(?m)^\+version\s*=")
 _TAG_CHECKS_AFTER_PUBLICATION: Final = 15
 _TAG_CHECK_DELAY: Final = timedelta(seconds=20)
+
+
+class RecentPublication(NamedTuple):
+    target: str
+    commit: str
 
 
 def changed_release_targets(
@@ -68,9 +73,14 @@ def pending_release_targets(
     checker: PublicationChecker = publication_exists,
     tag_verifier: ReleaseTagVerifier = verify_remote_release_tags,
     sleeper: Callable[[float], None] = time.sleep,
+    recent: Sequence[RecentPublication] = (),
 ) -> Mapping[str, bool]:
     missing_tags = set(tag_verifier(root, commit=after, runner=runner))
-    published_tags = _published_tags(root, checker=checker)
+    published_tags = _published_tags(root, checker=checker) | {
+        current_release_tag(ReleaseTargetId(target), root)
+        for target, commit in recent
+        if not changed_release_targets(root, before=commit, after=after, runner=runner)[target]
+    }
     for _ in range(_TAG_CHECKS_AFTER_PUBLICATION):
         if missing_tags.isdisjoint(published_tags):
             break

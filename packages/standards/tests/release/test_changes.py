@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Unpack
 
 import pytest
 
-from sarj_standards.libs.release.changes import changed_release_targets, pending_release_targets
+from sarj_standards.libs.release.changes import RecentPublication, changed_release_targets, pending_release_targets
 from sarj_standards.libs.release.process import ProcessFailureError, ProcessResult
 from sarj_standards.libs.release.tags import RELEASE_TARGETS
 
@@ -234,6 +234,37 @@ def test_version_that_the_index_lists_late_is_not_published_again(tmp_path: Path
     )
 
     assert not any(pending.values())
+
+
+@pytest.mark.parametrize(("stamped_since", "waited"), [(False, 2), (True, 0)], ids=("same-version", "newer-version"))
+def test_version_that_the_last_release_published_is_not_built_again_while_the_index_omits_it(
+    tmp_path: Path, *, stamped_since: bool, waited: int
+) -> None:
+    _manifests(tmp_path)
+    waits: list[float] = []
+
+    def runner(
+        argv: tuple[str, ...],
+        *,
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+    ) -> ProcessResult:
+        stamped = stamped_since and "published" in argv and argv[-1] == "packages/standards/pyproject.toml"
+        return ProcessResult(0, '+version = "1.0.0"\n' if stamped else "")
+
+    pending = pending_release_targets(
+        tmp_path,
+        before="before",
+        after="after",
+        runner=runner,
+        checker=lambda requirement: requirement.name != "code-standards",
+        tag_verifier=lambda *_args, **_kwargs: () if len(waits) == 2 else ("standards-v1.0.0",),
+        sleeper=waits.append,
+        recent=(RecentPublication("standards", "published"),),
+    )
+
+    assert pending["standards"] is stamped_since
+    assert len(waits) == waited
 
 
 def test_unpublished_version_is_released_without_waiting_for_its_tag(tmp_path: Path) -> None:

@@ -8,9 +8,12 @@ from sarj_standards.libs import release
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     import pytest
+
+    from sarj_standards.libs.release.changes import RecentPublication
 
 
 def test_changes_cli_passes_keyword_revisions(
@@ -179,9 +182,11 @@ def test_bootstrap_release_detection_preserves_cli_revisions_and_output(
     from sarj_standards.libs.release import release_detect  # ruff: ignore[import-outside-top-level] -- focused module boundary.
 
     calls: list[tuple[Path, str, str]] = []
+    published: list[RecentPublication] = []
 
-    def pending(root: Path, *, before: str, after: str) -> dict[str, bool]:
+    def pending(root: Path, *, before: str, after: str, recent: Sequence[RecentPublication]) -> dict[str, bool]:
         calls.append((root, before, after))
+        published.extend(recent)
         return {"standards": True, "python": False}
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- inspect the release discovery boundary.
@@ -191,9 +196,13 @@ def test_bootstrap_release_detection_preserves_cli_revisions_and_output(
     output.write_text("previous=true\n")
     assert (
         release_detect.main(
-            ["--root", str(tmp_path), "--before", "old", "--after", "new", "--github-output", str(output)]
+            [
+                *("--root", str(tmp_path), "--before", "old", "--after", "new", "--github-output", str(output)),
+                *("--published", "python=first", "--published", "iac=second"),
+            ]
         )
         == 0
     )
     assert calls == [(tmp_path.resolve(), "old", "new")]
+    assert published == [("python", "first"), ("iac", "second")]
     assert output.read_text() == "previous=true\nstandards=true\npython=false\n"
