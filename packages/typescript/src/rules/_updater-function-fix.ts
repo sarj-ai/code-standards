@@ -3,9 +3,8 @@
 import type { FixFn } from "@oxlint/plugins";
 
 import type { ESTree, Identifier, Node, SourceCode, TsVariable } from "../types.js";
-import { forEachOwnAstChild, isErasedExpression, outerExpression, parentOf } from "../utils/ast.js";
+import { isErasedExpression, outerExpression, parentOf } from "../utils/ast.js";
 import { enclosingFunction, stableConstInitializer, stableValueBinding, typeOnlyReference } from "../utils/stable-value-binding.js";
-import { stateForSetter } from "../utils/state-for-setter.js";
 import { findVariable } from "../utils/static-string.js";
 
 const PARAMETER = "previous";
@@ -31,8 +30,9 @@ export function updaterFunctionFix({ argument, state, setter }: StateWrite, sour
   // A cast can name the setter's whole parameter type, which the updater would no longer match.
   if (isErasedExpression(argument)) return null;
   const handler = enclosingFunction(argument);
-  if (handler === null || isCallArgument(handler) || writesBeside(argument, handler, setter) ||
-    !hasPlainInitialValue(state) || !isReadBeside(state, setter) || callsBefore(argument, handler, source) || findVariable(source.getScope(argument), PARAMETER) !== null) return null;
+  if (handler === null || isCallArgument(handler) || isRepeated(argument, handler) || !isOnlyWrite(setter) ||
+    isReused(handler, source) ||
+    !hasPlainInitialValue(state) || !isReadOnlyOutside(state, argument, handler) || findVariable(source.getScope(argument), PARAMETER) !== null) return null;
   const reads: Node[] = [];
   if (!collectReads(argument, { state, source, reads }, !isContainer(argument))) return null;
   const isObject = source.getText(argument).startsWith("{");
@@ -54,52 +54,36 @@ function isCallArgument(handler: Node): boolean {
   return parent?.type === "CallExpression" || parent?.type === "NewExpression";
 }
 
-/** A second write in the handler, or a loop around this one, would add up instead of repeating one value. */
-function writesBeside(argument: Node, handler: Node, setter: TsVariable): boolean {
+function isRepeated(argument: Node, handler: Node): boolean {
   for (let current = parentOf(argument); current !== null && current !== handler; current = parentOf(current)) {
     if (/^(?:DoWhile|For|ForIn|ForOf|While)Statement$/u.test(current.type)) return true;
   }
-  return setter.references.filter(({ identifier }) =>
-    identifier.range[0] >= handler.range[0] && identifier.range[1] <= handler.range[1]).length !== 1;
+  return false;
 }
 
-/** Without a read outside every write, moving the reads into updaters leaves the state unused. */
-function isReadBeside(state: TsVariable, setter: TsVariable): boolean {
-  const writes = setter.references.map(({ identifier }) => directCall(identifier));
-  return state.references.some((reference) => reference.isRead() && !typeOnlyReference(reference) &&
-    !writes.some((write) => write !== null && isInside(reference.identifier, write)));
+/** Any other use may queue a write in the same event, from a nested element, a helper or a caller. */
+function isOnlyWrite(setter: TsVariable): boolean {
+  return setter.references.filter((reference) => reference.init !== true).length === 1;
 }
 
-function directCall(callee: Node): Node | null {
-  const parent = parentOf(outerExpression(callee));
-  return parent?.type === "CallExpression" && parent.callee === outerExpression(callee) ? parent : null;
+/** One event can reach a named handler twice, such as through a dialog and its trigger. */
+function isReused(handler: Node, source: Readonly<SourceCode>): boolean {
+  const parent = parentOf(outerExpression(handler));
+  const name = handler.type === "FunctionDeclaration" ? handler.id : parent?.type === "VariableDeclarator" ? parent.id : null;
+  if (name?.type !== "Identifier") return false;
+  const variable = findVariable(source.getScope(name), name.name);
+  return variable === null || variable.references.filter((reference) => reference.init !== true).length > 1;
+}
+
+/** A second read in the handler would keep the old value, and with no read outside it the state is unused. */
+function isReadOnlyOutside(state: TsVariable, argument: Node, handler: Node): boolean {
+  const others = state.references.filter((reference) =>
+    reference.isRead() && !typeOnlyReference(reference) && !isInside(reference.identifier, argument));
+  return others.length > 0 && !others.some((reference) => isInside(reference.identifier, handler));
 }
 
 function isInside(node: Node, container: Node): boolean {
   return node.range[0] >= container.range[0] && node.range[1] <= container.range[1];
-}
-
-/** An earlier call may queue its own write, such as closing every menu before this one toggles. */
-function callsBefore(argument: Node, handler: Node, source: Readonly<SourceCode>): boolean {
-  const canWrite = (node: Node): boolean => {
-    if (node.range[0] >= argument.range[0]) return false;
-    const runsOtherCode = node.type === "NewExpression" || node.type === "TaggedTemplateExpression" ||
-      (node.type === "CallExpression" && !isInside(argument, node) && parentOf(node)?.type !== "AwaitExpression" &&
-        !isHarmlessCall(node.callee, handler, source));
-    return runsOtherCode || forEachOwnAstChild(node, canWrite);
-  };
-  return forEachOwnAstChild(handler, canWrite);
-}
-
-/** Another useState setter, or a method of the handler's own parameter such as `event.preventDefault()`. */
-function isHarmlessCall(callee: Node, handler: Node, source: Readonly<SourceCode>): boolean {
-  const target = callee.type === "MemberExpression" ? callee.object : callee;
-  if (target.type !== "Identifier") return false;
-  const variable = findVariable(source.getScope(target), target.name);
-  if (variable === null) return false;
-  return callee.type === "MemberExpression"
-    ? variable.defs[0]?.type === "Parameter" && variable.defs[0].node === handler
-    : stateForSetter(source, variable) !== null;
 }
 
 /** An array or object holds any value; elsewhere React would call a function that a parameter holds. */
