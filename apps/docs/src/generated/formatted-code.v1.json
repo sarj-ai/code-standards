@@ -14374,11 +14374,15 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-zustand-unselected-store": {
-      "sourceSha256": "074a4ec8ab99e197549cc701670aaf37e0aef5402a97474875a4f7e59072d14f",
+      "sourceSha256": "f99d30f65c4b1b8d272793f88fa19d36eff4964f93d15e94268e91078707b7ec",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true, \"dependencies\": { \"zustand\": \"5.0.0\" } }\n"
+            },
             {
               "path": "src/header.tsx",
               "source": "import { useAuthStore } from \"@/stores/auth\";\n\nexport function Header() {\n  const user = useAuthStore((state) => state.user);\n  return <span>{user?.name}</span>;\n}\n"
@@ -14394,6 +14398,10 @@
         {
           "expectedCount": 1,
           "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true, \"dependencies\": { \"zustand\": \"5.0.0\" } }\n"
+            },
             {
               "path": "src/header.tsx",
               "source": "import { useAuthStore } from \"@/stores/auth\";\n\nexport function Header() {\n  const { user } = useAuthStore();\n  return <span>{user?.name}</span>;\n}\n"
