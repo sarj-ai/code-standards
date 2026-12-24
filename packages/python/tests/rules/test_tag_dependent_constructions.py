@@ -39,9 +39,9 @@ _BOOL_FACTORY = (
 )
 
 
-def _check(body: str, path: str = "app/routing.py") -> list[str]:
+def _check(body: str, path: str = "app/routing.py", severity: Severity = Severity.ERROR) -> list[str]:
     diagnostics = NoStateDependentNullable().check(Path(path), _HEADER + body)
-    assert all(item.severity is Severity.ERROR for item in diagnostics)
+    assert all(item.severity is severity for item in diagnostics)
     return [item.message for item in diagnostics]
 
 
@@ -141,7 +141,7 @@ def test_message_names_the_field_and_its_members() -> None:
 def test_bool_literal_groups_handle_zero_and_explicit_none() -> None:
     factory = _BOOL_FACTORY.replace("Timeout(enabled=False)", "Timeout(enabled=False, seconds=None, retries=None)")
 
-    messages = _check("class Timeout(BaseModel):\n" + _BOOL_FIELDS + factory)
+    messages = _check("class Timeout(BaseModel):\n" + _BOOL_FIELDS + factory, severity=Severity.WARNING)
 
     assert len(messages) == 1
     assert "`seconds` only for True, `retries` only for True (tag `enabled`)" in messages[0]
@@ -172,7 +172,7 @@ def test_bool_groups_abstain_when_calls_do_not_prove_shared_payload(fields: str,
 @pytest.mark.parametrize(
     ("config", "code", "severity"),
     [
-        ("_FROZEN", "SARJ796", Severity.ERROR),
+        ("_FROZEN", "SARJ796", Severity.WARNING),
         ("ConfigDict(frozen=True)", "SARJ510", Severity.ERROR),
     ],
 )

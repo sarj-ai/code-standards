@@ -30692,7 +30692,7 @@
       "optionsSchemaSource": null
     },
     "python:no-state-dependent-nullable": {
-      "sourceSha256": "f8ed8e6aae7efd69a2a829b2b143b7d6078bca95aa99e233c64463a393098dd2",
+      "sourceSha256": "1038e890bd5dc4af0c4c19c9d4c385672a77f9eb7a51151dc6ea00f4f12b06b7",
       "examples": [
         {
           "expectedCount": 0,
