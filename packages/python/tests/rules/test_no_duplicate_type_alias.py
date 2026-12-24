@@ -4,7 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
-from sarj_python_lint.rule_base import Diagnostic, Severity
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_duplicate_type_alias import NoDuplicateTypeAlias
 
 
@@ -16,12 +16,6 @@ def test_documented_examples() -> None:
 
 
 def _project(root: Path, files: dict[str, str]) -> list[tuple[str, int, Severity]]:
-    return sorted(
-        (item.path.relative_to(root).as_posix(), item.line, item.severity) for item in _diagnostics(root, files)
-    )
-
-
-def _diagnostics(root: Path, files: dict[str, str]) -> list[Diagnostic]:
     (root / "pyproject.toml").write_text('[project]\nname = "example"\n', encoding="utf-8")
     paths: list[Path] = []
     for name, source in files.items():
@@ -29,7 +23,10 @@ def _diagnostics(root: Path, files: dict[str, str]) -> list[Diagnostic]:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(source, encoding="utf-8")
         paths.append(path)
-    return list(analyze([NoDuplicateTypeAlias.id], paths))
+    return sorted(
+        (item.path.relative_to(root).as_posix(), item.line, item.severity)
+        for item in analyze([NoDuplicateTypeAlias.id], paths)
+    )
 
 
 @pytest.mark.parametrize(
@@ -123,57 +120,6 @@ def test_names_a_package_module_before_a_script(tmp_path: Path) -> None:
     ]
 
 
-_USE = "def verify(token: NonEmptyStr) -> None: ...\n"
-
-
-@pytest.mark.parametrize(
-    "copy",
-    [
-        f"{_NON_EMPTY}{_USE}",
-        f"{_NON_EMPTY}from app.types import Name\n{_USE}",
-        f"if True:\n    from app.types import Name\n{_NON_EMPTY}{_USE}",
-        f"from app.types import Name\n{_NON_EMPTY}",
-        f"from app.types import Name\n{_NON_EMPTY}{_USE}".replace("NonEmptyStr =", "# Tokens.\nNonEmptyStr ="),
-        f"from app.types import Name\n{_NON_EMPTY}{_USE}".replace("NonEmptyStr =", "type NonEmptyStr ="),
-        f"from app.types import Name\n{_NON_EMPTY}{_USE}".replace("NonEmptyStr =", "size = 1; NonEmptyStr ="),
-    ],
-    ids=["no-import", "import-below", "nested-import", "unused", "comment", "other-statement-kind", "shared-line"],
-)
-def test_offers_no_fix_when_the_import_may_not_replace_the_copy(tmp_path: Path, copy: str) -> None:
-    findings = _diagnostics(tmp_path, {"app/types.py": f"{_NON_EMPTY}Name = str\n", "app/verifier.py": copy})
-    assert [item.fixes for item in findings] == [()]
-
-
-@pytest.mark.parametrize(
-    ("shared", "copy"),
-    [
-        ("LOW, HIGH = 1, 5\n", "LOW, HIGH = 2, 9\n"),
-        ("from app.first import *\n", "from app.second import *\n"),
-        ("from .first import LOW, HIGH\n", "from .second import LOW, HIGH\n"),
-        ("class LOW: ...\nHIGH = 5\n", "class LOW: ...\nHIGH = 5\n"),
-    ],
-    ids=["unpacked", "wildcard", "relative", "class"],
-)
-def test_offers_no_fix_when_the_alias_uses_a_module_name(tmp_path: Path, shared: str, copy: str) -> None:
-    alias = (
-        "from typing import Annotated\nfrom pydantic import StringConstraints\n{}"
-        "Size = Annotated[str, StringConstraints(min_length=LOW, max_length=HIGH)]\n"
-    )
-    files = {
-        "app/types.py": f"{alias.format(shared)}Name = str\n",
-        "app/verifier.py": f"from app.types import Name\n{alias.format(copy)}def verify(size: Size) -> None: ...\n",
-    }
-    assert [item.fixes for item in _diagnostics(tmp_path, files)] == [()]
-
-
-def test_offers_no_fix_when_the_shared_module_imports_the_copy(tmp_path: Path) -> None:
-    files = {
-        "app/types.py": f"Name = str\nfrom app.verifier import verify\n{_NON_EMPTY}",
-        "app/verifier.py": f"from app.types import Name\n{_NON_EMPTY}{_USE}",
-    }
-    assert [item.fixes for item in _diagnostics(tmp_path, files)] == [()]
-
-
 def test_never_names_a_home_that_imports_the_copy(tmp_path: Path) -> None:
     files = {
         "app/a.py": f"{_NON_EMPTY}X = str\n",
@@ -192,3 +138,15 @@ def test_reports_each_copy_along_a_chain_of_distributions(tmp_path: Path) -> Non
         )
     files = {f"{name}/{name}/types.py": _NON_EMPTY for name in ("aleaf", "mid", "zbase")}
     assert [path for path, _, _ in _project(tmp_path, files)] == ["aleaf/aleaf/types.py", "mid/mid/types.py"]
+
+
+def test_does_not_confuse_modules_that_share_a_name(tmp_path: Path) -> None:
+    for name in ("a", "b"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "pyproject.toml").write_text(f'[project]\nname = "{name}"\n', encoding="utf-8")
+    files = {
+        "a/app/types.py": f"{_NON_EMPTY}Name = str\n",
+        "b/app/types.py": "Name = str\n",
+        "b/app/verifier.py": f"from app.types import Name\n{_NON_EMPTY}",
+    }
+    assert _project(tmp_path, files) == []
