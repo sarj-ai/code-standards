@@ -87,7 +87,7 @@ class NoPsycopgExecutionOutsideInjectedOwner(Rule):
         limitations=(
             "Only import-proven psycopg connection/cursor and psycopg_pool ConnectionPool or AsyncConnectionPool flows are classified. A free helper receiving an imported Cursor or AsyncCursor retains external execution ownership.",
             "Execution covers execute, executemany, stream, and copy, including on the connection a cursor exposes. Module type aliases are followed, also inside a TYPE_CHECKING block; aliases imported from another module are not.",
-            "Straightforward constructor injection, connection and cursor context managers, aliases, rebindings, and conservative control-flow joins are followed. Mutated module namespaces and class-local annotation shadows abstain. Cursor parameters of class methods have unknown interprocedural ownership and do not establish an external execution origin.",
+            "Straightforward constructor injection, connection and cursor context managers, aliases, rebindings, and conservative control-flow joins are followed. A context manager whose first argument is an injected pool or connection counts as lending a connection; one given an external pool abstains. Mutated module namespaces and class-local annotation shadows abstain. Cursor parameters of class methods have unknown interprocedural ownership and do not establish an external execution origin.",
             "Collected test modules, conftest.py, migrations, generated files, conventional operational-script roots, and literal SELECT 1 probes are excluded. Shared test-support helpers must use an injected owner.",
         ),
         examples={
@@ -780,11 +780,12 @@ class _FunctionAnalyzer:
             return self._context_origin(node.value, state)
         if _database_creator(node, self._types, self._shadowed):
             return _Origin.EXTERNAL
-        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+        if not isinstance(node, ast.Call):
             return None
-        if node.func.attr not in {"connection", "cursor"}:
-            return None
-        return self._expression_origin(node.func.value, state)
+        if isinstance(node.func, ast.Attribute) and node.func.attr in {"connection", "cursor"}:
+            return self._expression_origin(node.func.value, state)
+        lending_pool = self._expression_origin(node.args[0], state) if node.args else None
+        return lending_pool if lending_pool is _Origin.INJECTED else None
 
     @staticmethod
     def _bind(target: ast.expr, origin: _Origin | None, state: dict[str, _Origin]) -> None:

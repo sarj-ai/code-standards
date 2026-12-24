@@ -1233,6 +1233,30 @@ class Store:
     assert [finding.line for finding in _check(source)] == [6]
 
 
+def test_a_connection_lent_by_a_helper_is_followed_only_from_an_injected_pool() -> None:
+    source = """
+from psycopg_pool import AsyncConnectionPool
+
+async def read(pool: AsyncConnectionPool):
+    async with one_trip_read(pool) as conn:
+        await conn.execute("SELECT id FROM calls")
+
+class Store:
+    def __init__(self, pool: AsyncConnectionPool):
+        self.pool = pool
+
+    async def read(self):
+        async with one_trip_read(self.pool) as conn:
+            await conn.execute("SELECT id FROM calls")
+"""
+    context = PythonFileContext(Path("app/store.py"), source)
+
+    assert _check(source) == []
+    assert [call.lineno for call in psycopg_execution_calls(context, include_injected=True, include_probes=True)] == [
+        14
+    ]
+
+
 @pytest.mark.parametrize("operation", ['cursor.stream("SELECT id FROM calls")', 'cursor.copy("COPY calls FROM STDIN")'])
 def test_stream_and_copy_need_an_injected_owner(operation: str) -> None:
     free = f"""
