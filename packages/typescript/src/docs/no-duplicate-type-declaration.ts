@@ -13,7 +13,7 @@ export const NO_DUPLICATE_TYPE_DECLARATION_DOCUMENTATION = {
   category: "maintainability",
   autofix: "none",
   limitations: [
-    "Compares module-level interfaces, object type aliases, string or number literal unions and const Zod schemas built with object, strictObject, looseObject, discriminatedUnion, union, enum or tuple, each with at least two members, against PascalCase declarations in other non-test, non-generated TypeScript files under the Oxlint working directory.",
+    "Compares module-level interfaces, object type aliases, string or number literal unions and const Zod schemas built with object, strictObject, looseObject, discriminatedUnion, union, enum or tuple, each with at least two members, and const Zod schemas with a string-literal brand, against declarations in other non-test, non-generated TypeScript files under the Oxlint working directory.",
     "Two declarations match when the name and the declaration text agree after removing comments and whitespace and unifying quote and separator style. Same-shape declarations with different names, and equivalent shapes written differently, are not reported.",
     "When exactly one copy is exported, only the unexported copies are reported. The index is built once per process.",
   ],
