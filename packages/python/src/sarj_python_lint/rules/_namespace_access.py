@@ -40,11 +40,24 @@ _NAME_COLLECTIONS = frozenset({"list", "tuple", "set", "frozenset", "sorted", "l
 def dynamic_namespace_access(
     nodes: Iterable[ast.AST], imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]
 ) -> bool:
+    return _has_namespace_reference(tuple(nodes), imports, parents, readers=frozenset())
+
+
+def dynamic_file_namespace(nodes: Iterable[ast.AST], imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]) -> bool:
     indexed = tuple(nodes)
-    aliases = _namespace_api_aliases(indexed)
-    modules = _namespace_module_bindings(indexed)
-    readers = _name_readers(indexed, imports)
-    return any(_namespace_reference(node, aliases, modules, imports, parents, readers=readers) for node in indexed)
+    return _has_namespace_reference(indexed, imports, parents, readers=_name_readers(indexed, imports))
+
+
+def _has_namespace_reference(
+    nodes: tuple[ast.AST, ...],
+    imports: ImportIndex,
+    parents: Mapping[ast.AST, ast.AST],
+    *,
+    readers: AbstractSet[str],
+) -> bool:
+    aliases = _namespace_api_aliases(nodes)
+    modules = _namespace_module_bindings(nodes)
+    return any(_namespace_reference(node, aliases, modules, imports, parents, readers=readers) for node in nodes)
 
 
 def _name_readers(nodes: Iterable[ast.AST], imports: ImportIndex) -> frozenset[str]:

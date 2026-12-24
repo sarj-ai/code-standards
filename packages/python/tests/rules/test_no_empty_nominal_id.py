@@ -1,3 +1,4 @@
+import ast
 from pathlib import Path
 
 import pytest
@@ -5,6 +6,7 @@ from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._file_context import PythonFileContext
+from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
 from sarj_python_lint.rules.no_empty_nominal_id import NoEmptyNominalId
 
 
@@ -99,3 +101,14 @@ def test_replaceable_builtins_keep_the_namespace_dynamic(subtests: pytest.Subtes
             source = f"import sys\n{setup}\nLOADED = list(sys.modules)\n"
 
             assert PythonFileContext(Path("app/accounts.py"), source).dynamic_namespace
+
+
+def test_part_of_a_file_cannot_prove_a_builtin(subtests: pytest.Subtests) -> None:
+    for case, statement, expected in [
+        ("copied-names", "list(sys.modules)", True),
+        ("loop", "[n for n in sys.modules]", False),
+    ]:
+        with subtests.test(case):
+            context = PythonFileContext(Path("app/accounts.py"), f"import sys\nLOADED = {statement}\n")
+
+            assert dynamic_namespace_access(context.nodes(ast.AST), context.imports, context.parents) is expected
