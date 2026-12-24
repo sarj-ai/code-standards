@@ -727,15 +727,101 @@ def test_autofix_rewrites_safe_container_heads(tmp_path: Path, source: str, expe
     assert analyze([_RULE], [path]) == []
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            "import ast\nfrom collections import Counter\nfrom dataclasses import dataclass\n\nimport httpx\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            "import ast\nfrom collections import Counter\nfrom collections.abc import Sequence\nfrom dataclasses import dataclass\n\nimport httpx\n\n\ndef count(items: Sequence[str]) -> int:\n    return len(items)\n",
+            id="sorted-among-standard-imports",
+        ),
+        pytest.param(
+            "import os\nimport re\nfrom dataclasses import dataclass\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            "import os\nimport re\nfrom collections.abc import Sequence\nfrom dataclasses import dataclass\n\n\ndef count(items: Sequence[str]) -> int:\n    return len(items)\n",
+            id="from-imports-kept-apart",
+        ),
+        pytest.param(
+            '"""Count."""\n\nimport re\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n',
+            '"""Count."""\n\nfrom collections.abc import Sequence\nimport re\n\n\ndef count(items: Sequence[str]) -> int:\n    return len(items)\n',
+            id="first-standard-import",
+        ),
+        pytest.param(
+            "import httpx\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            "from collections.abc import Sequence\n\nimport httpx\n\n\ndef count(items: Sequence[str]) -> int:\n    return len(items)\n",
+            id="before-third-party",
+        ),
+        pytest.param(
+            "from __future__ import annotations\n\nfrom app import x\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            "from __future__ import annotations\n\nfrom collections.abc import Sequence\n\nfrom app import x\n\n\ndef count(items: Sequence[str]) -> int:\n    return len(items)\n",
+            id="after-future-import",
+        ),
+        pytest.param(
+            "from collections.abc import Callable, Set as AbstractSet  # used\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            "from collections.abc import Callable, Sequence, Set as AbstractSet  # used\n\n\ndef count(items: Sequence[str]) -> int:\n    return len(items)\n",
+            id="extends-existing-import",
+        ),
+        pytest.param(
+            "from collections.abc import (\n    Callable,\n    Mapping,\n)\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            "from collections.abc import (\n    Callable,\n    Mapping,\n    Sequence,\n)\n\n\ndef count(items: Sequence[str]) -> int:\n    return len(items)\n",
+            id="extends-multi-line-import",
+        ),
+        pytest.param(
+            "from collections.abc import (\n    Callable,\n    ValuesView,\n)\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            "from collections.abc import (\n    Callable,\n    Sequence,\n    ValuesView,\n)\n\n\ndef count(items: Sequence[str]) -> int:\n    return len(items)\n",
+            id="extends-multi-line-import-in-the-middle",
+        ),
+        pytest.param(
+            "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from collections.abc import Mapping\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            "from collections.abc import Sequence\nfrom typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from collections.abc import Mapping\n\n\ndef count(items: Sequence[str]) -> int:\n    return len(items)\n",
+            id="type-checking-block-for-other-names",
+        ),
+        pytest.param(
+            "import re\r\n\r\n\r\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            "from collections.abc import Sequence\r\nimport re\r\n\r\n\r\ndef count(items: Sequence[str]) -> int:\n    return len(items)\n",
+            id="carriage-returns",
+        ),
+    ],
+)
+def test_autofix_adds_a_missing_import(tmp_path: Path, source: str, expected: str) -> None:
+    path = tmp_path / "app" / "turns.py"
+    fixed = fix_source(path, source, rule_ids=[_RULE])
+    assert fixed == expected
+    assert fix_source(path, fixed, rule_ids=[_RULE]) == fixed
+
+
+def test_autofix_rewrites_a_whole_forwarding_chain(tmp_path: Path) -> None:
+    source = (
+        "import re\n\n\n"
+        "def outer(items: list[str]) -> int:\n    return inner(items)\n\n\n"
+        "def inner(items: list[str]) -> int:\n    return len(items)\n"
+    )
+    fixed = fix_source(tmp_path / "app" / "turns.py", source, rule_ids=[_RULE])
+    assert fixed == "from collections.abc import Sequence\n" + source.replace("list[str]", "Sequence[str]")
+
+
+def test_autofix_adds_every_missing_name(tmp_path: Path) -> None:
+    source = (
+        "import re\n\n\n"
+        "def count(items: list[str], labels: dict[str, int], known: set[str]) -> int:\n"
+        "    return len(items) + len(labels) + len(known)\n"
+    )
+    expected = (
+        "from collections.abc import Collection, Mapping, Sequence\nimport re\n\n\n"
+        "def count(items: Sequence[str], labels: Mapping[str, int], known: Collection[str]) -> int:\n"
+        "    return len(items) + len(labels) + len(known)\n"
+    )
+    assert fix_source(tmp_path / "app" / "turns.py", source, rule_ids=[_RULE]) == expected
+
+
 def test_autofix_preserves_crlf_and_partial_fixes(tmp_path: Path) -> None:
     source = (
         "from collections.abc import Sequence\r\n\r\n\r\n"
-        "def summary(items: list[str], labels: dict[str, int]) -> int:\r\n"
+        "def summary(items: list[str], labels: dict[str, dict]) -> int:\r\n"
         "    return len(items) + len(labels)\r\n"
     )
     expected = (
         "from collections.abc import Sequence\r\n\r\n\r\n"
-        "def summary(items: Sequence[str], labels: dict[str, int]) -> int:\r\n"
+        "def summary(items: Sequence[str], labels: dict[str, dict]) -> int:\r\n"
         "    return len(items) + len(labels)\r\n"
     )
     path = tmp_path / "app" / "crlf.py"
@@ -766,7 +852,7 @@ def test_autofix_respects_suppression_and_unicode_separator(tmp_path: Path) -> N
     [
         pytest.param(
             "def count(items: list[str]) -> int:\n    return len(items)\n",
-            id="missing-abc-import",
+            id="module-without-imports",
         ),
         pytest.param(
             "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from collections.abc import Sequence\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
@@ -859,6 +945,41 @@ def test_autofix_respects_suppression_and_unicode_separator(tmp_path: Path) -> N
         pytest.param(
             "from collections.abc import Mapping\nimport typing\n\n\ndef lookup(\n    key: str,\n    labels: typing  # keep\n    .Dict[str, str],\n    fallback: typing.Optional[str],\n) -> str | None:\n    return labels.get(key) or fallback\n",
             id="comment-inside-container-head",
+        ),
+        pytest.param(
+            "# why re\nimport re\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            id="comment-above-the-only-place",
+        ),
+        pytest.param(
+            "from collections.abc import (\n    Callable,  # callbacks\n    Mapping,\n)\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            id="comment-in-multi-line-import",
+        ),
+        pytest.param(
+            "import re; import sys\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            id="two-statements-on-a-line",
+        ),
+        pytest.param(
+            "import re\n\n\ndef other(Sequence: int) -> int:\n    return Sequence\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            id="name-bound-in-another-function",
+        ),
+        pytest.param(
+            "import re\n\n\ndef other() -> object:\n    return Sequence\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            id="unbound-name-already-read",
+        ),
+        pytest.param(
+            "from fastapi import Depends\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n\n\nCOUNT = Depends(count)\n",
+            id="function-passed-as-a-value",
+        ),
+        pytest.param(
+            "from collections.abc import Sequence\n\n\ndef count(items: list[dict]) -> int:\n    return len(items)\n",
+            id="bare-generic-type-argument",
+        ),
+        pytest.param(
+            "from collections.abc import Mapping\n\n\n"
+            "class Tool:\n"
+            "    def _build(self, values: dict[str, str]) -> str | None:\n        return self.resolve(values)\n\n"
+            "    def resolve(self, values: dict[str, str]) -> str | None:\n        return values.get('a')\n",
+            id="forwarded-to-a-parameter-that-stays-mutable",
         ),
     ],
 )

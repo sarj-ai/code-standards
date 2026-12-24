@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
+from sarj_python_lint.rules._abc_import_edit import missing_abc_import
 from sarj_python_lint.rules._ast_index import nodes, share_module, walk as walk_ast
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
@@ -159,7 +160,8 @@ class PreferReadOnlyMappingConstant(ProjectRule):
                 "Safe autofix replaces `dict`, `Dict`, or `typing.Dict` with `Mapping` only when `Mapping` "
                 "(`collections.abc.Mapping` or `typing.Mapping`) is already imported and unshadowed at module scope "
                 "(at runtime before the declaration, or under `if TYPE_CHECKING:` with "
-                "`from __future__ import annotations`). Module-level `Final` fixes apply only to private non-exported "
+                "`from __future__ import annotations`), or when the module neither binds nor reads the name and has an "
+                "import at its top, so that a runtime import from `collections.abc` can be added. Module-level `Final` fixes apply only to private non-exported "
                 "`_NAME` constants; `ClassVar` fixes require an unsubclassed `@final` or private class with no bases "
                 "other than `object`. Bare inferred `Final = {...}`, single-use `Dict`/`typing` imports that would "
                 "become unused, comments inside the replaced head span, wildcard or dynamic namespaces, and modules "
@@ -514,6 +516,7 @@ def _returns_mapping(statement: ast.Return, parents: Mapping[ast.AST, ast.AST]) 
 class _MappingBinding:
     available: bool
     runtime_end_line: int | None
+    import_edits: tuple[TextEdit, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -548,7 +551,7 @@ def _build_fixes(
     if context.has_wildcard_import or context.dynamic_namespace or _has_annotation_introspection(context):
         return {}
     has_future = _has_future_annotations(tree)
-    mapping_binding = _mapping_binding_state(tree, context, has_future_annotations=has_future)
+    mapping_binding = _mapping_binding_or_import(reported, tree, context, has_future_annotations=has_future)
     if not mapping_binding.available or (comments := _comment_positions(context.source)) is None:
         return {}
     env = _FixEnvironment(
@@ -581,7 +584,7 @@ def _build_fixes(
                 f"Annotate `{candidate.constant.label}` with `Mapping`",
                 AutofixPolicy.SAFE,
                 digest,
-                (edit,),
+                (*mapping_binding.import_edits, edit),
             ),
         )
     return fixes
@@ -595,6 +598,18 @@ def _has_future_annotations(tree: ast.Module) -> bool:
         and any(alias.name == "annotations" for alias in statement.names)
         for statement in tree.body
     )
+
+
+def _mapping_binding_or_import(
+    reported: Sequence[_Constant], tree: ast.Module, context: PythonFileContext, *, has_future_annotations: bool
+) -> _MappingBinding:
+    existing = _mapping_binding_state(tree, context, has_future_annotations=has_future_annotations)
+    if existing.available:
+        return existing
+    first_line = min((constant.node.lineno for constant in reported), default=0)
+    if (added := missing_abc_import("Mapping", context, before_line=first_line)) is None:
+        return existing
+    return _MappingBinding(available=True, runtime_end_line=added.start_line - 1, import_edits=(added,))
 
 
 def _mapping_binding_state(
