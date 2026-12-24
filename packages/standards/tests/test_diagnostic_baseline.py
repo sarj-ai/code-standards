@@ -39,6 +39,7 @@ from sarj_standards.libs.diagnostics import (
     diagnostic_fingerprint,
 )
 from sarj_standards.libs.diagnostics.serialize import to_github, to_sarif, to_text
+from sarj_standards.libs.diagnostics.unfinished import unfinished_steps_text
 from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.linting import external
 from sarj_standards.libs.linting.analysis import analyze, native_metadata, normalize_native, report_from_tools
@@ -640,6 +641,77 @@ def test_missing_diagnostic_baseline_is_an_execution_failure(tmp_path: Path) -> 
 
     assert report.exit_code == 2
     assert report.issues[0].kind == "baseline-failure"
+
+
+def _planted_beside_an_accepted_finding(
+    root: Path, *, digest: str, name: str = "diagnostic-baseline.json"
+) -> list[str]:
+    accepted, planted = root / "accepted.py", root / "planted.py"
+    accepted.write_text("logger.info('request', token=token)\n", encoding="utf-8")
+    raw = api.Standards(root).analyze([str(accepted)], mode=api.AnalysisMode.RAW)
+    rendered = _policy_baseline(raw.diagnostics).replace(baseline.bundled_catalog_digest(), digest)
+    (root / name).write_text(rendered, encoding="utf-8")
+    (root / MANIFEST_NAME).write_text(_manifest(name).render(), encoding="utf-8")
+    planted.write_text("logger.info('answer', token=token)\n", encoding="utf-8")
+    return [str(accepted), str(planted)]
+
+
+@pytest.mark.parametrize("external", [False, True])
+def test_a_stale_baseline_digest_fails_without_hiding_a_finding(tmp_path: Path, *, external: bool) -> None:
+    selected = _planted_beside_an_accepted_finding(tmp_path, digest="e" * 64)
+
+    report = api.Standards(tmp_path).analyze(selected, external=external)
+
+    assert report.exit_code == 2
+    assert {item.location.path for item in report.diagnostics if item.source == "sarj-python-lint"} == {"planted.py"}
+    [issue] = [issue for issue in report.issues if issue.kind == "stale-baseline-digest"]
+    assert "baseline update --budget diagnostic-baseline.json --output diagnostic-baseline.json`" in issue.message
+    assert "Fix the findings above too." in unfinished_steps_text(report)
+    assert "policy digest does not match" in issue.message
+    assert issue.message.endswith(f"set provenance.catalogDigest to {baseline.bundled_catalog_digest()}")
+
+
+def test_a_stale_baseline_digest_fails_even_when_the_code_is_clean(tmp_path: Path) -> None:
+    accepted, _planted = _planted_beside_an_accepted_finding(tmp_path, digest="e" * 64)
+
+    report = api.Standards(tmp_path).analyze([accepted])
+
+    assert not report.diagnostics
+    assert (report.exit_code, [issue.kind for issue in report.issues]) == (2, ["stale-baseline-digest"])
+
+
+def test_the_advised_command_repairs_the_digest_without_accepting_a_new_finding(
+    git_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    selected = _planted_beside_an_accepted_finding(git_root, digest="e" * 64, name="accepted.json")
+    subprocess.run(("git", "add", "--all"), cwd=git_root, check=True)
+    subprocess.run(
+        ("git", "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-qm", "base"),
+        cwd=git_root,
+        check=True,
+    )
+    monkeypatch.chdir(git_root)
+
+    [advice] = [
+        issue.message for issue in api.Standards(git_root).analyze(selected).issues if "--budget" in issue.message
+    ]
+    command = advice.split("`")[1]
+
+    assert cli_main(["--root", str(git_root), *shlex.split(command)[1:]]) == 0
+
+    report = api.Standards(git_root).analyze(selected)
+    assert "stale-baseline-digest" not in {issue.kind for issue in report.issues}
+    assert {item.location.path for item in report.diagnostics if item.source == "sarj-python-lint"} == {"planted.py"}
+
+
+def test_a_current_baseline_digest_reports_only_the_planted_finding(tmp_path: Path) -> None:
+    selected = _planted_beside_an_accepted_finding(tmp_path, digest=baseline.bundled_catalog_digest())
+
+    report = api.Standards(tmp_path).analyze(selected)
+
+    assert report.exit_code == 1
+    assert {item.location.path for item in report.diagnostics} == {"planted.py"}
+    assert not report.issues
 
 
 def test_diagnostic_baseline_exposes_fingerprint_count_growth(tmp_path: Path) -> None:

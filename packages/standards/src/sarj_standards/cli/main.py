@@ -2985,7 +2985,12 @@ def cmd_baseline(args: _Args) -> int:
         return 2
     budget = baseline.load_budget(args.baseline_budget) if args.baseline_budget is not None else None
     reports = _baseline_analysis_reports(args, root, selected)
-    blocked = [issue for report in reports for issue in report.issues if issue.kind != "baseline-failure"]
+    blocked = [
+        issue
+        for report in reports
+        for issue in report.issues
+        if issue.kind not in {"baseline-failure", "stale-baseline-digest"}
+    ]
     if blocked:
         for issue in blocked:
             print(f"error: {issue.kind}: {issue.message}", file=sys.stderr)

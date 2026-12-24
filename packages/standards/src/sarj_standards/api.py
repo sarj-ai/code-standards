@@ -459,12 +459,16 @@ class Standards:
                 combined = _with_warning_severity(combined, _warning_rule_keys(normalized_mode, rule_selection))
             return _validated_initial_import(
                 _with_coverage(
-                    _without_baselined_diagnostics(
-                        combined,
-                        baseline_budget.counts,
-                        changed_scope=changed_scope,
-                        provenance=baseline_budget.provenance,
-                        base_analysis=base_analysis,
+                    _with_stale_baseline(
+                        _without_baselined_diagnostics(
+                            combined,
+                            baseline_budget.counts,
+                            changed_scope=changed_scope,
+                            provenance=baseline_budget.provenance,
+                            base_analysis=base_analysis,
+                        ),
+                        baseline_budget,
+                        adopted,
                     ),
                     coverage,
                 ),
@@ -537,12 +541,16 @@ class Standards:
         )
         return _validated_initial_import(
             _with_coverage(
-                _without_baselined_diagnostics(
-                    combined,
-                    baseline_budget.counts,
-                    changed_scope=changed_scope,
-                    provenance=baseline_budget.provenance,
-                    base_analysis=base_analysis,
+                _with_stale_baseline(
+                    _without_baselined_diagnostics(
+                        combined,
+                        baseline_budget.counts,
+                        changed_scope=changed_scope,
+                        provenance=baseline_budget.provenance,
+                        base_analysis=base_analysis,
+                    ),
+                    baseline_budget,
+                    adopted,
                 ),
                 coverage,
             ),
@@ -851,6 +859,19 @@ def _prepared_coverage(adopted: Manifest | None, receipts: Sequence[Path]) -> tu
             len(adopted.prepared_targets),
             CoverageDisposition.NOT_REQUESTED,
         ),
+    )
+
+
+def _with_stale_baseline(
+    report: AnalysisReport, budget: diagnostic_baseline.Budget, adopted: Manifest | None
+) -> AnalysisReport:
+    if adopted is None or (expected := diagnostic_baseline.newer_catalog_digest(budget)) is None:
+        return report
+    problem = diagnostic_baseline.STALE_DIGEST.format(expected=expected, name=adopted.diagnostic_baseline)
+    return report_from_tools(
+        report.root,
+        (*report.tools, *_failed_analysis(report.root, "stale-baseline-digest", problem).tools),
+        coverage=report.coverage,
     )
 
 
@@ -1436,7 +1457,6 @@ def _analysis_baseline(
             root / adopted.diagnostic_baseline,
             require_v2=True,
             expected_bundle_version=__version__,
-            expected_catalog_digest=diagnostic_baseline.bundled_catalog_digest(),
         )
         if normalized_mode is AnalysisMode.POLICY and adopted is not None and adopted.diagnostic_baseline is not None
         else diagnostic_baseline.Budget({}, None)
