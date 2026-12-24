@@ -14,6 +14,7 @@ from sarj_standards.libs.diagnostics import Completion, Diagnostic, Location, Po
 from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.linting import autofix, format_only, suppression_descriptions
 from sarj_standards.libs.linting.analysis import report_from_tools
+from sarj_standards.libs.staged_git import isolated_environment
 
 
 @dataclass(slots=True)
@@ -165,6 +166,19 @@ def test_baseline_guard_keeps_budgets_without_hiding_new_diagnostics(project: Pa
     filtered = api._without_baselined_diagnostics(report, budget.counts, changed_scope=scope)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- verify actual budget filtering after source classification.
 
     assert filtered.diagnostics == ((existing, new) if changed_code else (new,))
+
+
+def test_unreadable_or_oversized_sources_do_not_shift_later_reads(project: Path) -> None:
+    (project / "large.py").write_text("#" * (3 * 1024 * 1024))
+    _git(project, "add", "--all")
+    _git(project, "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "large source")
+    environment = isolated_environment()
+
+    assert format_only._blobs(project, environment, "HEAD:missing.py", "HEAD:large.py", "HEAD:.gitignore") == [  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- Git batch framing has no public seam.
+        None,
+        None,
+        b"node_modules\n",
+    ]
 
 
 def test_more_than_512_sources_keep_layout_proofs_and_baseline_budgets(project: Path) -> None:

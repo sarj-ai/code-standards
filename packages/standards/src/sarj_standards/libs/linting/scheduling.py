@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from concurrent.futures import FIRST_COMPLETED, FIRST_EXCEPTION, ThreadPoolExecutor, wait
+from concurrent.futures import FIRST_EXCEPTION, ThreadPoolExecutor, wait
 from threading import Event
 from typing import TYPE_CHECKING, Final
 
@@ -40,17 +40,15 @@ def analyze_groups(
         return reports if repository_task is None else (*reports, *_run_group(repository_task, root))
     cancellation = current_cancellation() or Event()
     workers = ThreadPoolExecutor(
-        max_workers=2,
+        max_workers=2 if repository_task is None else 3,
         thread_name_prefix="standards",
         initializer=initialize_process_cancellation,
         initargs=(cancellation,),
     )
     submitted: dict[GroupKind, Future[tuple[ToolReport, ...]]] = {}
     try:
-        for group in (plan.native, plan.external):
+        for group in (plan.native, plan.external, *(() if repository_task is None else (repository_task,))):
             submitted[group.kind] = workers.submit(_run_group, group, root)
-        if repository_task is not None:
-            submitted[repository_task.kind] = _submit_repository_group(workers, repository_task, root, submitted)
         reports = _group_reports(submitted)
     except (KeyboardInterrupt, SystemExit) as interruption:
         _finish_interruption(workers, submitted, cancellation, interruption, root)
@@ -74,17 +72,6 @@ def analyze_groups(
             _finish_interruption(workers, submitted, cancellation, interruption, root)
             raise
         return reports
-
-
-def _submit_repository_group(
-    workers: ThreadPoolExecutor,
-    task: GroupTask,
-    root: Path,
-    submitted: Mapping[GroupKind, Future[tuple[ToolReport, ...]]],
-) -> Future[tuple[ToolReport, ...]]:
-    wait(submitted.values(), return_when=FIRST_COMPLETED)
-    _raise_completed_failure(submitted)
-    return workers.submit(_run_group, task, root)
 
 
 def _group_reports(submitted: Mapping[GroupKind, Future[tuple[ToolReport, ...]]]) -> tuple[ToolReport, ...]:
