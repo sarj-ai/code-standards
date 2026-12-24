@@ -1,20 +1,25 @@
 from __future__ import annotations
 
 import ast
+import re
 from typing import TYPE_CHECKING, Final, final, override
 
+from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
+    Fix,
     Rule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
+    TextEdit,
 )
 from sarj_python_lint.rules._logging import LOG_METHODS
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._suppression_comments import scan_comments_or_none
 
 
 if TYPE_CHECKING:
@@ -34,6 +39,7 @@ _STRUCTURED: Final = (
     ast.Starred,
 )
 _LOGURU_LOGGER: Final = "loguru.logger"
+_PLAIN_LITERAL: Final = re.compile(r"""(["'])(?:(?!\1)[^\\\n]|\\.)*\1""")
 _MESSAGE = (
     "This `logger.bind(...)` is chained into a single log call, so its values appear only as structured extras. "
     "Put the values in the message with `{}` placeholders, or keep the bound logger in a variable and reuse it."
@@ -72,13 +78,14 @@ class NoChainedLoggerBind(Rule):
             "assign the bound logger to a variable and reuse it, or use `logger.contextualize`."
         ),
         category=RuleCategory.STYLE,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SUGGESTION,
         limitations=(
             (
                 "Checks `logger.bind(...).<level>(...)` (not the generic `log` method) where `logger` is imported from loguru, the bind call has "
                 "only scalar keyword values and at least one is not a constant, and the log message is a literal with no `{}` placeholder."
             ),
             "Bound loggers kept in variables, `**` unpacking, list, dict and comprehension literals, bind calls whose values are all constants (the sink-routing idiom, such as `bind(audit=True)`), and messages that already use placeholders are accepted. A name that holds a list, or `dict(...)`, is not recognized as structured. `bind().bind()` and `opt().bind()` chains are not followed.",
+            "The suggested edit names each non-constant value in the message and passes every bound value as a keyword, so the structured extras stay the same. It is not applied automatically, because a value masked by its field name in the extras becomes plain message text. Calls with comments, extra positional arguments, `**` unpacking, repeated names, a closing brace or a message that is not one plain string literal get no edit.",
             "Tests and generated files are excluded.",
         ),
         examples={
@@ -113,7 +120,15 @@ class NoChainedLoggerBind(Rule):
             return []
         imports = context.imports
         return [
-            Diagnostic(context.path, call.lineno, call.col_offset + 1, self.code, _MESSAGE, severity=Severity.ERROR)
+            Diagnostic(
+                context.path,
+                call.lineno,
+                call.col_offset + 1,
+                self.code,
+                _MESSAGE,
+                severity=Severity.ERROR,
+                fixes=_message_fix(call, context),
+            )
             for call in context.nodes(ast.Call)
             if _chained_bind(call, imports) and not context.suppressions.is_suppressed(call.lineno, self.code)
         ]
@@ -141,3 +156,45 @@ def _chained_bind(call: ast.Call, imports: ImportIndex) -> bool:
 
 def _scalar(value: ast.expr) -> bool:
     return not isinstance(value, _STRUCTURED)
+
+
+def _message_fix(call: ast.Call, context: PythonFileContext) -> tuple[Fix, ...]:
+    comments = scan_comments_or_none(context.source)
+    end_line = call.end_lineno or call.lineno
+    if (
+        comments is None
+        or any(call.lineno <= comment.line <= end_line for comment in comments)
+        or (replacement := _message_call(call, context.source)) is None
+    ):
+        return ()
+    edit = TextEdit(call.lineno, call.col_offset + 1, end_line, (call.end_col_offset or 0) + 1, replacement)
+    return (
+        Fix(
+            "Put the bound values in the message",
+            AutofixPolicy.SUGGESTION,
+            python_source_hash(context.source),
+            (edit,),
+        ),
+    )
+
+
+def _message_call(call: ast.Call, source: str) -> str | None:
+    match call:
+        case ast.Call(
+            func=ast.Attribute(attr=level, value=ast.Call(func=ast.Attribute(value=root), keywords=bound)),
+            args=[ast.Constant(value=str() as message) as template],
+            keywords=fields,
+        ) if "}" not in message:
+            pass
+        case _:
+            return None
+    names = {item.arg for item in (*bound, *fields)}
+    receiver, literal, *arguments = (
+        ast.get_source_segment(source, node) or "" for node in (root, template, *bound, *fields)
+    )
+    if None in names or len(names) != len(arguments) or _PLAIN_LITERAL.fullmatch(literal) is None:
+        return None
+    values = ", ".join(f"{item.arg}={{{item.arg}}}" for item in bound if not isinstance(item.value, ast.Constant))
+    separator = ": " if message[-1:].isalnum() else " "
+    text = f"{literal[:-1]}{separator}{values}{literal[-1]}"
+    return f"{receiver}.{level}({', '.join((text, *arguments))})"
