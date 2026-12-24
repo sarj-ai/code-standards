@@ -1127,11 +1127,16 @@ def _live_base_provenance(consumer: Consumer, runner: CommandRunner, *, parent_s
             return None
 
 
+def pull_body_describes_head(pull: Mapping[str, object]) -> bool:
+    return f"Head: `{pull.get('headRefOid')}`" in str(pull.get("body", ""))
+
+
 def failed_verification_outcome(consumer: Consumer, pull: Mapping[str, object], runner: CommandRunner) -> Outcome:
     marker = controller_marker()
     unchanged = (
         marker is not None
         and marker in str(pull.get("body", ""))
+        and pull_body_describes_head(pull)
         and open_pull_commit_provenance(consumer, pull, runner) is None
     )
     detail = VERIFICATION_UNCHANGED_DETAIL if unchanged else VERIFICATION_RETRY_DETAIL
@@ -1186,6 +1191,14 @@ def _managed_status(consumer: Consumer, version: str, runner: CommandRunner) -> 
         return failed_verification_outcome(consumer, pull, runner)
     if pull.get("mergedAt") is None and (provenance := open_pull_commit_provenance(consumer, pull, runner)) is not None:
         return provenance
+    if pull.get("mergedAt") is None and not pull_body_describes_head(pull):
+        return Outcome(
+            consumer,
+            RolloutMissing(
+                "managed rollout PR body describes an older head; reconcile will rewrite it",
+                url=known_pull_request_url(str(pull.get("url", ""))),
+            ),
+        )
     url = pull_request_url(str(pull.get("url", "")))
     result = RolloutMerged(url) if pull.get("mergedAt") else PullRequestOpen(url)
     return Outcome(consumer, result)
@@ -3990,52 +4003,6 @@ def allowed_rollout_workflows(repo: Path) -> frozenset[str]:
         if (relative := update.path.relative_to(repo).as_posix()).startswith(".github/workflows/")
         and relative != COMMIT_POLICY_WORKFLOW_PATH
     )
-
-
-class TargetCommitPolicyWorkflow(NamedTuple):
-    root: Path
-    contents: bytes
-
-
-def commit_policy_workflow_bytes(repo: Path) -> bytes | None:
-    workflow = repo / COMMIT_POLICY_WORKFLOW_PATH
-    if workflow.is_symlink() or not workflow.is_file():
-        return None
-    try:
-        contents = workflow.read_bytes()
-        contents.decode("utf-8")
-    except OSError, UnicodeError:
-        return None
-    return contents if b"\r" not in contents else None
-
-
-def attest_commit_policy_workflow(
-    repo: Path, doctor: subprocess.CompletedProcess[str], before: bytes | None
-) -> TargetCommitPolicyWorkflow | None:
-    if before is None or commit_policy_workflow_bytes(repo) != before:
-        return None
-    match json_result(doctor):
-        case Failure():
-            return None
-        case Success(report):
-            if not is_object(report) or report.get("root") != str(repo.resolve()):
-                return None
-    schema = report.get("schema")
-    findings = report.get("findings")
-    if not isinstance(schema, int) or isinstance(schema, bool) or schema != 1 or not is_array(findings):
-        return None
-    matching: list[dict[str, object]] = []
-    for finding in findings:
-        if not is_object(finding) or not all(isinstance(finding.get(key), str) for key in ("id", "level", "where")):
-            return None
-        if finding["id"] == "doctor.ci.commit-policy":
-            matching.append(finding)
-    if len(matching) != 1:
-        return None
-    finding = matching[0]
-    if finding["level"] != "ok" or finding["where"] != COMMIT_POLICY_WORKFLOW_PATH:
-        return None
-    return TargetCommitPolicyWorkflow(repo.resolve(), before)
 
 
 def canonical_commit_policy_workflow_paths(repo: Path, paths: Sequence[str]) -> frozenset[str]:
