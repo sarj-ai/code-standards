@@ -59,7 +59,7 @@ export function localParentLiveState(live: CreateRule, data: CreateRule): Create
 
 type Context = Parameters<CreateRule["create"]>[0];
 
-function intercept(context: Context, report: (descriptor: Descriptor) => void): Context {
+export function intercept(context: Context, report: (descriptor: Descriptor) => void): Context {
   // `context.report` is frozen, so forward reads from an empty target instead of proxying the context itself.
   return new Proxy({}, {
     get: (_, key) => key === "report" ? report : Reflect.get(context, key, context) as unknown,
