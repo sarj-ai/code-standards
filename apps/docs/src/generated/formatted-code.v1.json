@@ -3051,7 +3051,7 @@
       "optionsSchemaSource": null
     },
     "iac:prefer-terraform-data": {
-      "sourceSha256": "a0f144489fe94c2da352785b13393ca855bc62f72ab85f54854405a3f023f75b",
+      "sourceSha256": "d48e3b9da28ece417cafee7fa4186965fa00be95627cfa88d6ee60ce6ba976ba",
       "examples": [
         {
           "expectedCount": 1,
@@ -3073,7 +3073,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"terraform_data\" \"build\" {\n  triggers_replace = [var.image]\n}\n"
+              "source": "resource \"terraform_data\" \"build\" {\n  triggers_replace = { image = var.image }\n}\n\nmoved {\n  from = null_resource.build\n  to   = terraform_data.build\n}\n"
             }
           ],
           "fixedFiles": [],
