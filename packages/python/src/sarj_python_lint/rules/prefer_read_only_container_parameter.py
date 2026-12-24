@@ -326,10 +326,12 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                 "parameters. When the module neither binds nor reads that name, it adds a runtime import from "
                 "`collections.abc`; it bails out when the module has no import at its top, when a comment sits in a "
                 "multi-line `collections.abc` import or directly above the only place for the new line. It applies "
-                "only to module-level functions and functions nested directly in a function that their module only calls, "
+                "only to functions and methods that their module only calls, never passes as a value (a use in another "
+                "module is not seen): module-level functions, functions nested directly in a function, "
                 "`@staticmethod` methods, private methods, or methods on `@final`, private, or non-subclassed "
                 "classes; it bails out when replacing an imported container would leave an unused "
-                "import, when the container is forwarded to a parameter that this run leaves mutable, when a type argument "
+                "import, when the container is forwarded to a parameter that this run leaves mutable, when a class in the module overrides the method, when a view of the "
+                "mapping is reversed, when a type argument "
                 "is a bare `dict` or `list`, when `__annotations__`, `get_type_hints`, `get_annotations`, or `inspect.signature` is "
                 "referenced in the module, or when comments appear inside the container head span."
             ),
@@ -1064,7 +1066,7 @@ class _AutofixPlanner:
             head.end_lineno is None
             or head.end_col_offset is None
             or self._has_head_comment(head)
-            or _has_bare_generic(target.candidate.parameter.annotation)
+            or _rejected_by_the_type_checker(target)
             or not _allows_autofix_owner(target.function, self._context, self._names, tree, local_bases)
         ):
             return None
@@ -1104,14 +1106,6 @@ class _AutofixPlanner:
                 if token.type == tokenize.COMMENT
             )
         return self._comments
-
-
-def _has_bare_generic(annotation: ast.expr | None) -> bool:
-    if annotation is None:
-        return False
-    found = list(walk_ast(annotation))
-    applied = {id(node.value) for node in found if isinstance(node, ast.Subscript)}
-    return any(isinstance(node, ast.Name) and node.id in _BARE_GENERICS and id(node) not in applied for node in found)
 
 
 def _has_annotation_reflection(context: PythonFileContext, names: RuntimeNames) -> bool:
@@ -1177,7 +1171,11 @@ def _allows_autofix_owner(
     owner = context.parents.get(function)
     if owner is tree or isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef):
         return _only_called(function.name, context)
-    if not isinstance(owner, ast.ClassDef):
+    if (
+        not isinstance(owner, ast.ClassDef)
+        or _passed_as_attribute(function.name, context)
+        or _overridden_in_module(function.name, owner, context, local_bases)
+    ):
         return False
     if any(_is_staticmethod_decorator(decorator, names) for decorator in function.decorator_list) or _is_private_name(
         function.name
@@ -1204,6 +1202,52 @@ def _only_called(name: str, context: PythonFileContext) -> bool:
         isinstance(call := context.parents.get(read), ast.Call) and call.func is read
         for read in context.binding_inventory.reads.get(name, ())
     )
+
+
+def _passed_as_attribute(name: str, context: PythonFileContext) -> bool:
+    return any(
+        node.attr == name
+        and isinstance(node.ctx, ast.Load)
+        and not (isinstance(call := context.parents.get(node), ast.Call) and call.func is node)
+        for node in context.nodes(ast.Attribute)
+    )
+
+
+def _overridden_in_module(
+    name: str, owner: ast.ClassDef, context: PythonFileContext, local_bases: frozenset[str]
+) -> bool:
+    return owner.name in local_bases and any(
+        isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef) and member.name == name
+        for other in context.nodes(ast.ClassDef)
+        if other is not owner
+        for member in other.body
+    )
+
+
+def _rejected_by_the_type_checker(target: _FindingTarget) -> bool:
+    return _reverses_a_view(target) or _has_bare_generic(target.candidate.parameter.annotation)
+
+
+def _has_bare_generic(annotation: ast.expr | None) -> bool:
+    if annotation is None:
+        return False
+    found = list(walk_ast(annotation))
+    applied = {id(node.value) for node in found if isinstance(node, ast.Subscript)}
+    return any(isinstance(node, ast.Name) and node.id in _BARE_GENERICS and id(node) not in applied for node in found)
+
+
+def _reverses_a_view(target: _FindingTarget) -> bool:
+    name = target.candidate.parameter.arg
+    for node in walk_ast(target.function):
+        match node:
+            case ast.Call(
+                func=ast.Name(id="reversed") | ast.Attribute(attr="reversed"),
+                args=[ast.Call(func=ast.Attribute(value=ast.Name(id=found)))],
+            ) if found == name:
+                return True
+            case _:
+                pass
+    return False
 
 
 def _is_staticmethod_decorator(decorator: ast.expr, names: RuntimeNames) -> bool:

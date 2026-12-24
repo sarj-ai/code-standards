@@ -37537,7 +37537,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-read-only-container-parameter": {
-      "sourceSha256": "9f7c22c5121124c6aa86f1baf67878e2d7ce6035f14655ee03d925c71d3cda3c",
+      "sourceSha256": "2d0d16f9014554feeb640555e8505b246d234bd3f9e0cb1ff712ae0f14023708",
       "examples": [
         {
           "expectedCount": 0,
@@ -37608,7 +37608,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-read-only-mapping-constant": {
-      "sourceSha256": "3c67603f00aee48c392f43aa3d30af12d674e9c20fc9f7296c1a80b63fac5806",
+      "sourceSha256": "24dfd8758e5b6d37ea56ebed41add9bf0f04e1a4a71e400a708863a1f80667c9",
       "examples": [
         {
           "expectedCount": 0,

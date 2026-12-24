@@ -780,6 +780,16 @@ def test_autofix_rewrites_safe_container_heads(tmp_path: Path, source: str, expe
             "from collections.abc import Sequence\r\nimport re\r\n\r\n\r\ndef count(items: Sequence[str]) -> int:\n    return len(items)\n",
             id="carriage-returns",
         ),
+        pytest.param(
+            "from collections.abc import \\\n    Mapping\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            "from collections.abc import \\\n    Mapping, Sequence\n\n\ndef count(items: Sequence[str]) -> int:\n    return len(items)\n",
+            id="backslash-continued-import",
+        ),
+        pytest.param(
+            "from collections.abc import \\\n    Set\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            "from collections.abc import \\\n    Sequence, Set\n\n\ndef count(items: Sequence[str]) -> int:\n    return len(items)\n",
+            id="backslash-continued-import-sorted-first",
+        ),
     ],
 )
 def test_autofix_adds_a_missing_import(tmp_path: Path, source: str, expected: str) -> None:
@@ -980,6 +990,22 @@ def test_autofix_respects_suppression_and_unicode_separator(tmp_path: Path) -> N
             "    def _build(self, values: dict[str, str]) -> str | None:\n        return self.resolve(values)\n\n"
             "    def resolve(self, values: dict[str, str]) -> str | None:\n        return values.get('a')\n",
             id="forwarded-to-a-parameter-that-stays-mutable",
+        ),
+        pytest.param(
+            "import re\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n\n\nfrom collections.abc import Set\n",
+            id="abc-import-below-the-function",
+        ),
+        pytest.param(
+            "import re\n\n\nclass Agent:\n    def __init__(self) -> None:\n        self.tools = [function_tool(self._pick)]\n\n    def _pick(self, ids: set[str]) -> int:\n        return len(ids)\n",
+            id="method-passed-as-a-value",
+        ),
+        pytest.param(
+            "import re\n\n\nclass Base:\n    def _hook(self, xs: list[str]) -> int:\n        return len(xs)\n\n\nclass Sub(Base):\n    def _hook(self, xs: list[str]) -> int:\n        xs.append('a')\n        return len(xs)\n",
+            id="method-overridden-in-the-module",
+        ),
+        pytest.param(
+            "import re\n\n\ndef keys(d: dict[str, int]) -> list[str]:\n    return [key for key, _ in reversed(d.items())]\n",
+            id="reversed-mapping-view",
         ),
     ],
 )

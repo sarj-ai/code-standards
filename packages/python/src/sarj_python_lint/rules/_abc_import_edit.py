@@ -28,15 +28,12 @@ def missing_abc_import(symbol: str, context: PythonFileContext, *, before_line: 
         (
             statement
             for statement in tree.body
-            if isinstance(statement, ast.ImportFrom)
-            and statement.module == _ABC_MODULE
-            and statement.level == 0
-            and statement.lineno < before_line
+            if isinstance(statement, ast.ImportFrom) and statement.module == _ABC_MODULE and statement.level == 0
         ),
         None,
     )
     if existing is not None:
-        return _extended_import(existing, symbol, context)
+        return _extended_import(existing, symbol, context) if existing.lineno < before_line else None
     return _new_import(symbol, tree.body, context)
 
 
@@ -65,7 +62,8 @@ def _extended_import(statement: ast.ImportFrom, symbol: str, context: PythonFile
     if _has_comment(lines[statement.lineno - 1 : statement.end_lineno]):
         return None
     rows = [statement.lineno, *(alias.lineno for alias in names)]
-    if any(first >= second for first, second in pairwise(rows)):
+    parenthesized = lines[(statement.end_lineno or statement.lineno) - 1].rstrip().endswith(")")
+    if not parenthesized or any(first >= second for first, second in pairwise(rows)):
         return import_edit(names, symbol)
     if (following := next((alias for alias in names if alias.name > symbol), None)) is None:
         last = names[-1]
