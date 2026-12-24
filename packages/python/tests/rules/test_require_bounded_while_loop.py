@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint._autofix import fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.require_bounded_while_loop import RequireBoundedWhileLoop
 
@@ -160,6 +161,46 @@ async def caller(client):
 """,
             id="public-function-not-exempt-via-caller-timeout",
         ),
+        pytest.param(
+            """
+async def collect(client):
+    offset = 0
+    while page := await client.list_items(offset=offset):
+        offset += len(page)
+""",
+            id="walrus-pagination-reads-a-cursor-the-loop-moves",
+        ),
+        pytest.param(
+            """
+async def collect(store):
+    after_seq = 0
+    while True:
+        page = await store.messages(after_seq)
+        if page[-1].seq < after_seq:
+            raise RuntimeError("history moved back")
+        after_seq = page[-1].seq
+""",
+            id="cursor-guard-that-lets-an-equal-cursor-repeat",
+        ),
+        pytest.param(
+            """
+import asyncio
+
+async def wait_ready(client, step: float):
+    while step > 0:
+        async with asyncio.timeout(step):
+            await client.ready()
+""",
+            id="per-turn-timeout-that-is-never-reduced",
+        ),
+        pytest.param(
+            """
+async def keep_items(client):
+    while True:
+        await client.fetch()
+""",
+            id="keep-function-that-never-sleeps",
+        ),
     ],
 )
 def test_flags_unbounded_io_while_loops(source: str) -> None:
@@ -170,10 +211,10 @@ def test_flags_unbounded_io_while_loops(source: str) -> None:
     assert findings[0].severity is Severity.WARNING
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        pytest.param(
+def test_allows_bounded_or_non_io_while_loops(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        (
+            "monotonic-deadline-condition",
             """
 import time
 
@@ -184,9 +225,9 @@ async def poll_with_deadline(client, timeout: float):
             return True
     return False
 """,
-            id="monotonic-deadline-condition",
         ),
-        pytest.param(
+        (
+            "derived-remaining-deadline",
             """
 import time
 
@@ -199,9 +240,9 @@ def drain_with_remaining(proc, timeout: float):
         if proc.poll() is not None:
             return True
 """,
-            id="derived-remaining-deadline",
         ),
-        pytest.param(
+        (
+            "asyncio-timeout-context",
             """
 import asyncio
 
@@ -211,9 +252,9 @@ async def poll_with_timeout_ctx(client):
             if await client.ready():
                 return True
 """,
-            id="asyncio-timeout-context",
         ),
-        pytest.param(
+        (
+            "bounded-counter-in-condition",
             """
 MAX_ATTEMPTS = 5
 
@@ -225,9 +266,9 @@ async def retry_bounded(client):
             return True
     return False
 """,
-            id="bounded-counter-in-condition",
         ),
-        pytest.param(
+        (
+            "bounded-attribute-counter",
             """
 class Poller:
     async def run(self):
@@ -235,9 +276,9 @@ class Poller:
             self._attempts += 1
             await self._step()
 """,
-            id="bounded-attribute-counter",
         ),
-        pytest.param(
+        (
+            "bounded-counter-break-guard",
             """
 async def fetch_with_break_limit(client):
     pages = 0
@@ -247,43 +288,43 @@ async def fetch_with_break_limit(client):
             break
         await client.next_page()
 """,
-            id="bounded-counter-break-guard",
         ),
-        pytest.param(
+        (
+            "stop-event-signal",
             """
 async def run_until_stopped(stop_event, client):
     while not stop_event.is_set():
         await client.tick()
 """,
-            id="stop-event-signal",
         ),
-        pytest.param(
+        (
+            "closed-lifecycle-flag",
             """
 class Consumer:
     async def consume(self):
         while not self._closed:
             await self._read_one()
 """,
-            id="closed-lifecycle-flag",
         ),
-        pytest.param(
+        (
+            "draining-collection-pop",
             """
 async def drain_queue(items):
     while items:
         item = items.pop()
         await item.close()
 """,
-            id="draining-collection-pop",
         ),
-        pytest.param(
+        (
+            "condition-variable-wait-only",
             """
 async def wait_for_unlock(self):
     while self.locked:
         await self._event.wait()
 """,
-            id="condition-variable-wait-only",
         ),
-        pytest.param(
+        (
+            "asyncio-shield-wait-only",
             """
 import asyncio
 
@@ -294,17 +335,17 @@ async def wait_shielded(task):
         except asyncio.CancelledError:
             continue
 """,
-            id="asyncio-shield-wait-only",
         ),
-        pytest.param(
+        (
+            "sentinel-stream-walrus",
             """
 async def read_stream(stream):
     while (frame := await stream.next_frame()) is not None:
         process(frame)
 """,
-            id="sentinel-stream-walrus",
         ),
-        pytest.param(
+        (
+            "cyclic-cursor-seen-guard",
             """
 async def paginate_with_cycle_check(client):
     cursor = ""
@@ -314,17 +355,17 @@ async def paginate_with_cycle_check(client):
         page = await client.list_pages(cursor=cursor)
         cursor = page.next_cursor
 """,
-            id="cyclic-cursor-seen-guard",
         ),
-        pytest.param(
+        (
+            "pure-dict-get-is-not-io",
             """
 def walk_parents(parents: dict[object, object], node: object):
     while node is not None:
         node = parents.get(node)
 """,
-            id="pure-dict-get-is-not-io",
         ),
-        pytest.param(
+        (
+            "private-helper-timeout-wrapped-at-all-callers",
             """
 import asyncio
 
@@ -338,9 +379,9 @@ async def run_both(client):
         await _poll(client)
     return await asyncio.wait_for(_poll(client), timeout=5.0)
 """,
-            id="private-helper-timeout-wrapped-at-all-callers",
         ),
-        pytest.param(
+        (
+            "private-method-timeout-wrapped-at-all-callers",
             """
 import asyncio
 
@@ -354,9 +395,9 @@ class Client:
         async with asyncio.timeout(5.0):
             return await self._poll()
 """,
-            id="private-method-timeout-wrapped-at-all-callers",
         ),
-        pytest.param(
+        (
+            "never-return-and-daemon-function-names",
             """
 from typing import Never
 
@@ -372,9 +413,9 @@ async def _watch_loop(watcher):
     while True:
         await watcher.next_event()
 """,
-            id="never-return-and-daemon-function-names",
         ),
-        pytest.param(
+        (
+            "inverted-continue-with-trailing-exit",
             """
 async def retry_inverted_continue(client, max_attempts: int):
     attempt = 0
@@ -387,9 +428,9 @@ async def retry_inverted_continue(client, max_attempts: int):
                 continue
             return None
 """,
-            id="inverted-continue-with-trailing-exit",
         ),
-        pytest.param(
+        (
+            "else-branch-exits-loop",
             """
 async def retry_else_break(client, max_attempts: int):
     attempt = 0
@@ -402,9 +443,9 @@ async def retry_else_break(client, max_attempts: int):
         else:
             break
 """,
-            id="else-branch-exits-loop",
         ),
-        pytest.param(
+        (
+            "injected-clocks-and-cancellation-signal",
             """
 class TimedPoller:
     async def wait_with_clock(self, started: float, limit: float):
@@ -423,9 +464,9 @@ class TimedPoller:
         while not cancellation.signal_number:
             await self._step()
 """,
-            id="injected-clocks-and-cancellation-signal",
         ),
-        pytest.param(
+        (
+            "manual-anext-drain-loops",
             """
 import asyncio
 
@@ -445,9 +486,9 @@ async def drain_anext_default(stream, stall_s: float):
             break
         process(item)
 """,
-            id="manual-anext-drain-loops",
         ),
-        pytest.param(
+        (
+            "grown-collection-additive-len-cap",
             """
 MAX_BYTES = 1024
 
@@ -461,9 +502,9 @@ async def read_body(stream) -> bytearray:
             return body
         body.extend(chunk)
 """,
-            id="grown-collection-additive-len-cap",
         ),
-        pytest.param(
+        (
+            "counter-derived-remaining-bound",
             """
 async def fetch_bounded_events(client, max_events: int):
     emitted = 0
@@ -476,12 +517,202 @@ async def fetch_bounded_events(client, max_events: int):
         if not events:
             return emitted
 """,
-            id="counter-derived-remaining-bound",
+        ),
+        (
+            "reassigned-timeout-budget-condition",
+            """
+import asyncio
+
+async def poll_with_budget(client, end: float):
+    remaining = CONTRACT_WAIT
+    while remaining > 0:
+        try:
+            async with asyncio.timeout(remaining):
+                if await client.ready():
+                    return
+        except TimeoutError:
+            break
+        remaining = await next_poll(end)
+""",
+        ),
+        (
+            "deadline-branch-clears-the-exit-flag",
+            """
+import asyncio
+
+async def read(self, clock, wait: bool):
+    deadline = clock.time() + 2.0
+    while True:
+        rows = await self._rows()
+        if rows.complete or not wait:
+            return rows
+        remaining = deadline - clock.time()
+        if remaining > 0:
+            await asyncio.sleep(remaining)
+        else:
+            await self._settle()
+            wait = False
+""",
+        ),
+        (
+            "ordered-cursor-must-advance",
+            """
+async def read_history(store):
+    after_seq = 0
+    while True:
+        page = await store.messages(after_seq)
+        if not page:
+            return
+        if page[-1].seq <= after_seq:
+            raise RuntimeError("history did not advance")
+        after_seq = page[-1].seq
+""",
+        ),
+        (
+            "keeper-function-sleeps-between-turns",
+            """
+import asyncio
+
+async def keep_lease(beat, interval: float):
+    while True:
+        await asyncio.sleep(interval)
+        if await beat():
+            return
+""",
+        ),
+    ]:
+        with subtests.test(case):
+            assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(
+            """
+async def stream(self, queue):
+    try:
+        while True:
+            if (event := await queue.get()) is None:
+                return
+            yield event
+    finally:
+        self.close(queue)
+""",
+            """
+async def stream(self, queue):
+    try:
+        while (event := await queue.get()) is not None:
+            yield event
+    finally:
+        self.close(queue)
+""",
+            id="tail-return-inside-try-finally",
+        ),
+        pytest.param(
+            """
+async def drain(reader, sink):
+    while True:
+        if not (chunk := await reader.read(1024)):
+            break
+
+        sink.write(chunk)
+    sink.close()
+""",
+            """
+async def drain(reader, sink):
+    while (chunk := await reader.read(1024)):
+        sink.write(chunk)
+    sink.close()
+""",
+            id="falsy-break",
         ),
     ],
 )
-def test_allows_bounded_or_non_io_while_loops(source: str) -> None:
-    assert _check(source) == []
+def test_moves_a_drain_sentinel_into_the_loop_condition(source: str, expected: str) -> None:
+    fixed = fix_source(Path("app/relay.py"), source, rule_ids=["require-bounded-while-loop"])
+
+    assert fixed == expected
+    assert _check(fixed) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            """
+async def drain(queue, sink):
+    while True:
+        if (event := await queue.get()) is None:
+            return
+        sink.write(event)
+    sink.close()
+""",
+            id="return-skips-later-work",
+        ),
+        pytest.param(
+            """
+async def drain(queue, sink):
+    try:
+        while True:
+            if (event := await queue.get()) is None:
+                return
+            sink.write(event)
+    except OSError:
+        sink.reset()
+    else:
+        sink.close()
+""",
+            id="return-skips-try-else",
+        ),
+        pytest.param(
+            """
+async def drain(queues, sink):
+    for queue in queues:
+        while True:
+            if (event := await queue.get()) is None:
+                return
+            sink.write(event)
+""",
+            id="return-leaves-an-outer-loop",
+        ),
+        pytest.param(
+            """
+async def drain(queue, sink):
+    while True:
+        if (event := await queue.get()) is None:
+            return sink
+        sink.write(event)
+""",
+            id="return-with-a-value",
+        ),
+        pytest.param(
+            """
+async def drain(queue, sink):
+    while True:
+        # None closes the queue.
+        if (event := await queue.get()) is None:
+            break
+        sink.write(event)
+""",
+            id="comment-on-the-guard",
+        ),
+        pytest.param(
+            """
+async def collect(client, sink):
+    cursor = ""
+    while True:
+        if (page := await client.fetch(cursor)) is None:
+            break
+        cursor = page.next
+""",
+            id="pagination-stays-reported",
+        ),
+    ],
+)
+def test_drain_fix_abstains(source: str) -> None:
+    assert fix_source(Path("app/relay.py"), source, rule_ids=["require-bounded-while-loop"]) == source
+    assert len(_check(source)) == 1
 
 
 def test_skips_test_and_generated_files() -> None:
