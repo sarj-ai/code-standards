@@ -207,6 +207,7 @@ def test_reports_shared_receiver_every_caller_feeds_members(tmp_path: Path, othe
         pytest.param("body(channel=ReportKind.DAILY.value)\n", id="other-enum"),
         pytest.param("def relay(target: str) -> None:\n    body(channel=target)\n", id="str-parameter"),
         pytest.param("from app.names import FALLBACK\n\nbody(channel=FALLBACK)\n", id="imported-constant"),
+        pytest.param("from app.public import FALLBACK\n\nbody(channel=FALLBACK)\n", id="re-exported-constant"),
         pytest.param("from typing import Final\n\nVOICE: Final = 'voice'\nbody(channel=VOICE)\n", id="final-constant"),
         pytest.param("import uuid\n\nbody(channel=str(uuid.uuid4()))\n", id="stringified-new-uuid"),
         pytest.param(
@@ -232,6 +233,7 @@ def test_reports_shared_receiver_every_caller_feeds_members(tmp_path: Path, othe
 def test_ignores_shared_receiver_another_module_feeds_outside_values(tmp_path: Path, relay: str) -> None:
     files = {
         **_SHARED,
+        "app/public.py": "from app.names import FALLBACK\n",
         "app/names.py": "from typing import Final\n\nFALLBACK: Final = 'voice'\n",
         "app/relay.py": _RELAY + relay,
     }
@@ -400,7 +402,10 @@ def test_resolves_posonly_init_parameter_and_final_method(tmp_path: Path) -> Non
     assert _analyze(tmp_path, {"app/speaker.py": source}) == ["speaker.py:33"]
 
 
-@pytest.mark.parametrize("relay", [_RELAY, _RELAY.replace("app.body", "app")])
+@pytest.mark.parametrize(
+    "relay",
+    [pytest.param(_RELAY, id="module"), pytest.param(_RELAY.replace("app.body", "app"), id="package-re-export")],
+)
 @pytest.mark.parametrize(
     ("argument", "expected"),
     [
