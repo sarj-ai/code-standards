@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 _ESCAPED_JSON: Final = re.compile(r'"\s*[\[{].*\\"')
 _IDENTIFIER: Final = re.compile(r"(?!(?:for|null|true|false)\b)[A-Za-z_][A-Za-z0-9_]*")
-_REWRITTEN_BY_JSONENCODE: Final = re.compile(r"[<>&\u2028\u2029\x00-\x1f\x7f]|[$%]\{")
+_REWRITTEN_BY_JSONENCODE: Final = re.compile(r"[<>&\u2028\u2029\x00-\x1f\x7f]|[$%]\{|(?<!\\)(?:\\\\)*\\[bf]")
 _WITHOUT_FUNCTIONS: Final = frozenset({"variable", "terraform"})
 _LITERAL_OUTPUT_ATTRIBUTES: Final = frozenset({"description", "deprecated"})
 _INDEXED: Final = re.compile(r".*[\w\])*-]", re.DOTALL)
