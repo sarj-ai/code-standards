@@ -4,58 +4,6 @@ import { ruleTester } from "./_tester.js";
 
 const RULE_TESTER = ruleTester();
 
-const NO_DANGEROUSLY_ALLOW_SVG_DOCUMENTATION = {
-  examples: [
-    {
-      id: "svg-disabled",
-      title: "Keep active SVG delivery disabled",
-      outcome: "no-match",
-      files: [{ path: "next.config.mjs", source: "export default { images: { dangerouslyAllowSVG: false } };\n" }],
-      focusPath: "next.config.mjs",
-      expectedCount: 0,
-      public: true,
-    },
-    {
-      id: "svg-enabled",
-      title: "SVG opt-in requires explicit hardening under this policy",
-      outcome: "match",
-      files: [{ path: "next.config.mjs", source: "export default { images: { dangerouslyAllowSVG: true } };\n" }],
-      focusPath: "next.config.mjs",
-      expectedCount: 1,
-      public: true,
-    },
-    {
-      id: "safe-autofix",
-      title: "Disable SVG delivery to satisfy this policy",
-      outcome: "match",
-      files: [{ path: "next.config.ts", source: "export default { images: { dangerouslyAllowSVG: true } };" }],
-      fixedFiles: [{ path: "next.config.ts", source: "export default { images: { dangerouslyAllowSVG: false } };" }],
-      focusPath: "next.config.ts",
-      expectedCount: 1,
-    },
-    {
-      id: "svg-explicit-hardening",
-      scenarioId: "explicit-hardening",
-      title: "Allow SVG delivery with explicit hardening",
-      outcome: "no-match",
-      files: [{ path: "next.config.mjs", source: "export default { images: { dangerouslyAllowSVG: true, contentDispositionType: \"attachment\", contentSecurityPolicy: \"script-src 'none'; sandbox;\" } };\n" }],
-      focusPath: "next.config.mjs",
-      expectedCount: 0,
-      public: true,
-    },
-    {
-      id: "svg-unsafe-first-directive",
-      scenarioId: "explicit-hardening",
-      title: "A later duplicate cannot replace the effective policy",
-      outcome: "match",
-      files: [{ path: "next.config.mjs", source: "export default { images: { dangerouslyAllowSVG: true, contentDispositionType: \"attachment\", contentSecurityPolicy: \"script-src 'unsafe-inline'; script-src 'none'; sandbox;\" } };\n" }],
-      focusPath: "next.config.mjs",
-      expectedCount: 1,
-      public: true,
-    },
-  ],
-} as const;
-
 function svgConfig(policy: string, enabled = true): string {
   return `export default {images:{dangerouslyAllowSVG:${enabled},contentSecurityPolicy:${JSON.stringify(policy)}}};`;
 }
@@ -74,7 +22,7 @@ RULE_TESTER.run("no-dangerously-allow-svg", rule, {
       "scrípt-src 'unsafe-inline'; script-src 'none'; sandbox;",
       "script-src 'none'; \u00a0sandbox allow-scripts; sandbox;",
     ].map((policy) => ({ name: `accepts effective recognized hardening: ${JSON.stringify(policy)}`, filename: "next.config.mjs", code: svgConfig(policy) })),
-    { filename: "next.config.mjs", code: NO_DANGEROUSLY_ALLOW_SVG_DOCUMENTATION.examples[3].files[0].source },
+    { filename: "next.config.mjs", code: "export default { images: { dangerouslyAllowSVG: true, contentDispositionType: \"attachment\", contentSecurityPolicy: \"script-src 'none'; sandbox;\" } };\n" },
     {filename:"next.config.mjs", code:"const example={images:{dangerouslyAllowSVG:true}}; export default {images:{dangerouslyAllowSVG: false}};"},
     {filename:"next.config.mjs", code:"export default {images:{dangerouslyAllowSVG:true,dangerouslyAllowSVG: false}};"},
     {filename:"next.config.mjs", code:"export default {images:{dangerouslyAllowSVG:true},...unknown};"},
@@ -140,6 +88,6 @@ RULE_TESTER.run("no-dangerously-allow-svg", rule, {
       code: "export default { images: { dangerouslyAllowSVG: true, contentSecurityPolicy: \"script-src 'none'; sandbox allow-scripts;\" } };", output: "export default { images: { dangerouslyAllowSVG: false, contentSecurityPolicy: \"script-src 'none'; sandbox allow-scripts;\" } };",
       errors: [{ messageId: "noDangerouslyAllowSvg" }],
     },
-    { filename: "next.config.mjs", code: NO_DANGEROUSLY_ALLOW_SVG_DOCUMENTATION.examples[4].files[0].source, output: NO_DANGEROUSLY_ALLOW_SVG_DOCUMENTATION.examples[4].files[0].source.replace("dangerouslyAllowSVG: true", "dangerouslyAllowSVG: false"), errors: [{ messageId: "noDangerouslyAllowSvg" }] },
+    { filename: "next.config.mjs", code: "export default { images: { dangerouslyAllowSVG: true, contentDispositionType: \"attachment\", contentSecurityPolicy: \"script-src 'unsafe-inline'; script-src 'none'; sandbox;\" } };\n", output: "export default { images: { dangerouslyAllowSVG: true, contentDispositionType: \"attachment\", contentSecurityPolicy: \"script-src 'unsafe-inline'; script-src 'none'; sandbox;\" } };\n".replace("dangerouslyAllowSVG: true", "dangerouslyAllowSVG: false"), errors: [{ messageId: "noDangerouslyAllowSvg" }] },
   ],
 });

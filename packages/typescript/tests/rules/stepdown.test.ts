@@ -35,6 +35,10 @@ const DEEP_CHAIN = `class Service { ${Array.from(
   },
 ).join(" ")} }`;
 
+function helperAbove(data: { helper: string; caller: string }) {
+  return { messageId: "helperAboveOnlyCaller", data };
+}
+
 RULE_TESTER.run("stepdown", rule, {
   valid: [
     {
@@ -433,277 +437,142 @@ RULE_TESTER.run("stepdown", rule, {
       name: "preserves standalone cross-accessibility ordering when explicitly disabled",
       code: "class Service { private load() { return 1; } public run() { return this.load(); } }",
       options: [{ privateBandOnly: false }],
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "still orders private callers within the private band",
       code: "class Service { private load() { return 1; } private run() { return this.load(); } }",
       options: [{ privateBandOnly: true }],
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "includes hash-private callers in the private band",
       code: "class Service { #load() { return 1; } #run() { return this.#load(); } }",
       options: [{ privateBandOnly: true }],
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "#load", caller: "#run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "#load", caller: "#run" })],
     },
     {
       name: "includes private constructors in the private band",
       code: "class Service { private load() { return 1; } private constructor() { this.load(); } }",
       options: [{ privateBandOnly: true }],
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "constructor" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "constructor" })],
     },
     {
       name: "retains module function ordering in private-band mode",
       code: "function load() { return 1; }\nfunction run() { return load(); }",
       options: [{ privateBandOnly: true }],
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "reports nested sibling functions",
       code: "function outer() { function load() { return 1; } function run() { return load(); } return run(); }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "reports nested const helpers in a safe declaration region",
       code: "const outer = () => { const load = () => 1; const run = () => load(); return run(); };",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "reports a nested helper in a class method",
       code: "class Service { run() { function load() { return 1; } function handle() { return load(); } return handle(); } }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "handle" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "handle" })],
     },
     {
       name: "follows a nonescaping nested callable alias",
       code: "function outer() { function load() { return 1; } function run() { const call = load; return call(); } return run(); }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "reports nested async helpers",
       code: "async function outer() { async function load() { return 1; } async function run() { return await load(); } return run(); }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "ignores an unrelated computed object property",
       code: "class Service { private load() { return 1; } run() { return this.load(); } } const other = { load: 1 }; other['load'];",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "follows stable aliases of unrelated objects",
       code: "class Service { private load() { return 1; } run() { return this.load(); } } const other = { load: 1 }; const alias = other; alias['load'];",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "resolves shadowed class names to unrelated object literals",
       code: "class Service { private load() { return 1; } run() { return this.load(); } } function inspect() { const Service = { load: 1 }; return Service['load']; }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "ignores an unrelated object inside a method",
       code: "class Service { private load() { return 1; } run() { const other = { load: 1 }; return this.load() + other['load']; } }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "ignores an unrelated object in a later class field",
       code: "const other = { load: 1 }; class Service { private load() { return 1; } run() { return this.load(); } field = other['load']; }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "separates external static and instance property identities",
       code: "class Service { private load() { return 1; } static load() { return 2; } run() { return this.load(); } } Service['load']();",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "resolves shadowed unrelated receivers by binding",
       code: "class Service { private load() { return 1; } run() { return this.load(); } } function inspect(Service: number) { const other = {load: Service}; return other['load']; }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "reports the documented helper-first order",
       filename: "src/run.ts",
       code: HELPER_FIRST_EXAMPLE,
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "counts a stable local receiver alias",
       code: "class Service { private load() { return 1; } run() { const self = this; return this.load() + self.load(); } }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "keeps static and instance method identities separate",
       code: "class Service { private load() { return 1; } static load() { return 2; } run() { return this.load(); } }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "resolves the immutable internal class name when its outer binding is reassigned",
       code: "class Service { private static load() { return 1; } static run() { return Service.load(); } } Service = replacement;",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "keeps static and instance callers separate",
       code: "class Service { private static load() { return 1; } static run() { return this.load(); } run() { return 2; } }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "counts a local nonescaping callable alias chain",
       code: "function load() { return 1; } function run() { const first = load; const second = first; return second(); }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "counts a local nonescaping method alias",
       code: "class Service { private load() { return 1; } run() { const call = this.load; return call(); } }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "recognizes erased wrappers around callable definitions and calls",
       code: "const load = (() => 1) satisfies () => number; function run() { return (load as () => number)!(); }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "recognizes erased wrappers around a method receiver and callable",
       code: "class Service { private load() { return 1; } run() { return ((this as Service).load satisfies () => number)!(); } }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "retains hoisted function movement across eager execution",
       code: "function load() { return 1; } run(); function run() { return load(); }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "keeps an overlapping deep dependency chain report-only instead of partially rewriting it",
@@ -715,161 +584,86 @@ RULE_TESTER.run("stepdown", rule, {
       name: "reports private helper ordering without rewriting reflected method order",
       code: "class Service { private load() { return 1; } public run() { return this.load(); } }",
       output: null,
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "counts an overloaded implementation as the helper's sole caller",
       code: "function load() { return 1; }\nfunction get(x: string): string;\nfunction get(x: number): number;\nfunction get(x: unknown) { return String(load()) + String(x); }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "get" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "get" })],
     },
     {
       name: "includes a named default-export function as a caller",
       code: "function load() { return 1; }\nexport default function run() { return load(); }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "self recursion does not hide a module helper's sole external caller",
       code: "function walk(n: number): number { return n <= 0 ? 0 : walk(n - 1); }\nfunction run() { return walk(2); }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "walk", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "walk", caller: "run" })],
     },
     {
       name: "self recursion does not hide a private method's sole external caller",
       code: "class Service { private walk(n: number): number { return n <= 0 ? 0 : this.walk(n - 1); } private run() { return this.walk(2); } }",
       output: null,
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "walk", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "walk", caller: "run" })],
     },
     {
       name: "reports a module helper above its sole caller",
       code: "function load() { return 1; }\nfunction run() { return load(); }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "reports a const arrow helper above its sole arrow caller",
       code: "const load = () => 1;\nexport const run = () => load();",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "resolves a class expression through its outer const binding",
       code: "const Service = class { private static load() { return 1; } private static run() { return Service.load(); } };",
       output: null,
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "reports a helper above an exported function caller",
       code: "function load() { return 1; }\nexport function run() { return load(); }",
       output:
         "export function run() { return load(); }\nfunction load() { return 1; }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "does not mistake a source re-export for exporting the local helper",
       code: "function load() { return 1; }\nexport { load } from './remote.js';\nfunction run() { return load(); }",
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "reports an explicitly private method above its sole private caller",
       code: "class Service {\n  private load() { return 1; }\n  private run() { return this.load(); }\n}",
       output: null,
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "reports a hash-private method above its sole private caller",
       code: "class Service { #load() { return 1; } private run() { return this.#load(); } }",
       output: null,
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "#load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "#load", caller: "run" })],
     },
     {
       name: "reports a hash-private helper above a hash-private caller",
       code: "class Service { #load() { return 1; } #run() { return this.#load(); } }",
       output: null,
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "#load", caller: "#run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "#load", caller: "#run" })],
     },
     {
       name: "reports a private static helper called through the class binding",
       code: "class Service { private static load() { return 1; } private static run() { return Service.load(); } }",
       output: null,
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
     {
       name: "reports a helper called by a parameter default",
       code: "class Service { private load() { return 1; } private run(value = this.load()) { return value; } }",
       output: null,
-      errors: [
-        {
-          messageId: "helperAboveOnlyCaller",
-          data: { helper: "load", caller: "run" },
-        },
-      ],
+      errors: [helperAbove({ helper: "load", caller: "run" })],
     },
   ],
 });

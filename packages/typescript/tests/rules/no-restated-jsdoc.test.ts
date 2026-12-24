@@ -2,33 +2,11 @@
 import rule from "../../src/rules/no-restated-jsdoc.js";
 import { ruleTester } from "./_tester.js";
 
-const NO_RESTATED_JSDOC_DOCUMENTATION = {
-  defaultLevel: "warning",
-  summary: "Flag JSDoc prose that appears to repeat declaration names without adding behavioral information.",
-  rationale: "Signature-only JSDoc duplicates type information and drifts without helping callers.",
-  remediation: "Delete the block or document behavior, constraints, failures, or context the signature cannot express.",
-  category: "maintainability",
-  aliases: ["jsdoc-restates-signature"],
-  autofix: "safe",
-  limitations: ["Generated files, detached blocks, intervening comments, unknown tags, explicit JSDoc type payloads, empty blocks, and JSDoc with information absent from the signature are excluded.", "Negation, conditions, constraints, sentinel values, numeric details, and quoted text conservatively preserve the block, even when a declaration name contains the same words."],
-  examples: [
-    { id: "behavioral-jsdoc", title: "Document behavior absent from the signature", outcome: "no-match", files: [{ path: "src/users.ts", source: "/** Get the user while bypassing the read replica. */\nexport function getUser(id: string) { return id; }" }], focusPath: "src/users.ts", expectedCount: 0, public: true },
-    { id: "signature-jsdoc", title: "Remove JSDoc that only repeats the signature", outcome: "match", files: [{ path: "src/users.ts", source: "/** Get the user by id. */\nexport function getUserById(id: string) { return id; }" }], focusPath: "src/users.ts", expectedCount: 1, public: true },
-    { id: "negated-behavior", scenarioId: "negation", title: "Keep behavior even when its words resemble the declaration", outcome: "no-match", files: [{ path: "src/users.ts", source: "/** Does not cache the user. */\nexport function cacheUser(user: unknown) { return user; }" }], focusPath: "src/users.ts", expectedCount: 0, public: true },
-    { id: "repeated-behavior-name", scenarioId: "negation", title: "Review prose that merely repeats the declaration name", outcome: "match", files: [{ path: "src/users.ts", source: "/** Cache the user. */\nexport function cacheUser(user: unknown) { return user; }" }], focusPath: "src/users.ts", expectedCount: 1, public: true },
-    {
-      id: "safe-autofix",
-      title: "Apply the proven automatic correction",
-      outcome: "match",
-      files: [{ path: "src/autofix-example.ts", source: "/** Get user. */\nfunction getUser() { return 1; }" }],
-      fixedFiles: [{ path: "src/autofix-example.ts", source: "\nfunction getUser() { return 1; }" }],
-      focusPath: "src/autofix-example.ts",
-      expectedCount: 1,
-    },
-  ],
-} as const;
-
 const RULE_TESTER = ruleTester();
+
+function restatesSignature(output: string) {
+  return { messageId: "restatesSignature", suggestions: [{ messageId: "deleteBlock", output }] };
+}
 
 RULE_TESTER.run("no-restated-jsdoc", rule, {
   valid: [
@@ -53,7 +31,7 @@ RULE_TESTER.run("no-restated-jsdoc", rule, {
     { name: "preserves numeric behavior absent from the signature", code: "/** Get 2 users. */\nexport function getUsers() { return []; }" },
     { name: "preserves conditional behavior", code: "/** Cache the user if the user is new. */\nexport function cacheUser(user: unknown) { return user; }" },
     { name: "preserves quoted value spelling", code: "/** Returns 'user'. */\nexport function getUser() { return 'user'; }" },
-    { name: "accepts the documented behavioral JSDoc", code: NO_RESTATED_JSDOC_DOCUMENTATION.examples[0].files[0].source },
+    { name: "accepts the documented behavioral JSDoc", code: "/** Get the user while bypassing the read replica. */\nexport function getUser(id: string) { return id; }" },
 
     { code: "/** Get the user, bypassing the read replica. */\nexport function getUser(id: string) { return id; }" },
 
@@ -99,7 +77,7 @@ RULE_TESTER.run("no-restated-jsdoc", rule, {
     },
     {
       name: "ignores a generated file path without a header marker",
-      code: NO_RESTATED_JSDOC_DOCUMENTATION.examples[1].files[0].source,
+      code: "/** Get the user by id. */\nexport function getUserById(id: string) { return id; }",
       filename: "/repo/src/openapi-gen/api.ts",
     },
   ],
@@ -115,103 +93,38 @@ RULE_TESTER.run("no-restated-jsdoc", rule, {
       filename: "src/user.ts",
       code: "/** Get the user by id. */\nexport function getUserById(id: string) { return id; }",
       output: "\nexport function getUserById(id: string) { return id; }",
-      errors: [
-        {
-          messageId: "restatesSignature",
-          suggestions: [
-            {
-              messageId: "deleteBlock",
-              output: "export function getUserById(id: string) { return id; }",
-            },
-          ],
-        },
-      ],
+      errors: [restatesSignature("export function getUserById(id: string) { return id; }")],
     },
     {
       name: "counts a restated at-description tag as documentation text",
       code: "/** @description Get the user by id. */\nexport function getUserById(id: string) { return id; }",
       output: "\nexport function getUserById(id: string) { return id; }",
-      errors: [
-        {
-          messageId: "restatesSignature",
-          suggestions: [
-            {
-              messageId: "deleteBlock",
-              output: "export function getUserById(id: string) { return id; }",
-            },
-          ],
-        },
-      ],
+      errors: [restatesSignature("export function getUserById(id: string) { return id; }")],
     },
     // Description plus parroting `@param` / `@returns`.
     {
       code: "/**\n * Formats the amount.\n * @param amount The amount.\n * @returns The amount.\n */\nexport function formatAmount(amount: number) { return amount; }", output: "\n\n\n\n\nexport function formatAmount(amount: number) { return amount; }",
-      errors: [
-        {
-          messageId: "restatesSignature",
-          suggestions: [
-            {
-              messageId: "deleteBlock",
-              output: "export function formatAmount(amount: number) { return amount; }",
-            },
-          ],
-        },
-      ],
+      errors: [restatesSignature("export function formatAmount(amount: number) { return amount; }")],
     },
 
     {
       code: "/** Logout function */\nexport const useLogout = () => logout();", output: "\nexport const useLogout = () => logout();",
-      errors: [
-        {
-          messageId: "restatesSignature",
-          suggestions: [
-            { messageId: "deleteBlock", output: "export const useLogout = () => logout();" },
-          ],
-        },
-      ],
+      errors: [restatesSignature("export const useLogout = () => logout();")],
     },
 
     {
       code: "class Processor {\n  /**\n   * Calculate bounds for features\n   */\n  calculateBounds(features: number[]) { return features; }\n}", output: "class Processor {\n\n\n\n  calculateBounds(features: number[]) { return features; }\n}",
-      errors: [
-        {
-          messageId: "restatesSignature",
-          suggestions: [
-            {
-              messageId: "deleteBlock",
-              output: "class Processor {\n  calculateBounds(features: number[]) { return features; }\n}",
-            },
-          ],
-        },
-      ],
+      errors: [restatesSignature("class Processor {\n  calculateBounds(features: number[]) { return features; }\n}")],
     },
 
     {
       code: "export interface Options {\n  /** the fetcher function */\n  fetcher?: () => void;\n}", output: "export interface Options {\n\n  fetcher?: () => void;\n}",
-      errors: [
-        {
-          messageId: "restatesSignature",
-          suggestions: [
-            { messageId: "deleteBlock", output: "export interface Options {\n  fetcher?: () => void;\n}" },
-          ],
-        },
-      ],
+      errors: [restatesSignature("export interface Options {\n  fetcher?: () => void;\n}")],
     },
     // Bare `@param` tags with no description at all.
     {
       code: "/**\n * @param mutationCache\n * @param options\n */\nexport function injectMutationState(mutationCache: unknown, options: unknown) { return [mutationCache, options]; }", output: "\n\n\n\nexport function injectMutationState(mutationCache: unknown, options: unknown) { return [mutationCache, options]; }",
-      errors: [
-        {
-          messageId: "restatesSignature",
-          suggestions: [
-            {
-              messageId: "deleteBlock",
-              output:
-                "export function injectMutationState(mutationCache: unknown, options: unknown) { return [mutationCache, options]; }",
-            },
-          ],
-        },
-      ],
+      errors: [restatesSignature("export function injectMutationState(mutationCache: unknown, options: unknown) { return [mutationCache, options]; }")],
     },
   ],
 });

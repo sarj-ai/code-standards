@@ -1,97 +1,31 @@
 // vitest: shared-module-graph
 import rule from "../../src/rules/require-port-for-service.js";
-import { ruleTester } from "./_tester.js";
+import { ruleTester, withDefaults } from "./_tester.js";
 
 const RULE_TESTER = ruleTester();
 
-const REQUIRE_PORT_FOR_SERVICE_DOCUMENTATION = {
-  examples: [
-    {
-      id: "declared-service-port",
-      title: "Implement the service port",
-      outcome: "no-match",
-      files: [
-        {
-          path: "src/service.ts",
-          source:
-            "interface Handler { handle(): void }\nexport class RequestHandler implements Handler { constructor(private readonly store: TaskStore) {} handle(): void { this.store.handle(); } }",
-        },
-      ],
-      focusPath: "src/service.ts",
-      expectedCount: 0,
-      public: true,
-    },
-    {
-      id: "concrete-injected-service",
-      title: "Do not expose only the concrete service",
-      outcome: "match",
-      files: [
-        {
-          path: "src/service.ts",
-          source:
-            "export class RequestHandler { constructor(private readonly store: TaskStore) {} handle(): void { this.store.handle(); } }",
-        },
-      ],
-      focusPath: "src/service.ts",
-      expectedCount: 2,
-      public: true,
-    },
-    {
-      id: "safe-autofix",
-      title: "The existing factory already names the service contract",
-      outcome: "match",
-      files: [
-        {
-          path: "src/service.ts",
-          source:
-            "export type Port = { run(): void; };\ninterface Worker { run(): void; }\nexport class Service { constructor(private readonly worker: Worker) {} run(): void { this.worker.run(); } }\nexport function create(worker: Worker): Port { return new Service(worker); }",
-        },
-      ],
-      fixedFiles: [
-        {
-          path: "src/service.ts",
-          source:
-            "export type Port = { run(): void; };\ninterface Worker { run(): void; }\nexport class Service implements Port { constructor(private readonly worker: Worker) {} run(): void { this.worker.run(); } }\nexport function create(worker: Worker): Port { return new Service(worker); }",
-        },
-      ],
-      focusPath: "src/service.ts",
-      expectedCount: 2,
-    },
-  ],
-} as const;
-
 const SRC = "/repo/src/domain/record-normalizer/service.ts";
 
-RULE_TESTER.run("require-port-for-service", rule, {
+function missingPort({ name, deps, methods }: { name: string; deps: string; methods: string }) {
+  return [
+    { messageId: "requireInterface", data: { name, deps, methods } },
+    { messageId: "requireContract", data: { name } },
+  ];
+}
+
+RULE_TESTER.run("require-port-for-service", rule, withDefaults({ filename: SRC }, {
   valid: [
     {
       filename: "/repo/src/domain/service.ts",
       code: "interface Handler { handle(): void } export class RequestHandler implements Handler { constructor(private readonly store: TaskStore) {} handle(): void { this.store.handle(); } }",
     },
     {
-      name: "qualified imported port aliases remain unresolved rather than empty",
-      code: "import type * as contracts from './contracts'; type Handler = contracts.Handler; export class RequestHandler implements Handler { constructor(private readonly store: TaskStore) {} handle() { this.store.handle(); } }",
-    },
-    {
-      name: "callable port aliases retain their capability across local aliases",
-      code: "type Run = Fn; type Fn = () => void; interface Handler { handle: Run } export class RequestHandler implements Handler { constructor(private readonly store: TaskStore) {} handle() { this.store.handle(); } }",
-    },
-    {
-      name: "quoted callable keys match equivalent interface keys",
-      code: 'interface Handler { "handle"(): void } export class RequestHandler implements Handler { constructor(private readonly store: TaskStore) {} "handle"(): void { this.store.handle(); } }',
-    },
-    {
-      name: "quoted function properties match equivalent port properties",
-      code: 'interface Handler { "handle": () => void } export class RequestHandler implements Handler { constructor(private readonly store: TaskStore) {} "handle" = () => { this.store.handle(); }; }',
-    },
-    {
       name: "accepts the documented service port",
-      filename: REQUIRE_PORT_FOR_SERVICE_DOCUMENTATION.examples[0].focusPath,
-      code: REQUIRE_PORT_FOR_SERVICE_DOCUMENTATION.examples[0].files[0].source,
+      filename: "src/service.ts",
+      code: "interface Handler { handle(): void }\nexport class RequestHandler implements Handler { constructor(private readonly store: TaskStore) {} handle(): void { this.store.handle(); } }",
     },
     {
       name: "combines segregated implemented port surfaces",
-      filename: SRC,
       code: `
         interface Reader { read(): void; }
         interface Writer { write(): void; }
@@ -104,7 +38,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
     {
       name: "ignores function-valued ECMAScript private fields when checking an implemented port",
-      filename: SRC,
       code: `
         interface CollectorPort { collect(): Promise<void>; }
         export class CollectorCoordinator implements CollectorPort {
@@ -116,7 +49,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
     {
       name: "resolves intersection and reference aliases used as ports",
-      filename: SRC,
       code: `
         interface Reader { read(): void; }
         interface Writer { write(): void; }
@@ -131,7 +63,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
     {
       name: "recognizes callable type aliases on both a port and its implementation",
-      filename: SRC,
       code: `
         type Run = () => void;
         interface RequestPort { run: Run; }
@@ -143,7 +74,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
     {
       name: "recognizes a service surface inherited by a local port interface",
-      filename: SRC,
       code: `
         interface BasePort { handle(): void; }
         interface RequestPort extends BasePort {}
@@ -155,7 +85,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class RecordNormalizerService implements IRecordNormalizerService {
           private readonly svc: ServiceRegistry;
@@ -166,7 +95,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export abstract class TaskStore {
           protected readonly db: Database;
@@ -178,7 +106,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
     {
       name: "ignores an abstract class with constructor overload signatures",
-      filename: SRC,
       code: `
         export abstract class TaskStore {
           constructor(store: Database);
@@ -189,7 +116,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         class RecordNormalizerService {
           private readonly svc: ServiceRegistry;
@@ -200,7 +126,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class NormalizationPlan {
           private readonly candidates: NormalizationCandidate;
@@ -210,7 +135,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class Hidden {
           private readonly svc: ServiceRegistry;
@@ -266,7 +190,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         interface OrgSyncDeps { userRepo: UserRepo; }
         export class OrgSyncService implements IOrgSyncService {
@@ -278,7 +201,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         interface OrgSyncDeps { userRepo: UserRepo; }
         export class OrgSyncPlan {
@@ -289,7 +211,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
     {
       name: "recognizes a transitively inherited local abstract port",
-      filename: SRC,
       code: `
         abstract class BasePort { abstract handle(): void; }
         class SpecializedPort extends BasePort { handle(): void {} }
@@ -300,7 +221,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
       `,
     },
     {
-      filename: SRC,
       code: `
         export class SyncWorkflow extends WorkflowEntrypoint {
           private readonly store: TaskStore;
@@ -310,7 +230,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
       `,
     },
     {
-      filename: SRC,
       code: `
         export class ApiError extends Error {
           private readonly cause2: HttpResponse;
@@ -344,106 +263,15 @@ RULE_TESTER.run("require-port-for-service", rule, {
       code: "export class RequestHandler { constructor(private readonly store: TaskStore) {} handle(): void { this.store.handle(); } }",
       errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
     },
-    {
-      name: "locally shadowed constructor names do not prove retained injection",
-      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { { const store = new TaskStore(); this.store = store; } } handle() { this.store.handle(); } }",
-      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
-    },
-
-    {
-      name: "a parameter property replaced with a constructed value is not injection",
-      code: "export class RequestHandler { constructor(private readonly store: TaskStore) { this.store = new TaskStore(); } handle() { this.store.handle(); } }",
-      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
-    },
-
-    {
-      name: "a later global store replaces retained injection",
-      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { this.store = store; this.store = fixedStore; } handle() { this.store.handle(); } }",
-      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
-    },
-
-    {
-      name: "a parameter property replaced with a global value is not injection",
-      code: "export class RequestHandler { constructor(private store: TaskStore) { this.store = fixedStore; } handle() { this.store.handle(); } }",
-      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
-    },
-
-    {
-      name: "a conditional store does not prove retained injection",
-      code: "export class RequestHandler { private store = fixedStore; constructor(store: TaskStore, enabled: boolean) { if (enabled) this.store = store; } handle() { this.store.handle(); } }",
-      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
-    },
-
-    {
-      name: "logical assignment does not prove which collaborator is retained",
-      code: "export class RequestHandler { private store = fixedStore; constructor(store: TaskStore) { this.store ??= store; } handle() { this.store.handle(); } }",
-      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
-    },
-
-    {
-      name: "nested replacement invalidates the earlier direct store",
-      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { this.store = store; this.other = (this.store = fixedStore); } handle() { this.store.handle(); } }",
-      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
-    },
-
-    {
-      name: "an object-pattern target replaces retained injection",
-      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { this.store = store; ({ store: this.store } = { store: fixedStore }); } handle() { this.store.handle(); } }",
-      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
-    },
-
-    {
-      name: "an array-pattern target replaces a parameter property",
-      code: "export class RequestHandler { constructor(private store: TaskStore) { [this.store] = [fixedStore]; } handle() { this.store.handle(); } }",
-      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
-    },
-
-    {
-      name: "an erased wrapper remains a pattern write target",
-      code: "export class RequestHandler { constructor(private store: TaskStore) { [this.store as TaskStore] = [fixedStore]; } handle() { this.store.handle(); } }",
-      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
-    },
-
-    {
-      name: "an assignment-pattern left replaces retained injection",
-      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { this.store = store; ({ store: this.store = fixedStore } = {}); } handle() { this.store.handle(); } }",
-      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
-    },
-
-    {
-      name: "an object rest target replaces retained injection",
-      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { this.store = store; ({ ...this.store } = fixedStore); } handle() { this.store.handle(); } }",
-      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
-    },
-
-    {
-      name: "a direct for-of target replaces retained injection",
-      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { this.store = store; for (this.store of stores) {} } handle() { this.store.handle(); } }",
-      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
-    },
-
-    {
-      name: "a nested for-of pattern replaces a parameter property",
-      code: "export class RequestHandler { constructor(private store: TaskStore) { for ({ store: this.store } of stores) {} } handle() { this.store.handle(); } }",
-      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
-    },
-
-    {
-      name: "a for-in target invalidates retained injection",
-      code: "export class RequestHandler { private store: TaskStore | string; constructor(store: TaskStore) { this.store = store; for (this.store in values) {} } handle() { if (typeof this.store !== 'string') this.store.handle(); } }",
-      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
-    },
 
     {
       name: "conditional nullable storage remains unresolved",
-      filename: SRC,
       code: "export class RequestHandler { private readonly store: TaskStore; constructor(store: TaskStore | undefined, enabled: boolean) { if (enabled) this.store = store!; else this.store = fallbackStore(); } handle() { this.store.handle(); } }",
       errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
     },
 
     {
       name: "treats a retained metadata record read through fields as constructor data",
-      filename: SRC,
       code: `
         export class SessionPresenter {
           constructor(private readonly metadata: SessionMetadata) {}
@@ -455,7 +283,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
 
     {
       name: "treats passing a retained metadata record as data flow rather than collaborator behavior",
-      filename: SRC,
       code: `
         export class SessionPublisher {
           constructor(private readonly metadata: SessionMetadata) {}
@@ -467,7 +294,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
 
     {
       name: "keeps arbitrary framework-decorated classes conservative",
-      filename: SRC,
       code: `
         @sealed
         export class RequestHandler {
@@ -480,7 +306,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
 
     {
       name: "ignores a declared class whose constructor has no implementation",
-      filename: SRC,
       code: `
         export declare class ExternalTaskService {
           constructor(store: TaskStore);
@@ -492,7 +317,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
 
     {
       name: "ignores an injected Babel NodePath navigation value",
-      filename: SRC,
       code: `
         export class ProgramContext {
           constructor(private readonly program: NodePath<Program>) {}
@@ -504,7 +328,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
 
     {
       name: "ignores error-value classes that do not extend the built-in Error",
-      filename: SRC,
       code: `
         export class BrandError {
           constructor(readonly issue: SchemaIssue) {}
@@ -516,7 +339,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
 
     {
       name: "ignores immutable fluent values whose operations return the same value type",
-      filename: SRC,
       code: `
         export class Transformation<T> {
           constructor(readonly decode: Decoder<T>, readonly encode: Encoder<T>) {}
@@ -528,7 +350,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         @Injectable()
         export class CatsService {
@@ -542,7 +363,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
 
     {
       name: "ignores an anonymous default class because no interface name can be suggested",
-      filename: SRC,
       code: `
         export default class {
           constructor(private readonly store: TaskStore) {}
@@ -554,7 +374,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
 
     {
       name: "fluent construction builders expose their chainable API directly rather than a service port",
-      filename: SRC,
       code: `
         export class QueryBuilder {
           constructor(private readonly dialect: QueryDialect) {}
@@ -566,7 +385,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class Money {
           private readonly amount: Decimal;
@@ -578,7 +396,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class Schemas {
           static readonly Candidate = z.object({});
@@ -589,7 +406,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class Cursor {
           private readonly token: string;
@@ -602,7 +418,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class JsonHttpClient {
           private readonly options: JsonHttpClientOptions;
@@ -614,7 +429,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class Runner {
           private readonly tuning: RunnerSettings;
@@ -626,7 +440,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class RealtimeSessionManager {
           constructor(private readonly callbacks: RealtimeSessionCallbacks) {}
@@ -637,7 +450,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class Reporter {
           private readonly logger: Logger;
@@ -649,7 +461,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class Ticker {
           constructor(private readonly clock: Clock) {}
@@ -660,7 +471,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class ServiceFactory {
           private readonly sessions: ISessionService;
@@ -678,7 +488,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class Inline {
           private readonly bag: { a: string };
@@ -690,7 +499,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class Enqueuer {
           private readonly enqueue: (task: TaskMessage) => Promise<void>;
@@ -702,7 +510,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class Eager {
           private readonly rows: number;
@@ -835,7 +642,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         interface OrgSyncDeps { userRepo: UserRepo; syncClient: SyncClient; }
         export class OrgSyncService {
@@ -850,7 +656,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         interface HttpClientOptions { retries: number; timeoutMs: number; }
         export class HttpClient {
@@ -867,7 +672,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         interface ReporterDeps { logger: Logger; config: ReporterConfig; }
         export class Reporter {
@@ -884,7 +688,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         interface RenamedDeps { appLogger: AppLogger; logger: AppLogger; }
         export class RenamedLocal {
@@ -897,7 +700,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         interface RenamedDeps { appLogger: AppLogger; logger: AppLogger; }
         export class RenamedKey {
@@ -910,7 +712,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class Cursor {
           private readonly token: string;
@@ -926,7 +727,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         interface OrgSyncDeps { userRepo: UserRepo; }
         export class RestOnly {
@@ -939,7 +739,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         interface OrgSyncDeps { nested: NestedBag; }
         export class NestedOnly {
@@ -952,7 +751,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         interface OrgSyncDeps { KEY: UserRepo; userRepo: UserRepo; }
         export class ComputedKey {
@@ -965,7 +763,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         interface OrgSyncDeps { userRepo: UserRepo; }
         export class StringKey {
@@ -978,7 +775,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class Untyped {
           private readonly userRepo: UserRepo;
@@ -990,7 +786,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         interface OrgSyncDeps { userRepo: UserRepo; }
         interface LegacyDeps { userRepo: UserRepo; }
@@ -1004,7 +799,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class TreeNode<T> {
           public readonly value: T;
@@ -1016,7 +810,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         interface FormDeps { formState: Record<string, unknown>; columnsById: Map<string, Column>; }
         export class FormFilters {
@@ -1033,7 +826,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class RowCache {
           private readonly rows: Map<string, Row>;
@@ -1045,7 +837,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         type HandlerType = (timer: Timer) => Promise<void>;
         export class Timer {
@@ -1058,7 +849,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         type SetState = (s: State) => void;
         export class Store {
@@ -1071,7 +861,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         import type { OrgSyncDeps } from "./deps.js";
         export class OrgSyncService {
@@ -1084,7 +873,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         export class CatalogFacade {
           private readonly client: catalog.Client;
@@ -1096,7 +884,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         type LooseDeps = Record<string, unknown>;
         export class LooseService {
@@ -1109,7 +896,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         interface UpstreamDeps { setState: (s: State) => void; getState: () => State; }
         export class Store {
@@ -1126,7 +912,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         interface RunnerDeps { tuning: RunnerSettings; }
         export class Runner {
@@ -1139,7 +924,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
 
     {
-      filename: SRC,
       code: `
         interface PartialDeps { userRepo: UserRepo; retries: number; }
         export class PartialService {
@@ -1154,62 +938,25 @@ RULE_TESTER.run("require-port-for-service", rule, {
     {
       name: "reuses the existing direct factory return contract",
       filename: "src/service.ts",
-      code: REQUIRE_PORT_FOR_SERVICE_DOCUMENTATION.examples[2].files[0].source,
-      output:
-        REQUIRE_PORT_FOR_SERVICE_DOCUMENTATION.examples[2].fixedFiles[0].source,
+      code: "export type Port = { run(): void; };\ninterface Worker { run(): void; }\nexport class Service { constructor(private readonly worker: Worker) {} run(): void { this.worker.run(); } }\nexport function create(worker: Worker): Port { return new Service(worker); }",
+      output: "export type Port = { run(): void; };\ninterface Worker { run(): void; }\nexport class Service implements Port { constructor(private readonly worker: Worker) {} run(): void { this.worker.run(); } }\nexport function create(worker: Worker): Port { return new Service(worker); }",
       errors: [{ messageId: "requireInterface" },
         { messageId: "requireContract", data: { name: "Service" } },],
     },
-
-    {
-      name: "a computed pattern key only reads the retained store",
-      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { this.store = store; let value; ({ [this.store]: value } = values); } handle() { this.store.handle(); } }",
-      errors: [{ messageId: "requireInterface" },
-        { messageId: "requireContract", data: { name: "RequestHandler" } },],
-    },
-    {
-      name: "a pattern default RHS only reads the retained store",
-      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { this.store = store; let value; ({ value = this.store } = {}); } handle() { this.store.handle(); } }",
-      errors: [{ messageId: "requireInterface" },
-        { messageId: "requireContract", data: { name: "RequestHandler" } },],
-    },
-    {
-      name: "loop declarations and defaults only read retained injection",
-      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { this.store = store; for (const { value = this.store } of [{}]) {} } handle() { this.store.handle(); } }",
-      errors: [{ messageId: "requireInterface" },
-        { messageId: "requireContract", data: { name: "RequestHandler" } },],
-    },
     {
       name: "a same-stem interface does not replace an implements clause",
-      filename: SRC,
       code: "interface WorkerService { run(): void } export class WorkerServiceImpl { constructor(private readonly worker: Worker) {} run(): void { this.worker.run(); } }",
       errors: [{ messageId: "requireInterface" },
         { messageId: "requireContract", data: { name: "WorkerServiceImpl" } },],
     },
     {
-      name: "different quoted method names do not establish a port",
-      code: 'interface Handler { "save"(): void } export class RequestHandler implements Handler { constructor(private readonly store: TaskStore) {} "handle"(): void { this.store.handle(); } }',
-      errors: [{ messageId: "requireInterface" }],
-    },
-    {
       name: "reports the documented concrete service",
-      filename: REQUIRE_PORT_FOR_SERVICE_DOCUMENTATION.examples[1].focusPath,
-      code: REQUIRE_PORT_FOR_SERVICE_DOCUMENTATION.examples[1].files[0].source,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "RequestHandler",
-            deps: "store: TaskStore",
-            methods: "handle",
-          },
-        },
-        { messageId: "requireContract", data: { name: "RequestHandler" } },
-      ],
+      filename: "src/service.ts",
+      code: "export class RequestHandler { constructor(private readonly store: TaskStore) {} handle(): void { this.store.handle(); } }",
+      errors: missingPort({ name: "RequestHandler", deps: "store: TaskStore", methods: "handle" }),
     },
     {
       name: "selects the concrete constructor after overload signatures",
-      filename: SRC,
       code: `
         export class RequestHandler {
           private readonly store: TaskStore;
@@ -1219,21 +966,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           handle(): void { this.store.handle(); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "RequestHandler",
-            deps: "store: TaskStore",
-            methods: "handle",
-          },
-        },
-        { messageId: "requireContract", data: { name: "RequestHandler" } },
-      ],
+      errors: missingPort({ name: "RequestHandler", deps: "store: TaskStore", methods: "handle" }),
     },
     {
       name: "retains only behaviorally invoked dependencies when metadata is also stored",
-      filename: SRC,
       code: `
         export class SessionConfigService {
           constructor(
@@ -1245,21 +981,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "SessionConfigService",
-            deps: "loader: ConfigLoader",
-            methods: "load",
-          },
-        },
-        { messageId: "requireContract", data: { name: "SessionConfigService" } },
-      ],
+      errors: missingPort({ name: "SessionConfigService", deps: "loader: ConfigLoader", methods: "load" }),
     },
     {
       name: "maps an explicitly assigned collaborator parameter to the field that invokes it",
-      filename: SRC,
       code: `
         export class OptionalConfigService {
           private readonly loader: ConfigLoader;
@@ -1267,42 +992,20 @@ RULE_TESTER.run("require-port-for-service", rule, {
           load(): Config | undefined { return this.loader.loadOptional("feature"); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "OptionalConfigService",
-            deps: "configLoader: ConfigLoader",
-            methods: "load",
-          },
-        },
-        { messageId: "requireContract", data: { name: "OptionalConfigService" } },
-      ],
+      errors: missingPort({ name: "OptionalConfigService", deps: "configLoader: ConfigLoader", methods: "load" }),
     },
     {
       name: "a Builder suffix alone does not hide an injected service that returns a finished value",
-      filename: SRC,
       code: `
         export class ReportBuilder {
           constructor(private readonly store: ReportStore) {}
           build(): Report { return this.store.build(); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "ReportBuilder",
-            deps: "store: ReportStore",
-            methods: "build",
-          },
-        },
-        { messageId: "requireContract", data: { name: "ReportBuilder" } },
-      ],
+      errors: missingPort({ name: "ReportBuilder", deps: "store: ReportStore", methods: "build" }),
     },
     {
       name: "implementing a local concrete class does not declare a port",
-      filename: SRC,
       code: `
         class Concrete { handle(): void {} }
         export class RequestHandler implements Concrete {
@@ -1323,7 +1026,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
     {
       name: "a local empty type alias is not a service port",
-      filename: SRC,
       code: `
         type Empty = {};
         export class RequestHandler implements Empty {
@@ -1344,7 +1046,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
     {
       name: "recognizes direct type-asserted constructor storage",
-      filename: SRC,
       code: `
         export class RequestHandler {
           private store?: TaskStore;
@@ -1352,21 +1053,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           handle(): void { this.store?.handle(); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "RequestHandler",
-            deps: "store: TaskStore",
-            methods: "handle",
-          },
-        },
-        { messageId: "requireContract", data: { name: "RequestHandler" } },
-      ],
+      errors: missingPort({ name: "RequestHandler", deps: "store: TaskStore", methods: "handle" }),
     },
     {
       name: "a local marker interface does not cover the service surface",
-      filename: SRC,
       code: `
         interface Serializable { serialize(): string; }
         export class RequestHandler implements Serializable {
@@ -1388,7 +1078,6 @@ RULE_TESTER.run("require-port-for-service", rule, {
     },
     {
       name: "a local concrete superclass is not a service port",
-      filename: SRC,
       code: `
         class LocalBase { helper(): void {} }
         export class RequestHandler extends LocalBase {
@@ -1396,48 +1085,20 @@ RULE_TESTER.run("require-port-for-service", rule, {
           handle(): void { this.store.handle(); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "RequestHandler",
-            deps: "store: TaskStore",
-            methods: "handle",
-          },
-        },
-        { messageId: "requireContract", data: { name: "RequestHandler" } },
-      ],
-    },
-    {
-      name: "a direct nullable store retains its unwrapped collaborator",
-      code: "export class RequestHandler { private readonly store: TaskStore; constructor(store: TaskStore | undefined) { this.store = store!; } handle() { this.store.handle(); } }",
-      errors: [{ messageId: "requireInterface" },
-        { messageId: "requireContract", data: { name: "RequestHandler" } },],
+      errors: missingPort({ name: "RequestHandler", deps: "store: TaskStore", methods: "handle" }),
     },
     {
       name: "counts public arrow properties as callable service surface",
-      filename: SRC,
       code: `
         export class RequestHandler {
           constructor(private readonly store: TaskStore) {}
           handle = async (): Promise<void> => this.store.run();
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "RequestHandler",
-            deps: "store: TaskStore",
-            methods: "handle",
-          },
-        },
-        { messageId: "requireContract", data: { name: "RequestHandler" } },
-      ],
+      errors: missingPort({ name: "RequestHandler", deps: "store: TaskStore", methods: "handle" }),
     },
     {
       name: "recognizes a detached named export",
-      filename: SRC,
       code: `
         class RequestHandler {
           constructor(private readonly store: TaskStore) {}
@@ -1445,21 +1106,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
         }
         export { RequestHandler };
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "RequestHandler",
-            deps: "store: TaskStore",
-            methods: "handle",
-          },
-        },
-        { messageId: "requireContract", data: { name: "RequestHandler" } },
-      ],
+      errors: missingPort({ name: "RequestHandler", deps: "store: TaskStore", methods: "handle" }),
     },
 
     {
-      filename: SRC,
       code: `
         export class RecordNormalizerService {
           private readonly svc: ServiceRegistry;
@@ -1474,21 +1124,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "RecordNormalizerService",
-            deps: "svc: ServiceRegistry",
-            methods: "run",
-          },
-        },
-        { messageId: "requireContract", data: { name: "RecordNormalizerService" } },
-      ],
+      errors: missingPort({ name: "RecordNormalizerService", deps: "svc: ServiceRegistry", methods: "run" }),
     },
 
     {
-      filename: SRC,
       code: `
         export class ProfileService {
           constructor(private profileStore: ProfileStore) {}
@@ -1496,21 +1135,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           async listProfiles(): Promise<Profile[]> { return []; }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "ProfileService",
-            deps: "profileStore: ProfileStore",
-            methods: "getProfileById, listProfiles",
-          },
-        },
-        { messageId: "requireContract", data: { name: "ProfileService" } },
-      ],
+      errors: missingPort({ name: "ProfileService", deps: "profileStore: ProfileStore", methods: "getProfileById, listProfiles" }),
     },
 
     {
-      filename: SRC,
       code: `
         export interface ReportParser { parse(args: ParseArgs): Promise<Parsed>; }
         export class ReportParserImpl {
@@ -1519,21 +1147,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           async warmUp(): Promise<void> {}
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "ReportParserImpl",
-            deps: "axios: AxiosInstance",
-            methods: "parse, warmUp",
-          },
-        },
-        { messageId: "requireContract", data: { name: "ReportParserImpl" } },
-      ],
+      errors: missingPort({ name: "ReportParserImpl", deps: "axios: AxiosInstance", methods: "parse, warmUp" }),
     },
 
     {
-      filename: SRC,
       code: `
         export class DigestReportService {
           private readonly lister: ChannelLister;
@@ -1548,21 +1165,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "DigestReportService",
-            deps: "deps: DigestReportDeps",
-            methods: "runDaily",
-          },
-        },
-        { messageId: "requireContract", data: { name: "DigestReportService" } },
-      ],
+      errors: missingPort({ name: "DigestReportService", deps: "deps: DigestReportDeps", methods: "runDaily" }),
     },
 
     {
-      filename: SRC,
       code: `
         export class ArtifactSyncHandler {
           private readonly svc: ServiceRegistry;
@@ -1579,21 +1185,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "ArtifactSyncHandler",
-            deps: "services: ServiceRegistry, bucket: R2Bucket",
-            methods: "handle",
-          },
-        },
-        { messageId: "requireContract", data: { name: "ArtifactSyncHandler" } },
-      ],
+      errors: missingPort({ name: "ArtifactSyncHandler", deps: "services: ServiceRegistry, bucket: R2Bucket", methods: "handle" }),
     },
 
     {
-      filename: SRC,
       code: `
         export class CatalogFacade {
           private readonly client: catalog.Client;
@@ -1601,21 +1196,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           lookup(id: string): Promise<void> { return this.client.get(id); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "CatalogFacade",
-            deps: "client: catalog.Client",
-            methods: "lookup",
-          },
-        },
-        { messageId: "requireContract", data: { name: "CatalogFacade" } },
-      ],
+      errors: missingPort({ name: "CatalogFacade", deps: "client: catalog.Client", methods: "lookup" }),
     },
 
     {
-      filename: SRC,
       code: `
         export default class TaskProcessor {
           private readonly svc: ServiceRegistry;
@@ -1623,21 +1207,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           async process(): Promise<void> { await this.svc.process(); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "TaskProcessor",
-            deps: "svc: ServiceRegistry",
-            methods: "process",
-          },
-        },
-        { messageId: "requireContract", data: { name: "TaskProcessor" } },
-      ],
+      errors: missingPort({ name: "TaskProcessor", deps: "svc: ServiceRegistry", methods: "process" }),
     },
 
     {
-      filename: SRC,
       code: `
         export class Scheduler {
           private readonly store: TaskStore;
@@ -1648,21 +1221,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           schedule(): void { this.store.schedule(); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "Scheduler",
-            deps: "store: TaskStore",
-            methods: "schedule",
-          },
-        },
-        { messageId: "requireContract", data: { name: "Scheduler" } },
-      ],
+      errors: missingPort({ name: "Scheduler", deps: "store: TaskStore", methods: "schedule" }),
     },
 
     {
-      filename: SRC,
       code: `
         export class TaskMessageHandler {
           private readonly processor: TaskProcessor;
@@ -1674,17 +1236,7 @@ RULE_TESTER.run("require-port-for-service", rule, {
           async handle(task: ProcessTaskMessage): Promise<void> { await this.svc.handle(task); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "TaskMessageHandler",
-            deps: "svc: ServiceRegistry",
-            methods: "handle",
-          },
-        },
-        { messageId: "requireContract", data: { name: "TaskMessageHandler" } },
-      ],
+      errors: missingPort({ name: "TaskMessageHandler", deps: "svc: ServiceRegistry", methods: "handle" }),
     },
 
     {
@@ -1696,17 +1248,7 @@ RULE_TESTER.run("require-port-for-service", rule, {
           select(id: string): void { this.store.select(id); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "PanelPresenter",
-            deps: "store: PanelStore",
-            methods: "select",
-          },
-        },
-        { messageId: "requireContract", data: { name: "PanelPresenter" } },
-      ],
+      errors: missingPort({ name: "PanelPresenter", deps: "store: PanelStore", methods: "select" }),
     },
 
     {
@@ -1722,17 +1264,7 @@ RULE_TESTER.run("require-port-for-service", rule, {
           }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "MainRouter",
-            deps: "taskStore: TaskStore, taskExecutor: TaskExecutor",
-            methods: "init",
-          },
-        },
-        { messageId: "requireContract", data: { name: "MainRouter" } },
-      ],
+      errors: missingPort({ name: "MainRouter", deps: "taskStore: TaskStore, taskExecutor: TaskExecutor", methods: "init" }),
     },
 
     {
@@ -1745,17 +1277,7 @@ RULE_TESTER.run("require-port-for-service", rule, {
           }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "FetchHandler",
-            deps: "taskStore: TaskStore",
-            methods: "fetch",
-          },
-        },
-        { messageId: "requireContract", data: { name: "FetchHandler" } },
-      ],
+      errors: missingPort({ name: "FetchHandler", deps: "taskStore: TaskStore", methods: "fetch" }),
     },
 
     {
@@ -1767,17 +1289,7 @@ RULE_TESTER.run("require-port-for-service", rule, {
           async send(body: MessageRequest) { return (await this.client.post("/v1/messages", body)).data; }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "HttpMessageService",
-            deps: "client: AxiosInstance",
-            methods: "send",
-          },
-        },
-        { messageId: "requireContract", data: { name: "HttpMessageService" } },
-      ],
+      errors: missingPort({ name: "HttpMessageService", deps: "client: AxiosInstance", methods: "send" }),
     },
 
     {
@@ -1792,17 +1304,7 @@ RULE_TESTER.run("require-port-for-service", rule, {
           async warmUp(): Promise<void> {}
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "ReportParserImpl",
-            deps: "axios: AxiosInstance",
-            methods: "parse, warmUp",
-          },
-        },
-        { messageId: "requireContract", data: { name: "ReportParserImpl" } },
-      ],
+      errors: missingPort({ name: "ReportParserImpl", deps: "axios: AxiosInstance", methods: "parse, warmUp" }),
     },
 
     {
@@ -1817,17 +1319,7 @@ RULE_TESTER.run("require-port-for-service", rule, {
           async warmUp(): Promise<void> {}
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "ApiClient",
-            deps: "http: AxiosInstance",
-            methods: "listJobs, warmUp",
-          },
-        },
-        { messageId: "requireContract", data: { name: "ApiClient" } },
-      ],
+      errors: missingPort({ name: "ApiClient", deps: "http: AxiosInstance", methods: "listJobs, warmUp" }),
     },
 
     {
@@ -1844,17 +1336,7 @@ RULE_TESTER.run("require-port-for-service", rule, {
           }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "ApiClient",
-            deps: "http: AxiosInstance, cache: JobCache",
-            methods: "listJobs",
-          },
-        },
-        { messageId: "requireContract", data: { name: "ApiClient" } },
-      ],
+      errors: missingPort({ name: "ApiClient", deps: "http: AxiosInstance, cache: JobCache", methods: "listJobs" }),
     },
 
     {
@@ -1865,21 +1347,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           async listJobs(): Promise<Job[]> { return this.jobStore.list(); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "ApiClient",
-            deps: "jobStore: JobStore",
-            methods: "listJobs",
-          },
-        },
-        { messageId: "requireContract", data: { name: "ApiClient" } },
-      ],
+      errors: missingPort({ name: "ApiClient", deps: "jobStore: JobStore", methods: "listJobs" }),
     },
 
     {
-      filename: SRC,
       code: `
         interface OrgSyncDeps { userRepo: UserRepo; syncClient: SyncClient; }
         export class OrgSyncService {
@@ -1895,21 +1366,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "OrgSyncService",
-            deps: "userRepo: UserRepo, syncClient: SyncClient",
-            methods: "syncOrg",
-          },
-        },
-        { messageId: "requireContract", data: { name: "OrgSyncService" } },
-      ],
+      errors: missingPort({ name: "OrgSyncService", deps: "userRepo: UserRepo, syncClient: SyncClient", methods: "syncOrg" }),
     },
 
     {
-      filename: SRC,
       code: `
         export class PreferenceHandler {
           private readonly directory: DirectoryPreferenceClient;
@@ -1926,21 +1386,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "PreferenceHandler",
-            deps: "directory: DirectoryPreferenceClient",
-            methods: "handle",
-          },
-        },
-        { messageId: "requireContract", data: { name: "PreferenceHandler" } },
-      ],
+      errors: missingPort({ name: "PreferenceHandler", deps: "directory: DirectoryPreferenceClient", methods: "handle" }),
     },
 
     {
-      filename: SRC,
       code: `
         interface OrgSyncDeps { userRepo: UserRepo; }
         export class OrgSyncService {
@@ -1949,21 +1398,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           async syncOrg(orgId: string): Promise<void> { await this.#userRepo.find(orgId); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "OrgSyncService",
-            deps: "userRepo: UserRepo",
-            methods: "syncOrg",
-          },
-        },
-        { messageId: "requireContract", data: { name: "OrgSyncService" } },
-      ],
+      errors: missingPort({ name: "OrgSyncService", deps: "userRepo: UserRepo", methods: "syncOrg" }),
     },
 
     {
-      filename: SRC,
       code: `
         interface OrgSyncDeps { userRepo: UserRepo; }
         export class OrgSyncService {
@@ -1972,21 +1410,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           async syncOrg(orgId: string): Promise<void> { await this.userRepo.find(orgId); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "OrgSyncService",
-            deps: "userRepo: UserRepo",
-            methods: "syncOrg",
-          },
-        },
-        { messageId: "requireContract", data: { name: "OrgSyncService" } },
-      ],
+      errors: missingPort({ name: "OrgSyncService", deps: "userRepo: UserRepo", methods: "syncOrg" }),
     },
 
     {
-      filename: SRC,
       code: `
         interface OrgSyncDeps { userRepo: UserRepo; }
         export class OrgSyncService {
@@ -1999,21 +1426,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           async syncOrg(orgId: string): Promise<void> { await this.userRepo.find(orgId); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "OrgSyncService",
-            deps: "userRepo: UserRepo",
-            methods: "syncOrg",
-          },
-        },
-        { messageId: "requireContract", data: { name: "OrgSyncService" } },
-      ],
+      errors: missingPort({ name: "OrgSyncService", deps: "userRepo: UserRepo", methods: "syncOrg" }),
     },
 
     {
-      filename: SRC,
       code: `
         interface OrgSyncDeps { userRepo: UserRepo; }
         export class OrgSyncService {
@@ -2022,21 +1438,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           async syncOrg(orgId: string): Promise<void> { await this.repository.find(orgId); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "OrgSyncService",
-            deps: "repository: UserRepo",
-            methods: "syncOrg",
-          },
-        },
-        { messageId: "requireContract", data: { name: "OrgSyncService" } },
-      ],
+      errors: missingPort({ name: "OrgSyncService", deps: "repository: UserRepo", methods: "syncOrg" }),
     },
 
     {
-      filename: SRC,
       code: `
         export class OrgSyncService {
           private readonly userRepo: UserRepo;
@@ -2048,21 +1453,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           async syncOrg(orgId: string): Promise<void> { await this.userRepo.find(orgId); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "OrgSyncService",
-            deps: "userRepo: UserRepo",
-            methods: "syncOrg",
-          },
-        },
-        { messageId: "requireContract", data: { name: "OrgSyncService" } },
-      ],
+      errors: missingPort({ name: "OrgSyncService", deps: "userRepo: UserRepo", methods: "syncOrg" }),
     },
 
     {
-      filename: SRC,
       code: `
         type CatalogDeps = { client: catalog.Client; pageSize: number };
         export class CatalogFacade {
@@ -2071,21 +1465,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           lookup(id: string): Promise<void> { return this.client.get(id); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "CatalogFacade",
-            deps: "client: catalog.Client",
-            methods: "lookup",
-          },
-        },
-        { messageId: "requireContract", data: { name: "CatalogFacade" } },
-      ],
+      errors: missingPort({ name: "CatalogFacade", deps: "client: catalog.Client", methods: "lookup" }),
     },
 
     {
-      filename: SRC,
       code: `
         type SyncDeps = BaseDeps & { userRepo: UserRepo };
         export class IntersectionService {
@@ -2094,21 +1477,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           async run(): Promise<void> { await this.userRepo.find("current"); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "IntersectionService",
-            deps: "userRepo: UserRepo",
-            methods: "run",
-          },
-        },
-        { messageId: "requireContract", data: { name: "IntersectionService" } },
-      ],
+      errors: missingPort({ name: "IntersectionService", deps: "userRepo: UserRepo", methods: "run" }),
     },
 
     {
-      filename: SRC,
       code: `
         export interface ExportedDeps { userRepo: UserRepo; }
         export class ExportedBagService {
@@ -2117,21 +1489,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           async run(): Promise<void> { await this.userRepo.find("current"); }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "ExportedBagService",
-            deps: "userRepo: UserRepo",
-            methods: "run",
-          },
-        },
-        { messageId: "requireContract", data: { name: "ExportedBagService" } },
-      ],
+      errors: missingPort({ name: "ExportedBagService", deps: "userRepo: UserRepo", methods: "run" }),
     },
 
     {
-      filename: SRC,
       code: `
         type UserRepo = { find(id: string): Promise<User | null> };
         export class Unrelated<TResult> {
@@ -2147,21 +1508,10 @@ RULE_TESTER.run("require-port-for-service", rule, {
           }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "Unrelated",
-            deps: "userRepo: UserRepo, records: RecordSet",
-            methods: "run",
-          },
-        },
-        { messageId: "requireContract", data: { name: "Unrelated" } },
-      ],
+      errors: missingPort({ name: "Unrelated", deps: "userRepo: UserRepo, records: RecordSet", methods: "run" }),
     },
 
     {
-      filename: SRC,
       code: `
         interface OrgSyncDeps { userRepo: UserRepo; }
         export class MixedService {
@@ -2177,76 +1527,152 @@ RULE_TESTER.run("require-port-for-service", rule, {
           }
         }
       `,
-      errors: [
-        {
-          messageId: "requireInterface",
-          data: {
-            name: "MixedService",
-            deps: "svc: ServiceRegistry, userRepo: UserRepo",
-            methods: "run",
-          },
-        },
-        { messageId: "requireContract", data: { name: "MixedService" } },
-      ],
+      errors: missingPort({ name: "MixedService", deps: "svc: ServiceRegistry, userRepo: UserRepo", methods: "run" }),
+    },
+  ],
+}));
+
+RULE_TESTER.run("require-port-for-service", rule, {
+  valid: [
+    {
+      name: "qualified imported port aliases remain unresolved rather than empty",
+      code: "import type * as contracts from './contracts'; type Handler = contracts.Handler; export class RequestHandler implements Handler { constructor(private readonly store: TaskStore) {} handle() { this.store.handle(); } }",
+    },
+    {
+      name: "callable port aliases retain their capability across local aliases",
+      code: "type Run = Fn; type Fn = () => void; interface Handler { handle: Run } export class RequestHandler implements Handler { constructor(private readonly store: TaskStore) {} handle() { this.store.handle(); } }",
+    },
+    {
+      name: "quoted callable keys match equivalent interface keys",
+      code: 'interface Handler { "handle"(): void } export class RequestHandler implements Handler { constructor(private readonly store: TaskStore) {} "handle"(): void { this.store.handle(); } }',
+    },
+    {
+      name: "quoted function properties match equivalent port properties",
+      code: 'interface Handler { "handle": () => void } export class RequestHandler implements Handler { constructor(private readonly store: TaskStore) {} "handle" = () => { this.store.handle(); }; }',
+    },
+  ],
+  invalid: [
+    {
+      name: "locally shadowed constructor names do not prove retained injection",
+      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { { const store = new TaskStore(); this.store = store; } } handle() { this.store.handle(); } }",
+      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
+    },
+
+    {
+      name: "a parameter property replaced with a constructed value is not injection",
+      code: "export class RequestHandler { constructor(private readonly store: TaskStore) { this.store = new TaskStore(); } handle() { this.store.handle(); } }",
+      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
+    },
+
+    {
+      name: "a later global store replaces retained injection",
+      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { this.store = store; this.store = fixedStore; } handle() { this.store.handle(); } }",
+      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
+    },
+
+    {
+      name: "a parameter property replaced with a global value is not injection",
+      code: "export class RequestHandler { constructor(private store: TaskStore) { this.store = fixedStore; } handle() { this.store.handle(); } }",
+      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
+    },
+
+    {
+      name: "a conditional store does not prove retained injection",
+      code: "export class RequestHandler { private store = fixedStore; constructor(store: TaskStore, enabled: boolean) { if (enabled) this.store = store; } handle() { this.store.handle(); } }",
+      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
+    },
+
+    {
+      name: "logical assignment does not prove which collaborator is retained",
+      code: "export class RequestHandler { private store = fixedStore; constructor(store: TaskStore) { this.store ??= store; } handle() { this.store.handle(); } }",
+      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
+    },
+
+    {
+      name: "nested replacement invalidates the earlier direct store",
+      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { this.store = store; this.other = (this.store = fixedStore); } handle() { this.store.handle(); } }",
+      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
+    },
+
+    {
+      name: "an object-pattern target replaces retained injection",
+      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { this.store = store; ({ store: this.store } = { store: fixedStore }); } handle() { this.store.handle(); } }",
+      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
+    },
+
+    {
+      name: "an array-pattern target replaces a parameter property",
+      code: "export class RequestHandler { constructor(private store: TaskStore) { [this.store] = [fixedStore]; } handle() { this.store.handle(); } }",
+      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
+    },
+
+    {
+      name: "an erased wrapper remains a pattern write target",
+      code: "export class RequestHandler { constructor(private store: TaskStore) { [this.store as TaskStore] = [fixedStore]; } handle() { this.store.handle(); } }",
+      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
+    },
+
+    {
+      name: "an assignment-pattern left replaces retained injection",
+      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { this.store = store; ({ store: this.store = fixedStore } = {}); } handle() { this.store.handle(); } }",
+      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
+    },
+
+    {
+      name: "an object rest target replaces retained injection",
+      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { this.store = store; ({ ...this.store } = fixedStore); } handle() { this.store.handle(); } }",
+      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
+    },
+
+    {
+      name: "a direct for-of target replaces retained injection",
+      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { this.store = store; for (this.store of stores) {} } handle() { this.store.handle(); } }",
+      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
+    },
+
+    {
+      name: "a nested for-of pattern replaces a parameter property",
+      code: "export class RequestHandler { constructor(private store: TaskStore) { for ({ store: this.store } of stores) {} } handle() { this.store.handle(); } }",
+      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
+    },
+
+    {
+      name: "a for-in target invalidates retained injection",
+      code: "export class RequestHandler { private store: TaskStore | string; constructor(store: TaskStore) { this.store = store; for (this.store in values) {} } handle() { if (typeof this.store !== 'string') this.store.handle(); } }",
+      errors: [{ messageId: "requireContract", data: { name: "RequestHandler" } }],
+    },
+
+    {
+      name: "a computed pattern key only reads the retained store",
+      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { this.store = store; let value; ({ [this.store]: value } = values); } handle() { this.store.handle(); } }",
+      errors: [{ messageId: "requireInterface" },
+        { messageId: "requireContract", data: { name: "RequestHandler" } },],
+    },
+    {
+      name: "a pattern default RHS only reads the retained store",
+      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { this.store = store; let value; ({ value = this.store } = {}); } handle() { this.store.handle(); } }",
+      errors: [{ messageId: "requireInterface" },
+        { messageId: "requireContract", data: { name: "RequestHandler" } },],
+    },
+    {
+      name: "loop declarations and defaults only read retained injection",
+      code: "export class RequestHandler { private store: TaskStore; constructor(store: TaskStore) { this.store = store; for (const { value = this.store } of [{}]) {} } handle() { this.store.handle(); } }",
+      errors: [{ messageId: "requireInterface" },
+        { messageId: "requireContract", data: { name: "RequestHandler" } },],
+    },
+    {
+      name: "different quoted method names do not establish a port",
+      code: 'interface Handler { "save"(): void } export class RequestHandler implements Handler { constructor(private readonly store: TaskStore) {} "handle"(): void { this.store.handle(); } }',
+      errors: [{ messageId: "requireInterface" }],
+    },
+    {
+      name: "a direct nullable store retains its unwrapped collaborator",
+      code: "export class RequestHandler { private readonly store: TaskStore; constructor(store: TaskStore | undefined) { this.store = store!; } handle() { this.store.handle(); } }",
+      errors: [{ messageId: "requireInterface" },
+        { messageId: "requireContract", data: { name: "RequestHandler" } },],
     },
   ],
 });
-
-const EXPORTED_CLASS_DOCUMENTATION = {
-  examples: [
-    {
-      id: "implemented-store-contract",
-      title: "Export behavior through a focused contract",
-      outcome: "no-match",
-      files: [
-        {
-          path: "src/artifact-store.ts",
-          source:
-            "export interface ArtifactStorage { read(id: string): Promise<Uint8Array>; } export class ArtifactStore implements ArtifactStorage { async read(id: string) { return new Uint8Array(); } }",
-        },
-      ],
-      focusPath: "src/artifact-store.ts",
-      expectedCount: 0,
-      public: true,
-    },
-    {
-      id: "concrete-only-store",
-      title: "Do not export behavior only through a concrete class",
-      outcome: "match",
-      files: [
-        {
-          path: "src/artifact-store.ts",
-          source:
-            "export class ArtifactStore { async read(id: string) { return new Uint8Array(); } }",
-        },
-      ],
-      focusPath: "src/artifact-store.ts",
-      expectedCount: 1,
-      public: true,
-    },
-    {
-      id: "safe-autofix",
-      title: "The existing factory already names the service contract",
-      outcome: "match",
-      files: [
-        {
-          path: "src/service.ts",
-          source:
-            "export type Port = { run(): void; };\ninterface Worker { run(): void; }\nexport class Service { constructor(private readonly worker: Worker) {} run(): void { this.worker.run(); } }\nexport function create(worker: Worker): Port { return new Service(worker); }",
-        },
-      ],
-      fixedFiles: [
-        {
-          path: "src/service.ts",
-          source:
-            "export type Port = { run(): void; };\ninterface Worker { run(): void; }\nexport class Service implements Port { constructor(private readonly worker: Worker) {} run(): void { this.worker.run(); } }\nexport function create(worker: Worker): Port { return new Service(worker); }",
-        },
-      ],
-      focusPath: "src/service.ts",
-      expectedCount: 2,
-    },
-  ],
-} as const;
 
 RULE_TESTER.run("require-port-for-service (require-interface-for-exported-class)", rule, {
   valid: [
@@ -2266,8 +1692,7 @@ RULE_TESTER.run("require-port-for-service (require-interface-for-exported-class)
       filename: "src/store.cjs",
       code: "export class Store { read() { return 1; } }",
     },
-    EXPORTED_CLASS_DOCUMENTATION.examples[0].files[0]
-      .source,
+    "export interface ArtifactStorage { read(id: string): Promise<Uint8Array>; } export class ArtifactStore implements ArtifactStorage { async read(id: string) { return new Uint8Array(); } }",
     "export abstract class ArtifactStore { abstract read(id: string): Promise<Uint8Array>; }",
     "abstract class BaseStore { abstract read(): void; } export class ArtifactStore extends BaseStore { read() {} }",
     "abstract class BaseStore { abstract read(): void; } export const ArtifactStore = class extends BaseStore { read() {} };",
@@ -2284,17 +1709,13 @@ RULE_TESTER.run("require-port-for-service (require-interface-for-exported-class)
     {
       name: "reuses the existing direct factory return contract",
       filename: "src/service.ts",
-      code: EXPORTED_CLASS_DOCUMENTATION.examples[2]
-        .files[0].source,
-      output:
-        EXPORTED_CLASS_DOCUMENTATION.examples[2]
-          .fixedFiles[0].source,
+      code: "export type Port = { run(): void; };\ninterface Worker { run(): void; }\nexport class Service { constructor(private readonly worker: Worker) {} run(): void { this.worker.run(); } }\nexport function create(worker: Worker): Port { return new Service(worker); }",
+      output: "export type Port = { run(): void; };\ninterface Worker { run(): void; }\nexport class Service implements Port { constructor(private readonly worker: Worker) {} run(): void { this.worker.run(); } }\nexport function create(worker: Worker): Port { return new Service(worker); }",
       errors: [{ messageId: "requireInterface", data: { name: "Service", deps: "worker: Worker", methods: "run" } }, { messageId: "requireContract" }],
     },
 
     {
-      code: EXPORTED_CLASS_DOCUMENTATION.examples[1]
-        .files[0].source,
+      code: "export class ArtifactStore { async read(id: string) { return new Uint8Array(); } }",
       errors: [
         { messageId: "requireContract", data: { name: "ArtifactStore" } },
       ],

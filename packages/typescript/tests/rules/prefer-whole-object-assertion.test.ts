@@ -2,15 +2,15 @@
 import { describe, expect, it } from "vitest";
 
 import rule from "../../src/rules/prefer-whole-object-assertion.js";
-import { ruleTester } from "./_tester.js";
+import { ruleTester, withDefaults } from "./_tester.js";
 
 const RULE_TESTER = ruleTester();
 
 const FILENAME = "src/user.test.ts";
 
-RULE_TESTER.run("prefer-whole-object-assertion", rule, {
+RULE_TESTER.run("prefer-whole-object-assertion", rule, withDefaults({ filename: FILENAME }, {
   valid: [
-    { name: "whole array after an awaited length", filename: FILENAME, code: "import {expect, vi} from 'vitest'; await vi.waitFor(() => expect(rows).toHaveLength(2)); expect(rows).toEqual(['a', 'b']);" },
+    { name: "whole array after an awaited length", code: "import {expect, vi} from 'vitest'; await vi.waitFor(() => expect(rows).toHaveLength(2)); expect(rows).toEqual(['a', 'b']);" },
     ...([
       ["leading exact length", "expect(rows).toHaveLength(2); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
       ["trailing exact length", "expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b'); expect(rows).toHaveLength(2);"],
@@ -23,35 +23,31 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
       ["explanation between length and prefix", "expect(rows).toHaveLength(3);\n// The third row is deliberately opaque.\nexpect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
       ["type-only expectation is not a runtime assertion", "import type {expect} from 'vitest'; expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
     ] as const).map(([name, code]) => ({name, code, filename: FILENAME})),
-    { name: "assigned expectation global is not the runner API", filename: FILENAME, languageOptions: {globals: {expect: "writable"}}, code: "expect = custom; expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');" },
-    { name: "keeps wrapped dynamic expected values separate", filename: FILENAME, code: 'expect(user.id).toBe((expectedId as number)); expect(user.name).toBe((expectedName as string));' },
-    { name: "preserves intervening effects with wrapped expected values", filename: FILENAME, code: 'expect(user.id).toBe((1 as const)); update(); expect(user.name).toBe(("Ada" as const));' },
+    { name: "assigned expectation global is not the runner API", languageOptions: {globals: {expect: "writable"}}, code: "expect = custom; expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');" },
+    { name: "keeps wrapped dynamic expected values separate", code: 'expect(user.id).toBe((expectedId as number)); expect(user.name).toBe((expectedName as string));' },
+    { name: "preserves intervening effects with wrapped expected values", code: 'expect(user.id).toBe((1 as const)); update(); expect(user.name).toBe(("Ada" as const));' },
 
     {
       name: "preserves dotted absent-property assertions",
-      filename: FILENAME,
       code: 'expect(user.name).toBe("Ada"); expect(user.deletedAt).toBeUndefined();',
     },
     {
       name: "preserves bracket absent-property assertions",
-      filename: FILENAME,
       code: 'expect(user["first-name"]).toBeUndefined(); expect(user["last-name"]).toBeUndefined();',
     },
     {
       name: "does not introduce property presence into a mixed literal run",
-      filename: FILENAME,
       code: 'expect(user.name).toBe("Ada"); expect(user["deleted-at"]).toBeUndefined(); expect(user.active).toBe(true);',
     },
-    { name: "preserves a locally supplied custom expect", filename: FILENAME, code: "function check(expect: CustomAssertion) { expect(obj.a).toBe(1); expect(obj.b).toBe(2); }" },
-    { name: "preserves a non-runner imported expect", filename: FILENAME, code: "import { expect } from './custom'; expect(obj.a).toBe(1); expect(obj.b).toBe(2);" },
-    { name: "accepts the documented whole-object assertion", filename: FILENAME, code: "expect(user).toMatchObject({ id: 1, name: 'Ada' });" },
+    { name: "preserves a locally supplied custom expect", code: "function check(expect: CustomAssertion) { expect(obj.a).toBe(1); expect(obj.b).toBe(2); }" },
+    { name: "preserves a non-runner imported expect", code: "import { expect } from './custom'; expect(obj.a).toBe(1); expect(obj.b).toBe(2);" },
+    { name: "accepts the documented whole-object assertion", code: "expect(user).toMatchObject({ id: 1, name: 'Ada' });" },
 
-    { filename: FILENAME, code: `expect(obj).toMatchObject({ a: 1, b: 2 });` },
+    { code: `expect(obj).toMatchObject({ a: 1, b: 2 });` },
 
-    { filename: FILENAME, code: `expect(obj.a).toBe(1);` },
+    { code: `expect(obj.a).toBe(1);` },
 
     {
-      filename: FILENAME,
       code: `
         expect(obj1.a).toBe(1);
         expect(obj2.b).toBe(2);
@@ -74,7 +70,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(mockRedis.get).toHaveBeenCalledWith("test:1");
         expect(mockRedis.set).toHaveBeenCalledWith("test:1", 2);
@@ -82,7 +77,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(obj.name).toContain("ab");
         expect(obj.items).toHaveLength(3);
@@ -90,7 +84,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
       `,
     },
     {
-      filename: FILENAME,
       code: `
         expect(cal.embedRenderStartTime).toBeGreaterThan(0);
         expect(cal.embedConfig).toBeDefined();
@@ -98,7 +91,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(utils.container).toHaveTextContent("a:success");
         expect(utils.container).toHaveTextContent("b:success");
@@ -106,7 +98,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(obj.a).toBe(1);
         expect(obj.b).toBeDefined();
@@ -115,7 +106,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(obj.a).toBe(1);
         expect(obj.a).toBe(2);
@@ -123,7 +113,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
     {
       name: "ignores overlapping leaf paths",
-      filename: FILENAME,
       code: `
         expect(config.tts).toBeNull();
         expect(config.tts.model).toBe("voice");
@@ -131,7 +120,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
     {
       name: "ignores dynamic computed path segments",
-      filename: FILENAME,
       code: `
         expect(config[provider].model).toBe("voice");
         expect(config[provider].region).toBe("me-central2");
@@ -139,14 +127,12 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(client.auth).toBe(auth);
         expect(client.zoho).toBe(zoho);
       `,
     },
     {
-      filename: FILENAME,
       code: `
         expect(res.body).toEqual({ ok: true });
         expect(res.headers).toEqual({ "content-type": "application/json" });
@@ -154,14 +140,12 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(results.length).toBe(1);
         expect(results.size).toBe(1);
       `,
     },
     {
-      filename: FILENAME,
       code: `
         expect(results.length).toBe(2);
         expect(results[0]).toEqual("a");
@@ -169,7 +153,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(getUser().a).toBe(1);
         expect(getUser().b).toBe(2);
@@ -177,7 +160,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(obj?.a).toBe(1);
         expect(obj?.b).toBe(2);
@@ -185,7 +167,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(obj.a).not.toBe(1);
         expect(obj.b).not.toBe(2);
@@ -193,7 +174,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
     {
       name: "ignores awaited expect calls",
-      filename: FILENAME,
       code: `
         await expect(obj.a).toBe(1);
         await expect(obj.b).toBe(2);
@@ -201,7 +181,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
     {
       name: "ignores resolves and rejects chains",
-      filename: FILENAME,
       code: `
         expect(obj.a).resolves.toBe(1);
         expect(obj.b).resolves.toBe(2);
@@ -209,14 +188,12 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
       `,
     },
     {
-      filename: FILENAME,
       code: `
         expect.soft(obj.a).toBe(1);
         expect.soft(obj.b).toBe(2);
       `,
     },
     {
-      filename: FILENAME,
       code: `
         expect(obj.a).to.equal(1);
         expect(obj.b).to.equal(2);
@@ -224,7 +201,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(rows[1]).toEqual("a");
         expect(rows[2]).toEqual("b");
@@ -232,7 +208,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
     {
       name: "ignores indexed runs with gaps",
-      filename: FILENAME,
       code: `
         expect(rows[0]).toEqual("a");
         expect(rows[2]).toEqual("c");
@@ -240,7 +215,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
     {
       name: "ignores indexed assertions separated by another statement",
-      filename: FILENAME,
       code: `
         expect(rows[0]).toEqual("a");
         observe(rows);
@@ -249,7 +223,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(rows[0]).toBe(a);
         expect(rows[1]).toBe(b);
@@ -257,7 +230,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(obj.a).toBe(1);
         doSomething();
@@ -266,14 +238,12 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         foo(obj.a).toBe(1);
         foo(obj.b).toBe(2);
       `,
     },
     {
-      filename: FILENAME,
       code: `
         expect(obj.a, "a must be 1").toBe(1);
         expect(obj.b, "b must be 2").toBe(2);
@@ -281,7 +251,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(a?.b.c).toBe(1);
         expect(a?.b.d).toBe(2);
@@ -289,7 +258,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(m[k].c).toBe(1);
         expect(m[k].d).toBe(2);
@@ -297,12 +265,10 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: "\n        expect(obj.a).toBe(`x${y}`);\n        expect(obj.b).toBe(`z${y}`);\n      ",
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(obj.a).toBe(!flag);
         expect(obj.b).toBe(!other);
@@ -310,7 +276,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
     {
       name: "does not replace regular expression identity with structural comparison",
-      filename: FILENAME,
       code: `
         expect(obj.a).toBe(/a/);
         expect(obj.b).toBe(/b/);
@@ -318,7 +283,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(rows[0.5]).toEqual("a");
         expect(rows[1]).toEqual("b");
@@ -326,7 +290,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(rows[-1]).toEqual("a");
         expect(rows[1]).toEqual("b");
@@ -334,7 +297,6 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(rows[0]).toEqual("a");
         expect(rows[1]).toStrictEqual("b");
@@ -353,24 +315,21 @@ RULE_TESTER.run("prefer-whole-object-assertion", rule, {
       ["awaited length only synchronizes the item checks", "import {expect, vi} from 'vitest'; await vi.waitFor(() => expect(rows).toHaveLength(2)); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
       ["conditional length check is not adjacent proof", "if (ready) expect(rows).toHaveLength(2); expect(rows[0]).toEqual('a'); expect(rows[1]).toEqual('b');"],
     ] as const).map(([name, code]) => ({name, code, filename: FILENAME, output: null, errors: [{messageId: "assertArrayOnce" as const}]})),
-    { name: "retains literal expected values through const assertions", filename: FILENAME, code: 'expect(user.id).toBe((1 as const)); expect(user.name).toBe(("Ada" as const));', errors: [{ messageId: "combineAssertions" }] },
-    { name: "recognizes static computed matchers in a literal property run", filename: FILENAME, code: 'expect(user.id)["toBe"](1); expect(user.name)["toBe"]("Ada");', errors: [{ messageId: "combineAssertions" }] },
+    { name: "retains literal expected values through const assertions", code: 'expect(user.id).toBe((1 as const)); expect(user.name).toBe(("Ada" as const));', errors: [{ messageId: "combineAssertions" }] },
+    { name: "recognizes static computed matchers in a literal property run", code: 'expect(user.id)["toBe"](1); expect(user.name)["toBe"]("Ada");', errors: [{ messageId: "combineAssertions" }] },
 
     {
       name: "renders a non-identifier common prefix as bracket access",
-      filename: FILENAME,
       code: 'expect(obj["account-id"]["first-name"]).toBe("Ada"); expect(obj["account-id"]["last-name"]).toBe("Lovelace");',
       errors: [{ messageId: "combineAssertions", data: { count: "2", receiver: 'obj["account-id"]' } }],
     },
     {
       name: "renders an indexed common receiver without invalid dotted syntax",
-      filename: FILENAME,
       code: 'expect(obj[0].a).toBe(1); expect(obj[0].b).toBe(2);',
       errors: [{ messageId: "combineAssertions", data: { count: "2", receiver: 'obj["0"]' } }],
     },
     {
       name: "combines distinct literal leaf paths under their pure common ancestor",
-      filename: FILENAME,
       code: `expect(config.tts.model).toBe("eleven");
 expect(config.tts.voice).toBe("sarah");
 expect(config.stt.model).toBe("nova");`,
@@ -379,17 +338,15 @@ expect(config.stt.model).toBe("nova");`,
     },
     {
       name: "reports but does not autofix distinct leaf paths across a rationale comment",
-      filename: FILENAME,
       code: `expect(config.tts.model).toBe("eleven");
 // STT intentionally uses a separate provider.
 expect(config.stt.model).toBe("nova");`,
       output: null,
       errors: [{ messageId: "combineAssertions" }],
     },
-    { name: "reports the documented member assertion run without rewriting it", filename: FILENAME, code: "expect(user.id).toBe(1);\nexpect(user.name).toBe('Ada');", output: null, errors: [{ messageId: "combineAssertions" }] },
+    { name: "reports the documented member assertion run without rewriting it", code: "expect(user.id).toBe(1);\nexpect(user.name).toBe('Ada');", output: null, errors: [{ messageId: "combineAssertions" }] },
 
     {
-      filename: FILENAME,
       code: `
         expect(obj.a).toBe(1);
         expect(obj.b).toBe(2);
@@ -399,7 +356,6 @@ expect(config.stt.model).toBe("nova");`,
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(user.id).toBe(1);
         expect(user.name).toEqual("ada");
@@ -411,7 +367,6 @@ expect(config.stt.model).toBe("nova");`,
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(res.body.user.id).toBe(1);
         expect(res.body.user.name).toBe("ada");
@@ -421,7 +376,6 @@ expect(config.stt.model).toBe("nova");`,
     },
     {
       name: "merges a property run on a literal computed receiver",
-      filename: FILENAME,
       code: `
         expect(registry["user"].id).toBe(1);
         expect(registry["user"].active).toBe(true);
@@ -432,7 +386,6 @@ expect(config.stt.model).toBe("nova");`,
     },
     {
       name: "treats inherited names other than __proto__ as ordinary keys",
-      filename: FILENAME,
       code: `
         expect(obj.constructor).toBe(null);
         expect(obj.toString).toBe("custom");
@@ -443,7 +396,6 @@ expect(config.stt.model).toBe("nova");`,
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(bodies[0]).toEqual("a");
         expect(bodies[1]).toEqual({ slug: "b" });
@@ -453,7 +405,6 @@ expect(config.stt.model).toBe("nova");`,
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(res[0][0]).toStrictEqual("slug");
         expect(res[0][1]).toStrictEqual({ slug: "b" });
@@ -463,7 +414,6 @@ expect(config.stt.model).toBe("nova");`,
     },
 
     {
-      filename: FILENAME,
       code: `it("returns the user", () => {
   expect(obj.a).toBe(1);
   expect(obj.b).toBe(2);
@@ -472,7 +422,6 @@ expect(config.stt.model).toBe("nova");`,
       errors: [{ messageId: "combineAssertions" }],
     },
     {
-      filename: FILENAME,
       code: `describe("rows", () => {
   it("returns them in order", () => {
     expect(rows[0]).toEqual("a");
@@ -484,7 +433,6 @@ expect(config.stt.model).toBe("nova");`,
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(this.a).toBe(1);
         expect(this.b).toBe(2);
@@ -494,14 +442,12 @@ expect(config.stt.model).toBe("nova");`,
     },
 
     {
-      filename: FILENAME,
       code: "\n        expect(obj.a).toBe(`x`);\n        expect(obj.b).toBe(`y`);\n      ",
       output: null,
       errors: [{ messageId: "combineAssertions" }],
     },
 
     {
-      filename: FILENAME,
       code: `
         expect(point.x).toBe(-1);
         expect(point.y).toBe(+2);
@@ -510,7 +456,7 @@ expect(config.stt.model).toBe("nova");`,
       errors: [{ messageId: "combineAssertions" }],
     },
   ],
-});
+}));
 
 describe("prefer-whole-object-assertion autofix soundness", () => {
   it("preserves absent-property semantics instead of adding a presence assertion (runtime fact)", () => {
