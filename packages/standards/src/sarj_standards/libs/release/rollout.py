@@ -116,8 +116,6 @@ MANAGED_TRAILER = "Standards-Rollout: managed/v1"
 MANAGED_TREE_TRAILER_PREFIX = "Standards-Rollout-Tree: "
 PR_MARKER_PREFIX = "<!-- sarj-standards-rollout:managed/v1"
 DESIRED_MARKER_PREFIX = "<!-- sarj-standards-rollout:desired"
-REPOSITORY_VERSION_PIN = re.compile(r"^(STANDARDS_VERSION[ \t]*:?=[ \t]*)\S+[ \t]*$", re.MULTILINE)
-PYRIGHT_COMMAND = re.compile(r"(?m)^(?P<indent>[ \t]*)cd python && uv run pyright[ \t]*$")
 VERIFICATION_FAILED_MARKER = "<!-- sarj-standards-rollout:verification-failed -->"
 VERIFICATION_FAILED_DETAIL = "consumer verification failed"
 VERIFICATION_RETRY_DETAIL = f"{VERIFICATION_FAILED_DETAIL}; reconcile will retry this managed PR"
@@ -126,7 +124,6 @@ VERIFICATION_UNCHANGED_DETAIL = (
     "reconcile retries once one of them changes"
 )
 CONTROLLER_MARKER_PREFIX = "<!-- sarj-standards-rollout:controller"
-RETIRED_SARJ_RULES = ("@sarj/prefer-single-sentence-comment", "@sarj/prefer-string-literal-union")
 SOURCE_SUFFIXES = frozenset(
     {".py", ".pyi", ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".go", ".rs", ".sql"}
 )
@@ -1229,15 +1226,14 @@ def committed_paths(
     repo: Path, base: str, runner: CommandRunner, *, deletions: frozenset[str] = MANAGED_DELETIONS
 ) -> tuple[str, ...]:
     comparison = f"origin/{base}...HEAD"
-    renamed = stdout(runner.run(("git", "diff", "--name-only", "--diff-filter=R", comparison), cwd=repo))
-    deleted = stdout(runner.run(("git", "diff", "--name-only", "--diff-filter=D", comparison), cwd=repo))
-    unsafe_deletions = tuple(path for path in deleted.splitlines() if path not in deletions)
-    if renamed or unsafe_deletions:
-        affected = renamed or ", ".join(unsafe_deletions)
-        msg = f"rollout branch may not delete or rename files: {affected}"
+    diff = ("git", "diff", "--no-renames", "--name-only", "-z")
+    deleted = runner.run((*diff, "--diff-filter=D", comparison), cwd=repo).stdout or ""
+    unsafe_deletions = tuple(path for path in deleted.split("\0") if path and path not in deletions)
+    if unsafe_deletions:
+        msg = f"rollout branch may not delete or rename files: {', '.join(unsafe_deletions)}"
         raise RolloutError(msg)
-    result = runner.run(("git", "diff", "--name-only", "-z", "--diff-filter=ACMD", comparison), cwd=repo)
-    return tuple(path for path in (result.stdout or "").split("\0") if path)
+    changed = runner.run((*diff, comparison), cwd=repo).stdout or ""
+    return tuple(path for path in changed.split("\0") if path)
 
 
 def reject_git_metadata(
@@ -2196,69 +2192,6 @@ def _declared_corepack_manager(repo: Path) -> str | None:
         if manager in COREPACK_MANAGERS:
             return manager
     return None
-
-
-def synchronize_repository_pin(repo: Path, version: str) -> bool:
-    makefile = repo / "Makefile"
-    if not makefile.is_file():
-        return False
-    original = makefile.read_text(encoding="utf-8")
-    matches = tuple(REPOSITORY_VERSION_PIN.finditer(original))
-    if not matches:
-        return False
-    if len(matches) != 1:
-        msg = "repository Makefile must contain at most one STANDARDS_VERSION pin"
-        raise RolloutError(msg)
-    updated = REPOSITORY_VERSION_PIN.sub(rf"\g<1>{validate_version(version)}", original)
-    if updated == original:
-        return False
-    makefile.write_text(updated, encoding="utf-8")
-    return True
-
-
-def synchronize_repository_checker(repo: Path) -> bool:
-    makefile = repo / "Makefile"
-    project = repo / "python/pyproject.toml"
-    if not makefile.is_file() or not project.is_file():
-        return False
-    if "basedpyright" not in project.read_text(encoding="utf-8"):
-        return False
-    original = makefile.read_text(encoding="utf-8")
-    updated, count = PYRIGHT_COMMAND.subn(r"\g<indent>cd python && uv run basedpyright", original)
-    if count > 1:
-        msg = "repository Makefile contains multiple ambiguous Python typecheck commands"
-        raise RolloutError(msg)
-    if updated == original:
-        return False
-    makefile.write_text(updated, encoding="utf-8")
-    return True
-
-
-def remove_retired_lint_suppressions(repo: Path, runner: CommandRunner) -> frozenset[str]:
-    matched = runner.run(
-        ("git", "grep", "-lzE", "(eslint|oxlint)-disable", "--", "*.js", "*.jsx", "*.ts", "*.tsx"),
-        cwd=repo,
-        check=False,
-    )
-    if matched.returncode not in {0, 1}:
-        msg = "could not enumerate retired lint suppressions"
-        raise RolloutError(msg)
-    changed: set[str] = set()
-    for relative in (item for item in (matched.stdout or "").split("\0") if item):
-        path = repo / relative
-        original = path.read_text(encoding="utf-8")
-        lines: list[str] = []
-        for line in original.splitlines(keepends=True):
-            updated = line
-            if "eslint-disable" in updated or "oxlint-disable" in updated:
-                for selector in RETIRED_SARJ_RULES:
-                    updated = updated.replace(f", {selector}", "").replace(f"{selector}, ", "").replace(selector, "")
-            lines.append(updated)
-        rendered = "".join(lines)
-        if rendered != original:
-            path.write_text(rendered, encoding="utf-8")
-            changed.add(relative)
-    return frozenset(changed)
 
 
 def verification_output(result: subprocess.CompletedProcess[str]) -> str:
