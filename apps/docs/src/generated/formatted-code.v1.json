@@ -18359,7 +18359,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"ignoreTypeNames\": {\n      \"description\": \"Regular expression patterns for type names to leave unchanged.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"requireIdenticalShape\": {\n      \"description\": \"Require the schema output and declared type to have identical property shapes.\",\n      \"type\": \"boolean\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-zod-instant-schema": {
-      "sourceSha256": "d7150f9907daeaddd540f27b4ff13701e0d3902f1ef25eef965566a3b286a72d",
+      "sourceSha256": "55221d9bdcaac026ceeca80a8855061c1e2f1e8f5ce82b8fc8ee3570b6d30870",
       "examples": [
         {
           "expectedCount": 0,
