@@ -14,7 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import children as child_nodes
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._logging import LOG_METHODS, is_logger_expr
 from sarj_python_lint.rules._paths import is_test_path
 
@@ -38,6 +38,7 @@ _VALIDATION_METHODS: Final = frozenset(
         "validate_strings",
     }
 )
+_MODEL_VALIDATORS: Final = frozenset({"model_validate", "model_validate_json", "model_validate_strings"})
 _NON_MESSAGE_KEYWORDS: Final = frozenset({"exc_info", "stack_info", "stacklevel"})
 _BUILTINS: Final = frozenset(dir(builtins))
 _REJECTED_VALUE_KEYS: Final = frozenset({"input", "ctx"})
@@ -88,7 +89,8 @@ class NoValidationErrorTextInLog(Rule):
         remediation=(
             "Log `exc.error_count()` or selected fields such as each error's `loc` and `type`. "
             "`errors(include_input=False)` still carries custom messages and context that can repeat the value, "
-            "and `hide_input_in_errors=True` hides the input only from the error text, not from `errors()`."
+            "and `hide_input_in_errors=True` hides the input only from the error text, not from `errors()`. Setting it on "
+            "the validated model is enough for a log call that only attaches the traceback."
         ),
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
@@ -111,12 +113,18 @@ class NoValidationErrorTextInLog(Rule):
             (
                 "Errors require an ordinary handler for Pydantic ValidationError alone, with an unrebound exception "
                 "binding. A direct call on the imported Loguru logger must pass a literal message and a named field "
-                "containing direct str/repr or an errors() list with input enabled. Other detected forms warn."
+                "containing direct str/repr or an errors() list with input enabled. An attached traceback is an error when "
+                "the `try` body validates a direct BaseModel subclass of the same file that sets no config. Other detected forms warn."
             ),
             (
                 "A direct `exception()` call on the imported Loguru logger also warns in an ordinary handler for "
                 "ValidationError alone, bound or not, after visible or delegated validation, because the attached traceback "
                 "repeats the error text. Calls inside a nested `try` statement, function, lambda or generator are not reported."
+            ),
+            (
+                "An `except ValueError` handler is checked like one for ValidationError, which subclasses it, and only warns. "
+                "Its `try` body must call `model_validate`, `model_validate_json` or `model_validate_strings`, and no earlier "
+                "handler may catch ValidationError."
             ),
             (
                 "A log call that also passes the whole input of a native validation method is accepted as deliberate "
@@ -185,7 +193,7 @@ class NoValidationErrorTextInLog(Rule):
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if (
-            "ValidationError" not in context.symbol_source
+            not any(name in context.symbol_source for name in ("ValidationError", "ValueError"))
             or context.tree is None
             or context.generated
             or is_test_path(context.path)
@@ -195,10 +203,10 @@ class NoValidationErrorTextInLog(Rule):
         hides_text = "hide_input_in_errors" in context.source
         findings: list[Diagnostic] = []
         for handler in context.nodes(ast.ExceptHandler):
-            if not _catches_validation_error(handler.type, imports):
-                continue
             attempt = context.parents.get(handler)
-            if not isinstance(attempt, (ast.Try, ast.TryStar)):
+            if not isinstance(attempt, (ast.Try, ast.TryStar)) or not (
+                _catches_validation_error(handler.type, imports) or _catches_model_rejection(attempt, handler, imports)
+            ):
                 continue
             findings.extend(
                 diagnostic
@@ -228,7 +236,12 @@ def _handler_diagnostics(
             severity = _log_call_severity(context, handler, call, name, hides_text=hides_text)
             yield Diagnostic(context.path, call.lineno, call.col_offset + 1, code, message, severity=severity)
     if not hides_text and isinstance(attempt, ast.Try):
-        yield from _traceback_diagnostics(context, handler, code, inputs, reported)
+        severity = (
+            Severity.ERROR
+            if _catches_validation_error(handler.type, context.imports) and _validates_local_model(context, attempt)
+            else Severity.WARNING
+        )
+        yield from _traceback_diagnostics(context, handler, code, inputs, reported, severity=severity)
 
 
 def _delegated_diagnostics(
@@ -250,7 +263,7 @@ def _delegated_diagnostics(
             reported.add(call)
             yield Diagnostic(context.path, call.lineno, call.col_offset + 1, code, message, severity=Severity.WARNING)
     if renders_text:
-        yield from _traceback_diagnostics(context, handler, code, frozenset(), reported)
+        yield from _traceback_diagnostics(context, handler, code, frozenset(), reported, severity=Severity.WARNING)
 
 
 def _traceback_diagnostics(
@@ -259,6 +272,8 @@ def _traceback_diagnostics(
     code: str,
     inputs: frozenset[str],
     reported: Collection[ast.Call],
+    *,
+    severity: DiagnosticSeverity,
 ) -> Iterator[Diagnostic]:
     if not isinstance(handler.type, ast.Name | ast.Attribute):
         return
@@ -270,7 +285,7 @@ def _traceback_diagnostics(
                 call.col_offset + 1,
                 code,
                 _TRACEBACK_MESSAGE,
-                severity=Severity.WARNING,
+                severity=severity,
             )
 
 
@@ -294,7 +309,11 @@ def _traceback_logs(handler: ast.ExceptHandler, inputs: frozenset[str], imports:
 def _log_call_severity(
     context: PythonFileContext, handler: ast.ExceptHandler, call: ast.Call, name: str, *, hides_text: bool
 ) -> DiagnosticSeverity:
-    if not isinstance(context.parents.get(handler), ast.Try) or isinstance(handler.type, ast.Tuple):
+    if (
+        not isinstance(context.parents.get(handler), ast.Try)
+        or isinstance(handler.type, ast.Tuple)
+        or not _catches_validation_error(handler.type, context.imports)
+    ):
         return Severity.WARNING
     match call:
         case ast.Call(func=ast.Attribute(value=receiver, attr=method), args=[ast.Constant(value=str())]) if (
@@ -349,12 +368,57 @@ def _catches_validation_error(node: ast.expr | None, imports: ImportIndex) -> bo
             return False
 
 
-def _scope_walk(statements: Sequence[ast.stmt]) -> Iterator[ast.AST]:
+def _catches_model_rejection(attempt: ast.Try | ast.TryStar, handler: ast.ExceptHandler, imports: ImportIndex) -> bool:
+    match handler.type:
+        case ast.Name(id="ValueError") if imports.builtin_is_unshadowed("ValueError"):
+            earlier = attempt.handlers[: attempt.handlers.index(handler)]
+            return any(_model_validators(attempt.body)) and not any(
+                _catches_validation_error(other.type, imports) for other in earlier
+            )
+        case _:
+            return False
+
+
+def _model_validators(body: Sequence[ast.stmt]) -> Iterator[ast.expr]:
+    direct = [statement for statement in body if not isinstance(statement, _DEFERRED)]
+    for node in _scope_walk(direct, stop=_DEFERRED):
+        match node:
+            case ast.Call(func=ast.Attribute(value=model, attr=method)) if method in _MODEL_VALIDATORS:
+                yield model
+            case _:
+                pass
+
+
+def _validates_local_model(context: PythonFileContext, attempt: ast.Try) -> bool:
+    for model in _model_validators(attempt.body):
+        if not isinstance(model, ast.Name):
+            continue
+        match context.runtime_bindings.lookup(context.binding_inventory.scope(model), model.id):
+            case (ast.ClassDef(bases=[base], keywords=[], decorator_list=[], body=members),) if (
+                context.imports.resolves(base, sources=_PYDANTIC, symbol="BaseModel")
+                and not any(_configures_model(member) for member in members)
+            ):
+                return True
+            case _:
+                pass
+    return False
+
+
+def _configures_model(member: ast.stmt) -> bool:
+    return any(
+        (isinstance(node, ast.Name) and node.id == "model_config")
+        or (isinstance(node, ast.alias) and (node.asname or node.name) in {"model_config", "*"})
+        or (isinstance(node, ast.ClassDef) and node.name == "Config")
+        for node in walk_ast(member)
+    )
+
+
+def _scope_walk(statements: Sequence[ast.stmt], *, stop: tuple[type[ast.AST], ...] = _SCOPES) -> Iterator[ast.AST]:
     pending: list[ast.AST] = list(reversed(statements))
     while pending:
         node = pending.pop()
         yield node
-        pending.extend(reversed([child for child in child_nodes(node) if not isinstance(child, _SCOPES)]))
+        pending.extend(reversed([child for child in child_nodes(node) if not isinstance(child, stop)]))
 
 
 def _validated_inputs(body: Sequence[ast.stmt]) -> frozenset[str] | None:
