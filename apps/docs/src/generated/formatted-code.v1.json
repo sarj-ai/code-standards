@@ -28156,7 +28156,7 @@
       "optionsSchemaSource": null
     },
     "python:no-nonlocal-statement": {
-      "sourceSha256": "cd5ba711e4bbb16c1c0319a2ed067903d72b7e0e1cbae39a6d19dd9b6785f150",
+      "sourceSha256": "da1911a6117d6ca85fc0b968682cfec14116dee9c559dd4638dae586c07c8343",
       "examples": [
         {
           "expectedCount": 0,

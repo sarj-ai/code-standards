@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
+import itertools
 import json
 import os
 import re
@@ -467,29 +468,33 @@ def test_registration_error_removes_its_new_ticket(tmp_path: Path, monkeypatch: 
     assert not list(tmp_path.glob("wait-*.lock"))
 
 
+@dataclass(slots=True)
+class _Clock:
+    now: float = 0.0
+
+
 def test_short_metadata_contentions_share_the_report_cadence(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    clock = [0.0]
+    clock = _Clock()
     with (
         (tmp_path / "queue.lock").open("a+", encoding="utf-8") as held,
         (tmp_path / "slot-0.lock").open("a+", encoding="utf-8") as occupied,
     ):
         fcntl.flock(held, fcntl.LOCK_EX)
         fcntl.flock(occupied, fcntl.LOCK_EX)
-        queue_held = [True]
+        queue_states = itertools.cycle((fcntl.LOCK_UN, fcntl.LOCK_EX))
 
         def release_after_poll(seconds: float) -> None:
-            clock[0] += seconds
-            fcntl.flock(held, fcntl.LOCK_UN if queue_held[0] else fcntl.LOCK_EX)
-            queue_held[0] = not queue_held[0]
-            if clock[0] >= 1:
+            clock.now += seconds
+            fcntl.flock(held, next(queue_states))
+            if clock.now >= 1:
                 fcntl.flock(occupied, fcntl.LOCK_UN)
 
         monkeypatch.setattr(  # sarj-noqa: SARJ445 -- Isolate native polling while releasing real lock contention.
             admission,
             "time",
-            SimpleNamespace(monotonic=lambda: clock[0], sleep=release_after_poll, time_ns=time.time_ns),
+            SimpleNamespace(monotonic=lambda: clock.now, sleep=release_after_poll, time_ns=time.time_ns),
         )
         with check_slot(
             {
@@ -498,20 +503,20 @@ def test_short_metadata_contentions_share_the_report_cadence(
                 "SARJ_LOCAL_CHECK_WAIT_SECONDS": "10",
             }
         ):
-            assert clock[0] >= 1
+            assert clock.now >= 1
     assert capsys.readouterr().err.count("waiting for admission metadata lock") == 1
 
 
 def test_a_long_wait_reports_less_often_but_at_least_every_five_minutes(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    clock = [0.0]
+    clock = _Clock()
 
     def advance(seconds: float) -> None:
-        clock[0] += seconds
+        clock.now += seconds
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- A fake clock turns a quarter hour of real polling into milliseconds.
-        admission, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=advance, time_ns=time.time_ns)
+        admission, "time", SimpleNamespace(monotonic=lambda: clock.now, sleep=advance, time_ns=time.time_ns)
     )
     with (tmp_path / "slot-0.lock").open("a+", encoding="utf-8") as occupied:
         fcntl.flock(occupied, fcntl.LOCK_EX)
@@ -559,16 +564,16 @@ def test_expired_positive_budget_does_not_admit_even_when_metadata_is_free(
 def test_budget_expiring_during_metadata_scan_does_not_acquire_a_free_slot(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    clock = [0.0]
+    clock = _Clock()
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- Isolate the consumer's clock while exercising real admission locks.
-        admission, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=time.sleep, time_ns=time.time_ns)
+        admission, "time", SimpleNamespace(monotonic=lambda: clock.now, sleep=time.sleep, time_ns=time.time_ns)
     )
     original = fcntl.flock
 
     def expire_during_metadata(handle: int | TextIO, operation: int) -> None:
         original(handle, operation)
         if operation == fcntl.LOCK_EX | fcntl.LOCK_NB and list(tmp_path.glob("wait-*.lock")):
-            clock[0] = 1
+            clock.now = 1
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- Advance native time at the real metadata-lock acquisition boundary.
         fcntl, "flock", expire_during_metadata
@@ -584,9 +589,9 @@ def test_budget_expiring_during_metadata_scan_does_not_acquire_a_free_slot(
 def test_budget_expiring_at_an_occupied_slot_does_not_acquire_a_later_free_slot(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    clock = [0.0]
+    clock = _Clock()
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- Isolate the consumer's clock while exercising real admission locks.
-        admission, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=time.sleep, time_ns=time.time_ns)
+        admission, "time", SimpleNamespace(monotonic=lambda: clock.now, sleep=time.sleep, time_ns=time.time_ns)
     )
     original = fcntl.flock
 
@@ -594,7 +599,7 @@ def test_budget_expiring_at_an_occupied_slot_does_not_acquire_a_later_free_slot(
         try:
             original(handle, operation)
         except BlockingIOError:
-            clock[0] = 1
+            clock.now = 1
             raise
 
     with (tmp_path / "slot-0.lock").open("a+", encoding="utf-8") as occupied:
