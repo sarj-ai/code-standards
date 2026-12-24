@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import ast
-from typing import TYPE_CHECKING, Final, NamedTuple, final, override
+import builtins
+from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
@@ -17,6 +18,7 @@ from sarj_python_lint.rule_base import (
     TextEdit,
 )
 from sarj_python_lint.rules._alias_structures import module_aliases, project_aliases_for_names, structure
+from sarj_python_lint.rules._annotation_semantics import module_rebindings
 from sarj_python_lint.rules._definition_equality import DefinitionComparer
 from sarj_python_lint.rules._first_party import distribution_root
 from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
@@ -28,7 +30,6 @@ from sarj_python_lint.rules._suppression_comments import comment_lines
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
-    from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._alias_structures import AliasDefinition
@@ -67,9 +68,10 @@ class NoDuplicateTypeAlias(ProjectRule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             "Compares module-level aliases (type statements, TypeAlias annotations and plain assignments of Annotated, Optional or Union) in non-test, non-generated modules of the analyzed project. Imported names are compared by their qualified origin and keyword order is ignored.",
-            "Both the name and the structure must match: differently named aliases with equal structure can mark distinct domains, such as two NewType-like identifiers over the same constraint. A module-level name inside the alias is followed to its definition, so aliases over different local validators do not match. Literal aliases are left to prefer-named-literal-alias.",
-            "One copy is treated as the shared one: the copy the most other copies can import, then the one the most of them already import from, then the first by dotted module name. A copy is not reported when its distribution does not declare a dependency on the shared one's, or when the shared one is in another `scripts` directory. An import cycle through a third module is not detected.",
-            "The safe autofix applies when the module already has a top-level `from` import of the shared module above the copy, both are written as the same kind of statement, the module uses the alias, and no comment touches the copy. It adds the name to that import and deletes the copy; imports the copy leaves unused are for the unused-import rule.",
+            "Both the name and the structure must match: differently named aliases with equal structure can mark distinct domains, such as two NewType-like identifiers over the same constraint. A module-level name inside the alias is followed to its definition when it has one plain definition; relative and wildcard imports and names bound in other ways are compared as written. Literal aliases are left to prefer-named-literal-alias.",
+            "Copies are ordered so that a module comes after the copies it already imports from and after those only it can import, then by dotted module name. Each copy after the first is reported with an earlier one it can import, so a chain of distributions can name more than one home. An import cycle through a third module is not detected.",
+            "A module can import a copy it already imports from, one in its own distribution, or one in a distribution its [project] dependencies declare. A nested pyproject.toml marks a separate distribution. A copy in a `scripts` directory is offered only to modules in that directory. Otherwise the copy is not reported.",
+            "The safe autofix adds the name to an existing top-level `from` import of the shared module and deletes the copy. It applies when both copies are the same kind of statement, every name in the alias is a builtin or an absolute import, the shared module does not import from this one, the alias is public and used here, and no comment or docstring touches it. Imports it leaves unused are for the unused-import rule.",
         ),
         examples={
             "redeclared-alias": RuleExample(
@@ -146,21 +148,18 @@ class NoDuplicateTypeAlias(ProjectRule):
                     self.code,
                     f"This alias repeats `{name}` from `{shared.module}`; import that definition instead of redeclaring it.",
                     severity=Severity.ERROR,
-                    fixes=_import_fix(context, context.tree, statement, shared),
+                    fixes=_import_fix(context, context.tree, statement, shared)
+                    if homes.replaceable(statement, value, shared, unit.module)
+                    else (),
                 )
             )
         return findings
 
 
-class _Rank(NamedTuple):
-    unable_to_import: int
-    importers: int
-    module: str
-
-
 @final
 class _Homes:
     def __init__(self, context: PythonFileContext, project: ProjectIndexSet) -> None:
+        self._context = context
         self._session = context.session
         self._project = project
         self._comparer = DefinitionComparer(project)
@@ -173,31 +172,65 @@ class _Homes:
             for item in copies
             if item is own or (item.module != module and self._comparer.same_definition(own.path, item.path, own.name))
         ]
-        ranked = sorted(same, key=lambda item: self._rank(item, same))
-        return next((item for item in ranked[: ranked.index(own)] if self._can_import(own.path, item.path)), None)
+        homes = [item for item in self._before(own, same) if self._can_import(own, item)]
+        return next((item for item in homes if self._imports_from(own, item)), homes[0] if homes else None)
 
-    def _rank(self, item: AliasDefinition, copies: Sequence[AliasDefinition]) -> _Rank:
-        others = [other for other in copies if other is not item]
-        return _Rank(
-            sum(not self._can_import(other.path, item.path) for other in others),
-            -sum(self._imports_from(other.path, item.module) for other in others),
-            item.module,
+    def _before(self, own: AliasDefinition, copies: Sequence[AliasDefinition]) -> list[AliasDefinition]:
+        earlier: list[AliasDefinition] = []
+        pending = sorted(copies, key=lambda item: item.module)
+        while (following := self._first(pending)) is not own:
+            earlier.append(following)
+            pending = [item for item in pending if item is not following]
+        return earlier
+
+    def _first(self, pending: Sequence[AliasDefinition]) -> AliasDefinition:
+        return next((item for item in pending if not any(self._follows(item, other) for other in pending)), pending[0])
+
+    def _follows(self, copy: AliasDefinition, other: AliasDefinition) -> bool:
+        return (self._can_import(copy, other) and not self._can_import(other, copy)) or (
+            self._imports_from(copy, other) and not self._imports_from(other, copy)
         )
 
-    def _can_import(self, path: Path, shared: Path) -> bool:
-        if shared.parent.name == "scripts" and path.parent != shared.parent:
+    def _can_import(self, copy: AliasDefinition, shared: AliasDefinition) -> bool:
+        if self._imports_from(copy, shared):
+            return True
+        if shared.path.parent.name == "scripts" and copy.path.parent != shared.path.parent:
             return False
         facts = self._session.first_party
-        own = distribution_root(path, facts=facts)
+        own = distribution_root(copy.path, facts=facts)
         return (
             own is None
-            or own == distribution_root(shared, facts=facts)
-            or self._session.nominal_project.owns_source(path, shared, facts)
+            or own == distribution_root(shared.path, facts=facts)
+            or self._session.nominal_project.owns_source(copy.path, shared.path, facts)
         )
 
-    def _imports_from(self, path: Path, module: str) -> bool:
-        unit = self._project.unit(path)
-        return unit is not None and any(reference.module == module for reference in unit.imports.values())
+    def _imports_from(self, copy: AliasDefinition, shared: AliasDefinition) -> bool:
+        unit = self._project.unit(copy.path)
+        return unit is not None and any(reference.module == shared.module for reference in unit.imports.values())
+
+    def replaceable(self, copy: ast.stmt, value: ast.expr, shared: AliasDefinition, module: str) -> bool:
+        unit = self._project.unit(shared.path)
+        return (
+            type(copy) is type(shared.node)
+            and unit is not None
+            and unit.tree is not None
+            and self._context.tree is not None
+            and all(reference.module != module for reference in unit.imports.values())
+            and _outside_names_only(value, self._context.tree)
+            and _outside_names_only(value, unit.tree)
+        )
+
+
+def _outside_names_only(value: ast.expr, tree: ast.Module) -> bool:
+    imports = ImportIndex.from_tree(tree, module_scope_only=True)
+    rebound = module_rebindings(tree)
+    wildcard = any(isinstance(statement, ast.ImportFrom) and statement.names[0].name == "*" for statement in tree.body)
+    return not wildcard and all(
+        node.id not in rebound
+        and (node.id in imports.bindings or (node.id in vars(builtins) and imports.builtin_is_unshadowed(node.id)))
+        for node in ast.walk(value)
+        if isinstance(node, ast.Name)
+    )
 
 
 def _project(context: PythonFileContext, tree: ast.Module, names: frozenset[str]) -> ProjectIndexSet | None:
@@ -236,7 +269,7 @@ def _import_fix(
     if (
         source is None
         or end == len(context.source_lines)
-        or type(copy) is not type(shared.node)
+        or shared.name.startswith("_")
         or not any(node.id == shared.name and isinstance(node.ctx, ast.Load) for node in context.nodes(ast.Name))
         or not _alone(context, tree, copy, end)
     ):
@@ -255,8 +288,9 @@ def _import_fix(
 def _alone(context: PythonFileContext, tree: ast.Module, copy: ast.stmt, end: int) -> bool:
     comments = comment_lines(tuple(context.source_lines))
     return not any(line in comments for line in range(copy.lineno - 1, end + 1)) and not any(
-        statement is not copy and statement.lineno <= end and (statement.end_lineno or 0) >= copy.lineno
-        for statement in tree.body
+        (statement is not copy and statement.lineno <= end and (statement.end_lineno or 0) >= copy.lineno)
+        or (previous is copy and isinstance(statement, ast.Expr))
+        for previous, statement in zip((None, *tree.body), tree.body, strict=False)
     )
 
 

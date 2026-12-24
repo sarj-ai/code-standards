@@ -142,3 +142,53 @@ _USE = "def verify(token: NonEmptyStr) -> None: ...\n"
 def test_offers_no_fix_when_the_import_may_not_replace_the_copy(tmp_path: Path, copy: str) -> None:
     findings = _diagnostics(tmp_path, {"app/types.py": f"{_NON_EMPTY}Name = str\n", "app/verifier.py": copy})
     assert [item.fixes for item in findings] == [()]
+
+
+@pytest.mark.parametrize(
+    ("shared", "copy"),
+    [
+        ("LOW, HIGH = 1, 5\n", "LOW, HIGH = 2, 9\n"),
+        ("from app.first import *\n", "from app.second import *\n"),
+        ("from .first import LOW, HIGH\n", "from .second import LOW, HIGH\n"),
+        ("class LOW: ...\nHIGH = 5\n", "class LOW: ...\nHIGH = 5\n"),
+    ],
+    ids=["unpacked", "wildcard", "relative", "class"],
+)
+def test_offers_no_fix_when_the_alias_uses_a_module_name(tmp_path: Path, shared: str, copy: str) -> None:
+    alias = (
+        "from typing import Annotated\nfrom pydantic import StringConstraints\n{}"
+        "Size = Annotated[str, StringConstraints(min_length=LOW, max_length=HIGH)]\n"
+    )
+    files = {
+        "app/types.py": f"{alias.format(shared)}Name = str\n",
+        "app/verifier.py": f"from app.types import Name\n{alias.format(copy)}def verify(size: Size) -> None: ...\n",
+    }
+    assert [item.fixes for item in _diagnostics(tmp_path, files)] == [()]
+
+
+def test_offers_no_fix_when_the_shared_module_imports_the_copy(tmp_path: Path) -> None:
+    files = {
+        "app/types.py": f"Name = str\nfrom app.verifier import verify\n{_NON_EMPTY}",
+        "app/verifier.py": f"from app.types import Name\n{_NON_EMPTY}{_USE}",
+    }
+    assert [item.fixes for item in _diagnostics(tmp_path, files)] == [()]
+
+
+def test_never_names_a_home_that_imports_the_copy(tmp_path: Path) -> None:
+    files = {
+        "app/a.py": f"{_NON_EMPTY}X = str\n",
+        "app/b.py": f"from app.a import X\n{_NON_EMPTY}Y = str\n",
+        "app/c.py": f"from app.b import Y\n{_NON_EMPTY}",
+        "app/d.py": f"from app.b import Y\n{_NON_EMPTY}",
+    }
+    assert [path for path, _, _ in _project(tmp_path, files)] == ["app/b.py", "app/c.py", "app/d.py"]
+
+
+def test_reports_each_copy_along_a_chain_of_distributions(tmp_path: Path) -> None:
+    for name, dependency in (("aleaf", "'mid'"), ("mid", "'zbase'"), ("zbase", "")):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "pyproject.toml").write_text(
+            f'[project]\nname = "{name}"\ndependencies = [{dependency}]\n', encoding="utf-8"
+        )
+    files = {f"{name}/{name}/types.py": _NON_EMPTY for name in ("aleaf", "mid", "zbase")}
+    assert [path for path, _, _ in _project(tmp_path, files)] == ["aleaf/aleaf/types.py", "mid/mid/types.py"]
