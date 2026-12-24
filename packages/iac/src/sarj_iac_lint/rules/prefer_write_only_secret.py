@@ -59,7 +59,11 @@ class PreferWriteOnlySecret(Rule):
         ),
         remediation=(
             "Write the value with secret_data_wo and secret_data_wo_version, and declare generators as ephemeral "
-            '"random_password" (or ephemeral "tls_private_key") so the value never reaches state.'
+            '"random_password" (or ephemeral "tls_private_key") so the value never reaches state. An ephemeral generator '
+            "returns a new value on every run. To keep a secret that is in use, first apply secret_data_wo with the managed "
+            "generator still in place, then make the generator ephemeral and leave secret_data_wo_version unchanged; a "
+            "changed value is written only when that version changes. Give other resources the stored value through "
+            'ephemeral "google_secret_manager_secret_version", not the generator.'
         ),
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
@@ -137,7 +141,9 @@ class PreferWriteOnlySecret(Rule):
                         block.col,
                         self.code,
                         f'{kind}.{name} saves its result in Terraform state; declare it as ephemeral "{kind}" and '
-                        "pass the result to a write-only argument such as secret_data_wo",
+                        "pass the result to a write-only argument such as secret_data_wo. An ephemeral value is new on every "
+                        "run: to keep a secret in use, first apply secret_data_wo with this resource still in place, then "
+                        "make it ephemeral without changing secret_data_wo_version",
                         severity=DefaultLevel.ERROR,
                     )
                 )
