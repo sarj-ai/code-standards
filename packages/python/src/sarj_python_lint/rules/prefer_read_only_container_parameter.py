@@ -268,7 +268,7 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                 "(`get`/`items`/`keys`/`values`, "
                 "`index`/`count`), an argument to a reading builtin (`bool`, `len`, `sorted`, `any`, `tuple`, ...) or to "
                 "`str.join`, an argument to a reading standard-library call (`dict.fromkeys`, `collections.Counter`, "
-                "`itertools`, `math.fsum`, `math.prod`, and for a `Sequence` `random.choice`, `random.choices` and "
+                "most `itertools` functions, `math.fsum`, `math.prod`, and for a `Sequence` `random.choice`, `random.choices` and "
                 "`random.sample`), tuple unpacking (`first, second = items`), the subject of a `match` whose cases are "
                 "sequence or mapping patterns followed by `case _`, an argument to a read-only set method "
                 "(`isdisjoint`, `issubset`, `issuperset`, `union`, `intersection`, `difference`, `symmetric_difference`) "
@@ -291,7 +291,7 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                 "`@abstractmethod` are allowed on such a method."
             ),
             (
-                "Any other use keeps the rule silent: passing it to any other function, returning or storing it, "
+                "Any other use keeps the rule silent: passing it to any other function, comparing it in a many-argument `max` or `min`, returning or storing it, "
                 "equality tests (a tuple never equals a list), formatting it, rebinding it, or an unused parameter. "
                 "Functions with other decorators (routes, validators, tool registrations that read annotations), "
                 "Protocol members, stubs, and parameters with a non-None default are skipped."
@@ -317,7 +317,7 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                 "`set` to `Collection`) when the target ABC is already imported at module level from "
                 "`collections.abc` or `typing` (or under `TYPE_CHECKING` when `from __future__ import annotations` "
                 "is present) and unshadowed in the function scope and PEP 695 type "
-                "parameters. It applies only to module-level functions, functions nested directly in a function, "
+                "parameters. It applies only to module-level functions, functions nested directly in a function and only called, "
                 "`@staticmethod` methods, private methods, or methods on `@final`, private, or non-subclassed "
                 "classes; it bails out when replacing an imported container would leave an unused "
                 "import, when `__annotations__`, `get_type_hints`, `get_annotations`, or `inspect.signature` is "
@@ -1135,8 +1135,10 @@ def _allows_autofix_owner(
     local_bases: frozenset[str],
 ) -> bool:
     owner = context.parents.get(function)
-    if owner is tree or isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef):
+    if owner is tree:
         return True
+    if isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef):
+        return _only_called(function.name, context)
     if not isinstance(owner, ast.ClassDef):
         return False
     if any(_is_staticmethod_decorator(decorator, names) for decorator in function.decorator_list) or _is_private_name(
@@ -1156,6 +1158,13 @@ def _allows_autofix_owner(
         project is not None
         and context.parents.get(owner) is tree
         and _project_class_not_subclassed(context, project, owner.name)
+    )
+
+
+def _only_called(name: str, context: PythonFileContext) -> bool:
+    return all(
+        isinstance(call := context.parents.get(read), ast.Call) and call.func is read
+        for read in context.binding_inventory.reads.get(name, ())
     )
 
 

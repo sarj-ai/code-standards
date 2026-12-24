@@ -853,6 +853,10 @@ def test_autofix_respects_suppression_and_unicode_separator(tmp_path: Path) -> N
             id="inspect-signature-reference",
         ),
         pytest.param(
+            "from collections.abc import Callable, Sequence\n\n\ndef outer() -> list[Callable[[list[str]], int]]:\n    def inner(items: list[str]) -> int:\n        return len(items)\n\n    found = [inner]\n    return found\n",
+            id="nested-function-stored",
+        ),
+        pytest.param(
             "from collections.abc import Mapping\nimport typing\n\n\ndef lookup(\n    key: str,\n    labels: typing  # keep\n    .Dict[str, str],\n    fallback: typing.Optional[str],\n) -> str | None:\n    return labels.get(key) or fallback\n",
             id="comment-inside-container-head",
         ),
