@@ -75,8 +75,21 @@ def test_terraform_returns_the_original_text_for_every_fix(tmp_path: Path) -> No
         r'"[\"<token>\"]"',
         r'"[\"$${name}\"]"',
         r'"[\"x\",1.50]"',
+        rf'"[\"x\",{10**160 + 7}]"',
+        '"{\\"e\u0301\\":1,\\"f\\":2}"',
+        rf'"{"[" * 1000}\"x\"{"]" * 1000}"',
     ],
-    ids=["spaces", "key-order", "duplicate-key", "html-escapes", "literal-template", "float"],
+    ids=[
+        "spaces",
+        "key-order",
+        "duplicate-key",
+        "html-escapes",
+        "literal-template",
+        "float",
+        "big-integer",
+        "decomposed-key",
+        "deep-nesting",
+    ],
 )
 def test_text_that_jsonencode_would_change_is_reported_but_not_fixed(tmp_path: Path, value: str) -> None:
     assert _count(tmp_path, _local(value)) == 1
@@ -96,6 +109,10 @@ def test_text_that_jsonencode_would_change_is_reported_but_not_fixed(tmp_path: P
         _local(r'{ "[\"key\"]" : 1 }'),
         _local('<<-EOT\n    ["a"]\n  EOT'),
         'variable "origins" {\n  default = "[\\"a\\"]"\n}\n',
+        'output "origins" {\n  description = "[\\"a\\"]"\n  value       = 1\n}\n',
+        'output "x" {\n  value       = 1\n  description = (\n    "[\\"a\\"]"\n  )\n}\n',
+        'moved {\n  from = terraform_data.x["[\\"a\\"]"]\n  to   = terraform_data.y["[\\"a\\"]"]\n}\n',
+        'resource "terraform_data" "x" {\n  depends_on = [terraform_data.y[0]["[\\"a\\"]"]]\n}\n',
     ],
     ids=[
         "selector",
@@ -108,6 +125,10 @@ def test_text_that_jsonencode_would_change_is_reported_but_not_fixed(tmp_path: P
         "colon-key",
         "heredoc",
         "variable-default",
+        "output-description",
+        "wrapped-output-description",
+        "moved-address",
+        "index",
     ],
 )
 def test_other_strings_are_untouched(tmp_path: Path, source: str) -> None:
@@ -120,6 +141,16 @@ def test_a_conditional_branch_is_reported(tmp_path: Path) -> None:
 
     assert _count(tmp_path, source) == 2
     assert _fix(source) == _local('var.on ? jsonencode(["a"]) : jsonencode(["b"])')
+
+
+def test_lists_and_output_values_are_reported(tmp_path: Path) -> None:
+    source = 'output "x" {\n  description = "JSON"\n  value       = ["[\\"a\\"]", "[\\"b\\"]"]\n}\n'
+
+    assert _count(tmp_path, source) == 2
+    assert (
+        _fix(source)
+        == 'output "x" {\n  description = "JSON"\n  value       = [jsonencode(["a"]), jsonencode(["b"])]\n}\n'
+    )
 
 
 def test_only_terraform_files_are_checked() -> None:

@@ -1225,7 +1225,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-escaped-json": {
-      "sourceSha256": "747f153ff1241c22855c135f5183e69c8e8cff9924de80689fa263c3e36613f7",
+      "sourceSha256": "6164bad355c841253cdcdb0de2ba7bd2dbdb6dc86d8968e133b4a0807fa859e3",
       "examples": [
         {
           "expectedCount": 1,
