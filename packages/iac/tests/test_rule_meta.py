@@ -19,7 +19,9 @@ if TYPE_CHECKING:
 
 MIN_DESCRIPTION_LEN = 10
 MIXED_LEVEL_RULES = frozenset({"no-environment-conditional"})
-MODULE_GRAPH_RULES = frozenset({"no-unused-module-default", "no-unused-module-inputs", "no-unused-module-outputs"})
+MODULE_GRAPH_RULES = frozenset(
+    {"no-delayed-module-reads", "no-unused-module-default", "no-unused-module-inputs", "no-unused-module-outputs"}
+)
 
 
 @pytest.mark.parametrize("rule_id", sorted(REGISTRY))

@@ -24,10 +24,19 @@ class UnusedModuleInput:
 
 
 @dataclass(frozen=True, slots=True)
+class DelayedModuleReads:
+    path: str
+    name: str
+    line: int
+    data_sources: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ModuleConsumers:
     outputs: tuple[UnusedModuleOutput, ...]
     inputs: tuple[UnusedModuleInput, ...] | None
     unused_defaults: tuple[UnusedModuleInput, ...] | None
+    delayed_reads: tuple[DelayedModuleReads, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -42,6 +51,8 @@ class _Output:
 class _Call:
     target: str | None
     arguments: Mapping[str, str]
+    path: str
+    ordering_line: int | None
 
 
 @dataclass(slots=True)
@@ -52,6 +63,7 @@ class _Module:
     outputs: dict[str, _Output] = field(default_factory=dict)
     locals: dict[str, str] = field(default_factory=dict)
     calls: dict[str, _Call] = field(default_factory=dict)
+    data_sources: list[str] = field(default_factory=list)
     sinks: list[str] = field(default_factory=list)
     backend: bool = False
 
@@ -109,9 +121,36 @@ def module_consumers(
     modules = _modules(sources)
     flow = _Flow(modules, frozenset(external_outputs), _closed_world(modules, internal_modules))
     outputs = flow.unused()
+    delayed_reads = _delayed_reads(modules)
     if any(is_terraform_override(PurePosixPath(path)) for path in sources) or not _complete_inputs(modules):
-        return ModuleConsumers(outputs, inputs=None, unused_defaults=None)
-    return ModuleConsumers(outputs, _unused_inputs(flow), _unused_defaults(modules, _tested_modules(sources)))
+        return ModuleConsumers(outputs, inputs=None, unused_defaults=None, delayed_reads=delayed_reads)
+    return ModuleConsumers(
+        outputs, _unused_inputs(flow), _unused_defaults(modules, _tested_modules(sources)), delayed_reads
+    )
+
+
+def _delayed_reads(modules: Mapping[str, _Module]) -> tuple[DelayedModuleReads, ...]:
+    return tuple(
+        DelayedModuleReads(call.path, name, call.ordering_line, data_sources)
+        for module in modules.values()
+        for name, call in module.calls.items()
+        if call.ordering_line is not None
+        and call.target is not None
+        and (data_sources := _data_sources(modules, call.target))
+    )
+
+
+def _data_sources(modules: Mapping[str, _Module], directory: str) -> tuple[str, ...]:
+    module = modules[directory]
+    return (
+        *module.data_sources,
+        *(
+            f"module.{name}.{address}"
+            for name, call in module.calls.items()
+            if call.target is not None
+            for address in _data_sources(modules, call.target)
+        ),
+    )
 
 
 def _modules(sources: Mapping[str, str]) -> dict[str, _Module]:
@@ -219,6 +258,8 @@ def _collect(module: _Module, block: _hcl.Block, *, path: str, directory: str) -
             module.sinks.extend(_validation_expressions(block))
         case _:
             module.sinks.extend(_sinks(block))
+            if block.type == "data":
+                module.data_sources.append(".".join(("data", *block.labels)))
             if block.type == "terraform":
                 module.backend |= _declares_backend(block)
 
@@ -324,7 +365,7 @@ def _add_call(module: _Module, block: _hcl.Block, *, path: str, directory: str) 
     arguments = {
         attribute.name: attribute.value for attribute in block.attributes if attribute.name not in _META_ARGUMENTS
     }
-    module.calls[name] = _Call(target, arguments)
+    module.calls[name] = _Call(target, arguments, path, _ordering_line(block))
     module.sinks.extend(attribute.value for attribute in block.attributes if attribute.name in {"count", "for_each"})
     module.sinks.extend(
         expression
@@ -334,6 +375,11 @@ def _add_call(module: _Module, block: _hcl.Block, *, path: str, directory: str) 
     )
     if target is None:
         module.sinks.extend(arguments.values())
+
+
+def _ordering_line(block: _hcl.Block) -> int | None:
+    ordering = block.attribute("depends_on")
+    return None if ordering is None or _hcl.tokens(ordering.value) == ("[", "]") else ordering.line
 
 
 def _sinks(block: _hcl.Block) -> tuple[str, ...]:

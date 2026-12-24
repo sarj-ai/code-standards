@@ -128,7 +128,13 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
 }
 _RATCHET_SEARCH_SPAN = 10_000
 _IAC_PROJECT_RULES = frozenset(
-    {"no-unused-module-outputs", "no-unused-module-inputs", "no-unused-module-default", "no-dead-environment-input"}
+    {
+        "no-dead-environment-input",
+        "no-delayed-module-reads",
+        "no-unused-module-default",
+        "no-unused-module-inputs",
+        "no-unused-module-outputs",
+    }
 )
 
 
@@ -1118,6 +1124,7 @@ def _iac_project_report(root: Path, *, staged: bool, rule_ids: frozenset[str], r
         store_cached_project_report(snapshot, rule_ids, empty_report, evidence_paths=())
         return empty_report
     from sarj_iac_lint.rules.no_dead_environment_input import NoDeadEnvironmentInput  # ruff: ignore[import-outside-top-level] -- selected complete-project assignment analysis.
+    from sarj_iac_lint.rules.no_delayed_module_reads import NoDelayedModuleReads  # ruff: ignore[import-outside-top-level] -- selected complete-project ordering analysis.
     from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault  # ruff: ignore[import-outside-top-level] -- selected complete-project default analysis.
     from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs  # ruff: ignore[import-outside-top-level] -- selected complete-project input analysis.
     from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs  # ruff: ignore[import-outside-top-level] -- selected complete-project semantic analysis.
@@ -1137,7 +1144,13 @@ def _iac_project_report(root: Path, *, staged: bool, rule_ids: frozenset[str], r
     metadata = native_metadata(
         {
             rule.id: rule
-            for rule in (NoUnusedModuleOutputs, NoUnusedModuleInputs, NoUnusedModuleDefault, NoDeadEnvironmentInput)
+            for rule in (
+                NoUnusedModuleOutputs,
+                NoUnusedModuleInputs,
+                NoUnusedModuleDefault,
+                NoDelayedModuleReads,
+                NoDeadEnvironmentInput,
+            )
         }
     )
     resolved_paths = {path: path for path in documents}
@@ -1170,13 +1183,16 @@ def _iac_project_report(root: Path, *, staged: bool, rule_ids: frozenset[str], r
 
 def _iac_consumer_findings(root: Path, selected: ModuleOutputSources, rule_ids: frozenset[str]) -> _ProjectFindings:
     from sarj_iac_lint.module_outputs import module_consumers  # ruff: ignore[import-outside-top-level] -- share one complete project graph across input and output rules.
+    from sarj_iac_lint.rules.no_delayed_module_reads import NoDelayedModuleReads  # ruff: ignore[import-outside-top-level] -- selected complete-project ordering analysis.
     from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault  # ruff: ignore[import-outside-top-level] -- selected complete-project default analysis.
     from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs  # ruff: ignore[import-outside-top-level] -- selected complete-project input analysis.
     from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs  # ruff: ignore[import-outside-top-level] -- preserve the existing required output policy.
 
     native: list[_NativeDiagnostic] = []
     issues: list[ExecutionIssue] = []
-    if rule_ids.isdisjoint({NoUnusedModuleOutputs.id, NoUnusedModuleInputs.id, NoUnusedModuleDefault.id}):
+    if rule_ids.isdisjoint(
+        {NoUnusedModuleOutputs.id, NoUnusedModuleInputs.id, NoUnusedModuleDefault.id, NoDelayedModuleReads.id}
+    ):
         return _ProjectFindings((), ())
     consumers = module_consumers(
         {path.as_posix(): source for path, source in (*selected.sources.items(), *selected.tests.items())},
@@ -1197,4 +1213,6 @@ def _iac_consumer_findings(root: Path, selected: ModuleOutputSources, rule_ids: 
         native.extend(NoUnusedModuleInputs.diagnostics(root, consumers.inputs, selected.sources))
     if NoUnusedModuleDefault.id in rule_ids and consumers.unused_defaults is not None:
         native.extend(NoUnusedModuleDefault.diagnostics(root, consumers.unused_defaults, selected.sources))
+    if NoDelayedModuleReads.id in rule_ids:
+        native.extend(NoDelayedModuleReads.diagnostics(root, consumers.delayed_reads, selected.sources))
     return _ProjectFindings(tuple(native), tuple(issues))

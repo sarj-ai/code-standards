@@ -91,6 +91,14 @@
       "outcome": "Introduce at WARNING without autofix, as every new rule; the API rejects every reported policy, so promote to ERROR after one release. Removing the attribute or setting a duration is a choice a fixer cannot make."
     },
     {
+      "task": "rule-audit/iac/no-delayed-module-reads",
+      "family": "iac",
+      "ruleId": "no-delayed-module-reads",
+      "state": "pending",
+      "evidence": "Seeded from the release plans of one consumer: 6 of 7 plans read the same 14 secrets only during apply and showed three unchanged Kubernetes objects as changed, because two module calls list other modules in depends_on. A minimal configuration shows the same on Terraform 1.16 and 1.17, also through a nested module, and not when the call passes an attribute instead. On three consumer heads SARJ271 reports 5 module calls; all were read. Labeled near misses: modules without data sources, an empty list, data sources inside check blocks, ephemeral values and external modules.",
+      "outcome": "Introduce at WARNING without autofix: only the author knows which resource needs the order."
+    },
+    {
       "task": "rule-audit/iac/no-escaped-json",
       "family": "iac",
       "ruleId": "no-escaped-json",

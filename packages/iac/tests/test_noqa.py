@@ -8,6 +8,7 @@ from sarj_iac_lint.__main__ import analyze, main
 from sarj_iac_lint._hcl import suppression_comment_lines
 from sarj_iac_lint.rule_base import ExampleOutcome, is_suppressed
 from sarj_iac_lint.rules import REGISTRY
+from sarj_iac_lint.rules.no_delayed_module_reads import NoDelayedModuleReads
 from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
 from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault
 from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs
@@ -441,7 +442,13 @@ def test_noqa_requires_complete_directive_codes(
         rule_id
         for rule_id in REGISTRY
         if rule_id
-        not in {NoTerraformComments.id, NoUnusedModuleOutputs.id, NoUnusedModuleInputs.id, NoUnusedModuleDefault.id}
+        not in {
+            NoDelayedModuleReads.id,
+            NoTerraformComments.id,
+            NoUnusedModuleOutputs.id,
+            NoUnusedModuleInputs.id,
+            NoUnusedModuleDefault.id,
+        }
     ),
 )
 @pytest.mark.parametrize("selected", [False, True])

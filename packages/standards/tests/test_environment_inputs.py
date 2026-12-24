@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 _INPUT_RULE = "iac:no-unused-module-inputs"
 _DEFAULT_RULE = "iac:no-unused-module-default"
+_READS_RULE = "iac:no-delayed-module-reads"
 _TFVARS_RULE = "iac:no-dead-environment-input"
 
 
@@ -106,6 +107,20 @@ def test_unused_defaults_need_no_module_list_and_report_an_incomplete_graph(tmp_
     _git(tmp_path, "add", ".")
     report = analyze([], root=tmp_path, staged=True, use_guard_contracts=False, rule_selection=selection)
     assert [issue.kind for issue in report.issues] == ["module-input-consumer-incomplete"]
+
+
+def test_delayed_module_reads_survive_an_incomplete_input_graph(tmp_path: Path) -> None:
+    _repository(tmp_path)
+    (tmp_path / "child").mkdir()
+    (tmp_path / "main.tf").write_text(
+        'module "child" {\n source = "./child"\n depends_on = [terraform_data.up]\n}\nlocals { unknown = var.undeclared }\n'
+    )
+    (tmp_path / "child/main.tf").write_text('data "example_secret" "key" { name = "key" }\n')
+    _git(tmp_path, "add", ".")
+    selection = RuleSelection.from_values((_READS_RULE,))
+    report = analyze([], root=tmp_path, staged=True, use_guard_contracts=False, rule_selection=selection)
+    assert not report.issues
+    assert [(item.location.path, item.severity.value) for item in report.diagnostics] == [("main.tf", "warning")]
 
 
 def test_module_test_files_only_reach_the_default_rule(tmp_path: Path) -> None:
