@@ -1,20 +1,25 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
+from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
+    Fix,
     Rule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
+    TextEdit,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._comments import comment_line_numbers
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._sql import sql_string_value
 
@@ -28,6 +33,8 @@ if TYPE_CHECKING:
 _ACQUIRE_METHODS: Final = frozenset({"acquire", "connection"})
 _QUERY_METHODS: Final = frozenset({"execute", "fetch", "fetchrow", "fetchval"})
 _SESSION_LOCK: Final = re.compile(r"\bpg_(?:try_)?advisory_lock(?:_shared)?\s*\(", re.IGNORECASE)
+_TRY_LOCK: Final = re.compile(r"\bpg_try_advisory_lock(?=(?:_shared)?\s*\()", re.IGNORECASE)
+_TRY_LOCK_COLUMNS: Final = frozenset({"pg_try_advisory_lock", "pg_try_advisory_lock_shared"})
 _MESSAGE = (
     "This takes a session-level advisory lock on a connection borrowed from `{pool}`. The lock belongs to the "
     "backend, not the borrower: a cancellation or failed unlock returns the connection to the pool still holding it, "
@@ -54,6 +61,15 @@ _TRANSACTION_SCOPED = (
     "    async with pool.connection() as connection, connection.transaction():\n"
     "        cursor = await connection.execute('SELECT pg_try_advisory_xact_lock(%s)', (key,))\n"
     "        yield (await cursor.fetchone())[0] is True\n"
+)
+_FIXED = (
+    "from contextlib import asynccontextmanager\n"
+    "@asynccontextmanager\n"
+    "async def tick_lock(pool, key):\n"
+    "    async with pool.connection() as connection, connection.transaction():\n"
+    "        cursor = await connection.execute('SELECT pg_try_advisory_xact_lock(%s)', (key,))\n"
+    "        acquired = (await cursor.fetchone())[0]\n"
+    "        yield acquired\n"
 )
 _CLOSED_UNLESS_CLEAN = (
     "from contextlib import asynccontextmanager\n"
@@ -93,7 +109,7 @@ class NoSessionAdvisoryLockOnPooledConnection(Rule):
             "`finally` unless it is known to hold no lock, or take it on a dedicated unpooled connection."
         ),
         category=RuleCategory.CORRECTNESS,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             (
                 "Checks string literals passed as the first argument of `.execute()`, `.fetch()`, `.fetchrow()` or "
@@ -108,6 +124,15 @@ class NoSessionAdvisoryLockOnPooledConnection(Rule):
                 "SQL held in variables, constants or composed objects, connections acquired outside a `with` item or "
                 "passed in from a caller, and locks taken through helper calls are not traced."
             ),
+            (
+                "Fixes only a `with pool.connection()` block that tries the lock, reads the result, yields it, and "
+                "unlocks the same key in `finally`. It leaves blocks with comments in the `try`, files that read the "
+                "result column by the name of the lock function, and files that mention `autocommit`."
+            ),
+            (
+                "The fix cannot see a pool that another file configures with `autocommit`. There it opens a "
+                "transaction that stays open across the `yield`, so `idle_in_transaction_session_timeout` applies."
+            ),
             "Tests and generated files are excluded, because test doubles and probes carry lock SQL deliberately.",
         ),
         examples={
@@ -118,6 +143,7 @@ class NoSessionAdvisoryLockOnPooledConnection(Rule):
                 focus_path="app/scheduler_store.py",
                 expected_count=1,
                 public=True,
+                fixed_files={"app/scheduler_store.py": _FIXED},
             ),
             "transaction-scoped-lock": RuleExample(
                 title="A transaction-scoped lock ends with the transaction",
@@ -153,8 +179,8 @@ class NoSessionAdvisoryLockOnPooledConnection(Rule):
         for call in context.nodes(ast.Call):
             if not _takes_session_lock(call):
                 continue
-            pool = _unclosed_pool(call, parents)
-            if pool is None or context.suppressions.is_suppressed(call.lineno, self.code):
+            borrow = _unclosed_borrow(call, parents)
+            if borrow is None or context.suppressions.is_suppressed(call.lineno, self.code):
                 continue
             findings.append(
                 Diagnostic(
@@ -162,8 +188,9 @@ class NoSessionAdvisoryLockOnPooledConnection(Rule):
                     call.lineno,
                     call.col_offset + 1,
                     self.code,
-                    _MESSAGE.format(pool=pool),
+                    _MESSAGE.format(pool=ast.unparse(borrow.pool)),
                     severity=Severity.ERROR,
+                    fixes=_build_fix(borrow.statement, call, context),
                 )
             )
         return sorted(findings, key=lambda item: (item.line, item.col))
@@ -179,7 +206,13 @@ def _takes_session_lock(call: ast.Call) -> bool:
             return False
 
 
-def _unclosed_pool(call: ast.Call, parents: Mapping[ast.AST, ast.AST]) -> str | None:
+@dataclass(frozen=True, slots=True)
+class _Borrow:
+    statement: ast.With | ast.AsyncWith
+    pool: ast.expr
+
+
+def _unclosed_borrow(call: ast.Call, parents: Mapping[ast.AST, ast.AST]) -> _Borrow | None:
     current = parents.get(call)
     while current is not None:
         match current:
@@ -188,7 +221,7 @@ def _unclosed_pool(call: ast.Call, parents: Mapping[ast.AST, ast.AST]) -> str | 
             case ast.With(items=items) | ast.AsyncWith(items=items):
                 for item in items:
                     if (receiver := _pool_receiver(item)) is not None:
-                        return None if _closed_in_finally(current, item.optional_vars) else ast.unparse(receiver)
+                        return None if _closed_in_finally(current, item.optional_vars) else _Borrow(current, receiver)
             case _:
                 pass
         current = parents.get(current)
@@ -221,3 +254,135 @@ def _closes(node: ast.AST, name: str) -> bool:
             return receiver == name
         case _:
             return False
+
+
+def _build_fix(statement: ast.With | ast.AsyncWith, lock: ast.Call, context: PythonFileContext) -> tuple[Fix, ...]:
+    match statement.items, statement.body:
+        case (
+            [
+                ast.withitem(
+                    context_expr=ast.Call(func=ast.Attribute(attr="connection")),
+                    optional_vars=ast.Name(id=connection) as bound,
+                )
+            ],
+            [
+                ast.Assign(value=taken),
+                *reads,
+                (
+                    ast.Assign(targets=[ast.Name(id=acquired)]) | ast.AnnAssign(target=ast.Name(id=acquired))
+                ) as last_read,
+                ast.Try(handlers=[], orelse=[]) as guarded,
+            ],
+        ) if (
+            _awaited(taken) is lock
+            and _runs_on(lock, connection)
+            and all(
+                isinstance(read, ast.Assign | ast.AnnAssign) and not _uses(read, connection)
+                for read in (*reads, last_read)
+            )
+            and (yielded := _yielded_under_unlock(guarded, lock, acquired)) is not None
+            and "autocommit" not in context.source
+            and _follows_as(bound, context)
+            and not _reads_result_column_named_after_function(context)
+            and comment_line_numbers(context.source).isdisjoint(range(guarded.lineno, _end(guarded).line + 1))
+            and (renamed := _transaction_lock_name(lock.args[0], context)) is not None
+        ):
+            return (
+                Fix(
+                    "Hold the lock for one transaction",
+                    AutofixPolicy.SAFE,
+                    python_source_hash(context.source),
+                    (
+                        _edit(_end(bound), _end(bound), f", {connection}.transaction()"),
+                        renamed,
+                        _edit(_start(guarded), _start(yielded), ""),
+                        _edit(_end(yielded), _end(guarded), ""),
+                    ),
+                ),
+            )
+        case _:
+            return ()
+
+
+def _awaited(expression: ast.expr) -> ast.expr:
+    return expression.value if isinstance(expression, ast.Await) else expression
+
+
+def _runs_on(call: ast.Call, connection: str) -> bool:
+    match call:
+        case ast.Call(func=ast.Attribute(value=ast.Name(id=receiver), attr="execute"), keywords=[]):
+            return receiver == connection
+        case _:
+            return False
+
+
+def _uses(statement: ast.stmt, name: str) -> bool:
+    return any(
+        (isinstance(node, ast.Name) and node.id == name)
+        or (isinstance(node, ast.Attribute) and node.attr == "connection")
+        for node in walk_ast(statement)
+    )
+
+
+def _follows_as(bound: ast.Name, context: PythonFileContext) -> bool:
+    return context.source.splitlines()[bound.lineno - 1].encode()[: bound.col_offset].endswith(b" as ")
+
+
+def _reads_result_column_named_after_function(context: PythonFileContext) -> bool:
+    return any(
+        (isinstance(node, ast.Constant) and isinstance(node.value, str) and node.value in _TRY_LOCK_COLUMNS)
+        or (isinstance(node, ast.Attribute) and node.attr in _TRY_LOCK_COLUMNS)
+        or (isinstance(node, ast.Name) and node.id in _TRY_LOCK_COLUMNS)
+        for node in context.nodes(ast.Constant, ast.Attribute, ast.Name)
+    )
+
+
+def _yielded_under_unlock(guarded: ast.Try, lock: ast.Call, acquired: str) -> ast.Expr | None:
+    match guarded:
+        case ast.Try(
+            body=[ast.Expr(value=ast.Yield(value=ast.Name(id=yielded))) as result],
+            finalbody=[ast.If(test=ast.Name(id=tested), body=[ast.Expr(value=released)], orelse=[])],
+        ) if yielded == tested == acquired and _unlocks(_awaited(released), lock):
+            return result
+        case _:
+            return None
+
+
+def _unlocks(released: ast.expr, lock: ast.Call) -> bool:
+    match lock.args[0]:
+        case ast.Constant(value=str(taken)):
+            unlock = ast.Constant(_TRY_LOCK.sub("pg_advisory_unlock", taken))
+            expected = ast.Call(func=lock.func, args=[unlock, *lock.args[1:]], keywords=[])
+            return ast.dump(released) == ast.dump(expected)
+        case _:
+            return False
+
+
+def _transaction_lock_name(query: ast.expr, context: PythonFileContext) -> TextEdit | None:
+    literal = ast.get_source_segment(context.source, query)
+    if literal is None or "\n" in literal:
+        return None
+    names = list(_TRY_LOCK.finditer(literal))
+    if len(names) != 1:
+        return None
+    start = query.col_offset + len(literal[: names[0].start()].encode())
+    end = start + len(names[0][0])
+    return _edit(_Position(query.lineno, start), _Position(query.lineno, end), "pg_try_advisory_xact_lock")
+
+
+@dataclass(frozen=True, slots=True)
+class _Position:
+    line: int
+    column: int
+
+
+def _start(node: ast.stmt | ast.expr) -> _Position:
+    return _Position(node.lineno, node.col_offset)
+
+
+def _end(node: ast.stmt | ast.expr) -> _Position:
+    return _Position(node.end_lineno or node.lineno, node.end_col_offset or node.col_offset)
+
+
+def _edit(start: _Position, end: _Position, replacement: str) -> TextEdit:
+    return TextEdit(start.line, start.column + 1, end.line, end.column + 1, replacement)
