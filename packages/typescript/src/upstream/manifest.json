@@ -63,18 +63,18 @@
   ],
   "sourceLockSha256": "ad6f85e48dedc06a6621a1ceba77a00be1c666b7b126bdb9c1d8e292f24b0f15",
   "files": {
-    "effects.js": "a65d4b575de56890058391bba86d67e489d76afe71891314de6e154387100be7",
+    "effects.js": "7cd19ad701a39b3474e0bcd91bec825f4aebba215ba3cdef37de5a807f78280d",
     "jsdoc-js.js": "fa73e248647d70dbb18b7410ac35145d8e692f8ba9ea6e81337d8215a19e5a8b",
     "next.js": "325734589e295b3ea71de62e4095f2ce27b4def7fe7b516d4fbbb021c1cd99b5",
-    "node-test.js": "b7ec8fba5b388002c4e171dd6ab57dff007e0bfc6b75ecc2b6deb4a349058ace",
-    "playwright.js": "dd6754e08fb040fcf4ff917d4604a43c403b21bec2e8d036258db77a69aa1edb",
+    "node-test.js": "e0dc7aaebe8eb0f2c4e4884d8c49a2778f5ea8a24358f793d31aeacea9eaafd1",
+    "playwright.js": "b5d42f11df15d1cf922af79c76d599ccdd6995d518cfa0cc51986a3cca8ae502",
     "query.js": "b3e21a2e715a2db745cab229a07f7758334b58962d96e0a4310df45ff6c83997",
-    "react-correctness.js": "b0d18c66ff372b314d05cae656d593dea311cf618314afe09fea8cf4f98ba7af",
+    "react-correctness.js": "6f49a16a92040c96083d88c4da2809604fb8ebd7f9f1c5f728fb0160d06f8baf",
     "react-js.js": "f17524cd1499bbe3c64e3aaefdf86a09a011e9206861dfe84924b76b7ee21460",
-    "regexp.js": "80ef5284939bb0817727ccde63fcaa177e13927b4c2cf89b8d673fa30eda73bd",
-    "security.js": "eee0b8694a40f2bf99ea24bb437f8813a8597a679740a66984f05563ea54d776",
-    "testing-library.js": "2d08e59bb4ce259c337824f8b7e51f456802f30930c87ae2777aa265b47a52dd",
-    "unicorn-js.js": "35018820d3d767621a1e36aca8949aa6faafa5fff721402be59b467f16608e8b",
-    "THIRD_PARTY_NOTICES.txt": "eb6701ca25663d280f88ed157806403d8ceaaaec1a0aa9781f72a652fa9d3c70"
+    "regexp.js": "85ad71115dcb66894247836014fc9e3de8e8c41996a89966286c9c18e7949052",
+    "security.js": "404d2d939aaa3e84b796e15843d673e7aa680d699111715c60c50fef2a095198",
+    "testing-library.js": "1ed9417943b6d2e6326bc7211ed1e6e79b5c556d35e6f1a12a75ce28a024c6cb",
+    "unicorn-js.js": "555cbafb8625012d3a2abccf896c797ca8334a2614e8a74f1fb81f80c92897ba",
+    "THIRD_PARTY_NOTICES.txt": "62c2d55d0b90561e91aa30fd4ae3194701faa3f8b142cad07d3dbaf123c43268"
   }
 }

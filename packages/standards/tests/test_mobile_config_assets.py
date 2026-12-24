@@ -150,16 +150,16 @@ def test_detekt_fails_closed_and_leaves_formatting_to_ktlint() -> None:
     assert _table(complexity, "NestedScopeFunctions")["active"] is False
     assert _table(coroutines, "GlobalCoroutineUsage")["active"] is True
     assert _table(coroutines, "InjectDispatcher")["active"] is False
-    assert _table(coroutines, "SleepInsteadOfDelay")["active"] is False
+    assert _table(coroutines, "SleepInsteadOfDelay")["active"] is True
     assert _table(exceptions, "NotImplementedDeclaration")["active"] is True
-    assert _table(exceptions, "ObjectExtendsThrowable")["active"] is False
+    assert _table(exceptions, "ObjectExtendsThrowable")["active"] is True
     assert _table(exceptions, "SwallowedException")["active"] is True
     assert _table(potential_bugs, "ElseCaseInsteadOfExhaustiveWhen")["active"] is False
     assert _table(potential_bugs, "MissingPackageDeclaration")["active"] is True
-    assert _table(potential_bugs, "NullCheckOnMutableProperty")["active"] is False
-    assert _table(potential_bugs, "NullableToStringCall")["active"] is False
-    assert _table(potential_bugs, "PropertyUsedBeforeDeclaration")["active"] is False
-    assert _table(potential_bugs, "UnreachableCode")["active"] is False
+    assert _table(potential_bugs, "NullCheckOnMutableProperty")["active"] is True
+    assert _table(potential_bugs, "NullableToStringCall")["active"] is True
+    assert _table(potential_bugs, "PropertyUsedBeforeDeclaration")["active"] is True
+    assert _table(potential_bugs, "UnreachableCode")["active"] is True
     assert _table(style, "DataClassShouldBeImmutable")["active"] is True
     for duplicate in ("MaxLineLength", "NewLineAtEndOfFile", "TrailingWhitespace", "WildcardImport"):
         assert _table(style, duplicate)["active"] is False

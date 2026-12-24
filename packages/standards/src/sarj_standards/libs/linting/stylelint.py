@@ -1,5 +1,5 @@
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel
 
@@ -7,21 +7,34 @@ from sarj_standards.libs.diagnostics import Diagnostic, Location, Region, Severi
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
 
-RULES = MappingProxyType(
+RULES: Final[Mapping[str, str]] = MappingProxyType(
     {
         "@sarj/no-literal-color-outside-token": "Use theme tokens instead of literal colors outside custom-property definitions.",
         "@sarj/no-modern-shorthand-reset": "Declare animation timelines/ranges and discrete transition behavior after resetting shorthands.",
         "@sarj/no-unsafe-outline-none": "Avoid removing focus outlines without providing a visible focus-visible indicator.",
         "@sarj/require-reduced-motion-guard": "Pair custom keyframes and infinite animations with a prefers-reduced-motion media query.",
         "alpha-value-notation": "Use percentage notation for alpha values in color functions.",
+        "annotation-no-unknown": "Use only known CSS annotations, such as !important.",
+        "at-charset-rule-no-invalid": "Write @charset exactly as the parser requires, first in the file.",
+        "at-rule-descriptor-no-unknown": "Use only descriptors that the at-rule defines.",
+        "at-rule-descriptor-value-no-unknown": "Use only values that the at-rule descriptor accepts.",
+        "at-rule-no-deprecated": "Avoid deprecated at-rules.",
+        "at-rule-no-unknown": "Use only standard or Tailwind at-rules.",
+        "at-rule-no-vendor-prefix": "Use standard at-rules instead of vendor-prefixed ones.",
+        "at-rule-prelude-no-invalid": "Give each at-rule a valid prelude.",
+        "block-no-empty": "Remove empty blocks.",
+        "block-no-redundant-nested-style-rules": "Remove nested style rules that only repeat their parent selector.",
         "color-function-notation": "Use modern space-separated CSS color function notation.",
         "color-no-invalid-hex": "Use syntactically valid hexadecimal colors.",
+        "comment-no-empty": "Remove empty comments.",
         "custom-property-no-missing-var-function": "Read custom property values through var().",
+        "declaration-block-no-duplicate-custom-properties": "Declare each custom property once per block.",
         "declaration-block-no-duplicate-properties": "Avoid duplicate CSS properties in the same declaration block.",
+        "declaration-block-no-redundant-longhand-properties": "Use the shorthand when every longhand is declared.",
         "declaration-block-no-shorthand-property-overrides": (
             "Keep a shorthand from silently resetting an earlier longhand, including ordinary animation longhands."
         ),
@@ -29,19 +42,54 @@ RULES = MappingProxyType(
         "declaration-property-value-disallowed-list": (
             "Prefer scalable typography over plain pixel font sizes, targeted transitions over transition: all, and dvh/svh over 100vh."
         ),
+        "declaration-property-value-keyword-no-deprecated": "Avoid deprecated property keywords.",
         "font-family-no-duplicate-names": "Avoid duplicate font families.",
+        "font-family-no-missing-generic-family-keyword": "End each font family list with a generic family.",
+        "font-weight-notation": "Use numeric font weights.",
         "function-calc-no-unspaced-operator": "Separate CSS calculation operators with required whitespace.",
         "function-linear-gradient-no-nonstandard-direction": "Use standard linear-gradient directions.",
+        "function-name-case": "Write CSS function names in lower case.",
+        "function-no-unknown": "Use only known CSS or Tailwind functions.",
+        "function-url-no-scheme-relative": "Avoid scheme-relative URLs.",
         "hue-degree-notation": "Use explicit angle units for hue values in color functions.",
+        "import-notation": "Import stylesheets with a string.",
         "keyframe-block-no-duplicate-selectors": "Avoid duplicate selectors within one keyframe definition.",
         "keyframe-declaration-no-important": "Avoid ignored important declarations in keyframes.",
         "length-zero-no-unit": "Omit length units on zero values.",
+        "media-feature-name-no-unknown": "Use only known media features.",
+        "media-feature-name-no-vendor-prefix": "Use standard media features instead of vendor-prefixed ones.",
+        "media-feature-name-value-no-unknown": "Use only values that the media feature accepts.",
         "media-feature-range-notation": "Use range comparisons in media queries, such as (width >= 48rem) instead of (min-width: 48rem).",
         "media-query-no-invalid": "Use syntactically valid media queries.",
+        "media-type-no-deprecated": "Avoid deprecated media types.",
         "named-grid-areas-no-invalid": "Use rectangular and complete named grid areas.",
+        "no-duplicate-at-import-rules": "Import each stylesheet once.",
         "no-duplicate-selectors": "Avoid repeating the same selector across rules in a stylesheet.",
+        "no-empty-source": "Remove empty stylesheets.",
+        "no-invalid-double-slash-comments": "Use /* */ comments; CSS does not support //.",
+        "no-invalid-position-at-import-rule": "Place @import before other rules, where browsers apply it.",
+        "no-irregular-whitespace": "Avoid irregular whitespace characters.",
         "property-disallowed-list": "Prefer logical CSS properties (inline-start/inline-end) over physical left/right properties.",
+        "property-no-deprecated": "Avoid deprecated properties.",
+        "property-no-unknown": "Use only known CSS properties.",
+        "selector-anb-no-unmatchable": "Avoid An+B selectors that can never match.",
         "selector-max-id": "Use class selectors or supported data attributes to keep CSS overrides low-specificity.",
+        "selector-no-deprecated": "Avoid deprecated selectors.",
+        "selector-no-invalid": "Use syntactically valid selectors.",
+        "selector-no-unmatchable": "Avoid selectors that can never match.",
+        "selector-no-vendor-prefix": "Use standard selectors instead of vendor-prefixed ones.",
+        "selector-not-notation": "Combine consecutive :not() selectors into one list.",
+        "selector-pseudo-class-no-unknown": "Use only known pseudo-classes.",
+        "selector-pseudo-element-colon-notation": "Write pseudo-elements with two colons.",
+        "selector-pseudo-element-no-unknown": "Use only known pseudo-elements.",
+        "selector-type-case": "Write type selectors in lower case.",
+        "selector-type-no-unknown": "Use only known HTML, SVG or custom elements.",
+        "shorthand-property-no-redundant-values": "Remove repeated values from shorthands.",
+        "string-no-newline": "Keep strings on one line; an unescaped newline ends them.",
+        "syntax-string-no-invalid": "Use valid syntax strings in @property.",
+        "unit-no-unknown": "Use only known units.",
+        "value-no-invalid": "Use syntactically valid values.",
+        "value-no-vendor-prefix": "Use standard values instead of vendor-prefixed ones.",
     }
 )
 

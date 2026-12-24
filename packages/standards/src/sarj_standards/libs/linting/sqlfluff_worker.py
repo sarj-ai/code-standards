@@ -15,6 +15,7 @@ from .sqlfluff_protocol import (
     SQLRequest,
     SQLResponse,
     SQLResult,
+    SQLRule,
     SQLViolation,
 )
 
@@ -29,7 +30,7 @@ _INLINE_CONFIG: Final = re.compile(r"(?im)^\s*--\s*sqlfluff\s*:")
 class _NativeViolation(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(extra="ignore", strict=True)
 
-    code: Literal["AM07", "AM08"]
+    code: SQLRule
     description: str = Field(min_length=1)
     line: int = Field(validation_alias=AliasChoices("start_line_no", "line_no"), ge=1)
     column: int = Field(validation_alias=AliasChoices("start_line_pos", "line_pos"), ge=1)

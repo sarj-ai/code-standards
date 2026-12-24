@@ -5,8 +5,10 @@ from typing import ClassVar, Final, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 
+type SQLRule = Literal["AL08", "AM07", "AM08"]
+
 SQLFLUFF_VERSION: Final = "4.6.1"
-RULES: Final = frozenset({"AM07", "AM08"})
+RULES: Final = frozenset({"AL08", "AM07", "AM08"})
 MAX_INPUT_BYTES: Final = 1024 * 1024
 MAX_QUERIES: Final = 32
 
@@ -20,7 +22,7 @@ class SQLRequest(_ProtocolModel):
 
 
 class SQLViolation(_ProtocolModel):
-    code: Literal["AM07", "AM08"]
+    code: SQLRule
     description: str = Field(min_length=1)
     line: int = Field(ge=1)
     column: int = Field(ge=1)

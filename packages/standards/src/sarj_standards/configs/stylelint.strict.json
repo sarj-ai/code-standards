@@ -4,10 +4,30 @@
     "@sarj/eslint-plugin/stylelint"
   ],
   "rules": {
-    "@sarj/no-modern-shorthand-reset": [true, {"severity": "error"}],
-    "@sarj/no-unsafe-outline-none": [true, {"severity": "error"}],
-    "@sarj/require-reduced-motion-guard": [true, {"severity": "error"}],
-    "@sarj/no-literal-color-outside-token": [true, {"severity": "error"}],
+    "@sarj/no-literal-color-outside-token": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "@sarj/no-modern-shorthand-reset": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "@sarj/no-unsafe-outline-none": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "@sarj/require-reduced-motion-guard": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
     "alpha-value-notation": [
       "percentage",
       {
@@ -15,6 +35,101 @@
           "opacity"
         ],
         "severity": "warning"
+      }
+    ],
+    "annotation-no-unknown": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "at-charset-rule-no-invalid": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "at-rule-descriptor-no-unknown": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "at-rule-descriptor-value-no-unknown": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "at-rule-no-deprecated": [
+      true,
+      {
+        "ignoreAtRules": [
+          "apply"
+        ],
+        "severity": "error"
+      }
+    ],
+    "at-rule-no-unknown": [
+      true,
+      {
+        "ignoreAtRules": [
+          "apply",
+          "config",
+          "custom-variant",
+          "layer",
+          "plugin",
+          "reference",
+          "screen",
+          "slot",
+          "source",
+          "tailwind",
+          "theme",
+          "utility",
+          "variant",
+          "variants"
+        ],
+        "severity": "error"
+      }
+    ],
+    "at-rule-no-vendor-prefix": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "at-rule-prelude-no-invalid": [
+      true,
+      {
+        "ignoreAtRules": [
+          "apply",
+          "config",
+          "custom-variant",
+          "layer",
+          "plugin",
+          "reference",
+          "screen",
+          "slot",
+          "source",
+          "tailwind",
+          "theme",
+          "utility",
+          "variant",
+          "variants"
+        ],
+        "severity": "error"
+      }
+    ],
+    "block-no-empty": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "block-no-redundant-nested-style-rules": [
+      true,
+      {
+        "severity": "error"
       }
     ],
     "color-function-notation": [
@@ -29,7 +144,19 @@
         "severity": "error"
       }
     ],
+    "comment-no-empty": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
     "custom-property-no-missing-var-function": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "declaration-block-no-duplicate-custom-properties": [
       true,
       {
         "severity": "error"
@@ -39,6 +166,12 @@
       true,
       {
         "severity": "error"
+      }
+    ],
+    "declaration-block-no-redundant-longhand-properties": [
+      true,
+      {
+        "severity": "warning"
       }
     ],
     "declaration-block-no-shorthand-property-overrides": [
@@ -87,10 +220,28 @@
         "severity": "error"
       }
     ],
+    "declaration-property-value-keyword-no-deprecated": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
     "font-family-no-duplicate-names": [
       true,
       {
         "severity": "error"
+      }
+    ],
+    "font-family-no-missing-generic-family-keyword": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "font-weight-notation": [
+      "numeric",
+      {
+        "severity": "warning"
       }
     ],
     "function-calc-no-unspaced-operator": [
@@ -105,8 +256,35 @@
         "severity": "error"
       }
     ],
+    "function-name-case": [
+      "lower",
+      {
+        "severity": "warning"
+      }
+    ],
+    "function-no-unknown": [
+      true,
+      {
+        "ignoreFunctions": [
+          "theme"
+        ],
+        "severity": "error"
+      }
+    ],
+    "function-url-no-scheme-relative": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
     "hue-degree-notation": [
       "angle",
+      {
+        "severity": "warning"
+      }
+    ],
+    "import-notation": [
+      "string",
       {
         "severity": "warning"
       }
@@ -129,6 +307,24 @@
         "severity": "error"
       }
     ],
+    "media-feature-name-no-unknown": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "media-feature-name-no-vendor-prefix": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "media-feature-name-value-no-unknown": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
     "media-feature-range-notation": [
       "context",
       {
@@ -145,13 +341,49 @@
         "severity": "error"
       }
     ],
+    "media-type-no-deprecated": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
     "named-grid-areas-no-invalid": [
       true,
       {
         "severity": "error"
       }
     ],
+    "no-duplicate-at-import-rules": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
     "no-duplicate-selectors": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "no-empty-source": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "no-invalid-double-slash-comments": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "no-invalid-position-at-import-rule": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "no-irregular-whitespace": [
       true,
       {
         "severity": "error"
@@ -178,8 +410,133 @@
         "severity": "error"
       }
     ],
+    "property-no-deprecated": [
+      true,
+      {
+        "severity": "warning"
+      }
+    ],
+    "property-no-unknown": [
+      true,
+      {
+        "ignoreProperties": [
+          "composes",
+          "/\\\\/"
+        ],
+        "severity": "error"
+      }
+    ],
+    "selector-anb-no-unmatchable": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
     "selector-max-id": [
       0,
+      {
+        "severity": "error"
+      }
+    ],
+    "selector-no-deprecated": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "selector-no-invalid": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "selector-no-unmatchable": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "selector-no-vendor-prefix": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "selector-not-notation": [
+      "complex",
+      {
+        "severity": "warning"
+      }
+    ],
+    "selector-pseudo-class-no-unknown": [
+      true,
+      {
+        "ignorePseudoClasses": [
+          "global",
+          "local"
+        ],
+        "severity": "error"
+      }
+    ],
+    "selector-pseudo-element-colon-notation": [
+      "double",
+      {
+        "severity": "warning"
+      }
+    ],
+    "selector-pseudo-element-no-unknown": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "selector-type-case": [
+      "lower",
+      {
+        "severity": "warning"
+      }
+    ],
+    "selector-type-no-unknown": [
+      true,
+      {
+        "ignore": [
+          "custom-elements"
+        ],
+        "severity": "error"
+      }
+    ],
+    "shorthand-property-no-redundant-values": [
+      true,
+      {
+        "severity": "warning"
+      }
+    ],
+    "string-no-newline": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "syntax-string-no-invalid": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "unit-no-unknown": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "value-no-invalid": [
+      true,
+      {
+        "severity": "error"
+      }
+    ],
+    "value-no-vendor-prefix": [
+      true,
       {
         "severity": "error"
       }
