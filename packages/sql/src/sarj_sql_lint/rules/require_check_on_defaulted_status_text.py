@@ -64,8 +64,8 @@ class RequireCheckOnDefaultedStatusText(Rule):
             "Any column-level, table-level, or same-migration ALTER TABLE ADD CONSTRAINT CHECK referencing the column satisfies this rule.",
             (
                 "Later migrations under the same migrations directory satisfy it when they leave a CHECK that tests the "
-                "column with IN or = ANY, or drop the column or table. Table renames are followed; column and "
-                "constraint renames, type changes, SET SCHEMA, dynamic SQL and files over 1 MB are not."
+                "column with IN or = ANY, or drop the column or table. Table renames and SET SCHEMA are followed; column and "
+                "constraint renames, type changes, dynamic SQL and files over 1 MB are not."
             ),
         ),
         examples={

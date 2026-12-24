@@ -44603,7 +44603,7 @@
       "optionsSchemaSource": null
     },
     "sql:prefer-text-over-varchar": {
-      "sourceSha256": "b8c400246a4f19990b9e4b16bcc27cf8f88a9a0d08df23379c845f786aad82d2",
+      "sourceSha256": "db108d04b69b4c3b02993cf6deda6d1344134c55186f2b68acd00b959437ca09",
       "examples": [
         {
           "expectedCount": 1,
@@ -44741,7 +44741,7 @@
       "optionsSchemaSource": null
     },
     "sql:require-check-on-defaulted-status-text": {
-      "sourceSha256": "0f170809d45ce2e0d34e17c7f7b16c02b808ed861eb9d551a865bfa2189f5006",
+      "sourceSha256": "8dd519ba309d3e776b765afdbf5911c04dc581a72c5f77509d0e020de8f8f276",
       "examples": [
         {
           "expectedCount": 0,
