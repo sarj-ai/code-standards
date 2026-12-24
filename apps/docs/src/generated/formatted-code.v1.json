@@ -39036,7 +39036,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-walrus-awaited-none-guard": {
-      "sourceSha256": "efcbad5cb8047268e325e043cf9313e23b21cba824faf3aecf1ef7e68bde6458",
+      "sourceSha256": "308dbb91447eb0076c2c3187ff93d9bda5d7f1b47f17c2a8cd051de3a7d59c1f",
       "examples": [
         {
           "expectedCount": 1,

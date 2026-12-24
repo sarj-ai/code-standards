@@ -21,6 +21,8 @@ from sarj_python_lint.rules._comments import comment_line_numbers
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
 
@@ -76,7 +78,7 @@ class PreferWalrusAwaitedNoneGuard(Rule):
         limitations=(
             "Safe fixes preserve the original condition, lookup expression, body and sentinel. The assignment and guard header must both be free of comments so a coverage pragma or other directive cannot change which code it applies to.",
             "The fix keeps the assignment when its removal would leave a single nested if and neither if has an alternate branch, which Ruff flags as SIM102.",
-            "One-line awaited calls followed immediately by an exact `is None` or `is not None` guard ending in return or raise are checked. Synchronous calls, including calls through a subscripted dispatch table, are checked for the `is None` form; SARJ589 owns their `is not None` form and SARJ081 owns regex matches. Falsy guards such as `if not value:` are excluded because they conflate empty with missing.",
+            "One-line awaited calls followed immediately by an exact `is None` or `is not None` guard ending in return, raise or continue are checked. Guards that end in continue are warnings; return and raise are errors. SARJ077 owns a `while True` lookup that breaks on None. Synchronous calls, including calls through a subscripted dispatch table, are checked for the `is None` form; SARJ589 owns their `is not None` form and SARJ081 owns regex matches. Falsy guards such as `if not value:` are excluded because they conflate empty with missing.",
             "Statements before the terminal operation must be simple assignments or expression statements such as a log call; compound control flow is excluded.",
             "An `is None` guard requires a later use on the surviving path and must not use or rebind the name inside the guard; an `is not None` guard must consume the binding inside the terminal branch and leave no later use before rebinding.",
             "The lookup must contain exactly one call, and the combined guard line, including a trailing guard comment, must fit 100 columns. A comment on the assignment line, comments inside the guard condition, else branches, ambiguous name flow, generated files, and broader assignment-expression preferences are excluded.",
@@ -154,16 +156,7 @@ class PreferWalrusAwaitedNoneGuard(Rule):
                 if (scoped := self._context_diagnostic(body, index, context, comment_lines)) is not None
             )
         diagnostics.extend(
-            Diagnostic(
-                path=path,
-                line=candidate.assignment.lineno,
-                col=candidate.assignment.col_offset + 1,
-                code=self.code,
-                severity=Severity.ERROR,
-                message=none_guard_message(
-                    candidate, "an awaited lookup" if isinstance(candidate.assignment.value, ast.Await) else "a lookup"
-                ),
-            )
+            self._split_guard_diagnostic(path, candidate)
             for candidate in (
                 *none_guard_candidates(context, self.code, comment_lines, awaited=True, compact=True),
                 *(
@@ -178,6 +171,20 @@ class PreferWalrusAwaitedNoneGuard(Rule):
         if diagnostics and context.session.python_target.has_declared_support_before(path, (3, 8)):
             return []
         return sorted(diagnostics, key=lambda item: (item.line, item.col))
+
+    def _split_guard_diagnostic(self, path: Path, candidate: NoneGuardCandidate) -> Diagnostic:
+        return Diagnostic(
+            path=path,
+            line=candidate.assignment.lineno,
+            col=candidate.assignment.col_offset + 1,
+            code=self.code,
+            severity=Severity.ERROR
+            if isinstance(candidate.guard.body[-1], ast.Return | ast.Raise)
+            else Severity.WARNING,
+            message=none_guard_message(
+                candidate, "an awaited lookup" if isinstance(candidate.assignment.value, ast.Await) else "a lookup"
+            ),
+        )
 
     def _context_diagnostic(
         self, body: list[ast.stmt], index: int, context: PythonFileContext, comment_lines: frozenset[int]
@@ -330,11 +337,7 @@ def _candidate(
         return None
     name = assignment.targets[0].id
     is_not_none = _none_guard_kind(guard.test, name)
-    if (
-        is_not_none is None
-        or _loads_name(assignment.value, name)
-        or (isinstance(guard.body[-1], ast.Continue) and (awaited or not is_not_none))
-    ):
+    if is_not_none is None or _loads_name(assignment.value, name):
         return None
     usage = _NameUsage(name)
     for statement in guard.body:

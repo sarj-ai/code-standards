@@ -160,9 +160,8 @@ def test_reordering_preserves_captures_and_prior_changes_to_the_matched_name() -
     assert _check(source) == []
 
 
-@pytest.mark.parametrize(
-    ("declarations", "pattern"),
-    [
+def test_unresolved_and_observable_class_patterns_keep_their_order(subtests: pytest.Subtests) -> None:
+    for declarations, pattern in [
         ("class Meta(type): pass\nclass Thing(metaclass=Meta): pass", "Thing()"),
         ("class Meta(type): pass\nclass Parent(metaclass=Meta): pass\nclass Child(Parent): pass", "Child()"),
         ("@decorate\nclass Thing: pass", "Thing()"),
@@ -172,13 +171,10 @@ def test_reordering_preserves_captures_and_prior_changes_to_the_matched_name() -
         ("import ast\nast.Name = factory()", "ast.Name()"),
         ("from external import *", "list()"),
         ("from external import Thing", "Thing()"),
-    ],
-)
-def test_unresolved_and_observable_class_patterns_keep_their_order(declarations: str, pattern: str) -> None:
-    source = (
-        f"{declarations}\ndef decide(value):\n    match value:\n        case None: pass\n        case {pattern}: pass\n"
-    )
-    assert _check(source) == []
+    ]:
+        with subtests.test(declarations=declarations, pattern=pattern):
+            source = f"{declarations}\ndef decide(value):\n    match value:\n        case None: pass\n        case {pattern}: pass\n"
+            assert _check(source) == []
 
 
 def test_match_does_not_assume_future_class_or_import_bindings() -> None:
@@ -279,7 +275,7 @@ def test_binds_present_lookup_that_continues_the_loop() -> None:
 @pytest.mark.parametrize(
     ("lookup", "operator"), [("validate(row)", "is"), ("await validate(row)", "is"), ("await validate(row)", "is not")]
 )
-def test_absent_or_awaited_continue_guards_stay_separate(lookup: str, operator: str) -> None:
+def test_absent_or_awaited_continue_guards_belong_to_sarj432(lookup: str, operator: str) -> None:
     present = operator == "is not"
     source = (
         "async def collect(rows):\n"
@@ -290,8 +286,19 @@ def test_absent_or_awaited_continue_guards_stay_separate(lookup: str, operator: 
         "            continue\n"
         f"        save({'row' if present else 'entry'})\n"
     )
+    fixed = source.replace(
+        f"        entry = {lookup}\n        if entry {operator} None:\n",
+        f"        if (entry := {lookup}) {operator} None:\n",
+    )
+    path = Path("app/service.py")
+    rule = PreferWalrusAwaitedNoneGuard()
     assert _check(source) == []
-    assert PreferWalrusAwaitedNoneGuard().check(Path("service.py"), source) == []
+    [finding] = rule.check(path, source)
+    assert (finding.line, finding.severity) == (3, Severity.WARNING)
+    assert fix_source(path, source, rule_ids=[rule.id]) == fixed
+    assert rule.check(path, fixed) == []
+    assert fix_source(path, fixed, rule_ids=[rule.id]) == fixed
+    assert rule.check(path, source.replace("continue", "break")) == []
 
 
 def test_lookup_fix_keeps_assignment_when_outer_if_would_have_only_a_nested_if() -> None:
