@@ -123,6 +123,14 @@ const LIFECYCLE_TIMESTAMP_NAMES: ReadonlySet<string> = new Set([
   "terminated_at",
 ]);
 
+// Generic wrappers that pass their argument through as the produced value.
+const TRANSPARENT_WRAPPER_NAMES: ReadonlySet<string> = new Set([
+  "Array",
+  "Promise",
+  "Readonly",
+  "ReadonlyArray",
+]);
+
 interface AnalyzedField {
   readonly name: string;
   readonly optional: boolean;
@@ -251,6 +259,10 @@ export default defineRule({
         const fields = analyzeTypeMembers(node.typeAnnotation.members, typeAliasUnions);
         evaluateShape(node.id, node.id.name, fields);
       },
+      TSTypeLiteral(node: ESTree.TSTypeLiteral) {
+        if (!isProducedInlineShape(node)) return;
+        evaluateShape(node, null, analyzeTypeMembers(node.members, typeAliasUnions));
+      },
       CallExpression(node: ESTree.CallExpression) {
         const zodObject = extractZodObjectCall(node, context.sourceCode);
         if (zodObject === null) return;
@@ -283,6 +295,47 @@ export default defineRule({
     };
   },
 });
+
+// An unnamed shape is judged only where this code produces the value: a function's own return type
+// or the type argument of `useState`. A parameter or property annotation often names just the
+// fields it reads from someone else's object, such as a query result, so it is left alone.
+function isProducedInlineShape(literal: ESTree.TSTypeLiteral): boolean {
+  let current: Node | null = parentOf(literal);
+  while (current !== null) {
+    switch (current.type) {
+      case "TSUnionType":
+      case "TSArrayType":
+      case "TSParenthesizedType":
+      case "TSTypeOperator":
+      case "TSTypeParameterInstantiation":
+        break;
+      case "TSTypeReference":
+        if (current.typeName.type !== "Identifier" || !TRANSPARENT_WRAPPER_NAMES.has(current.typeName.name)) return false;
+        break;
+      case "CallExpression":
+        return isUseStateCallee(current.callee);
+      case "TSTypeAnnotation": {
+        const owner = parentOf(current);
+        return (
+          (owner?.type === "FunctionDeclaration" ||
+            owner?.type === "FunctionExpression" ||
+            owner?.type === "ArrowFunctionExpression") &&
+          owner.returnType === current
+        );
+      }
+      default:
+        return false;
+    }
+    current = parentOf(current);
+  }
+  return false;
+}
+
+function isUseStateCallee(callee: Node): boolean {
+  const target = unwrapExpression(callee);
+  if (target.type === "Identifier") return target.name === "useState";
+  return target.type === "MemberExpression" && !target.computed && getPropertyName(target) === "useState";
+}
 
 function isFiniteStringUnionTsrsNode(native: NativeTypes, node: Node): boolean {
   const tsNode = native.outerNode(node);

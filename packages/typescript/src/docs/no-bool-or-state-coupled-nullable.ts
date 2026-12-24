@@ -12,6 +12,7 @@ export const NO_BOOL_OR_STATE_COUPLED_NULLABLE_DOCUMENTATION = {
   category: "correctness",
   limitations: [
     "Inspects TypeScript `interface` declarations, object `type` aliases, and `z.object` / `z.strictObject` / `z.looseObject` schemas.",
+    "An unnamed object type is inspected only in a function's own return type, including inside `Promise`, `Readonly`, arrays and unions, or as the type argument of `useState`. Parameter and property annotations are not inspected, because they often list only the fields read from another object such as a query result.",
     "A Zod state field is finite when it is written inline as `z.enum([...])` or a `z.union` of string `z.literal`s, or names a top-level `const` in the same file bound to one of those schemas. Imported or computed Zod schemas are not resolved.",
     "With type services enabled, an interface or type-alias state field whose declared type is a named reference is resolved to a finite string-literal or enum union; type services are requested only for files that have such a candidate.",
     "A property typed exactly `never` or `undefined` (for example `error?: never`) declares that the field is absent, as in one variant of an exclusive union, and is not counted as a payload or lifecycle field.",
@@ -52,6 +53,44 @@ export const NO_BOOL_OR_STATE_COUPLED_NULLABLE_DOCUMENTATION = {
         },
       ],
       focusPath: "src/result.ts",
+      expectedCount: 0,
+      public: true,
+    },
+    {
+      id: "flat-inline-return-shape",
+      scenarioId: "inline-return",
+      title: "Unnamed return type lets a failed deletion omit its reason",
+      outcome: "match",
+      files: [
+        {
+          path: "src/delete-customer.ts",
+          source:
+            "export async function deleteCustomer(id: string): Promise<{ success: boolean; message?: string }> {\n" +
+            '  return id === "" ? { success: false, message: "Missing id" } : { success: true };\n' +
+            "}\n",
+        },
+      ],
+      focusPath: "src/delete-customer.ts",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "discriminated-inline-return-shape",
+      scenarioId: "inline-return",
+      title: "Each outcome of the return type carries only its own fields",
+      outcome: "no-match",
+      files: [
+        {
+          path: "src/delete-customer.ts",
+          source:
+            "export async function deleteCustomer(\n" +
+            "  id: string,\n" +
+            "): Promise<{ success: true } | { success: false; message: string }> {\n" +
+            '  return id === "" ? { success: false, message: "Missing id" } : { success: true };\n' +
+            "}\n",
+        },
+      ],
+      focusPath: "src/delete-customer.ts",
       expectedCount: 0,
       public: true,
     },
