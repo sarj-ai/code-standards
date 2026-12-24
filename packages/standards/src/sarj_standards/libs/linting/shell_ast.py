@@ -72,6 +72,36 @@ def _shell_comments(value: JsonValue) -> Iterator[ShellComment]:
             return
 
 
+def shell_nodes(value: JsonValue) -> Iterator[dict[str, JsonValue]]:
+    match value:
+        case dict():
+            yield value
+            for key, child in value.items():
+                if key not in {"Pos", "End"}:
+                    yield from shell_nodes(child)
+        case list():
+            for child in value:
+                yield from shell_nodes(child)
+        case _:
+            return
+
+
+def may_carry_options(argument: JsonValue) -> bool:
+    match argument:
+        case {"Parts": [{"Type": "ParamExp" | "CmdSubst"}, *_]}:
+            return True
+        case _:
+            return any(_expands_list(node) for node in shell_nodes(argument))
+
+
+def _expands_list(node: dict[str, JsonValue]) -> bool:
+    match node:
+        case {"Type": "ParamExp", "Index": dict()} | {"Type": "ParamExp", "Param": {"Value": "@" | "*"}}:
+            return True
+        case _:
+            return False
+
+
 def checked_executable() -> Path:
     return _checked_executable()
 

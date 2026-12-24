@@ -1653,6 +1653,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "declarative-deployment-boundary",
         "ephemeral-execution-artifact",
         "exact-config-comment-restatement",
+        "gh-list-filter-without-limit",
         "hidden-markdown-heading",
         "iac-source-coupled-test",
         "large-shell-program",
