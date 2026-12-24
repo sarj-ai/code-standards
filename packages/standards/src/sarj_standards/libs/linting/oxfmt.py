@@ -47,8 +47,14 @@ FORMAT_EXTENSIONS: Final = frozenset({
     "jsx", "less", "markdown", "md", "mdx", "mjs", "mts", "pcss", "scss", "toml", "ts", "tsx", "vue", "yaml", "yml",
 })  # fmt: skip
 _NEVER_FORMATTED_SUFFIXES: Final = frozenset({
-    ".bash", ".hcl", ".kt", ".kts", ".py", ".pyi", ".sh", ".sql", ".swift", ".tf", ".tfvars", ".zsh",
+    ".bash", ".cfg", ".conf", ".dockerfile", ".hcl", ".hogql", ".ini", ".jsonl", ".kt", ".kts", ".patch", ".pdf",
+    ".png", ".pro", ".properties", ".py", ".pyi", ".service", ".sh", ".sql", ".svg", ".swift", ".tf", ".tfvars",
+    ".tftpl", ".timer", ".tmpl", ".ttf", ".txt", ".typed", ".xml", ".zsh",
 })  # fmt: skip
+_NEVER_FORMATTED_NAMES: Final = frozenset({
+    ".dockerignore", ".gcloudignore", ".gitattributes", ".gitignore", "Dockerfile", "LICENSE", "Makefile", "uv.lock",
+})  # fmt: skip
+_ASSOCIATIONS_OPTION: Final = "associations"
 _PRETTIER_EXTENSIONS: Final = FORMAT_EXTENSIONS - {"gs", "toml"}
 _BIOME_LANGUAGES: Final[Mapping[str, frozenset[str]]] = {
     "javascript": frozenset({"cjs", "cts", "js", "jsx", "mjs", "mts", "ts", "tsx"}),
@@ -203,7 +209,9 @@ def selected_owners(
             owner,
             tuple(
                 sorted(
-                    path for path in paths if may_format(path) and not _covered_by_other_owner(path, owner, operands)
+                    path
+                    for path in paths
+                    if may_format(path, owner) and not _covered_by_other_owner(path, owner, operands)
                 )
             ),
         )
@@ -212,8 +220,14 @@ def selected_owners(
     return tuple((owner, scoped) for owner, scoped in selected if scoped)
 
 
-def may_format(path: Path) -> bool:
-    return path.suffix.lower() not in _NEVER_FORMATTED_SUFFIXES or path.is_dir()
+def may_format(path: Path, project: Path) -> bool:
+    skipped = path.suffix.lower() in _NEVER_FORMATTED_SUFFIXES or path.name in _NEVER_FORMATTED_NAMES
+    return not skipped or path.is_dir() or _maps_other_file_types(project)
+
+
+def _maps_other_file_types(project: Path) -> bool:
+    config = config_path(project)
+    return config is not None and _ASSOCIATIONS_OPTION in config.read_text(encoding="utf-8", errors="replace")
 
 
 def _missing_config(project: Path, root: Path) -> ToolReport:

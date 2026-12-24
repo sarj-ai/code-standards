@@ -26,8 +26,16 @@ if TYPE_CHECKING:
 REPO_ROOT = Path(__file__).resolve().parents[3]
 MODULES = REPO_ROOT / "packages/typescript/node_modules"
 STRICT = REPO_ROOT / "packages/standards/src/sarj_standards/configs/oxfmt.strict.mts"
-_SKIPPED_SUFFIXES = (
-    ".bash", ".hcl", ".kt", ".kts", ".py", ".pyi", ".sh", ".sql", ".swift", ".tf", ".tfvars", ".zsh",
+_SKIPPED_FILES = (
+    *(
+        f"source{suffix}"
+        for suffix in (
+            ".bash", ".cfg", ".conf", ".dockerfile", ".hcl", ".hogql", ".ini", ".jsonl", ".kt", ".kts", ".patch",
+            ".pdf", ".png", ".pro", ".properties", ".py", ".pyi", ".service", ".sh", ".sql", ".svg", ".swift", ".tf",
+            ".tfvars", ".tftpl", ".timer", ".tmpl", ".ttf", ".txt", ".typed", ".xml", ".zsh",
+        )
+    ),
+    ".dockerignore", ".gcloudignore", ".gitattributes", ".gitignore", "Dockerfile", "LICENSE", "Makefile", "uv.lock",
 )  # fmt: skip
 needs_oxfmt = pytest.mark.skipif(not (MODULES / ".bin/oxfmt").is_file(), reason="the pinned oxfmt is not installed")
 
@@ -183,22 +191,36 @@ def test_write_command_formats_only_selected_files(tmp_path: Path) -> None:
 
 
 @needs_oxfmt
-@pytest.mark.parametrize("suffix", _SKIPPED_SUFFIXES)
-def test_the_real_formatter_ignores_every_skipped_suffix(tmp_path: Path, suffix: str) -> None:
+@pytest.mark.parametrize("name", _SKIPPED_FILES)
+def test_the_real_formatter_ignores_every_skipped_file(tmp_path: Path, name: str) -> None:
     _managed_project(tmp_path, {})
-    name = f"source{suffix}"
     (tmp_path / name).write_text("{}\n", encoding="utf-8")
     command = oxfmt.write_command([name], project=tmp_path, root=tmp_path)
 
-    assert not oxfmt.may_format(tmp_path / name)
+    assert not oxfmt.may_format(tmp_path / name, tmp_path)
     completed = subprocess.run(command.argv, cwd=command.cwd, check=True, capture_output=True, text=True)
 
     assert "No files found matching the given patterns." in completed.stdout + completed.stderr
 
 
+@needs_oxfmt
+def test_a_skipped_type_is_still_checked_where_the_config_maps_it_to_a_language(tmp_path: Path) -> None:
+    config = {"associations": [{"files": ["*.svg"], "language": "html"}]}
+    (tmp_path / ".oxfmtrc.json").write_text(json.dumps(config), encoding="utf-8")
+    (tmp_path / "package.json").write_text("{}\n", encoding="utf-8")
+    (tmp_path / "node_modules").symlink_to(MODULES)
+    icon = tmp_path / "icon.svg"
+    icon.write_text("<svg   ><g></g   ></svg>", encoding="utf-8")
+
+    [report] = oxfmt.reports([str(icon)], (), root=tmp_path, runner=external.DEFAULT_EXECUTOR, trust=TrustMode.TRUSTED)
+
+    assert [item.location.path for item in report.diagnostics] == ["icon.svg"]
+    assert len(lifecycle.oxfmt_write_commands(tmp_path, ["icon.svg"])) == 1
+
+
 def test_commits_without_formattable_files_need_no_formatter(tmp_path: Path) -> None:
     (tmp_path / ".oxfmtrc.json").write_text("{}\n", encoding="utf-8")
-    skipped = [str(tmp_path / f"source{suffix}") for suffix in _SKIPPED_SUFFIXES]
+    skipped = [str(tmp_path / name) for name in _SKIPPED_FILES]
     formatted = [str(tmp_path / name) for name in ("CITATION.cff", "notes.md", "source.ts", "state.tfstate")]
 
     def check(paths: list[str]) -> list[ToolReport]:
