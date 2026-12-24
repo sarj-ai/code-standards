@@ -739,7 +739,15 @@ def test_rollout_report_combines_real_artifacts_and_controller_status(
 def test_rollout_publish_status_executes_durable_issue_transitions(
     tmp_path: Path, result: str, issue_state: str, expected_operations: list[str]
 ) -> None:
-    issues = [{"number": 42, "title": "[Standards rollout] 8.39.0", "state": issue_state}] if issue_state else []
+    title = "[Standards rollout] Upgrade status of every repository"
+    issues = (
+        [
+            {"number": 42, "title": title, "state": issue_state},
+            {"number": 7, "title": "[Standards rollout] 8.39.0", "state": "OPEN"},
+        ]
+        if issue_state
+        else []
+    )
     recorder = _rollout_recorder(
         tmp_path, RESULT=result, OPERATION_STATUS="0", STATUS_STATUS="0", ISSUES=json.dumps(issues)
     )
@@ -757,7 +765,7 @@ def test_rollout_publish_status_executes_durable_issue_transitions(
         "--state",
         "all",
         "--search",
-        '"[Standards rollout] 8.39.0" in:title',
+        f'"{title}" in:title',
         "--json",
         "number,title,state",
     ]

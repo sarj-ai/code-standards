@@ -61,6 +61,7 @@ _OWNED_NAMES: Final = frozenset(
         "uv.lock",
     }
 )
+UPDATE_RESTORED: Final = "error: update failed; tracked configuration files were restored"
 _SKIP_DIRS: Final = frozenset({".git", ".venv", "node_modules", "dist", "build", ".next", ".cache"})
 _INSTALL_MUTATION_NAMES: Final = frozenset(
     {

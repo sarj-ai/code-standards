@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_standards.libs.adoption import transaction
 from sarj_standards.libs.release import rollout
 
 
@@ -224,6 +225,26 @@ def test_verification_detail_preserves_both_output_streams(stdout: str, stderr: 
     detail = rollout.verification_detail(result)
     assert "stdout diagnostic Ω" in detail
     assert "stderr diagnostic 文" in detail
+    assert len(detail) <= 4000
+
+
+@pytest.mark.parametrize("stream", ["stdout", "stderr"])
+def test_failed_update_keeps_the_installer_error_that_long_drift_follows(stream: str) -> None:
+    installer_error = "oxc-parser@0.164.0 was published within the minimumReleaseAge cutoff"
+    plan = "update: package.json\n" * 400
+    drift = f"{transaction.UPDATE_RESTORED}\n" + "error: doctor.version.pin\n" * 400
+    error = subprocess.CalledProcessError(
+        1,
+        ("code-standards", "update"),
+        output=plan + (installer_error if stream == "stdout" else ""),
+        stderr=(f"{installer_error}\n" if stream == "stderr" else "") + drift,
+    )
+
+    detail = rollout.process_failure_detail(error)
+
+    assert installer_error in detail
+    assert detail.endswith(transaction.UPDATE_RESTORED)
+    assert "doctor.version.pin" not in detail
     assert len(detail) <= 4000
 
 

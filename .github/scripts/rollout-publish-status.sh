@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
-title="[Standards rollout] $VERSION"
+title="[Standards rollout] Upgrade status of every repository"
 log="$RUNNER_TEMP/standards-rollout.log"
 body="$RUNNER_TEMP/standards-rollout-issue.md"
 issues="$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search "\"$title\" in:title" --json number,title,state)"
 issue_number="$(jq -r --arg title "$title" '[.[] | select(.title == $title)][0].number // empty' <<<"$issues")"
 issue_state="$(jq -r --arg title "$title" '[.[] | select(.title == $title)][0].state // empty' <<<"$issues")"
 
-# The backticks below are intentional Markdown literals.
 # shellcheck disable=SC2016
 {
   printf 'Automated rollout of `code-standards==%s` is **%s**.\n\n' "$VERSION" "$RESULT"
