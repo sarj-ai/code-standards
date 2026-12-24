@@ -14,6 +14,7 @@ import { importsReactValue } from "../utils/react-prop-bindings.js";
 import { stateForSetter } from "../utils/state-for-setter.js";
 import { enclosingFunction, typeOnlyReference } from "../utils/stable-value-binding.js";
 import { findVariable } from "../utils/static-string.js";
+import { updaterFunctionFix } from "./_updater-function-fix.js";
 
 const NAME = "react-prefer-updater-function";
 
@@ -22,8 +23,10 @@ function readsStateEagerly(state: TsVariable, argument: Node): boolean {
     reference.isRead() && !typeOnlyReference(reference) && evaluatedBy(reference.identifier, argument));
 }
 
+/** Whether the argument itself uses the read: an updater can neither await nor reach into a nested function. */
 function evaluatedBy(node: Node, argument: Node): boolean {
   for (let current: Node | null = node; current !== null && !isFunction(current); current = parentOf(current)) {
+    if (current.type === "AwaitExpression") return false;
     if (current === argument) return true;
   }
   return false;
@@ -36,11 +39,12 @@ function isFunction(node: Node): boolean {
 export default defineRule({
   meta: {
     type: "problem",
+    fixable: "code",
     docs: { description: "Use the updater form when the next React state is built from the current state.", url: docsUrl(NAME) },
     schema: [],
     messages: {
       preferUpdaterFunction:
-        "`{{setter}}` builds the next state from the `{{state}}` snapshot, which is stale after an await, in timers and effects, or when two updates run before a re-render. Pass an updater: `{{setter}}((previous) => ...)`, reading `previous` wherever the argument read `{{state}}` or a value derived from it. Compute impure values such as IDs or timestamps before the call so the updater stays pure.",
+        "`{{setter}}` builds the next state from the `{{state}}` snapshot, which is stale after an await, in timers and effects, or when two updates run before a re-render. Pass an updater: `{{setter}}((previous) => ...)`, reading `previous` wherever the argument read `{{state}}` or a value derived from it. Read refs, event fields, IDs and timestamps before the call, because React can run the updater later and more than once.",
     },
   },
   createOnce(context) {
@@ -61,7 +65,10 @@ export default defineRule({
         const binding = setter === null ? null : stateForSetter(source, setter);
         if (setter === null || binding === null || enclosingFunction(node) === binding.owner ||
           !readsStateEagerly(binding.state, argument)) return;
-        context.report({ node, messageId: "preferUpdaterFunction", data: { setter: setter.name, state: binding.state.name } });
+        const { state } = binding;
+        const fix = updaterFunctionFix({ argument, state, setter }, source);
+        const report = { node, messageId: "preferUpdaterFunction", data: { setter: setter.name, state: state.name } };
+        context.report(fix === null ? report : { ...report, fix });
       },
     };
   },

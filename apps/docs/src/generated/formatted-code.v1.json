@@ -18713,7 +18713,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:react-prefer-updater-function": {
-      "sourceSha256": "724832f191660da89c87364d37d4aab7eef229fdbb6adc15eaaa4c736574556e",
+      "sourceSha256": "9832d87c0e1e06f5de982c56aa07dc220ba737041976bd703adeca43c7c8a571",
       "examples": [
         {
           "expectedCount": 1,
@@ -18723,7 +18723,12 @@
               "source": "import { useState } from \"react\";\nexport function Cart({ load }: { load: () => Promise<string> }) {\n  const [items, setItems] = useState<string[]>([]);\n  const add = async () => {\n    const item = await load();\n    setItems([...items, item]);\n  };\n  return (\n    <button type=\"button\" onClick={add}>\n      {items.length}\n    </button>\n  );\n}\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "src/cart.tsx",
+              "source": "import { useState } from \"react\";\nexport function Cart({ load }: { load: () => Promise<string> }) {\n  const [items, setItems] = useState<string[]>([]);\n  const add = async () => {\n    const item = await load();\n    setItems((previous) => [...previous, item]);\n  };\n  return (\n    <button type=\"button\" onClick={add}>\n      {items.length}\n    </button>\n  );\n}\n"
+            }
+          ],
           "focusPath": "src/cart.tsx",
           "id": "snapshot-after-await",
           "outcome": "reject",

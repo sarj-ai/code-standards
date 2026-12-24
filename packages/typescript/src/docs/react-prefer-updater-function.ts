@@ -16,12 +16,14 @@ export const REACT_PREFER_UPDATER_FUNCTION_DOCUMENTATION = {
   rationale:
     "A state variable holds the snapshot from the render that created the callback. After an await, in a timer, promise callback, subscription or effect, or when two updates run before React re-renders, that snapshot is stale. `setItems([...items, item])` then drops whatever another update added in the meantime. An updater receives the latest queued state, so each update builds on the one before it.",
   remediation:
-    "Pass an updater instead. Rewrite `setItems([...items, item])` as `setItems((previous) => [...previous, item])`, and read `previous` wherever the argument read the state or a local derived from it. Compute IDs, timestamps and other impure values before the call, because React runs updaters twice in Strict Mode development builds.",
+    "Pass an updater instead. Rewrite `setItems([...items, item])` as `setItems((previous) => [...previous, item])`, and read `previous` wherever the argument read the state or a local derived from it. Read refs, event fields, IDs and timestamps before the call. React can run an updater during the next render, after it has cleared `event.currentTarget`, and runs updaters twice in Strict Mode development builds.",
   category: "correctness",
+  autofix: "safe",
   limitations: [
-    "The rule is advisory and has no automatic fix. In a synchronous event handler that updates once, the snapshot is still current, so the rewrite keeps today's behavior and protects the handler against a later await or a second update.",
+    "The fix covers a handler that writes the state once and whose state has another reader. The state needs a boolean, number, string or `T[]` type argument, or an initial value that is an object, boolean, number or string literal. The new value may hold literals, operators, direct reads of the state, parameters and consts bound to an awaited result. A spread, template, arithmetic operand or computed key accepts only literals, the state and parameters typed boolean, number or string, because other objects can change before React runs the updater. Calls, member reads, casts of the whole value, loops, repeated writes and functions passed as call arguments need a manual change.",
+    "In a synchronous event handler that updates once, the snapshot is still current, so the rewrite keeps today's behavior and protects the handler against a later await or a second update.",
     "The rule pairs a setter with its state through one array destructure of a React useState call, including renamed, default and namespace React imports, and resolves every read by scope. It ignores setters reached through props, aliases or custom hooks that return state tuples. It also ignores object-destructured state, useReducer dispatch and reassigned bindings.",
-    "The rule reports only state reads that the setter argument itself evaluates. It ignores reads inside nested functions, type-only reads, a bare identity write and next values first stored in a local. It also ignores setter calls made directly in the function that declares the state, because they run during render, where the state belongs to the render in progress.",
+    "The rule reports only state reads that the setter argument itself evaluates. It ignores reads inside nested functions or awaited expressions, type-only reads, a bare identity write and next values first stored in a local. It also ignores setter calls made directly in the function that declares the state, because they run during render, where the state belongs to the render in progress.",
   ],
   references: [
     "https://react.dev/reference/react/useState#updating-state-based-on-the-previous-state",
@@ -36,6 +38,7 @@ export const REACT_PREFER_UPDATER_FUNCTION_DOCUMENTATION = {
       files: [{ path: "src/cart.tsx", source: `${CART}setItems([...items, item]);${CART_END}` }],
       focusPath: "src/cart.tsx",
       expectedCount: 1,
+      fixedFiles: [{ path: "src/cart.tsx", source: `${CART}setItems((previous) => [...previous, item]);${CART_END}` }],
       public: true,
     },
     {
