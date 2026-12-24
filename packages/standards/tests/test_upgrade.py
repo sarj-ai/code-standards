@@ -1987,8 +1987,8 @@ def test_upgrade_no_install_rolls_back_when_dependency_and_configuration_drift_r
         "doctor.ruff.authority",
     ],
 )
-def test_current_bundle_repairs_do_not_roll_back_for_manual_debt(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, finding_id: str
+def test_current_bundle_repairs_keep_and_report_manual_debt(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str], finding_id: str
 ) -> None:
     _outdated_python_repo(tmp_path)
     assert upgrade.apply(upgrade.build_plan(tmp_path), install=False) == 0
@@ -2003,6 +2003,10 @@ def test_current_bundle_repairs_do_not_roll_back_for_manual_debt(
     )
 
     assert upgrade.apply(plan, install=False) == 0
+    capsys.readouterr()
+
+    assert _main(["update", "--offline", "--no-install", str(tmp_path)]) == 0
+    assert f"drift: {finding_id} consumer.file -- manual migration remains" in capsys.readouterr().out
 
 
 def test_current_bundle_blocks_unresolved_retired_rule_debt(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:

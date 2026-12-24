@@ -733,12 +733,15 @@ def _preview_update(
         )
     else:
         print(f"current: {root} already matches standards {__version__}")
-    for finding in drifted:
-        print(f"drift: {finding.id} {finding.where} -- {finding.detail}")
-    remediations = list(dict.fromkeys(finding.remediation for finding in drifted if finding.remediation))
-    for remediation in remediations:
-        print(f"fix: {remediation}")
+    _print_drift(drifted)
     return 1 if plan.changes or drifted else 0
+
+
+def _print_drift(findings: Sequence[doctor.Finding]) -> None:
+    for finding in findings:
+        print(f"drift: {finding.id} {finding.where} -- {finding.detail}")
+    for remediation in dict.fromkeys(finding.remediation for finding in findings if finding.remediation):
+        print(f"fix: {remediation}")
 
 
 def _apply_update(
@@ -798,15 +801,9 @@ def _report_updated(
 ) -> int:
     from sarj_standards.libs.adoption import doctor, upgrade  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
 
-    pending = (
-        [
-            finding
-            for finding in postflight_findings
-            if finding.level is doctor.Level.DRIFT and upgrade.is_install_remediable(finding)
-        ]
-        if no_install
-        else []
-    )
+    drifted = [finding for finding in postflight_findings if finding.level is doctor.Level.DRIFT]
+    pending = [finding for finding in drifted if no_install and upgrade.is_install_remediable(finding)]
+    remaining = [finding for finding in drifted if not (no_install and upgrade.is_install_remediable(finding))]
     if pending or skipped_commands:
         print(
             f"updated configuration: {root} now uses standards {__version__};"
@@ -818,9 +815,11 @@ def _report_updated(
         print("next: run the skipped setup command(s), then `code-standards doctor`:")
         for command in skipped_commands:
             print(f"      {shlex.join(command.argv)}  (in {command.cwd})")
+        _print_drift(remaining)
         return 0
     print(f"updated: {root} now uses standards {__version__}")
     print("next: run `code-standards check --trust-repository-code` and review every new finding")
+    _print_drift(remaining)
     return 0
 
 

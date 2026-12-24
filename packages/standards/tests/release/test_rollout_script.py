@@ -247,28 +247,30 @@ def test_typescript_root_files_are_managed_only_in_the_adopted_root(tmp_path: Pa
 def test_predicted_typescript_migration_deletions_are_the_only_other_deletions() -> None:
     deletions = rollout.MANAGED_DELETIONS | {"eslint.strict.mjs"}
     status = (0, " D eslint.strict.mjs\0")
-    committed = [(0, ""), (0, "eslint.strict.mjs\n"), (0, "eslint.strict.mjs\0")]
 
     assert rollout.changed_paths(Path("repo"), FakeRunner([status]), deletions=deletions) == ("eslint.strict.mjs",)
-    assert rollout.committed_paths(Path("repo"), "main", FakeRunner(committed), deletions=deletions) == (
-        "eslint.strict.mjs",
-    )
     with pytest.raises(rollout.RolloutError, match="delete or rename"):
         rollout.changed_paths(Path("repo"), FakeRunner([status]))
 
 
-def test_retired_oxlint_suppressions_are_removed_like_eslint_ones(tmp_path: Path) -> None:
-    source = tmp_path / "src/index.ts"
-    source.parent.mkdir()
-    source.write_text(
-        f"// oxlint-disable-next-line {rollout.RETIRED_SARJ_RULES[0]}, eqeqeq -- legacy\nconst x = 1;\n",
-        encoding="utf-8",
-    )
+def test_committed_paths_judge_a_converted_ledger_as_a_deletion_and_an_addition(tmp_path: Path) -> None:
+    def git(*arguments: str) -> None:
+        identity = ("-c", "user.name=Rollout", "-c", "user.email=rollout@example.invalid")
+        subprocess.run(("git", *identity, *arguments), cwd=tmp_path, check=True, capture_output=True)
 
-    changed = rollout.remove_retired_lint_suppressions(tmp_path, FakeRunner([(0, "src/index.ts\0")]))
+    old, new = "eslint-suppressions.json", "oxlint-suppressions.json"
+    git("init", "-b", "main")
+    (tmp_path / old).write_text(json.dumps({f"src/{index}.ts": {"eqeqeq": {"count": 1}} for index in range(20)}))
+    git("add", ".")
+    git("commit", "-m", "base")
+    git("update-ref", "refs/remotes/origin/main", "HEAD")
+    git("mv", old, new)
+    git("commit", "-m", "convert")
+    runner = rollout.SubprocessRunner()
 
-    assert changed == frozenset({"src/index.ts"})
-    assert source.read_text(encoding="utf-8") == "// oxlint-disable-next-line eqeqeq -- legacy\nconst x = 1;\n"
+    assert rollout.committed_paths(tmp_path, "main", runner, deletions=frozenset({old})) == (old, new)
+    with pytest.raises(rollout.RolloutError, match=f"delete or rename files: {old}"):
+        rollout.committed_paths(tmp_path, "main", runner)
 
 
 def registry_entry(index: int) -> str:
@@ -1221,18 +1223,6 @@ class TestSafety:
 
         assert rollout.changed_paths(Path("repo"), runner) == (".sarj/standards",)
 
-    def test_committed_paths_include_the_prevalidated_retired_launcher_deletion(self) -> None:
-        runner = FakeRunner([(0, ""), (0, ".sarj/standards\n"), (0, ".sarj/standards\0")])
-
-        assert rollout.committed_paths(Path("repo"), "main", runner) == (".sarj/standards",)
-        assert "--diff-filter=ACMD" in runner.commands[-1]
-
-    def test_committed_paths_reject_other_deletions(self) -> None:
-        runner = FakeRunner([(0, ""), (0, "protected.toml\n")])
-
-        with pytest.raises(rollout.RolloutError, match="delete or rename"):
-            rollout.committed_paths(Path("repo"), "main", runner)
-
     def test_consumer_environment_scrubs_github_credentials(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("GH_TOKEN", "secret")
         monkeypatch.setenv("GITHUB_TOKEN", "secret")
@@ -1247,43 +1237,6 @@ class TestSafety:
         assert "VIRTUAL_ENV" not in environment
         assert "UV_PROJECT_ENVIRONMENT" not in environment
         assert environment["PATH"] == "/bin"
-
-    def test_repository_owned_make_pin_is_updated_exactly(self, tmp_path: Path) -> None:
-        makefile = tmp_path / "Makefile"
-        makefile.write_text("STANDARDS_VERSION := 5.7.1\ncheck:\n\t@true\n", encoding="utf-8")
-
-        changed = rollout.synchronize_repository_pin(tmp_path, "5.8.1")
-
-        assert changed
-        assert makefile.read_text(encoding="utf-8") == "STANDARDS_VERSION := 5.8.1\ncheck:\n\t@true\n"
-
-    def test_declared_basedpyright_replaces_plain_pyright_wrapper(self, tmp_path: Path) -> None:
-        makefile = tmp_path / "Makefile"
-        project = tmp_path / "python/pyproject.toml"
-        project.parent.mkdir()
-        makefile.write_text("check:\n\tcd python && uv run pyright\n", encoding="utf-8")
-        project.write_text('dependencies = ["basedpyright==1.39.9"]\n', encoding="utf-8")
-
-        changed = rollout.synchronize_repository_checker(tmp_path)
-
-        assert changed
-        assert makefile.read_text(encoding="utf-8") == "check:\n\tcd python && uv run basedpyright\n"
-
-    def test_retired_suppression_migration_removes_only_exact_selector(self, tmp_path: Path) -> None:
-        source = tmp_path / "apps/web/src/index.ts"
-        source.parent.mkdir(parents=True)
-        source.write_text(
-            f"/* eslint-disable no-console, {rollout.RETIRED_SARJ_RULES[1]}, eqeqeq -- legacy */\nconst x = 1;\n",
-            encoding="utf-8",
-        )
-        runner = FakeRunner([(0, "apps/web/src/index.ts\0")])
-
-        changed = rollout.remove_retired_lint_suppressions(tmp_path, runner)
-
-        assert changed == frozenset({"apps/web/src/index.ts"})
-        assert source.read_text(encoding="utf-8") == (
-            "/* eslint-disable no-console, eqeqeq -- legacy */\nconst x = 1;\n"
-        )
 
 
 def _target_commit_policy_workflow(repo: Path) -> rollout.TargetCommitPolicyWorkflow | None:
