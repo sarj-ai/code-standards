@@ -38,9 +38,9 @@
       "task": "rule-audit/iac/optional-resource-reference",
       "family": "iac",
       "ruleId": "optional-resource-reference",
-      "state": "pending",
-      "evidence": "Three consumer repositories (763 Terraform files) held 21 try(X[0].attribute, null) reads of a resource whose count is 0 or 1. one() gives the same value for each, but terraform validate checks a resource attribute inside try() and not after a splat, so the advice removed a check. For module outputs it is the reverse. Reproduced on six Terraform versions from 1.14.8 to 1.17.3. The rule reported modules only after that. It was widened on 2026-12-23 to try(var.input.field, null) on object inputs: terraform validate accepts a misspelled field there and after a null check, but not after a splat (1.14.8 and 1.16.7). Three consumer heads held 9 such reads in 8 files, all true; both forms have the same value and type for an unset input, an unset field and a set field. A null sensitive or ephemeral input is different: one() keeps the mark and try() drops it, so inputs declared with either are not reported. A mark that comes only from the caller is not seen.",
-      "outcome": "Keep at WARNING without autofix, limited to modules and object inputs: the count usually sits in another file, which the per-file fixer does not read."
+      "state": "complete",
+      "evidence": "Three consumer repositories (763 Terraform files) held 21 try(X[0].attribute, null) reads of a resource whose count is 0 or 1. one() gives the same value for each, but terraform validate checks a resource attribute inside try() and not after a splat, so the advice removed a check. For module outputs it is the reverse. Reproduced on six Terraform versions from 1.14.8 to 1.17.3. The rule reported modules only after that. It was widened on 2026-12-23 to try(var.input.field, null) on object inputs: terraform validate accepts a misspelled field there and after a null check, but not after a splat (1.14.8 and 1.16.7). Three consumer heads held 9 such reads in 8 files, all true; both forms have the same value and type for an unset input, an unset field and a set field. A null sensitive or ephemeral input is different: one() keeps the mark and try() drops it, so inputs declared with either are not reported. A mark that comes only from the caller is not seen. It was widened again to try(var.input[key].field, literal) on maps of objects; three consumer heads held 3 such reads, all true. All reads are fixed since and no finding was suppressed.",
+      "outcome": "Promoted to ERROR without autofix, limited to modules and object inputs: the count usually sits in another file, which the per-file fixer does not read."
     },
     {
       "task": "rule-audit/iac/no-unused-module-default",
@@ -110,9 +110,9 @@
       "task": "rule-audit/iac/no-escaped-json",
       "family": "iac",
       "ruleId": "no-escaped-json",
-      "state": "pending",
-      "evidence": "Seeded from JSON written by hand as an escaped Terraform string. On three consumer heads (784 Terraform files) SARJ270 reports 5 strings in 3 files: three lists passed to a program as environment values and two objects in Kubernetes annotations. Each was read, and terraform console returns the same text for each fix. With one bracket missing, validate still passes. Labeled near misses: PromQL and log selectors, strings with interpolation, object keys, jsondecode arguments, variable defaults and heredocs.",
-      "outcome": "Introduce at WARNING with a safe autofix that applies only when jsonencode() returns exactly the same text."
+      "state": "complete",
+      "evidence": "Seeded from JSON written by hand as an escaped Terraform string. On three consumer heads (784 Terraform files) SARJ270 reports 5 strings in 3 files: three lists passed to a program as environment values and two objects in Kubernetes annotations. Each was read, and terraform console returns the same text for each fix. With one bracket missing, validate still passes. Labeled near misses: PromQL and log selectors, strings with interpolation, object keys, jsondecode arguments, variable defaults and heredocs. All five are fixed since.",
+      "outcome": "Promoted to ERROR with a safe autofix that applies only when jsonencode() returns exactly the same text."
     },
     {
       "task": "rule-audit/iac/require-log-metric-reference",

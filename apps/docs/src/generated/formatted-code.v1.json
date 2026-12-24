@@ -1277,7 +1277,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-escaped-json": {
-      "sourceSha256": "6164bad355c841253cdcdb0de2ba7bd2dbdb6dc86d8968e133b4a0807fa859e3",
+      "sourceSha256": "10c1c022b3232b06870baab5cfa84246acadcfa9407bf1b6e601620c283183f9",
       "examples": [
         {
           "expectedCount": 1,
@@ -3048,7 +3048,7 @@
       "optionsSchemaSource": null
     },
     "iac:optional-resource-reference": {
-      "sourceSha256": "87b7d8f758d0f3d75c45e259c9be1bba287d5bb8268da2859333f8f4d4fd262c",
+      "sourceSha256": "c201cb48c63b15a0875c3e5d01c0038a1fe332347db6e4b34f6b157770afbddc",
       "examples": [
         {
           "expectedCount": 1,
