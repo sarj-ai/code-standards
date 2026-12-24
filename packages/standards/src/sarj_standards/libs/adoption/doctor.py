@@ -534,7 +534,23 @@ def diagnose_adoption_health(root: Path, selected: Sequence[Path] = ()) -> list[
         findings.extend(devops.health_findings(root, files))
     findings.extend(_check_ci_gate(root, state=state))
     findings.extend(_check_commit_policy_ci(root, state=state))
+    findings.extend(_check_guard_history(root, state=state))
     return sorted(dict.fromkeys(findings), key=lambda finding: (finding.where, finding.id, finding.detail))
+
+
+def _check_guard_history(root: Path, *, state: _ManifestState) -> Iterator[Finding]:
+    from sarj_standards.libs.linting.guard_history import undownloaded_history  # ruff: ignore[import-outside-top-level] -- native analysis dependencies initialize after adoption contracts.
+
+    if (history := undownloaded_history(root, state.adopted, staged=True)) is None:
+        return
+    yield Finding(
+        Level.DRIFT,
+        ".sarj-terraform-guards.json",
+        f"Not checked: this partial clone has not downloaded {history.count} older file version(s) that the Terraform "
+        "guard check reads, so your code was not judged",
+        "doctor.git.undownloaded-guard-history",
+        f"download them once, then run the same command again: {history.download}",
+    )
 
 
 def _check_repository_launcher(root: Path, *, state: _ManifestState | None = None) -> Iterator[Finding]:

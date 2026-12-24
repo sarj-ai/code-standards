@@ -9,6 +9,7 @@ from sarj_standards.libs.adoption.lifecycle import TYPESCRIPT_CAPABILITY
 
 from . import devops_source, embedded_shell, external, oxfmt, oxlint, runner, security_tools, shell_format
 from .devops_tools import NativeToolMissingError, checked_tool
+from .guard_history import undownloaded_history
 from .policy import Policy
 
 
@@ -45,6 +46,8 @@ def missing_tools(
     missing.extend(_security_tools(root, grouped, capabilities))
     if trusted and "terraform" in capabilities:
         missing.extend(_uninitialized_terraform(root, grouped))
+    if (history := undownloaded_history(root, adopted, staged=False)) is not None:
+        missing.append(MissingTool("older Terraform file versions", "in this partial Git clone", history.download))
     return tuple(dict.fromkeys(missing))
 
 
