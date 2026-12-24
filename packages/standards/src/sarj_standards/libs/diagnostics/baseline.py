@@ -13,7 +13,7 @@ import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- fixed read-only git argv.
 from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, Literal
+from typing import TYPE_CHECKING, ClassVar, Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, PositiveInt
 
@@ -83,6 +83,13 @@ class RuleRemoval:
 class Provenance:
     consumer_base_sha: str
     catalog_digest: str
+
+
+STALE_DIGEST: Final = (
+    "diagnostic baseline policy digest does not match the executing Standards bundle. The rules still ran and accepted "
+    "counts still apply. After fixing any finding, run `code-standards baseline update --budget {name} --output {name}`; "
+    "in the code-standards repository, set provenance.catalogDigest to {expected}"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -802,6 +809,11 @@ def tracked_terraform_test_paths(root: Path) -> tuple[str, ...]:
 
 def bundled_catalog_digest() -> str:
     return catalog_digest(Path(__file__).parents[2] / "configs")
+
+
+def newer_catalog_digest(budget: Budget) -> str | None:
+    expected = bundled_catalog_digest()
+    return None if budget.provenance is None or budget.provenance.catalog_digest == expected else expected
 
 
 def catalog_digest(configs: Path) -> str:

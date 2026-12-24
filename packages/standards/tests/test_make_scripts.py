@@ -180,6 +180,25 @@ def test_python_dogfood_accepts_generated_files_and_only_baselined_findings(
     ]
 
 
+@pytest.mark.parametrize(("copies", "findings"), [(1, []), (2, [_finding(5)])])
+def test_python_dogfood_lints_past_a_stale_baseline_digest_and_still_fails(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, copies: int, findings: list[str]
+) -> None:
+    source = _baselined_repository(tmp_path)
+    recorded = tmp_path / "diagnostic-baseline.json"
+    digest = baseline.bundled_catalog_digest()
+    recorded.write_text(recorded.read_text(encoding="utf-8").replace(digest, "e" * 64), encoding="utf-8")
+    source.write_text(
+        "".join(_SINGLE_USE_LOCAL.format(name=f"store_{index}") for index in range(copies)), encoding="utf-8"
+    )
+
+    result = _dogfood(tmp_path, monkeypatch, _SOURCE)
+
+    assert result.returncode == 2
+    assert result.stdout.splitlines()[:-1] == [*findings, _ACCEPTED]
+    assert result.stderr.endswith(f"set provenance.catalogDigest to {digest}\n")
+
+
 @pytest.mark.parametrize(("changed", "expected"), [(False, _ACCEPTED), (True, _finding(2))])
 def test_python_dogfood_reports_baselined_findings_on_changed_lines(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, changed: bool, expected: str

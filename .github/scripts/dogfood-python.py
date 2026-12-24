@@ -27,7 +27,6 @@ def main(
             root / "diagnostic-baseline.json",
             require_v2=True,
             expected_bundle_version=__version__,
-            expected_catalog_digest=baseline.bundled_catalog_digest(),
         )
         selection = RuleSelection(frozenset(RuleSelector(RuleEngine.PYTHON, RuleId(name)) for name in rule))
         selected = _contained_paths(root, files)
@@ -49,6 +48,11 @@ def main(
         provenance=budget.provenance,
     )
     sys.stdout.write(serialize.to_text(report))
+    if (expected := baseline.newer_catalog_digest(budget)) is not None:
+        sys.stdout.flush()
+        problem = baseline.STALE_DIGEST.format(expected=expected, name="diagnostic-baseline.json")
+        sys.stderr.write(f"error: {problem}\n")
+        raise typer.Exit(2)
     raise typer.Exit(report.exit_code)
 
 
