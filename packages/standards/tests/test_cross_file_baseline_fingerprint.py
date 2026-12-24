@@ -115,6 +115,30 @@ def test_python_line_reference_fingerprints_are_unchanged() -> None:
     assert finding.fingerprint == "931f22787fe72c5e1df5061a1b8ba777f756c66e9cf6c54459cdb984c2812385"
 
 
+def _missing_port(evidence: str, name: str = "PaymentClient") -> Diagnostic:
+    (finding,) = _report(
+        Diagnostic(
+            "SARJ071",
+            f"`{name}` {evidence} with no recognizable in-file or inherited port.",
+            Severity.WARNING,
+            "sarj-python-lint",
+            Location("app/payments.py"),
+            rule_id="require-port-for-service",
+        )
+    ).diagnostics
+    return finding
+
+
+def test_port_rows_written_with_consumer_counts_keep_matching() -> None:
+    written = _row(
+        _missing_port("is typed directly by 12 production classes and has 2 test subclasses and 0 test mock specs")
+    )
+    current = "is typed directly by production classes and replaced in tests by a subclass or mock spec"
+
+    assert _visible(_missing_port(current), written) == ()
+    assert _visible(_missing_port(current, name="RefundClient"), written) != ()
+
+
 def test_baseline_update_rewrites_an_old_row_in_the_masked_form() -> None:
     written = _duplicate().fingerprint
     budget = baseline.Budget({"cf12666912b023976664a108791d574626a45a4b40e3d2d6ba5291811f03a8ba": 1}, None)

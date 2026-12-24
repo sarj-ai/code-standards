@@ -553,19 +553,19 @@ def test_restored_project_facts_match_recomputed_facts(monkeypatch: pytest.Monke
     warm = ProjectIndexSet(_index_units(sources), sealed=True)
     for unit in warm.source_units:
         warm.import_namespace_mutations.for_unit(unit)
-        warm.constructor_consumers(unit, "Record")
+        warm.typed_class_consumers(unit, "Record")
     dynamic = [warm.nominal_membership_is_dynamic(symbol) for symbol in symbols]
     snapshot = warm.source_snapshot(with_facts=True)
     assert snapshot.facts is not None
     transferred = {name for name, _ in snapshot.facts.cached}
-    assert transferred >= {"_escaped_nominal_classes", "_constructor_consumers"}
+    assert transferred >= {"_escaped_nominal_classes", "_typed_class_consumers"}
 
     with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn")) as pool:
         restored = ProjectIndexSet.from_source_snapshot(pool.submit(copy.copy, snapshot).result(), sealed=True)
     cold = ProjectIndexSet(_index_units(sources), sealed=True)
     for unit in cold.source_units:
         cold.import_namespace_mutations.for_unit(unit)
-        cold.constructor_consumers(unit, "Record")
+        cold.typed_class_consumers(unit, "Record")
     assert [cold.nominal_membership_is_dynamic(symbol) for symbol in symbols] == dynamic
     restored_facts, cold_facts = dict[str, object](vars(restored)), dict[str, object](vars(cold))
     assert {name: restored_facts[name] for name in transferred} == {name: cold_facts[name] for name in transferred}

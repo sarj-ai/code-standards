@@ -106,74 +106,6 @@ def test_unrelated_aliased_base_does_not_manufacture_a_local_port() -> None:
     assert len(_check(source)) == 1
 
 
-def test_project_evidence_flags_suffixless_concrete_dependency(tmp_path: Path) -> None:
-    root = tmp_path / "project"
-    package = root / "app"
-    package.mkdir(parents=True)
-    (root / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
-    (package / "__init__.py").write_text("")
-    sources = {
-        package / "settlement.py": """
-class BatchCallSettlement:
-    async def settle(self, batch_id: str) -> bool: ...
-    async def settle_by_id(self, batch_id: str) -> bool: ...
-    async def complete(self, batch_id: str) -> None: ...
-""",
-        package / "creator.py": """
-from typing import TYPE_CHECKING
-if TYPE_CHECKING:
-    from app.settlement import BatchCallSettlement
-
-class BatchCreator:
-    def __init__(self, settlement: BatchCallSettlement) -> None:
-        self.settlement = settlement
-""",
-        package / "retry.py": """
-from app.settlement import BatchCallSettlement
-
-class BatchRetry:
-    def __init__(self, settlement: BatchCallSettlement) -> None:
-        self.settlement = settlement
-""",
-    }
-    for path, source in sources.items():
-        path.write_text(textwrap.dedent(source))
-    loaded = {path: path.read_text() for path in sources}
-    rule = RequirePortForService()
-    rule.prepare(ProjectIndexSet.build(list(sources), loaded))
-
-    diagnostics = rule.check(package / "settlement.py", loaded[package / "settlement.py"])
-
-    assert len(diagnostics) == 1
-    assert "injected directly into 2 production classes" in diagnostics[0].message
-
-
-def test_project_evidence_needs_two_production_consumers(tmp_path: Path) -> None:
-    root = tmp_path / "project"
-    package = root / "app"
-    package.mkdir(parents=True)
-    (root / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
-    (package / "__init__.py").write_text("")
-    definition = package / "settlement.py"
-    consumer = package / "creator.py"
-    definition.write_text(
-        "class BatchCallSettlement:\n"
-        "    async def settle(self) -> bool: ...\n"
-        "    async def complete(self) -> None: ...\n"
-    )
-    consumer.write_text(
-        "from app.settlement import BatchCallSettlement\n"
-        "class Creator:\n"
-        "    def __init__(self, settlement: BatchCallSettlement) -> None:\n"
-        "        self.settlement = settlement\n"
-    )
-    loaded = {path: path.read_text() for path in (definition, consumer)}
-    rule = RequirePortForService()
-    rule.prepare(ProjectIndexSet.build(list(loaded), loaded))
-
-    assert rule.check(definition, loaded[definition]) == []
-
-
 def test_one_method_service_with_production_consumer_and_test_subclass_needs_port(tmp_path: Path) -> None:
     root = tmp_path / "project"
     package = root / "app"
@@ -211,7 +143,7 @@ def test_one_method_service_with_production_consumer_and_test_subclass_needs_por
 
     assert len(diagnostics) == 1
     assert diagnostics[0].code == "SARJ071"
-    assert "1 test subclasses" in diagnostics[0].message
+    assert "replaced in tests by a subclass or mock spec" in diagnostics[0].message
 
 
 def test_one_method_service_without_test_substitution_does_not_need_port(tmp_path: Path) -> None:
@@ -284,6 +216,131 @@ def test_proven_concrete_service_substitution_needs_port(
     assert len(diagnostics) == 1
     assert diagnostics[0].code == "SARJ071"
     assert diagnostics[0].severity is Severity.WARNING
+
+
+@pytest.mark.parametrize(
+    ("substitute_body", "expected"),
+    [
+        pytest.param("", 0, id="no-test-replacement"),
+        pytest.param(
+            "class Spy(Settlement):\n"
+            "    @override\n"
+            "    async def settle(self) -> bool:\n"
+            "        self.calls += 1\n"
+            "        return await super().settle()\n",
+            0,
+            id="spy-runs-the-real-operation",
+        ),
+        pytest.param(
+            "class Labelled(Settlement):\n    def __init__(self) -> None:\n        self.label = 'x'\n",
+            0,
+            id="constructor-only",
+        ),
+        pytest.param(
+            "class Extended(Settlement):\n    async def helper(self) -> bool:\n        return True\n",
+            0,
+            id="added-method",
+        ),
+        pytest.param(
+            "class Spy(Settlement):\n    async def settle(self) -> bool:\n        return await super().complete()\n",
+            1,
+            id="delegates-to-another-operation",
+        ),
+        pytest.param(
+            "class Mixed(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return await super().settle()\n"
+            "    async def complete(self) -> bool:\n"
+            "        return True\n",
+            1,
+            id="one-operation-replaced",
+        ),
+        pytest.param(
+            "async def fixed(self: Settlement) -> bool:\n"
+            "    return True\n"
+            "class Assigned(Settlement):\n"
+            "    settle = fixed\n",
+            1,
+            id="assigned-replacement",
+        ),
+        pytest.param(
+            "class Seam(Settlement): pass\n"
+            "class Gone(Seam):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return False\n",
+            1,
+            id="indirect-replacement",
+        ),
+        pytest.param(
+            "class Canned(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        if self.canned:\n"
+            "            return True\n"
+            "        return await super().settle()\n",
+            1,
+            id="one-path-skips-the-base",
+        ),
+        pytest.param(
+            "class Canned(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        if self.live:\n"
+            "            return await super().settle()\n"
+            "        return True\n",
+            1,
+            id="later-path-skips-the-base",
+        ),
+        pytest.param(
+            "class Flaky(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        if self.fails:\n"
+            "            raise RuntimeError\n"
+            "        return await super().settle()\n",
+            0,
+            id="fault-around-the-base",
+        ),
+        pytest.param(
+            "class Spy(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return await Settlement.settle(self)\n",
+            0,
+            id="explicit-base-call",
+        ),
+        pytest.param(
+            "class Annotated(Settlement):\n    settle: object = None\n",
+            1,
+            id="annotated-assignment",
+        ),
+    ],
+)
+def test_shared_concrete_dependency_needs_port_only_when_a_test_replaces_an_operation(
+    tmp_path: Path, substitute_body: str, expected: int
+) -> None:
+    package = tmp_path / "app"
+    tests = tmp_path / "tests"
+    package.mkdir()
+    tests.mkdir()
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
+    (package / "__init__.py").write_text("")
+    definition = package / "settlement.py"
+    loaded = {
+        definition: "class Settlement:\n"
+        "    async def settle(self) -> bool: ...\n"
+        "    async def complete(self) -> bool: ...\n",
+        package / "consumers.py": "from app.settlement import Settlement\n"
+        "class Creator:\n"
+        "    def __init__(self, settlement: Settlement) -> None:\n"
+        "        self.settlement = settlement\n"
+        "class Retry:\n"
+        "    def __init__(self, settlement: Settlement) -> None:\n"
+        "        self.settlement = settlement\n",
+        tests / "test_consumers.py": f"from app.settlement import Settlement\n{substitute_body}",
+    }
+    for path, source in loaded.items():
+        path.write_text(source)
+    rule = RequirePortForService()
+    rule.prepare(ProjectIndexSet.build(list(loaded), loaded))
+
+    assert len(rule.check(definition, loaded[definition])) == expected
 
 
 def test_mock_spec_without_production_typed_consumer_does_not_need_port(tmp_path: Path) -> None:
@@ -422,7 +479,7 @@ def test_namespace_package_manager_with_mocked_consumer_needs_port(tmp_path: Pat
     diagnostics = rule.check(definition, loaded[definition])
 
     assert len(diagnostics) == 1
-    assert "1 test mock specs" in diagnostics[0].message
+    assert "replaced in tests by a subclass or mock spec" in diagnostics[0].message
 
 
 def test_message_is_exactly_the_shipped_text() -> None:

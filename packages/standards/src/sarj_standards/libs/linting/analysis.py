@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from hashlib import sha256
+from itertools import product
 import os
 from pathlib import Path
 import re
@@ -133,6 +134,9 @@ _ADDED_TEXT: Final[Mapping[str, str]] = {
     "sarj-python-lint:no-guarded-flag-pair": " Because `",
 }
 _RATCHET_SEARCH_SPAN = 10_000
+_REPLACED_PORT_EVIDENCE = "is typed directly by production classes and replaced in tests by a subclass or mock spec"
+_MAX_FORMER_PORT_CONSUMERS = 40
+_MAX_FORMER_PORT_DOUBLES = 10
 _IAC_PROJECT_RULES = frozenset(
     {
         "no-dead-environment-input",
@@ -448,6 +452,16 @@ def baseline_alternates(diagnostic: Diagnostic) -> Iterator[str]:
     if (former := _FORMER_MESSAGES.get(rule)) is not None:
         name = diagnostic.message.partition("`")[2].partition("`")[0]
         yield diagnostic_fingerprint(diagnostic, anchor=former.replace("{name}", name))
+    if rule == "sarj-python-lint:require-port-for-service" and _REPLACED_PORT_EVIDENCE in diagnostic.message:
+        doubles = range(_MAX_FORMER_PORT_DOUBLES + 1)
+        for consumers, subclasses, mocks in product(range(1, _MAX_FORMER_PORT_CONSUMERS + 1), doubles, doubles):
+            counted = (
+                f"is typed directly by {consumers} production classes and has {subclasses} test subclasses "
+                f"and {mocks} test mock specs"
+            )
+            yield diagnostic_fingerprint(
+                diagnostic, anchor=diagnostic.message.replace(_REPLACED_PORT_EVIDENCE, counted)
+            )
     pattern = _RULE_MEASURES.get(rule)
     found = None if pattern is None else pattern.search(diagnostic.message)
     if found is None:

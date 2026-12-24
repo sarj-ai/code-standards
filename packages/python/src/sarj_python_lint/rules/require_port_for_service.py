@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Mapping, Sequence, Set as AbstractSet
+from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 from dataclasses import dataclass
 from itertools import pairwise
 import re
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
-    from sarj_python_lint.rules._project_index import ProjectIndexSet
+    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
 _SERVICE_NAME_RE = re.compile(r"(?:Service|Store|DAO|Dao|Gateway|Provider)$")
@@ -157,7 +157,6 @@ _MIN_PUBLIC_METHODS = 2
 _PERSISTENCE_DEPENDENCY_RE = re.compile(r"(?:Store|Repository|Repo)$")
 
 _MIN_COLLABORATOR_METHODS = 2
-_MIN_PROJECT_CONSUMERS = 2
 
 _FUNC_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
 _UNSUPPORTED_COMPOUND_STATEMENTS = (
@@ -192,7 +191,7 @@ class RequirePortForService(ProjectRule):
             "This advisory uses service-family names, constructor annotations, collaborator calls, and public-method counts as heuristics.",
             "Only direct module classes are checked; tests, generated code, scripts, framework callbacks, Store/Repository persistence dependencies, and external or interface-like bases are excluded.",
             "A suffixless class can also qualify when it retains a locally typed factory-created collaborator driving multiple public operations and production code constructs it directly to call at least two distinct operations. Constructor aliases and explicit module imports are resolved within the bounded project index; package-export indirection, wildcard imports, duplicate module identities, variable-held instances, factory indirection, and ambiguous control flow are not inferred. Top-level functions are analyzed in indexed modules; ordinary function-only modules may be excluded by the shared type index's lexical admission.",
-            "Otherwise, a one-method, suffixless, or store-backed class requires a concrete production type dependency and a test subclass or typed mock, or at least two production consumers for a multi-method class. A port owned in another module may require an exact suppression on the implementation.",
+            "Otherwise, a one-method, suffixless, or store-backed class requires a concrete production type dependency and a test that replaces it with a typed mock or a subclass. Reuse by several consumers is not evidence, and neither is a test subclass whose overrides return only after calling the base operation; one that raises first is a fault around the real implementation. Only `if` statements are split into paths, so another statement that contains the base call counts as calling it. Test subclasses are followed through other module-level test classes, not into function bodies. A port owned in another module may require an exact suppression on the implementation.",
             "The factory-created path requires stable local runtime classes. Unknown class decorators are not inferred; proven typing final and runtime_checkable decorators preserve class identity. Definition-time defaults and decorator expressions count as enclosing runtime bindings, while nested function bodies do not.",
             "Factory-created collaborator storage and public operations also require original method bodies; unknown method decorators are excluded while canonical typing final and override aliases remain in scope. An unrelated decorated operation does not hide two proven consumed operations.",
         ),
@@ -360,13 +359,12 @@ class RequirePortForService(ProjectRule):
         collaborator = _unsubstitutable_service(
             node, data_names, bound_names, local_class_names, local_port_names, imports=imports
         )
-        consumer_count = self._concrete_consumer_count(path, node, local_class_names, local_port_names, indexes=indexes)
-        typed_consumer_count = self._typed_consumer_count(
-            path, node, local_class_names, local_port_names, indexes=indexes
+        substituted_boundary = (
+            collaborator is None
+            and indexes is not None
+            and _project_boundary_candidate(node, local_class_names, local_port_names)
+            and _is_replaced_in_tests(path, node, indexes)
         )
-        test_subclass_count = self._test_subclass_count(path, node, indexes=indexes) if typed_consumer_count else 0
-        test_mock_count = self._test_mock_count(path, node, indexes=indexes) if typed_consumer_count else 0
-        substituted_boundary = typed_consumer_count >= 1 and (test_subclass_count + test_mock_count) >= 1
         factory_boundary = (
             self._factory_boundary(
                 path, node, local_class_names, local_port_names, factory_facts, imports=imports, indexes=indexes
@@ -374,24 +372,14 @@ class RequirePortForService(ProjectRule):
             if collaborator is None
             else None
         )
-        if (
-            collaborator is None
-            and (consumer_count < _MIN_PROJECT_CONSUMERS or _public_method_count(node) < _MIN_PUBLIC_METHODS)
-            and not substituted_boundary
-            and factory_boundary is None
-        ):
-            return None
         if collaborator is not None:
             evidence = f"injects `{collaborator}` and exposes {_public_method_count(node)} public methods"
         elif factory_boundary is not None:
             evidence = f"retains factory-created `{factory_boundary}` and is constructed directly to invoke multiple public operations"
         elif substituted_boundary:
-            evidence = (
-                f"is typed directly by {typed_consumer_count} production classes and has "
-                f"{test_subclass_count} test subclasses and {test_mock_count} test mock specs"
-            )
+            evidence = "is typed directly by production classes and replaced in tests by a subclass or mock spec"
         else:
-            evidence = f"is injected directly into {consumer_count} production classes"
+            return None
         return Diagnostic(
             path=path,
             line=node.lineno,
@@ -448,71 +436,100 @@ class RequirePortForService(ProjectRule):
             _is_library_source(path) and unit is not None and unit.tree is not None and not _has_main_guard(unit.tree)
         )
 
-    def _concrete_consumer_count(
-        self,
-        path: Path,
-        node: ast.ClassDef,
-        local_class_names: frozenset[str] | set[str],
-        local_port_names: frozenset[str] | set[str],
-        *,
-        indexes: ProjectIndexSet | None,
-    ) -> int:
-        if indexes is None or not _project_boundary_candidate(node, local_class_names, local_port_names):
-            return 0
-        unit = indexes.unit(path)
-        if unit is None:
-            return 0
-        return len(
-            {
-                (consumer_path, consumer_name)
-                for consumer_path, consumer_name in indexes.constructor_consumers(unit, node.name)
-                if not is_test_path(consumer_path) and not is_test_support_path(consumer_path)
-            }
-        )
 
-    def _typed_consumer_count(
-        self,
-        path: Path,
-        node: ast.ClassDef,
-        local_class_names: frozenset[str] | set[str],
-        local_port_names: frozenset[str] | set[str],
-        *,
-        indexes: ProjectIndexSet | None,
-    ) -> int:
-        if indexes is None or not _project_boundary_candidate(node, local_class_names, local_port_names):
-            return 0
-        unit = indexes.unit(path)
-        if unit is None:
-            return 0
-        return len(
-            {
-                (consumer_path, consumer_name)
-                for consumer_path, consumer_name in indexes.typed_class_consumers(unit, node.name)
-                if not is_test_path(consumer_path) and not is_test_support_path(consumer_path)
-            }
-        )
+def _is_replaced_in_tests(path: Path, node: ast.ClassDef, indexes: ProjectIndexSet) -> bool:
+    if (unit := indexes.unit(path)) is None or all(
+        _is_test_or_support(consumer) for consumer, _ in indexes.typed_class_consumers(unit, node.name)
+    ):
+        return False
+    operations = frozenset(method.name for method in class_methods(node) if not method.name.startswith("_"))
+    return any(
+        _replaces_operation(subclass, operations) for subclass in _test_subclasses(indexes, unit, node.name)
+    ) or any(_is_test_or_support(test_path) for test_path in indexes.test_mock_specs(unit, node.name))
 
-    def _test_subclass_count(self, path: Path, node: ast.ClassDef, *, indexes: ProjectIndexSet | None) -> int:
-        if indexes is None:
-            return 0
-        unit = indexes.unit(path)
-        if unit is None:
-            return 0
-        return sum(
-            is_test_path(subclass_path) or is_test_support_path(subclass_path)
-            for subclass_path, _ in indexes.direct_subclasses(unit, node.name)
-        )
 
-    def _test_mock_count(self, path: Path, node: ast.ClassDef, *, indexes: ProjectIndexSet | None) -> int:
-        if indexes is None:
-            return 0
-        unit = indexes.unit(path)
-        if unit is None:
-            return 0
-        return sum(
-            is_test_path(test_path) or is_test_support_path(test_path)
-            for test_path in indexes.test_mock_specs(unit, node.name)
+def _is_test_or_support(path: Path) -> bool:
+    return is_test_path(path) or is_test_support_path(path)
+
+
+def _test_subclasses(indexes: ProjectIndexSet, unit: SourceUnit, name: str) -> Iterator[ast.ClassDef]:
+    pending = [(unit, name)]
+    seen: set[tuple[Path, str]] = set()
+    while pending:
+        for path, subclass in indexes.direct_subclasses(*pending.pop()):
+            if (path, subclass) in seen or not _is_test_or_support(path):
+                continue
+            seen.add((path, subclass))
+            if (subclass_unit := indexes.unit(path)) is None or subclass_unit.tree is None:
+                continue
+            pending.append((subclass_unit, subclass))
+            for statement in subclass_unit.tree.body:
+                if isinstance(statement, ast.ClassDef) and statement.name == subclass:
+                    yield statement
+
+
+def _replaces_operation(node: ast.ClassDef, operations: frozenset[str]) -> bool:
+    bases = frozenset(filter(None, map(_dotted_tail, node.bases)))
+    for member in node.body:
+        match member:
+            case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name):
+                if name in operations and _may_skip_base_operation(member, bases):
+                    return True
+            case ast.Assign(targets=targets):
+                if any(isinstance(target, ast.Name) and target.id in operations for target in targets):
+                    return True
+            case ast.AnnAssign(target=ast.Name(id=name), value=ast.expr()):
+                if name in operations:
+                    return True
+            case _:
+                pass
+    return False
+
+
+def _may_skip_base_operation(method: ast.FunctionDef | ast.AsyncFunctionDef, bases: frozenset[str]) -> bool:
+    if not _calls_base_operation(method, method.name, bases):
+        return True
+    flow = _base_operation_flow(method.body, method.name, bases)
+    return flow.returns_without_base or flow.continues_without_base
+
+
+@dataclass(frozen=True, slots=True)
+class _BaseOperationFlow:
+    returns_without_base: bool
+    continues_without_base: bool
+
+
+def _base_operation_flow(statements: Sequence[ast.stmt], name: str, bases: frozenset[str]) -> _BaseOperationFlow:
+    returns = False
+    for statement in statements:
+        match statement:
+            case ast.If(test=test, body=body, orelse=orelse) if not _calls_base_operation(test, name, bases):
+                taken = _base_operation_flow(body, name, bases)
+                skipped = _base_operation_flow(orelse, name, bases)
+                returns = returns or taken.returns_without_base or skipped.returns_without_base
+                if not (taken.continues_without_base or skipped.continues_without_base):
+                    return _BaseOperationFlow(returns, continues_without_base=False)
+            case _ if _calls_base_operation(statement, name, bases):
+                return _BaseOperationFlow(returns, continues_without_base=False)
+            case ast.Return():
+                return _BaseOperationFlow(returns_without_base=True, continues_without_base=False)
+            case ast.Raise():
+                return _BaseOperationFlow(returns, continues_without_base=False)
+            case _:
+                pass
+    return _BaseOperationFlow(returns, continues_without_base=True)
+
+
+def _calls_base_operation(node: ast.AST, name: str, bases: frozenset[str]) -> bool:
+    return any(
+        isinstance(reference, ast.Attribute)
+        and reference.attr == name
+        and (
+            _dotted_tail(reference.value) in bases
+            or (isinstance(reference.value, ast.Call) and _dotted_tail(reference.value.func) == "super")
         )
+        for reference in walk_ast(node)
+    )
 
 
 def _is_library_source(path: Path) -> bool:

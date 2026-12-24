@@ -40898,7 +40898,7 @@
       "optionsSchemaSource": null
     },
     "python:require-port-for-service": {
-      "sourceSha256": "142166909e229ef6b1411abf16da1354213bd979779d1e4f869e3150f75645ee",
+      "sourceSha256": "1266199143d0e66ffbba285ab75829e452012d09b6aac67d24503c6005032040",
       "examples": [
         {
           "expectedCount": 1,
