@@ -7,6 +7,7 @@ from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.autofix import fix_source
+from sarj_iac_lint.rule_base import DefaultLevel
 from sarj_iac_lint.rules.no_escaped_json import NoEscapedJson
 
 
@@ -39,6 +40,12 @@ def _count(tmp_path: Path, source: str) -> int:
 
 def test_documented_examples() -> None:
     verify_native_rule(NoEscapedJson, analyze)
+
+
+def test_an_escaped_list_blocks() -> None:
+    [found] = NoEscapedJson().check(Path("main.tf"), _local(_FIXES[0][0]))
+
+    assert found.severity is DefaultLevel.ERROR
 
 
 @pytest.mark.parametrize(

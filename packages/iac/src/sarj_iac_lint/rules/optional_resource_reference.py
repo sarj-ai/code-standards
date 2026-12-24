@@ -35,7 +35,7 @@ class OptionalResourceReference(Rule):
     id = "optional-resource-reference"
     code = "SARJ262"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Read an output of an optional module, or a field of an object input, without try().",
         rationale=(
             "A module with count = condition ? 1 : 0 is absent or single, and one(module.name[*].output) says exactly "
@@ -198,7 +198,6 @@ class OptionalResourceReference(Rule):
                 attribute.col,
                 self.code,
                 message,
-                severity=DefaultLevel.WARNING,
             )
             for attribute, parts in expressions(top)
             for message in _messages(parts, optional, objects, maps)

@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
+from sarj_iac_lint.rule_base import DefaultLevel
 from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
 
 
@@ -18,6 +19,14 @@ def _messages(tmp_path: Path, declaration: str, value: str) -> list[str]:
 
 def test_documented_examples() -> None:
     verify_native_rule(OptionalResourceReference, analyze)
+
+
+def test_a_hidden_output_name_blocks() -> None:
+    source = _MODULE + "locals {\n  bucket = try(module.logs[0].name, null)\n}\n"
+
+    [found] = OptionalResourceReference().check(Path("main.tf"), source)
+
+    assert found.severity is DefaultLevel.ERROR
 
 
 @pytest.mark.parametrize(
