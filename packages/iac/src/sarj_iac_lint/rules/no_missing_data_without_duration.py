@@ -37,7 +37,7 @@ class NoMissingDataWithoutDuration(Rule):
     id = "no-missing-data-without-duration"
     code = "SARJ268"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="An alert condition with a zero duration can't set `evaluation_missing_data`.",
         rationale=(
             "Cloud Monitoring rejects such an alert policy. `terraform validate` and the plan accept it and the apply "
@@ -103,5 +103,5 @@ def _rejected_attributes(policy: Block) -> Iterator[Attribute]:
             missing_data = condition.attribute(_MISSING_DATA)
             if duration is None or missing_data is None:
                 continue
-            if literal_string(duration.value) == "0s" and literal_string(missing_data.value) is not None:
+            if literal_string(duration.value) == "0s" and literal_string(missing_data.value):
                 yield missing_data

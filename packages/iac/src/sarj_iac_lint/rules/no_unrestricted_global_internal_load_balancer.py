@@ -53,7 +53,7 @@ class NoUnrestrictedGlobalInternalLoadBalancer(Rule):
     id = "no-unrestricted-global-internal-load-balancer"
     code = "SARJ258"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="A global-access internal LoadBalancer Service must restrict load_balancer_source_ranges.",
         rationale=(
             "When a Service has no source ranges, GKE creates the internal load balancer's firewall rule for "
