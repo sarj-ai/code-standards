@@ -40727,7 +40727,7 @@
       "optionsSchemaSource": null
     },
     "python:require-explicit-service-contract": {
-      "sourceSha256": "78d249331946804d47b2e192fdb31c5cdc149e91625f4e8177e26041340bea27",
+      "sourceSha256": "dbf46d30f29021d1d02b17e24a86dca4bbae5a7bc5e714a6d679f63c6d537778",
       "examples": [
         {
           "expectedCount": 0,
