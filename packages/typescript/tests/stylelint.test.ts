@@ -164,6 +164,26 @@ describe("managed CSS guidance", () => {
       ":is(.a, .b) { outline: none; } :is(.a, .b):focus-visible { outline: 2px solid var(--ring); }",
     ],
     [
+      "highlighted menu item",
+      '[role="menuitem"][data-highlighted] { outline: none; background-color: var(--accent); }',
+    ],
+    [
+      "focus inside a selector list",
+      ":is(input:focus, textarea:focus) { outline: none; box-shadow: 0 0 0 2px var(--ring); }",
+    ],
+    [
+      "selector list matched one alternative at a time",
+      ".a, .b { outline: none; } :is(.a, .b):focus-visible { outline: 2px solid var(--ring); }",
+    ],
+    [
+      "focused shadow host",
+      ":host(:focus) { outline: none; } :host(:focus-visible) { outline: 2px solid var(--ring); }",
+    ],
+    [
+      "shadow reset on focus and drawn on focus-visible",
+      ".btn:focus { outline: none; box-shadow: none; } .btn:focus-visible { box-shadow: 0 0 0 2px var(--ring); }",
+    ],
+    [
       "keyframes guarded by prefers-reduced-motion",
       "@keyframes pulse { from { opacity: 0.5; } to { opacity: 1; } } @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }",
     ],
@@ -264,6 +284,26 @@ describe("managed CSS guidance", () => {
     [
       "@sarj/no-unsafe-outline-none",
       ":focus-visible { outline: 2px solid var(--ring); } .btn:focus-visible { outline: none; }",
+    ],
+    [
+      "@sarj/no-unsafe-outline-none",
+      ":focus-visible { outline: 2px solid var(--ring); --offset: 4px; } .btn:focus-visible { outline: none; }",
+    ],
+    [
+      "@sarj/no-unsafe-outline-none",
+      ":focus-visible { box-shadow: 0 0 0 2px var(--ring); } .btn:focus-visible { outline: none; box-shadow: none; }",
+    ],
+    [
+      "@sarj/no-unsafe-outline-none",
+      ".btn:focus { box-shadow: 0 0 0 2px var(--ring); } .btn.flat:focus { outline: none; box-shadow: none; }",
+    ],
+    [
+      "@sarj/no-unsafe-outline-none",
+      ".field input { outline: none; } .field > input:focus { border-color: var(--ring); }",
+    ],
+    [
+      "@sarj/no-unsafe-outline-none",
+      ".btn { outline: none; } .btn:focus::placeholder { background: var(--ring); }",
     ],
     [
       "@sarj/require-reduced-motion-guard",
