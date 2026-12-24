@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "97716e1680a076ff2a464735f3374fe0d2f0f671cc8dd75c9a4006ccca5fff28",
+  "cliSha256": "93707d3411c1438dbeccf597cfb79933878c33bdbf1735674f0180ba9ed4d30f",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -3727,7 +3727,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-precise-variable-type": {
-      "sourceSha256": "654c973e9f9026faa3fd244748e9a8f2e99c9904ae86c6617741b1b208588485",
+      "sourceSha256": "7893701f4331472652a6008a8ae6f9354db5173fa123f39cdf4a75cfc6593a85",
       "examples": [
         {
           "expectedCount": 0,
@@ -18400,7 +18400,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"ignoreTypeNames\": {\n      \"description\": \"Regular expression patterns for type names to leave unchanged.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"requireIdenticalShape\": {\n      \"description\": \"Require the schema output and declared type to have identical property shapes.\",\n      \"type\": \"boolean\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-zod-instant-schema": {
-      "sourceSha256": "d7150f9907daeaddd540f27b4ff13701e0d3902f1ef25eef965566a3b286a72d",
+      "sourceSha256": "55221d9bdcaac026ceeca80a8855061c1e2f1e8f5ce82b8fc8ee3570b6d30870",
       "examples": [
         {
           "expectedCount": 0,

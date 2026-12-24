@@ -18,6 +18,14 @@ ruleTester().run("prefer-zod-instant-schema", rule, {
       name: "unknown keys and spreads can override earlier fields",
       code: "import { z } from 'zod'; function schema(key: string) { return z.object({ createdAt: z.string(), [key]: z.iso.datetime() }); } const S = z.object({ expiresAt: z.number(), ...schema('expiresAt').shape });",
     },
+    {
+      name: "same-file schemas that declare an instant, a unit, a format, a type or a brand",
+      code: "import { z } from 'zod'; const ProviderTimestampSchema = z.string(); const EpochSecondsSchema = z.number(); const Clock = z.iso.datetime(); const Typed: z.ZodType<Zoned> = z.string(); const Text = z.string(); const S = z.object({ sentAt: ProviderTimestampSchema, startAt: EpochSecondsSchema.optional(), endedAt: Clock.nullable(), createdAt: Typed, updatedAt: Text.brand<'Zoned'>(), closedAt: Text.regex(/^\\d+$/u) });",
+    },
+    {
+      name: "a parameter or a later const is not the outer text schema",
+      code: "import { z } from 'zod'; const Text = z.string(); function schema(Text: z.ZodType) { return z.object({ createdAt: Text }); } const S = z.object({ updatedAt: Later }); const Later = z.string();",
+    },
   ],
   invalid: [
     { code: "import { z } from 'zod';\nconst EventSchema = z.object({ createdAt: z.string(), receivedTimestamp: z.number() });\n", errors: [{"messageId":"stringInstant"},{"messageId":"numericInstant"}] },
@@ -46,6 +54,11 @@ ruleTester().run("prefer-zod-instant-schema", rule, {
       name: "an instant suffix can contain an identifier escape",
       code: "import { z } from 'zod'; const S = z.object({ created\\u0041t: z.string() });",
       errors: [{ messageId: "stringInstant" }],
+    },
+    {
+      name: "a same-file plain schema shared between fields",
+      code: "import { z } from 'zod'; const optionalString = z.string().optional(); const LooseText = z.string().nullish().catch(null); const Count = z.int(); const S = z.object({ label: optionalString, createdAt: optionalString, updatedAt: z.optional(LooseText), startedAt: Count.nullable() });",
+      errors: [{ messageId: "stringInstant" }, { messageId: "stringInstant" }, { messageId: "numericInstant" }],
     },
   ],
 });

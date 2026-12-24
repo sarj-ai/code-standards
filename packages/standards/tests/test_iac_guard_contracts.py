@@ -970,6 +970,81 @@ def test_unproven_deletion_of_the_recorded_file_still_fails_closed(tmp_path: Pat
         CoreIAC(tmp_path).prepare()
 
 
+def _delete_after(root: Path, *versions: str) -> None:
+    for version in versions:
+        (root / "main.tf").write_text(version)
+        _commit(root, "Change the guarded file")
+    (root / "main.tf").unlink()
+    _git(root, "add", "--all")
+
+
+@pytest.mark.parametrize("staged", [False, True])
+@pytest.mark.parametrize("remaining", ["", _INPUT])
+def test_a_file_whose_guards_were_retired_may_be_deleted(tmp_path: Path, remaining: str, *, staged: bool) -> None:
+    _adopted(tmp_path)
+    _delete_after(tmp_path, remaining)
+    pending = CoreIAC(tmp_path, staged=staged).prepare()
+    _commit(tmp_path, "Delete the file")
+    committed = CoreIAC(tmp_path, staged=staged).prepare()
+
+    assert pending == committed == GuardContracts(tmp_path, frozenset())
+
+
+def test_a_retired_file_with_an_unusual_name_may_be_deleted(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "--quiet", "--template=", "--initial-branch=main")
+    path = tmp_path / "caf\u00e9.tf"
+    path.write_text(_ORIGINAL)
+    _commit(tmp_path, "Original guards")
+    manifest = CoreIAC(tmp_path).initialize([path.name], original_revision=_git(tmp_path, "rev-parse", "HEAD"))
+    (tmp_path / CONTRACT_PATH).write_text(manifest, newline="\n")
+    (tmp_path / ".sarj-standards.toml").write_text(
+        Manifest(
+            version="9.4.6", configs=(), python_dest=".", typescript_dest=".", terraform_guard_contracts=CONTRACT_PATH
+        ).render()
+    )
+    path.write_text("")
+    _commit(tmp_path, "Adopt guard contracts and retire the guard")
+    path.unlink()
+    _commit(tmp_path, "Delete the file")
+
+    assert CoreIAC(tmp_path).prepare() == GuardContracts(tmp_path, frozenset())
+
+
+@pytest.mark.parametrize(
+    "versions",
+    [(), ("", _ORIGINAL), (_ORIGINAL + _INPUT.replace("approved", "other"),)],
+    ids=["never-retired", "retired-and-restored", "unrelated-change"],
+)
+def test_deleting_a_file_that_still_had_a_guard_fails_closed(tmp_path: Path, versions: tuple[str, ...]) -> None:
+    _adopted(tmp_path)
+    _delete_after(tmp_path, *versions)
+    with pytest.raises(ValueError, match=r"main\.tf; merge the removal of its guards"):
+        CoreIAC(tmp_path).prepare()
+
+    _commit(tmp_path, "Delete the guarded file")
+    with pytest.raises(ValueError, match=r"main\.tf; merge the removal of its guards"):
+        CoreIAC(tmp_path).prepare()
+
+
+def test_deleting_a_file_with_one_of_two_guards_left_fails_closed(tmp_path: Path) -> None:
+    _adopted(tmp_path, _ORIGINAL + _RESOURCE.replace('"protected"', '"second"'))
+    _delete_after(tmp_path, _ORIGINAL)
+
+    with pytest.raises(ValueError, match="merge the removal of its guards"):
+        CoreIAC(tmp_path).prepare()
+
+
+def test_a_guard_cannot_return_in_another_file_after_its_file_is_deleted(tmp_path: Path) -> None:
+    _adopted(tmp_path)
+    (tmp_path / "main.tf").write_text("")
+    _commit(tmp_path, "Retire the guard")
+    (tmp_path / "main.tf").unlink()
+    (tmp_path / "other.tf").write_text(_ORIGINAL)
+    _commit(tmp_path, "Bring the guard back elsewhere")
+
+    assert "SARJ222" in _findings(tmp_path, "other.tf")
+
+
 def test_relocation_follows_chained_moves_in_and_out_of_modules(tmp_path: Path) -> None:
     _adopted(tmp_path)
     _move_into_module(tmp_path)

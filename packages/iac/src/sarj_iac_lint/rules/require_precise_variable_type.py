@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections import defaultdict
+import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_iac_lint._hcl import literal_string, strip_outer_parentheses, tokens
@@ -26,6 +28,7 @@ if TYPE_CHECKING:
     from sarj_iac_lint._hcl import Attribute, Block
 
 _EMPTY_SESSION = TerraformSession({})
+_VARIABLE = re.compile(r"var\.([\w-]+)")
 _BOOLEAN_TEXT = frozenset({"true", "false"})
 _SPLIT_ARGUMENTS = 2
 _LIST_SEPARATORS = frozenset({",", ";"})
@@ -47,7 +50,8 @@ class RequirePreciseVariableType(Rule):
             "as true, and any accepts a value that orders nothing."
         ),
         remediation=(
-            "Declare bool with tostring() at a string sink, number instead of a string parsed with tonumber(), "
+            'Declare bool, test it directly (a bool never equals "true") and use tostring() at a string sink, number instead '
+            "of a string parsed with tonumber(), "
             "list(string) instead of a comma-separated string, explicit element/field types instead of omitted type "
             "or nested any, and the real type (for example string with nullable = false) of the value a depends_on "
             "carrier passes."
@@ -115,10 +119,16 @@ class RequirePreciseVariableType(Rule):
             top = balanced_blocks(source)
         except ValueError:
             return []
-        uses = tuple(expressions((block for block in self.session.blocks(path) or top), guards=True))
+        declared = variables(top)
+        if not declared:
+            return []
+        uses: defaultdict[str, list[tuple[Attribute, tuple[str, ...]]]] = defaultdict(list)
+        for use in expressions(self.session.blocks(path) or top, guards=True):
+            for name in {match[1] for match in _VARIABLE.finditer(use[0].value)}:
+                uses[name].append(use)
         findings: list[Diagnostic] = []
-        for name, block in variables(top).items():
-            message = _message(name, block, uses)
+        for name, block in declared.items():
+            message = _message(name, block, uses[name])
             if message is not None:
                 findings.append(
                     Diagnostic(path, block.line, block.col, self.code, message, severity=DefaultLevel.ERROR)
