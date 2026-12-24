@@ -426,8 +426,7 @@ def _effective_annotation_status(
 
 
 def _call_bound_status(call: ast.Call, minimum: int, imports: ImportIndex) -> bool | None:
-    updates = _bound_updates(call, imports)
-    if updates is None:
+    if (updates := _bound_updates(call, imports)) is None:
         return None
     if not updates.ge_specified and not updates.gt_specified:
         return False
