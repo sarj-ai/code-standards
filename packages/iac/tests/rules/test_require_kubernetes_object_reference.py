@@ -147,6 +147,11 @@ def test_reports_names_in_gateway_api_references(subtests: pytest.Subtests) -> N
             [reference],
         ),
         (
+            _manifest("Service", "api").replace("manifest = {", 'manifest = {\n apiVersion = "v1"'),
+            _manifest("Policy", "p", spec='targetRefs = [{ group = "", kind = "Service", name = "api" }]'),
+            ["kubernetes_manifest.api.manifest.metadata.name"],
+        ),
+        (
             _gateway("GatewayClass", "turn", namespace='"ignored"'),
             _gateway("Gateway", "edge", spec='gatewayClassName = "turn"'),
             ["kubernetes_manifest.turn.manifest.metadata.name"],
@@ -187,6 +192,32 @@ def test_leaves_other_gateway_references_alone(subtests: pytest.Subtests) -> Non
             "target of another group",
             edge
             + _manifest("Policy", "p", spec='targetRef = { group = "example.com", kind = "Gateway", name = "edge" }'),
+        ),
+        (
+            "target of another apiVersion",
+            edge
+            + _manifest(
+                "Policy",
+                "p",
+                spec='targetRef = { apiVersion = "networking.istio.io/v1", kind = "Gateway", name = "edge" }',
+            ),
+        ),
+        (
+            "service of another group",
+            _typed("kubernetes_service_v1", "api")
+            + _gateway(
+                "HTTPRoute", "web", spec='backendRefs = [{ group = "example.com", kind = "Service", name = "api" }]'
+            ),
+        ),
+        (
+            "Knative service",
+            _manifest("Service", "api").replace("manifest = {", 'manifest = {\n apiVersion = "serving.knative.dev/v1"')
+            + _gateway("HTTPRoute", "web", spec='backendRefs = [{ name = "api" }]'),
+        ),
+        (
+            "solver of an issuer",
+            edge
+            + _manifest("ClusterIssuer", "acme", spec='solvers = [{ http01 = { parentRefs = [{ name = "edge" }] } }]'),
         ),
         ("target without a kind", edge + _manifest("Policy", "p", spec='targetRef = { name = "edge" }')),
         (

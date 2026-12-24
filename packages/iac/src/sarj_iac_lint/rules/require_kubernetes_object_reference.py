@@ -30,7 +30,8 @@ _ADDRESS_PARTS = 2
 _PER_INSTANCE = re.compile(r"\b(?:each|count)\.")
 _CERT_MANAGER = "cert-manager.io"
 _GATEWAY_API = "gateway.networking.k8s.io"
-_GATEWAY_KINDS = frozenset({"Gateway", "GatewayClass"})
+_API_GROUPS: Final[Mapping[str, str]] = {"Gateway": _GATEWAY_API, "GatewayClass": _GATEWAY_API, "Service": ""}
+_ISSUERS = frozenset({"ClusterIssuer", "Issuer"})
 _CLUSTER_SCOPED = frozenset({"ClusterIssuer", "ClusterSecretStore", "GatewayClass"})
 _OWNERS: Final[Mapping[str, str]] = {
     "kubernetes_config_map": "ConfigMap",
@@ -149,12 +150,12 @@ class RequireKubernetesObjectReference(Rule):
             (
                 "Read are environment and volume sources for Secrets, ConfigMaps and volume claims, service account names, scale "
                 "targets, secret stores and issuers with a written kind, and in manifests gatewayClassName, parentRefs, backendRefs, "
-                "certificateRefs and targetRef. Role bindings, Ingress backends, image pull secrets, parametersRef, a dynamic block "
+                "certificateRefs, targetRef and targetRefs. Role bindings, Ingress backends, image pull secrets, parametersRef, a dynamic block "
                 "that is itself the reference, YAML text, Helm values and module inputs are not."
             ),
             "A Secret counts as declared by a Secret, by an ExternalSecret that owns its target, or by a Certificate. The last two are skipped when their spec or target is not a plain object.",
             "A declaration with count is matched only by a resource with the same count expression. Those with for_each are skipped.",
-            "Dependency cycles are not detected: an object that its declaring resource depends on must keep the written name.",
+            "Dependency cycles are not detected: an object that its declaring resource depends on must keep the written name. The parentRefs of an issuer's HTTP solver are skipped, because the Gateway usually waits for its certificate.",
             "Modules with an override file are skipped. .tf.json files are not reported.",
         ),
         examples={
@@ -296,7 +297,7 @@ def _manifest_owner(block: Block) -> _Declaration | None:
         if "name" in target:
             parts, field = target["name"], "manifest.spec.target.name"
     name = _name(parts)
-    if kind in _GATEWAY_KINDS and not (_name(manifest.get("apiVersion", ())) or "").startswith(f"{_GATEWAY_API}/"):
+    if not _in_expected_group(kind, {"apiVersion": manifest.get("apiVersion", ('""',))}):
         return None
     return None if kind not in _MANIFEST_OWNERS or name is None else _Declaration(kind, name, field)
 
@@ -338,6 +339,8 @@ def _manifest_references(attribute: Attribute) -> Iterator[_Reference]:
             if not compared and (name := literal_string(parts[index + 2])) is not None:
                 yield _Reference(key, named, name, attribute)
         elif (default := _GATEWAY_DEFAULT_KINDS.get(key)) is not None:
+            if key == "parentRefs" and _name(_members(parts).get("kind", ())) in _ISSUERS:
+                continue
             yield from _gateway_references(key, default, _group(parts, index + 2), attribute)
         elif key in _MANIFEST_REFERENCES or key in _KIND_REFERENCES:
             yield from _object_reference(key, _members(_group(parts, index + 2)), attribute)
@@ -355,9 +358,20 @@ def _gateway_references(key: str, default: str, value: tuple[str, ...], attribut
         members = _members(_group(value, start))
         kind = _name(members["kind"]) if "kind" in members else default
         name = _name(members.get("name", ()))
-        foreign = kind in _GATEWAY_KINDS and _name(members.get("group", (f'"{_GATEWAY_API}"',))) != _GATEWAY_API
+        foreign = not _in_expected_group(kind, members)
         if kind and name is not None and not foreign:
             yield _Reference(key, kind, name, attribute, "".join(members.get("namespace", ())) or None)
+
+
+def _in_expected_group(kind: str | None, members: Mapping[str, tuple[str, ...]]) -> bool:
+    if (expected := _API_GROUPS.get(kind or "")) is None:
+        return True
+    if (group := members.get("group")) is not None:
+        return _name(group) == expected
+    if (version := members.get("apiVersion")) is None:
+        return True
+    prefix, separator, _ = (_name(version) or "?/").partition("/")
+    return (prefix if separator else "") == expected
 
 
 def _object_starts(value: tuple[str, ...]) -> tuple[int, ...]:
