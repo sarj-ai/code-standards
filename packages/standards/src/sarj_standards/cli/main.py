@@ -2720,6 +2720,8 @@ def _apply_safe_fixes(
         print(f"error: cannot apply safe fixes: {exc}", file=sys.stderr)
         return autofix.FixResult(2, ())
     _report_refused_modules(root, result.refused_modules)
+    for refused in result.refused_files:
+        print(f"not fixed: {refused.path.relative_to(root.resolve())}: {refused.reason}", file=sys.stderr)
     return result
 
 
