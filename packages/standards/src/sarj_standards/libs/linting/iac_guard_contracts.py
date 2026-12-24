@@ -307,6 +307,7 @@ class CoreIAC:
             "log",
             "--first-parent",
             "--raw",
+            "-z",
             "--no-abbrev",
             "--no-renames",
             "--diff-filter=D",
@@ -316,8 +317,7 @@ class CoreIAC:
             *paths,
         )
         last: dict[str, str | None] = {}
-        for line in history.splitlines():
-            metadata, path = line.split("\t", maxsplit=1)
+        for metadata, path in batched(history.split("\0")[:-1], 2, strict=True):
             mode, _, blob, *_ = metadata.removeprefix(":").split()
             last.setdefault(path, blob if mode == "100644" else None)
         return {path: blob for path, blob in last.items() if blob is not None}

@@ -990,6 +990,26 @@ def test_a_file_whose_guards_were_retired_may_be_deleted(tmp_path: Path, remaini
     assert pending == committed == GuardContracts(tmp_path, frozenset())
 
 
+def test_a_retired_file_with_an_unusual_name_may_be_deleted(tmp_path: Path) -> None:
+    _git(tmp_path, "init", "--quiet", "--template=", "--initial-branch=main")
+    path = tmp_path / "caf\u00e9.tf"
+    path.write_text(_ORIGINAL)
+    _commit(tmp_path, "Original guards")
+    manifest = CoreIAC(tmp_path).initialize([path.name], original_revision=_git(tmp_path, "rev-parse", "HEAD"))
+    (tmp_path / CONTRACT_PATH).write_text(manifest, newline="\n")
+    (tmp_path / ".sarj-standards.toml").write_text(
+        Manifest(
+            version="9.4.6", configs=(), python_dest=".", typescript_dest=".", terraform_guard_contracts=CONTRACT_PATH
+        ).render()
+    )
+    path.write_text("")
+    _commit(tmp_path, "Adopt guard contracts and retire the guard")
+    path.unlink()
+    _commit(tmp_path, "Delete the file")
+
+    assert CoreIAC(tmp_path).prepare() == GuardContracts(tmp_path, frozenset())
+
+
 @pytest.mark.parametrize(
     "versions",
     [(), ("", _ORIGINAL), (_ORIGINAL + _INPUT.replace("approved", "other"),)],
