@@ -39,6 +39,7 @@ _NON_SLOT_ANNOTATIONS: Final = frozenset(
     }
 )
 _FINAL_DECORATORS: Final = frozenset({"typing.final", "typing_extensions.final"})
+_GENERIC_BASES: Final = frozenset({"typing.Generic", "typing_extensions.Generic"})
 _CACHED_PROPERTY_DECORATORS: Final = frozenset({"functools.cached_property"})
 _CUSTOM_ATTR_DUNDERS: Final = frozenset(
     {
@@ -51,8 +52,10 @@ _CUSTOM_ATTR_DUNDERS: Final = frozenset(
     }
 )
 _REFLECTIVE_NAMES: Final = frozenset({"delattr", "setattr", "vars"})
-_REFLECTIVE_ATTRS: Final = frozenset({"__delattr__", "__dict__", "__setattr__"})
+_REFLECTIVE_ATTRS: Final = frozenset({"__delattr__", "__dict__", "__orig_class__", "__setattr__"})
 _OBJECT_SETATTR_ARITY: Final = 3
+
+_WEAKREF_ADVICE: Final = " Also add `weakref_slot=True` if its instances are weakly referenced."
 
 _BAD_EXAMPLE = """\
 from dataclasses import dataclass
@@ -93,24 +96,29 @@ class PreferDataclassSlots(ProjectRule):
             "overhead and allows misspelled or ad-hoc attribute assignments to attach undeclared state at runtime."
         ),
         remediation=(
-            "Add `slots=True` to `@dataclass(...)`, or pass `slots=False` explicitly when a `__dict__` is required."
+            "Add `slots=True` to `@dataclass(...)`, plus `weakref_slot=True` when instances are weakly referenced, "
+            "or pass `slots=False` explicitly when a `__dict__` is required."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.SAFE,
         limitations=(
             (
-                "Checks module-level `dataclasses.dataclass` classes with no base classes, no extra decorators "
-                "beyond `@final`, and no explicit `slots` or `weakref_slot` keyword."
+                "Checks module-level `dataclasses.dataclass` classes with no base classes other than "
+                "`Generic[...]`, no extra decorators beyond `@final`, and no explicit `slots` or `weakref_slot` keyword."
             ),
             (
                 "Skips classes that define `__slots__`, use `@cached_property`, define custom attribute or pickle "
                 "dunders, write undeclared attributes on `self`, reference `__dict__`/`vars`/`setattr`/`delattr`/"
-                "`super`, appear in modules that import or reference `weakref`, or may be subclassed in the project."
+                "`__orig_class__`/`super`, or may be subclassed in the project."
             ),
             (
-                "Safe autofixes are emitted for private (`_Name`) or `@final` dataclasses with single-line "
+                "Safe autofixes are emitted for non-generic private (`_Name`) or `@final` dataclasses with single-line "
                 "or comment-free multi-line decorators in modules without reflective attribute access "
-                "(`__dict__`, `vars`, `setattr`, `delattr`) or `weakref`."
+                "(`__dict__`, `__orig_class__`, `vars`, `setattr`, `delattr`) or `weakref`."
+            ),
+            (
+                "On Python 3.10, calling a frozen slotted generic through a subscript (`Box[int](1)`) raises "
+                "`TypeError`; construct it without the subscript."
             ),
             "Tests, test-support modules, and generated files are excluded.",
         ),
@@ -146,11 +154,9 @@ class PreferDataclassSlots(ProjectRule):
         ):
             return []
         tree = context.tree
-        if tree is None or context.has_wildcard_import or _module_uses_weakref(tree):
+        if tree is None or context.has_wildcard_import:
             return []
-        candidates = [
-            node for node in tree.body if isinstance(node, ast.ClassDef) and not node.bases and not node.keywords
-        ]
+        candidates = [node for node in tree.body if isinstance(node, ast.ClassDef) and not node.keywords]
         if not candidates:
             return []
         return self._findings(context, tree, candidates)
@@ -163,11 +169,16 @@ class PreferDataclassSlots(ProjectRule):
     ) -> list[Diagnostic]:
         origins = AnnotationOrigins(context)
         rebound = module_rebindings(tree)
-        module_clean = not _module_has_reflective_access(tree)
+        uses_weakref = _module_uses_weakref(tree)
+        module_clean = not uses_weakref and not _module_has_reflective_access(tree)
         local_bases = _local_base_names(tree)
         findings: list[Diagnostic] = []
         for node in candidates:
-            if node.name in rebound or (parsed := _parse_decorators(node, origins)) is None:
+            if (
+                node.name in rebound
+                or not _has_only_generic_bases(node, origins)
+                or (parsed := _parse_decorators(node, origins)) is None
+            ):
                 continue
             decorator = parsed.dataclass_decorator
             if (
@@ -179,7 +190,7 @@ class PreferDataclassSlots(ProjectRule):
                 continue
             fixes = (
                 _build_fix(decorator, context)
-                if module_clean and (node.name.startswith("_") or parsed.is_final)
+                if module_clean and not node.bases and (node.name.startswith("_") or parsed.is_final)
                 else ()
             )
             findings.append(
@@ -191,12 +202,23 @@ class PreferDataclassSlots(ProjectRule):
                     (
                         f"Add `slots=True` to dataclass `{node.name}` to prevent dynamic attributes "
                         "and reduce per-instance memory."
+                        f"{_WEAKREF_ADVICE if uses_weakref else ''}"
                     ),
                     severity=Severity.ERROR,
                     fixes=fixes,
                 )
             )
         return findings
+
+
+def _has_only_generic_bases(node: ast.ClassDef, origins: AnnotationOrigins) -> bool:
+    for base in node.bases:
+        match base:
+            case ast.Subscript(value=target) if origins.qualified(target, node) in _GENERIC_BASES:
+                pass
+            case _:
+                return False
+    return True
 
 
 def _is_subclassed_in_project(context: PythonFileContext, class_name: str) -> bool:

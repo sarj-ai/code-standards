@@ -51,9 +51,11 @@ class PreferPytestFixtureContract(ProjectRule):
             "Only proven pytest/pytest-asyncio fixtures and source-visible concrete subclasses of an ABC with declared abstract members or a Protocol are checked. No interface is invented or inferred from a class name.",
             "Single-instance annotations and Iterator/AsyncIterator/Generator/AsyncGenerator fixture annotations are supported; factory, union and collection contracts are excluded.",
             "Required fixture and ordinary pytest test parameters support single-instance annotations, compatible direct method calls and source-resolved forwarding to existing contract-typed parameters. Defaults, positional-only arguments, receivers and parametrized values are excluded.",
+            "Operation signatures may name imported classes, NewTypes, `type` or `TypeAlias` aliases and assigned unions when every name they reach is bound once and ends at a class, a builtin or a standard-library type. Self, type variables, quoted names, third-party types inside an alias and other assigned aliases are not compared.",
             "Implementation-only operations, variant operation signatures, owner-relative Self, runtime identity checks, unknown escapes and nested captures retain their concrete annotation. Cross-module fixture consumers remain unknown; exported fixture findings require review.",
             "Generated files, unresolved or opaque decorated classes/functions, generic and ambiguous contracts, dynamic collection and inheritance beyond eight levels are excluded.",
             "Safe autofix rewrites only blocking injected-parameter findings whose annotation is a single-line name or attribute with no comments, when the unique abstract contract is already bound and unshadowed in scope (declared or imported at runtime before the function, or imported under TYPE_CHECKING with postponed annotations), no replaced import becomes unused, and the module does not inspect __annotations__ or get_type_hints. Advisory fixture return-annotation warnings remain manual.",
+            "Autofix reads one file at a time, so it applies only when that file declares both the contract and the implementation. Findings on imported classes are reported without a fix.",
         ),
         examples={
             "concrete-store-fixture": RuleExample(

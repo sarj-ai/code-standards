@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "97db77030a359c9cfa9538552c4f8e669944dfa35a6acba62658b01022102d61",
+  "cliSha256": "c5ed55d992a0623c7ae7756394a0d173f866ddfa1ac74862ba6d9ea179a7746e",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -33342,7 +33342,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-dataclass-slots": {
-      "sourceSha256": "dfa681dd3788721f747b794a8f8f533366ac51bd53cb756d43c8359fedf8438f",
+      "sourceSha256": "3dc0fe9edb551b01113fd634a543b0e22031acdff861939d8da6975b43d24e61",
       "examples": [
         {
           "expectedCount": 0,
@@ -37149,7 +37149,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-pytest-fixture-contract": {
-      "sourceSha256": "73a0d30219f76703c390d86369238e9afc478d5a760b3b523ea7f33cadbd6b60",
+      "sourceSha256": "1810f18d02960788a0ec874aac1266336e847307d40a32bcb00e03e1f5492e5a",
       "examples": [
         {
           "expectedCount": 0,
