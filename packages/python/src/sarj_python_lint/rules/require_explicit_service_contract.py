@@ -457,8 +457,15 @@ def _retains_first_party_boundary(node: ast.ClassDef, context: PythonFileContext
 
 
 def _declares_data_type(unit: SourceUnit, name: str) -> bool:
-    return unit.tree is not None and any(
-        isinstance(item, ast.ClassDef) and item.name == name and is_data_type(item) for item in unit.tree.body
+    if unit.tree is None:
+        return False
+    imports = ImportIndex.from_tree(unit.tree, module_scope_only=True)
+    return any(
+        isinstance(item, ast.ClassDef)
+        and item.name == name
+        and is_data_type(item)
+        and not psycopg_handle_fields(item, imports)
+        for item in unit.tree.body
     )
 
 

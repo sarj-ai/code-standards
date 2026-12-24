@@ -1105,6 +1105,7 @@ _AUDIO_CACHE = (
         ("from app.stores.task_store import TaskRecord as Tasks", "class AudioCache:", []),
         ("from app.stores.task_store import TaskPlan as Tasks", "class AudioCache:", []),
         ("from app.stores.task_store import MemoryStore as Tasks", "class AudioCache:", ["SARJ465"]),
+        ("from app.stores.task_store import TaskRows as Tasks", "class AudioCache:", ["SARJ465"]),
         ("from httpx import AsyncClient as Tasks", "class AudioCache:", []),
         ("from app.stores.task_store import Tasks, TaskStore", "class AudioCache(TaskStore):", []),
     ],
@@ -1118,6 +1119,7 @@ def test_retained_first_party_boundary_establishes_a_service_role(
     for module in ("stores/task_store", "task_store", "task_queue"):
         (package / f"{module}.py").write_text(
             "from dataclasses import dataclass\n"
+            "from psycopg import AsyncConnection\n"
             "from pydantic import BaseModel\n"
             "class Tasks: ...\n"
             "class TaskStore: ...\n"
@@ -1126,6 +1128,9 @@ def test_retained_first_party_boundary_establishes_a_service_role(
             "class TaskPlan: ...\n"
             "@dataclass\n"
             "class MemoryStore: ...\n"
+            "@dataclass\n"
+            "class TaskRows:\n"
+            "    connection: AsyncConnection\n"
         )
     cache = package / "audio_cache.py"
     cache.write_text(
