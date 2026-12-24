@@ -1513,7 +1513,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-missing-data-without-duration": {
-      "sourceSha256": "728a8da3521eb34d8a3c035e3b478f04b733d80dc1b072b22d6d30f0975f5890",
+      "sourceSha256": "443993fc75ebc4359bf32a626e7f41deeb404799ba36cb44eb815150b775d671",
       "examples": [
         {
           "expectedCount": 0,

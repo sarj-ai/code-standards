@@ -33,6 +33,7 @@ def test_reports_the_attribute(tmp_path: Path) -> None:
         ('"60s"', LITERAL),
         ("var.duration", LITERAL),
         ('"0s"', "null"),
+        ('"0s"', '""'),
         ('"0s"', 'each.value.duration == "0s" ? null : "EVALUATION_MISSING_DATA_INACTIVE"'),
     ],
 )
