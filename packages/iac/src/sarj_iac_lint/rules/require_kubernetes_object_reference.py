@@ -77,6 +77,13 @@ _GATEWAY_DEFAULT_KINDS: Final[Mapping[str, str]] = {
     "targetRef": "",
     "targetRefs": "",
 }
+_IDENTITY_MEMBER = re.compile(
+    r'"serviceAccount:[^"]+\.svc\.id\.goog\[(?P<namespace>[^/\[\]]+|\$\{.+\})/(?P<name>[^/\[\]${}]+)\]"', re.DOTALL
+)
+_NAMESPACE_NAME = re.compile(r"kubernetes_namespace(?:_v1)?\.[\w-]+(?:\[0\])?\.metadata\[0\]\.name")
+_RELEASE_NAMESPACE = re.compile(r"helm_release\.[\w-]+(?:\[0\])?\.namespace")
+_ONE_TEMPLATE = re.compile(r'"\$\{(?P<expression>[^{}]+)\}"')
+_MAX_NAMESPACE_STEPS = 4
 _OPEN = frozenset("{[(")
 _CLOSE = frozenset("}])")
 
@@ -136,7 +143,7 @@ class RequireKubernetesObjectReference(Rule):
         ),
         remediation=(
             "Read the name from the declaring resource: <resource>.metadata[0].name, or "
-            "kubernetes_manifest.<name>.manifest.metadata.name for a manifest. Then delete that resource from depends_on."
+            "kubernetes_manifest.<name>.manifest.metadata.name for a manifest. A workload identity member takes both metadata[0].namespace and metadata[0].name of the account, not its id: the id is unknown until the account exists. Then delete that resource from depends_on."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -154,6 +161,7 @@ class RequireKubernetesObjectReference(Rule):
                 "that is itself the reference, YAML text, Helm values and module inputs are not."
             ),
             "A Secret counts as declared by a Secret, by an ExternalSecret that owns its target, or by a Certificate. The last two are skipped when their spec or target is not a plain object.",
+            "In a google_ resource, a member that spells out namespace/name in svc.id.goog[...] is compared with service accounts declared as typed resources; the namespace is followed through locals, namespace resources and Helm releases. The project of the identity pool is not compared. A members list, a name read from a local and an account declared as a manifest are not.",
             "A declaration with count is matched only by a resource with the same count expression. Those with for_each are skipped.",
             "Dependency cycles are not detected: an object that its declaring resource depends on must keep the written name. The parentRefs of an issuer's HTTP solver are skipped, because the Gateway usually waits for its certificate.",
             "Modules with an override file are skipped. .tf.json files are not reported.",
@@ -184,11 +192,35 @@ class RequireKubernetesObjectReference(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
-        if path.suffix.lower() != ".tf" or "kubernetes_" not in source or self.session.has_overrides(path):
+        may_refer = "kubernetes_" in source or "svc.id.goog[" in source
+        if path.suffix.lower() != ".tf" or not may_refer or self.session.has_overrides(path):
             return []
         here = self.session.file_blocks(path) or blocks(source)
-        owners = _owners(self.session.blocks(path) or here)
-        if not owners:
+        module_blocks = self.session.blocks(path) or here
+        return [*self._written_names(path, here, module_blocks), *self._written_identities(path, here, module_blocks)]
+
+    def _written_identities(
+        self, path: Path, here: Sequence[Block], module_blocks: Sequence[Block]
+    ) -> Iterator[Diagnostic]:
+        for block in here:
+            member = block.attribute("member")
+            if member is None or not _is_resource(block, "google_"):
+                continue
+            written = _IDENTITY_MEMBER.fullmatch(member.value.strip())
+            if written is None or (account := _account(module_blocks, block, written)) is None:
+                continue
+            yield Diagnostic(
+                path,
+                member.line,
+                member.col,
+                self.code,
+                f'member writes out ServiceAccount "{written["name"]}", which this module declares; '
+                f"use ${{{account}.metadata[0].namespace}}/${{{account}.metadata[0].name}} in the brackets and drop any depends_on entry for that resource",
+                severity=DefaultLevel.WARNING,
+            )
+
+    def _written_names(self, path: Path, here: Sequence[Block], module_blocks: Sequence[Block]) -> list[Diagnostic]:
+        if not (owners := _owners(module_blocks)):
             return []
         return [
             Diagnostic(
@@ -210,10 +242,62 @@ class RequireKubernetesObjectReference(Rule):
         ]
 
 
+def _account(module_blocks: Sequence[Block], reader: Block, written: re.Match[str]) -> str | None:
+    namespace = _resolved(module_blocks, f'"{written["namespace"]}"')
+    found = [
+        block
+        for block in module_blocks
+        if _is_kubernetes(block)
+        and _OWNERS.get(block.labels[0]) == "ServiceAccount"
+        and (declared := _typed_owner(block)) is not None
+        and declared.name == written["name"]
+        and _resolved(module_blocks, _namespace(block) or "") == namespace
+    ]
+    if len(found) != 1 or found[0].attribute("for_each") is not None or _PER_INSTANCE.search(namespace) is not None:
+        return None
+    count = _text(found[0].attribute("count"))
+    if count not in {None, _text(reader.attribute("count"))}:
+        return None
+    return ".".join(found[0].labels) + ("" if count is None else "[0]")
+
+
+def _resolved(module_blocks: Sequence[Block], expression: str) -> str:
+    for _ in range(_MAX_NAMESPACE_STEPS):
+        text = expression.strip()
+        if (template := _ONE_TEMPLATE.fullmatch(text)) is not None:
+            text = template["expression"].strip()
+        if (declared := _declared_namespace(module_blocks, text)) is None:
+            return text
+        expression = declared
+    return expression
+
+
+def _declared_namespace(module_blocks: Sequence[Block], text: str) -> str | None:
+    if text.startswith("local."):
+        values = [
+            value
+            for block in module_blocks
+            if block.type == "locals" and (value := _text(block.attribute(text.removeprefix("local.")))) is not None
+        ]
+        return values[0] if values else None
+    if _NAMESPACE_NAME.fullmatch(text) is None and _RELEASE_NAMESPACE.fullmatch(text) is None:
+        return None
+    address = text.replace("[0]", "").split(".")[:_ADDRESS_PARTS]
+    block = next((block for block in module_blocks if block.type == "resource" and [*block.labels] == address), None)
+    if block is None:
+        return None
+    if block.labels[0] == "helm_release":
+        return _text(block.attribute("namespace"))
+    metadata = block.child("metadata")
+    return None if metadata is None else _text(metadata.attribute("name"))
+
+
 def _is_kubernetes(block: Block) -> bool:
-    return (
-        block.type == "resource" and len(block.labels) == _ADDRESS_PARTS and block.labels[0].startswith("kubernetes_")
-    )
+    return _is_resource(block, "kubernetes_")
+
+
+def _is_resource(block: Block, prefix: str) -> bool:
+    return block.type == "resource" and len(block.labels) == _ADDRESS_PARTS and block.labels[0].startswith(prefix)
 
 
 def _text(attribute: Attribute | None) -> str | None:

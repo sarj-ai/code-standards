@@ -238,6 +238,92 @@ def test_leaves_other_gateway_references_alone(subtests: pytest.Subtests) -> Non
             assert _messages(source) == []
 
 
+def _binding(account: str, *, extra: str = "") -> str:
+    return (
+        f'resource "google_service_account_iam_member" "bind" {{\n{extra}'
+        f'  member = "serviceAccount:${{var.project}}.svc.id.goog[{account}]"\n}}\n'
+    )
+
+
+_ACCOUNT = _typed("kubernetes_service_account_v1", "runner")
+
+
+def test_reports_workload_identity_members(subtests: pytest.Subtests) -> None:
+    declared = 'resource "kubernetes_namespace_v1" "ns" {\n  metadata {\n    name = NAME\n  }\n}\n'
+    named = _typed("kubernetes_service_account", "runner", namespace="kubernetes_namespace_v1.ns.metadata[0].name")
+    release = 'resource "helm_release" "tool" {\n  namespace = "voice"\n}\n'
+    local = 'locals {\n  space = "voice"\n}\n'
+    for source, reference in [
+        (_ACCOUNT + _binding("voice/runner"), "kubernetes_service_account_v1.runner.metadata[0]"),
+        (
+            declared.replace("NAME", '"voice"') + named + _binding("voice/runner"),
+            "kubernetes_service_account.runner.metadata[0]",
+        ),
+        (
+            declared.replace("NAME", "var.space") + named + _binding("${var.space}/runner"),
+            "kubernetes_service_account.runner.metadata[0]",
+        ),
+        (
+            local + declared.replace("NAME", "local.space") + named + _binding("${local.space}/runner"),
+            "kubernetes_service_account.runner.metadata[0]",
+        ),
+        (
+            release
+            + _typed("kubernetes_service_account_v1", "runner", namespace="helm_release.tool.namespace")
+            + _binding("voice/runner"),
+            "kubernetes_service_account_v1.runner.metadata[0]",
+        ),
+        (
+            _typed("kubernetes_service_account_v1", "runner", extra=_COUNT) + _binding("voice/runner", extra=_COUNT),
+            "kubernetes_service_account_v1.runner[0].metadata[0]",
+        ),
+    ]:
+        with subtests.test(source=source):
+            (message,) = _messages(source)
+            assert f"use ${{{reference}.namespace}}/${{{reference}.name}} in" in message
+
+
+def test_leaves_other_workload_identity_members_alone(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        ("declared elsewhere", _binding("voice/runner")),
+        ("other namespace", _ACCOUNT + _binding("other/runner")),
+        ("other name", _ACCOUNT + _binding("voice/walker")),
+        (
+            "already read",
+            _ACCOUNT
+            + _binding(
+                "${kubernetes_service_account_v1.runner.metadata[0].namespace}/${kubernetes_service_account_v1.runner.metadata[0].name}"
+            ),
+        ),
+        ("resource without labels", _ACCOUNT + 'resource {\n  member = "x"\n}\n'),
+        ("name from a variable", _ACCOUNT + _binding("voice/${var.name}")),
+        ("two namespaces in one template", _ACCOUNT + _binding("${var.a}-${var.b}/runner")),
+        (
+            "optional account",
+            _typed("kubernetes_service_account_v1", "runner", extra=_COUNT) + _binding("voice/runner"),
+        ),
+        (
+            "one per key",
+            _typed("kubernetes_service_account_v1", "runner", extra="  for_each = var.all\n")
+            + _binding("voice/runner"),
+        ),
+        ("two accounts", _ACCOUNT + _ACCOUNT.replace('" "runner"', '" "again"') + _binding("voice/runner")),
+        ("not a google resource", _ACCOUNT + _binding("voice/runner").replace("google_", "custom_")),
+        (
+            "locals that name each other",
+            "locals {\n  a = local.b\n  b = local.a\n}\n" + _ACCOUNT + _binding("${local.a}/runner"),
+        ),
+    ]:
+        with subtests.test(case):
+            assert _messages(source) == []
+
+
+def test_finds_the_account_of_a_binding_in_another_file() -> None:
+    reader = _binding("voice/runner")
+    session = TerraformSession({Path("main.tf"): reader, Path("account.tf"): _ACCOUNT})
+    assert len(_messages(reader, session=session)) == 1
+
+
 def test_leaves_other_names_alone(subtests: pytest.Subtests) -> None:
     for case, source in [
         ("declared elsewhere", _deployment(_KEY_REF)),
