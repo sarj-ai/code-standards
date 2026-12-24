@@ -10288,7 +10288,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-quadratic-lookup-in-loop": {
-      "sourceSha256": "47fb4b433d1573f3b39dc207cb8632e13f023f99ddefb8f594077c4150a203ff",
+      "sourceSha256": "fe052d5f1b527b8bb5783d00fd0fd3bb4ae8e4ff958a5db6d1691a97f4521147",
       "examples": [
         {
           "expectedCount": 0,
@@ -10313,7 +10313,12 @@
               "source": "export function filterAllowed(\n  items: readonly string[],\n  allowed: readonly string[],\n): string[] {\n  return items.filter((item) => allowed.includes(item));\n}\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "src/filter.ts",
+              "source": "export function filterAllowed(\n  items: readonly string[],\n  allowed: readonly string[],\n): string[] {\n  const allowedSet = new Set(allowed);\n  return items.filter((item) => allowedSet.has(item));\n}\n"
+            }
+          ],
           "focusPath": "src/filter.ts",
           "id": "quadratic-lookup-before",
           "outcome": "reject",
