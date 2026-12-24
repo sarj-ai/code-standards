@@ -206,3 +206,15 @@ def test_outside_a_repository_only_private_and_final_classes_are_fixed(tmp_path:
 
     assert fix_source(module, _POLICY, rule_ids=[_RULE]) == _POLICY
     assert "slots=True" in fix_source(module, private, rule_ids=[_RULE])
+
+
+def test_attribute_typed_as_the_class_refuses_in_a_file_that_names_neither(tmp_path: Path) -> None:
+    record = "from app.policy import Policy\n\n\nclass Record:\n    rules: Policy\n"
+    (tmp_path / "app").mkdir()
+    (tmp_path / "app" / "record.py").write_text(record, encoding="utf-8")
+    (tmp_path / "summary.py").write_text("def total(entry: Entry) -> int:\n    return len(vars(entry.rules))\n")
+    (tmp_path / ".git").mkdir()
+    module = tmp_path / "app" / "policy.py"
+    module.write_text(_POLICY, encoding="utf-8")
+
+    assert fix_source(module, _POLICY, rule_ids=[_RULE]) == _POLICY
