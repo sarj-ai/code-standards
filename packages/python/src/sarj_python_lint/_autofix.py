@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import ast
 from bisect import bisect_left, insort
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from hashlib import sha256
 from io import StringIO
 from itertools import pairwise
 import re
+import sys
 import tokenize
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
 from unicodedata import normalize
@@ -26,6 +27,7 @@ from sarj_python_lint._autofix_parameters import ParameterFixes
 from sarj_python_lint._autofix_repeated import RepeatedLiteralFixes
 from sarj_python_lint._autofix_rewrite_checks import RewriteChecks
 from sarj_python_lint._autofix_security import fixes as security_fixes
+from sarj_python_lint._autofix_slots import slots_fixes
 from sarj_python_lint._autofix_sql_projection import alias_fixes as sql_alias_fixes, fixes as sql_projection_fixes
 from sarj_python_lint._autofix_tests import fixes as testing_fixes
 from sarj_python_lint._file_context import PythonFileContext
@@ -113,6 +115,7 @@ class _Span(NamedTuple):
 class _Source:
     def __init__(self, context: PythonFileContext, diagnostics: Sequence[Diagnostic]) -> None:
         self.context = context
+        self.refusals: list[str] = []
         self.text = context.source
         self.lines = StringIO(self.text, newline="").readlines()
         self.starts = [0]
@@ -497,6 +500,15 @@ def _native_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
         msg = "native fix coordinates differ from contract edits"
         raise ValueError(msg)
     return edits
+
+
+def _slots_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
+    match slots_fixes(source.context, diagnostic):
+        case str() as reason:
+            source.refusals.append(f"{diagnostic.path}:{diagnostic.line}: {diagnostic.code} not fixed: {reason}")
+            return []
+        case fixes:
+            return _native_fix(source, replace(diagnostic, fixes=fixes))
 
 
 def _annotation_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
@@ -1699,7 +1711,7 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ684": _native_fix,
     "SARJ685": _native_fix,
     "SARJ709": _native_fix,
-    "SARJ712": _native_fix,
+    "SARJ712": _slots_fix,
     "SARJ713": _native_fix,
     "SARJ714": _native_fix,
     "SARJ715": _native_fix,
@@ -1754,10 +1766,12 @@ def fix_source(path: Path, source: str, *, rule_ids: Sequence[str] | None = None
         context = PythonFileContext(path, current)
         pass_rules = _pass_rules(current, rules, selected_codes, judge_rules)
         judge_rules = pass_rules.judge_rules
+        refusals: list[str] = []
         candidates = _candidate_edits(
-            context, _filter_diagnostics(check_context(pass_rules.active, context), selected_codes)
+            context, _filter_diagnostics(check_context(pass_rules.active, context), selected_codes), refusals=refusals
         )
         if not candidates:
+            sys.stderr.writelines(f"{refusal}\n" for refusal in refusals)
             return current
         selected_pass = _coherent_edits(candidates)
         updated = _apply_validated_edits(path, current, selected_pass.edits)
@@ -1833,16 +1847,20 @@ def _convergence_error(
     return ValueError(msg)
 
 
-def _candidate_edits(context: PythonFileContext, diagnostics: Sequence[Diagnostic]) -> list[_FixCandidate]:
+def _candidate_edits(
+    context: PythonFileContext, diagnostics: Sequence[Diagnostic], *, refusals: list[str]
+) -> list[_FixCandidate]:
     if not diagnostics:
         return []
     view = _Source(context, diagnostics)
-    return [
+    candidates = [
         _FixCandidate(diagnostic.code, tuple(edits))
         for diagnostic in diagnostics
         if (builder := _BUILDERS.get(diagnostic.code)) is not None
         if (edits := builder(view, diagnostic))
     ]
+    refusals.extend(view.refusals)
+    return candidates
 
 
 def _coherent_edits(candidates: Sequence[_FixCandidate]) -> _FixPass:
