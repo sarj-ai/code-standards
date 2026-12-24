@@ -400,6 +400,7 @@ def test_resolves_posonly_init_parameter_and_final_method(tmp_path: Path) -> Non
     assert _analyze(tmp_path, {"app/speaker.py": source}) == ["speaker.py:33"]
 
 
+@pytest.mark.parametrize("relay", [_RELAY, _RELAY.replace("app.body", "app")])
 @pytest.mark.parametrize(
     ("argument", "expected"),
     [
@@ -408,14 +409,15 @@ def test_resolves_posonly_init_parameter_and_final_method(tmp_path: Path) -> Non
     ],
 )
 def test_resolves_imports_into_a_project_directory_that_is_also_a_package(
-    tmp_path: Path, argument: str, expected: list[str]
+    tmp_path: Path, argument: str, expected: list[str], relay: str
 ) -> None:
     names = {name: name.replace("app/", "libs/common/app/") for name in _SHARED}
     files = {
         "libs/common/__init__.py": "",
         "libs/common/pyproject.toml": '[project]\nname = "common"\n',
         **{names[name]: source for name, source in _SHARED.items()},
-        "libs/common/app/relay.py": f"from uuid import uuid4\n\n{_RELAY}body(channel={argument})\n",
+        "libs/common/app/__init__.py": "from app.body import channel_body\n",
+        "libs/common/app/relay.py": f"from uuid import uuid4\n\n{relay}body(channel={argument})\n",
     }
     assert _analyze(tmp_path, files) == expected
 

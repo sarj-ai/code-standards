@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from itertools import chain
 from pathlib import Path
 import re
+import sys
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint._file_context import PythonFileContext
@@ -495,13 +496,17 @@ class _ArgumentResolver(ClassResolver):
                 symbol = self._import_symbol(argument, binding, self.local)
             case _:
                 return None
-        if symbol is None or (facts := self._module(symbol.module)) is None:
-            return None
-        match facts.provenance.bindings.get(facts.context.tree, {}).get(symbol.name, ()):
-            case [ast.Name() as binding]:
-                return _assigned_value(binding, facts)
-            case _:
+        for _ in range(MAX_DEPTH):
+            if symbol is None or (facts := self._module(symbol.module)) is None:
                 return None
+            match facts.provenance.bindings.get(facts.context.tree, {}).get(symbol.name, ()):
+                case [ast.Name() as binding]:
+                    return _assigned_value(binding, facts)
+                case [ast.alias() as binding]:
+                    symbol = self._import_symbol(ast.Name(id=symbol.name, ctx=ast.Load()), binding, facts)
+                case _:
+                    return None
+        return None
 
     def _stringified_scalar(self, argument: ast.expr) -> bool:
         match argument:
@@ -785,14 +790,15 @@ class _ProjectResolver(_ArgumentResolver):
         return found
 
     def _unit(self, name: str) -> SourceUnit | None:
-        return self.calls.in_project(name) if "." in name else None
+        return None if name.partition(".")[0] in sys.stdlib_module_names else self.calls.in_project(name)
 
 
 @final
 class _CallerResolver(_ProjectResolver):
     @override
     def _unit(self, name: str) -> SourceUnit | None:
-        return super()._unit(name) if "." in name else self.calls.script(self.local.context.path.with_name(name))
+        script = None if "." in name else self.calls.script(self.local.context.path.with_name(name))
+        return script or super()._unit(name)
 
 
 def _signature_slots(
