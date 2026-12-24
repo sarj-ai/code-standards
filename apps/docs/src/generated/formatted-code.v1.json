@@ -40041,7 +40041,7 @@
       "optionsSchemaSource": null
     },
     "python:require-entry-point-lifecycle": {
-      "sourceSha256": "3072aafd083163734088b5ffab13257816cd908ef844d2ddc51fab6cb1e1ca6c",
+      "sourceSha256": "a13cdb6531d9c1833c104aea52a3075469f191e8bc2c5f0bce0268bb6ab534f0",
       "examples": [
         {
           "expectedCount": 0,
