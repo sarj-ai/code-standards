@@ -22235,7 +22235,7 @@
       "optionsSchemaSource": null
     },
     "python:no-broad-keyword-capture": {
-      "sourceSha256": "ea8ced4ec90241da699d160708c5b879cba5c6020dcf4876792dc9d05104f1a8",
+      "sourceSha256": "78ace9888a8396774c57b5199a87ad6882d31de38344346cc048b2ef40867489",
       "examples": [
         {
           "expectedCount": 1,

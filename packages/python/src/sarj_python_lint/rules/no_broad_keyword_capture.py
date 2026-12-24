@@ -72,7 +72,7 @@ class NoBroadKeywordCapture(Rule):
             "Generated/vendor source and stubs are excluded. Unresolved imports, wildcard imports, conflicting imports, actual global or definition-time writes and shadowed annotation provenance are conservative. Identical imports and read-only global declarations remain eligible.",
             "Cross-file aliases, external stubs, generated signatures and runtime reflection are not resolved; transparent annotation metadata and ambiguous decorated declaration families can cause conservative false negatives.",
             "Open or used captures still require an explicit intended contract. Dynamic payload/formatting APIs can intentionally need an exact-code exception.",
-            "Runtime special methods and canonical override declarations retain WARNING because framework and inherited signatures can require an open keyword contract; ordinary declared interfaces use ERROR.",
+            "Runtime special methods other than __init__ and canonical override declarations retain WARNING because framework and inherited signatures can require an open keyword contract; constructors and ordinary declared interfaces use ERROR.",
         ),
         examples={
             "safe-private-nested-autofix": RuleExample(
@@ -239,7 +239,7 @@ def _interface_severity(
     semantics: AnnotationSemantics,
     mutated_members: frozenset[str],
 ) -> DiagnosticSeverity:
-    if function.name.startswith("__") and function.name.endswith("__"):
+    if function.name != "__init__" and function.name.startswith("__") and function.name.endswith("__"):
         return Severity.WARNING
     if any(
         _known_decorator(decorator, function, context, semantics, mutated_members)
