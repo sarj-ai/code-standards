@@ -94,7 +94,7 @@ class SharedPodLabels(Rule):
     id = "shared-pod-labels"
     code = "SARJ266"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Name the labels that select a group of pods once and read them everywhere.",
         rationale=(
             "A Service, disruption budget, network policy or monitor finds its pods by labels. When each writes the "
@@ -170,7 +170,6 @@ class SharedPodLabels(Rule):
                 self.code,
                 f"{users[pods]} resources select the same pods by the literal labels {', '.join(sorted(pods.labels))}; "
                 "name the labels once in a local and use it in every selector and in the pod template",
-                severity=DefaultLevel.WARNING,
             )
             for pods, at in first.items()
         ]

@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
+from sarj_iac_lint.rule_base import DefaultLevel
 from sarj_iac_lint.rules.shared_pod_labels import SharedPodLabels
 
 
@@ -65,6 +66,11 @@ def test_documented_examples() -> None:
 )
 def test_a_second_selector_with_the_same_labels_is_reported(other: str) -> None:
     assert _lines(_workload() + other) == [8]
+
+
+def test_a_copy_blocks() -> None:
+    [found] = SharedPodLabels().check(Path("main.tf"), _workload() + _service())
+    assert found.severity is DefaultLevel.ERROR
 
 
 def test_other_selectors_are_not_reported(subtests: pytest.Subtests) -> None:
