@@ -178,24 +178,38 @@ def reports(
     runner: ProcessExecutor,
     trust: TrustMode,
 ) -> list[ToolReport]:
-    results: list[ToolReport] = []
+    return [
+        *(_missing_config(project, root) for project in projects if project_for(project, root) is None),
+        *(
+            _report(scoped, owner, root=root, runner=runner, trust=trust)
+            for owner, scoped in selected_owners(inputs, projects, root=root)
+        ),
+    ]
+
+
+def selected_owners(
+    inputs: Sequence[str], projects: Sequence[Path], *, root: Path
+) -> tuple[tuple[Path, tuple[Path, ...]], ...]:
     operands: dict[Path, set[Path]] = {}
     for path in (Path(item).resolve() for item in inputs):
         if (owner := project_for(path, root)) is not None:
             operands.setdefault(owner, set()).add(path)
     for project in projects:
         owner = project_for(project, root)
-        if owner is None:
-            results.append(_missing_config(project, root))
-        elif not _overlaps_selection(project, operands):
+        if owner is not None and not _overlaps_selection(project, operands):
             operands.setdefault(owner, set()).add(owner)
-    for owner, paths in sorted(operands.items()):
-        scoped = sorted(
-            path for path in paths if may_format(path) and not _covered_by_other_owner(path, owner, operands)
+    selected = (
+        (
+            owner,
+            tuple(
+                sorted(
+                    path for path in paths if may_format(path) and not _covered_by_other_owner(path, owner, operands)
+                )
+            ),
         )
-        if scoped:
-            results.append(_report(scoped, owner, root=root, runner=runner, trust=trust))
-    return results
+        for owner, paths in sorted(operands.items())
+    )
+    return tuple((owner, scoped) for owner, scoped in selected if scoped)
 
 
 def may_format(path: Path) -> bool:

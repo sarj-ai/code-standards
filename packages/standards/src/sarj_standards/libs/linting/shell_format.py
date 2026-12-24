@@ -84,7 +84,7 @@ def _executable(root: Path) -> Path:
     return tool.executable
 
 
-def _sources(root: Path, paths: Sequence[str]) -> tuple[tuple[Path, str, str], ...]:
+def selected_sources(root: Path, paths: Sequence[str]) -> tuple[tuple[Path, str, str], ...]:
     adopted = manifest.load(root)
     if adopted is not None and "shfmt" not in adopted.enabled_capabilities:
         return ()
@@ -112,7 +112,7 @@ def analyze_sources(*, root: Path, paths: Sequence[str]) -> tuple[ToolReport, ..
     diagnostics: list[Diagnostic] = []
     count = 0
     try:
-        sources = _sources(root, paths)
+        sources = selected_sources(root, paths)
         count = len(sources)
         diagnostics = _format_diagnostics(root, sources)
     except (OSError, UnicodeError, ValueError, NativeToolError, subprocess.SubprocessError) as error:
@@ -199,7 +199,7 @@ def _plan_fixes(root: Path, paths: Sequence[str]) -> list[tuple[Path, str, bytes
     if adopted is not None and "shfmt" not in adopted.enabled_capabilities:
         return []
     policy = Policy.from_manifest(root, adopted)
-    sources = _sources(root, paths)
+    sources = selected_sources(root, paths)
     transaction.validate_targets(root, tuple(path for path, _source, _dialect in sources))
     embedded = tuple(
         raw

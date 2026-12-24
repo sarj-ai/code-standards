@@ -30,6 +30,7 @@ from sarj_standards.libs.filesystem import is_link_like
 
 
 _TEXT_DIAGNOSTIC_LIMIT: Final = 50
+_MISSING_TOOLS_EXIT: Final = 69
 
 
 if TYPE_CHECKING:
@@ -1177,10 +1178,10 @@ def cmd_check(args: _Args) -> int:
             scope.git_environment = staged_environment(root)
         except (OSError, ValueError) as exc:
             return _staged_input_error(args, root, str(exc))
-    catalog_status = 0 if args.selected_rules else _check_conventional_slack_catalog(args, root)
+    catalog_status = 0 if args.selected_rules or args.tools_only else _check_conventional_slack_catalog(args, root)
     if catalog_status:
         return catalog_status
-    if not args.staged or args.jobs == 1 or args.selected_rules:
+    if not args.staged or args.jobs == 1 or args.selected_rules or args.tools_only:
         return _run_check(args, root, scope)
     from sarj_standards.libs.linting import (  # ruff: ignore[import-outside-top-level] -- only parallel staged checks start the repository checks early.
         repository_process,
@@ -1197,6 +1198,8 @@ def _run_check(args: _Args, root: Path, scope: _CheckScope) -> int:
     if len(args.files) == 1 and Path(args.files[0]).resolve() == root:
         args.files = []
         scope.repository_wide = True
+    if args.tools_only:
+        return _check_needed_tools(args, root, scope)
     if args.selected_rules:
         return _apply_check_fixes(args, root, scope) or _check_selected_rules(args, root, scope)
     preparation_status = _prepare_check_inputs(args, root, scope)
@@ -1205,6 +1208,24 @@ def _run_check(args: _Args, root: Path, scope: _CheckScope) -> int:
     if args.output_format != "text":
         return _check_machine_output(args, root, scope)
     return _with_missing_fix_tools(_check_text_output(args, root, scope), scope)
+
+
+def _check_needed_tools(args: _Args, root: Path, scope: _CheckScope) -> int:
+    if args.selected_rules:
+        return 0
+    from sarj_standards.libs.linting import (  # ruff: ignore[import-outside-top-level] -- only the tool check needs every analyzer's selection.
+        needed_tools,
+        runner,
+    )
+
+    files = args.files if args.files or args.staged or scope.pull_request_scoped else None
+    if args.staged:
+        files = [path for path in args.files if runner.accepts_hook_path(Path(path), root=root)]
+    missing = needed_tools.missing_tools(root, files, trusted=args.trust_repository_code, typescript=args.typescript)
+    if not missing:
+        return 0
+    print(needed_tools.missing_tools_text(missing), end="", file=sys.stderr)
+    return _MISSING_TOOLS_EXIT
 
 
 def _with_missing_fix_tools(status: int, scope: _CheckScope) -> int:
@@ -3937,6 +3958,13 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
             bool,
             typer.Option("--fix", help="apply safe fixes before checking; staged edits remain unstaged for review"),
         ] = False,
+        tools_only: Annotated[
+            bool,
+            typer.Option(
+                "--tools-only",
+                help="only test that the tools this check needs are installed; exits 69 and lists them when one is missing",
+            ),
+        ] = False,
         selected_rules: Annotated[
             list[RuleSelector] | None,
             typer.Option(
@@ -3960,6 +3988,7 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
                 trust_repository_code=trust_repository_code,
                 staged=staged,
                 fix=fix,
+                tools_only=tools_only,
                 selected_rules=selected_rules if selected_rules is not None else [],
                 output_format=output_format.value,
                 output=output if output is not None else None,
