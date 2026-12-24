@@ -483,6 +483,7 @@
       "no-container-run-as-non-root-override",
       "no-coupled-bool-payload-variables",
       "no-dead-environment-input",
+      "no-delayed-module-reads",
       "no-duplicate-deployment-literal",
       "no-environment-conditional",
       "no-escaped-json",
@@ -1393,7 +1394,8 @@
       "SARJ267",
       "SARJ268",
       "SARJ269",
-      "SARJ270"
+      "SARJ270",
+      "SARJ271"
     ],
     "text": [
       "SARJ300",

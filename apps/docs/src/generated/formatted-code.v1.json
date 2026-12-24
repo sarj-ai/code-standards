@@ -942,6 +942,58 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-delayed-module-reads": {
+      "sourceSha256": "99e8bc0a9d87fcbf015c4c8195087cf261e5784bfc5ebce548bd31bed9036b06",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "agent/main.tf",
+              "source": "data \"google_secret_manager_secret_version\" \"key\" {\n  secret = \"api-key\"\n}\n"
+            },
+            {
+              "path": "cluster/main.tf",
+              "source": "resource \"google_container_cluster\" \"main\" {\n  name = \"main\"\n}\n"
+            },
+            {
+              "path": "main.tf",
+              "source": "module \"cluster\" {\n  source = \"./cluster\"\n}\nmodule \"agent\" {\n  source     = \"./agent\"\n  depends_on = [module.cluster]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "module-with-a-secret-read",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A module that reads a secret waits for a whole cluster module"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "agent/main.tf",
+              "source": "resource \"google_service_account\" \"agent\" {\n  account_id = \"agent\"\n}\n"
+            },
+            {
+              "path": "cluster/main.tf",
+              "source": "resource \"google_container_cluster\" \"main\" {\n  name = \"main\"\n}\n"
+            },
+            {
+              "path": "main.tf",
+              "source": "module \"cluster\" {\n  source = \"./cluster\"\n}\nmodule \"agent\" {\n  source     = \"./agent\"\n  depends_on = [module.cluster]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "module-without-data-sources",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A module that only declares resources waits for a whole cluster module"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-duplicate-deployment-literal": {
       "sourceSha256": "57eb00109556e902b32b5ab2aa805a91c668764fc3611c3c706dc926d0a9613a",
       "examples": [
