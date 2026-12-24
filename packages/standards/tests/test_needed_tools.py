@@ -23,7 +23,7 @@ _NEEDS = {
     "app.ts": ("export const value = 1;\n", {"oxlint", "tsgolint", "oxfmt"}),
     "run.sh": ("#!/bin/bash\necho hi\n", {"shfmt"}),
     ".github/workflows/a.yml": (_WORKFLOW, {"actionlint", "shfmt", "oxfmt"}),
-    "Dockerfile": ("FROM scratch\n", {"hadolint", "oxfmt"}),
+    "Dockerfile": ("FROM scratch\n", {"hadolint"}),
     "vars.tfvars": ("a = 1\n", {"terraform"}),
     "value.py": ("VALUE = 1\n", set[str]()),
     "query.sql": ("select 1;\n", set[str]()),
