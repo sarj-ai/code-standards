@@ -102,6 +102,26 @@ CASES = (
 )
 
 
+_SERVICES = (
+    "from typing import Protocol\n\nclass Port(Protocol):\n    def read(self) -> int: ...\n\n"
+    "class Store(Port):\n    def read(self) -> int:\n        return 1\n\n"
+    "class Service:\n    def __init__(self, port: Port) -> None:\n        self.port = port\n\n"
+    "    def read(self) -> int:\n        return self.port.read()\n"
+)
+_COLLABORATOR = (
+    "import pytest\nfrom app.services import Service, Store\n\n@pytest.fixture\ndef store() -> Store:\n    return Store()\n\n"
+    "def test_read(store: Store) -> None:\n    assert Service(store).read() == 1\n"
+)
+_BORROWED = (
+    "import pytest\nfrom app.services import Store\n\n@pytest.fixture\ndef spare(store: Store) -> Store:\n    return Store()\n\n"
+    "def test_read(spare: Store) -> None:\n    assert spare.read() == 1\n"
+)
+_SUBJECT = (
+    "import pytest\nfrom app.services import Store\n\n@pytest.fixture\ndef store() -> Store:\n    return Store()\n\n"
+    "def test_read(store: Store) -> None:\n    assert store.read() == 1\n"
+)
+
+
 @dataclass(frozen=True, slots=True)
 class _AutofixCase:
     case_id: str
@@ -495,3 +515,57 @@ def test_project_without_cross_unit_import_still_fixes(tmp_path: Path) -> None:
     session.project = project
     [finding] = InlineSingleUseFixture().check_context(PythonFileContext(orders_path, _BASE, session=session))
     assert len(finding.fixes) == 1
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        pytest.param(_COLLABORATOR, 0, id="collaborator"),
+        pytest.param(_BORROWED, 0, id="variant-of-a-borrowed-fixture"),
+        pytest.param(
+            _BORROWED.replace(
+                "    return Store()", "    def create() -> Store:\n        return Store()\n\n    return create"
+            ),
+            0,
+            id="local-factory",
+        ),
+        pytest.param(_BORROWED.replace("return Store()", "return lambda: Store()"), 0, id="lambda-factory"),
+        pytest.param(
+            _BORROWED.replace("(spare: Store)", "(*, spare: Store, x: int = 1)"), 0, id="keyword-only-request"
+        ),
+        pytest.param(
+            _COLLABORATOR.replace("    return Store()", "    with open('x'):\n        return Service(Store())"),
+            0,
+            id="return-inside-a-block",
+        ),
+        pytest.param(_SUBJECT, 1, id="subject"),
+        pytest.param(
+            "import pytest\nfrom app.services import Store\n\n@pytest.fixture\ndef test_value() -> int:\n"
+            "    return Store().read()\n\ndef test_read(test_value: int) -> None:\n    assert test_value == 1\n",
+            1,
+            id="fixture-named-like-a-test",
+        ),
+        pytest.param(_COLLABORATOR + "X = 0x" + "f" * 3600 + "\n", 1, id="too-long-to-preview"),
+        pytest.param(_COLLABORATOR + "X = " + " + ".join(["1"] * 450) + "\n", 1, id="too-deep-to-preview"),
+    ],
+)
+def test_collaborators_stay_in_fixtures(tmp_path: Path, source: str, expected: int) -> None:
+    services = tmp_path / "app" / "services.py"
+    services.parent.mkdir()
+    services.write_text(_SERVICES, encoding="utf-8")
+    services.with_name("__init__.py").touch()
+    target = tmp_path / "test_services.py"
+    target.write_text(source, encoding="utf-8")
+    assert len(analyze([_RULE_ID], [target, services])) == expected
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_COLLABORATOR, id="imported"),
+        pytest.param(_COLLABORATOR.replace("Service, Store", "Service") + "\nclass Store: ...\n", id="local"),
+    ],
+)
+def test_autofix_leaves_a_possible_collaborator_in_its_fixture(source: str) -> None:
+    source = source.replace("store: Store", "store")
+    assert fix_source(_PATH, source, rule_ids=[_RULE_ID]) == source

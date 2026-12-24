@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import ast
+import builtins
 from collections import Counter, defaultdict
 from contextlib import suppress
 from dataclasses import dataclass
 from io import StringIO
+import sys
 import tokenize
 from typing import TYPE_CHECKING, final, override
 
+from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint._prepared_sources import NeedsSerialSourceError
 from sarj_python_lint.rule_base import (
@@ -15,7 +18,7 @@ from sarj_python_lint.rule_base import (
     Diagnostic,
     ExampleOutcome,
     Fix,
-    Rule,
+    ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
@@ -23,8 +26,10 @@ from sarj_python_lint.rule_base import (
     TextEdit,
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk
+from sarj_python_lint.rules._ast_names import expression_root
 from sarj_python_lint.rules._model_scope import parse_annotation
 from sarj_python_lint.rules._pytest import collected_tests
+from sarj_python_lint.rules.prefer_pytest_dependency_fixtures import PreferPytestDependencyFixtures
 from sarj_python_lint.rules.pytest_fixture_returns_bare_tuple import fixture_declarations, fixture_yields
 
 
@@ -32,7 +37,6 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
-    from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._project_index import SourceUnit
     from sarj_python_lint.rules.pytest_fixture_returns_bare_tuple import FixtureDeclaration
 
@@ -40,6 +44,7 @@ if TYPE_CHECKING:
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 type _Comprehension = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
 
+_BUILTINS = frozenset(dir(builtins))
 _MAX_STATEMENTS = 3
 _MAX_BODY_LINES = 6
 _MIN_POSITIONAL_AUTOUSE_ARGS = 2
@@ -130,7 +135,7 @@ class _ModuleFacts:
 
 
 @final
-class InlineSingleUseFixture(Rule):
+class InlineSingleUseFixture(ProjectRule):
     id = "inline-single-use-fixture"
     code = "SARJ797"
     documentation = RuleDocumentation(
@@ -147,6 +152,7 @@ class InlineSingleUseFixture(Rule):
             "Only `test_*.py` and `*_test.py` modules outside `testing/` directories are analyzed; `conftest.py` fixtures are shared and never reported.",
             "Reports module-level or `Test*` class fixtures whose only decorator arguments are `autouse=False` or `scope='function'`, without `yield`, and with at most three statements spanning at most six lines after the `def` line.",
             "A `type[...]` fixture that only returns a class reference, after an optional docstring, is the typed factory seam `prefer-pytest-dependency-fixtures` asks for and is never reported.",
+            "A fixture that constructs a collaborator, directly or through a single-return factory, is not reported when `prefer-pytest-dependency-fixtures` would report the same construction inside the test.",
             "Exactly one collected test in the module, in the fixture's class for a class fixture, must request the fixture. A fixture parameter, a `Name` read outside that test, a string literal naming it (as in `usefixtures`, `getfixturevalue`, `parametrize` or `__all__`) or a second definition skips it.",
             "Requests from other modules, plugins and `conftest.py` overrides are not visible.",
             (
@@ -156,7 +162,8 @@ class InlineSingleUseFixture(Rule):
                 "modules with `autouse=True` fixtures, wildcard imports, dynamic namespace access, shadowed free "
                 "names, external references to the test function, cross-unit imports of the fixture or test, "
                 "multi-alias imports that would become unused, or comments on the fixture, test signature, or first "
-                "test line."
+                "test line. The fixer reads one file at a time and cannot rule out a collaborator, so it also skips "
+                "fixtures that call anything other than a builtin or the standard library."
             ),
         ),
         examples={
@@ -203,6 +210,7 @@ class InlineSingleUseFixture(Rule):
             and not _typed_factory(fixture.node)
             and (test := _only_request(fixture, requests.get(fixture.name, []), reads[fixture.name], context))
             is not None
+            and not _builds_reported_collaborator(context, fixture.node, test)
         ]
         fixes_by_fixture: Mapping[int, tuple[Fix, ...]] = (
             _build_fixes(context, tree, fixtures, matched, reads=reads, blocked=blocked, rule_code=self.code)
@@ -285,6 +293,62 @@ def _only_request(
             return test if inside == reads else None
         case _:
             return None
+
+
+def _builds_reported_collaborator(context: PythonFileContext, fixture: _Function, test: _Function) -> bool:
+    if not any(isinstance(node, ast.Call) for statement in fixture.body for node in walk(statement)):
+        return False
+    tree = ast.parse(context.source)
+    functions = {
+        (node.lineno, node.col_offset): node
+        for node in walk(tree)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+    }
+    inlined = functions[test.lineno, test.col_offset]
+    setup = _inline_setup(functions[fixture.lineno, fixture.col_offset], inlined)
+    position = [*collected_tests(tree.body)].index(inlined)
+    try:
+        source = ast.unparse(tree)
+    except RecursionError, ValueError:
+        return False
+    preview = PythonFileContext(context.path, source, session=context.session)
+    if preview.tree is None:
+        return False
+    body = [*collected_tests(preview.tree.body)][position].body
+    lines = range(body[0].lineno, (body[setup - 1].end_lineno or body[setup - 1].lineno) + 1)
+    return any(finding.line in lines for finding in PreferPytestDependencyFixtures().check_context(preview))
+
+
+def _inline_setup(fixture: _Function, test: _Function) -> int:
+    match fixture.body:
+        case [
+            *setup,
+            ast.FunctionDef(name=factory, body=[ast.Return(value=ast.expr() as value)]),
+            ast.Return(value=ast.Name(id=returned)),
+        ] if returned == factory:
+            pass
+        case [*setup, ast.Return(value=ast.Lambda(body=value))] | [*setup, ast.Return(value=ast.expr() as value)]:
+            pass
+        case setup:
+            value = ast.Constant(value=None)
+    arguments = test.args
+    defaults = {
+        argument.arg: default for argument, default in zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True)
+    }
+    for group in (arguments.posonlyargs, arguments.args, arguments.kwonlyargs):
+        group[:] = [argument for argument in group if argument.arg != fixture.name]
+    requested = frozenset(_parameters(test))
+    arguments.kwonlyargs += [
+        argument
+        for argument in (*fixture.args.posonlyargs, *fixture.args.args, *fixture.args.kwonlyargs)
+        if argument.arg not in requested
+    ]
+    arguments.kw_defaults = [defaults.get(argument.arg) for argument in arguments.kwonlyargs]
+    assignment = ast.Assign(targets=[ast.Name(id=fixture.name, ctx=ast.Store())], value=value, lineno=fixture.lineno)
+    test.body[:0] = [*setup, assignment]
+    fixture.decorator_list = []
+    fixture.name = f"_{fixture.name}"
+    return len(setup) + 1
 
 
 def _build_fixes(
@@ -402,6 +466,11 @@ def _build_candidate(
         return None
     if any(isinstance(node, ast.NamedExpr) for node in walk(return_stmt.value)):
         return None
+    if context.session.project is None and any(
+        isinstance(node, ast.Call) and _may_build_collaborator(node.func, context, facts)
+        for node in walk(return_stmt.value)
+    ):
+        return None
     param = test.args.args[0]
     if not _safe_scopes_and_annotations(fixture, test, param, return_stmt.value, facts):
         return None
@@ -420,6 +489,13 @@ def _build_candidate(
         param_delete=edits.param_delete,
         body_insert=edits.body_insert,
     )
+
+
+def _may_build_collaborator(callee: ast.expr, context: PythonFileContext, facts: _ModuleFacts) -> bool:
+    if (qualified := context.module_imports.resolved_qualified_name(callee)) is not None:
+        return qualified.partition(".")[0] not in sys.stdlib_module_names
+    root = expression_root(callee)
+    return root is not None and (root not in _BUILTINS or root in facts.top_level_def_counts)
 
 
 def _is_safe_fixture(fixture: FixtureDeclaration, tree: ast.Module) -> bool:
