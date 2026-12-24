@@ -1037,7 +1037,7 @@
       "level": "warn"
     },
     "@sarj/no-overlapping-state-reset-timer": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-router-refresh-after-revalidating-action": {
       "level": "warn"

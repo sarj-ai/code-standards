@@ -6525,9 +6525,9 @@
       "task": "rule-audit/typescript/no-overlapping-state-reset-timer",
       "family": "typescript",
       "ruleId": "no-overlapping-state-reset-timer",
-      "state": "pending",
-      "evidence": "A fake-timer reproduction shows the first feedback timeout resetting a second invocation after only 500 ms of a 2,000 ms display period. The upstream leaked-timeout rule reports an effect control but is silent on the handler. An isolated consumer corpus of 2,935 TypeScript files yields 7 true positives, 0 false positives, 0 missed expected sites and 0 upstream duplicates. All 63 other textual timeout sites and 10 callers of a token-based feedback hook remain silent. Three alternating fresh-process syntax-only strict lint runs each yield median wall times of 26.26 s disabled and 26.02 s enabled; warm-cache repeats yield 25.525 s and 25.515 s. Median peak RSS rises from 638,816 KiB to 691,180 KiB on a shared host.",
-      "outcome": "Introduce at WARNING without autofix. The local AST predicate does not prove that a handler can be invoked again before its reset; independent precision review governs any later promotion."
+      "state": "complete",
+      "evidence": "A fake-timer reproduction shows the first feedback timeout resetting a second invocation after only 500 ms of a 2,000 ms display period. A later scan of eight repositories, up to 10,951 TypeScript and JavaScript files, reports 11 sites in three of them and none in code-standards. All 11 were read in context: 10 cut feedback short on a second click and one resets state that no user sees. Nothing prevents the repeat at any of them. The introduction scan of 2,935 files had 7 true positives and no false positives, and timing with the rule on stayed within noise.",
+      "outcome": "Promoted from warning to error, without autofix, because every reported site was a real defect or dead state and a warning does not fail a check. Code that prevents a second invocation is not recognised for React state; no scanned site has any."
     },
     {
       "task": "rule-audit/typescript/no-router-refresh-after-revalidating-action",
