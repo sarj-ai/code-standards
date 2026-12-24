@@ -1,4 +1,6 @@
 from collections import Counter, defaultdict
+from dataclasses import dataclass
+import re
 from typing import TYPE_CHECKING
 
 from sarj_rule_contracts import TextEdit, apply_edits
@@ -10,6 +12,7 @@ from sarj_iac_lint._hcl import (
     document_result,
     physical_lines,
     template_expressions,
+    template_pieces,
     tokens,
 )
 from sarj_iac_lint.rules.canonical_terraform_declarations import CanonicalTerraformDeclarations
@@ -17,7 +20,7 @@ from sarj_iac_lint.terraform import is_terraform_override, terraform_blocks
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping, Sequence
+    from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Block
@@ -37,6 +40,19 @@ _SOURCE_READS = frozenset(
         "templatefile",
     }
 )
+_TEMPLATE_READ = re.compile(rf"\b(?:{'|'.join(sorted(_SOURCE_READS))})\s*\(|\bprovider\s*::")
+
+
+@dataclass(frozen=True, slots=True)
+class SourceObservation:
+    path: Path
+    line: int
+
+
+@dataclass(frozen=True, slots=True)
+class _FileRead:
+    function: str
+    argument: str | None
 
 
 def consolidate_declarations(sources: Mapping[Path, str], *, selected: Collection[Path]) -> dict[Path, str]:
@@ -126,28 +142,97 @@ def _append_blocks(content: str, bodies: Sequence[str]) -> str:
 
 
 def observes_source(parsed: Mapping[Path, tuple[Block, ...]]) -> bool:
-    pending = [block for blocks in parsed.values() for block in blocks]
-    while pending:
-        block = pending.pop()
-        pending.extend(block.blocks)
-        if (
-            block.type == "provisioner"
-            or (block.type == "data" and block.labels[:1] == ("external",))
-            or any(_observes_source_expression(attribute.value) for attribute in block.attributes)
-        ):
-            return True
-    return False
+    return _first_read(parsed, _may_read_terraform) is not None
 
 
-def _observes_source_expression(value: str) -> bool:
+def reads_files(parsed: Mapping[Path, tuple[Block, ...]]) -> bool:
+    return _first_read(parsed, lambda _read, _module: True) is not None
+
+
+def source_observations(sources: Mapping[Path, str]) -> dict[Path, SourceObservation]:
+    modules: dict[Path, dict[Path, tuple[Block, ...]]] = defaultdict(dict)
+    for path, source in sources.items():
+        modules[path.parent][path] = terraform_blocks(path, source)
+    return {
+        directory: observation
+        for directory, parsed in modules.items()
+        if (observation := _first_read(parsed, _may_read_terraform)) is not None
+    }
+
+
+def _first_read(
+    parsed: Mapping[Path, tuple[Block, ...]], matters: Callable[[_FileRead, Path], bool]
+) -> SourceObservation | None:
+    for path, blocks in sorted(parsed.items()):
+        pending = list(blocks)
+        while pending:
+            block = pending.pop()
+            pending.extend(block.blocks)
+            line = block.line if _runs_or_archives(block) else _reading_line(block, path.parent, matters)
+            if line is not None:
+                return SourceObservation(path, line)
+    return None
+
+
+def _reading_line(block: Block, module: Path, matters: Callable[[_FileRead, Path], bool]) -> int | None:
+    return next(
+        (
+            attribute.line
+            for attribute in block.attributes
+            if any(matters(read, module) for read in _file_reads(attribute.value))
+        ),
+        None,
+    )
+
+
+def _runs_or_archives(block: Block) -> bool:
+    return (
+        block.type == "provisioner"
+        or (block.type == "data" and block.labels[:1] == ("external",))
+        or (
+            block.labels[:1] == ("archive_file",)
+            and any(attribute.name in {"source_dir", "source_file"} for attribute in block.attributes)
+        )
+    )
+
+
+def _file_reads(value: str) -> Iterator[_FileRead]:
     for expression in (value, *template_expressions(value)):
         parts = tokens(expression)
         for index, part in enumerate(parts):
-            if parts[index : index + 3] == ("provider", ":", ":") or (
-                part in _SOURCE_READS and parts[index + 1 : index + 2] == ("(",)
-            ):
-                return True
-    return False
+            if parts[index : index + 3] == ("provider", ":", ":"):
+                yield _FileRead(part, None)
+            elif part in _SOURCE_READS and parts[index + 1 : index + 2] == ("(",):
+                literal = parts[index + 3 : index + 4] in {(")",), (",",)}
+                yield _FileRead(part, parts[index + 2] if literal else None)
+
+
+def _may_read_terraform(read: _FileRead, module: Path) -> bool:
+    if read.argument is None or not _names_other_file(read.argument):
+        return True
+    return read.function == "templatefile" and not _reads_nothing_else(read.argument, module)
+
+
+def _names_other_file(argument: str) -> bool:
+    if not argument.startswith('"') or "\\" in argument or "%{" in argument:
+        return False
+    pieces = template_pieces(argument[:-1])
+    _, _, name = pieces[-1].removeprefix('"' if len(pieces) == 1 else "").lower().rpartition("/")
+    if not name or name.endswith((".tf", ".tf.json")):
+        return False
+    whole_name = len(pieces) == 1 or "/" in pieces[-1]
+    return whole_name or (name.count(".") > 1 if name.endswith(".json") else "." in name[:-1])
+
+
+def _reads_nothing_else(argument: str, module: Path) -> bool:
+    root, separator, location = argument[1:-1].partition("${path.module}/")
+    if root or not separator or "${" in location:
+        return False
+    try:
+        template = (module / location).read_text(encoding="utf-8")
+    except OSError, UnicodeError:
+        return False
+    return _TEMPLATE_READ.search(template) is None
 
 
 def _compatible_lines(*, source: str, target: str) -> bool:

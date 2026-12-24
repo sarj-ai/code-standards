@@ -64,26 +64,62 @@ def test_duplicate_native_json_interfaces_prevent_movement() -> None:
     assert consolidate_declarations(sources, selected=tuple(sources)) == {}
 
 
-@pytest.mark.parametrize(
-    "value",
-    [
+def test_source_observation_functions_prevent_movement(subtests: pytest.Subtests) -> None:
+    for value in [
         'file("main.tf")',
         '"${file("main.tf")}"',
         'filesha1("variables.tf")',
         'filesha256("variables.tf")',
         'templatefile("main.tf", {})',
         'provider::opaque::read("variables.tf")',
-    ],
-)
-def test_source_observation_functions_prevent_movement(value: str) -> None:
-    sources = _sources() | {Path("locals.tf"): f"locals {{ observed = {value} }}\n"}
-    assert consolidate_declarations(sources, selected=tuple(sources)) == {}
+        'file("${path.module}/${var.name}")',
+        'file("${path.module}/${var.name}.json")',
+        'file("${path.module}/extra.tf.json")',
+        'file(var.private ? "notes.md" : "main.tf")',
+        'file("main\\u002etf")',
+        'file("main.%{ if true }tf%{ endif }")',
+        '[for name in fileset(path.module, "*") : filesha256("${path.module}/${name}")]',
+        'templatefile("${path.module}/absent.tftpl", {})',
+    ]:
+        with subtests.test(value=value):
+            sources = _sources() | {Path("locals.tf"): f"locals {{ observed = {value} }}\n"}
+            assert consolidate_declarations(sources, selected=tuple(sources)) == {}
 
 
 @pytest.mark.parametrize("value", ['"file(main.tf)"', '"provider::opaque::read(path)"'])
 def test_string_data_that_mentions_a_file_function_does_not_block_a_fix(value: str) -> None:
     sources = _sources() | {Path("locals.tf"): f"locals {{ text = {value} }}\n"}
     assert consolidate_declarations(sources, selected=tuple(sources))
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        'jsondecode(file("${path.module}/envs.json"))',
+        'file("${path.root}/public/${var.name}.tfvars.json")',
+        'file("${path.module}/${var.name}.yaml")',
+        'file("${path.module}/image-tag")',
+        'filesha256("${path.module}/charts/server-1.9.0.tgz")',
+    ],
+)
+def test_reading_another_kind_of_file_does_not_block_a_fix(value: str) -> None:
+    sources = _sources() | {Path("locals.tf"): f"locals {{ observed = {value} }}\n"}
+    assert consolidate_declarations(sources, selected=tuple(sources))
+
+
+@pytest.mark.parametrize(("template", "fixed"), [("name: ${name}\n", True), ('own: ${filesha256("main.tf")}\n', False)])
+def test_a_template_blocks_a_fix_only_when_it_reads_files_itself(tmp_path: Path, template: str, *, fixed: bool) -> None:
+    (tmp_path / "values.yaml.tftpl").write_text(template)
+    sources = {tmp_path / path: source for path, source in _sources().items()} | {
+        tmp_path / "locals.tf": 'locals { values = templatefile("${path.module}/values.yaml.tftpl", {}) }\n'
+    }
+    assert bool(consolidate_declarations(sources, selected=tuple(sources))) is fixed
+
+
+def test_an_archive_of_a_directory_prevents_movement() -> None:
+    archive = 'data "archive_file" "bundle" {\n  type = "zip"\n  source_dir = path.module\n}\n'
+    sources = _sources() | {Path("archive.tf"): archive}
+    assert consolidate_declarations(sources, selected=tuple(sources)) == {}
 
 
 def test_substantive_validations_and_output_conditions_are_not_moved() -> None:

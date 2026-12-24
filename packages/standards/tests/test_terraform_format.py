@@ -61,22 +61,36 @@ def test_source_observation_refuses_even_a_literal_gate_fix(tmp_path: Path, engi
     path.write_text(source)
 
     if engine == "core":
-        with pytest.raises(ValueError, match="source-reading"):
-            autofix.fix_paths(tmp_path, [str(path)])
+        assert autofix.fix_paths(tmp_path, [str(path)]) == ()
     else:
         assert iac_main(["check", "--fix", "--rule", "conditional-resource-presence", str(path)]) == 2
     assert path.read_text() == source
 
 
-def test_source_observation_refuses_formatting(tmp_path: Path) -> None:
-    path = tmp_path / "main.tf"
-    original = 'locals {fingerprint=filesha256("${path.module}/main.tf")}\n'
-    path.write_text(original)
+def test_a_module_that_hashes_itself_is_named_and_does_not_stop_the_other_fixes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert Standards(tmp_path).setup(configs=("yamllint",), install=False).exit_code == 0
+    refused = tmp_path / "hashed" / "main.tf"
+    formatted = tmp_path / "plain" / "main.tf"
+    reader = tmp_path / "reader" / "main.tf"
+    source = 'locals {fingerprint=filesha256("${path.module}/main.tf")}\n'
+    for path, text in (
+        (refused, source),
+        (formatted, "locals {answer=1+2}\n"),
+        (reader, 'locals {stack=jsondecode(file("${path.module}/envs.json"))}\n'),
+    ):
+        path.parent.mkdir()
+        path.write_text(text)
 
-    with pytest.raises(ValueError, match="source-reading"):
-        autofix.fix_paths(tmp_path, [str(path)], terraform=True)
+    assert main(["--root", str(tmp_path), "fix", *map(str, (refused, formatted, reader))]) == 1
 
-    assert path.read_text() == original
+    assert "no Terraform file in hashed was fixed: hashed/main.tf:1 may read" in capsys.readouterr().err
+    assert refused.read_text() == source
+    assert formatted.read_text() == "locals { answer = 1 + 2 }\n"
+    assert reader.read_text() == 'locals { stack = jsondecode(file("${path.module}/envs.json")) }\n'
+    result = Standards(tmp_path).fix([str(refused.relative_to(tmp_path))])
+    assert [finding.id for finding in result.findings] == ["fix.module.refused"]
 
 
 def test_formatter_is_planned_before_any_write_and_preserves_concurrent_changes(

@@ -69,18 +69,35 @@ class _FixPlan:
     inputs: Mapping[Path, bytes]
     directories: Mapping[Path, tuple[str, ...]]
     index: GitIdentity | None = None
+    refused: tuple[RefusedModule, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class RefusedModule:
+    directory: Path
+    source: Path
+    line: int
+
+    def describe(self, root: Path) -> str:
+        directory, source = (path.relative_to(root.resolve()).as_posix() for path in (self.directory, self.source))
+        return (
+            f"no Terraform file in {directory} was fixed: {source}:{self.line} may read this module's source, "
+            "so an edit could change its value; fix the module by hand and review its plan"
+        )
 
 
 @dataclass(frozen=True, slots=True)
 class FixResult:
     status: int
     changed: tuple[Path, ...]
+    refused: tuple[RefusedModule, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class BaselineFixResult:
     files: int
     removed: int
+    refused: tuple[RefusedModule, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,7 +130,7 @@ def run(
     originals = {path: path.read_bytes() for path in targets}
     if rules:
         policy = _only_rules(policy, selection.native, rules)
-    fix_paths(
+    plan = _apply_fixes(
         root,
         tuple(path for path in selection.native if policy.relative(path) not in format_only_paths),
         policy=policy,
@@ -130,7 +147,7 @@ def run(
             )
         ]
     )
-    status = 0
+    status = int(bool(plan.refused))
     for command in commands:
         result = (
             lifecycle.execute((command,), stdout_to_stderr=True) if machine_output else lifecycle.execute((command,))
@@ -139,7 +156,8 @@ def run(
         status = max(status, result)
         if result > 1:
             break
-    return FixResult(status, tuple(path for path, original in originals.items() if path.read_bytes() != original))
+    changed = tuple(path for path, original in originals.items() if path.read_bytes() != original)
+    return FixResult(status, changed, plan.refused)
 
 
 def _only_rules(policy: Policy, paths: Sequence[str], rules: frozenset[str]) -> Policy:
@@ -234,12 +252,17 @@ def selected_paths(root: Path, paths: Sequence[str], *, policy: Policy) -> tuple
 def fix_paths(
     root: Path, paths: Sequence[str], *, policy: Policy | None = None, staged: bool = False, terraform: bool = False
 ) -> tuple[Path, ...]:
+    plan = _apply_fixes(root, paths, policy=policy, staged=staged, terraform=terraform)
+    return tuple(change.path for change in plan.changes)
+
+
+def _apply_fixes(root: Path, paths: Sequence[str], *, policy: Policy | None, staged: bool, terraform: bool) -> _FixPlan:
     repository = root.resolve()
     effective = policy if policy is not None else Policy.from_manifest(repository, manifest.load(repository))
     grouped = runner.group_paths([str(repository / path) for path in paths], policy=effective)
     plan = _plan(repository, effective, grouped, staged=staged, terraform=terraform)
     with _applied_plan(repository, plan):
-        return tuple(change.path for change in plan.changes)
+        return plan
 
 
 def fix_baselined(
@@ -263,7 +286,7 @@ def fix_baselined(
     plan = _baselined_plan(Policy.from_manifest(root, adopted), paths, ledger=ledger, selector=selector, source=source)
     transaction.assert_expected(root, ledger, original_ledger)
     if not plan.changes:
-        return BaselineFixResult(0, 0)
+        return BaselineFixResult(0, 0, plan.refused)
 
     changed = [str(change.path) for change in plan.changes]
     before = _rule_counts(root, changed, analyze(changed), selector=selector, source=source)
@@ -284,7 +307,7 @@ def fix_baselined(
         pruned = baseline.prune_resolved(ledger, remaining)
         if pruned.removed:
             mutation.write_text(ledger, pruned.contents)
-    return BaselineFixResult(len(changed), pruned.removed)
+    return BaselineFixResult(len(changed), pruned.removed, plan.refused)
 
 
 def _baselined_plan(policy: Policy, paths: Sequence[str], *, ledger: Path, selector: str, source: str) -> _FixPlan:
@@ -364,17 +387,20 @@ def _plan(root: Path, policy: Policy, grouped: runner.GroupedPaths, *, staged: b
     else:
         overridden = frozenset()
     changes = _native_changes(root, policy, grouped, guarded=guarded, overridden=overridden)
+    refused: dict[Path, RefusedModule] = {}
     if module.inputs:
-        _preserve_observed_sources(changes, module.inputs)
+        observed = _observed_modules(module.inputs)
+        refused = _withhold_native_changes(changes, module.inputs, observed)
         _project_changes(changes, module.inputs, policy=policy)
         if terraform:
-            _format_terraform(changes, module.inputs, policy=policy)
+            refused |= _format_terraform(changes, module.inputs, observed=observed, policy=policy)
     module = _environment_input_changes(root, changes, module, policy=policy, staged=staged)
     return _FixPlan(
         tuple(change for change in changes.values() if change.original != change.replacement),
         module.inputs,
         module.directories,
         module.index,
+        tuple(refused[directory] for directory in sorted(refused)),
     )
 
 
@@ -478,22 +504,26 @@ def _native_changes(
     return changes
 
 
-def _preserve_observed_sources(changes: Mapping[Path, _Change], inputs: Mapping[Path, bytes]) -> None:
-    from sarj_iac_lint.declaration_fixes import observes_source  # ruff: ignore[import-outside-top-level] -- reuse the source-observation proof shared with declaration movement.
-    from sarj_iac_lint.terraform import terraform_blocks  # ruff: ignore[import-outside-top-level] -- use the established complete-module parser.
+def _observed_modules(inputs: Mapping[Path, bytes]) -> dict[Path, RefusedModule]:
+    from sarj_iac_lint.declaration_fixes import source_observations  # ruff: ignore[import-outside-top-level] -- reuse the source-observation proof shared with declaration movement.
 
-    directories = {
-        path.parent for path, change in changes.items() if path in inputs and change.original != change.replacement
+    sources = {path: raw.decode(_encoding(path, raw)) for path, raw in inputs.items()}
+    return {
+        directory: RefusedModule(directory, observation.path, observation.line)
+        for directory, observation in source_observations(sources).items()
     }
-    for directory in directories:
-        parsed = {
-            path: terraform_blocks(path, raw.decode(_encoding(path, raw)))
-            for path, raw in inputs.items()
-            if path.parent == directory
-        }
-        if observes_source(parsed):
-            message = f"Terraform fixes require review of source-reading functions in {directory}; no files changed"
-            raise ValueError(message)
+
+
+def _withhold_native_changes(
+    changes: dict[Path, _Change], inputs: Mapping[Path, bytes], observed: Mapping[Path, RefusedModule]
+) -> dict[Path, RefusedModule]:
+    refused: dict[Path, RefusedModule] = {}
+    for path, change in changes.items():
+        module = observed.get(path.parent) if path in inputs else None
+        if module is not None and change.original != change.replacement:
+            refused[path.parent] = module
+            changes[path] = replace(change, replacement=change.original)
+    return refused
 
 
 def _project_changes(changes: dict[Path, _Change], inputs: Mapping[Path, bytes], *, policy: Policy) -> None:
@@ -513,7 +543,13 @@ def _project_changes(changes: dict[Path, _Change], inputs: Mapping[Path, bytes],
         changes[path] = _Change(path, original, source.encode(_encoding(path, original)))
 
 
-def _format_terraform(changes: dict[Path, _Change], inputs: Mapping[Path, bytes], *, policy: Policy) -> None:
+def _format_terraform(
+    changes: dict[Path, _Change],
+    inputs: Mapping[Path, bytes],
+    *,
+    observed: Mapping[Path, RefusedModule],
+    policy: Policy,
+) -> dict[Path, RefusedModule]:
     from .terraform_format import format_sources  # ruff: ignore[import-outside-top-level] -- native Terraform is needed only for the actual CLI formatter operation.
 
     sources = {path: raw.decode(_encoding(path, raw)) for path, raw in inputs.items()}
@@ -528,9 +564,14 @@ def _format_terraform(changes: dict[Path, _Change], inputs: Mapping[Path, bytes]
             Diagnostic("fmt", "", Severity.INFO, "terraform", Location(policy.relative(path)), "fmt")
         )
     )
+    refused: dict[Path, RefusedModule] = {}
     for path, source in format_sources(policy.root, sources, selected=selected).items():
+        if (module := observed.get(path.parent)) is not None:
+            refused[path.parent] = module
+            continue
         original = changes[path].original
         changes[path] = _Change(path, original, source.encode(_encoding(path, original)))
+    return refused
 
 
 def _selected_rules(policy: Policy, engine: _Engine, path: Path, *, guarded: bool) -> tuple[str, ...]:

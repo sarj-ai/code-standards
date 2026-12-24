@@ -1132,7 +1132,7 @@ def remove_stale_assignments(sources: Mapping[Path, str], *, selected: Collectio
 
 
 def _fixed_source(path: Path, sources: Mapping[Path, str], files: _InputFiles) -> str:
-    from sarj_iac_lint.declaration_fixes import observes_source  # ruff: ignore[import-outside-top-level] -- reuse project source-observation safeguards only during explicit fixing.
+    from sarj_iac_lint.declaration_fixes import reads_files  # ruff: ignore[import-outside-top-level] -- reuse project source-observation safeguards only during explicit fixing.
 
     source = sources[path]
     if (
@@ -1146,7 +1146,7 @@ def _fixed_source(path: Path, sources: Mapping[Path, str], files: _InputFiles) -
     if not analysis.declarations_complete:
         return source
     parsed = {member: terraform_blocks(member, text) for member, text in sources.items() if is_terraform(member)}
-    if not _pure_input_project(parsed) or observes_source(parsed):
+    if not _pure_input_project(parsed) or reads_files(parsed):
         return source
     assignments = _assignments(path, source)
     if assignments is None:
