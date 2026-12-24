@@ -7,7 +7,7 @@ from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, R
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from pydantic import JsonValue
@@ -85,7 +85,7 @@ class GhListFilterWithoutLimit(Rule):
         ]
 
 
-def _truncated_list_line(node: dict[str, JsonValue]) -> int | None:
+def _truncated_list_line(node: Mapping[str, JsonValue]) -> int | None:
     match node:
         case {"Type": "CallExpr", "Args": [program, group, action, *options], "Pos": {"Line": int(line)}}:
             command = (_text(program), _text(group), _text(action))

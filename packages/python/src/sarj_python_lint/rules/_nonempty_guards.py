@@ -166,7 +166,7 @@ def _is_nonempty_literal(expr: ast.expr, at: ast.AST, context: PythonFileContext
             return False
 
 
-def _is_nonempty_range(args: list[ast.expr], at: ast.AST, context: PythonFileContext, *, depth: int) -> bool:
+def _is_nonempty_range(args: Sequence[ast.expr], at: ast.AST, context: PythonFileContext, *, depth: int) -> bool:
     ints = [_int_literal(arg, context) for arg in args]
     if not any(val is None for val in ints):
         match ints:

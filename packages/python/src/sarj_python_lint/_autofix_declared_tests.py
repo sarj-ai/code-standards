@@ -12,6 +12,8 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rule_base import Diagnostic
 
@@ -248,7 +250,7 @@ def _guarded_constructor(profile: _Profile) -> ast.Call | None:
             return None
 
 
-def _first_constructor(statements: list[ast.stmt], profile: _Profile) -> ast.Call | None:
+def _first_constructor(statements: Sequence[ast.stmt], profile: _Profile) -> ast.Call | None:
     match statements:
         case [
             ast.Assign(

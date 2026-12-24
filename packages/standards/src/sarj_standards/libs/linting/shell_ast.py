@@ -94,7 +94,7 @@ def may_carry_options(argument: JsonValue) -> bool:
             return any(_expands_list(node) for node in shell_nodes(argument))
 
 
-def _expands_list(node: dict[str, JsonValue]) -> bool:
+def _expands_list(node: Mapping[str, JsonValue]) -> bool:
     match node:
         case {"Type": "ParamExp", "Index": dict()} | {"Type": "ParamExp", "Param": {"Value": "@" | "*"}}:
             return True

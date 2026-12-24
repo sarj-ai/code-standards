@@ -1737,7 +1737,7 @@ def _raw_text_comparison(node: ast.Compare, flow: _TextFlow) -> bool:
     )
 
 
-def _byte_preservation_operands(operands: list[ast.expr], flow: _TextFlow) -> bool:
+def _byte_preservation_operands(operands: Sequence[ast.expr], flow: _TextFlow) -> bool:
     match operands:
         case [left, right]:
             pairs = ((left, right), (right, left))

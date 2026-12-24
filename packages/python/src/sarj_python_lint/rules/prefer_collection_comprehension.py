@@ -1100,7 +1100,7 @@ def _list_replacement(
     return _computed_list_replacement(loop, name, bound_names, bindings)
 
 
-def _filtered_statement_parts(body: list[ast.stmt]) -> tuple[ast.stmt, ast.expr, bool] | None:
+def _filtered_statement_parts(body: Sequence[ast.stmt]) -> tuple[ast.stmt, ast.expr, bool] | None:
     match body:
         case [ast.If(test=test, body=[statement], orelse=[])]:
             return statement, test, False
@@ -1110,7 +1110,7 @@ def _filtered_statement_parts(body: list[ast.stmt]) -> tuple[ast.stmt, ast.expr,
             return None
 
 
-def _filtered_list_parts(body: list[ast.stmt], name: str) -> tuple[ast.expr, ast.expr, bool] | None:
+def _filtered_list_parts(body: Sequence[ast.stmt], name: str) -> tuple[ast.expr, ast.expr, bool] | None:
     parts = _filtered_statement_parts(body)
     if parts is None:
         return None

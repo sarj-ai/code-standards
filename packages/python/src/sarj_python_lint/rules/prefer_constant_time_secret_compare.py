@@ -221,7 +221,7 @@ def _message(roles: Sequence[_Role]) -> str:
     )
 
 
-def _has_authentication_pair(roles: list[_Role]) -> bool:
+def _has_authentication_pair(roles: Sequence[_Role]) -> bool:
     if len(roles) != _PAIR_OPERAND_COUNT:
         return False
     left, right = roles

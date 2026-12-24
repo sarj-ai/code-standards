@@ -20,6 +20,8 @@ from sarj_python_lint.rules._suppression_comments import scan_comments
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -89,7 +91,7 @@ class MergeConvergingAdjacentGuards(Rule):
         return sorted(findings, key=lambda finding: (finding.line, finding.col))
 
 
-def _run_starts(statements: list[ast.stmt], commented: set[int]) -> list[ast.stmt]:
+def _run_starts(statements: Sequence[ast.stmt], commented: set[int]) -> list[ast.stmt]:
     pairs = [_same_exit(first, second, commented) for first, second in itertools.pairwise(statements)]
     return [statements[index + 1] for index, same in enumerate(pairs) if same and not (index and pairs[index - 1])]
 

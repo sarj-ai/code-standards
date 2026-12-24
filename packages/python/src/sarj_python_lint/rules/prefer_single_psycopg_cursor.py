@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections import defaultdict
-from collections.abc import Set as AbstractSet
+from collections.abc import Sequence, Set as AbstractSet
 from itertools import pairwise
 from typing import TYPE_CHECKING, final, override
 
@@ -163,7 +163,7 @@ def _reusable_cursor(
     return None
 
 
-def _drains_query(body: list[ast.stmt], name: str) -> bool:
+def _drains_query(body: Sequence[ast.stmt], name: str) -> bool:
     match body:
         case [query_statement, fetch_statement]:
             execute = _execute(query_statement, name)

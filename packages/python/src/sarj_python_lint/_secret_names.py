@@ -2,6 +2,11 @@ from __future__ import annotations
 
 from itertools import pairwise
 import re
+from typing import TYPE_CHECKING
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 SECRET_WORDS = frozenset(
@@ -96,5 +101,5 @@ def is_secret_name(identifier: str) -> bool:
     return _has_api_key(tokens)
 
 
-def _has_api_key(tokens: list[str]) -> bool:
+def _has_api_key(tokens: Sequence[str]) -> bool:
     return any(a == "api" and b == "key" for a, b in pairwise(tokens))

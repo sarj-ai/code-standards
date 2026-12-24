@@ -126,6 +126,12 @@ def test_documented_examples() -> None:
         "def nested(words: list[str]) -> list[str]:\n    return [w for w in words if not words or w]\n",
         "class Reader:\n    @override\n    def read(self, words: list[str]) -> int:\n        return len(words)\n",
         "def outer(words: list[str]) -> int:\n    def inner() -> int:\n        return len(words)\n    return inner()\n",
+        "def split(words: list[str]) -> str:\n    first, *rest = words\n    return first\n",
+        "def once(words: list[str]) -> list[str]:\n    return list(dict.fromkeys(words))\n",
+        "def steps(words: list[str]) -> int:\n    import itertools\n    return len(list(itertools.pairwise(words)))\n",
+        "def pick(words: list[str]) -> str:\n    import random\n    return random.choice(words)\n",
+        "def polite(words: list[str]) -> bool:\n    match words:\n        case ['please', *_] | [_, 'please']:\n            return True\n        case _:\n            return False\n",
+        "def kind(labels: dict[str, str]) -> str | None:\n    match labels:\n        case {'kind': name}:\n            return name\n        case _:\n            return None\n",
     ],
 )
 def test_reports_a_container_parameter_that_is_only_read(tmp_path: Path, body: str) -> None:
@@ -156,6 +162,14 @@ def test_reports_a_container_parameter_that_is_only_read(tmp_path: Path, body: s
         "def read_sequence(words: typing.Sequence[str]) -> int:\n    return len(words)\n",
         "@router.get('/words')\ndef route(words: list[str]) -> int:\n    return len(words)\n",
         "class Reader(Protocol):\n    def read(self, words: list[str]) -> int:\n        return len(words)\n",
+        "def largest(words: list[str], others: list[str]) -> list[str]:\n    return max(words, others)\n",
+        "def chained(words: list[str]) -> str:\n    first, second = kept = words\n    return kept[0]\n",
+        "def filled(words: list[str]) -> dict[str, list[str]]:\n    return dict.fromkeys(['a'], words)\n",
+        "def pick(names: dict[int, str]) -> str:\n    import random\n    return random.choice(names)\n",
+        "def whole(words: list[str]) -> list[str]:\n    match words:\n        case [_, *_] as kept:\n            return kept\n        case _:\n            return []\n",
+        "def named(words: list[str]) -> list[str]:\n    match words:\n        case []:\n            return ['a']\n        case other:\n            return other\n",
+        "def typed(words: list[str]) -> int:\n    match words:\n        case list():\n            return 1\n        case _:\n            return 0\n",
+        "def open_ended(words: list[str]) -> int:\n    match words:\n        case []:\n            return 0\n        case [_, *_]:\n            return 1\n",
         "def isinstance_check(words: list[str]) -> bool:\n    return isinstance(words, list)\n",
     ],
 )
@@ -188,8 +202,9 @@ def test_ignores_tests(tmp_path: Path) -> None:
 
 
 _COUNTERS = """\
+from abc import ABC, abstractmethod
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from typing import AbstractSet
+from typing import AbstractSet, final
 
 
 def count(words: Sequence[str]) -> int:
@@ -239,11 +254,35 @@ class Counter:
     def forward(self, words: list[str]) -> int:
         return self.count(words)
 
+    @final
+    def last(self, words: Sequence[str]) -> str:
+        return words[-1]
+
+    @staticmethod
+    def longest(words: Sequence[str]) -> str:
+        return max(words)
+
+    @wrap
+    def wrapped(self, words: Sequence[str]) -> int:
+        return len(words)
+
     def keep(self, words: list[str]) -> None:
         self.grow(words)
 
     def grow(self, words: list[str]) -> None:
         words.append("x")
+
+
+class Tally(ABC):
+    @abstractmethod
+    def add(self, words: Sequence[str]) -> int: ...
+
+
+class Report:
+    tally: Tally
+
+    def __init__(self, tally: Tally) -> None:
+        self.tally = tally
 """
 
 
@@ -251,7 +290,7 @@ def _check_forwarding(tmp_path: Path, body: str) -> list[int]:
     (tmp_path / "app").mkdir(parents=True, exist_ok=True)
     (tmp_path / "app" / "__init__.py").write_text("", encoding="utf-8")
     (tmp_path / "app" / "counters.py").write_text(_COUNTERS, encoding="utf-8")
-    header = "from app.counters import Counter, count, count_maybe, grow, known, lookup, size, total, wrapped\n\n\n"
+    header = "from app.counters import Counter, Report, Tally, count, count_maybe, grow, known, lookup, size, total, wrapped\n\n\n"
     path = tmp_path / "app" / "replies.py"
     path.write_text(header + body, encoding="utf-8")
     findings = analyze([_RULE], [path, tmp_path / "app" / "counters.py"])
@@ -269,6 +308,11 @@ def _check_forwarding(tmp_path: Path, body: str) -> list[int]:
         "def forward(labels: dict[str, int]) -> int:\n    return size(labels)\n",
         "def forward(words: list[str]) -> int:\n    return Counter(words).size\n",
         "def forward(words: list[str]) -> int:\n    return count(words[1:])\n",
+        "def forward(words: list[str], counter: Counter) -> int:\n    return counter.count(words)\n",
+        "def forward(words: list[str], counter: Counter) -> str:\n    return counter.last(words=words)\n",
+        "def forward(words: list[str]) -> int:\n    counter = Counter([])\n    return counter.count(words)\n",
+        "def forward(words: list[str], tally: Tally) -> int:\n    return tally.add(words)\n",
+        "def forward(words: list[str], report: Report) -> int:\n    return report.tally.add(words)\n",
     ],
 )
 def test_reports_a_container_parameter_forwarded_to_a_read_only_parameter(tmp_path: Path, body: str) -> None:
@@ -281,7 +325,12 @@ def test_reports_a_container_parameter_forwarded_to_a_read_only_parameter(tmp_pa
         "def forward(words: list[str]) -> None:\n    grow(words)\n",
         "def forward(words: list[str]) -> int:\n    return wrapped(words)\n",
         "def forward(words: list[str]) -> int:\n    return count(words) + unknown(words)\n",
-        "def forward(words: list[str], counter: Counter) -> int:\n    return counter.count(words)\n",
+        "def forward(words: list[str], counter: Counter) -> None:\n    counter.grow(words)\n",
+        "def forward(words: list[str], counter: Counter) -> int:\n    return counter.wrapped(words)\n",
+        "def forward(words: list[str], counter: Counter) -> str:\n    return counter.longest(words)\n",
+        "def forward(words: list[str], counter: Counter) -> int:\n    return counter.missing(words)\n",
+        "def forward(words: list[str], counter: Counter) -> int:\n    return counter.forward(words)\n",
+        "def forward(words: list[str], counter: Counter | Tally) -> int:\n    return counter.count(words)\n",
         pytest.param("def forward(names: set[str]) -> bool:\n    return known('a', names)\n", id="abstract-set-slot"),
     ],
 )
@@ -659,6 +708,11 @@ def test_reports_a_container_passed_to_a_set_field_of_an_imported_class(tmp_path
             "from collections.abc import Collection, Mapping, Sequence\n\n\ndef summary(items: Sequence[str], labels: Mapping[str, int], keys: Collection[str]) -> int:\n    return len(items) + len(labels) + len(keys)\n",
             id="multiple-findings-in-one-function",
         ),
+        pytest.param(
+            "from collections.abc import Sequence\n\n\ndef outer() -> int:\n    def inner(items: list[str]) -> int:\n        return len(items)\n\n    return inner(['a'])\n",
+            "from collections.abc import Sequence\n\n\ndef outer() -> int:\n    def inner(items: Sequence[str]) -> int:\n        return len(items)\n\n    return inner(['a'])\n",
+            id="nested-function",
+        ),
     ],
 )
 def test_autofix_rewrites_safe_container_heads(tmp_path: Path, source: str, expected: str) -> None:
@@ -761,10 +815,6 @@ def test_autofix_respects_suppression_and_unicode_separator(tmp_path: Path) -> N
         pytest.param(
             "from collections.abc import Sequence\n\n\nclass _Base:\n    def count(self, items: list[str]) -> int:\n        return len(items)\n\n\nclass _Child(_Base):\n    pass\n",
             id="locally-subclassed-private-class",
-        ),
-        pytest.param(
-            "from collections.abc import Sequence\n\n\ndef outer() -> int:\n    def inner(items: list[str]) -> int:\n        return len(items)\n    return inner(['a'])\n",
-            id="nested-function",
         ),
         pytest.param(
             "from collections.abc import Sequence\nfrom typing import List\n\n\ndef count(items: List[str]) -> int:\n    return len(items)\n",
