@@ -5200,8 +5200,23 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-bool-or-state-coupled-nullable": {
-      "sourceSha256": "2de5807dd4a40e67733cbc8238e2cfc55f32a8d7aaf45c808d56c7a1fd3f6184",
+      "sourceSha256": "28d5be9fef50724d922b912117d3edfc1430bcac5b955fc38f122ca5e649b339",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/delete-customer.ts",
+              "source": "export async function deleteCustomer(\n  id: string,\n): Promise<{ success: true } | { success: false; message: string }> {\n  return id === \"\" ? { success: false, message: \"Missing id\" } : { success: true };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/delete-customer.ts",
+          "id": "discriminated-inline-return-shape",
+          "outcome": "accept",
+          "scenarioId": "inline-return",
+          "title": "Each outcome of the return type carries only its own fields"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -5231,6 +5246,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Flat outcome interface permits contradictory ok and error combinations"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/delete-customer.ts",
+              "source": "export async function deleteCustomer(\n  id: string,\n): Promise<{ success: boolean; message?: string }> {\n  return id === \"\" ? { success: false, message: \"Missing id\" } : { success: true };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/delete-customer.ts",
+          "id": "flat-inline-return-shape",
+          "outcome": "reject",
+          "scenarioId": "inline-return",
+          "title": "Unnamed return type lets a failed deletion omit its reason"
         },
         {
           "expectedCount": 1,

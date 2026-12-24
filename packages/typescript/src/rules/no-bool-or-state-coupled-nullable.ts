@@ -9,6 +9,7 @@ import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { nativeTypes, type NativeTypes, unionMembers } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { reactHook } from "../utils/react-prop-bindings.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
 import { isZodModule } from "../utils/zod.js";
@@ -121,6 +122,14 @@ const LIFECYCLE_TIMESTAMP_NAMES: ReadonlySet<string> = new Set([
   "ended_at",
   "terminatedAt",
   "terminated_at",
+]);
+
+// Generic wrappers that pass their argument through as the produced value.
+const TRANSPARENT_WRAPPER_NAMES: ReadonlySet<string> = new Set([
+  "Array",
+  "Promise",
+  "Readonly",
+  "ReadonlyArray",
 ]);
 
 interface AnalyzedField {
@@ -251,6 +260,10 @@ export default defineRule({
         const fields = analyzeTypeMembers(node.typeAnnotation.members, typeAliasUnions);
         evaluateShape(node.id, node.id.name, fields);
       },
+      TSTypeLiteral(node: ESTree.TSTypeLiteral) {
+        if (!isProducedInlineShape(context.sourceCode, node)) return;
+        evaluateShape(node, null, analyzeTypeMembers(node.members, typeAliasUnions));
+      },
       CallExpression(node: ESTree.CallExpression) {
         const zodObject = extractZodObjectCall(node, context.sourceCode);
         if (zodObject === null) return;
@@ -283,6 +296,43 @@ export default defineRule({
     };
   },
 });
+
+// An unnamed shape is judged only where this code declares its own output: a function's return type
+// or the type argument of React's `useState`. A parameter or property annotation often names just the
+// fields it reads from someone else's object, such as a query result, so it is left alone.
+function isProducedInlineShape(source: SourceCode, literal: ESTree.TSTypeLiteral): boolean {
+  let current: Node | null = parentOf(literal);
+  while (current !== null) {
+    switch (current.type) {
+      case "TSUnionType":
+      case "TSArrayType":
+      case "TSParenthesizedType":
+      case "TSTypeParameterInstantiation":
+        break;
+      case "TSTypeOperator":
+        if (current.operator !== "readonly") return false;
+        break;
+      case "TSTypeReference":
+        if (current.typeName.type !== "Identifier" || !TRANSPARENT_WRAPPER_NAMES.has(current.typeName.name)) return false;
+        break;
+      case "CallExpression":
+        return reactHook(source, current.callee, "useState");
+      case "TSTypeAnnotation": {
+        const owner = parentOf(current);
+        return (
+          (owner?.type === "FunctionDeclaration" ||
+            owner?.type === "FunctionExpression" ||
+            owner?.type === "ArrowFunctionExpression") &&
+          owner.returnType === current
+        );
+      }
+      default:
+        return false;
+    }
+    current = parentOf(current);
+  }
+  return false;
+}
 
 function isFiniteStringUnionTsrsNode(native: NativeTypes, node: Node): boolean {
   const tsNode = native.outerNode(node);
