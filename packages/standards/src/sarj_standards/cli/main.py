@@ -1570,6 +1570,31 @@ def _run_canonical_check(
     return exit_code
 
 
+def cmd_analyze_sources(args: _Args) -> int:
+    if not args.staged:
+        return cmd_analyze(args)
+    from sarj_standards.libs.linting import runner  # ruff: ignore[import-outside-top-level] -- source routing is needed only for staged files.
+    from sarj_standards.libs.staged_git import (  # ruff: ignore[import-outside-top-level] -- defer staged_git off CLI startup
+        staged_environment,
+    )
+
+    root = _resolve_dest(args.dest)
+    if _validate_analysis_output(args, root):
+        return 2
+    if args.external or args.prepared_only or args.prepared_devops or args.prepared_targets:
+        return _staged_input_error(
+            args, root, "--staged runs the built-in rules only; use `check --staged` for the rest"
+        )
+    try:
+        scope = _CheckScope(repository_wide=False, git_environment=staged_environment(root))
+    except (OSError, ValueError) as exc:
+        return _staged_input_error(args, root, str(exc))
+    if (selection_status := _select_staged_check(args, root, scope)) is not None:
+        return selection_status
+    args.files = [path for path in args.files if runner.accepts_hook_path(Path(path), root=root)]
+    return cmd_analyze(args)
+
+
 def cmd_analyze(args: _Args) -> int:
     from sarj_standards.api import (  # ruff: ignore[import-outside-top-level] -- keep CLI startup cheap
         AnalysisMode,
@@ -1580,7 +1605,7 @@ def cmd_analyze(args: _Args) -> int:
     if _validate_analysis_output(args, root):
         return 2
     report = Standards(root).analyze(
-        args.files or None,
+        args.files if args.staged else args.files or None,
         jobs=args.jobs,
         external=args.external,
         trust=args.trust,
@@ -3481,7 +3506,7 @@ def _dispatch(args: _Args) -> int:
         case "check":
             return cmd_check(args)
         case "analyze":
-            return cmd_analyze(args)
+            return cmd_analyze_sources(args)
         case "commit-message":
             return cmd_commit_message(args)
         case "validate-slack-automations":
@@ -3787,6 +3812,13 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
         ctx: typer.Context,
         *,
         external: Annotated[bool, typer.Option("--external", help="run pinned upstream analyzers")] = False,
+        staged: Annotated[
+            bool,
+            typer.Option(
+                "--staged",
+                help="run the built-in rules on staged files, with the baseline scope of `check --staged`",
+            ),
+        ] = False,
         prepared_only: Annotated[
             bool,
             typer.Option(
@@ -3812,6 +3844,7 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
                 dest=_command_root(ctx),
                 cmd="analyze",
                 external=external,
+                staged=staged,
                 prepared_only=prepared_only,
                 trust="trusted" if trust_repository_code else "safe",
                 prepared_devops=prepared_devops or [],

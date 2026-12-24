@@ -299,6 +299,17 @@
           "kind": "option",
           "metavar": null,
           "names": [
+            "--staged"
+          ],
+          "repeatable": false,
+          "required": false,
+          "summary": "run the built-in rules on staged files, with the baseline scope of `check --staged`"
+        },
+        {
+          "choices": [],
+          "kind": "option",
+          "metavar": null,
+          "names": [
             "--prepared-only"
           ],
           "repeatable": false,
@@ -381,7 +392,7 @@
         "analyze"
       ],
       "summary": "emit canonical diagnostics, including prepared DevOps artifacts",
-      "usage": "code-standards analyze [-h] [--external] [--prepared-only] [--trust-repository-code] [--prepared-devops PREPARED_DEVOPS ...] [--prepared-target PREPARED_TARGET ...] [--format OUTPUT_FORMAT] [--output OUTPUT] [FILES ...]"
+      "usage": "code-standards analyze [-h] [--external] [--staged] [--prepared-only] [--trust-repository-code] [--prepared-devops PREPARED_DEVOPS ...] [--prepared-target PREPARED_TARGET ...] [--format OUTPUT_FORMAT] [--output OUTPUT] [FILES ...]"
     },
     {
       "commands": [],
