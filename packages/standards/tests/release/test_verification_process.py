@@ -25,6 +25,14 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="verification process groups require POSIX")
 
 
+@pytest.fixture
+def rewritten_base_history(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    executable = tmp_path_factory.mktemp("bin") / "gh"
+    executable.write_text('#!/bin/sh\necho \'{"status": "diverged", "files": []}\'\n')
+    executable.chmod(0o755)
+    monkeypatch.setenv("PATH", str(executable.parent), prepend=os.pathsep)
+
+
 @pytest.mark.parametrize("available", [True, False])
 def test_stable_or_unavailable_base_runs_preparation_and_every_check(tmp_path: Path, available: bool) -> None:
     def command(name: str, code: int = 0) -> tuple[str, ...]:
@@ -83,6 +91,7 @@ def test_base_move_stops_owned_child_and_preserves_unrelated_process(tmp_path: P
         unrelated.wait(timeout=5)
 
 
+@pytest.mark.usefixtures("rewritten_base_history")
 def test_stale_candidate_exits_before_amending_or_publishing(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     ready = tmp_path / "ready"
     finished = tmp_path / "finished"
@@ -125,6 +134,7 @@ def test_stale_candidate_exits_before_amending_or_publishing(tmp_path: Path, mon
     assert list(repo.iterdir()) == []
 
 
+@pytest.mark.usefixtures("rewritten_base_history")
 def test_full_transaction_cancels_dependency_update_before_staging(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -231,12 +241,15 @@ def test_preparation_completes_on_stable_or_unavailable_base(
         rollout, "BASE_WATCH_POLL_SECONDS", 0.01
     )
     consumer = rollout.Consumer("Example", "example/consumer", "main", ("true",))
-    with rollout.consumer_work_runner(consumer, rollout.SubprocessRunner(2), "a" * 40, phase="preparation") as runner:
+    with rollout.consumer_work_runner(
+        consumer, rollout.SubprocessRunner(2), "a" * 40, phase="preparation", upgrade_paths=frozenset()
+    ) as runner:
         result = runner.run((sys.executable, "-c", "import time; time.sleep(.05); print('prepared')"), cwd=tmp_path)
     assert result.returncode == 0
     assert result.stdout == "prepared\n"
 
 
+@pytest.mark.usefixtures("rewritten_base_history")
 def test_base_move_cancels_checked_preparation_and_classifies_pending(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -256,7 +269,7 @@ def test_base_move_cancels_checked_preparation_and_classifies_pending(
 
     def prepare(selected: rollout.Consumer) -> rollout.Outcome:
         with rollout.consumer_work_runner(
-            selected, rollout.SubprocessRunner(5), "a" * 40, phase="preparation"
+            selected, rollout.SubprocessRunner(5), "a" * 40, phase="preparation", upgrade_paths=frozenset()
         ) as runner:
             runner.run(
                 (
@@ -420,6 +433,7 @@ def test_overflow_drains_term_output_and_owned_child_but_preserves_unrelated_pro
         unrelated.wait(timeout=5)
 
 
+@pytest.mark.usefixtures("rewritten_base_history")
 def test_confirmed_base_move_during_overflow_cleanup_still_wins_outer_reconciliation(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -452,7 +466,7 @@ def test_confirmed_base_move_during_overflow_cleanup_still_wins_outer_reconcilia
 
     def verify_overflow_before_reconciliation() -> None:
         with rollout.consumer_work_runner(
-            consumer, rollout.SubprocessRunner(5), "a" * 40, phase="verification"
+            consumer, rollout.SubprocessRunner(5), "a" * 40, phase="verification", upgrade_paths=frozenset()
         ) as runner:
             assert isinstance(runner, BaseWatch)
             runner.max_capture_bytes = 64

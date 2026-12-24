@@ -438,6 +438,7 @@ def test_close_during_verification_blocks_git_transport(tmp_path: Path) -> None:
             runner,
             version=VERSION,
             environment={},
+            upgrade_paths=frozenset(),
         )
 
     assert all(command[0] != "git" for command in runner.commands)
@@ -480,6 +481,7 @@ def test_fork_or_unknown_open_record_cannot_override_a_known_decline(
             runner,
             version=VERSION,
             environment={},
+            upgrade_paths=frozenset(),
         )
 
     assert all(command[0] != "git" for command in runner.commands)
@@ -502,6 +504,7 @@ def test_owned_reopen_after_verification_keeps_normal_guarded_push(
         runner,
         version=VERSION,
         environment={},
+        upgrade_paths=frozenset(),
     )
 
     assert pushed == "a" * 40

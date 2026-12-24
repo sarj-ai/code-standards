@@ -82,7 +82,7 @@ def test_unavailable_process_groups_retain_original_runner(
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- exercises the portable fallback without changing the operating system.
         rollout, "SUPPORTS_VERIFICATION_PROCESS_GROUPS", False
     )
-    with rollout.consumer_verification_runner(consumer(), runner, "a" * 40) as selected:
+    with rollout.consumer_verification_runner(consumer(), runner, "a" * 40, upgrade_paths=frozenset()) as selected:
         assert selected is runner
 
 
@@ -1583,7 +1583,7 @@ class TestStatus:
         runner = FakeRunner([(returncode, response)])
 
         with pytest.raises(rollout.RolloutError) as raised:
-            rollout.assert_consumer_base_current(consumer(), "a" * 40, runner)
+            rollout.assert_consumer_base_current(consumer(), "a" * 40, runner, upgrade_paths=frozenset())
 
         assert type(raised.value) is rollout.RolloutError
         assert str(raised.value) == expected_detail
@@ -2016,12 +2016,10 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
                     "repos/example/consumer/pulls?state=closed&head=example%3Astandards-rollout%2Fcurrent&base=main&per_page=100",
                 ):
                     return subprocess.CompletedProcess(rendered, 0, "[]", "")
-                if rendered[:3] == ("gh", "repo", "clone"):
+                if rendered[:3] in {("gh", "repo", "clone"), ("git", "fetch", "origin")}:
                     return subprocess.CompletedProcess(rendered, 0, "", "")
                 if rendered[:4] == ("git", "-c", "core.hooksPath=/dev/null", "push"):
                     self.push_environments.append(env)
-                    return subprocess.CompletedProcess(rendered, 0, "", "")
-                if rendered == ("git", "fetch", "origin", "main"):
                     return subprocess.CompletedProcess(rendered, 0, "", "")
                 if rendered == ("git", "rev-parse", "FETCH_HEAD"):
                     return subprocess.CompletedProcess(rendered, 0, base_sha + "\n", "")
@@ -2060,6 +2058,8 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
                         base_sha, moves=target_moves, runs=self.verification_runs, early=early_move
                     )
                     return subprocess.CompletedProcess(rendered, 0, payload, "")
+                if rendered[:2] == ("gh", "api") and rendered[2].startswith("repos/example/consumer/compare/"):
+                    return subprocess.CompletedProcess(rendered, 0, '{"status": "diverged", "files": []}', "")
                 if "uvx" in rendered and rendered[-1] == "--version":
                     return subprocess.CompletedProcess(rendered, 0, "code-standards 5.8.1", "")
                 if "update" in rendered:
@@ -2191,7 +2191,7 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
             assert runner.doctor_runs == 0
             assert runner.verification_runs == 0
             assert runner.push_environments == []
-            assert runner.commands[-1] == ("gh", "api", "repos/example/consumer/git/ref/heads%2Fmain")
+            assert runner.commands[-2] == ("gh", "api", "repos/example/consumer/git/ref/heads%2Fmain")
             return
 
         result = rollout.apply_one(selected_consumer, "5.8.1", runner)
@@ -2274,7 +2274,7 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         base_sha = "a" * 40
         runner = FakeRunner([(0, ""), (0, base_sha)])
 
-        rollout.assert_consumer_base_unchanged(tmp_path, consumer(), base_sha, runner)
+        rollout.assert_consumer_base_unchanged(tmp_path, consumer(), base_sha, runner, upgrade_paths=frozenset())
 
         assert runner.commands == [
             ("git", "fetch", "origin", "main"),
@@ -2284,10 +2284,10 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
     def test_pre_push_base_recheck_rejects_target_movement(self, tmp_path: Path) -> None:
         old_base = "a" * 40
         live_base = "b" * 40
-        runner = FakeRunner([(0, ""), (0, live_base)])
+        runner = FakeRunner([(0, ""), (0, live_base), (0, '{"status": "diverged", "files": []}')])
 
         with pytest.raises(rollout.RolloutError, match="consumer base moved") as caught:
-            rollout.assert_consumer_base_unchanged(tmp_path, consumer(), old_base, runner)
+            rollout.assert_consumer_base_unchanged(tmp_path, consumer(), old_base, runner, upgrade_paths=frozenset())
 
         assert old_base in str(caught.value)
         assert live_base in str(caught.value)
@@ -2297,7 +2297,7 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         runner = FakeRunner([(0, ""), (0, "short")])
 
         with pytest.raises(rollout.RolloutError, match="did not resolve to a full commit SHA"):
-            rollout.assert_consumer_base_unchanged(tmp_path, consumer(), "a" * 40, runner)
+            rollout.assert_consumer_base_unchanged(tmp_path, consumer(), "a" * 40, runner, upgrade_paths=frozenset())
 
     def test_identical_patch_on_the_same_base_keeps_the_remote_head_without_pushing(self, tmp_path: Path) -> None:
         base_sha, previous_sha, head_sha, tree_sha = "a" * 40, "b" * 40, "c" * 40, "d" * 40
@@ -2305,7 +2305,14 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         runner = FakeRunner([(0, ""), (0, base_sha), (0, head_sha), (0, tree_sha)])
 
         pushed = rollout.push_rollout_head(
-            tmp_path, consumer(), preparation, base_sha, runner, version="5.8.1", environment={}
+            tmp_path,
+            consumer(),
+            preparation,
+            base_sha,
+            runner,
+            version="5.8.1",
+            environment={},
+            upgrade_paths=frozenset(),
         )
 
         assert pushed == previous_sha
@@ -2345,7 +2352,14 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         runner = FakeRunner([(0, ""), (0, base_sha), (0, head_sha), (0, tree_sha), (0, "")])
 
         pushed = rollout.push_rollout_head(
-            tmp_path, consumer(), preparation, base_sha, runner, version="5.8.1", environment={"PATH": "/tools"}
+            tmp_path,
+            consumer(),
+            preparation,
+            base_sha,
+            runner,
+            version="5.8.1",
+            environment={"PATH": "/tools"},
+            upgrade_paths=frozenset(),
         )
 
         assert pushed == head_sha
