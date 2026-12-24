@@ -2334,8 +2334,23 @@
       "optionsSchemaSource": null
     },
     "iac:no-string-absence-sentinel": {
-      "sourceSha256": "77d35d3a3fd5eaf0e26a7b9451ec788c69c6ad8f8ad8dfc72d6a7eab7ce1d97c",
+      "sourceSha256": "2ad9ac358145de4e1e21883b0013af4fdfce481fde36a025d0192927d4a9eb83",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  registry = coalesce(module.access.bucket_name, \"\")\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "empty-coalesce-fallback",
+          "outcome": "reject",
+          "scenarioId": "coalesce",
+          "title": "Report a coalesce() fallback that never applies"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -2380,6 +2395,21 @@
           "outcome": "accept",
           "scenarioId": "counted-output",
           "title": "Export a counted resource attribute as null when the instance is absent"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  registry = coalesce(module.access.bucket_name, \"${var.project}-registry\")\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "real-coalesce-fallback",
+          "outcome": "accept",
+          "scenarioId": "coalesce",
+          "title": "Give coalesce() a fallback it can return"
         },
         {
           "expectedCount": 1,
