@@ -40,7 +40,7 @@ _SOURCE_READS = frozenset(
         "templatefile",
     }
 )
-_TEMPLATE_READ = re.compile(rf"\b(?:{'|'.join(sorted(_SOURCE_READS))})\s*\(|\bprovider\s*::")
+_TEMPLATE_READ = re.compile(rf"\b(?:{'|'.join(sorted(_SOURCE_READS))}|provider)\b")
 
 
 @dataclass(frozen=True, slots=True)
@@ -180,7 +180,10 @@ def _file_reads(value: str) -> Iterator[_FileRead]:
 def _may_read_terraform(read: _FileRead, module: Path) -> bool:
     if read.argument is None or not _names_other_file(read.argument):
         return True
-    return read.function == "templatefile" and not _reads_nothing_else(read.argument, module)
+    location = _module_file(read.argument, module)
+    if location is not None and location.resolve().name.endswith((".tf", ".tf.json")):
+        return True
+    return read.function == "templatefile" and (location is None or not _reads_nothing_else(location))
 
 
 def _names_other_file(argument: str) -> bool:
@@ -188,21 +191,22 @@ def _names_other_file(argument: str) -> bool:
         return False
     pieces = template_pieces(argument[:-1])
     _, _, name = pieces[-1].removeprefix('"' if len(pieces) == 1 else "").lower().rpartition("/")
-    if not name or name.endswith((".tf", ".tf.json")):
+    if name in {"", ".", ".."} or name.endswith((".tf", ".tf.json")):
         return False
     whole_name = len(pieces) == 1 or "/" in pieces[-1]
     return whole_name or (name.count(".") > 1 if name.endswith(".json") else "." in name[:-1])
 
 
-def _reads_nothing_else(argument: str, module: Path) -> bool:
+def _module_file(argument: str, module: Path) -> Path | None:
     root, separator, location = argument[1:-1].partition("${path.module}/")
-    if root or not separator or "${" in location:
-        return False
+    return None if root or not separator or "${" in location else module / location
+
+
+def _reads_nothing_else(template: Path) -> bool:
     try:
-        template = (module / location).read_text(encoding="utf-8")
+        return _TEMPLATE_READ.search(template.read_text(encoding="utf-8")) is None
     except OSError, UnicodeError:
         return False
-    return _TEMPLATE_READ.search(template) is None
 
 
 def _compatible_lines(*, source: str, target: str) -> bool:
