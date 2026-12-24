@@ -215,9 +215,22 @@ def test_commits_without_formattable_files_need_no_formatter(tmp_path: Path) -> 
 
 
 def test_a_directory_named_like_a_source_file_is_still_formatted(tmp_path: Path) -> None:
+    (tmp_path / ".oxfmtrc.json").write_text("{}\n", encoding="utf-8")
     (tmp_path / "package.py").mkdir()
 
-    assert oxfmt.may_format(tmp_path / "package.py")
+    [command] = lifecycle.oxfmt_write_commands(tmp_path, ["package.py"])
+    assert command.argv[-1] == "package.py"
+
+
+@pytest.mark.parametrize(("name", "failures"), [("source.py", 0), ("source.ts", 1)])
+def test_an_untrusted_config_matters_only_to_files_it_formats(tmp_path: Path, name: str, failures: int) -> None:
+    (tmp_path / "oxfmt.config.mts").write_text("export default {};\n", encoding="utf-8")
+
+    reports = oxfmt.reports(
+        [str(tmp_path / name)], (), root=tmp_path, runner=external.DEFAULT_EXECUTOR, trust=TrustMode.SAFE
+    )
+
+    assert [issue.kind for report in reports for issue in report.issues] == ["trust-required"] * failures
 
 
 def _migration_runner(migrated: Mapping[str, JsonValue], stderr: str = "") -> _Executor:
