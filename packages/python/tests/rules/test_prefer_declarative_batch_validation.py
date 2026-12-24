@@ -92,7 +92,7 @@ def test_supported_drop_loop_shapes(body: str) -> None:
     source += textwrap.indent(body, "        ") + "\n    return result\n"
     [finding] = _check(source)
     assert finding.code == "SARJ494"
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
     assert finding.line == 9
     assert "RootModel" in finding.message
     assert "class_row" in finding.message
@@ -100,55 +100,51 @@ def test_supported_drop_loop_shapes(body: str) -> None:
     assert "module-level TypeAdapter(list[Item])" in finding.message
 
 
-@pytest.mark.parametrize(
-    ("header", "source"),
-    [
+def test_proven_models_and_batch_aliases(subtests: pytest.Subtests) -> None:
+    for case, header, source in [
         (
+            "module-alias",
             "import pydantic as pd\nclass Item(pd.BaseModel):\n    value: int\n",
             "def load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]",
         ),
         (
+            "inherited-model",
             "from pydantic.main import BaseModel as Schema\nclass Parent(Schema):\n    value: int\nclass Item(Parent):\n    pass\n",
             "def load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]",
         ),
         (
+            "model-alias",
             _MODEL + "Alias = Item\n",
             "def load(rows: list[object]):\n    return [Alias.model_validate(row) for row in rows]",
         ),
         (
+            "sequence-alias",
             _MODEL + "from collections.abc import Sequence as Batch\n",
             "def load(rows: Batch[object]):\n    return [Item.model_validate(row) for row in rows]",
         ),
         (
+            "literal-batch",
             _MODEL,
             "def load():\n    rows = [{'value': 1}]\n    return [Item.model_validate(row) for row in rows]",
         ),
         (
+            "tuple-batch",
             _MODEL,
             "def load(rows: tuple[object, ...]):\n    return [Item.model_validate(row) for row in rows]",
         ),
         (
+            "separate-scope-shadow",
             _MODEL,
             "def unrelated(Item):\n    return Item\ndef load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]",
         ),
         (
+            "class-scope-is-not-method-scope",
             _MODEL,
             "class Owner:\n    Item = custom\n    def load(self, rows: list[object]):\n        return [Item.model_validate(row) for row in rows]",
         ),
-    ],
-    ids=[
-        "module-alias",
-        "inherited-model",
-        "model-alias",
-        "sequence-alias",
-        "literal-batch",
-        "tuple-batch",
-        "separate-scope-shadow",
-        "class-scope-is-not-method-scope",
-    ],
-)
-def test_proven_models_and_batch_aliases(header: str, source: str) -> None:
-    assert len(_check(source, header=header)) == 1
+    ]:
+        with subtests.test(case):
+            assert len(_check(source, header=header)) == 1
 
 
 @pytest.mark.parametrize(
@@ -307,91 +303,117 @@ def test_database_precedence_does_not_hide_an_independent_batch() -> None:
     assert finding.line == 13
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        "def load(rows):\n    return [Item.model_validate(row) for row in rows]",
-        "def load(rows: list[object], Item):\n    return [Item.model_validate(row) for row in rows]",
-        "def load(rows: list[object]):\n    Item = custom\n    return [Item.model_validate(row) for row in rows]",
-        "def load(rows: list[object]):\n    return [Item.model_validate(row, context=row) for row in rows]",
-        "def load(rows: list[object]):\n    return [Item.model_validate(row, strict=True) for row in rows]",
-        "def load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows if row]",
-        "def load(rows: list[object]):\n    return [choose(row).model_validate(row) for row in rows]",
-        "def load(rows: list[object]):\n    return [Item.model_validate(transform(row)) for row in rows]",
-        "def load(rows: list[object]):\n    return [Item.model_validate(row) for row in iter(rows)]",
-        "async def load(rows: list[object]):\n    return [Item.model_validate(row) async for row in rows]",
-        "def load(rows: list[object]):\n    return (Item.model_validate(row) for row in rows)",
-        "def load(rows: list[object]):\n    return [Item.model_validate(row) for batch in rows for row in batch]",
-        "Item.model_validate = custom\ndef load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]",
-        "borrow(Item)\ndef load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]",
-        "Alias = Item\nAlias.model_validate = custom\ndef load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]",
-        "def load(rows: list[object]):\n    global Item\n    return [Item.model_validate(row) for row in rows]",
-        "def load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]\nItem = custom",
-    ],
-    ids=[
-        "unknown-input",
-        "model-parameter",
-        "local-model-shadow",
-        "varying-context",
-        "validation-options",
-        "filtered",
-        "dynamic-model",
-        "preprocessing",
-        "iterator-call",
-        "async-iterator",
-        "lazy-generator",
-        "nested-generator",
-        "method-mutation",
-        "model-escape",
-        "alias-mutation",
-        "global-model",
-        "module-model-rebound",
-    ],
-)
-def test_ambiguous_or_behavioral_comprehensions_are_clean(source: str) -> None:
-    assert _check(source) == []
+def test_ambiguous_or_behavioral_comprehensions_are_clean(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        ("unknown-input", "def load(rows):\n    return [Item.model_validate(row) for row in rows]"),
+        (
+            "model-parameter",
+            "def load(rows: list[object], Item):\n    return [Item.model_validate(row) for row in rows]",
+        ),
+        (
+            "local-model-shadow",
+            "def load(rows: list[object]):\n    Item = custom\n    return [Item.model_validate(row) for row in rows]",
+        ),
+        (
+            "varying-context",
+            "def load(rows: list[object]):\n    return [Item.model_validate(row, context=row) for row in rows]",
+        ),
+        (
+            "validation-options",
+            "def load(rows: list[object]):\n    return [Item.model_validate(row, strict=True) for row in rows]",
+        ),
+        ("filtered", "def load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows if row]"),
+        (
+            "dynamic-model",
+            "def load(rows: list[object]):\n    return [choose(row).model_validate(row) for row in rows]",
+        ),
+        (
+            "preprocessing",
+            "def load(rows: list[object]):\n    return [Item.model_validate(transform(row)) for row in rows]",
+        ),
+        ("iterator-call", "def load(rows: list[object]):\n    return [Item.model_validate(row) for row in iter(rows)]"),
+        (
+            "async-iterator",
+            "async def load(rows: list[object]):\n    return [Item.model_validate(row) async for row in rows]",
+        ),
+        ("lazy-generator", "def load(rows: list[object]):\n    return (Item.model_validate(row) for row in rows)"),
+        (
+            "nested-generator",
+            "def load(rows: list[object]):\n    return [Item.model_validate(row) for batch in rows for row in batch]",
+        ),
+        (
+            "method-mutation",
+            "Item.model_validate = custom\ndef load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]",
+        ),
+        (
+            "model-escape",
+            "borrow(Item)\ndef load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]",
+        ),
+        (
+            "alias-mutation",
+            "Alias = Item\nAlias.model_validate = custom\ndef load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]",
+        ),
+        (
+            "global-model",
+            "def load(rows: list[object]):\n    global Item\n    return [Item.model_validate(row) for row in rows]",
+        ),
+        (
+            "module-model-rebound",
+            "def load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]\nItem = custom",
+        ),
+    ]:
+        with subtests.test(case):
+            assert _check(source) == []
 
 
-@pytest.mark.parametrize(
-    "header",
-    [
-        "from app.models import Item\n",
-        "class Item:\n    @classmethod\n    def model_validate(cls, row):\n        return row\n",
-        "from pydantic import BaseModel\nclass Item(BaseModel):\n    @classmethod\n    def model_validate(cls, row):\n        return row\n",
-        "from pydantic import BaseModel\nBaseModel = custom\nclass Item(BaseModel):\n    value: int\n",
-        "import pydantic as pd\npd.BaseModel = custom\nclass Item(pd.BaseModel):\n    value: int\n",
-        "from pydantic import BaseModel\nfrom app import *\nclass Item(BaseModel):\n    value: int\n",
-        "from pydantic import BaseModel\n@decorate\nclass Item(BaseModel):\n    value: int\n",
-        "from pydantic.v1 import BaseModel\nclass Item(BaseModel):\n    value: int\n",
-        "from pydantic import BaseModel\nclass Item(BaseModel):\n    value: int\n    if True:\n        @classmethod\n        def model_validate(cls, row):\n            return row\n",
-        "from pydantic import BaseModel\nclass Item(BaseModel):\n    value: int\n    if True:\n        from custom import model_validate\n",
-        "import pydantic as pd\nother = pd\nother.BaseModel = custom\nclass Item(pd.BaseModel):\n    value: int\n",
-        "from pydantic import BaseModel\nAlias = BaseModel\nAlias.model_validate = custom\nclass Item(BaseModel):\n    value: int\n",
-        "import pydantic as pd\nAlias = pd.BaseModel\nAlias.model_validate = custom\nclass Item(pd.BaseModel):\n    value: int\n",
-        "from pydantic import BaseModel\nborrow(BaseModel)\nclass Item(BaseModel):\n    value: int\n",
-        "import pydantic as pd\npd.__setattr__('BaseModel', custom)\nclass Item(pd.BaseModel):\n    value: int\n",
-    ],
-    ids=[
-        "unresolved-import",
-        "same-method-name",
-        "validation-override",
-        "base-shadow",
-        "module-mutation",
-        "wildcard",
-        "decorated-model",
-        "pydantic-v1",
-        "conditional-validation-method",
-        "conditional-validation-import",
-        "module-alias-mutation",
-        "imported-base-alias-mutation",
-        "qualified-base-alias-mutation",
-        "imported-base-escape",
-        "module-attribute-mutator",
-    ],
-)
-def test_unproven_model_semantics_are_clean(header: str) -> None:
-    source = "def load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]"
-    assert _check(source, header=header) == []
+def test_unproven_model_semantics_are_clean(subtests: pytest.Subtests) -> None:
+    for case, header in [
+        ("unresolved-import", "from app.models import Item\n"),
+        ("same-method-name", "class Item:\n    @classmethod\n    def model_validate(cls, row):\n        return row\n"),
+        (
+            "validation-override",
+            "from pydantic import BaseModel\nclass Item(BaseModel):\n    @classmethod\n    def model_validate(cls, row):\n        return row\n",
+        ),
+        ("base-shadow", "from pydantic import BaseModel\nBaseModel = custom\nclass Item(BaseModel):\n    value: int\n"),
+        (
+            "module-mutation",
+            "import pydantic as pd\npd.BaseModel = custom\nclass Item(pd.BaseModel):\n    value: int\n",
+        ),
+        ("wildcard", "from pydantic import BaseModel\nfrom app import *\nclass Item(BaseModel):\n    value: int\n"),
+        ("decorated-model", "from pydantic import BaseModel\n@decorate\nclass Item(BaseModel):\n    value: int\n"),
+        ("pydantic-v1", "from pydantic.v1 import BaseModel\nclass Item(BaseModel):\n    value: int\n"),
+        (
+            "conditional-validation-method",
+            "from pydantic import BaseModel\nclass Item(BaseModel):\n    value: int\n    if True:\n        @classmethod\n        def model_validate(cls, row):\n            return row\n",
+        ),
+        (
+            "conditional-validation-import",
+            "from pydantic import BaseModel\nclass Item(BaseModel):\n    value: int\n    if True:\n        from custom import model_validate\n",
+        ),
+        (
+            "module-alias-mutation",
+            "import pydantic as pd\nother = pd\nother.BaseModel = custom\nclass Item(pd.BaseModel):\n    value: int\n",
+        ),
+        (
+            "imported-base-alias-mutation",
+            "from pydantic import BaseModel\nAlias = BaseModel\nAlias.model_validate = custom\nclass Item(BaseModel):\n    value: int\n",
+        ),
+        (
+            "qualified-base-alias-mutation",
+            "import pydantic as pd\nAlias = pd.BaseModel\nAlias.model_validate = custom\nclass Item(pd.BaseModel):\n    value: int\n",
+        ),
+        (
+            "imported-base-escape",
+            "from pydantic import BaseModel\nborrow(BaseModel)\nclass Item(BaseModel):\n    value: int\n",
+        ),
+        (
+            "module-attribute-mutator",
+            "import pydantic as pd\npd.__setattr__('BaseModel', custom)\nclass Item(pd.BaseModel):\n    value: int\n",
+        ),
+    ]:
+        with subtests.test(case):
+            source = "def load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]"
+            assert _check(source, header=header) == []
 
 
 @pytest.mark.parametrize(
@@ -513,6 +535,27 @@ _TARGETS = (
             id="zipped-row-fields",
         ),
         pytest.param(
+            "def points(result):\n"
+            "    return [Point.model_validate({'bucket': bucket or 0, 'inbound': n}) for bucket, n in result.result_rows]\n",
+            "positional fields of each `(bucket, n)`",
+            id="unpacked-row-fields",
+        ),
+        pytest.param(
+            "def points(result, seen):\n"
+            "    for values in result.result_rows:\n"
+            "        point = Point.model_validate(dict(zip(Point.model_fields, values, strict=True)))\n"
+            "        seen[point.bucket].append(point)\n",
+            "positional fields of each `values`",
+            id="zipped-row-fields-in-a-loop",
+        ),
+        pytest.param(
+            "def points(rows, points):\n"
+            "    for bucket, inbound in rows:\n"
+            "        points.append(Point.model_validate({'bucket': bucket, 'inbound': inbound}))\n",
+            "positional fields of each `(bucket, inbound)`",
+            id="unpacked-row-fields-in-a-loop",
+        ),
+        pytest.param(
             "def metrics(result):\n"
             "    return {kb: (count, languages) for kb, count, languages in Metrics.model_validate(result).root}\n",
             "unpacked by position",
@@ -527,9 +570,8 @@ def test_reports_per_item_reshaping_as_an_error(source: str, expected: str) -> N
     assert "module-level TypeAdapter" in finding.message or "row model" in finding.message
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_keeps_per_item_shapes_with_extra_data_or_named_access(subtests: pytest.Subtests) -> None:
+    for source in [
         "def convert(fields):\n    return [Field.model_validate(u.model_dump() | {'x': 1}) for u in fields]\n",
         "def convert(fields):\n    return [Field.model_validate({**u.model_dump(), 'x': 1}) for u in fields]\n",
         "def convert(fields):\n    return [Field.model_validate(prepare(u.model_dump())) for u in fields]\n",
@@ -538,11 +580,17 @@ def test_reports_per_item_reshaping_as_an_error(source: str, expected: str) -> N
         "def points(rows):\n    return [Point.model_validate({'bucket': row[0], 'inbound': 1}) for row in rows]\n",
         "def points(rows):\n    return [Point.model_validate({'bucket': row.a, 'inbound': row.b}) for row in rows]\n",
         "def pairs(rows):\n    return {kb: count for kb, count in rows}\n",
+        "def points(flags):\n    return [Point.model_validate({'bucket': k, 'inbound': v}) for k, v in flags.items()]\n",
+        "def points(rows, kind):\n    return [Point.model_validate({'bucket': b, 'inbound': kind}) for b, _ in rows]\n",
+        "def points(rows):\n    for b, n in rows:\n        point = Point.model_validate({'bucket': b, 'inbound': n})\n        if point.inbound:\n            return point\n",
+        "async def points(rows, send):\n    for b, n in rows:\n        await send(Point.model_validate({'bucket': b, 'inbound': n}))\n",
+        "async def points(rows, send):\n    for b, n in rows:\n        point = Point.model_validate({'bucket': b, 'inbound': n})\n        await send(point)\n",
+        "def points(rows, log):\n    for b, n in rows:\n        try:\n            log(Point.model_validate({'bucket': b, 'inbound': n}))\n        except ValueError:\n            log(b)\n",
+        "def convert(updates, out):\n    for u in updates:\n        field = Field.model_validate(u.model_dump())\n        out.append(field)\n",
         "def pairs(raw):\n    return {kb: count for kb, count in Point.model_validate(raw).model_dump().items()}\n",
-    ],
-)
-def test_keeps_per_item_shapes_with_extra_data_or_named_access(source: str) -> None:
-    assert _check(source, header=_TARGETS) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source, header=_TARGETS) == []
 
 
 @pytest.mark.parametrize("module", ["app.models", ".models"], ids=["absolute", "relative"])
@@ -565,7 +613,7 @@ def test_resolves_imported_first_party_models(tmp_path: Path, module: str) -> No
     rule = PreferDeclarativeBatchValidation()
     rule.prepare(ProjectIndexSet.build([target, models], {target: source, models: models.read_text()}))
     findings = rule.check(target, source)
-    assert [(finding.line, finding.severity) for finding in findings] == [(4, Severity.ERROR), (7, Severity.WARNING)]
+    assert [(finding.line, finding.severity) for finding in findings] == [(4, Severity.ERROR), (7, Severity.ERROR)]
     assert "TypeAdapter(list[Update])" in findings[1].message
 
 
@@ -602,7 +650,7 @@ _ROWS = (
 )
 def test_reports_materialized_batch_sources(source: str) -> None:
     [finding] = _check(source)
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
 
 
 @pytest.mark.parametrize(
@@ -651,7 +699,7 @@ def test_module_import_read_in_a_union_annotation_keeps_the_model_proven() -> No
     [finding] = _check(
         "def load(rows: list[object]):\n    return [Item.model_validate(row) for row in rows]\n", header=header
     )
-    assert finding.severity is Severity.WARNING
+    assert finding.severity is Severity.ERROR
 
 
 def test_drop_loop_supports_list_call_annotated_local_and_single_tuple_handler() -> None:

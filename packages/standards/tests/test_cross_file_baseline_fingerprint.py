@@ -187,6 +187,28 @@ def test_guarded_flag_pair_variant_advice_keeps_the_published_fingerprint() -> N
     assert first.fingerprint == second.fingerprint
 
 
+def test_batch_validation_root_model_advice_keeps_the_published_fingerprint() -> None:
+    published = (
+        "`Point` is built from positional fields of each `row`; read named rows and validate them once with a "
+        "module-level TypeAdapter(list[Point]) so the loop stops re-deriving structure"
+    )
+    advice = "; or use a named RootModel[list[Row]] whose Row is a NamedTuple with these fields"
+    first, second = (
+        _report(
+            Diagnostic(
+                "SARJ494",
+                message,
+                Severity.ERROR,
+                "sarj-python-lint",
+                Location("app/points.py", position=Position(9, 9, 0)),
+                rule_id="prefer-declarative-batch-validation",
+            )
+        ).diagnostics[0]
+        for message in (published, published + advice)
+    )
+    assert first.fingerprint == second.fingerprint
+
+
 def _factory(*peers: str, function: str = "_call", path: str = "tests/test_calls.py") -> Diagnostic:
     (finding,) = _report(
         Diagnostic(
