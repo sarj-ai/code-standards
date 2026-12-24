@@ -1593,9 +1593,6 @@
     "regexp/no-empty-string-literal": {
       "level": "error"
     },
-    "regexp/no-escape-backspace": {
-      "level": "error"
-    },
     "regexp/no-extra-lookaround-assertions": {
       "level": "error"
     },
@@ -1713,9 +1710,6 @@
     "security/detect-non-literal-require": {
       "level": "error"
     },
-    "security/detect-possible-timing-attacks": {
-      "level": "warn"
-    },
     "security/detect-pseudoRandomBytes": {
       "level": "error"
     },
@@ -1773,9 +1767,6 @@
     "unicorn-js/consistent-compound-words": {
       "level": "warn"
     },
-    "unicorn-js/consistent-conditional-object-spread": {
-      "level": "warn"
-    },
     "unicorn-js/no-adjacent-block-comments": {
       "level": "error"
     },
@@ -1793,9 +1784,6 @@
     },
     "unicorn-js/no-unused-properties": {
       "level": "error"
-    },
-    "unicorn-js/prefer-boolean-return": {
-      "level": "warn"
     },
     "unicorn-js/prefer-else-if": {
       "level": "warn"
@@ -1881,9 +1869,6 @@
     "unicorn/prefer-dom-node-text-content": {
       "level": "warn"
     },
-    "unicorn/prefer-number-coercion": {
-      "level": "warn"
-    },
     "unicorn/prefer-prototype-methods": {
       "level": "error"
     },
@@ -1894,9 +1879,6 @@
       "level": "warn"
     },
     "unicorn/prefer-single-call": {
-      "level": "warn"
-    },
-    "unicorn/prefer-ternary": {
       "level": "warn"
     },
     "unicorn/switch-case-break-position": {
@@ -1967,9 +1949,6 @@
     },
     "vitest/prefer-importing-vitest-globals": {
       "level": "error"
-    },
-    "vitest/prefer-mock-return-shorthand": {
-      "level": "warn"
     },
     "vitest/prefer-snapshot-hint": {
       "level": "error"
@@ -2380,6 +2359,7 @@
     "regexp/letter-case": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "regexp/match-any": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "regexp/no-control-character": "Duplicate of no-control-regex, which is enabled.",
+    "regexp/no-escape-backspace": "Asks for \\u0008, which no-control-regex rejects.",
     "regexp/no-obscure-range": "Reports a lone surrogate, which breaks Oxlint result parsing and hides every other JavaScript plugin finding in the file.",
     "regexp/prefer-escape-replacement-dollar-char": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "regexp/prefer-lookaround": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
@@ -2406,6 +2386,7 @@
     "security/detect-new-buffer": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "security/detect-non-literal-fs-filename": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "security/detect-object-injection": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "security/detect-possible-timing-attacks": "Matches on names such as token and reports the stale-request checks that @sarj/no-overlapping-state-reset-timer recommends.",
     "security/detect-unsafe-regex": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "sort-imports": "Ordering or notation preference without a correctness benefit.",
     "sort-keys": "Ordering or notation preference without a correctness benefit.",
@@ -2437,6 +2418,7 @@
     "unicorn-js/consistent-arrow-return-style": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "unicorn-js/consistent-boolean-name": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "unicorn-js/consistent-class-member-order": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/consistent-conditional-object-spread": "Rejects the output of the @sarj/no-conditional-empty-object-spread autofix, which owns conditional spreads.",
     "unicorn-js/consistent-destructuring": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "unicorn-js/consistent-export-decorator-position": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "unicorn-js/consistent-function-style": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
@@ -2470,6 +2452,7 @@
     "unicorn-js/no-useless-template-literals": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "unicorn-js/no-using-resource-escape": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "unicorn-js/prefer-await": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-boolean-return": "Rejects the guard clauses that @sarj/no-excessive-cognitive-complexity recommends.",
     "unicorn-js/prefer-continue": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "unicorn-js/prefer-dispose": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "unicorn-js/prefer-dom-node-html-methods": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
@@ -2509,6 +2492,8 @@
     "unicorn/number-literal-case": "Formatting; oxfmt owns it.",
     "unicorn/prefer-array-find": "Duplicate of typescript/prefer-find, which is enabled.",
     "unicorn/prefer-global-this": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn/prefer-number-coercion": "Contradicts @sarj/no-unchecked-numeric-parse: Number(\"\") is 0, so empty input would pass as valid.",
+    "unicorn/prefer-ternary": "Turns if/else actions into ternary statements, which no-unused-expressions rejects.",
     "unicorn/switch-case-braces": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "vars-on-top": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "vitest/consistent-test-filename": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
@@ -2533,7 +2518,8 @@
     "vitest/prefer-expect-assertions": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "vitest/prefer-import-in-mock": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "vitest/prefer-lowercase-title": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
-    "vitest/prefer-mock-promise-shorthand": "Duplicate of vitest/prefer-mock-return-shorthand, which is enabled.",
+    "vitest/prefer-mock-promise-shorthand": "Shares one promise between calls, and creates a rejected promise before the mock is called.",
+    "vitest/prefer-mock-return-shorthand": "Asks for mockReturnValue(undefined), which unicorn/no-useless-undefined rejects, and shares one value such as a Response between calls.",
     "vitest/prefer-strict-boolean-matchers": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "vitest/prefer-strict-equal": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "vitest/prefer-to-be-falsy": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",

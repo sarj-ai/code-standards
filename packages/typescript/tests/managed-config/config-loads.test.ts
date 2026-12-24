@@ -53,6 +53,44 @@ const FILES: Readonly<Record<string, string>> = {
     "export enum Color { Red }",
     "",
   ].join("\n"),
+  "src/agreed-forms.ts": [
+    "export function pageSize(raw: string | undefined): number {",
+    "  if (raw === undefined) return 20;",
+    "  const parsed = Number.parseInt(raw, 10);",
+    "  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : 20;",
+    "}",
+    "",
+    "export function withItem(enabled: string | undefined): Readonly<{ item?: number }> {",
+    "  return { ...(!!enabled && { item: 1 }) };",
+    "}",
+    "",
+    "export function canDownload(item: Readonly<{ published: boolean; bytes: number }>): boolean {",
+    "  if (!item.published || item.bytes <= 0) return false;",
+    "  return true;",
+    "}",
+    "",
+    "export function isStale(token: symbol, latestToken: symbol): boolean {",
+    "  return token !== latestToken;",
+    "}",
+    "",
+    "export function finish(result: Readonly<{ ok: boolean }>, commit: () => void, rollback: () => void): void {",
+    "  if (result.ok) {",
+    "    commit();",
+    "  } else {",
+    "    rollback();",
+    "  }",
+    "}",
+    "",
+  ].join("\n"),
+  "tests/agreed-forms.test.ts": [
+    'import { expect, it, vi } from "vitest";',
+    "",
+    'it("returns a new response for each call", () => {',
+    '  const load = vi.fn<() => Response>().mockImplementation(() => new Response("ok"));',
+    "  expect(load()).not.toBe(load());",
+    "});",
+    "",
+  ].join("\n"),
   "tests/sample.test.ts": [
     "export async function run(items: readonly number[], load: () => Promise<number>): Promise<number> {",
     "  let total = 0;",
@@ -290,6 +328,10 @@ describe("the managed Oxlint config in a consumer", () => {
 
   it("applies the ignore patterns the consumer config spreads", () => {
     expect(codesOf("dist/built.ts")).toEqual([]);
+  });
+
+  it.each(["src/agreed-forms.ts", "tests/agreed-forms.test.ts"])("accepts the code its own rules and fixes recommend in %s", (path) => {
+    expect(codesOf(path)).toEqual([]);
   });
 
   it("preserves unresolved label adapters without blocking render-prop roles", () => {
