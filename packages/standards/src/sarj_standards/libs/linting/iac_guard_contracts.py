@@ -328,24 +328,30 @@ class CoreIAC:
         return candidate.exists() or candidate.is_symlink()
 
     def _follow_relocations(self, entry: GuardContract) -> GuardContract | None:
+        for candidates in (self._other_file_of_module, self._relocations):
+            try:
+                if (found := next((target for target in candidates(entry) if self._present(target)), None)) is not None:
+                    return found
+            except ValueError, TypeError, OSError, subprocess.SubprocessError, UnicodeDecodeError:
+                continue
+        return None
+
+    def _other_file_of_module(self, entry: GuardContract) -> Iterator[GuardContract]:
         from sarj_iac_lint.guard_contracts import contract_in_other_file  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
 
-        try:
-            nearby = contract_in_other_file(entry, self._reader(_WORKTREE)(posixpath.dirname(entry.path)))
-            if nearby is not None and self._present(nearby):
-                return nearby
-            return next((target for target in self._relocations(entry) if self._present(target)), None)
-        except ValueError, TypeError, OSError, subprocess.SubprocessError, UnicodeDecodeError:
-            return None
+        target = contract_in_other_file(entry, self._reader(_WORKTREE)(posixpath.dirname(entry.path)))
+        if target is not None:
+            yield target
 
     def _retired_after_move(self, entry: GuardContract, parse: _ParseContracts) -> bool:
-        for target in self._relocations(entry):
-            if self._exists(target.path):
-                return target not in parse(target.path, self._read_file(target.path))
-            final = self._sources_before_deletion([target.path])
-            if target.path in final and target not in parse(target.path, final[target.path]):
-                return True
-        return False
+        moves = tuple(self._relocations(entry))
+        if not moves or len(moves) == _MAX_RELOCATIONS:
+            return False
+        last = moves[-1]
+        if self._exists(last.path):
+            return last not in parse(last.path, self._read_file(last.path))
+        final = self._sources_before_deletion([last.path])
+        return last.path in final and last not in parse(last.path, final[last.path])
 
     def _relocations(self, entry: GuardContract) -> Iterator[GuardContract]:
         from sarj_iac_lint.guard_contracts import relocated_contract  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
@@ -421,14 +427,11 @@ class CoreIAC:
         )
 
     def _present(self, contract: GuardContract) -> bool:
-        from sarj_iac_lint.guard_contracts import contracts_for_source  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
+        from sarj_iac_lint.guard_contracts import holds_only_declaration  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
 
         directory = posixpath.dirname(contract.path)
-        for tree in (_WORKTREE, _PENDING) if self.staged else (_WORKTREE,):
-            source = self._reader(tree)(directory).get(contract.path)
-            if source is None or contract not in contracts_for_source(contract.path, source):
-                return False
-        return True
+        trees = (_WORKTREE, _PENDING) if self.staged else (_WORKTREE,)
+        return all(holds_only_declaration(contract, self._reader(tree)(directory)) for tree in trees)
 
     def _reader(self, tree: str) -> _Sources:
         if tree == _PENDING and not self.staged:

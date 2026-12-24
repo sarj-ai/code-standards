@@ -97,13 +97,23 @@ def verify_sources(entries: frozenset[GuardContract], sources: Mapping[str, str]
 
 
 def contract_in_other_file(contract: GuardContract, module: Mapping[str, str]) -> GuardContract | None:
-    owner_type, *labels = contract.owner
-    candidates = {path: source for path, source in module.items() if all(label in source for label in labels)}
-    paths = [found.path for found in _blocks(candidates, owner_type) if found.block.labels == tuple(labels)]
-    if len(paths) != 1 or paths == [contract.path]:
+    paths = _declaring_paths(contract, module)
+    if len(paths) != 1 or paths == (contract.path,):
         return None
     target = replace(contract, path=paths[0])
     return target if target in contracts_for_source(target.path, module[target.path]) else None
+
+
+def holds_only_declaration(contract: GuardContract, module: Mapping[str, str]) -> bool:
+    return _declaring_paths(contract, module) == (contract.path,) and contract in contracts_for_source(
+        contract.path, module[contract.path]
+    )
+
+
+def _declaring_paths(contract: GuardContract, module: Mapping[str, str]) -> tuple[str, ...]:
+    owner_type, *labels = contract.owner
+    candidates = {path: source for path, source in module.items() if all(label in source for label in labels)}
+    return tuple(found.path for found in _blocks(candidates, owner_type) if found.block.labels == tuple(labels))
 
 
 def relocated_contract(

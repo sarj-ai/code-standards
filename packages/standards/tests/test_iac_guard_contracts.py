@@ -1121,6 +1121,43 @@ def test_a_guard_that_did_not_only_change_its_file_is_new(tmp_path: Path, change
     assert _errors(tmp_path, path) == ["SARJ222"]
 
 
+@pytest.mark.parametrize("path", ["main.tf", "variables_override.tf"])
+def test_a_second_declaration_after_the_move_is_refused(tmp_path: Path, path: str) -> None:
+    _adopted(tmp_path, _VALIDATED)
+    (tmp_path / "variables.tf").write_text(_VALIDATED)
+    (tmp_path / "main.tf").write_text(_INPUT)
+    _commit(tmp_path, "Move the block")
+    (tmp_path / path).write_text('variable "replicas" {\n  type = number\n}\n')
+    _commit(tmp_path, "Declare the input again")
+
+    assert _errors(tmp_path, "variables.tf") == ["SARJ222"]
+
+
+def test_a_second_declaration_only_in_the_index_is_refused(tmp_path: Path) -> None:
+    _adopted(tmp_path, _VALIDATED)
+    (tmp_path / "main.tf").rename(tmp_path / "variables.tf")
+    (tmp_path / "other_override.tf").write_text('variable "replicas" {\n  type = number\n}\n')
+    _git(tmp_path, "add", "--all")
+    (tmp_path / "other_override.tf").unlink()
+
+    with pytest.raises(ValueError, match="merge the removal of its guards"):
+        CoreIAC(tmp_path, staged=True).prepare()
+
+
+def test_deleting_the_last_of_two_files_a_guard_moved_to_fails_closed(tmp_path: Path) -> None:
+    _adopted(tmp_path, _VALIDATED)
+    (tmp_path / "main.tf").rename(tmp_path / "inputs.tf")
+    _commit(tmp_path, "Move the block and delete the recorded file")
+    (tmp_path / "inputs.tf").write_text(_INPUT)
+    (tmp_path / "variables.tf").write_text(_VALIDATED)
+    _commit(tmp_path, "Move the block again and keep the middle file")
+    (tmp_path / "variables.tf").unlink()
+    _commit(tmp_path, "Delete the guarded file")
+
+    with pytest.raises(ValueError, match="merge the removal of its guards"):
+        CoreIAC(tmp_path).prepare()
+
+
 @pytest.mark.parametrize("last_path", ["inputs.tf", "variables.tf"])
 def test_a_moved_guard_can_be_retired_later(tmp_path: Path, last_path: str) -> None:
     _adopted(tmp_path, _VALIDATED)
