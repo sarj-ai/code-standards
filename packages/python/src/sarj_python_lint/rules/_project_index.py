@@ -83,7 +83,6 @@ _TRANSFERABLE_FACTS = (
     "_runtime_namespaces",
     "_runtime_type_provider_namespaces",
     "_local_value_roots",
-    "_constructor_consumers",
     "_constructor_operations",
     "_direct_subclasses",
     "_potential_bases",
@@ -613,7 +612,6 @@ class ProjectIndexSet:
         self._runtime_origins_cache: dict[str, Mapping[str, frozenset[SymbolRef]]] = {}
         self._may_be_subclassed_cache: dict[SymbolRef, bool] = {}
         self._escaped_symbol_cache: dict[SymbolRef, bool] = {}
-        self._constructor_consumers_by_symbol: dict[SymbolRef, frozenset[tuple[Path, str]]] = {}
         self._constructor_operations_by_symbol: dict[SymbolRef, frozenset[tuple[Path, str]]] = {}
         self._direct_subclasses_by_symbol: dict[SymbolRef, frozenset[tuple[Path, str]]] = {}
         self._typed_class_consumers_by_symbol: dict[SymbolRef, frozenset[tuple[Path, str]]] = {}
@@ -1926,45 +1924,6 @@ class ProjectIndexSet:
             if (target in self._classes and target not in already_escaped)
             or not namespaces.get(_qualified_symbol(target), frozenset()).issubset(already_escaped)
         )
-
-    def constructor_consumers(self, unit: SourceUnit, name: str) -> frozenset[tuple[Path, str]]:
-        if unit.module is None:
-            return frozenset()
-        target = SymbolRef(unit.module, name)
-        if (
-            not self._sealed
-            and len(self._units) > _SMALL_PROJECT_UNIT_THRESHOLD
-            and "_constructor_consumers" not in vars(self)
-            and len(self._constructor_consumers_by_symbol) < _SCOPED_SUBCLASS_THRESHOLD
-        ):
-            if (cached := self._constructor_consumers_by_symbol.get(target)) is None:
-                cached = self._scoped_constructor_consumers(target)
-                self._constructor_consumers_by_symbol[target] = cached
-            return cached
-        return self._constructor_consumers.get(target, frozenset())
-
-    def _scoped_constructor_consumers(self, target: SymbolRef) -> frozenset[tuple[Path, str]]:
-        owners: set[tuple[Path, str]] = set()
-        tokens = (target.name, "class", "__init__")
-        for candidate in self._units.values():
-            if not _unit_may_contain_all_tokens(candidate, tokens) or candidate.tree is None:
-                continue
-            for symbol, owner in _unit_constructor_consumers(candidate, candidate.tree):
-                if symbol == target:
-                    owners.add((candidate.path, owner))
-        return frozenset(owners)
-
-    @cached_property
-    def _constructor_consumers(self) -> Mapping[SymbolRef, frozenset[tuple[Path, str]]]:
-        consumers: dict[SymbolRef, set[tuple[Path, str]]] = {}
-        for candidate in self._units.values():
-            if candidate.source.isascii() and ("class" not in candidate.source or "__init__" not in candidate.source):
-                continue
-            if candidate.tree is None:
-                continue
-            for symbol, owner in _unit_constructor_consumers(candidate, candidate.tree):
-                consumers.setdefault(symbol, set()).add((candidate.path, owner))
-        return MappingProxyType({symbol: frozenset(owners) for symbol, owners in consumers.items()})
 
     @cached_property
     def _owned_modules(self) -> frozenset[str]:
@@ -4194,25 +4153,6 @@ def _python_files(root: Path) -> Iterator[Path]:
         for name in sorted(file_names):
             if name.endswith(".py"):
                 yield parent / name
-
-
-def _unit_constructor_consumers(candidate: SourceUnit, tree: ast.Module) -> Iterator[tuple[SymbolRef, str]]:
-    for owner in tree.body:
-        if not isinstance(owner, ast.ClassDef):
-            continue
-        for symbol in _constructor_annotation_symbols(candidate, owner):
-            yield symbol, owner.name
-
-
-def _constructor_annotation_symbols(candidate: SourceUnit, owner: ast.ClassDef) -> Iterator[SymbolRef]:
-    for initializer in _direct_functions(owner):
-        if initializer.name != "__init__":
-            continue
-        parameters = (*initializer.args.posonlyargs, *initializer.args.args, *initializer.args.kwonlyargs)
-        for parameter in parameters:
-            if parameter.arg != "self":
-                yield from _annotation_symbols(candidate, parameter.annotation)
-        return
 
 
 @dataclass(frozen=True, slots=True)

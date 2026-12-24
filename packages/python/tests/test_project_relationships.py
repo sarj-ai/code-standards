@@ -86,14 +86,6 @@ def test_relationships_preserve_alias_scope_annotations_and_duplicate_modules(
             (Path("first/generated/consumer.py"), "Generated"),
         }
     )
-    expected_first_constructors = frozenset(
-        {
-            (Path("first/consumers.py"), "Constructed"),
-            (Path("first/consumers.py"), "ClassReceiver"),
-            (Path("first/consumers.py"), "FirstInitializer"),
-            (Path("first/generated/consumer.py"), "Generated"),
-        }
-    )
     expected_first_typed = frozenset(
         {
             (Path("first/consumers.py"), "FieldOnly"),
@@ -106,12 +98,8 @@ def test_relationships_preserve_alias_scope_annotations_and_duplicate_modules(
     for project in (indexes, ProjectIndexSet.from_source_snapshot(indexes.source_snapshot())):
         for definition in relationship_units[:2]:
             assert project.direct_subclasses(definition, "First") == expected_first_subclasses
-            assert project.constructor_consumers(definition, "First") == expected_first_constructors
             assert project.typed_class_consumers(definition, "First") == expected_first_typed
             assert project.direct_subclasses(definition, "Second") == frozenset({(Path("first/consumers.py"), "Other")})
-            assert project.constructor_consumers(definition, "Second") == frozenset(
-                {(Path("first/consumers.py"), "Constructed")}
-            )
             assert project.typed_class_consumers(definition, "Second") == frozenset(
                 {
                     (Path("first/consumers.py"), "FieldOnly"),
@@ -121,7 +109,7 @@ def test_relationships_preserve_alias_scope_annotations_and_duplicate_modules(
             )
         consumer = relationship_units[2]
         assert project.direct_subclasses(consumer, "Direct") == frozenset({(consumer.path, "Indirect")})
-        for lookup in (project.direct_subclasses, project.constructor_consumers, project.typed_class_consumers):
+        for lookup in (project.direct_subclasses, project.typed_class_consumers):
             assert lookup(relationship_units[0], "Missing") == frozenset()
             assert lookup(relationship_units[4], "Unpackaged") == frozenset()
 
@@ -130,18 +118,13 @@ def test_relationship_families_are_built_once_only_when_queried(
     relationship_units: tuple[SourceUnit, ...], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     indexes = ProjectIndexSet({unit.path: unit for unit in relationship_units})
-    calls = {"subclasses": 0, "constructors": 0, "typed": 0}
+    calls = {"subclasses": 0, "typed": 0}
     original_base = project_index._direct_base_symbol  # ruff: ignore[private-member-access] # pyright: ignore[reportPrivateUsage] -- count actual extraction while preserving resolution semantics.
-    original_constructors = project_index._unit_constructor_consumers  # ruff: ignore[private-member-access] # pyright: ignore[reportPrivateUsage] -- count complete construction at its existing helper boundary.
     original_typed = project_index._class_typed_dependencies  # ruff: ignore[private-member-access] # pyright: ignore[reportPrivateUsage] -- count independently lazy typed annotation extraction.
 
     def base_symbol(unit: SourceUnit, expression: ast.expr) -> SymbolRef | None:
         calls["subclasses"] += 1
         return original_base(unit, expression)
-
-    def constructor_consumers(unit: SourceUnit, tree: ast.Module) -> Iterator[tuple[SymbolRef, str]]:
-        calls["constructors"] += 1
-        yield from original_constructors(unit, tree)
 
     def typed_dependencies(unit: SourceUnit, owner: ast.ClassDef) -> Iterator[SymbolRef]:
         calls["typed"] += 1
@@ -150,19 +133,15 @@ def test_relationship_families_are_built_once_only_when_queried(
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- count extraction at the cache boundary while retaining actual symbol resolution.
         project_index, "_direct_base_symbol", base_symbol
     )
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- count complete constructor inventories rather than timing a tiny fixture.
-        project_index, "_unit_constructor_consumers", constructor_consumers
-    )
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- prove typed extraction stays independent of constructor extraction.
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- prove typed extraction stays independent of subclass extraction.
         project_index, "_class_typed_dependencies", typed_dependencies
     )
     definition = relationship_units[0]
-    for lookup in (indexes.direct_subclasses, indexes.constructor_consumers, indexes.typed_class_consumers):
+    for lookup in (indexes.direct_subclasses, indexes.typed_class_consumers):
         assert lookup(relationship_units[4], "Unpackaged") == frozenset()
-    assert calls == {"subclasses": 0, "constructors": 0, "typed": 0}
+    assert calls == {"subclasses": 0, "typed": 0}
     for lookup, family in (
         (indexes.direct_subclasses, "subclasses"),
-        (indexes.constructor_consumers, "constructors"),
         (indexes.typed_class_consumers, "typed"),
     ):
         assert calls[family] == 0
@@ -192,14 +171,14 @@ def test_replacing_unit_rebuilds_relationships_without_mutating_original() -> No
     )
     indexes = ProjectIndexSet({unit.path: unit for unit in (definition, consumer)})
     expected = frozenset({(consumer.path, "Consumer")})
-    for lookup in (indexes.direct_subclasses, indexes.constructor_consumers, indexes.typed_class_consumers):
+    for lookup in (indexes.direct_subclasses, indexes.typed_class_consumers):
         assert lookup(definition, "First") == expected
         assert lookup(definition, "Second") == frozenset()
     updated = indexes.with_unit(replacement)
-    for lookup in (updated.direct_subclasses, updated.constructor_consumers, updated.typed_class_consumers):
+    for lookup in (updated.direct_subclasses, updated.typed_class_consumers):
         assert lookup(definition, "First") == frozenset()
         assert lookup(definition, "Second") == expected
-    for lookup in (indexes.direct_subclasses, indexes.constructor_consumers, indexes.typed_class_consumers):
+    for lookup in (indexes.direct_subclasses, indexes.typed_class_consumers):
         assert lookup(definition, "First") == expected
 
 
@@ -216,7 +195,6 @@ def test_complete_consumer_inventory_keeps_opaque_later_annotations_inert() -> N
     indexes = ProjectIndexSet({unit.path: unit})
     expected = frozenset({(unit.path, "Consumer")})
     assert indexes.typed_class_consumers(unit, "Service") == expected
-    assert indexes.constructor_consumers(unit, "Service") == expected
 
 
 def test_complete_consumer_inventory_keeps_long_later_annotations_inert() -> None:
@@ -237,4 +215,3 @@ def test_complete_consumer_inventory_keeps_long_later_annotations_inert() -> Non
     indexes = ProjectIndexSet({unit.path: unit})
     expected = frozenset({(unit.path, "Consumer")})
     assert indexes.typed_class_consumers(unit, "Service") == expected
-    assert indexes.constructor_consumers(unit, "Service") == expected

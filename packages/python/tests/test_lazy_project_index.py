@@ -259,7 +259,7 @@ def test_scoped_subclass_and_consumer_queries_skip_unrelated_units(tmp_path: Pat
 
     assert project.may_be_subclassed(base_unit, "BaseService") is True
     assert project.may_be_subclassed(base_unit, "LeafService") is False
-    consumers = project.constructor_consumers(base_unit, "LeafService")
+    consumers = project.typed_class_consumers(base_unit, "LeafService")
     assert consumers == frozenset({((tmp_path / "app/consumer.py").resolve(), "Handler")})
 
     noise_unit = project.unit(tmp_path / "app/noise_00.py")
