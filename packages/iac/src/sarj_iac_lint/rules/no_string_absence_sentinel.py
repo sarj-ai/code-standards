@@ -60,7 +60,7 @@ class NoStringAbsenceSentinel(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            'Reports a type = string variable with no default or default = "" when a reader in the same module directory compares it with "". With default = "", compact() and coalesce() count too; without a default they do not, because both skip null as well.',
+            'Reports a type = string variable with no default or default = "" when a reader in the same module directory compares it with "". With default = "", which already marks "" as absent, compact() and coalesce() count too; without a default they do not, because they skip null as well and so do not show which one the caller uses.',
             'Reports a local whose conditional arm is "" when a reader compares it with "" or compacts it, and try(<reference>[0]..., "<literal>") fallbacks anywhere outside guard blocks.',
             'Reports a literal "" or null argument of coalesce(), except anywhere inside try() or can(). A literal in parentheses and calls inside guard blocks or string templates are not read.',
             "A variable passed straight to a provider or module with no such reader is not reported. Readers inside validation, precondition, postcondition and check blocks, and inside string templates, are not read. Native .tf files only; fixtures and generated files are excluded.",
