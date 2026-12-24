@@ -156,24 +156,56 @@ def test_a_failed_second_write_rolls_back_the_first_file(tmp_path: Path, monkeyp
     assert (fixture.source.read_bytes(), fixture.target.read_bytes()) == original
 
 
+def test_the_staged_cli_says_why_a_declaration_stays(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    fixture = _repository(tmp_path)
+    _git(tmp_path, "commit", "--quiet", "-m", "both files")
+    fixture.source.write_text(fixture.source.read_text() + '\nvariable "zone" { type = string }\n')
+    _git(tmp_path, "add", ".")
+    before = fixture.source.read_bytes()
+
+    main(["--root", str(tmp_path), "check", "--staged", "--fix", "--trust-repository-code"])
+
+    assert "not moved (SARJ224): service.tf:4: variables.tf is not among the files to fix" in capsys.readouterr().err
+    assert fixture.source.read_bytes() == before
+
+
+def test_a_repository_with_guard_contracts_keeps_validations_in_their_file(tmp_path: Path) -> None:
+    fixture = _repository(tmp_path)
+    guard = 'variable "value" {\n  type = string\n  validation {\n    condition     = var.value != ""\n    error_message = "Required."\n  }\n}\n'
+    (tmp_path / "guarded.tf").write_text(guard)
+    _guard_contract(tmp_path, "guarded.tf")
+    (tmp_path / "guarded.tf").write_text(f'{guard}\n# The zone\nvariable "zone" {{ type = string }}\n')
+    _git(tmp_path, "add", ".")
+
+    plan = autofix.apply_native_fixes(tmp_path, (str(tmp_path / "guarded.tf"), str(fixture.target)), staged=True)
+
+    assert (tmp_path / "guarded.tf").read_text() == guard
+    assert fixture.target.read_text().endswith('\n\n# The zone\nvariable "zone" { type = string }\n')
+    assert [(kept.path.name, kept.line) for kept in plan.kept_declarations] == [("guarded.tf", 1)]
+
+
+def _guard_contract(root: Path, *paths: str) -> None:
+    adopted = manifest.Manifest(manifest.adopted_version(), (), ".", ".")
+    (root / manifest.MANIFEST_NAME).write_text(adopted.render())
+    _git(root, "add", ".")
+    _git(root, "commit", "--quiet", "-m", "guard baseline")
+    revision = _git(root, "rev-parse", "HEAD").decode().strip()
+    content = CoreIAC(root).initialize(paths, original_revision=revision)
+    (root / ".sarj-terraform-guards.json").write_text(content)
+    (root / manifest.MANIFEST_NAME).write_text(
+        replace(adopted, terraform_guard_contracts=".sarj-terraform-guards.json").render()
+    )
+    _git(root, "add", ".")
+    _git(root, "commit", "--quiet", "-m", "existing guard contract")
+
+
 def test_existing_immutable_guard_contracts_refuse_redundant_validation_deletion(tmp_path: Path) -> None:
     _repository(tmp_path)
     guarded = tmp_path / "guarded.tf"
     guarded.write_text(
         'variable "value" {\n type = string\n nullable = false\n validation {\n condition = var.value != null\n error_message = "Preserve the existing contract."\n }\n}\n'
     )
-    adopted = manifest.Manifest(manifest.adopted_version(), (), ".", ".")
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render())
-    _git(tmp_path, "add", ".")
-    _git(tmp_path, "commit", "--quiet", "-m", "guard baseline")
-    revision = _git(tmp_path, "rev-parse", "HEAD").decode().strip()
-    content = CoreIAC(tmp_path).initialize(("guarded.tf",), original_revision=revision)
-    (tmp_path / ".sarj-terraform-guards.json").write_text(content)
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
-        replace(adopted, terraform_guard_contracts=".sarj-terraform-guards.json").render()
-    )
-    _git(tmp_path, "add", ".")
-    _git(tmp_path, "commit", "--quiet", "-m", "existing guard contract")
+    _guard_contract(tmp_path, "guarded.tf")
     original = guarded.read_bytes()
 
     assert autofix.fix_paths(tmp_path, (str(guarded),), staged=True) == ()

@@ -11,7 +11,7 @@
   },
   "rules": {
     "iac:canonical-terraform-declarations": {
-      "sourceSha256": "6fc38dceb69f7b0e537e8e11d21fc5911a7aa1a5b5334b072aa881d23ee12710",
+      "sourceSha256": "c7639abacf4de194ad44d0baf5ed7dcac796e3d4447ff2728f4a0982e75df7a9",
       "examples": [
         {
           "expectedCount": 0,

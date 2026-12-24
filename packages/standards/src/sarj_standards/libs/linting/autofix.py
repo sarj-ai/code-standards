@@ -22,6 +22,8 @@ from .policy import Policy
 if TYPE_CHECKING:
     from collections.abc import Generator
 
+    from sarj_iac_lint.declaration_fixes import KeptDeclaration
+
     from sarj_standards.libs.adoption.lifecycle import Command
     from sarj_standards.libs.diagnostics import AnalysisReport
 
@@ -79,6 +81,7 @@ class _FixPlan:
     directories: Mapping[Path, tuple[str, ...]]
     index: GitIdentity | None = None
     refused_modules: tuple[Path, ...] = ()
+    kept_declarations: tuple[KeptDeclaration, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,12 +91,14 @@ class FixResult:
     refused_modules: tuple[Path, ...] = ()
     only_missing_tools: tuple[str, ...] = ()
     refused_files: tuple[RefusedFile, ...] = ()
+    kept_declarations: tuple[KeptDeclaration, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class NativeFixes:
     changed: tuple[Path, ...]
     refused_modules: tuple[Path, ...]
+    kept_declarations: tuple[KeptDeclaration, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -171,6 +176,7 @@ def run(
         changed=tuple(path for path, original in originals.items() if path.read_bytes() != original),
         refused_modules=native.refused_modules,
         refused_files=old_files.refused,
+        kept_declarations=native.kept_declarations,
     )
 
 
@@ -324,7 +330,7 @@ def apply_native_fixes(
     grouped = runner.group_paths([str(repository / path) for path in paths], policy=effective)
     plan = _plan(repository, effective, grouped, staged=staged, terraform=terraform)
     with _applied_plan(repository, plan):
-        return NativeFixes(tuple(change.path for change in plan.changes), plan.refused_modules)
+        return NativeFixes(tuple(change.path for change in plan.changes), plan.refused_modules, plan.kept_declarations)
 
 
 def fix_baselined(
@@ -450,9 +456,10 @@ def _plan(root: Path, policy: Policy, grouped: runner.GroupedPaths, *, staged: b
         overridden = frozenset()
     changes = _native_changes(root, policy, grouped, guarded=guarded, overridden=overridden)
     refused: frozenset[Path] = frozenset()
+    kept: tuple[KeptDeclaration, ...] = ()
     if module.inputs:
         refused = _refuse_observed_sources(changes, module.inputs)
-        _project_changes(changes, module.inputs, policy=policy)
+        kept = _project_changes(changes, module.inputs, policy=policy, guarded=guarded)
         if terraform:
             refused |= _format_terraform(changes, module.inputs, policy=policy)
     module = _environment_input_changes(root, changes, module, policy=policy, staged=staged)
@@ -462,6 +469,7 @@ def _plan(root: Path, policy: Policy, grouped: runner.GroupedPaths, *, staged: b
         module.directories,
         module.index,
         tuple(sorted(refused)),
+        kept,
     )
 
 
@@ -587,8 +595,10 @@ def _refuse_observed_sources(changes: dict[Path, _Change], inputs: Mapping[Path,
     return frozenset(refused)
 
 
-def _project_changes(changes: dict[Path, _Change], inputs: Mapping[Path, bytes], *, policy: Policy) -> None:
-    from sarj_iac_lint.declaration_fixes import consolidate_declarations  # ruff: ignore[import-outside-top-level] -- only selected Terraform project fixes need module facts.
+def _project_changes(
+    changes: dict[Path, _Change], inputs: Mapping[Path, bytes], *, policy: Policy, guarded: bool
+) -> tuple[KeptDeclaration, ...]:
+    from sarj_iac_lint.declaration_fixes import plan_consolidation  # ruff: ignore[import-outside-top-level] -- only selected Terraform project fixes need module facts.
 
     sources = {path: raw.decode(_encoding(path, raw)) for path, raw in inputs.items()}
     for path, change in changes.items():
@@ -599,9 +609,11 @@ def _project_changes(changes: dict[Path, _Change], inputs: Mapping[Path, bytes],
             raise OSError(message)
         sources[path] = change.replacement.decode(_encoding(path, change.original))
     selected = tuple(path for path in changes if path in sources and _allows_declaration_fix(policy, path))
-    for path, source in consolidate_declarations(sources, selected=selected).items():
+    plan = plan_consolidation(sources, selected=selected, keep_guards=guarded)
+    for path, source in plan.changes.items():
         original = changes[path].original
         changes[path] = _Change(path, original, source.encode(_encoding(path, original)))
+    return plan.kept
 
 
 def _format_terraform(changes: dict[Path, _Change], inputs: Mapping[Path, bytes], *, policy: Policy) -> frozenset[Path]:

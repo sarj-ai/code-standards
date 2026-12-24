@@ -1,26 +1,28 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
+from enum import StrEnum
 import re
-from typing import TYPE_CHECKING
-
-from sarj_rule_contracts import TextEdit, apply_edits
+from typing import TYPE_CHECKING, Final
 
 from sarj_iac_lint._hcl import (
     ParsedDocument,
     analysis_session,
-    comment_locations,
+    comment_texts,
     document_result,
     physical_lines,
+    suppression_comment_lines,
     template_expressions,
     template_pieces,
     tokens,
 )
+from sarj_iac_lint.rule_base import is_suppressed
 from sarj_iac_lint.rules.canonical_terraform_declarations import CanonicalTerraformDeclarations
+from sarj_iac_lint.rules.no_restated_comment import has_generated_header
 from sarj_iac_lint.terraform import is_terraform_override, terraform_blocks
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Block
@@ -40,6 +42,9 @@ _SOURCE_READS = frozenset(
         "templatefile",
     }
 )
+_TARGETS: Final[Mapping[str, str]] = {"variable": "variables.tf", "output": "outputs.tf"}
+_SECTION_LINE = re.compile(r"[-=#*~_]{3,}")
+_FILE_COMMENT = re.compile(r"\b(?:copyright|spdx|licen[cs]e|tflint-ignore-file)\b", re.IGNORECASE)
 _TEMPLATE_READ = re.compile(rf"\b(?:{'|'.join(sorted(_SOURCE_READS))}|provider)\b")
 
 
@@ -49,33 +54,172 @@ class _FileRead:
     argument: str | None
 
 
-def consolidate_declarations(sources: Mapping[Path, str], *, selected: Collection[Path]) -> dict[Path, str]:
+@dataclass(frozen=True, slots=True)
+class _Gap:
+    after_previous: bool
+    alone: bool
+    first_line: int
+    leading: str
+
+
+@dataclass(frozen=True, slots=True)
+class _Candidate:
+    block: Block
+    first_line: int
+    target: Path
+
+
+@dataclass(frozen=True, slots=True)
+class _Run:
+    items: tuple[_Candidate, ...]
+    comment: str
+    clear: bool
+    heads_file: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _Source:
+    path: Path
+    text: str
+    blocks: tuple[Block, ...]
+
+
+class KeepReason(StrEnum):
+    OVERRIDE = "the module has an override file, and Terraform merges those by file name"
+    DECLARED_TWICE = "the module declares a variable or an output twice"
+    OBSERVED = "the module may read its own .tf files or run a command, so a move could change the plan"
+    NO_TARGET = "the module has no {target}; create an empty one, then fix both files together"
+    TARGET_NOT_SELECTED = "{target} is not among the files to fix; stage or name it too"
+    TARGET_SECTIONS = "{target} is generated or has comments that head a section, so its end may be the wrong place"
+    GUARDED = "it has a validation or condition, and this repository lists those by file"
+    LINE_ENDINGS = "its line endings differ from those of {target}"
+    SHARED_LINE = "it shares a line with something else"
+    UNCLEAR_COMMENT = "a comment next to it may be about more than this block; move both by hand"
+
+
+@dataclass(frozen=True, slots=True)
+class KeptDeclaration:
+    path: Path
+    line: int
+    reason: KeepReason
+    target: str = ""
+
+    def __str__(self) -> str:
+        return self.reason.format(target=self.target)
+
+
+@dataclass(frozen=True, slots=True)
+class _SourcePlan:
+    moves: tuple[_Move, ...]
+    kept: tuple[KeptDeclaration, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Consolidation:
+    changes: Mapping[Path, str]
+    kept: tuple[KeptDeclaration, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class _Move:
+    target: Path
+    first: int
+    last: int
+
+
+def consolidate_declarations(
+    sources: Mapping[Path, str], *, selected: Collection[Path], keep_guards: bool = False
+) -> dict[Path, str]:
+    return dict(plan_consolidation(sources, selected=selected, keep_guards=keep_guards).changes)
+
+
+def plan_consolidation(
+    sources: Mapping[Path, str], *, selected: Collection[Path], keep_guards: bool = False
+) -> Consolidation:
     modules: dict[Path, dict[Path, str]] = defaultdict(dict)
     for path, source in sources.items():
         modules[path.parent][path] = source
     changed: dict[Path, str] = {}
+    kept: list[KeptDeclaration] = []
     with analysis_session(sources.values()):
         for module in modules.values():
-            changed.update(_module_changes(module, frozenset(selected)))
-    return changed
+            plan = _module_plan(module, frozenset(selected), keep_guards=keep_guards)
+            changed.update(plan.changes)
+            kept.extend(plan.kept)
+    return Consolidation(changed, tuple(kept))
 
 
-def _module_changes(sources: Mapping[Path, str], selected: frozenset[Path]) -> dict[Path, str]:
-    if any(is_terraform_override(path) for path in sources):
-        return {}
+def _module_plan(sources: Mapping[Path, str], selected: frozenset[Path], *, keep_guards: bool) -> Consolidation:
     parsed = {path: terraform_blocks(path, source) for path, source in sources.items()}
-    if not _unique_interfaces(parsed) or observes_source(parsed):
-        return {}
-    moves = {path: _source_moves(path, sources, selected, parsed[path]) for path in sorted(selected & sources.keys())}
-    updated = _apply_moves(sources, moves)
-    before = Counter(_shape(block) for blocks in parsed.values() for block in blocks)
-    after = Counter(
-        _shape(block) for path, source in sources.items() for block in terraform_blocks(path, updated.get(path, source))
-    )
-    if before != after:
+    misplaced = _misplaced_lines(sources, selected)
+    if not misplaced:
+        return Consolidation({}, ())
+    if (reason := _module_refusal(parsed)) is not None:
+        return Consolidation(
+            {},
+            tuple(KeptDeclaration(path, line, reason) for path, lines in misplaced.items() for line in sorted(lines)),
+        )
+    targets = {path: _target_refusal(path, sources, selected, parsed) for path in _target_paths(misplaced)}
+    plans = {
+        path: _source_plan(_Source(path, sources[path], parsed[path]), sources, targets, lines, keep_guards=keep_guards)
+        for path, lines in misplaced.items()
+    }
+    updated = _apply_moves(sources, {path: plan.moves for path, plan in plans.items() if plan.moves})
+    after = {**sources, **updated}
+    if _block_shapes(sources) != _block_shapes(after) or _comment_counts(sources) != _comment_counts(after):
         message = "Terraform declaration movement changed the module's semantic structure"
         raise ValueError(message)
-    return {path: source for path, source in updated.items() if source != sources[path]}
+    return Consolidation(updated, tuple(kept for plan in plans.values() for kept in plan.kept))
+
+
+def _misplaced_lines(sources: Mapping[Path, str], selected: frozenset[Path]) -> dict[Path, frozenset[int]]:
+    native = (path for path in sorted(selected & sources.keys()) if path.suffix == ".tf")
+    return {path: lines for path in native if (lines := _misplaced(path, sources[path]))}
+
+
+def _misplaced(path: Path, source: str) -> frozenset[int]:
+    comments, lines = suppression_comment_lines(source), physical_lines(source)
+    return frozenset(
+        finding.line
+        for finding in CanonicalTerraformDeclarations().check(path, source)
+        if not is_suppressed(lines, finding.line, finding.code, comments=comments)
+    )
+
+
+def _module_refusal(parsed: Mapping[Path, tuple[Block, ...]]) -> KeepReason | None:
+    if any(is_terraform_override(path) for path in parsed):
+        return KeepReason.OVERRIDE
+    if not _unique_interfaces(parsed):
+        return KeepReason.DECLARED_TWICE
+    if observes_source(parsed):
+        return KeepReason.OBSERVED
+    return None
+
+
+def _target_paths(paths: Iterable[Path]) -> frozenset[Path]:
+    return frozenset(path.with_name(name) for path in paths for name in _TARGETS.values())
+
+
+def _target_refusal(
+    path: Path, sources: Mapping[Path, str], selected: frozenset[Path], parsed: Mapping[Path, tuple[Block, ...]]
+) -> KeepReason | None:
+    if path not in sources:
+        return KeepReason.NO_TARGET
+    if path not in selected:
+        return KeepReason.TARGET_NOT_SELECTED
+    if not _takes_more_blocks(sources[path], parsed[path]):
+        return KeepReason.TARGET_SECTIONS
+    return None
+
+
+def _block_shapes(sources: Mapping[Path, str]) -> Counter[_Shape]:
+    return Counter(_shape(block) for path, source in sources.items() for block in terraform_blocks(path, source))
+
+
+def _comment_counts(sources: Mapping[Path, str]) -> Counter[str]:
+    return Counter(
+        comment for path, source in sources.items() if path.suffix == ".tf" for comment in comment_texts(source)
+    )
 
 
 def _unique_interfaces(parsed: Mapping[Path, tuple[Block, ...]]) -> bool:
@@ -88,42 +232,136 @@ def _unique_interfaces(parsed: Mapping[Path, tuple[Block, ...]]) -> bool:
     return all(count == 1 for count in declarations.values())
 
 
-def _source_moves(
-    path: Path, sources: Mapping[Path, str], selected: frozenset[Path], blocks: tuple[Block, ...]
-) -> list[tuple[Path, TextEdit]]:
-    source = sources[path]
-    if path.suffix != ".tf" or comment_locations(source):
-        return []
-    allowed = {finding.line for finding in CanonicalTerraformDeclarations().check(path, source)}
-    result: list[tuple[Path, TextEdit]] = []
-    for block in blocks:
-        if block.type not in {"variable", "output"} or block.line not in allowed or block.blocks:
-            continue
-        target = path.with_name("variables.tf" if block.type == "variable" else "outputs.tf")
-        if (
-            target not in selected
-            or target not in sources
-            or comment_locations(sources[target])
-            or not _compatible_lines(source=source, target=sources[target])
-        ):
-            continue
-        edit = _block_edit(source, block, blocks)
-        if edit is not None:
-            result.append((target, edit))
-    return result
+def _takes_more_blocks(source: str, blocks: tuple[Block, ...]) -> bool:
+    gaps = _gaps(source, blocks)
+    if gaps is None or has_generated_header(source):
+        return False
+    if not blocks:
+        return not comment_texts(source)
+    return not any(gap.after_previous or gap.alone or _heads_section(gap.leading) for gap in gaps[1:])
 
 
-def _apply_moves(sources: Mapping[Path, str], moves: Mapping[Path, list[tuple[Path, TextEdit]]]) -> dict[Path, str]:
-    updated = {
-        path: apply_edits(sources[path], (edit for _, edit in changes)) for path, changes in moves.items() if changes
-    }
+def _heads_section(comment: str) -> bool:
+    return _SECTION_LINE.search(comment) is not None
+
+
+def _source_plan(
+    source: _Source,
+    sources: Mapping[Path, str],
+    targets: Mapping[Path, KeepReason | None],
+    misplaced: Collection[int],
+    *,
+    keep_guards: bool,
+) -> _SourcePlan:
+    if (gaps := _gaps(source.text, source.blocks)) is None:
+        return _SourcePlan(
+            (), tuple(KeptDeclaration(source.path, line, KeepReason.SHARED_LINE) for line in sorted(misplaced))
+        )
+    moves: list[_Move] = []
+    kept: list[KeptDeclaration] = []
+    for run in _runs(source, gaps, misplaced):
+        reasons = [_block_refusal(source, item, sources, targets, keep_guards=keep_guards) for item in run.items]
+        comment_moves = run.clear and _comment_can_move(run, reasons, len(source.blocks))
+        for item, refused in zip(run.items, reasons, strict=True):
+            reason = refused or (None if comment_moves else KeepReason.UNCLEAR_COMMENT)
+            if reason is None:
+                moves.append(_Move(item.target, item.first_line, item.block.end_line))
+            else:
+                kept.append(KeptDeclaration(source.path, item.block.line, reason, item.target.name))
+    return _SourcePlan(tuple(moves), tuple(kept))
+
+
+def _block_refusal(
+    source: _Source,
+    candidate: _Candidate,
+    sources: Mapping[Path, str],
+    targets: Mapping[Path, KeepReason | None],
+    *,
+    keep_guards: bool,
+) -> KeepReason | None:
+    if (reason := targets[candidate.target]) is not None:
+        return reason
+    if keep_guards and candidate.block.blocks:
+        return KeepReason.GUARDED
+    if not _compatible_lines(source=source.text, target=sources[candidate.target]):
+        return KeepReason.LINE_ENDINGS
+    return None if _stands_alone(source.text, candidate.block, source.blocks) else KeepReason.SHARED_LINE
+
+
+def _runs(source: _Source, gaps: Sequence[_Gap], misplaced: Collection[int]) -> list[_Run]:
+    runs: list[_Run] = []
+    items: list[_Candidate] = []
+    comment, clear, heads_file = "", True, False
+    for index, (block, gap) in enumerate(zip((*source.blocks, None), gaps, strict=True)):
+        moves = block is not None and block.line in misplaced
+        if items and (not moves or gap.leading or gap.alone):
+            runs.append(_Run(tuple(items), comment, clear=clear and not gap.after_previous, heads_file=heads_file))
+            items = []
+        if block is None or not moves:
+            continue
+        if not items:
+            comment, clear, heads_file = gap.leading, not gap.alone, index == 0
+        items.append(_Candidate(block, gap.first_line, source.path.with_name(_TARGETS[block.type])))
+    return runs
+
+
+def _comment_can_move(run: _Run, reasons: Sequence[KeepReason | None], blocks: int) -> bool:
+    return not run.comment or (
+        not any(reasons)
+        and len({item.target for item in run.items}) == 1
+        and _FILE_COMMENT.search(run.comment) is None
+        and not _heads_section(run.comment)
+        and (not run.heads_file or len(run.items) == blocks)
+    )
+
+
+def _gaps(source: str, blocks: tuple[Block, ...]) -> tuple[_Gap, ...] | None:
+    lines = physical_lines(source, keepends=True)
+    comments = frozenset(line - 1 for line in suppression_comment_lines(source))
+    starts = (*(block.line - 1 for block in blocks), len(lines))
+    ends = (0, *(block.end_line for block in blocks))
+    code = {index for index, line in enumerate(lines) if line.strip() and index not in comments}
+    if any(start < end or not code.isdisjoint(range(end, start)) for end, start in zip(ends, starts, strict=True)):
+        return None
+    return tuple(_gap(lines, comments, end, start) for end, start in zip(ends, starts, strict=True))
+
+
+def _gap(lines: Sequence[str], comments: Collection[int], end: int, start: int) -> _Gap:
+    first = start
+    while start < len(lines) and first > end and first - 1 in comments:
+        first -= 1
+    others = [index for index in range(end, first) if index in comments]
+    return _Gap(end > 0 and end in others, bool(others), first, "".join(lines[first:start]))
+
+
+def _apply_moves(sources: Mapping[Path, str], moves: Mapping[Path, Sequence[_Move]]) -> dict[Path, str]:
+    updated: dict[Path, str] = {}
     fragments: dict[Path, list[str]] = defaultdict(list)
     for path, changes in moves.items():
-        for target, edit in changes:
-            fragments[target].append(sources[path][edit.start : edit.end])
+        lines = physical_lines(sources[path], keepends=True)
+        for move in changes:
+            fragments[move.target].append("".join(lines[move.first : move.last]))
+        updated[path] = _without(lines, changes)
     for target, bodies in fragments.items():
         updated[target] = _append_blocks(updated.get(target, sources[target]), bodies)
     return updated
+
+
+def _without(lines: Sequence[str], moves: Sequence[_Move]) -> str:
+    removed = {index for move in moves for index in range(move.first, move.last)}
+    kept: list[str] = []
+    for index, line in enumerate(lines):
+        if index in removed:
+            continue
+        beside_removed = index - 1 in removed
+        if beside_removed and not line.strip() and (not kept or not kept[-1].strip()):
+            removed.add(index)
+            continue
+        kept.append(line)
+    if len(lines) - 1 in removed:
+        while kept and not kept[-1].strip():
+            kept.pop()
+    return "".join(kept)
 
 
 def _append_blocks(content: str, bodies: Sequence[str]) -> str:
@@ -222,7 +460,7 @@ def _compatible_lines(*, source: str, target: str) -> bool:
     )
 
 
-def _block_edit(source: str, block: Block, siblings: tuple[Block, ...]) -> TextEdit | None:
+def _stands_alone(source: str, block: Block, siblings: tuple[Block, ...]) -> bool:
     lines = physical_lines(source, keepends=True)
     if (
         block.col != 1
@@ -233,18 +471,14 @@ def _block_edit(source: str, block: Block, siblings: tuple[Block, ...]) -> TextE
         )
         or not lines[block.end_line - 1].rstrip().endswith("}")
     ):
-        return None
-    start = sum(map(len, lines[: block.line - 1]))
-    end = sum(map(len, lines[: block.end_line]))
-    parsed = document_result(source[start:end])
-    if (
-        not isinstance(parsed, ParsedDocument)
-        or parsed.root.attributes
-        or len(parsed.root.blocks) != 1
-        or _shape(parsed.root.blocks[0]) != _shape(block)
-    ):
-        return None
-    return TextEdit(start, end, "")
+        return False
+    parsed = document_result("".join(lines[block.line - 1 : block.end_line]))
+    return (
+        isinstance(parsed, ParsedDocument)
+        and not parsed.root.attributes
+        and len(parsed.root.blocks) == 1
+        and _shape(parsed.root.blocks[0]) == _shape(block)
+    )
 
 
 def _shape(block: Block) -> _Shape:
