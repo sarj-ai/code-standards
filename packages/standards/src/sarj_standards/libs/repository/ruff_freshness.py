@@ -135,8 +135,8 @@ def synchronize_issue(
             repository,
             "--state",
             "all",
-            "--limit",
-            "100",
+            "--search",
+            f'"{_ISSUE_TITLE}" in:title sort:created-desc',
             "--json",
             "number,title,state",
         )
@@ -144,11 +144,13 @@ def synchronize_issue(
     if listed.returncode != 0:
         raise OSError(listed.stderr.strip() or "gh issue list failed")
     issues = _GithubIssueRecords.model_validate_json(listed.stdout).root
-    existing = _matching_issue(issues)
+    matching = _matching_issues(issues)
+    unresolved = tuple(issue for issue in matching if issue.state == "OPEN")
     if result.current:
-        if existing is not None and existing.state == "OPEN":
-            _run_gh(runner, "issue", "close", str(existing.number), "--repo", repository, "--reason", "completed")
+        for issue in unresolved:
+            _run_gh(runner, "issue", "close", str(issue.number), "--repo", repository, "--reason", "completed")
         return
+    existing = next(iter(unresolved or matching), None)
     body = "\n".join(
         (
             f"Latest stable Ruff: `{result.latest}`.",
@@ -167,16 +169,16 @@ def synchronize_issue(
             _run_gh(runner, "issue", "reopen", str(existing.number), "--repo", repository)
 
 
-def _matching_issue(
+def _matching_issues(
     issues: Sequence[  # sarj-noqa: SARJ528 -- Preserve raw rows from the existing JSON RootModel.
         dict[str, object]
     ],
-) -> Issue | None:
-    for item in issues:
-        number = item.get("number")
-        if item.get("title") == _ISSUE_TITLE and type(number) is int:
-            return Issue(number, text_field(item, "state") or "")
-    return None
+) -> tuple[Issue, ...]:
+    return tuple(
+        Issue(number, text_field(item, "state") or "")
+        for item in issues
+        if item.get("title") == _ISSUE_TITLE and type(number := item.get("number")) is int
+    )
 
 
 def _run_gh(runner: CommandRunner, *arguments: str) -> None:

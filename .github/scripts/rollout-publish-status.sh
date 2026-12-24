@@ -3,7 +3,7 @@ set -euo pipefail
 title="[Standards rollout] $VERSION"
 log="$RUNNER_TEMP/standards-rollout.log"
 body="$RUNNER_TEMP/standards-rollout-issue.md"
-issues="$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --limit 100 --json number,title,state)"
+issues="$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search "\"$title\" in:title" --json number,title,state)"
 issue_number="$(jq -r --arg title "$title" '[.[] | select(.title == $title)][0].number // empty' <<<"$issues")"
 issue_state="$(jq -r --arg title "$title" '[.[] | select(.title == $title)][0].state // empty' <<<"$issues")"
 

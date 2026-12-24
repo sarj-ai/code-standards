@@ -644,8 +644,8 @@ def test_rollout_publish_status_executes_durable_issue_transitions(
         environment["GITHUB_REPOSITORY"],
         "--state",
         "all",
-        "--limit",
-        "100",
+        "--search",
+        '"[Standards rollout] 8.39.0" in:title',
         "--json",
         "number,title,state",
     ]
