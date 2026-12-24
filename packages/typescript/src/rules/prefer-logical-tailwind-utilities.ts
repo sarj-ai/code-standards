@@ -68,7 +68,7 @@ const CENTERING_TRANSLATES: ReadonlyMap<string, RegExp> = new Map(
   ]),
 );
 
-// Popper sides and measured offsets are physical positions, so they must not mirror in RTL.
+// A popper side and a custom property named for a side are physical, so they must not mirror in RTL.
 const SIDE_VARIANT_RE = /data-(?:\[side=|side=)(?:left|right)\]/u;
 const MEASURED_VALUE = String.raw`(?:\(--(?:[\w-]+-)?SIDE\)|\[var\(--(?:[\w-]+-)?SIDE\)\])`;
 const MEASURED_INSETS = (["left", "right"] as const).map((side) => {
@@ -138,12 +138,13 @@ function isCenteringOffset(variant: string, base: string, tokens: readonly strin
   );
 }
 
-function isMeasuredInset(variant: string, base: string, tokens: readonly string[]): boolean {
+function isPhysicalInset(variant: string, base: string, tokens: readonly string[]): boolean {
   const inset = base.replace(/^!?-?|!$/gu, "");
   const measured = MEASURED_INSETS.find(({ side }) => inset.startsWith(`${side}-`));
   if (measured === undefined) return false;
   return (
     measured.inset.test(inset) ||
+    tokens.some((token) => SIDE_VARIANT_RE.test(tailwindVariantPrefix(token))) ||
     (tokens.some((token) => token.startsWith(variant) && measured.translate.test(token.slice(variant.length))) &&
       !tokens.some((token) => DIRECTION_TRANSLATE_RE.test(token)))
   );
@@ -251,7 +252,7 @@ export default defineRule({
           allowed?.has(base) ||
           SIDE_VARIANT_RE.test(variant) ||
           isCenteringOffset(variant, base, tokens) ||
-          isMeasuredInset(variant, base, tokens)
+          isPhysicalInset(variant, base, tokens)
         )
           continue;
         const replacement = replacementFor(utility, checkInsets);

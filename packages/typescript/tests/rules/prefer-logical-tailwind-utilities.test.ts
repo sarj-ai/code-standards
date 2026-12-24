@@ -42,6 +42,7 @@ RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
       "data-[side=left]:-right-1 data-[side=right]:-left-1!",
       "group-data-[side=left]:border-r",
       "[[data-side=left][data-collapsible=offcanvas]_&]:-right-2",
+      "data-[side=left]:-right-4 after:left-full",
       "left-(--highlight-left)",
       "right-[var(--right)]",
       "left-0 translate-x-(--active-tab-left)",
@@ -96,6 +97,7 @@ RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
       ],
     },
     ...[
+      ["data-[side=left]:-right-4 ml-2", "data-[side=left]:-right-4 ms-2"],
       ["data-[side=top]:left-1", "data-[side=top]:start-1"],
       ["left-(--at)", "start-(--at)"],
       ["left-(--gap-right)", "start-(--gap-right)"],

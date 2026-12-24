@@ -15607,7 +15607,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-logical-tailwind-utilities": {
-      "sourceSha256": "5f41084d36f07b698eb364a2604426466796036336adb20cd8a04b41643bce67",
+      "sourceSha256": "acf4d3ccebe6e6851c0d6bc5a8eb76232aaba8e84122cf901c83fbeafd81f016",
       "examples": [
         {
           "expectedCount": 0,
