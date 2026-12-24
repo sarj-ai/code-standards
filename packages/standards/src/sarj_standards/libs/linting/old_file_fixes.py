@@ -73,6 +73,8 @@ class _Candidate:
         return replace(self, fixed=fixer.fix(self.path, self.source, self.rules)) if self.rules else self
 
     def with_fixable_rules(self, fixer: PythonFixer) -> Self:
+        if not self.with_fixes(fixer).changed:
+            return replace(self, rules=())
         return replace(
             self,
             rules=tuple(rule for rule in self.rules if fixer.fix(self.path, self.source, (rule,)) != self.source),
