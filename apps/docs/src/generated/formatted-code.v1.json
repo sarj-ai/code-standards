@@ -29046,7 +29046,7 @@
       "optionsSchemaSource": null
     },
     "python:no-pydantic-validation-opt-out": {
-      "sourceSha256": "53b50ec8e4b03b2dc5a5ae1c8528dda9c51d8990d6f95dcf1b4209fa9eddb1bb",
+      "sourceSha256": "09812cce58552dd73ea26fb2be3c83e03196644de3baf2d5d010051ca47e771d",
       "examples": [
         {
           "expectedCount": 0,

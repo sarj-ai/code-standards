@@ -28,6 +28,7 @@ _FIELDS = frozenset({"pydantic.Field", "pydantic.fields.Field"})
 _STRICT = frozenset({"pydantic.Strict", "pydantic.types.Strict"})
 _VALIDATE_CALL = frozenset({"pydantic.validate_call", "pydantic.validate_call_decorator.validate_call"})
 _ADAPTERS = frozenset({"pydantic.TypeAdapter", "pydantic.type_adapter.TypeAdapter"})
+_JSON_VALUES = frozenset({"pydantic.JsonValue", "pydantic.types.JsonValue"})
 _ANNOTATED = frozenset({"typing.Annotated", "typing_extensions.Annotated"})
 _TYPING_UNIONS = frozenset(
     f"{module}.{name}" for module in ("typing", "typing_extensions") for name in ("Optional", "Union")
@@ -199,7 +200,7 @@ def _diagnostic(context: PythonFileContext, node: ast.expr, code: str, message: 
 
 
 def _factory_opt_out(call: ast.Call, context: PythonFileContext) -> str | None:
-    qualified = _import_name(call.func, context)
+    qualified = _import_name(_generic_origin(call.func), context)
     explicit_lax = _is_false(_keyword(call, "strict"))
     if (
         qualified in _FIELDS
@@ -229,6 +230,10 @@ def _factory_opt_out(call: ast.Call, context: PythonFileContext) -> str | None:
     return None
 
 
+def _generic_origin(callee: ast.expr) -> ast.expr:
+    return callee.value if isinstance(callee, ast.Subscript) else callee
+
+
 def _is_false(node: ast.expr | None) -> bool:
     match node:
         case ast.Constant(value=False):
@@ -252,8 +257,11 @@ def _config_superseded(call: ast.Call, context: PythonFileContext) -> bool:
                     return False
         case ast.keyword(arg="config") as keyword:
             match context.parents.get(keyword):
-                case ast.Call(func=func):
-                    return _import_name(func, context) in _VALIDATE_CALL | _ADAPTERS
+                case ast.Call(func=func) as owner:
+                    qualified = _import_name(_generic_origin(func), context)
+                    return qualified in _VALIDATE_CALL or (
+                        qualified in _ADAPTERS and _lax_adapter_schema(owner, context)
+                    )
                 case _:
                     return False
         case _:
@@ -578,8 +586,7 @@ def _strict_adapter_uses(call: ast.Call, context: PythonFileContext) -> bool:
 
 
 def _same_json_validation(adapter: ast.Call, context: PythonFileContext) -> bool:
-    config = _keyword(adapter, "config")
-    if config is not None and not (isinstance(config, ast.Constant) and config.value is None):
+    if not _keeps_json_strings(_keyword(adapter, "config"), context):
         return False
     builtins = context.imports.builtin_is_unshadowed
     pending = [_adapter_schema(adapter, context)]
@@ -595,9 +602,23 @@ def _same_json_validation(adapter: ast.Call, context: PythonFileContext) -> bool
                 builtins("dict") and builtins("str")
             ):
                 pending.append(value)
+            case ast.Name() | ast.Attribute() as leaf if _import_name(leaf, context) in _JSON_VALUES:
+                continue
             case _:
                 return False
     return True
+
+
+def _keeps_json_strings(config: ast.expr | None, context: PythonFileContext) -> bool:
+    match config:
+        case None | ast.Constant(value=None):
+            return True
+        case ast.Call(keywords=keywords):
+            return config_strictness(config, context) is Strict.UNSET and all(
+                keyword.arg != "coerce_numbers_to_str" for keyword in keywords
+            )
+        case _:
+            return False
 
 
 def _safe_adapter_use(receiver: ast.expr, context: PythonFileContext, *, json_validation_is_strict: bool) -> bool:
@@ -634,7 +655,7 @@ def _lax_validation_call(call: ast.Call, target: ast.Attribute, context: PythonF
             pass
     match receiver:
         case ast.Call(func=func) as adapter if target.attr in _ADAPTER_VALIDATORS:
-            return _import_name(func, context) in _ADAPTERS and (
+            return _import_name(_generic_origin(func), context) in _ADAPTERS and (
                 target.attr != "validate_json" or not _same_json_validation(adapter, context)
             )
         case ast.Call(func=func):
