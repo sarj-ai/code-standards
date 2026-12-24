@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import base64
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -61,6 +62,36 @@ def test_newer_managed_pr_blocks_stale_rollout(requested: str, desired: str) -> 
     assert "downgrade" in outcome.detail
     assert desired in outcome.detail
     assert len(runner.commands) == 1
+
+
+def manifest_payload(contents: str) -> str:
+    return json.dumps({"content": base64.b64encode(contents.encode()).decode()})
+
+
+@pytest.mark.parametrize(
+    "pull",
+    [
+        "[]",
+        pull_payload(rollout.desired_marker("8.9.0")),
+        pull_payload(rollout.desired_marker("8.10.0") + "\n" + rollout.VERIFICATION_FAILED_MARKER),
+    ],
+    ids=["no-pull", "older-pull", "failed-pull"],
+)
+@pytest.mark.parametrize("adopted", ["8.10.0", "8.11.0"])
+def test_consumer_at_or_past_the_requested_release_is_left_alone(adopted: str, pull: str) -> None:
+    runner = FakeRolloutRunner([(0, pull), (0, manifest_payload(f'bundle = "{adopted}"'))])
+
+    outcome = rollout.apply_one(consumer(), "8.10.0", runner)
+
+    assert outcome.state is rollout.OutcomeState.ALREADY_CURRENT
+    assert not any(command[:3] == ("gh", "repo", "clone") for command in runner.commands)
+
+
+@pytest.mark.parametrize("manifest", ['bundle = "8.9.0"', 'bundle = "unreadable"', "not toml"])
+def test_consumer_behind_or_unreadable_still_needs_the_release(manifest: str) -> None:
+    runner = FakeRolloutRunner([(0, "[]"), (0, manifest_payload(manifest)), (0, "[]")])
+
+    assert rollout.status_one(consumer(), "8.10.0", runner).state is not rollout.OutcomeState.ALREADY_CURRENT
 
 
 @pytest.mark.parametrize("dry_run", [False, True])

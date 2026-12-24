@@ -4,9 +4,9 @@ name: Standards rollout
 # rollout failure is visible here and in a durable issue, but can never change
 # the conclusion of the release or release-tags workflows.
 on:
-  # release-tags dispatches a rollout for each published release; this run
-  # every four hours reconciles managed PRs and picks up releases whose
-  # dispatch deferred.
+  # release-tags dispatches a rollout when a release finishes a group of ten;
+  # this run every four hours reconciles managed PRs and picks up upgrades
+  # whose dispatch deferred.
   schedule:
     - cron: '37 */4 * * *'
   workflow_dispatch:
@@ -120,7 +120,9 @@ jobs:
           retention-days: 7
 
   # Consumers share no state during apply, so each one runs in its own job and
-  # the fleet takes as long as its slowest consumer instead of their sum.
+  # the fleet takes as long as its slowest consumer instead of their sum. A
+  # scheduled leg runs the controller from the release it applies, because it
+  # checks the result against its own bundled files.
   rollout:
     needs: plan
     if: needs.plan.outputs.plan_status == '0' && needs.plan.outputs.consumers != '[]'
@@ -138,12 +140,12 @@ jobs:
           egress-policy: audit
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.sha }}
+          ref: ${{ github.event_name == 'schedule' && format('refs/tags/standards-v{0}', needs.plan.outputs.version) || github.sha }}
           fetch-depth: 0
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: '0.14.0'
+          version-file: packages/standards/uv.toml
           enable-cache: true
           cache-dependency-glob: 'packages/**/uv.lock'
       - name: Install the pinned mise bootstrap
