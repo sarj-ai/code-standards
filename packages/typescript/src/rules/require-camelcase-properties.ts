@@ -40,7 +40,7 @@ export default defineRule({
     defaultOptions: [],
     messages: {
       requireCamelcaseProperty:
-        "Property `{{name}}` must use camelCase outside an external contract.",
+        "Property `{{name}}` must use camelCase. If an external contract fixes this name, quote it.",
     },
   },
   createOnce(context) {

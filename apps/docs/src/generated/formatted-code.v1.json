@@ -19067,7 +19067,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"components\": {\n      \"items\": {\n        \"additionalProperties\": false,\n        \"properties\": {\n          \"export\": { \"minLength\": 1, \"type\": \"string\" },\n          \"module\": { \"minLength\": 1, \"type\": \"string\" }\n        },\n        \"required\": [\"module\", \"export\"],\n        \"type\": \"object\"\n      },\n      \"type\": \"array\"\n    },\n    \"iconModules\": {\n      \"description\": \"Module names whose imported components count as icons.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:require-camelcase-properties": {
-      "sourceSha256": "b391fc69e88e62e60400365203891d7e3f1e2b438f529712417f80c7a1dd6e4b",
+      "sourceSha256": "8c62914e8a09aba001b02d8905a4b4d2114529bce08baf8a45ed156e06a55a68",
       "examples": [
         {
           "expectedCount": 0,
@@ -19085,6 +19085,21 @@
           "title": "Use camelCase for an application-facing return shape"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/filters.ts",
+              "source": "export function userIds(filters: Record<string, string>) {\n  return filters[\"user_ids\"];\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/filters.ts",
+          "id": "quoted-query-key",
+          "outcome": "accept",
+          "scenarioId": "query-key",
+          "title": "Quote a URL query key"
+        },
+        {
           "expectedCount": 2,
           "files": [
             {
@@ -19098,6 +19113,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Use application casing on an application return type"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/filters.ts",
+              "source": "export function userIds(filters: Record<string, string>) {\n  return filters.user_ids;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/filters.ts",
+          "id": "unquoted-query-key",
+          "outcome": "reject",
+          "scenarioId": "query-key",
+          "title": "Read a URL query key with a dot"
         }
       ],
       "optionsSchemaSource": null
