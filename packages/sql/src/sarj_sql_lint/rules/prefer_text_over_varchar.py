@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from functools import lru_cache
 from itertools import chain
 import re
@@ -27,6 +27,13 @@ from sarj_sql_lint.rule_base import (
     redirect_to_model,
     source_location,
 )
+from sarj_sql_lint.rules._later_checks import is_retyped_or_dropped_later
+from sarj_sql_lint.rules._schema_invariants import (
+    clean_column_key,
+    column_source_offset,
+    is_authored_postgres_migration,
+    parse_migration_schema,
+)
 
 
 if TYPE_CHECKING:
@@ -34,9 +41,12 @@ if TYPE_CHECKING:
 
 
 PATTERN = re.compile(
-    r'(?P<type>\b(?:VARCHAR|CHARACTER\s+VARYING))"?\s*\(',
+    r'(?P<type>\b(?:VARCHAR|CHAR(?:ACTER)?\s+VARYING))"?\s*\(',
     re.IGNORECASE,
 )
+
+
+_COLUMN_SEPARATORS = frozenset(",;(")
 
 
 @lru_cache(maxsize=8)
@@ -59,6 +69,32 @@ def _non_type_name_spans(source: str) -> tuple[tuple[int, int], ...] | None:
     return tuple(sorted(spans))
 
 
+def _retired_types(path: Path, source: str, types: list[int]) -> set[int]:
+    if not types or not is_authored_postgres_migration(path, source):
+        return set()
+    schema = parse_migration_schema(source)
+    declared = [(table, column) for table in schema.tables for column in table.column_order]
+    retired: set[int] = set()
+    for declaration, column in chain(declared, ((added, added.column) for added in schema.added_columns)):
+        if not _is_bounded_varchar(column.kind):
+            continue
+        begin = column_source_offset(declaration.offset, column)
+        index = bisect_left(types, begin)
+        if index == len(types) or not _COLUMN_SEPARATORS.isdisjoint(source[begin : types[index]]):
+            continue
+        if is_retyped_or_dropped_later(path, source, declaration, clean_column_key(column)):
+            retired.add(types[index])
+    return retired
+
+
+def _is_bounded_varchar(kind: exp.Expr | None) -> bool:
+    return (
+        isinstance(kind, exp.DataType)
+        and kind.is_type(exp.DataType.Type.VARCHAR)
+        and any(isinstance(item, exp.DataTypeParam) for item in kind.iter_expressions())
+    )
+
+
 def _catalog_varchar(datatype: exp.DataType | None) -> bool:
     kind = None if datatype is None else datatype.args.get("kind")
     if not isinstance(kind, exp.Dot):
@@ -78,7 +114,7 @@ class PreferTextOverVarchar(Rule):
     documentation = RuleDocumentation(
         summary="VARCHAR(n) — use TEXT (+ CHECK length if needed).",
         rationale="PostgreSQL gives VARCHAR(n) no storage or performance advantage, while its length cap obscures a business constraint.",
-        remediation="Use TEXT and express a real maximum length with an explicit CHECK constraint when needed.",
+        remediation="Use TEXT and express a real maximum length with an explicit CHECK constraint when needed. When the migration has already run, leave it unchanged and convert the column with ALTER TABLE ... ALTER COLUMN ... TYPE TEXT in a new migration.",
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.SAFE,
         limitations=(
@@ -86,6 +122,7 @@ class PreferTextOverVarchar(Rule):
             "Autofix only replaces an exact short ordinary ASCII literal's canonical pg_catalog.varchar(n) cast when an existing direct pg_catalog.text cast already owns its result. Positive valid bounds must preserve every input character; columns, overlength strings, custom types, escaped literals and absent outer text boundaries remain manual.",
             "MySQL and SQLite sources are excluded because their VARCHAR behavior differs.",
             "Complete parseable PostgreSQL statements distinguish bounded builtin types from function names and custom schema types, including exact lower-case quoted varchar and pg_catalog qualification. Fragments and unsupported procedural syntax retain unquoted lexical detection.",
+            "A CREATE TABLE or ADD COLUMN declaration is accepted when a later migration under the same migrations directory changes that column's type or drops the column or table; a new VARCHAR(n) type is reported where it is written. Table renames and SET SCHEMA are followed; column renames, dynamic SQL and files over 1 MB are not.",
         ),
         examples={
             "safe-literal-under-text-boundary": RuleExample(
@@ -149,7 +186,7 @@ class PreferTextOverVarchar(Rule):
         if not is_postgres(source):
             return []
 
-        diags: list[Diagnostic] = []
+        types: list[int] = []
         masked = mask_sql_literals_and_comments(source, mask_dollar_literals=True)
         candidates = tuple(PATTERN.finditer(masked))
         non_types = _non_type_name_spans(source) if candidates else None
@@ -164,17 +201,20 @@ class PreferTextOverVarchar(Rule):
             preceding = bisect_right(starts, start) - 1
             if non_types is not None and preceding >= 0 and start < non_types[preceding][1]:
                 continue
-            location = source_location(source, start)
-            diags.append(
-                Diagnostic(
-                    path=path,
-                    line=location.line,
-                    col=location.column,
-                    code=self.code,
-                    message=(
-                        "Use TEXT (+ CHECK length if needed) — VARCHAR(n) has "
-                        "no benefit in Postgres and hides a business rule in DDL."
-                    ),
-                )
-            )
+            types.append(start)
+        retired = _retired_types(path, source, types)
+        diags = [self._diagnostic(path, source, start) for start in types if start not in retired]
         return redirect_to_model(diags, model_owned=model_owned)
+
+    def _diagnostic(self, path: Path, source: str, start: int) -> Diagnostic:
+        location = source_location(source, start)
+        return Diagnostic(
+            path=path,
+            line=location.line,
+            col=location.column,
+            code=self.code,
+            message=(
+                "Use TEXT (+ CHECK length if needed) — VARCHAR(n) has "
+                "no benefit in Postgres and hides a business rule in DDL."
+            ),
+        )

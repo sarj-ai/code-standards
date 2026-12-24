@@ -147,7 +147,7 @@ def test_generated_migration_is_redirected_not_silenced(tmp_path: Path) -> None:
     assert "schema.prisma" in diags[0].message
 
 
-@pytest.mark.parametrize("type_name", ["VARCHAR", "CHARACTER\nVARYING"])
+@pytest.mark.parametrize("type_name", ["VARCHAR", "CHARACTER\nVARYING", "CHAR VARYING"])
 def test_flags_multiline_length_limited_type(type_name: str) -> None:
     source = f"CREATE TABLE users (\n  name {type_name}\n  /* maximum length */ (255) NOT NULL\n);"
     [finding] = _check(source)
@@ -189,3 +189,59 @@ def test_proven_quoted_and_catalog_bounded_builtins_report(type_name: str) -> No
 def test_bounded_builtin_location_survives_identifiers_functions_and_unicode(source: str) -> None:
     [finding] = _check(source)
     assert (finding.line, finding.col) == (1, source.index("VARCHAR") + 1)
+
+
+_DECLARATIONS = (
+    "CREATE TABLE job (id UUID, name VARCHAR(50) NOT NULL DEFAULT 'a'::VARCHAR(9));",
+    "ALTER TABLE job ADD COLUMN size INTEGER, ADD COLUMN name CHARACTER VARYING(50) DEFAULT 'a'::VARCHAR(9);",
+)
+
+
+@pytest.mark.parametrize("declaration", _DECLARATIONS)
+@pytest.mark.parametrize(
+    "later",
+    [
+        ("ALTER TABLE public.job ALTER COLUMN size TYPE BIGINT, ALTER name SET DATA TYPE TEXT USING name::TEXT;",),
+        ("ALTER TABLE job RENAME TO task;", "ALTER TABLE task ALTER COLUMN name TYPE TEXT;"),
+        ("ALTER TABLE job SET SCHEMA old;", "ALTER TABLE IF EXISTS old.job ALTER COLUMN name TYPE TEXT;"),
+        ("DO $$ BEGIN IF TRUE THEN ALTER TABLE job ALTER COLUMN name TYPE TEXT; END IF; END $$;",),
+        ("ALTER TABLE job DROP COLUMN name;",),
+        ("DROP TABLE job;",),
+    ],
+)
+def test_accepts_a_column_type_that_a_later_migration_replaces(
+    tmp_path: Path, declaration: str, later: tuple[str, ...]
+) -> None:
+    [cast] = _check_migrations(tmp_path, declaration, later)
+    assert cast.col == declaration.rindex("VARCHAR") + 1
+
+
+@pytest.mark.parametrize("declaration", _DECLARATIONS)
+@pytest.mark.parametrize(
+    "later",
+    [
+        "ALTER TABLE job ALTER COLUMN title TYPE TEXT;",
+        "ALTER TABLE task ALTER COLUMN name TYPE TEXT;",
+        "ALTER TABLE old.job ALTER COLUMN name TYPE TEXT;",
+        "ALTER TABLE job ALTER COLUMN name SET NOT NULL;",
+        "SELECT 1;\n-- migrate:down\nALTER TABLE job ALTER COLUMN name TYPE TEXT;",
+    ],
+)
+def test_reports_a_column_type_that_no_later_migration_replaces(tmp_path: Path, declaration: str, later: str) -> None:
+    assert len(_check_migrations(tmp_path, declaration, (later,))) == 2
+
+
+@pytest.mark.parametrize("replaced", ["CHAR VARYING(50)", '"VARCHAR"(50)'], ids=["char-varying", "custom-type"])
+def test_reports_the_next_column_when_only_the_first_is_replaced(tmp_path: Path, replaced: str) -> None:
+    declaration = f"CREATE TABLE job (name {replaced}, title VARCHAR(9));"
+    [finding] = _check_migrations(tmp_path, declaration, ("ALTER TABLE job ALTER COLUMN name TYPE TEXT;",))
+    assert finding.col == declaration.rindex("VARCHAR") + 1
+
+
+def _check_migrations(tmp_path: Path, declaration: str, later: tuple[str, ...]) -> list[Diagnostic]:
+    migrations = tmp_path / "migrations"
+    migrations.mkdir()
+    for index, source in enumerate((declaration, *later), start=2):
+        (migrations / f"{index:03}_job.sql").write_text(f"-- migrate:up\n{source}\n", encoding="utf-8")
+    path = migrations / "002_job.sql"
+    return PreferTextOverVarchar().check(path, path.read_text(encoding="utf-8"))
