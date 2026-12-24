@@ -70,7 +70,7 @@ def reopened_pull(version: str = VERSION) -> dict[str, JsonValue]:
         "isCrossRepository": False,
         "headRepository": {"name": "consumer"},
         "headRepositoryOwner": {"login": "example"},
-        "body": closed_pull(version)["body"],
+        "body": f"{closed_pull(version)['body']}\nHead: `{'a' * 40}`.",
     }
 
 

@@ -17,7 +17,7 @@ def consumer() -> rollout.Consumer:
     return rollout.Consumer("Consumer", "example/consumer", "main", ("true",), auto_merge=True)
 
 
-def pull_payload(markers: str, *, head_sha: str = "a" * 40) -> str:
+def pull_payload(markers: str, *, head_sha: str = "a" * 40, described_head_sha: str | None = None) -> str:
     return json.dumps(
         [
             {
@@ -27,7 +27,9 @@ def pull_payload(markers: str, *, head_sha: str = "a" * 40) -> str:
                 "headRefName": "standards-rollout/current",
                 "headRefOid": head_sha,
                 "baseRefName": "main",
-                "body": rollout.pr_marker(consumer(), "8.2.1") + "\n" + markers,
+                "body": (
+                    f"{rollout.pr_marker(consumer(), '8.2.1')}\n{markers}\nHead: `{described_head_sha or head_sha}`."
+                ),
             }
         ]
     )
@@ -141,13 +143,19 @@ def test_same_version_verification_failure_still_retries() -> None:
 CONTROLLER_SHA = "e" * 40
 
 
-def failed_verification_runner(*, live_base_sha: str, controller_sha: str = CONTROLLER_SHA) -> FakeRolloutRunner:
+def failed_verification_runner(
+    *,
+    live_base_sha: str,
+    controller_sha: str = CONTROLLER_SHA,
+    verification_marker: str = rollout.VERIFICATION_FAILED_MARKER,
+    described_head_sha: str | None = None,
+) -> FakeRolloutRunner:
     verified_base_sha, tree_sha = "b" * 40, "c" * 40
     markers = "\n".join(
         (
             rollout.desired_marker("8.2.1"),
             f"{rollout.CONTROLLER_MARKER_PREFIX}={controller_sha} -->",
-            rollout.VERIFICATION_FAILED_MARKER,
+            verification_marker,
         )
     )
     commit = json.dumps(
@@ -158,7 +166,7 @@ def failed_verification_runner(*, live_base_sha: str, controller_sha: str = CONT
     )
     return FakeRolloutRunner(
         [
-            (0, pull_payload(markers)),
+            (0, pull_payload(markers, described_head_sha=described_head_sha)),
             (0, commit),
             (0, json.dumps({"object": {"type": "commit", "sha": live_base_sha}})),
         ]
@@ -172,6 +180,20 @@ def test_failed_verification_on_unchanged_inputs_is_not_replanned(monkeypatch: p
     assert outcome.state is rollout.OutcomeState.BLOCKED
     assert outcome.detail == rollout.VERIFICATION_UNCHANGED_DETAIL
     assert rollout.pending_matrix((outcome,)) == []
+
+
+@pytest.mark.parametrize("verification_marker", ["", rollout.VERIFICATION_FAILED_MARKER])
+def test_a_body_that_describes_an_older_head_is_replanned(
+    monkeypatch: pytest.MonkeyPatch, verification_marker: str
+) -> None:
+    monkeypatch.setenv("GITHUB_SHA", CONTROLLER_SHA)
+    runner = failed_verification_runner(
+        live_base_sha="b" * 40, verification_marker=verification_marker, described_head_sha="d" * 40
+    )
+
+    outcome = rollout.status_one(consumer(), "8.2.1", runner)
+
+    assert rollout.pending_matrix((outcome,)) == [{"name": consumer().name, "identity": consumer().identity}]
 
 
 def test_failed_verification_is_replanned_after_the_consumer_base_moves(monkeypatch: pytest.MonkeyPatch) -> None:
