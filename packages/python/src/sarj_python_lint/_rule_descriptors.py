@@ -24,6 +24,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-unused-private-default"),
+        module="sarj_python_lint.rules.no_unused_private_default",
+        class_name="NoUnusedPrivateDefault",
+        code="SARJ807",
+        description="Leave out the default of a private function's parameter when every call passes a value.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("pytest-large-table-as-cases"),
         module="sarj_python_lint.rules.pytest_large_table_as_cases",
         class_name="PytestLargeTableAsCases",

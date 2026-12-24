@@ -6672,6 +6672,14 @@
       "state": "pending",
       "evidence": "Run on every tracked Python file of three consumer repositories: 32 findings (26, 0 and 6), all read: each first arm only hands the matched value back, and the second arm branches or goes on after the match. Four blind readers, two per site, compared 40 rewrites, 20 of them of the reported shape. Both readers preferred the guard at 18 of those 20. Where the second arm is one short return, or binds a field for later, they mostly saw no difference, so those stay silent. No finding in this repository.",
       "outcome": "Introduce at WARNING with a suggested edit. Evaluate error promotion after consumers are clean."
+    },
+    {
+      "task": "rule-audit/python/no-unused-private-default",
+      "family": "python",
+      "ruleId": "no-unused-private-default",
+      "state": "pending",
+      "evidence": "Run on every tracked Python file of three consumer repositories: 97 findings (68, 23 and 6). For each one, every direct call in the file passes the parameter and no other Python file imports, reads, patches or names the function. After the defaults were deleted, a separate reviewer matched every call in the three repositories and found none that leaves the argument out.",
+      "outcome": "Introduce at WARNING with a suggested edit. Evaluate error promotion after consumers and this repository are clean."
     }
   ]
 }
