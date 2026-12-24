@@ -498,13 +498,13 @@ def analyze_external(
     )
     if parallel:
         with ThreadPoolExecutor(
-            max_workers=1,
-            thread_name_prefix="react-doctor",
+            max_workers=2,
+            thread_name_prefix="external",
             initializer=initialize_process_cancellation,
             initargs=(current_cancellation(),),
         ) as worker:
             react_doctor = worker.submit(react_doctor_reports)
-            reports = [*source_reports(), *react_doctor.result()]
+            reports = [*source_reports(worker=worker), *react_doctor.result()]
     else:
         reports = [*source_reports(), *react_doctor_reports()]
     if policy is None:
@@ -543,9 +543,11 @@ def _source_reports(
     security_selection: RuleSelection | None,
     python_type_check: bool,
     typescript: bool,
+    worker: ThreadPoolExecutor | None = None,
 ) -> list[ToolReport]:
     typescript_enabled = typescript and (capabilities is None or TYPESCRIPT_CAPABILITY in capabilities)
-    typescript_reports = _typescript_reports(
+    typescript_reports = partial(
+        _typescript_reports,
         routed.typescript,
         contained,
         root=root,
@@ -555,6 +557,11 @@ def _source_reports(
         enabled=typescript_enabled,
         request=_oxlint_request(rule_ids, upstream_rules),
         pass_on_unpruned_suppressions=pass_on_unpruned_suppressions,
+    )
+    collect_typescript = (
+        partial(tuple[ToolReport, ...], typescript_reports())
+        if worker is None
+        else worker.submit(typescript_reports).result
     )
     reports: list[ToolReport] = []
     reports.extend(
@@ -633,6 +640,7 @@ def _source_reports(
             policy=policy,
         )
     )
+    typescript_results = collect_typescript()
     reports.extend(
         _quality_reports(root, capabilities=capabilities, policy=policy, trust=normalized_trust, runner=execute)
     )
@@ -640,7 +648,7 @@ def _source_reports(
         from .devops_schema import analyze_source_schemas  # ruff: ignore[import-outside-top-level] -- schema validation is a selected local runtime adapter.
 
         reports.extend(analyze_source_schemas(root=root, paths=tuple(routed.text)))
-    reports.extend(typescript_reports)
+    reports.extend(typescript_results)
     reports.extend(
         _stylesheet_reports(
             routed.css,
