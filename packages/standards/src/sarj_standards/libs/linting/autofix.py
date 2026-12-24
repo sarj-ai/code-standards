@@ -25,6 +25,8 @@ if TYPE_CHECKING:
     from sarj_standards.libs.adoption.lifecycle import Command
     from sarj_standards.libs.diagnostics import AnalysisReport
 
+    from .old_file_fixes import OldFileFixes, RefusedFile
+
 
 REFUSED_MODULE: Final = (
     "its .tf files read other files, run a provisioner or use an external data source, so an edit to them could "
@@ -85,6 +87,7 @@ class FixResult:
     changed: tuple[Path, ...]
     refused_modules: tuple[Path, ...] = ()
     only_missing_tools: tuple[str, ...] = ()
+    refused_files: tuple[RefusedFile, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,12 +128,22 @@ def run(
     policy = Policy.from_manifest(root, adopted)
     selection = _selection(root, paths, policy=policy, default_scope=default_scope)
     selected = selection.formatter
+    layout_only = format_only_paths
     format_only_paths |= _historical_paths(root, selected)
     targets = tuple(Path(path) for path in selected)
     transaction.validate_targets(root, targets)
     originals = {path: path.read_bytes() for path in targets}
+    every_rule = policy
     if rules:
         policy = _only_rules(policy, selection.native, rules)
+    old_files = _old_file_fixes(
+        root,
+        selection.native,
+        policy=every_rule,
+        fixable=policy,
+        adopted=adopted,
+        old=format_only_paths - layout_only if staged else None,
+    )
     native = apply_native_fixes(
         root,
         tuple(path for path in selection.native if policy.relative(path) not in format_only_paths),
@@ -138,6 +151,9 @@ def run(
         staged=staged,
         terraform=adopted is None or "terraform" in adopted.enabled_capabilities,
     )
+    changes = tuple(_Change(item.path, item.original, item.replacement) for item in old_files.fixed)
+    with _applied_plan(root, _FixPlan(changes, {}, {})):
+        pass
     commands = (
         []
         if rules
@@ -154,6 +170,36 @@ def run(
         status=max(executed.status, int(bool(native.refused_modules))),
         changed=tuple(path for path, original in originals.items() if path.read_bytes() != original),
         refused_modules=native.refused_modules,
+        refused_files=old_files.refused,
+    )
+
+
+def _old_file_fixes(
+    root: Path,
+    paths: Sequence[str],
+    *,
+    policy: Policy,
+    fixable: Policy,
+    adopted: manifest.Manifest | None,
+    old: frozenset[str] | None,
+) -> OldFileFixes:
+    from . import old_file_fixes  # ruff: ignore[import-outside-top-level] -- only staged files with accepted findings need the comparison.
+
+    if not old or adopted is None or adopted.diagnostic_baseline is None:
+        return old_file_fixes.OldFileFixes()
+    selected = [str(root / path) for path in paths if policy.relative(path) in old]
+    grouped = runner.group_paths(selected, policy=policy)
+    engine = next((item for item in _engines(grouped, root) if item.source == "sarj-python-lint"), None)
+    if engine is None:
+        return old_file_fixes.OldFileFixes()
+    return old_file_fixes.plan(
+        root,
+        tuple(Path(path) for path in engine.paths),
+        policy=policy,
+        ledger=root / adopted.diagnostic_baseline,
+        fixer=old_file_fixes.PythonFixer(
+            engine.codes, lambda path: _selected_rules(fixable, engine, path, guarded=False), engine.fix
+        ),
     )
 
 
