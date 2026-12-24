@@ -46,9 +46,8 @@ def test_flags_negative_only_status_contracts(assertion: str) -> None:
     assert diag.line == 7
 
 
-@pytest.mark.parametrize(
-    "assertion",
-    [
+def test_allows_specific_or_non_http_contracts(subtests: pytest.Subtests) -> None:
+    for assertion in [
         "assert response.status_code == 200",
         "assert response.status_code == 401",
         "assert response.status_code in {200, 201}",
@@ -60,11 +59,10 @@ def test_flags_negative_only_status_contracts(assertion: str) -> None:
         "assert response.status_code < 600",
         "assert response.status_code not in {400, 404}",
         "assert not 400 <= response.status_code < 500",
-    ],
-)
-def test_allows_specific_or_non_http_contracts(assertion: str) -> None:
-    source = f"from http import HTTPStatus\nfrom fastapi import status\n\ndef test_route():\n    {assertion}\n"
-    assert _check(source) == []
+    ]:
+        with subtests.test(assertion=assertion):
+            source = f"from http import HTTPStatus\nfrom fastapi import status\n\ndef test_route():\n    {assertion}\n"
+            assert _check(source) == []
 
 
 @pytest.mark.parametrize(
@@ -137,6 +135,76 @@ def test_does_not_attribute_a_nested_helper_assertion_to_the_test() -> None:
         assert response.status_code == 200
     """
     assert _check(source) == []
+
+
+_ROUTE = "def test_route(client, body):\n    assert client.post('/x', content=body).status_code < 500\n"
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "from hypothesis import given, strategies as st\n\n@given(body=st.binary())\n",
+        "import hypothesis\n\n@hypothesis.given(body=hypothesis.strategies.binary())\n",
+        "from hypothesis import given as fuzz, settings\n\n@settings(deadline=None)\n@fuzz(body=BODIES)\n",
+    ],
+)
+def test_allows_a_property_test_whose_requests_are_generated(header: str) -> None:
+    assert _check(header + _ROUTE) == []
+    assert _check(header + "async " + _ROUTE) == []
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "import pytest\n\n@pytest.mark.parametrize('body', [b''])\n",
+        "from hypothesis import example\n\n@example(body=b'')\n",
+        "from hypothesis import settings\n\n@settings(deadline=None)\n",
+        "from pytest_bdd import given\n\n@given('a broken body')\n",
+        "from hypothesis import given\n\n@given(BODIES)\ndef test_other(body):\n    pass\n\n",
+        "def given(body):\n    return body\n\n@given(body=b'')\n",
+    ],
+)
+def test_reports_a_test_whose_requests_are_not_generated(header: str) -> None:
+    assert len(_check(header + _ROUTE)) == 1
+
+
+_GIVEN = "from hypothesis import given, strategies as st\n\n"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "@given(body=st.sampled_from([b'', b'{']))\n" + _ROUTE,
+        "@given(body=st.just(b''))\n" + _ROUTE,
+        (
+            "@given(name=st.text())\ndef test_health(client, name):\n    client.post('/x', json=name)\n"
+            "    response = client.get('/health')\n    assert response.status_code < 500\n"
+        ),
+        (
+            "@given(delay=st.integers())\nasync def test_x(client, delay):\n"
+            "    assert (await client.post('/x', json={})).status_code < 500\n"
+        ),
+        "@given(name=st.text())\ndef test_x(host, name):\n    assert host.client.get('/health').status_code < 500\n",
+    ],
+)
+def test_reports_a_literal_request_in_a_property_test(source: str) -> None:
+    assert len(_check(_GIVEN + source)) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "response = client.get(f'/x/{name}')\n    assert response.status_code < 500",
+        "response = client.get('/x', **name)\n    assert response.status_code < 500",
+        "response = client.get('/x')\n    response = client.get(name)\n    assert response.status_code < 500",
+        "for response in [send(client, act) for act in name]:\n        assert response.status_code < 500",
+        "response = name.call(base_url='http://test')\n    assert response.status_code < 500",
+        "request = client.build(name)\n    assert request.send().status_code < 500",
+    ],
+)
+def test_allows_a_generated_request_in_a_property_test(body: str) -> None:
+    source = f"@given(name=st.text())\ndef test_x(client, name):\n    {body}\n"
+    assert _check(_GIVEN + source) == []
 
 
 def test_malformed_input_is_silent() -> None:
