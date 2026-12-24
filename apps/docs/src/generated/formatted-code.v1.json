@@ -28754,7 +28754,7 @@
       "optionsSchemaSource": null
     },
     "python:no-permissive-pydantic-input-config": {
-      "sourceSha256": "6ffaea9d990ed75b0f05d7cea2db2b20ecd1de4c870f4eb37c246f8980296620",
+      "sourceSha256": "d8a21444d6b30abab39108ac701d93f2d4d7b150c309680847517ce5ba8e1162",
       "examples": [
         {
           "expectedCount": 0,

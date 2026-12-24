@@ -5,6 +5,7 @@ from pathlib import Path
 
 import pytest
 from sarj_iac_lint.rules.prefer_terraform_data import PreferTerraformData
+from sarj_python_lint.rules.no_permissive_pydantic_input_config import NoPermissivePydanticInputConfig
 from sarj_python_lint.rules.prefer_immutable_module_constant import PreferImmutableModuleConstant
 
 from sarj_standards import api
@@ -304,3 +305,41 @@ def test_reworded_camelcase_rule_keeps_rows_written_with_its_former_message() ->
     visible = api._without_baselined_diagnostics(_report(accepted, added), {written: 1}).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
 
     assert visible == (added,)
+
+
+def test_reworded_permissive_config_rule_keeps_rows_written_with_its_former_messages() -> None:
+    source = (
+        "from fastapi import APIRouter\n"
+        "from pydantic import BaseModel, ConfigDict\n"
+        "from pydantic_settings import BaseSettings, SettingsConfigDict\n"
+        "router = APIRouter()\n"
+        "class Update(BaseModel):\n    name: str = ''\n"
+        "class Job(BaseModel):\n    model_config = ConfigDict(use_enum_values=True)\n"
+        "class Settings(BaseSettings):\n    model_config = SettingsConfigDict(extra='allow')\n"
+        "@router.put('/items')\n"
+        "async def update(body: Update) -> None: ...\n"
+    )
+
+    def findings(path: str) -> tuple[Diagnostic, ...]:
+        return tuple(
+            Diagnostic(
+                finding.code,
+                finding.message,
+                Severity.ERROR,
+                "sarj-python-lint",
+                Location(path),
+                rule_id="no-permissive-pydantic-input-config",
+            )
+            for finding in NoPermissivePydanticInputConfig().check(Path("app/routes.py"), source)
+        )
+
+    written = {
+        "ecc2e7671bbfc9a971f94d1955e0ed4d21a4d16e43cdebad93721bbc25e01577": 1,
+        "8e85127b41b9f68e4a6f76fe0c624f511064fcb4d9b149a0ec055733d2a58cfc": 1,
+        "8d5e637136bb819136982baf87c0a40900d72f31a1daeaca84f839df312170ba": 1,
+    }
+    report = _report(*findings("app/routes.py"), *findings("other/routes.py"))
+
+    visible = api._without_baselined_diagnostics(report, written).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert [item.location.path for item in visible] == ["other/routes.py"] * 3

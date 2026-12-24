@@ -130,6 +130,10 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
         "uppercase module dictionary `{name}` should declare constant intent with Final[dict[K, V]]; "
         "Final prevents reassignment in type-checked code but does not freeze dictionary contents."
     ),
+    "sarj-python-lint:no-permissive-pydantic-input-config": (
+        "`{name}` is settings with `extra='allow'`, so every unrelated environment or dotenv key is kept on it; "
+        "use `extra='ignore'`."
+    ),
     "sarj-python-lint:no-uninspected-speech-handle-await": (
         "This waits for speech and never checks whether it was heard, then {name} acts as if it was. "
         "A failed or interrupted utterance completes the wait normally. "
@@ -142,6 +146,7 @@ _ADDED_TEXT: Final[Mapping[str, str]] = {
     "sarj-iac-lint:no-ignored-declared-attribute": ". Read the plan ",
     "sarj-python-lint:no-empty-string-absence-default": " and is checked for absence at ",
     "sarj-python-lint:no-guarded-flag-pair": " Because `",
+    "sarj-python-lint:no-permissive-pydantic-input-config": " First check what deployed callers send",
 }
 _RATCHET_SEARCH_SPAN = 10_000
 _REPLACED_PORT_EVIDENCE = "is typed directly by production classes and replaced in tests by a subclass or mock spec"
