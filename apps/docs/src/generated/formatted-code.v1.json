@@ -22179,7 +22179,7 @@
       "optionsSchemaSource": null
     },
     "python:no-async-client-in-constructor": {
-      "sourceSha256": "9e9322b2e4d176840968e134520a47b3daae2fc96d06d24f0324547e8d59cc06",
+      "sourceSha256": "ddea8e75a2f8efa3a23ee30ba66210d42012e5e10cbebda61d339f3b2e62ff28",
       "examples": [
         {
           "expectedCount": 1,
