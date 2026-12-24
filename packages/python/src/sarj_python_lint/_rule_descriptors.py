@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-asyncio-mark-in-auto-mode"),
+        module="sarj_python_lint.rules.no_asyncio_mark_in_auto_mode",
+        class_name="NoAsyncioMarkInAutoMode",
+        code="SARJ805",
+        description="Leave out `@pytest.mark.asyncio` where pytest-asyncio already runs every async test.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("pytest-large-table-as-cases"),
         module="sarj_python_lint.rules.pytest_large_table_as_cases",
         class_name="PytestLargeTableAsCases",

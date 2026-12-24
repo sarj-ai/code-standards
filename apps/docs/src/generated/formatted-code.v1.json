@@ -22250,6 +22250,59 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-asyncio-mark-in-auto-mode": {
+      "sourceSha256": "582eed3ead05f243f8b1d973b7c8568478a0a50885488ddfa43f37ac0400e916",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[tool.pytest.ini_options]\nasyncio_mode = \"auto\"\n"
+            },
+            {
+              "path": "tests/test_reply.py",
+              "source": "import pytest\n\nfrom app.reply import reply\n\n\n@pytest.mark.asyncio\n@pytest.mark.parametrize(\"name\", [\"Sara\", \"Omar\"])\nasync def test_reply(name: str) -> None:\n    assert await reply(name) == f\"Hello {name}\"\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "pyproject.toml",
+              "source": "[tool.pytest.ini_options]\nasyncio_mode = \"auto\"\n"
+            },
+            {
+              "path": "tests/test_reply.py",
+              "source": "import pytest\n\nfrom app.reply import reply\n\n\n@pytest.mark.parametrize(\"name\", [\"Sara\", \"Omar\"])\nasync def test_reply(name: str) -> None:\n    assert await reply(name) == f\"Hello {name}\"\n"
+            }
+          ],
+          "focusPath": "tests/test_reply.py",
+          "id": "auto-mode",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Auto mode already marks the test"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[tool.pytest.ini_options]\nasyncio_mode = \"strict\"\n"
+            },
+            {
+              "path": "tests/test_reply.py",
+              "source": "import pytest\n\nfrom app.reply import reply\n\n\n@pytest.mark.asyncio\n@pytest.mark.parametrize(\"name\", [\"Sara\", \"Omar\"])\nasync def test_reply(name: str) -> None:\n    assert await reply(name) == f\"Hello {name}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_reply.py",
+          "id": "strict-mode",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Strict mode needs the mark"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-bare-test-phase-comments": {
       "sourceSha256": "2e75c1d9da91e72636f4626f8ce6fc5756981f19433be579864642e6a8531066",
       "examples": [
