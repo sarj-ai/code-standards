@@ -61,7 +61,7 @@ def test_newer_managed_pr_blocks_stale_rollout(requested: str, desired: str) -> 
     assert outcome.state is rollout.OutcomeState.BLOCKED
     assert "downgrade" in outcome.detail
     assert desired in outcome.detail
-    assert len(runner.commands) == 1
+    assert [command[:2] for command in runner.commands] == [("gh", "pr"), ("gh", "api")]
 
 
 def manifest_payload(contents: str) -> str:
@@ -74,8 +74,9 @@ def manifest_payload(contents: str) -> str:
         "[]",
         pull_payload(rollout.desired_marker("8.9.0")),
         pull_payload(rollout.desired_marker("8.10.0") + "\n" + rollout.VERIFICATION_FAILED_MARKER),
+        pull_payload(rollout.desired_marker("8.12.0")),
     ],
-    ids=["no-pull", "older-pull", "failed-pull"],
+    ids=["no-pull", "older-pull", "failed-pull", "newer-pull"],
 )
 @pytest.mark.parametrize("adopted", ["8.10.0", "8.11.0"])
 def test_consumer_at_or_past_the_requested_release_is_left_alone(adopted: str, pull: str) -> None:
@@ -102,7 +103,7 @@ def test_newer_failed_pr_is_not_retried_or_cloned(*, dry_run: bool) -> None:
     with pytest.raises(rollout.RolloutError, match="downgrade"):
         rollout.apply_one(consumer(), "8.2.1", runner, dry_run=dry_run)
 
-    assert len(runner.commands) == 1
+    assert [command[:2] for command in runner.commands] == [("gh", "pr"), ("gh", "api")]
 
 
 @pytest.mark.parametrize(

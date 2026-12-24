@@ -139,9 +139,18 @@ def test_every_setup_uv_step_pins_the_uv_binary() -> None:
             if workflow.name == "release-tags.yml" and "version-file: packages/standards/uv.toml" in following:
                 assert text.count("uses: astral-sh/setup-uv@") == 3
                 continue
+            if workflow.name == "standards-rollout.yml" and "version-file: packages/standards/uv.toml" in following:
+                assert text.count("version-file: packages/standards/uv.toml") == 1
+                assert "format('refs/tags/standards-v{0}'" in text[: match.start()]
+                continue
             if "version: '0.14.0'" not in following:
                 violations.append(f"setup-uv does not pin uv 0.14.0 in {workflow}")
     assert violations == []
+    assert re.search(
+        r'^required-version = "==0\.14\.0"$',
+        (REPO_ROOT / "packages/standards/uv.toml").read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
 
 
 def test_private_reference_scanner_uses_its_trusted_projects_uv_pin() -> None:

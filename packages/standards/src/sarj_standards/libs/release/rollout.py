@@ -749,9 +749,12 @@ def desired_version(body: str) -> str:
         raise RolloutError(msg) from exc
 
 
+ROLLOUT_DOWNGRADE_DETAIL = "refusing rollout downgrade"
+
+
 def reject_rollout_downgrade(current: str, requested: str) -> None:
     if Version(validate_version(current)) > Version(validate_version(requested)):
-        msg = f"refusing rollout downgrade from Standards {current} to {requested}"
+        msg = f"{ROLLOUT_DOWNGRADE_DETAIL} from Standards {current} to {requested}"
         raise RolloutError(msg)
 
 
@@ -1137,10 +1140,12 @@ def failed_verification_outcome(consumer: Consumer, pull: Mapping[str, object], 
 
 def status_one(consumer: Consumer, version: str, runner: CommandRunner) -> Outcome:
     outcome = _managed_status(consumer, version, runner)
-    stale_pull = outcome.url and (
-        outcome.state is OutcomeState.MISSING or outcome.detail == VERIFICATION_RETRY_DETAIL
+    unneeded_pull = outcome.url and (
+        outcome.state is OutcomeState.MISSING
+        or outcome.detail == VERIFICATION_RETRY_DETAIL
+        or outcome.detail.startswith(ROLLOUT_DOWNGRADE_DETAIL)
     )
-    if stale_pull and includes_release(manifest_version(base_manifest(consumer, runner) or ""), version):
+    if unneeded_pull and includes_release(manifest_version(base_manifest(consumer, runner) or ""), version):
         return Outcome(consumer, AlreadyCurrent())
     return outcome
 
