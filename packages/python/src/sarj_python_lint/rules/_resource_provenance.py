@@ -64,6 +64,29 @@ def builtin_namespace_untouched(context: PythonFileContext) -> bool:
     )
 
 
+def builtin_namespace_only_read(context: PythonFileContext) -> bool:
+    modules = {
+        alias.asname or alias.name
+        for node in context.nodes(ast.Import)
+        for alias in node.names
+        if alias.name == "builtins"
+    }
+    return not any(
+        node.module == "builtins"
+        if isinstance(node, ast.ImportFrom)
+        else node.id == "__builtins__" or (node.id in modules and not _public_attribute_read(node, context))
+        for node in context.nodes(ast.ImportFrom, ast.Name)
+    )
+
+
+def _public_attribute_read(node: ast.Name, context: PythonFileContext) -> bool:
+    match context.parents.get(node):
+        case ast.Attribute(attr=name, ctx=ast.Load()):
+            return not name.startswith("_")
+        case _:
+            return False
+
+
 @final
 class ResourceProvenance:
     def __init__(
@@ -99,6 +122,10 @@ class ResourceProvenance:
     @cached_property
     def builtin_namespace_untouched(self) -> bool:
         return builtin_namespace_untouched(self.context)
+
+    @cached_property
+    def builtin_namespace_only_read(self) -> bool:
+        return builtin_namespace_only_read(self.context)
 
     def scope(self, node: ast.AST) -> ast.AST | None:
         return self.inventory.scope(node)
