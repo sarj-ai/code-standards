@@ -10,6 +10,7 @@ from typing import NamedTuple
 import pytest
 import yaml
 
+from sarj_standards.libs.release.tags import RELEASE_TARGETS
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 
 
@@ -244,26 +245,41 @@ def test_failed_release_tags_from_its_own_commit_on_main_only() -> None:
     }
 
 
+def test_every_publish_job_is_named_after_its_release_target() -> None:
+    document: object = yaml.safe_load((REPO_ROOT / ".github/workflows/release.yml").read_text())  # pyright: ignore[reportAny] -- narrow the workflow parser boundary.
+    assert is_object_mapping(document)
+    jobs = document["jobs"]
+    assert is_object_mapping(jobs)
+    published = {str(name).removeprefix("publish-") for name in jobs if str(name).startswith("publish-")}
+
+    assert published == set(RELEASE_TARGETS)
+    assert all("name" not in _job("release.yml", f"publish-{target}") for target in published)
+
+
 @pytest.mark.parametrize(
-    ("conclusions", "targets"),
+    ("conclusions", "unlisted", "tagged"),
     [
-        ({"publish-python": "success", "publish-iac": "success", "publish-standards": "failure"}, ["python", "iac"]),
-        ({"build-python": "success", "publish-python": "failure", "publish-sql": "skipped"}, []),
-        ({"publish-python": "cancelled", "release-safety": "success"}, []),
+        ({"publish-python": "success", "publish-iac": "success", "publish-standards": "failure"}, "", "python iac"),
+        ({"publish-python": "success", "publish-iac": "success"}, "python", "python iac"),
+        ({"build-python": "success", "publish-python": "failure", "publish-sql": "skipped"}, "", ""),
+        ({"publish-python": "cancelled", "release-safety": "success"}, "", ""),
     ],
-    ids=("siblings-of-a-failure", "failed-publication", "cancelled-publication"),
+    ids=("siblings-of-a-failure", "one-package-stays-unlisted", "failed-publication", "cancelled-publication"),
 )
-def test_failed_release_tags_only_packages_whose_publish_job_succeeded(
-    tmp_path: Path, conclusions: dict[str, str], targets: list[str]
+def test_failed_release_tags_each_package_whose_publish_job_succeeded(
+    tmp_path: Path, conclusions: dict[str, str], unlisted: str, tagged: str
 ) -> None:
     binaries = tmp_path / "bin"
     binaries.mkdir()
     jobs = [{"name": name, "conclusion": conclusion} for name, conclusion in conclusions.items()]
     (tmp_path / "jobs.json").write_text(json.dumps({"total_count": len(jobs), "jobs": jobs}), encoding="utf-8")
     _write_executable(binaries / "gh", '#!/bin/sh\nprintf "%s\\n" "$@" > gh-called\ncat jobs.json\n')
-    _write_executable(binaries / "uv", '#!/bin/sh\nprintf "%s\\n" "$@" > uv-called\n')
+    _write_executable(
+        binaries / "uv",
+        '#!/bin/sh\necho "$*" >> uv-called\ncase "$*" in *"create-tags $UNLISTED "*) exit 1 ;; esac\n',
+    )
 
-    subprocess.run(
+    completed = subprocess.run(
         ("bash", str(REPO_ROOT / ".github/scripts/release-tag-published.sh")),
         cwd=tmp_path,
         env={
@@ -272,15 +288,19 @@ def test_failed_release_tags_only_packages_whose_publish_job_succeeded(
             "RELEASE_RUN_ID": "12",
             "RELEASE_RUN_ATTEMPT": "3",
             "PUBLISHED_SHA": "publish-sha",
+            "UNLISTED": unlisted,
         },
-        check=True,
+        check=False,
         timeout=10,
     )
 
+    assert completed.returncode == int(bool(unlisted))
     assert "repos/sarj-ai/code-standards/actions/runs/12/attempts/3/jobs" in (tmp_path / "gh-called").read_text()
     called = tmp_path / "uv-called"
-    command = called.read_text().splitlines() if called.exists() else []
-    assert command[command.index("create-tags") + 1 :] == [*targets, "--commit", "publish-sha"] if targets else not command
+    commands = called.read_text().splitlines() if called.exists() else []
+    assert [command.split("create-tags ")[1] for command in commands] == [
+        f"{target} --commit publish-sha --attempts 40 --delay-seconds 15" for target in tagged.split()
+    ]
 
 
 def test_maintenance_uses_its_successful_publisher_identity_and_never_rolls_out() -> None:
