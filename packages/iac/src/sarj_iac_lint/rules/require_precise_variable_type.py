@@ -29,6 +29,7 @@ _EMPTY_SESSION = TerraformSession({})
 _BOOLEAN_TEXT = frozenset({"true", "false"})
 _SPLIT_ARGUMENTS = 2
 _LIST_SEPARATORS = frozenset({",", ";"})
+_SCALAR_CONVERSIONS = frozenset({"tobool", "tostring"})
 
 
 @final
@@ -39,8 +40,9 @@ class RequirePreciseVariableType(Rule):
         default_level=DefaultLevel.ERROR,
         summary="Declare a variable with the type its readers use, not string or any.",
         rationale=(
-            'A string that holds "true"/"false", a string split on commas, a string parsed with tonumber(), an '
-            "omitted type, a composite type containing wildcard any, and an any that only orders a module all admit "
+            'A string that holds "true"/"false", a string split on commas, a string parsed with tonumber(), a '
+            "string converted with tobool() or tostring(), an omitted type, a composite type containing wildcard any, "
+            "and an any that only orders a module all admit "
             'values every reader rejects or misreads: "True" fails an == "true" test while the application parses it '
             "as true, and any accepts a value that orders nothing."
         ),
@@ -53,7 +55,7 @@ class RequirePreciseVariableType(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            'Reports type = string variables whose default is "true" or "false" or that a reader in the same module directory compares with one, type = string variables a reader passes to tonumber(), and type = string variables a reader splits on a comma or semicolon.',
+            'Reports type = string variables whose default is "true" or "false" or that a reader in the same module directory compares with one, type = string variables a reader passes to tonumber(), type = string variables a reader passes to tobool() or tostring(), and type = string variables a reader splits on a comma or semicolon.',
             "Reports variable blocks that omit type altogether, composite types containing wildcard any (such as list(any), map(any), set(any), or object fields typed as any), and bare type = any variables whose every reference in the module directory is inside depends_on.",
             "Values set only in tfvars files and readers in other modules are not read.",
         ),
@@ -137,10 +139,15 @@ def _message(name: str, block: Block, uses: Sequence[tuple[Attribute, tuple[str,
             )
         case "string" if any(_splits(parts, subject) for _attribute, parts in uses):
             return f'Variable "{name}" is a comma-separated string that readers split; declare type = list(string)'
-        case "string" if any(_parsed_as_number(parts, subject) for _attribute, parts in uses):
+        case "string" if _converted(subject, uses, frozenset({"tonumber"})):
             return (
                 f'Variable "{name}" is a string parsed with tonumber(); declare type = number and convert with '
                 "tostring() where a string is needed"
+            )
+        case "string" if _converted(subject, uses, _SCALAR_CONVERSIONS):
+            return (
+                f'Variable "{name}" is a string that a reader converts with tobool() or tostring(); declare the type it '
+                "holds (bool or number), or drop the conversion if it holds text"
             )
         case "any" if _only_ordering(subject, uses):
             return (
@@ -172,10 +179,12 @@ def _splits(parts: tuple[str, ...], subject: str) -> bool:
     )
 
 
-def _parsed_as_number(parts: tuple[str, ...], subject: str) -> bool:
+def _converted(subject: str, uses: Sequence[tuple[Attribute, tuple[str, ...]]], functions: frozenset[str]) -> bool:
     return any(
         len(arguments) == 1 and strip_outer_parentheses(arguments[0]) == (subject,)
-        for arguments in calls(parts, "tonumber")
+        for _attribute, parts in uses
+        for function in functions
+        for arguments in calls(parts, function)
     )
 
 
