@@ -112,12 +112,21 @@ def test_reports_without_a_fix(tmp_path: Path, source: str) -> None:
             "    @pytest.mark.asyncio\n    async def test_reply(self):\n        pass\n",
             id="imported-class-mark",
         ),
+        pytest.param(
+            _MARKED.replace("import pytest\n", "import pytest\n\nfrom app.testing import SESSION\n").replace(
+                "@pytest", "@SESSION\n@pytest"
+            ),
+            id="imported-decorator",
+        ),
         *(
             pytest.param(_MARKED.replace("\n\n\n", f"\n{line}\n\n\n"), id=line)
             for line in (
                 "from app.testing import SESSION; pytestmark = SESSION",
                 "from app.testing import SESSION; pytestmark = [pytest.mark.db, SESSION]",
                 "from app.testing import pytestmark",
+                "from app.testing import *",
+                "CASES = [pytest.param(1, marks=pytest.mark.asyncio(loop_scope='session'))]",
+                "SESSION = pytest.mark.asyncio(loop_scope='session')",
                 "pytestmark = []; pytestmark += marks()",
             )
         ),

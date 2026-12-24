@@ -84,7 +84,8 @@ class NoAsyncioMarkInAutoMode(Rule):
             (
                 "Reports nothing when `pytestmark` or a decorator of an enclosing class is an asyncio mark with "
                 "arguments, which the bare decorator overrides, or is not written as `pytest.mark.<name>`, or when an "
-                "enclosing class has base classes."
+                "enclosing class has base classes. The same holds for a file with a star import or another asyncio "
+                "mark with arguments, and for a test with an imported decorator that is not called."
             ),
             (
                 "Safe autofix deletes the decorator line. It is withheld when a comment is on that line or next to it, "
@@ -158,6 +159,8 @@ def _redundant_mark(test: ast.FunctionDef | ast.AsyncFunctionDef, context: Pytho
         if owner.bases or not all(_is_plain_mark(decorator, context) for decorator in owner.decorator_list):
             return None
         owner = context.parents.get(owner)
+    if any(_may_be_imported_mark(decorator, context) for decorator in test.decorator_list):
+        return None
     match [decorator for decorator in test.decorator_list if _is_asyncio_mark(decorator, context)]:
         case [ast.Call(args=[], keywords=[]) | ast.Attribute() | ast.Name() as mark]:
             return mark
@@ -170,7 +173,14 @@ def _is_asyncio_mark(node: ast.expr, context: PythonFileContext) -> bool:
     return context.imports.resolved_qualified_name(target) == _MARK
 
 
+def _may_be_imported_mark(decorator: ast.expr, context: PythonFileContext) -> bool:
+    name = None if isinstance(decorator, ast.Call) else context.imports.resolved_qualified_name(decorator)
+    return name is not None and not name.startswith("pytest.")
+
+
 def _module_marks_are_plain(context: PythonFileContext) -> bool:
+    if context.has_wildcard_import or _has_scoped_mark(context):
+        return False
     if "pytestmark" not in context.symbol_source:
         return True
     if "pytestmark" in context.imports.bindings or any(
@@ -193,6 +203,15 @@ def _module_marks_are_plain(context: PythonFileContext) -> bool:
         if not all(_is_plain_mark(mark, context) for mark in marks):
             return False
     return True
+
+
+def _has_scoped_mark(context: PythonFileContext) -> bool:
+    return any(
+        _is_asyncio_mark(call, context)
+        and not _is_plain_mark(call, context)
+        and not isinstance(context.parents.get(call), ast.FunctionDef | ast.AsyncFunctionDef)
+        for call in context.nodes(ast.Call)
+    )
 
 
 def _is_plain_mark(node: ast.expr, context: PythonFileContext) -> bool:
