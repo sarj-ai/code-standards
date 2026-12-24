@@ -121,7 +121,7 @@ class PreferCollectionComprehension(Rule):
                 "when the relative order of those reads is observable."
             ),
             (
-                "Computed list candidates are limited to one local assignment, a truthiness or None filter, and "
+                "Computed list candidates are limited to one local assignment, separate or bound in the None test, a truthiness or None filter, and "
                 "one bounded projection. Validation, logging, exceptions, multiple guards, and secondary mutation "
                 "remain imperative."
             ),
@@ -1124,7 +1124,12 @@ def _computed_list_replacement(
 ) -> _LoopReplacement | None:
     match loop.body:
         case [ast.Assign(targets=[ast.Name(id=candidate)], value=value), *tail]:
-            pass
+            filtered = _filtered_list_parts(tail, name)
+        case [
+            ast.If(test=ast.Compare(left=ast.NamedExpr(target=ast.Name(id=candidate), value=value))),
+            *_,
+        ]:
+            filtered = _filtered_list_parts(loop.body, name)
         case _:
             return None
 
@@ -1135,7 +1140,6 @@ def _computed_list_replacement(
     if _loads_name(value, name) or _contains_prohibited_expression(value):
         return None
 
-    filtered = _filtered_list_parts(tail, name)
     if filtered is None:
         return None
     expression, test, inverted = filtered
@@ -1171,7 +1175,11 @@ def _computed_condition_kind(test: ast.expr, candidate: str, *, inverted: bool) 
         return "truthy"
     match test:
         case (
-            ast.Compare(left=ast.Name(id=left), ops=[operator], comparators=[ast.Constant(value=None)])
+            ast.Compare(
+                left=ast.Name(id=left) | ast.NamedExpr(target=ast.Name(id=left)),
+                ops=[operator],
+                comparators=[ast.Constant(value=None)],
+            )
             | ast.Compare(left=ast.Constant(value=None), ops=[operator], comparators=[ast.Name(id=left)])
         ) if left == candidate and (
             (not inverted and isinstance(operator, ast.IsNot)) or (inverted and isinstance(operator, ast.Is))
