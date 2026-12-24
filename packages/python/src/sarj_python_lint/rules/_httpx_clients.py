@@ -128,6 +128,7 @@ def allocates(
     clients: frozenset[str],
     follow_factory: bool,
     factories: dict[ast.FunctionDef | ast.Lambda, bool],
+    factory_setup: bool = False,
 ) -> bool:
     target = _target(context, call.func)
     if isinstance(target, str):
@@ -149,7 +150,7 @@ def allocates(
         ):
             return False
     if target not in factories:
-        factories[target] = _factory_allocates(context, target, clients, factories)
+        factories[target] = _factory_allocates(context, target, clients, factories, setup=factory_setup)
     return factories[target]
 
 
@@ -158,6 +159,8 @@ def _factory_allocates(
     target: ast.FunctionDef | ast.Lambda,
     clients: frozenset[str],
     factories: dict[ast.FunctionDef | ast.Lambda, bool],
+    *,
+    setup: bool,
 ) -> bool:
     if has_own_yield(target):
         return False
@@ -167,20 +170,30 @@ def _factory_allocates(
         )
     if target.decorator_list:
         return False
-    body = target.body
+    result = target.body[-1]
     if (
-        body
-        and isinstance(body[0], ast.Expr)
-        and isinstance(body[0].value, ast.Constant)
-        and isinstance(body[0].value.value, str)
+        not isinstance(result, ast.Return)
+        or result.value is None
+        or (not setup and len(target.body) > (2 if ast.get_docstring(target, clean=False) is not None else 1))
+        or any(
+            returned is not result and context.binding_inventory.scope(returned) is target
+            for returned in context.nodes(ast.Return)
+        )
     ):
-        body = body[1:]
-    return (
-        len(body) == 1
-        and isinstance(body[0], ast.Return)
-        and isinstance(body[0].value, ast.Call)
-        and allocates(context, body[0].value, clients=clients, follow_factory=False, factories=factories)
+        return False
+    returned = _returned_expression(context, target, result.value)
+    return isinstance(returned, ast.Call) and allocates(
+        context, returned, clients=clients, follow_factory=False, factories=factories
     )
+
+
+def _returned_expression(context: PythonFileContext, factory: ast.FunctionDef, expression: ast.expr) -> ast.expr | None:
+    if not isinstance(expression, ast.Name):
+        return expression
+    binding = stable_binding(context, expression.id, expression)
+    if not isinstance(binding, ast.Name) or context.binding_inventory.scope(binding) is not factory:
+        return None
+    return context.resource_provenance.assignment_value(binding, expression)
 
 
 def _target(context: PythonFileContext, expression: ast.expr) -> str | ast.FunctionDef | ast.Lambda | None:
