@@ -888,10 +888,65 @@ jobs:
             packages/standards/dist/SHA256SUMS
           if-no-files-found: error
 
+  # The pinned plugin must be the published one: CI builds it from the tree, which may
+  # already hold rules that no published plugin has. Runs package code, so no credentials.
+  consumer-config-standards:
+    needs:
+      - detect
+      - build-standards
+      - publish-bootstrap
+      - publish-contracts
+      - publish-typescript
+      - publish-python
+      - publish-sql
+      - publish-iac
+    if: >-
+      always() &&
+      needs.build-standards.result == 'success' &&
+      (needs.publish-bootstrap.result == 'success' || needs.publish-bootstrap.result == 'skipped') &&
+      (needs.publish-contracts.result == 'success' || needs.publish-contracts.result == 'skipped') &&
+      (needs.publish-typescript.result == 'success' || needs.publish-typescript.result == 'skipped') &&
+      (needs.publish-python.result == 'success' || needs.publish-python.result == 'skipped') &&
+      (needs.publish-sql.result == 'success' || needs.publish-sql.result == 'skipped') &&
+      (needs.publish-iac.result == 'success' || needs.publish-iac.result == 'skipped') &&
+      needs.detect.outputs.standards == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    defaults:
+      run:
+        working-directory: packages/standards
+    steps:
+      - name: Harden the runner
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: '0.14.0'
+          enable-cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .node-version
+      - name: Download publishable artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pypi-standards
+          path: packages/standards/dist
+      - name: Install the exact wheel with its published siblings
+        run: bash ../../.github/scripts/release-smoke-distribution.sh standards wheel
+      - name: Lint as a consumer with the published plugin
+        run: bash ../../.github/scripts/release-consumer-lint-config.sh "$RUNNER_TEMP/standards-wheel/bin/code-standards"
+
   publish-standards:
     needs:
       - detect
       - build-standards
+      - consumer-config-standards
       - release-safety
       - portability-standards
       - publish-bootstrap
@@ -903,6 +958,7 @@ jobs:
     if: >-
       always() &&
       needs.build-standards.result == 'success' &&
+      needs.consumer-config-standards.result == 'success' &&
       needs.release-safety.result == 'success' &&
       (needs.publish-bootstrap.result == 'success' || needs.publish-bootstrap.result == 'skipped') &&
       (needs.publish-contracts.result == 'success' || needs.publish-contracts.result == 'skipped') &&
