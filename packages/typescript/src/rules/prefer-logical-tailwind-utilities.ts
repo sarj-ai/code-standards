@@ -58,6 +58,15 @@ const INSET_PREFIX_ENTRIES: readonly (readonly [string, string])[] = [
   ["right", "end"],
 ];
 const DIRECTION_VARIANT_RE = /(?:^|:)(?:rtl|ltr):/u;
+const DIRECTION_TRANSLATE_RE = /(?:^|:)(?:rtl|ltr):(?:.*:)?!?-?translate-/u;
+
+// `translate` is always physical, so only the physical half offset stays centered in RTL.
+const CENTERING_TRANSLATES: ReadonlyMap<string, RegExp> = new Map(
+  ["1/2", "[50%]"].flatMap((half) => [
+    [`left-${half}`, /^(?:-translate-(?:x-)?(?:1\/2|\[50%\])|translate-(?:x-)?\[-50%\])$/u],
+    [`right-${half}`, /^translate-(?:x-)?(?:1\/2|\[50%\])$/u],
+  ]),
+);
 
 const ARBITRARY_PHYSICAL_PROP_RE = /^\[([a-z-]+):([^\]]+)\]$/iu;
 const ARBITRARY_PROP_LOGICAL: Readonly<Record<string, string>> = {
@@ -106,6 +115,15 @@ function replacementFor(token: string, checkInsets: boolean): string | null {
   }
   logical ??= arbitraryPropReplacement(base, checkInsets);
   return logical === undefined ? null : variant + prefix + sign + logical + suffix;
+}
+
+function isCenteringOffset(variant: string, base: string, tokens: readonly string[]): boolean {
+  const translate = CENTERING_TRANSLATES.get(base);
+  return (
+    translate !== undefined &&
+    tokens.some((token) => token.startsWith(variant) && translate.test(token.slice(variant.length))) &&
+    !tokens.some((token) => DIRECTION_TRANSLATE_RE.test(token))
+  );
 }
 
 function arbitraryPropReplacement(base: string, checkInsets: boolean): string | undefined {
@@ -175,9 +193,11 @@ export default defineRule({
       const replacements: string[] = [];
       const checkInsets = options?.checkInsets ?? false;
       const allowed = options?.allowUtilities ? new Set(options.allowUtilities) : null;
-      for (const utility of new Set(classTokens(fragment.value))) {
-        const base = utility.slice(tailwindVariantPrefix(utility).length);
-        if (allowed?.has(base)) continue;
+      const tokens = classTokens(fragment.value);
+      for (const utility of new Set(tokens)) {
+        const variant = tailwindVariantPrefix(utility);
+        const base = utility.slice(variant.length);
+        if (allowed?.has(base) || isCenteringOffset(variant, base, tokens)) continue;
         const replacement = replacementFor(utility, checkInsets);
         if (replacement !== null) {
           utilities.push(utility);
