@@ -1,5 +1,5 @@
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -31,7 +31,7 @@ _READERS = "google_monitoring_"
 _ADDRESS_PARTS = 2
 _PER_INSTANCE = re.compile(r"\$\{[^{}]*\b(?:each|count|self)\.")
 _WRITTEN: Final[re.Pattern[str]] = re.compile(re.escape(_PREFIX) + r"(?P<name>(?:\$\{[^{}]*\}|[\w./-])+)(?=\\?\")")
-_LOCAL = re.compile(r"\blocal\.([\w-]+)")
+_READ = re.compile(r"\b(?:local|google_monitoring_\w+)\.[\w-]+")
 _DISTRIBUTION_SERIES = ("_bucket", "_count", "_sum")
 
 
@@ -64,7 +64,7 @@ class RequireLogMetricReference(Rule):
         summary="Read the name of a log-based metric from the google_logging_metric that declares it.",
         rationale=(
             "An alert that writes out the name of a log-based metric keeps the old name after the metric is renamed or "
-            "deleted. Validate and plan accept that, and the alert then watches a metric that no longer gets data. "
+            "deleted. Validate and plan accept that, and the alert then watches a metric that no longer gets data: it stays silent, or fires for good if it uses absent(). "
             "A query in the alert's text goes stale the same way. "
             "Terraform also sees no dependency, so a first apply can create the alert before its metric."
         ),
@@ -77,7 +77,7 @@ class RequireLogMetricReference(Rule):
         limitations=(
             (
                 "Checked are google_monitoring_* resources and locals, and only names that a google_logging_metric in the same module "
-                "directory declares as a plain string with the same interpolations. The written name must end at a quote. Names from "
+                "directory declares as a plain string with the same interpolations. The written name must end at a double quote. Names from "
                 "each, count or self are skipped."
             ),
             (
@@ -85,7 +85,7 @@ class RequireLogMetricReference(Rule):
                 "resource with the same count expression, never by a local. The suffixes _bucket, _count and _sum are known for metrics "
                 "whose value_type is written as DISTRIBUTION."
             ),
-            "A local that the metric itself reads is skipped, because the reference would close a cycle. A longer path back to the metric is not detected.",
+            "A local or monitoring resource that the metric itself reads is skipped, because the reference would close a cycle. A longer path back to the metric is not detected.",
             "Not seen: other metric spellings such as logging_googleapis_com:user_, names passed in through variables, template files, modules with an override file and .tf.json files.",
         ),
         examples={
@@ -131,7 +131,7 @@ class RequireLogMetricReference(Rule):
                 attribute.col,
                 self.code,
                 f'{attribute.name} writes out "{name}", a log-based metric that this module declares; '
-                f"use ${{{owner.reference}}} and drop any depends_on entry for that metric",
+                f"use {owner.reference} and drop any depends_on entry for that metric",
                 severity=DefaultLevel.WARNING,
             )
             for block in here
@@ -150,8 +150,8 @@ def _reads_metrics(block: Block) -> bool:
 
 def _can_read(block: Block, attribute: Attribute, owner: _Owner) -> bool:
     if block.type == "locals":
-        return owner.count is None and attribute.name not in owner.reads
-    return owner.count in {None, _text(block.attribute("count"))}
+        return owner.count is None and f"local.{attribute.name}" not in owner.reads
+    return ".".join(block.labels) not in owner.reads and owner.count in {None, _text(block.attribute("count"))}
 
 
 def _text(attribute: Attribute | None) -> str | None:
@@ -166,8 +166,11 @@ def _owners(module_blocks: Sequence[Block]) -> Mapping[str, _Owner]:
             continue
         owners[name] = _owner(block)
         if _is_distribution(block):
-            series = (f"{name}{suffix}" for suffix in _DISTRIBUTION_SERIES)
-            owners.update((written, owners[name]) for written in series if written not in declared)
+            owners.update(
+                (f"{name}{suffix}", replace(owners[name], reference=f"{owners[name].reference}{suffix}"))
+                for suffix in _DISTRIBUTION_SERIES
+                if f"{name}{suffix}" not in declared
+            )
     return owners
 
 
@@ -186,7 +189,7 @@ def _owner(block: Block) -> _Owner:
     count = _text(block.attribute("count"))
     index = "" if count is None else "[0]"
     values = " ".join(attribute.value for attribute in _attributes(block))
-    return _Owner(f"{'.'.join(block.labels)}{index}.name", count, frozenset(_LOCAL.findall(values)))
+    return _Owner(f"${{{'.'.join(block.labels)}{index}.name}}", count, frozenset(_READ.findall(values)))
 
 
 def _is_distribution(block: Block) -> bool:

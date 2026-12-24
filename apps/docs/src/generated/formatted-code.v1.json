@@ -3614,7 +3614,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-log-metric-reference": {
-      "sourceSha256": "0aa639b38f5087b4a42563456d7771a7d90889a2aeb5d8695fc0fd0ef66d1150",
+      "sourceSha256": "e222bb914fb194c42d603130af09c01e97af19c318789e84e7f32ff193da20fe",
       "examples": [
         {
           "expectedCount": 0,

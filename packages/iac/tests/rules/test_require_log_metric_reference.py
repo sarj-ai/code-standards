@@ -41,26 +41,26 @@ def test_documented_examples() -> None:
 def test_reports_a_metric_name_that_the_module_declares(subtests: pytest.Subtests) -> None:
     errors = _metric("errors", '"app/errors"')
     for source, reference in [
-        (errors + _alert(_written("app/errors")), "google_logging_metric.errors.name"),
+        (errors + _alert(_written("app/errors")), "${google_logging_metric.errors.name}"),
         (
             errors + _alert('<<-EOT\n        sum({"logging.googleapis.com/user/app/errors", a="b"}) > 0\n      EOT'),
-            "google_logging_metric.errors.name",
+            "${google_logging_metric.errors.name}",
         ),
-        (errors + f"locals {{\n  query = {_written('app/errors')}\n}}\n", "google_logging_metric.errors.name"),
+        (errors + f"locals {{\n  query = {_written('app/errors')}\n}}\n", "${google_logging_metric.errors.name}"),
         (
             _metric("slow", '"slow_${var.environment}"', extra=_DISTRIBUTION)
             + _alert(_written("slow_${var.environment}_bucket")),
-            "google_logging_metric.slow.name",
+            "${google_logging_metric.slow.name}_bucket",
         ),
         (
             _metric("errors", '"errors"', extra=_COUNT) + _alert(_written("errors"), extra=_COUNT),
-            "google_logging_metric.errors[0].name",
+            "${google_logging_metric.errors[0].name}",
         ),
     ]:
         with subtests.test(source=source):
             messages = _messages(source)
             assert len(messages) == 1
-            assert f"${{{reference}}}" in messages[0]
+            assert f"use {reference} and" in messages[0]
 
 
 def test_reports_one_finding_per_attribute_and_metric() -> None:
@@ -83,6 +83,8 @@ def test_accepts_names_it_cannot_tie_to_one_metric(subtests: pytest.Subtests) ->
         + _alert(_written("job_count")),
         _metric("errors", '"errors"', extra="  description = local.query\n")
         + f"locals {{\n  query = {_written('errors')}\n}}\n",
+        _metric("errors", '"errors"', extra="  depends_on = [google_monitoring_alert_policy.alert]\n")
+        + _alert(_written("errors")),
         errors + "resource {}\n" + 'resource "google_monitoring_dashboard" {}\n',
         errors + _alert('"{\\"custom.googleapis.com/errors\\"} > 0"'),
         errors + f'output "errors" {{\n  value = {_written("errors")}\n}}\n',
