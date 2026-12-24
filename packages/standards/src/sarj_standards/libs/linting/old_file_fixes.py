@@ -120,7 +120,8 @@ def plan(root: Path, paths: Sequence[Path], *, policy: Policy, ledger: Path, fix
         refused.extend(RefusedFile(item.path, _UNCOMPARED) for item in candidates)
         return OldFileFixes(refused=tuple(refused))
     introduced = [
-        replace(item, rules=_introduced_rules(item, reported.get(item.relative, ()), authored)) for item in candidates
+        replace(item, rules=_introduced_rules(item, reported.get(item.relative, ()), authored, refused=refused))
+        for item in candidates
     ]
     pending = _checked_fixes(root, introduced, policy=policy, fixer=fixer, refused=refused)
     if not pending:
@@ -138,10 +139,20 @@ def _originals(candidates: Sequence[_Candidate]) -> Mapping[Path, bytes]:
 
 
 def _introduced_rules(
-    item: _Candidate, reported: Sequence[Diagnostic], authored: baseline.KnownChangedLines
+    item: _Candidate,
+    reported: Sequence[Diagnostic],
+    authored: baseline.KnownChangedLines,
+    *,
+    refused: list[RefusedFile],
 ) -> tuple[str, ...]:
-    introduced = {finding.rule_id for finding in reported if baseline.touches_changed_lines(finding, authored)}
-    return tuple(rule for rule in item.rules if rule in introduced)
+    introduced: list[str] = []
+    for rule in item.rules:
+        staged = [baseline.touches_changed_lines(finding, authored) for finding in reported if finding.rule_id == rule]
+        if staged and all(staged):
+            introduced.append(rule)
+        elif any(staged):
+            refused.append(RefusedFile(item.path, f"{rule} also has findings on lines this commit does not change"))
+    return tuple(introduced)
 
 
 def _checked_fixes(
@@ -256,10 +267,10 @@ def _disturbed(item: _Candidate, staged: _Staged, after: Sequence[Diagnostic]) -
         if len(findings) > len(former):
             return f"the fix would leave a new {_rule(findings[0])} finding"
         if _edits_unreported_finding(findings, former, edited=edited, authored=staged.authored):
-            return f"the fix would edit the lines of an accepted {_rule(findings[0])} finding"
+            return f"the fix would edit the lines of another {_rule(findings[0])} finding"
     for fingerprint, findings in existing.items():
         if _rule(findings[0]) not in item.rules and len(remaining.get(fingerprint, ())) != len(findings):
-            return f"the fix would change an accepted {_rule(findings[0])} finding"
+            return f"the fix would change another {_rule(findings[0])} finding"
     return None
 
 

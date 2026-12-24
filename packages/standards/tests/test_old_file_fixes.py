@@ -69,10 +69,10 @@ def _accept(path: Path, source: str, *, unlisted: str | None = None) -> None:
     )
 
 
-def _check_commit(path: Path, source: str) -> int:
+def _check_commit(path: Path, source: str, *options: str) -> int:
     path.write_text(source, encoding="utf-8")
     _git(path.parent, "add", "--all")
-    return cli.main(["--root", str(path.parent), "check", "--staged", "--fix"])
+    return cli.main(["--root", str(path.parent), "check", "--staged", "--fix", *options])
 
 
 def test_a_new_finding_is_fixed_and_the_accepted_one_stays(old_file: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -114,16 +114,31 @@ def test_the_file_stays_as_staged(old_file: Path, accepted: str, unlisted: str |
     assert old_file.read_text(encoding="utf-8") == accepted + added
 
 
-def test_an_edit_on_the_line_of_an_accepted_finding_is_refused(
+def test_a_rule_with_older_findings_in_the_file_is_not_fixed(
     old_file: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    accepted = _IMPORT + _UNREPORTED.replace("(frozen=True)", "(frozen=True)  # ========")
+    accepted = _IMPORT + _ACCEPTED + _UNREPORTED
     _accept(old_file, accepted, unlisted=_SLOTS)
 
     assert _check_commit(old_file, accepted + _NEW) == 1
 
     assert old_file.read_text(encoding="utf-8") == accepted + _NEW
-    assert "not fixed: old.py: the fix would edit the lines of an accepted" in capsys.readouterr().err
+    assert f"old.py: {_SLOTS} also has findings on lines this commit does not change" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("options", [(), ("--rule", f"python:{_SLOTS}")], ids=["every-rule", "one-rule"])
+def test_an_edit_on_the_line_of_an_accepted_finding_is_refused(
+    old_file: Path, capsys: pytest.CaptureFixture[str], options: tuple[str, ...]
+) -> None:
+    accepted = _IMPORT + _UNREPORTED.replace("(frozen=True)", "(frozen=True)  # ========")
+    _accept(old_file, accepted, unlisted=_SLOTS)
+
+    renamed = accepted.replace("_Old", "_Renamed")
+
+    assert _check_commit(old_file, renamed, *options) == 1
+
+    assert old_file.read_text(encoding="utf-8") == renamed
+    assert "not fixed: old.py: the fix would edit the lines of another" in capsys.readouterr().err
 
 
 def test_a_fix_that_breaks_a_ruff_rule_is_refused(old_file: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -170,7 +185,7 @@ def _refusal(old_file: Path, fix: Callable[[Path, str, Sequence[str]], str]) -> 
         pytest.param(
             "list[int]",
             "tuple[int, ...]",
-            "the fix would change an accepted prefer-read-only-container-parameter finding",
+            "the fix would change another prefer-read-only-container-parameter finding",
             id="accepted-finding-gone",
         ),
     ],

@@ -133,10 +133,16 @@ def run(
     targets = tuple(Path(path) for path in selected)
     transaction.validate_targets(root, targets)
     originals = {path: path.read_bytes() for path in targets}
+    every_rule = policy
     if rules:
         policy = _only_rules(policy, selection.native, rules)
     old_files = _old_file_fixes(
-        root, selection.native, policy=policy, adopted=adopted, old=format_only_paths - layout_only if staged else None
+        root,
+        selection.native,
+        policy=every_rule,
+        fixable=policy,
+        adopted=adopted,
+        old=format_only_paths - layout_only if staged else None,
     )
     native = apply_native_fixes(
         root,
@@ -173,6 +179,7 @@ def _old_file_fixes(
     paths: Sequence[str],
     *,
     policy: Policy,
+    fixable: Policy,
     adopted: manifest.Manifest | None,
     old: frozenset[str] | None,
 ) -> OldFileFixes:
@@ -191,7 +198,7 @@ def _old_file_fixes(
         policy=policy,
         ledger=root / adopted.diagnostic_baseline,
         fixer=old_file_fixes.PythonFixer(
-            engine.codes, lambda path: _selected_rules(policy, engine, path, guarded=False), engine.fix
+            engine.codes, lambda path: _selected_rules(fixable, engine, path, guarded=False), engine.fix
         ),
     )
 
