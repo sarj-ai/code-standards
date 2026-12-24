@@ -52,7 +52,8 @@ import { siteHref } from '../lib/site';
     directory, including JSON-only modules, as a root and normalizes its upstream warning to an error.
     A tfvars assignment is not use. Removing the declaration can still break callers or published
     contracts, so broad TFLint deletion fixes are disabled. SARJ223 reports unused child outputs only
-    for explicitly reviewed <code>iac.no-unused-module-outputs.internal_modules</code> boundaries,
+    for explicitly reviewed <code>iac.no-unused-module-outputs.internal_modules</code> boundaries
+    (<code>"infra/modules/**"</code> covers every called module below that folder),
     retaining existing external-output contracts. Indexes, splats and whole-module consumers count;
     root, public, remote-state, script and unavailable external usage remain unknown unless trustworthy
     contract evidence closes the boundary. Unknown does not mean unused or proved live.

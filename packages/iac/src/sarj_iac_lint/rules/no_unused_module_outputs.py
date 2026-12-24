@@ -45,6 +45,7 @@ class NoUnusedModuleOutputs(Rule):
             "Code Standards enforces this rule on the complete selected Git HEAD or staged index, including unchanged files and every local root.",
             "The per-file API cannot prove non-use and retains standalone outputs; whole-project callers must supply complete sources to check_project.",
             "Only modules explicitly declared closed-world in iac.no-unused-module-outputs.internal_modules can have unused exports. This reviewed contract asserts that all consumers are in the selected repository; a local module call alone cannot establish that boundary.",
+            "An entry that ends in /** declares every module below that folder that the repository calls by a local path, so a module added there later is checked without another entry. Uncalled modules there need an exact entry.",
             "Root/public/unknown exports, dynamic projections, unread outputs with preconditions and exact documented external contracts are preserved. Retained unknown exports are not thereby proved live.",
             "Unresolved local modules, malformed HCL/JSON, missing source or stale external contracts fail analysis instead of proving non-use.",
             "This required error cannot be baselined or suppressed with sarj-noqa; no automatic deletion is provided.",

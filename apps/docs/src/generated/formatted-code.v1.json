@@ -2813,7 +2813,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-unused-module-inputs": {
-      "sourceSha256": "13f0a7144fd0b556c7d5084a5c146aae4a1184323cdf2ab328ff221a221a4112",
+      "sourceSha256": "6ed54e43f01e8501f77baaaa9bb8d1a5be0bda0257d5cc51e90ddcae7ee43ee7",
       "examples": [
         {
           "expectedCount": 1,
@@ -2873,7 +2873,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-unused-module-outputs": {
-      "sourceSha256": "ce594f498517fc8b06a5775126c9e0893c38daa4c7daa0e679965b3692943732",
+      "sourceSha256": "e9ea07020a48437786ec76138eb3dabcfe54d0169fa07b37180acbe8ff6fa841",
       "examples": [
         {
           "expectedCount": 0,
