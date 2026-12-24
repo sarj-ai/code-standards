@@ -6,6 +6,16 @@ const RULE_TESTER = ruleTester();
 RULE_TESTER.run("no-raw-env", rule, {
   valid: [
     {
+      name: "a module loader that only parses its environment parameter is a boundary in any file",
+      filename: "/repo/src/config.ts",
+      code: "export function loadConfig(environment: NodeJS.ProcessEnv = process.env): Config { const value = EnvironmentSchema.parse(environment); return { port: value.PORT }; }",
+    },
+    {
+      name: "a const-held loader may parse the imported native environment",
+      filename: "/repo/src/load-config.ts",
+      code: 'import { env } from "node:process"; const loadConfig = (environment = env) => EnvironmentSchema.safeParse(environment); export const settings = loadConfig();',
+    },
+    {
       name: "a module-scope startup parse validates reads in any file",
       filename: "/repo/src/instrumentation-config.ts",
       code: "export const SETTINGS = Schema.parse({ url: process.env.URL, sha: process.env.SHA });",
@@ -483,6 +493,114 @@ RULE_TESTER.run("no-raw-env", rule, {
     },
   ],
   invalid: [
+    {
+      name: "a private helper returning its environment is not cleared by a request-time parse",
+      filename: "/repo/src/config.ts",
+      code: "const readEnv = (environment = process.env) => environment; export function handler(request: Request) { return send(request, EnvironmentSchema.parse(readEnv())); }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a private helper returning a raw field is not cleared by a request-time parse",
+      filename: "/repo/src/config.ts",
+      code: "function apiUrl(environment = process.env) { return environment.API_URL; } export function handler(request: Request) { return fetch(UrlSchema.parse(apiUrl())); }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a path parser given one raw field validates no settings",
+      filename: "/repo/src/config.ts",
+      code: "import path from \"node:path\"; export function root(environment = process.env) { return path.parse(environment.HOME).dir; }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a handler parsing one raw field per request is not a loader",
+      filename: "/repo/src/config.ts",
+      code: "export async function GET(environment = process.env) { return fetch(UrlSchema.parse(environment.API_URL)); }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a raw field in the parser options is not the parsed input",
+      filename: "/repo/src/config.ts",
+      code: "export function load(environment = process.env) { return EnvironmentSchema.parse({}, { token: environment.TOKEN }); }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a closure re-parsing the environment runs outside its loader",
+      filename: "/repo/src/config.ts",
+      code: "export function make(environment = process.env) { return (request: Request) => send(request, EnvironmentSchema.parse(environment)); }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a private identity adapter does not parse the environment parameter",
+      filename: "/repo/src/config.ts",
+      code: "const createEnv = input => input; export function load(environment = process.env) { return createEnv(environment); }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a loader that also returns a raw field does not validate its environment",
+      filename: "/repo/src/config.ts",
+      code: "export function loadConfig(environment = process.env) { const value = EnvironmentSchema.parse(environment); return { value, token: environment.API_TOKEN }; }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a loader that never parses its environment parameter is a raw read",
+      filename: "/repo/src/config.ts",
+      code: "export function loadConfig(environment = process.env) { return { port: Number(environment.PORT) }; }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a loader that ignores its environment parameter validates nothing",
+      filename: "/repo/src/config.ts",
+      code: "export function loadConfig(environment = process.env) { return EnvironmentSchema.parse({}); }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a loader that hands its environment to an unproven helper is reported",
+      filename: "/repo/src/config.ts",
+      code: "export function loadConfig(environment = process.env) { return readSettings(environment); }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "one raw variable as a parameter default is not an environment loader",
+      filename: "/repo/src/config.ts",
+      code: "export function client(url = process.env.API_URL) { return UrlSchema.parse(url); }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a function with other inputs re-parses the environment outside startup",
+      filename: "/repo/src/config.ts",
+      code: "export function handler(request: Request, environment = process.env) { return send(request, EnvironmentSchema.parse(environment)); }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a nested function re-parses the environment outside startup",
+      filename: "/repo/src/config.ts",
+      code: "export function handler() { const read = (environment = process.env) => EnvironmentSchema.parse(environment); return read(); }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a method re-parses the environment outside startup",
+      filename: "/repo/src/config.ts",
+      code: "export class Client { settings(environment = process.env) { return EnvironmentSchema.parse(environment); } }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a reassigned environment parameter is not followed",
+      filename: "/repo/src/config.ts",
+      code: "export function loadConfig(environment = process.env) { environment = other; return EnvironmentSchema.parse(environment); }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "a destructured environment parameter exposes raw fields",
+      filename: "/repo/src/config.ts",
+      code: "export function loadConfig({ API_TOKEN } = process.env) { return connect(API_TOKEN); }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
+    {
+      name: "JSON decoding of an environment parameter is not validation",
+      filename: "/repo/src/config.ts",
+      code: "export function loadConfig(environment = process.env) { return JSON.parse(environment); }",
+      errors: [{ messageId: "noRawEnv" }],
+    },
     {
       name: "a raw read flowing into an effect is reported in any file",
       filename: "/repo/src/handler.ts",

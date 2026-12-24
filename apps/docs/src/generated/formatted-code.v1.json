@@ -10365,7 +10365,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-raw-env": {
-      "sourceSha256": "d5fb9f2980078d47034a4727647d51ac360c09efbdf95993c894d3d5523edba0",
+      "sourceSha256": "b3942ad90ff77ca47d9db917989361591cc1920eddd49a6f0ce8984fea9af3fd",
       "examples": [
         {
           "expectedCount": 0,
@@ -10396,6 +10396,36 @@
           "outcome": "reject",
           "scenarioId": "async-settings",
           "title": "An unfinished parser promise is not startup settings"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/config.ts",
+              "source": "import { z } from \"zod\";\nconst SettingsSchema = z.object({ API_ORIGIN: z.url(), API_TOKEN: z.string().min(1) });\nexport function loadConfig(environment: NodeJS.ProcessEnv = process.env) {\n  const settings = SettingsSchema.parse(environment);\n  return { origin: settings.API_ORIGIN, token: settings.API_TOKEN };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/config.ts",
+          "id": "environment-loader-parsed",
+          "outcome": "accept",
+          "scenarioId": "environment-loader",
+          "title": "A loader can take the environment as its one parameter and parse it"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/config.ts",
+              "source": "import { z } from \"zod\";\nconst SettingsSchema = z.object({ API_ORIGIN: z.url() });\nexport function loadConfig(environment: NodeJS.ProcessEnv = process.env) {\n  const settings = SettingsSchema.parse(environment);\n  return { origin: settings.API_ORIGIN, token: environment[\"API_TOKEN\"] };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/config.ts",
+          "id": "environment-loader-raw-field",
+          "outcome": "reject",
+          "scenarioId": "environment-loader",
+          "title": "A loader that also returns a raw field does not validate its environment"
         },
         {
           "expectedCount": 0,
