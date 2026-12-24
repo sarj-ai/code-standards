@@ -20571,7 +20571,7 @@
       "optionsSchemaSource": null
     },
     "python:duplicate-module-helper": {
-      "sourceSha256": "8752a5a0a9d51e067158c37dae6784e9b2105fa1f992e5ceda846c86be6b4703",
+      "sourceSha256": "e2479515e699ed94600cedcd907433d5cd7c031f70311b922651c34c76b9d80e",
       "examples": [
         {
           "expectedCount": 1,
@@ -35804,7 +35804,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-nominal-id-types": {
-      "sourceSha256": "1aa7281ef72c8fe7b9477abbe9461298e279a981cd292b97bcc035bfa9709588",
+      "sourceSha256": "fe33303965bee61a6629d5124c30d719af589ddae1cb7c01c96b9799d8167f22",
       "examples": [
         {
           "expectedCount": 1,
