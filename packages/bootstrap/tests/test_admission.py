@@ -34,6 +34,8 @@ pytestmark = pytest.mark.skipif(os.name != "posix", reason="POSIX exec/lock cont
 PROBE = """\
 from pathlib import Path
 import sys, time
+if '--tools-only' in sys.argv:
+    raise SystemExit(2)
 Path('argv.txt').write_text(chr(0).join(sys.argv[1:]))
 Path('started').touch()
 while not Path('release').exists():
@@ -106,8 +108,12 @@ def _launch(
 
 
 def _started(root: Path) -> None:
+    _appeared(root / "started")
+
+
+def _appeared(path: Path) -> None:
     deadline = time.monotonic() + 10
-    while not (root / "started").exists():
+    while not path.exists():
         if time.monotonic() >= deadline:
             pytest.fail("Pinned command did not start")
         time.sleep(0.01)
@@ -203,6 +209,96 @@ def test_a_full_queue_says_the_code_was_not_judged(tmp_path: Path, environment: 
     assert "Not checked: the check queue was full, so your code was not judged. Run the same command again." in stderr
     assert "could not execute Standards" not in stderr
     assert not (second / "started").exists()
+
+
+def _answer_tool_checks(directory: Path, answer: str) -> None:
+    uvx = directory / "uvx"
+    script = f"""\
+import sys
+if '--tools-only' in sys.argv:
+    from pathlib import Path
+    Path('asked.txt').write_text(chr(0).join(sys.argv[sys.argv.index('check'):]))
+    {answer}
+"""
+    uvx.write_text(f"#!{sys.executable}\n{script}{PROBE}", encoding="utf-8")
+
+
+def test_missing_tools_end_the_wait_at_once(tmp_path: Path, environment: dict[str, str]) -> None:
+    _answer_tool_checks(tmp_path, "print('Not checked: missing oxfmt', file=sys.stderr); raise SystemExit(69)")
+    first, second = tmp_path / "first", tmp_path / "second"
+    with _launch(first, environment):
+        _started(first)
+        with _launch(second, environment, arguments=("--staged", "--fix")) as two:
+            _, stderr = two.communicate(timeout=10)
+    assert two.returncode == 69, stderr
+    assert stderr.endswith("Not checked: missing oxfmt\n")
+    assert (second / "asked.txt").read_text(encoding="utf-8").split("\0") == [
+        "check", "--tools-only", "--staged", "--fix",
+    ]  # fmt: skip
+    assert not (second / "started").exists()
+    assert not list((tmp_path / "state").glob("wait-*"))
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [
+        pytest.param("raise SystemExit(0)", id="every-tool-present"),
+        pytest.param("print('No such option: --tools-only', file=sys.stderr); raise SystemExit(2)", id="older-bundle"),
+        pytest.param("raise SystemExit(1)", id="unexpected-answer"),
+    ],
+)
+def test_any_other_answer_keeps_the_check_in_the_queue(
+    tmp_path: Path, environment: dict[str, str], answer: str
+) -> None:
+    _answer_tool_checks(tmp_path, answer)
+    first, second = tmp_path / "first", tmp_path / "second"
+    with _launch(first, environment) as one:
+        _started(first)
+        with _launch(second, environment) as two:
+            _appeared(second / "asked.txt")
+            assert not (second / "started").exists()
+            (first / "release").touch()
+            assert one.wait(timeout=10) == 7
+            _started(second)
+            (second / "release").touch()
+            _, stderr = two.communicate(timeout=10)
+    assert two.returncode == 7
+    assert "No such option" not in stderr
+
+
+def test_a_slow_tool_check_never_delays_a_free_slot(tmp_path: Path, environment: dict[str, str]) -> None:
+    _answer_tool_checks(tmp_path, "import time; time.sleep(60)")
+    first, second = tmp_path / "first", tmp_path / "second"
+    with _launch(first, environment) as one:
+        _started(first)
+        with _launch(second, environment) as two:
+            _appeared(second / "asked.txt")
+            released = time.monotonic()
+            (first / "release").touch()
+            assert one.wait(timeout=10) == 7
+            _started(second)
+            assert time.monotonic() - released < 10
+            (second / "release").touch()
+            assert two.wait(timeout=10) == 7
+
+
+def test_a_free_slot_starts_the_check_without_asking_for_tools(tmp_path: Path, environment: dict[str, str]) -> None:
+    _answer_tool_checks(tmp_path, "raise SystemExit(69)")
+    root = tmp_path / "root"
+    with _launch(root, environment) as process:
+        _started(root)
+        (root / "release").touch()
+        assert process.wait(timeout=10) == 7
+    assert not (root / "asked.txt").exists()
+
+
+def test_a_tool_check_never_waits_for_a_slot(tmp_path: Path, environment: dict[str, str]) -> None:
+    _answer_tool_checks(tmp_path, "raise SystemExit(69)")
+    first, second = tmp_path / "first", tmp_path / "second"
+    with _launch(first, environment):
+        _started(first)
+        with _launch(second, environment, arguments=("--tools-only",)) as two:
+            assert two.wait(timeout=10) == 69
 
 
 @pytest.mark.parametrize("command", ["check", "doctor"])

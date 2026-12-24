@@ -85,7 +85,7 @@ def analyze_sources(
     policy: Policy | None = None,
 ) -> tuple[ToolReport, ...]:
     root = root.resolve()
-    sources = _select_sources(root, paths)
+    sources = select_sources(root, paths)
     reports: list[ToolReport] = []
     if "actionlint" in selected and sources.workflows:
         reports.append(_actionlint_report(root, sources.workflows, runner, shared_shellcheck=shared_shellcheck))
@@ -125,7 +125,40 @@ def analyze_sources(
     return tuple(reports)
 
 
-def _select_sources(root: Path, paths: tuple[str, ...]) -> SourcePaths:
+def required_tools(
+    root: Path, paths: tuple[str, ...], selected: frozenset[str], *, trusted: bool, policy: Policy
+) -> dict[str, str | None]:
+    from sarj_standards.libs.adoption import manifest  # ruff: ignore[import-outside-top-level] -- resolve the consumer contract after adoption initialization.
+
+    root = root.resolve()
+    sources = select_sources(root, paths)
+    needed: dict[str, str | None] = {
+        name: None
+        for name, needs in (
+            ("actionlint", bool(sources.workflows)),
+            ("hadolint", bool(sources.dockerfiles)),
+            ("terraform", bool(sources.terraform or sources.terraform_format)),
+            ("tflint", trusted and bool(sources.terraform)),
+        )
+        if needs and name in selected
+    }
+    adopted = manifest.load(root)
+    if (
+        "compose" in selected
+        and adopted is not None
+        and adopted.compose_version is not None
+        and _compose_inputs(root, paths, adopted.compose_projects, scope=paths, policy=policy)
+    ):
+        needed["docker"] = adopted.compose_version
+    return needed
+
+
+def lacks_terraform_inputs(root: Path, project: Path) -> bool:
+    report = _terraform_validation(root, project, (), DEFAULT_EXECUTOR)
+    return any(issue.message in _MISSING_TERRAFORM_INPUTS for issue in report.issues)
+
+
+def select_sources(root: Path, paths: tuple[str, ...]) -> SourcePaths:
     inputs = tuple(_contained(root, path) for path in paths)
     return SourcePaths(
         workflows=tuple(
@@ -499,19 +532,23 @@ def _terraform_reports(
             runner,
             tools=("terraform",),
             outcomes=outcomes,
-            compute=lambda: _json_tool(
-                "terraform",
-                ("validate", "-json", "-no-color"),
-                project,
-                project_paths,
-                lambda payload, project_root: parse_terraform(payload, root, cwd=project_root),
-                runner=runner,
-            ),
+            compute=lambda: _terraform_validation(root, project, project_paths, runner),
         )
 
     reports.extend(_per_project(projects, validate))
     notice_outcomes("terraform-validate", outcomes)
     return tuple(reports)
+
+
+def _terraform_validation(root: Path, project: Path, paths: tuple[Path, ...], runner: ProcessExecutor) -> ToolReport:
+    return _json_tool(
+        "terraform",
+        ("validate", "-json", "-no-color"),
+        project,
+        paths,
+        lambda payload, project_root: parse_terraform(payload, root, cwd=project_root),
+        runner=runner,
+    )
 
 
 def cached_project(

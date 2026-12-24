@@ -243,6 +243,24 @@ def _selected_analyzers(root: Path, path: Path, selected: frozenset[str], policy
     return selected if policy.allows_rule(finding) else selected - {"shfmt"}
 
 
+def runs_on_any(name: str, *, root: Path, paths: Sequence[str]) -> bool:
+    root = root.resolve()
+    policy = Policy.from_manifest(root, manifest.load(root))
+    for raw in paths:
+        path = Path(raw)
+        path = (path if path.is_absolute() else root / path).resolve()
+        if name not in _selected_analyzers(root, path, frozenset({name}), policy) or (
+            name == "shellcheck" and _dockerfile(path)
+        ):
+            continue
+        try:
+            if source_blocks(path, root):
+                return True
+        except OSError, UnicodeError, ValueError, UnprovableCommandError:
+            continue
+    return False
+
+
 def _dockerfile(path: Path) -> bool:
     name = path.name.casefold()
     return name == "dockerfile" or name.startswith("dockerfile.") or name.endswith(".dockerfile")

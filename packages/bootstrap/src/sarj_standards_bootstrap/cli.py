@@ -11,7 +11,7 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import] -- Windows canno
 import sys
 import time
 import tomllib
-from typing import TYPE_CHECKING, Final, NoReturn, TypeIs
+from typing import TYPE_CHECKING, Final, NoReturn, Self, TypeIs
 
 from sarj_standards_bootstrap.admission import JSON_PARSER, QueueFullError, check_slot
 
@@ -27,6 +27,9 @@ _PYTHON315_BUNDLE: Final = (8, 40, 0)
 _PYTHON_DOWNLOADS: Final = "https://raw.githubusercontent.com/astral-sh/uv/5fa93ac02c84eea0a6dd6eb672562b94d79a75a6/crates/uv-python-managed/download-metadata.json"
 _VERSION: Final = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
 _QUEUE_FULL_EXIT: Final = 75
+_MISSING_TOOLS_EXIT: Final = 69
+_TOOLS_ONLY: Final = "--tools-only"
+_TOOL_CHECK_STOP_SECONDS: Final = 2
 _CACHE_SCHEMA: Final = 1
 _READY_STAMP: Final = ".sarj-ready.json"
 _ENV_KEY_DIGEST_CHARS: Final = 12
@@ -52,6 +55,10 @@ _CACHE_POLICY_ENV_VARS: Final = (
 
 
 class BootstrapError(ValueError):  # sarj-noqa: SARJ542 -- Preserve the bootstrap CLI failure protocol.
+    pass
+
+
+class MissingToolsError(Exception):  # sarj-noqa: SARJ542 -- Leaves the queue wait from inside its polling callback.
     pass
 
 
@@ -202,17 +209,73 @@ def run(arguments: Sequence[str], *, cwd: Path) -> NoReturn:
     exact_command = _cached_command(uvx, root, selected_bundle, parsed.forwarded, environment) or command(
         uvx, root, selected_bundle, parsed.forwarded
     )
+    options = parsed.forwarded[: parsed.forwarded.index("--")] if "--" in parsed.forwarded else parsed.forwarded
+    queued = parsed.forwarded[:1] == ("check",) and {"-h", "--help", _TOOLS_ONLY}.isdisjoint(options)
+    launch = exact_command[: len(exact_command) - len(parsed.forwarded)]
     try:
-        options = parsed.forwarded[: parsed.forwarded.index("--")] if "--" in parsed.forwarded else parsed.forwarded
-        if parsed.forwarded[:1] == ("check",) and {"-h", "--help"}.isdisjoint(options):
-            with check_slot(environment):
+        if queued:
+            with (
+                _ToolCheck((*launch, "check", _TOOLS_ONLY, *parsed.forwarded[1:]), environment.copy()) as tool_check,
+                check_slot(environment, while_waiting=tool_check),
+            ):
+                tool_check.stop()
                 execute(exact_command, environment)
         execute(exact_command, environment)
-    except QueueFullError:
+    except QueueFullError, MissingToolsError:
         raise
     except (OSError, ValueError) as exc:
         message = f"could not execute Standards {selected_bundle}: {exc}"
         raise BootstrapError(message) from exc
+
+
+class _ToolCheck:
+    def __init__(self, command: Sequence[str], environment: Mapping[str, str]) -> None:
+        self._command = tuple(command)
+        self._environment = environment
+        self._process: subprocess.Popen[bytes] | None = None
+        self._finished = False
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_error: object) -> None:
+        self.stop()
+
+    def stop(self) -> None:
+        self._finished = True
+        if self._process is None or self._process.poll() is not None:
+            return
+        self._process.terminate()
+        try:
+            self._process.wait(timeout=_TOOL_CHECK_STOP_SECONDS)
+        except subprocess.TimeoutExpired:
+            self._process.kill()
+            self._process.wait()
+
+    def __call__(self) -> None:
+        if self._finished:
+            return
+        if self._process is None:
+            self._start()
+            return
+        if (status := self._process.poll()) is None:
+            return
+        self._finished = True
+        if status == _MISSING_TOOLS_EXIT:
+            _, message = self._process.communicate()
+            raise MissingToolsError(message.decode("utf-8", errors="replace"))
+
+    def _start(self) -> None:
+        try:
+            self._process = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] -- the same fixed argv as the check itself.
+                self._command,
+                env=self._environment,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.PIPE,
+            )
+        except OSError, ValueError:
+            self._finished = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -459,5 +522,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             f"Not checked: the check queue was full, so your code was not judged. Run the same command again. ({exc})\n"
         )
         return _QUEUE_FULL_EXIT
+    except MissingToolsError as exc:
+        sys.stderr.write(str(exc))
+        return _MISSING_TOOLS_EXIT
     except KeyboardInterrupt:
         return 130

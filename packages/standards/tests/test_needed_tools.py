@@ -1,0 +1,151 @@
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+import sys
+from typing import TYPE_CHECKING
+
+import pytest
+
+from sarj_standards.api import Standards, TrustMode
+from sarj_standards.cli import main as cli
+from sarj_standards.libs.linting import needed_tools
+from sarj_standards.libs.linting.devops_tools import TOOLS
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+
+_WORKFLOW = "on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo hi\n"
+_NEEDS = {
+    "app.ts": ("export const value = 1;\n", {"oxlint", "tsgolint", "oxfmt"}),
+    "run.sh": ("#!/bin/bash\necho hi\n", {"shfmt"}),
+    ".github/workflows/a.yml": (_WORKFLOW, {"actionlint", "shfmt", "oxfmt"}),
+    "Dockerfile": ("FROM scratch\n", {"hadolint", "oxfmt"}),
+    "vars.tfvars": ("a = 1\n", {"terraform"}),
+    "value.py": ("VALUE = 1\n", set[str]()),
+    "query.sql": ("select 1;\n", set[str]()),
+}
+
+
+@pytest.fixture
+def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    git = shutil.which("git")
+    assert git is not None
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    (tools / "git").symlink_to(git)
+    root = tmp_path / "repository"
+    root.mkdir()
+    (root / "pyproject.toml").write_text(
+        '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n', encoding="utf-8"
+    )
+    (root / "package.json").write_text(
+        '{"name": "fixture", "private": true, "packageManager": "npm@11.0.0"}\n', encoding="utf-8"
+    )
+    (root / "tsconfig.json").write_text('{"compilerOptions": {"strict": true}}\n', encoding="utf-8")
+    subprocess.run(("git", "init", "-q"), cwd=root, check=True)
+    assert cli.main(["--root", str(root), "setup", "--no-install"]) == 0
+    monkeypatch.setenv("PATH", str(tools))
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    return root
+
+
+def _add(root: Path, name: str, source: str) -> str:
+    path = root / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(source, encoding="utf-8")
+    return str(path)
+
+
+def _missing(root: Path, *files: str) -> set[str]:
+    return {tool.name for tool in needed_tools.missing_tools(root, files, trusted=True, typescript=True)}
+
+
+@pytest.mark.parametrize("name", _NEEDS)
+def test_a_file_asks_only_for_the_tools_its_check_starts(repository: Path, name: str) -> None:
+    source, needed = _NEEDS[name]
+
+    assert _missing(repository, _add(repository, name, source)) == needed
+
+
+@pytest.mark.parametrize("name", _NEEDS)
+def test_the_check_cannot_finish_without_a_listed_tool(repository: Path, name: str) -> None:
+    source, needed = _NEEDS[name]
+    path = _add(repository, name, source)
+
+    report = Standards(repository).analyze([path], external=True, trust=TrustMode.TRUSTED)
+
+    unfinished = " ".join(f"{issue.source} {issue.message}" for issue in report.issues)
+    assert {tool for tool in needed if tool not in unfinished} <= {"tsgolint"}
+
+
+def _install_terraform(repository: Path, *summaries: str) -> None:
+    version = TOOLS["terraform"].version
+    diagnostics = [{"severity": "error", "summary": summary} for summary in summaries]
+    report = {"format_version": "1.0", "valid": not summaries, "diagnostics": diagnostics}
+    executable = repository.parent / "bin/terraform"
+    executable.write_text(
+        f"#!{sys.executable}\nimport sys\n"
+        f"print({f'Terraform v{version}'!r} if 'validate' not in sys.argv else {json.dumps(report)!r})\n"
+        f"raise SystemExit('validate' in sys.argv and {bool(summaries)})\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o755)
+
+
+@pytest.mark.parametrize(
+    ("summaries", "expected"),
+    [
+        pytest.param(("Missing required provider",), True, id="provider"),
+        pytest.param(("Module not installed",), True, id="module"),
+        pytest.param(("Duplicate resource",), False, id="finding"),
+        pytest.param((), False, id="valid"),
+    ],
+)
+def test_terraform_init_is_missing_only_when_terraform_says_so(
+    repository: Path, summaries: tuple[str, ...], *, expected: bool
+) -> None:
+    path = _add(repository, "iac/module/main.tf", 'resource "google_project_service" "x" {\n  service = "a"\n}\n')
+    _install_terraform(repository, *summaries)
+    downloads = "Terraform providers and modules"
+
+    assert "terraform" not in _missing(repository, path)
+    assert (downloads in _missing(repository, path)) is expected
+
+    (repository / "iac/module/.terraform").mkdir()
+    assert downloads not in _missing(repository, path)
+
+
+def test_the_command_lists_each_missing_tool_once_and_judges_nothing(
+    repository: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _add(repository, "app.ts", "export const value = 1;\n")
+    _add(repository, "run.sh", "#!/bin/bash\necho hi\n")
+    _add(repository, "broken.py", "try:\n    pass\nexcept:\n    pass\n")
+    subprocess.run(("git", "add", "--all"), cwd=repository, check=True)
+    capsys.readouterr()
+
+    status = cli.main(
+        ["--root", str(repository), "check", "--staged", "--fix", "--trust-repository-code", "--tools-only"]
+    )
+
+    output = capsys.readouterr()
+    assert status == 69
+    assert not output.out
+    assert "your code was not judged" in output.err
+    assert "missing in .: oxlint, tsgolint, oxfmt\n" in output.err
+    assert output.err.count("npm ci") == 1
+    assert output.err.count("code-standards setup --tools-only") == 1
+
+
+def test_nothing_missing_is_silent(repository: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    path = _add(repository, "value.py", "VALUE = 1\n")
+    capsys.readouterr()
+
+    assert cli.main(["--root", str(repository), "check", "--trust-repository-code", "--tools-only", path]) == 0
+
+    output = capsys.readouterr()
+    assert (output.out, output.err) == ("", "")

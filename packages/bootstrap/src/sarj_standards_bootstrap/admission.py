@@ -74,7 +74,7 @@ class Wait:
 
 
 @contextmanager
-def check_slot(environment: dict[str, str]) -> Generator[None]:
+def check_slot(environment: dict[str, str], *, while_waiting: Callable[[], None] | None = None) -> Generator[None]:
     if os.name != "posix" or environment.get("CI", "").lower() in {"true", "1"}:
         yield
         return
@@ -94,7 +94,9 @@ def check_slot(environment: dict[str, str]) -> Generator[None]:
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     fast = _hook_job()
     with _registered_waiter(directory, wait, fast=fast) as ticket_path:
-        yield from _wait_for_slot(directory, slots, environment, wait, ticket_path, fast=fast)
+        yield from _wait_for_slot(
+            directory, slots, environment, wait, ticket_path, fast=fast, while_waiting=while_waiting
+        )
 
 
 def _wait_for_slot(
@@ -105,6 +107,7 @@ def _wait_for_slot(
     ticket_path: Path,
     *,
     fast: bool = False,
+    while_waiting: Callable[[], None] | None = None,
 ) -> Generator[None]:
     while True:
         with ExitStack() as stack:
@@ -120,6 +123,8 @@ def _wait_for_slot(
             if handle is not None:
                 yield
                 return
+        if while_waiting is not None:
+            while_waiting()
         _pause(wait, f"one of {policy.regular} shared slot(s); queue position {position}")
 
 
