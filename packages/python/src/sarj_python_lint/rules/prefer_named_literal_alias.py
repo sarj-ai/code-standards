@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from collections import Counter
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
@@ -21,8 +21,10 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._first_party import distribution_root
 from sarj_python_lint.rules._imports import TYPING_SOURCES
+from sarj_python_lint.rules._literal_alias_suggestion import suggest_literal_aliases
 from sarj_python_lint.rules._literal_domains import (
     InlineLiteral,
+    LiteralAlias,
     LiteralDomainIndex,
     inline_literals,
     literal_aliases,
@@ -53,7 +55,7 @@ if TYPE_CHECKING:
     from sarj_rule_contracts import DiagnosticSeverity
 
     from sarj_python_lint._file_context import PythonFileContext
-    from sarj_python_lint.rules._literal_domains import DomainDeclaration, LiteralAlias
+    from sarj_python_lint.rules._literal_domains import DomainDeclaration
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
     from sarj_python_lint.rules.prefer_read_only_mapping_constant import (
         _CommentPosition,  # pyright: ignore[reportPrivateUsage] -- reuse physical-line comment coordinate record.
@@ -286,6 +288,19 @@ def _alias_message(
     return None
 
 
+def _repeats_project_domain(alias: LiteralAlias, path: Path, reach: _ImportReach, domains: _ProjectDomains) -> bool:
+    return any(
+        len(alias.members) >= _MIN_MEMBERS_FOR_DIFFERENT_NAMES or peer.name == alias.name
+        for index in (domains.local, domains.dependencies)
+        if index is not None
+        for peer in index.aliases.get(alias.members, [])
+    ) or bool(
+        _alias_message(alias, path, domains.local)
+        or _alias_message(alias, path, domains.dependencies, dependency=True)
+        or _imported_copy(alias, path, reach, domains.local, domains.dependencies)
+    )
+
+
 def _imported_copy(
     alias: LiteralAlias, path: Path, reach: _ImportReach, *indexes: LiteralDomainIndex | None
 ) -> str | None:
@@ -377,6 +392,16 @@ class PreferNamedLiteralAlias(Rule):
                 "wildcard or dynamic namespaces, and modules inspecting `__annotations__`, `get_type_hints`, "
                 "`get_annotations`, or `inspect.signature` remain manual."
             ),
+            (
+                "A suggestion, never applied by a bulk fix, declares one new alias above the first use when a module "
+                "repeats an identical unquoted `Literal[...]` that none of its assignments or `type` statements names, "
+                "and uses it in every repeated annotation. Every repeat must annotate the same parameter, field, "
+                "variable or function name, ignoring outer underscores. A vague name such as `mode` is prefixed with "
+                "the leading words its classes or functions share. The author confirms the name, that the repeats "
+                "share one meaning, and that the new module name does not clash with a wildcard importer or a submodule; "
+                "only the edited file is checked for a clash. The alias is a plain assignment because Pydantic writes a `type` alias to `$defs` "
+                "and so changes the JSON schema."
+            ),
         ),
         examples={
             "inline-literal-domain": RuleExample(
@@ -461,7 +486,10 @@ class PreferNamedLiteralAlias(Rule):
             for finding in _inline_advice(inline, aliases, domains, module_path)
             if not context.suppressions.is_suppressed(finding.literal.location.lineno, self.code)
         ]
-        planned = _plan_fixes(visible_inline, context, context.tree)
+        planned = {
+            **self._plan_new_aliases(visible_inline, inline, context),
+            **_plan_fixes(visible_inline, context, context.tree),
+        }
         diagnostics = [
             self._diagnostic(
                 context,
@@ -488,6 +516,47 @@ class PreferNamedLiteralAlias(Rule):
                 is not None
             )
         return diagnostics
+
+    def _plan_new_aliases(
+        self,
+        findings: Sequence[_InlineFinding],
+        inline: Sequence[InlineLiteral],
+        context: PythonFileContext,
+    ) -> Mapping[int, tuple[Fix, ...]]:
+        if context.tree is None or not _module_supports_autofix(findings, context):
+            return {}
+        comments = _comment_positions(context.source)
+        if comments is None:
+            return {}
+        declared = _declared_literal_sets(context)
+        fixable = frozenset(
+            id(finding.literal.node)
+            for finding in findings
+            if finding.message == _INLINE_MESSAGE
+            and _literal_members(finding.literal.node) not in declared
+            and not _comment_inside_head(finding.literal.node, comments)
+        )
+        if not fixable:
+            return {}
+        suggestions = suggest_literal_aliases(context, context.tree, _grouped_by_members(inline), fixable=fixable)
+        new_aliases = {
+            key: LiteralAlias(suggestion.name, suggestion.anchor, members)
+            for key, suggestion in suggestions.items()
+            if (members := string_literal_members(suggestion.anchor)) is not None
+        }
+        if not new_aliases:
+            return {key: (suggestion.fix,) for key, suggestion in suggestions.items()}
+        domains = _project_domains(
+            context, frozenset(alias.members for alias in new_aliases.values()), include_tests=True
+        )
+        module_path = context.path.resolve().with_suffix(".py")
+        reach = _import_reach(context)
+        return {
+            key: (suggestion.fix,)
+            for key, suggestion in suggestions.items()
+            if (alias := new_aliases.get(key)) is None
+            or not _repeats_project_domain(alias, module_path, reach, domains)
+        }
 
     def _diagnostic(
         self,
@@ -642,6 +711,23 @@ def _literal_member(element: ast.expr) -> _LiteralMember | None:
             return _LiteralMember(int, -value)
         case _:
             return None
+
+
+def _grouped_by_members(literals: Sequence[InlineLiteral]) -> tuple[Sequence[InlineLiteral], ...]:
+    groups: defaultdict[frozenset[_LiteralMember], list[InlineLiteral]] = defaultdict(list)
+    for literal in literals:
+        if (members := _literal_members(literal.node)) is not None:
+            groups[members].append(literal)
+    return tuple(groups.values())
+
+
+def _declared_literal_sets(context: PythonFileContext) -> frozenset[frozenset[_LiteralMember]]:
+    declared: set[frozenset[_LiteralMember]] = set()
+    for statement in context.nodes(ast.TypeAlias, ast.Assign, ast.AnnAssign):
+        value = statement.value
+        if isinstance(value, ast.Subscript) and (members := _literal_members(value)) is not None:
+            declared.add(members)
+    return frozenset(declared)
 
 
 def _unique_module_aliases(

@@ -35494,7 +35494,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-named-literal-alias": {
-      "sourceSha256": "835df2e43d958bebd837a28417ac4d67b44be29aea95f488f88de6295fa4d5a7",
+      "sourceSha256": "7ecdfdafb0e1e3c6cb179bb68225fabf5bddedbd70cc6587c4d6257c4ca7247f",
       "examples": [
         {
           "expectedCount": 2,
