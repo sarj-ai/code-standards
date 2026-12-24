@@ -1,10 +1,11 @@
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from functools import lru_cache
 import json
 from pathlib import Path, PurePosixPath
 import posixpath
 import re
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from sarj_iac_lint._hcl import (
     Attribute,
@@ -51,7 +52,7 @@ class GuardContracts:
         contract = _contract(relative, owner, guard)
         if contract in self.entries:
             return True
-        return owner.type == "resource" and self.relocations is not None and self.relocations(contract)
+        return self.relocations is not None and self.relocations(contract)
 
 
 def relative_tf_path(value: str) -> str:
@@ -65,6 +66,7 @@ def relative_tf_path(value: str) -> str:
     return value
 
 
+@lru_cache(maxsize=128)
 def contracts_for_source(path: str, source: str) -> tuple[GuardContract, ...]:
     relative_tf_path(path)
     _complete_structure(path=path, source=source)
@@ -94,9 +96,31 @@ def verify_sources(entries: frozenset[GuardContract], sources: Mapping[str, str]
         raise ValueError(message)
 
 
+def contract_in_other_file(contract: GuardContract, module: Mapping[str, str]) -> GuardContract | None:
+    paths = _declaring_paths(contract, module)
+    if len(paths) != 1 or paths == (contract.path,):
+        return None
+    target = replace(contract, path=paths[0])
+    return target if target in contracts_for_source(target.path, module[target.path]) else None
+
+
+def holds_only_declaration(contract: GuardContract, module: Mapping[str, str]) -> bool:
+    return _declaring_paths(contract, module) == (contract.path,) and contract in contracts_for_source(
+        contract.path, module[contract.path]
+    )
+
+
+def _declaring_paths(contract: GuardContract, module: Mapping[str, str]) -> tuple[str, ...]:
+    owner_type, *labels = contract.owner
+    candidates = {path: source for path, source in module.items() if all(label in source for label in labels)}
+    return tuple(found.path for found in _blocks(candidates, owner_type) if found.block.labels == tuple(labels))
+
+
 def relocated_contract(
     contract: GuardContract, before: ModuleSources, after: ModuleSources, evidence_directories: Iterable[str]
 ) -> GuardContract | None:
+    if (moved_to := contract_in_other_file(contract, after(posixpath.dirname(contract.path)))) is not None:
+        return moved_to
     if contract.owner[0] != "resource" or len(contract.owner) != _RESOURCE_OWNER_LENGTH:
         return None
     origin = (posixpath.dirname(contract.path), *contract.owner[1:])
@@ -145,10 +169,7 @@ class _Carried:
     guard: Block
 
 
-type _BlockType = Literal["module", "moved", "resource", "variable"]
-
-
-def _blocks(sources: Mapping[str, str], block_type: _BlockType) -> tuple[_Located, ...]:
+def _blocks(sources: Mapping[str, str], block_type: str) -> tuple[_Located, ...]:
     found: list[_Located] = []
     for path, source in sorted(sources.items()):
         parsed = document_result(source)
