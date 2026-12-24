@@ -403,27 +403,44 @@ def test_render_work_budget_is_reset_for_each_execution() -> None:
     assert len(extracted.gaps) == 1
 
 
-@pytest.mark.parametrize(
-    ("opened", "expected"),
-    [
-        ("one_trip_read(self.pool)", ["SELECT a FROM calls"]),
-        ("reads.one_trip_read(self.pool, timeout=1)", ["SELECT a FROM calls"]),
-        ("one_trip_read(self.name)", []),
-        ("one_trip_read()", []),
-        ("one_trip_read(self.name, self.pool)", []),
-    ],
-    ids=["helper", "module-helper", "other-value", "no-argument", "pool-is-not-first"],
-)
-def test_follows_a_connection_that_a_helper_lends_from_an_injected_pool(opened: str, expected: list[str]) -> None:
-    source = (
+def test_follows_a_connection_that_a_helper_lends_from_an_injected_pool(subtests: pytest.Subtests) -> None:
+    template = (
+        "from psycopg import AsyncConnection\n"
         "from psycopg_pool import AsyncConnectionPool\n"
         "class Store:\n"
-        "    def __init__(self, pool: AsyncConnectionPool, name):\n"
+        "    def __init__(self, pool: AsyncConnectionPool, conn: AsyncConnection, name):\n"
         "        self.pool = pool\n"
+        "        self.conn = conn\n"
         "        self.name = name\n"
         "    async def read(self):\n"
         "        async with OPENED as conn, conn.cursor() as cursor:\n"
         "            await cursor.execute('SELECT a FROM calls')\n"
-    ).replace("OPENED", opened)
+    )
+    for opened, followed in (
+        ("one_trip_read(self.pool)", True),
+        ("reads.one_trip_read(self.pool, timeout=1)", True),
+        ("leases.connection(self.pool)", True),
+        ("one_trip_read(self.conn)", True),
+        ("one_trip_read(self.name)", False),
+        ("one_trip_read()", False),
+        ("one_trip_read(self.name, self.pool)", False),
+        ("JobRunner(self.pool)", False),
+        ("jobs.JobRunner(self.pool)", False),
+    ):
+        with subtests.test(opened):
+            extracted = extract_sql_literals(Path("store.py"), template.replace("OPENED", opened))
+            assert bool(extracted.literals) is followed
 
-    assert [item.text for item in extract_sql_literals(Path("store.py"), source).literals] == expected
+
+def test_does_not_follow_a_helper_that_yields_several_values() -> None:
+    source = (
+        "from psycopg_pool import AsyncConnectionPool\n"
+        "class Store:\n"
+        "    def __init__(self, pool: AsyncConnectionPool):\n"
+        "        self.pool = pool\n"
+        "    async def read(self):\n"
+        "        async with lend(self.pool) as (conn, audit):\n"
+        "            await audit.execute('SELECT a FROM calls')\n"
+    )
+
+    assert not extract_sql_literals(Path("store.py"), source).literals
