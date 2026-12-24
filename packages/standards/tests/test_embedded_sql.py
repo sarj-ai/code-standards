@@ -42,6 +42,7 @@ def _write_query(root: Path, expression: str) -> Path:
     [
         ("SELECT a UNION SELECT a, b", {"AM07"}),
         ("SELECT a.id FROM a JOIN b", {"AM08"}),
+        ("SELECT a.x AS n, a.y AS n FROM a", {"AL08"}),
         ("SELECT a UNION SELECT b", set[str]()),
         ("SELECT a.id FROM a JOIN b ON a.id = b.id", set[str]()),
         ("SELECT a.id FROM a CROSS JOIN b", set[str]()),
@@ -51,6 +52,7 @@ def _write_query(root: Path, expression: str) -> Path:
     ids=[
         "union-column-mismatch",
         "missing-join-condition",
+        "duplicate-column-alias",
         "matching-union",
         "explicit-join",
         "explicit-cross-join",

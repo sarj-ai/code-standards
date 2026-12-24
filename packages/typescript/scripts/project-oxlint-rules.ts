@@ -54,6 +54,8 @@ const NATIVE_PLUGINS: Readonly<Record<string, string>> = {
   unicorn: "Unicorn",
   react: "React",
   import: "Import",
+  jsdoc: "JSDoc",
+  node: "Node.js",
   promise: "Promise",
   oxc: "Oxc",
   vitest: "Vitest",

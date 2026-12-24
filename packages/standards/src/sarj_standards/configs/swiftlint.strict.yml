@@ -36,6 +36,27 @@ disabled_rules:
   - redundant_string_enum_value
 
 opt_in_rules:
+  - accessibility_trait_for_button
+  - balanced_xctest_lifecycle
+  - comma_inheritance
+  - discouraged_none_name
+  - legacy_objc_type
+  - legacy_uigraphics_function
+  - modifier_order
+  - non_overridable_class_declaration
+  - prefer_asset_symbols
+  - private_swiftui_state
+  - quick_discouraged_focused_test
+  - quick_discouraged_pending_test
+  - redundant_final
+  - self_binding
+  - shorthand_argument
+  - shorthand_optional_binding
+  - single_test_class
+  - superfluous_else
+  - unneeded_escaping
+  - unneeded_throws_rethrows
+  - unused_parameter
   - async_without_await
   - discarded_notification_center_observer
   - duplicate_conditions

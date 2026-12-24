@@ -701,15 +701,16 @@ def _embedded_sql_projection() -> _ToolProjection:
             id=RuleId(rule),
             display_id=DisplayRuleId(rule),
             summary=summary,
-            docs_url=f"https://docs.sqlfluff.com/en/{SQLFLUFF_VERSION}/reference/rules/ambiguous#{rule.lower()}",
+            docs_url=f"https://docs.sqlfluff.com/en/{SQLFLUFF_VERSION}/reference/rules/{section}#{rule.lower()}",
             family="correctness",
             autofix="none",
             has_suggestions=False,
             profiles=tuple(_Profile(name=name, contexts=(context,)) for name in ("application", "standard")),
         )
-        for rule, summary in (
-            ("AM07", "Set expressions have matching known column counts."),
-            ("AM08", "Joins declare their condition or use an explicit CROSS JOIN."),
+        for rule, section, summary in (
+            ("AL08", "aliasing", "Column aliases are unique within each SELECT clause."),
+            ("AM07", "ambiguous", "Set expressions have matching known column counts."),
+            ("AM08", "ambiguous", "Joins declare their condition or use an explicit CROSS JOIN."),
         )
     )
     return _ToolProjection((provider,), rules)

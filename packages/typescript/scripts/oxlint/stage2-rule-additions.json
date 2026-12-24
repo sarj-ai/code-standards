@@ -1061,7 +1061,1488 @@
     "zod/require-brand-type-parameter": {
       "level": "error",
       "note": "Requires an explicit nominal brand type parameter on .brand<\"...\">() calls."
+    },
+    "@eslint-react/dom-no-flush-sync": {
+      "level": "warn"
+    },
+    "@eslint-react/jsx-no-leaked-dollar": {
+      "level": "error"
+    },
+    "@eslint-react/jsx-no-leaked-semicolon": {
+      "level": "error"
+    },
+    "@eslint-react/naming-convention-context-name": {
+      "level": "warn"
+    },
+    "@eslint-react/naming-convention-id-name": {
+      "level": "warn"
+    },
+    "@eslint-react/no-duplicate-key": {
+      "level": "error"
+    },
+    "@eslint-react/no-missing-context-display-name": {
+      "level": "warn"
+    },
+    "@eslint-react/no-misused-capture-owner-stack": {
+      "level": "error"
+    },
+    "@eslint-react/no-use-context": {
+      "level": "warn"
+    },
+    "@eslint-react/rsc-function-definition": {
+      "level": "error"
+    },
+    "@eslint-react/web-api-no-leaked-fetch": {
+      "level": "error"
+    },
+    "@eslint-react/web-api-no-leaked-intersection-observer": {
+      "level": "error"
+    },
+    "accessor-pairs": {
+      "level": "error"
+    },
+    "default-case-last": {
+      "level": "error"
+    },
+    "effects/no-external-store-subscription": {
+      "level": "error"
+    },
+    "func-name-matching": {
+      "level": "error"
+    },
+    "grouped-accessor-pairs": {
+      "level": "error"
+    },
+    "import/no-absolute-path": {
+      "level": "error"
+    },
+    "import/no-amd": {
+      "level": "error"
+    },
+    "import/no-cycle": {
+      "level": "error"
+    },
+    "import/no-empty-named-blocks": {
+      "level": "error"
+    },
+    "import/no-named-as-default": {
+      "level": "error"
+    },
+    "import/no-named-as-default-member": {
+      "level": "error"
+    },
+    "import/no-named-default": {
+      "level": "error"
+    },
+    "import/no-webpack-loader-syntax": {
+      "level": "error"
+    },
+    "jsdoc/check-access": {
+      "level": "error"
+    },
+    "jsdoc/check-property-names": {
+      "level": "error"
+    },
+    "jsdoc/empty-tags": {
+      "level": "error"
+    },
+    "jsdoc/implements-on-classes": {
+      "level": "error"
+    },
+    "jsdoc/no-bad-blocks": {
+      "level": "error"
+    },
+    "jsdoc/no-blank-blocks": {
+      "level": "error"
+    },
+    "jsdoc/no-defaults": {
+      "level": "error"
+    },
+    "jsdoc/require-asterisk-prefix": {
+      "level": "error"
+    },
+    "jsx-a11y/anchor-ambiguous-text": {
+      "level": "error"
+    },
+    "jsx-a11y/control-has-associated-label": {
+      "level": "warn"
+    },
+    "jsx-a11y/img-redundant-alt": {
+      "level": "error"
+    },
+    "jsx-a11y/media-has-caption": {
+      "level": "warn"
+    },
+    "jsx-a11y/mouse-events-have-key-events": {
+      "level": "error"
+    },
+    "jsx-a11y/no-autofocus": {
+      "level": "warn"
+    },
+    "jsx-a11y/no-noninteractive-element-interactions": {
+      "level": "warn"
+    },
+    "jsx-a11y/no-noninteractive-tabindex": {
+      "level": "warn"
+    },
+    "max-nested-callbacks": {
+      "level": "error"
+    },
+    "nextjs/no-page-custom-font": {
+      "level": "error"
+    },
+    "no-alert": {
+      "level": "error"
+    },
+    "no-caller": {
+      "level": "error"
+    },
+    "no-extend-native": {
+      "level": "error"
+    },
+    "no-implicit-coercion": {
+      "level": "warn"
+    },
+    "no-inner-declarations": {
+      "level": "error"
+    },
+    "no-label-var": {
+      "level": "error"
+    },
+    "no-labels": {
+      "level": "error"
+    },
+    "no-lone-blocks": {
+      "level": "error"
+    },
+    "no-loop-func": {
+      "level": "error"
+    },
+    "no-multi-assign": {
+      "level": "error"
+    },
+    "no-multi-str": {
+      "level": "error"
+    },
+    "no-new": {
+      "level": "warn"
+    },
+    "no-script-url": {
+      "level": "error"
+    },
+    "no-sequences": {
+      "level": "error"
+    },
+    "no-useless-call": {
+      "level": "error"
+    },
+    "node-test/assertion-arguments": {
+      "level": "error"
+    },
+    "node-test/no-assert-in-describe": {
+      "level": "error"
+    },
+    "node-test/no-assert-in-hook": {
+      "level": "error"
+    },
+    "node-test/no-assert-match-string": {
+      "level": "error"
+    },
+    "node-test/no-assert-throws-call": {
+      "level": "error"
+    },
+    "node-test/no-assert-throws-string": {
+      "level": "error"
+    },
+    "node-test/no-async-describe": {
+      "level": "warn"
+    },
+    "node-test/no-commented-tests": {
+      "level": "error"
+    },
+    "node-test/no-conflicting-modifiers": {
+      "level": "error"
+    },
+    "node-test/no-constant-assertion": {
+      "level": "error"
+    },
+    "node-test/no-done-callback": {
+      "level": "error"
+    },
+    "node-test/no-duplicate-assertions": {
+      "level": "error"
+    },
+    "node-test/no-duplicate-plan": {
+      "level": "error"
+    },
+    "node-test/no-expect-failure-without-reason": {
+      "level": "error"
+    },
+    "node-test/no-export": {
+      "level": "error"
+    },
+    "node-test/no-identical-assertion-arguments": {
+      "level": "error"
+    },
+    "node-test/no-incorrect-deep-equal": {
+      "level": "error"
+    },
+    "node-test/no-incorrect-strict-equal": {
+      "level": "error"
+    },
+    "node-test/no-loop-static-title": {
+      "level": "error"
+    },
+    "node-test/no-misused-concurrency": {
+      "level": "error"
+    },
+    "node-test/no-misused-context-hook": {
+      "level": "error"
+    },
+    "node-test/no-mock-module-after-import": {
+      "level": "error"
+    },
+    "node-test/no-nested-tests": {
+      "level": "error"
+    },
+    "node-test/no-only-test": {
+      "level": "error"
+    },
+    "node-test/no-parent-test-context": {
+      "level": "error"
+    },
+    "node-test/no-process-chdir-in-test": {
+      "level": "error"
+    },
+    "node-test/no-process-env-mutation": {
+      "level": "warn"
+    },
+    "node-test/no-process-exit-in-test": {
+      "level": "error"
+    },
+    "node-test/no-skip-without-reason": {
+      "level": "error"
+    },
+    "node-test/no-skip-without-return": {
+      "level": "error"
+    },
+    "node-test/no-sleep-in-test": {
+      "level": "warn"
+    },
+    "node-test/no-snapshot-in-loop": {
+      "level": "error"
+    },
+    "node-test/no-standalone-assert": {
+      "level": "error"
+    },
+    "node-test/no-test-global-configuration": {
+      "level": "error"
+    },
+    "node-test/no-test-inside-hook": {
+      "level": "error"
+    },
+    "node-test/no-unawaited-promise-assertion": {
+      "level": "error"
+    },
+    "node-test/no-unawaited-rejects": {
+      "level": "error"
+    },
+    "node-test/no-unawaited-subtest": {
+      "level": "error"
+    },
+    "node-test/no-unknown-test-options": {
+      "level": "error"
+    },
+    "node-test/prefer-assert-match": {
+      "level": "error"
+    },
+    "node-test/prefer-assert-throws": {
+      "level": "error"
+    },
+    "node-test/prefer-equality-assertion": {
+      "level": "warn"
+    },
+    "node-test/require-assertion": {
+      "level": "warn"
+    },
+    "node-test/require-await-concurrent-subtests": {
+      "level": "error"
+    },
+    "node-test/require-context-assert-with-plan": {
+      "level": "error"
+    },
+    "node-test/require-mock-timers-advance": {
+      "level": "error"
+    },
+    "node-test/require-mock-timers-apis": {
+      "level": "error"
+    },
+    "node-test/require-throws-expectation": {
+      "level": "warn"
+    },
+    "node-test/require-throws-validator-return-true": {
+      "level": "error"
+    },
+    "node-test/test-title": {
+      "level": "error"
+    },
+    "node-test/valid-test-tags": {
+      "level": "error"
+    },
+    "node/handle-callback-err": {
+      "level": "error"
+    },
+    "node/no-exports-assign": {
+      "level": "error"
+    },
+    "node/no-new-require": {
+      "level": "error"
+    },
+    "node/no-path-concat": {
+      "level": "error"
+    },
+    "operator-assignment": {
+      "level": "warn"
+    },
+    "oxc/branches-sharing-code": {
+      "level": "warn"
+    },
+    "oxc/no-accumulating-spread": {
+      "level": "error"
+    },
+    "oxc/no-this-in-exported-function": {
+      "level": "error"
+    },
+    "playwright/no-duplicate-slow": {
+      "level": "error"
+    },
+    "playwright/no-element-handle": {
+      "level": "error"
+    },
+    "playwright/no-focused-test": {
+      "level": "error"
+    },
+    "playwright/no-force-option": {
+      "level": "error"
+    },
+    "playwright/no-nested-step": {
+      "level": "error"
+    },
+    "playwright/no-networkidle": {
+      "level": "error"
+    },
+    "playwright/no-nth-methods": {
+      "level": "warn"
+    },
+    "playwright/no-page-pause": {
+      "level": "error"
+    },
+    "playwright/no-raw-locators": {
+      "level": "warn"
+    },
+    "playwright/no-skipped-test": {
+      "level": "warn"
+    },
+    "playwright/no-unused-locators": {
+      "level": "error"
+    },
+    "playwright/no-useless-await": {
+      "level": "error"
+    },
+    "playwright/no-useless-not": {
+      "level": "error"
+    },
+    "playwright/no-wait-for-navigation": {
+      "level": "error"
+    },
+    "playwright/no-wait-for-selector": {
+      "level": "error"
+    },
+    "playwright/prefer-ending-with-an-expect": {
+      "level": "warn"
+    },
+    "playwright/prefer-locator": {
+      "level": "error"
+    },
+    "playwright/prefer-native-locators": {
+      "level": "error"
+    },
+    "playwright/prefer-to-have-count": {
+      "level": "error"
+    },
+    "playwright/prefer-web-first-assertions": {
+      "level": "error"
+    },
+    "playwright/require-to-pass-timeout": {
+      "level": "error"
+    },
+    "prefer-regex-literals": {
+      "level": "warn"
+    },
+    "promise/always-return": {
+      "level": "error"
+    },
+    "promise/no-callback-in-promise": {
+      "level": "error"
+    },
+    "promise/no-multiple-resolved": {
+      "level": "error"
+    },
+    "promise/no-nesting": {
+      "level": "warn"
+    },
+    "promise/no-promise-in-callback": {
+      "level": "error"
+    },
+    "promise/no-return-wrap": {
+      "level": "error"
+    },
+    "promise/param-names": {
+      "level": "error"
+    },
+    "promise/spec-only": {
+      "level": "error"
+    },
+    "react/checked-requires-onchange-or-readonly": {
+      "level": "error"
+    },
+    "react/display-name": {
+      "level": "error"
+    },
+    "react/exhaustive-effect-dependencies": {
+      "level": "warn"
+    },
+    "react/forward-ref-uses-ref": {
+      "level": "error"
+    },
+    "react/jsx-props-no-spread-multi": {
+      "level": "error"
+    },
+    "react/no-danger-with-children": {
+      "level": "error"
+    },
+    "react/no-deriving-state-in-effects": {
+      "level": "warn"
+    },
+    "react/no-did-mount-set-state": {
+      "level": "error"
+    },
+    "react/no-did-update-set-state": {
+      "level": "error"
+    },
+    "react/no-direct-mutation-state": {
+      "level": "error"
+    },
+    "react/no-is-mounted": {
+      "level": "error"
+    },
+    "react/no-react-children": {
+      "level": "warn"
+    },
+    "react/no-redundant-should-component-update": {
+      "level": "error"
+    },
+    "react/no-render-return-value": {
+      "level": "error"
+    },
+    "react/no-string-refs": {
+      "level": "error"
+    },
+    "react/no-unescaped-entities": {
+      "level": "error"
+    },
+    "react/no-unsafe": {
+      "level": "error"
+    },
+    "react/no-will-update-set-state": {
+      "level": "error"
+    },
+    "react/require-render-return": {
+      "level": "error"
+    },
+    "react/state-in-constructor": {
+      "level": "error"
+    },
+    "regexp/confusing-quantifier": {
+      "level": "error"
+    },
+    "regexp/grapheme-string-literal": {
+      "level": "error"
+    },
+    "regexp/negation": {
+      "level": "warn"
+    },
+    "regexp/no-dupe-characters-character-class": {
+      "level": "error"
+    },
+    "regexp/no-dupe-disjunctions": {
+      "level": "error"
+    },
+    "regexp/no-empty-alternative": {
+      "level": "error"
+    },
+    "regexp/no-empty-capturing-group": {
+      "level": "error"
+    },
+    "regexp/no-empty-group": {
+      "level": "error"
+    },
+    "regexp/no-empty-lookarounds-assertion": {
+      "level": "error"
+    },
+    "regexp/no-empty-string-literal": {
+      "level": "error"
+    },
+    "regexp/no-escape-backspace": {
+      "level": "error"
+    },
+    "regexp/no-extra-lookaround-assertions": {
+      "level": "error"
+    },
+    "regexp/no-invisible-character": {
+      "level": "error"
+    },
+    "regexp/no-lazy-ends": {
+      "level": "error"
+    },
+    "regexp/no-legacy-features": {
+      "level": "error"
+    },
+    "regexp/no-misleading-capturing-group": {
+      "level": "error"
+    },
+    "regexp/no-misleading-unicode-character": {
+      "level": "error"
+    },
+    "regexp/no-non-standard-flag": {
+      "level": "error"
+    },
+    "regexp/no-optional-assertion": {
+      "level": "error"
+    },
+    "regexp/no-potentially-useless-backreference": {
+      "level": "error"
+    },
+    "regexp/no-standalone-backslash": {
+      "level": "error"
+    },
+    "regexp/no-super-linear-backtracking": {
+      "level": "error"
+    },
+    "regexp/no-super-linear-move": {
+      "level": "warn"
+    },
+    "regexp/no-trivially-nested-assertion": {
+      "level": "error"
+    },
+    "regexp/no-trivially-nested-quantifier": {
+      "level": "error"
+    },
+    "regexp/no-unused-capturing-group": {
+      "level": "warn"
+    },
+    "regexp/no-useless-character-class": {
+      "level": "error"
+    },
+    "regexp/no-useless-dollar-replacements": {
+      "level": "error"
+    },
+    "regexp/no-useless-flag": {
+      "level": "error"
+    },
+    "regexp/no-useless-lazy": {
+      "level": "error"
+    },
+    "regexp/no-useless-non-capturing-group": {
+      "level": "error"
+    },
+    "regexp/no-useless-quantifier": {
+      "level": "error"
+    },
+    "regexp/no-useless-range": {
+      "level": "error"
+    },
+    "regexp/no-useless-set-operand": {
+      "level": "error"
+    },
+    "regexp/no-useless-string-literal": {
+      "level": "error"
+    },
+    "regexp/no-useless-two-nums-quantifier": {
+      "level": "error"
+    },
+    "regexp/no-zero-quantifier": {
+      "level": "error"
+    },
+    "regexp/optimal-lookaround-quantifier": {
+      "level": "error"
+    },
+    "regexp/optimal-quantifier-concatenation": {
+      "level": "error"
+    },
+    "regexp/prefer-character-class": {
+      "level": "warn"
+    },
+    "regexp/prefer-d": {
+      "level": "warn"
+    },
+    "regexp/prefer-quantifier": {
+      "level": "warn"
+    },
+    "regexp/prefer-w": {
+      "level": "warn"
+    },
+    "regexp/strict": {
+      "level": "error"
+    },
+    "regexp/use-ignore-case": {
+      "level": "warn"
+    },
+    "security/detect-buffer-noassert": {
+      "level": "error"
+    },
+    "security/detect-disable-mustache-escape": {
+      "level": "error"
+    },
+    "security/detect-no-csrf-before-method-override": {
+      "level": "error"
+    },
+    "security/detect-non-literal-regexp": {
+      "level": "warn"
+    },
+    "security/detect-non-literal-require": {
+      "level": "error"
+    },
+    "security/detect-possible-timing-attacks": {
+      "level": "warn"
+    },
+    "security/detect-pseudoRandomBytes": {
+      "level": "error"
+    },
+    "symbol-description": {
+      "level": "error"
+    },
+    "testing-library/no-await-sync-events": {
+      "level": "error"
+    },
+    "testing-library/no-await-sync-queries": {
+      "level": "error"
+    },
+    "testing-library/no-container": {
+      "level": "warn"
+    },
+    "testing-library/no-debugging-utils": {
+      "level": "error"
+    },
+    "testing-library/no-global-regexp-flag-in-query": {
+      "level": "error"
+    },
+    "testing-library/no-promise-in-fire-event": {
+      "level": "error"
+    },
+    "testing-library/no-render-in-lifecycle": {
+      "level": "error"
+    },
+    "testing-library/no-wait-for-multiple-assertions": {
+      "level": "error"
+    },
+    "testing-library/no-wait-for-side-effects": {
+      "level": "error"
+    },
+    "testing-library/no-wait-for-snapshot": {
+      "level": "error"
+    },
+    "testing-library/prefer-find-by": {
+      "level": "error"
+    },
+    "testing-library/prefer-presence-queries": {
+      "level": "warn"
+    },
+    "testing-library/prefer-query-by-disappearance": {
+      "level": "error"
+    },
+    "testing-library/prefer-query-matchers": {
+      "level": "error"
+    },
+    "unicode-bom": {
+      "level": "error"
+    },
+    "unicorn-js/better-dom-traversing": {
+      "level": "warn"
+    },
+    "unicorn-js/consistent-compound-words": {
+      "level": "warn"
+    },
+    "unicorn-js/consistent-conditional-object-spread": {
+      "level": "warn"
+    },
+    "unicorn-js/no-adjacent-block-comments": {
+      "level": "error"
+    },
+    "unicorn-js/no-caught-error-message-rewrite": {
+      "level": "error"
+    },
+    "unicorn-js/no-magic-escape-sequences": {
+      "level": "warn"
+    },
+    "unicorn-js/no-two-element-array-literal-loop": {
+      "level": "warn"
+    },
+    "unicorn-js/no-unreadable-object-destructuring": {
+      "level": "warn"
+    },
+    "unicorn-js/no-unused-properties": {
+      "level": "error"
+    },
+    "unicorn-js/prefer-boolean-return": {
+      "level": "warn"
+    },
+    "unicorn-js/prefer-else-if": {
+      "level": "warn"
+    },
+    "unicorn-js/prefer-includes-over-repeated-comparisons": {
+      "level": "warn"
+    },
+    "unicorn-js/prefer-location-assign": {
+      "level": "warn"
+    },
+    "unicorn-js/prefer-map-get": {
+      "level": "error"
+    },
+    "unicorn-js/prefer-named-character-references": {
+      "level": "error"
+    },
+    "unicorn-js/prefer-observer-apis": {
+      "level": "warn"
+    },
+    "unicorn-js/prefer-scoped-selector": {
+      "level": "warn"
+    },
+    "unicorn-js/prefer-string-coercion": {
+      "level": "warn"
+    },
+    "unicorn-js/prefer-url-href": {
+      "level": "warn"
+    },
+    "unicorn/catch-error-name": {
+      "level": "warn"
+    },
+    "unicorn/consistent-existence-index-check": {
+      "level": "warn"
+    },
+    "unicorn/consistent-template-literal-escape": {
+      "level": "error"
+    },
+    "unicorn/empty-brace-spaces": {
+      "level": "error"
+    },
+    "unicorn/escape-case": {
+      "level": "warn"
+    },
+    "unicorn/explicit-length-check": {
+      "level": "warn"
+    },
+    "unicorn/no-console-spaces": {
+      "level": "error"
+    },
+    "unicorn/no-hex-escape": {
+      "level": "error"
+    },
+    "unicorn/no-length-as-slice-end": {
+      "level": "error"
+    },
+    "unicorn/no-process-exit": {
+      "level": "warn"
+    },
+    "unicorn/no-static-only-class": {
+      "level": "error"
+    },
+    "unicorn/no-thenable": {
+      "level": "error"
+    },
+    "unicorn/no-unreadable-array-destructuring": {
+      "level": "warn"
+    },
+    "unicorn/no-unreadable-iife": {
+      "level": "error"
+    },
+    "unicorn/no-useless-switch-case": {
+      "level": "error"
+    },
+    "unicorn/no-zero-fractions": {
+      "level": "warn"
+    },
+    "unicorn/prefer-classlist-toggle": {
+      "level": "error"
+    },
+    "unicorn/prefer-dom-node-dataset": {
+      "level": "warn"
+    },
+    "unicorn/prefer-dom-node-text-content": {
+      "level": "warn"
+    },
+    "unicorn/prefer-number-coercion": {
+      "level": "warn"
+    },
+    "unicorn/prefer-prototype-methods": {
+      "level": "error"
+    },
+    "unicorn/prefer-query-selector": {
+      "level": "warn"
+    },
+    "unicorn/prefer-reflect-apply": {
+      "level": "warn"
+    },
+    "unicorn/prefer-single-call": {
+      "level": "warn"
+    },
+    "unicorn/prefer-ternary": {
+      "level": "warn"
+    },
+    "unicorn/switch-case-break-position": {
+      "level": "error"
+    },
+    "vitest/consistent-each-for": {
+      "level": "error"
+    },
+    "vitest/consistent-vitest-vi": {
+      "level": "error"
+    },
+    "vitest/max-nested-describe": {
+      "level": "error"
+    },
+    "vitest/no-alias-methods": {
+      "level": "error"
+    },
+    "vitest/no-commented-out-tests": {
+      "level": "error"
+    },
+    "vitest/no-conditional-tests": {
+      "level": "error"
+    },
+    "vitest/no-interpolation-in-snapshots": {
+      "level": "error"
+    },
+    "vitest/no-large-snapshots": {
+      "level": "error"
+    },
+    "vitest/no-mocks-import": {
+      "level": "error"
+    },
+    "vitest/no-standalone-expect": {
+      "level": "warn"
+    },
+    "vitest/no-test-prefixes": {
+      "level": "error"
+    },
+    "vitest/no-test-return-statement": {
+      "level": "error"
+    },
+    "vitest/no-unneeded-async-expect-function": {
+      "level": "error"
+    },
+    "vitest/prefer-called-exactly-once-with": {
+      "level": "warn"
+    },
+    "vitest/prefer-called-with": {
+      "level": "warn"
+    },
+    "vitest/prefer-comparison-matcher": {
+      "level": "error"
+    },
+    "vitest/prefer-each": {
+      "level": "error"
+    },
+    "vitest/prefer-equality-matcher": {
+      "level": "error"
+    },
+    "vitest/prefer-expect-type-of": {
+      "level": "error"
+    },
+    "vitest/prefer-hooks-in-order": {
+      "level": "warn"
+    },
+    "vitest/prefer-hooks-on-top": {
+      "level": "warn"
+    },
+    "vitest/prefer-importing-vitest-globals": {
+      "level": "error"
+    },
+    "vitest/prefer-mock-return-shorthand": {
+      "level": "warn"
+    },
+    "vitest/prefer-snapshot-hint": {
+      "level": "error"
+    },
+    "vitest/prefer-spy-on": {
+      "level": "warn"
+    },
+    "vitest/prefer-to-be-object": {
+      "level": "error"
+    },
+    "vitest/prefer-to-contain": {
+      "level": "error"
+    },
+    "vitest/prefer-to-have-length": {
+      "level": "error"
+    },
+    "vitest/prefer-todo": {
+      "level": "error"
+    },
+    "vitest/require-to-throw-message": {
+      "level": "warn"
+    },
+    "vitest/warn-todo": {
+      "level": "error"
+    },
+    "yoda": {
+      "level": "error"
+    },
+    "zod/no-native-enum": {
+      "level": "error"
+    },
+    "zod/no-number-schema-with-is-finite": {
+      "level": "error"
+    },
+    "zod/no-number-schema-with-is-int": {
+      "level": "error"
+    },
+    "zod/no-number-schema-with-safe": {
+      "level": "error"
+    },
+    "zod/no-number-schema-with-step": {
+      "level": "error"
+    },
+    "zod/no-promise-schema": {
+      "level": "error"
+    },
+    "zod/no-reshape-on-refined-object": {
+      "level": "error"
+    },
+    "zod/no-schema-with-is-nullable": {
+      "level": "error"
+    },
+    "zod/no-schema-with-is-optional": {
+      "level": "error"
+    },
+    "zod/no-unnecessary-readonly": {
+      "level": "error"
+    },
+    "zod/prefer-map-set-size-over-min-max": {
+      "level": "error"
+    },
+    "zod/prefer-meta-last": {
+      "level": "error"
+    },
+    "zod/prefer-string-length-over-min-max": {
+      "level": "error"
+    },
+    "zod/prefer-top-level-string-formats": {
+      "level": "error"
     }
   },
-  "later": {}
+  "later": {
+    "@eslint-react/dom-no-dangerously-set-innerhtml": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/dom-no-dangerously-set-innerhtml-with-children": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/dom-no-missing-button-type": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/dom-no-missing-iframe-sandbox": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/dom-no-render-return-value": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/dom-no-script-url": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/dom-no-string-style-prop": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/dom-no-unknown-property": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/dom-no-unsafe-target-blank": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/dom-no-void-elements-with-children": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/jsx-no-children-prop": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/jsx-no-children-prop-with-children": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/jsx-no-namespace": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/naming-convention-ref-name": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-children-count": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-children-for-each": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-children-map": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-children-only": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-component-will-mount": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-component-will-receive-props": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-component-will-update": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-create-ref": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-implicit-children": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-implicit-key": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-implicit-ref": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-leaked-conditional-rendering": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-missing-component-display-name": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-missing-key": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-set-state-in-component-did-mount": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-set-state-in-component-did-update": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-set-state-in-component-will-update": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-unsafe-component-will-mount": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-unsafe-component-will-receive-props": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-unsafe-component-will-update": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-unused-class-component-members": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/no-unused-props": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/unstable-exhaustive-deps": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "@eslint-react/x-error-boundaries": "Alias of the unprefixed rule.",
+    "@eslint-react/x-exhaustive-deps": "Alias of the unprefixed rule.",
+    "@eslint-react/x-globals": "Alias of the unprefixed rule.",
+    "@eslint-react/x-immutability": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-access-state-in-setstate": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-array-index-key": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-children-count": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-children-for-each": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-children-map": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-children-only": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-children-to-array": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-class-component": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-clone-element": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-component-will-mount": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-component-will-receive-props": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-component-will-update": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-context-provider": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-create-ref": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-direct-mutation-state": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-duplicate-key": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-forward-ref": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-implicit-children": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-implicit-key": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-implicit-ref": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-leaked-conditional-rendering": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-missing-component-display-name": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-missing-context-display-name": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-missing-key": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-misused-capture-owner-stack": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-nested-component-definitions": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-nested-lazy-component-declarations": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-set-state-in-component-did-mount": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-set-state-in-component-did-update": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-set-state-in-component-will-update": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-unnecessary-use-prefix": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-unsafe-component-will-mount": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-unsafe-component-will-receive-props": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-unsafe-component-will-update": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-unstable-context-value": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-unstable-default-props": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-unused-class-component-members": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-unused-props": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-unused-state": "Alias of the unprefixed rule.",
+    "@eslint-react/x-no-use-context": "Alias of the unprefixed rule.",
+    "@eslint-react/x-purity": "Alias of the unprefixed rule.",
+    "@eslint-react/x-refs": "Alias of the unprefixed rule.",
+    "@eslint-react/x-rules-of-hooks": "Alias of the unprefixed rule.",
+    "@eslint-react/x-set-state-in-effect": "Alias of the unprefixed rule.",
+    "@eslint-react/x-set-state-in-render": "Alias of the unprefixed rule.",
+    "@eslint-react/x-static-components": "Alias of the unprefixed rule.",
+    "@eslint-react/x-unsupported-syntax": "Alias of the unprefixed rule.",
+    "@eslint-react/x-use-memo": "Alias of the unprefixed rule.",
+    "@eslint-react/x-use-state": "Alias of the unprefixed rule.",
+    "block-scoped-var": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "capitalized-comments": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "class-methods-use-this": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "complexity": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "curly": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "default-case": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "func-names": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "func-style": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "guard-for-in": "Duplicate of eslint-js/no-restricted-syntax, which is enabled.",
+    "id-denylist": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "id-length": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "id-match": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/consistent-type-specifier-style": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/default": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/exports-last": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/extensions": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/first": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/group-exports": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/max-dependencies": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/named": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/namespace": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/newline-after-import": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/no-commonjs": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/no-default-export": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/no-dynamic-require": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/no-named-export": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/no-nodejs-modules": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/no-relative-parent-imports": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/no-unassigned-import": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/prefer-default-export": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "import/unambiguous": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "init-declarations": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "jsdoc-js/check-alignment": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/check-examples": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/check-indentation": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/check-line-alignment": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/check-param-names": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/check-syntax": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/check-template-names": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/check-types": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/check-values": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/convert-to-jsdoc-comments": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/escape-inline-tags": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/imports-as-dependencies": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/informative-docs": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/lines-before-block": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/match-description": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/match-name": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/multiline-blocks": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/no-blank-block-descriptions": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/no-missing-syntax": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/no-multi-asterisks": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/no-types": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/no-undefined-types": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/normalize-see-links": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/prefer-import-tag": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/reject-any-type": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/reject-function-type": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/require-description-complete-sentence": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/require-example": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/require-file-overview": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/require-jsdoc": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/require-next-description": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/require-next-type": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/require-rejects": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/require-returns-check": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/require-tags": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/require-template": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/require-throws": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/require-yields-check": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/sort-tags": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/tag-lines": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/text-escaping": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/ts-ban-ts-comment": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/ts-method-signature-style": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/ts-no-empty-object-type": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/ts-no-unnecessary-template-expression": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/ts-prefer-function-type": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/type-formatting": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc-js/valid-types": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/check-tag-names": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/require-hyphen-before-param-description": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/require-param": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/require-param-description": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/require-param-name": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/require-param-type": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/require-property": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/require-property-description": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/require-property-name": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/require-property-type": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/require-returns": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/require-returns-description": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/require-returns-type": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/require-template-description": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/require-throws-description": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/require-throws-type": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/require-yields": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/require-yields-description": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsdoc/require-yields-type": "Requires or formats documentation prose, or repeats a type check; policy is to avoid routine comments.",
+    "jsx-a11y/label-has-associated-control": "Cannot resolve wrapped label or render-prop components; config-loads.test.ts keeps those cases unblocked.",
+    "jsx-a11y/role-has-required-aria-props": "Cannot resolve wrapped label or render-prop components; config-loads.test.ts keeps those cases unblocked.",
+    "max-classes-per-file": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "max-depth": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "max-params": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "max-statements": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "new-cap": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "next-js/no-location-assign-relative-destination": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-bitwise": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-continue": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-div-regex": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-duplicate-imports": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-eq-null": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-implicit-globals": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-inline-comments": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-magic-numbers": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-negated-condition": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-nested-ternary": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-new-wrappers": "Duplicate of unicorn/new-for-builtins, which is enabled.",
+    "no-plusplus": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-restricted-exports": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-restricted-globals": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-ternary": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-throw-literal": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-undefined": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-underscore-dangle": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-use-before-define": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-void": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "no-warning-comments": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/consistent-assert-style": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/consistent-assert-throws-callback-style": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/consistent-modifier-style": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/consistent-test-context-name": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/hooks-order": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/max-assertions": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/no-async-fn-without-await": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/no-compound-assertion": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/no-conditional-assertion": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/no-import-test-files": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/no-skip-test": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/no-todo-test": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/prefer-async-await": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/prefer-context-mock": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/prefer-diagnostic": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/prefer-mock-accessor": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/prefer-mock-call-count": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/prefer-mock-method": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/prefer-strict-assert": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/prefer-test-context-assert": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/test-title-format": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node/callback-return": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node/exports-style": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node/global-require": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node/no-mixed-requires": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node/no-process-env": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node/no-sync": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node/no-top-level-await": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "one-var": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "oxc/no-async-await": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "oxc/no-async-endpoint-handlers": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "oxc/no-const-enum": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "oxc/no-map-spread": "React Compiler already memoizes these values.",
+    "oxc/no-optional-chaining": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "oxc/no-rest-spread-properties": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "playwright/consistent-spacing-between-blocks": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "playwright/no-action-timeout": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "playwright/no-get-by-title": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "playwright/no-magic-timeouts": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "playwright/no-restricted-locators": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "playwright/no-restricted-roles": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "playwright/no-slowed-test": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "playwright/no-template-literal-title": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "playwright/require-annotation-reason": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "playwright/require-soft-assertions": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "prefer-destructuring": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "prefer-named-capture-group": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "promise/avoid-new": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "promise/catch-or-return": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "promise/prefer-await-to-callbacks": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "promise/prefer-await-to-then": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-js/boolean-prop-naming": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-js/default-props-match-prop-types": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-js/destructuring-assignment": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-js/forbid-foreign-prop-types": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-js/forbid-prop-types": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-js/jsx-child-element-spacing": "Formatting; oxfmt owns it.",
+    "react-js/jsx-closing-bracket-location": "Formatting; oxfmt owns it.",
+    "react-js/jsx-closing-tag-location": "Formatting; oxfmt owns it.",
+    "react-js/jsx-curly-newline": "Formatting; oxfmt owns it.",
+    "react-js/jsx-curly-spacing": "Formatting; oxfmt owns it.",
+    "react-js/jsx-equals-spacing": "Formatting; oxfmt owns it.",
+    "react-js/jsx-first-prop-new-line": "Formatting; oxfmt owns it.",
+    "react-js/jsx-indent": "Formatting; oxfmt owns it.",
+    "react-js/jsx-indent-props": "Formatting; oxfmt owns it.",
+    "react-js/jsx-max-props-per-line": "Formatting; oxfmt owns it.",
+    "react-js/jsx-newline": "Formatting; oxfmt owns it.",
+    "react-js/jsx-no-bind": "Formatting; oxfmt owns it.",
+    "react-js/jsx-one-expression-per-line": "Formatting; oxfmt owns it.",
+    "react-js/jsx-props-no-multi-spaces": "Formatting; oxfmt owns it.",
+    "react-js/jsx-sort-props": "Formatting; oxfmt owns it.",
+    "react-js/jsx-tag-spacing": "Formatting; oxfmt owns it.",
+    "react-js/jsx-uses-react": "Formatting; oxfmt owns it.",
+    "react-js/jsx-uses-vars": "Formatting; oxfmt owns it.",
+    "react-js/jsx-wrap-multilines": "Formatting; oxfmt owns it.",
+    "react-js/no-access-state-in-setstate": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-js/no-adjacent-inline-elements": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-js/no-arrow-function-lifecycle": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-js/no-unused-class-component-methods": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-js/no-unused-prop-types": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-js/no-unused-state": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-js/prefer-exact-props": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-js/prefer-read-only-props": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-js/prefer-stateless-function": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-js/prop-types": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-js/require-default-props": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-js/require-optimization": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-js/sort-comp": "Formatting; oxfmt owns it.",
+    "react-js/sort-default-props": "Formatting; oxfmt owns it.",
+    "react-js/sort-prop-types": "Formatting; oxfmt owns it.",
+    "react-js/static-property-placement": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react-perf/jsx-no-jsx-as-prop": "React Compiler already memoizes these values.",
+    "react-perf/jsx-no-new-array-as-prop": "React Compiler already memoizes these values.",
+    "react-perf/jsx-no-new-function-as-prop": "React Compiler already memoizes these values.",
+    "react-perf/jsx-no-new-object-as-prop": "React Compiler already memoizes these values.",
+    "react/forbid-component-props": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react/forbid-dom-props": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react/forbid-elements": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react/function-component-definition": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react/hook-use-state": "Duplicate of @eslint-react/use-state, which is enabled.",
+    "react/jsx-filename-extension": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react/jsx-handler-names": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react/jsx-max-depth": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react/jsx-no-constructed-context-values": "Duplicate of @eslint-react/no-unstable-context-value, which is enabled.",
+    "react/jsx-no-literals": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react/jsx-props-no-spreading": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react/no-find-dom-node": "Duplicate of @eslint-react/dom-no-find-dom-node, which is enabled.",
+    "react/no-multi-comp": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react/no-set-state": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react/no-unstable-nested-components": "Duplicate of @eslint-react/no-nested-component-definitions, which is enabled.",
+    "react/only-export-components": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react/prefer-es6-class": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react/prefer-function-component": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react/react-in-jsx-scope": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "react/todo": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/control-character-escape": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/hexadecimal-escape": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/letter-case": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/match-any": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/no-control-character": "Duplicate of no-control-regex, which is enabled.",
+    "regexp/no-obscure-range": "Reports a lone surrogate, which breaks Oxlint result parsing and hides every other JavaScript plugin finding in the file.",
+    "regexp/prefer-escape-replacement-dollar-char": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/prefer-lookaround": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/prefer-named-backreference": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/prefer-named-replacement": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/prefer-plus-quantifier": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/prefer-predefined-assertion": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/prefer-question-quantifier": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/prefer-range": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/prefer-result-array-groups": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/prefer-set-operation": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/prefer-star-quantifier": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/prefer-unicode-codepoint-escapes": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/require-unicode-sets-regexp": "Ordering or notation preference without a correctness benefit.",
+    "regexp/simplify-set-operations": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/sort-alternatives": "Ordering or notation preference without a correctness benefit.",
+    "regexp/sort-character-class-elements": "Ordering or notation preference without a correctness benefit.",
+    "regexp/sort-flags": "Ordering or notation preference without a correctness benefit.",
+    "regexp/unicode-escape": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "regexp/unicode-property": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "require-unicode-regexp": "Ordering or notation preference without a correctness benefit.",
+    "security/detect-eval-with-expression": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "security/detect-invisible-characters": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "security/detect-new-buffer": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "security/detect-non-literal-fs-filename": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "security/detect-object-injection": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "security/detect-unsafe-regex": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "sort-imports": "Ordering or notation preference without a correctness benefit.",
+    "sort-keys": "Ordering or notation preference without a correctness benefit.",
+    "sort-vars": "Ordering or notation preference without a correctness benefit.",
+    "testing-library/consistent-data-testid": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "testing-library/no-dom-import": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "testing-library/no-manual-cleanup": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "testing-library/no-node-access": "Hundreds of findings across the surveyed repositories; needs a migration before it can be enabled.",
+    "testing-library/no-test-id-queries": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "testing-library/prefer-explicit-assert": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "testing-library/prefer-implicit-assert": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "testing-library/prefer-user-event": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "testing-library/prefer-user-event-setup": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "testing-library/render-result-naming-convention": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "typescript/ban-types": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "typescript/consistent-return": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "typescript/explicit-function-return-type": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "typescript/explicit-member-accessibility": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "typescript/explicit-module-boundary-types": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "typescript/no-empty-interface": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "typescript/no-restricted-types": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "typescript/no-var-requires": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "typescript/parameter-properties": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "typescript/prefer-enum-initializers": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "typescript/prefer-readonly-parameter-types": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "typescript/prefer-ts-expect-error": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/comma-spacing": "Formatting; oxfmt owns it.",
+    "unicorn-js/comment-content": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/consistent-arrow-return-style": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/consistent-boolean-name": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/consistent-class-member-order": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/consistent-destructuring": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/consistent-export-decorator-position": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/consistent-function-style": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/consistent-optional-chaining": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/consistent-tuple-labels": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/default-export-style": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/dom-node-dataset": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/expiring-todo-comments": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/indent": "Formatting; oxfmt owns it.",
+    "unicorn-js/isolated-functions": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/key-name-casing": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/name-replacements": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-array-front-mutation": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-array-splice": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-asterisk-prefix-in-documentation-comments": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-barrel-files": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-break-in-nested-loop": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-declarations-before-early-exit": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-empty-link-text": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-for-each": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-javascript-url": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-keyword-prefix": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-manually-wrapped-comments": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-negated-array-predicate": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-negated-comparison": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-non-function-verb-prefix": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-top-level-assignment-in-function": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-top-level-side-effects": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-unreadable-for-of-expression": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-unreadable-new-expression": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-useless-template-literals": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/no-using-resource-escape": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-await": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-continue": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-dispose": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-dom-node-html-methods": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-dom-node-replace-children": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-early-return": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-error-is-error": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-get-or-insert-computed": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-hoisting-branch-code": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-iterator-zip": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-json-import": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-minimal-ternary": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-path2d": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-private-class-fields": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-promise-static-methods": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-promise-try": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-regexp-escape": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-short-arrow-method": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-simple-condition-first": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-smaller-scope": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-temporal": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-temporal-conversion": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-toggle-attribute": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-type-literal-last": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-uint8array-base64": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/prefer-uint8array-hex": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/require-frontmatter-fields": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/string-content": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn-js/template-indent": "Formatting; oxfmt owns it.",
+    "unicorn-js/try-complexity": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn/import-style": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn/max-nested-calls": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn/no-array-callback-reference": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn/no-array-for-each": "Duplicate of eslint-js/no-restricted-syntax, which is enabled.",
+    "unicorn/no-array-reduce": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn/no-instanceof-array": "Duplicate of unicorn/no-instanceof-builtins, which is enabled.",
+    "unicorn/no-null": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn/number-literal-case": "Formatting; oxfmt owns it.",
+    "unicorn/prefer-array-find": "Duplicate of typescript/prefer-find, which is enabled.",
+    "unicorn/prefer-global-this": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "unicorn/switch-case-braces": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vars-on-top": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/consistent-test-filename": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/consistent-test-it": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/max-expects": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/no-conditional-in-test": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/no-hooks": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/no-import-node-test": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/no-importing-vitest-globals": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/no-restricted-matchers": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/no-restricted-vi-methods": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/padding-around-after-all-blocks": "Formatting; oxfmt owns it.",
+    "vitest/padding-around-after-each-blocks": "Formatting; oxfmt owns it.",
+    "vitest/padding-around-all": "Formatting; oxfmt owns it.",
+    "vitest/padding-around-before-all-blocks": "Formatting; oxfmt owns it.",
+    "vitest/padding-around-before-each-blocks": "Formatting; oxfmt owns it.",
+    "vitest/padding-around-describe-blocks": "Formatting; oxfmt owns it.",
+    "vitest/padding-around-expect-groups": "Formatting; oxfmt owns it.",
+    "vitest/padding-around-test-blocks": "Formatting; oxfmt owns it.",
+    "vitest/prefer-called-times": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/prefer-describe-function-title": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/prefer-expect-assertions": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/prefer-import-in-mock": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/prefer-lowercase-title": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/prefer-mock-promise-shorthand": "Duplicate of vitest/prefer-mock-return-shorthand, which is enabled.",
+    "vitest/prefer-strict-boolean-matchers": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/prefer-strict-equal": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/prefer-to-be-falsy": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/prefer-to-be-truthy": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/prefer-to-have-been-called-times": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/require-hook": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/require-mock-type-parameters": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/require-test-timeout": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "vitest/require-top-level-describe": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "zod/no-number-schema-with-int": "Duplicate of @sarj/no-deprecated-zod-v3-api, which is enabled."
+  }
 }
