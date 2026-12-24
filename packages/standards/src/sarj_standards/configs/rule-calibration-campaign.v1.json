@@ -91,6 +91,14 @@
       "outcome": "Introduce at WARNING without autofix, as every new rule; the API rejects every reported policy, so promote to ERROR after one release. Removing the attribute or setting a duration is a choice a fixer cannot make."
     },
     {
+      "task": "rule-audit/iac/no-escaped-json",
+      "family": "iac",
+      "ruleId": "no-escaped-json",
+      "state": "pending",
+      "evidence": "Seeded from JSON written by hand as an escaped Terraform string. On three consumer heads (784 Terraform files) SARJ270 reports 5 strings in 3 files: three lists passed to a program as environment values and two objects in Kubernetes annotations. Each was read, and terraform console returns the same text for each fix. With one bracket missing, validate still passes. Labeled near misses: PromQL and log selectors, strings with interpolation, object keys, jsondecode arguments, variable defaults and heredocs.",
+      "outcome": "Introduce at WARNING with a safe autofix that applies only when jsonencode() returns exactly the same text."
+    },
+    {
       "task": "rule-audit/iac/require-log-metric-reference",
       "family": "iac",
       "ruleId": "require-log-metric-reference",

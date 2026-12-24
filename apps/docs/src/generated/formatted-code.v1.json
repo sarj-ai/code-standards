@@ -1224,6 +1224,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-escaped-json": {
+      "sourceSha256": "6164bad355c841253cdcdb0de2ba7bd2dbdb6dc86d8968e133b4a0807fa859e3",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  allowed_origins = \"[\\\"https://example.com\\\"]\"\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  allowed_origins = jsonencode([\"https://example.com\"])\n}\n"
+            }
+          ],
+          "focusPath": "main.tf",
+          "id": "escaped-list",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Nothing checks the brackets and quotes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  allowed_origins = \"{job=\\\"api\\\"}\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "metric-selector",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Braces and quotes that are not JSON"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-hardcoded-deployment-location": {
       "sourceSha256": "017820d51d7f778796d81dea76bf0502731448f198e63b6b2ef46d3378d8636a",
       "examples": [

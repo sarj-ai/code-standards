@@ -8,3 +8,7 @@ def parse_json(text: str) -> object:
 
 def is_object_mapping(value: object) -> TypeIs[dict[object, object]]:
     return isinstance(value, dict)
+
+
+def is_object_list(value: object) -> TypeIs[list[object]]:
+    return isinstance(value, list)
