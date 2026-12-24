@@ -262,6 +262,17 @@ def template_expressions(source: str) -> tuple[str, ...]:
     return tuple(source[span.start : span.end] for span in _lexical_document(source).expressions)
 
 
+def template_pieces(token: str) -> tuple[str, ...]:
+    pieces: list[str] = []
+    end = 0
+    for span in sorted(_lexical_document(token).expressions, key=lambda span: span.start):
+        start = span.start - len("${")
+        if start >= end:
+            pieces += (token[end:start], token[start : span.end + 1])
+            end = span.end + 1
+    return (*pieces, token[end:])
+
+
 def strip_inline_comment(line: str) -> str:
     lexical = _lexical_document(line)
     return next((line[: span.start] for span in lexical.comments if span.kind == "line-comment"), line)

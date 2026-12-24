@@ -1,9 +1,14 @@
-from __future__ import annotations
-
+from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
-from sarj_iac_lint._hcl import conditional_branches, literal_string, object_members, tokens
+from sarj_iac_lint._hcl import (
+    conditional_branches,
+    object_members,
+    strip_outer_parentheses,
+    template_pieces,
+    tokens,
+)
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -16,7 +21,6 @@ from sarj_iac_lint.rule_base import (
 )
 from sarj_iac_lint.rules._literal_policy import (
     balanced_blocks,
-    expand_locals,
     local_collections,
     resolve_local_tokens,
 )
@@ -29,7 +33,16 @@ if TYPE_CHECKING:
     from sarj_iac_lint._hcl import Block
 
 _LIMIT_SECONDS: Final = 25 * 3600
-_MIN_INTERVAL_SECONDS: Final = 300
+_MIN_INTERVALS: Final = (
+    (93 * 86_400, 43_200),
+    (32 * 86_400, 21_600),
+    (16 * 86_400, 7200),
+    (8 * 86_400, 3600),
+    (0, 300),
+)
+_MAX_REFERENCE_DEPTH: Final = 8
+_MAX_METRIC_NAME: Final = 200
+_UNRESOLVED: Final = "_"
 _UNITS: Final[Mapping[str, float]] = {
     "ms": 0.001,
     "s": 1,
@@ -39,10 +52,34 @@ _UNITS: Final[Mapping[str, float]] = {
     "w": 604_800,
     "y": 31_536_000,
 }
-_DURATION: Final = r"(?:\d+(?:ms|[smhdwy]))+"
-_RANGE = re.compile(rf"\[\s*({_DURATION})\s*(?::[^\]]*)?\]")
-_EACH_VALUE = re.compile(r"\$\{\s*each\.value\.(\w+)\s*\}")
+_DURATION: Final = r"(?:\d{1,12}(?:ms|[smhdwy]))+"
+_LOG_METRIC: Final = "logging_googleapis_com:user_"
+_LOG_METRIC_NAME: Final = "logging.googleapis.com/user/"
+_LOOKBACK = re.compile(
+    rf"\[\s*(?P<range>{_DURATION})\s*(?::[^\]]*)?\]"
+    rf"(?:(?:\s*@\s*(?:\w+\(\s*\)|[\d.]+))?\s*offset\s+(?P<shift>-?{_DURATION}))?"
+    rf"|\boffset\s+(?P<offset>{_DURATION})",
+    re.IGNORECASE,
+)
+_LOG_METRIC_NAME_END = re.compile(rf"(?<![\w:]){_LOG_METRIC}\w*\Z")
+_LOG_METRIC_MATCHER = re.compile(rf"(?<![\w:]){_LOG_METRIC}")
+_PROMQL_TEXT = re.compile(
+    r"(?P<label>(?<!\w)\w+\s*(?:=~|!=|!~|=)\s*)?"
+    r'(?P<text>"(?:\\.|[^"\\\n])*"|\'(?:\\.|[^\'\\\n])*\'|`[^`]*`)|#[^\n]*'
+)
+_METRIC_NAME_LABEL = re.compile(r"__name__\s*=~?\s*")
+_ESCAPE = re.compile(r"\\(.)")
 _EACH_FIELD = re.compile(r"each\.value\.(\w+)")
+
+
+type _Member = Mapping[str, tuple[str, ...]]
+
+
+@dataclass(frozen=True, slots=True)
+class _Rejection:
+    line: int
+    col: int
+    message: str
 
 
 def _policy(condition: str) -> dict[str, str]:
@@ -60,30 +97,36 @@ class NoRetestOnLongPromqlLookback(Rule):
     id = "no-retest-on-long-promql-lookback"
     code = "SARJ240"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
-        summary="A PromQL alert that looks back more than 25 hours needs no retest window and a 5-minute interval.",
+        default_level=DefaultLevel.ERROR,
+        summary="A PromQL alert that looks back more than 25 hours has no retest window, a slow evaluation interval and no log-based metric.",
         rationale=(
-            "Cloud Monitoring rejects a PromQL alert condition whose range selector exceeds 25 hours when it also "
-            "sets a non-zero `duration` or evaluates more often than every 5 minutes. `terraform validate` accepts "
-            "the policy and the apply fails, blocking every later change in the same root."
+            "Cloud Monitoring rejects a PromQL alert condition that looks back more than 25 hours when it sets a "
+            "non-zero `duration`, reads a log-based metric over that range or evaluates too often. The "
+            "shortest interval is 5 minutes below 8 days, 1 hour below 16 days, 2 hours below 32 days, 6 hours below "
+            "93 days and 12 hours beyond. `terraform validate` and the plan accept the policy and the apply fails, "
+            "blocking every later change in the same root."
         ),
         remediation=(
-            "Drop `duration` (or set it to `0s`) and set `evaluation_interval` to at least `300s`, or shorten the "
-            "range to 25 hours or less."
+            "Drop `duration` (or set it to `0s`) and raise `evaluation_interval` to the minimum for the lookback: "
+            "`300s` below 8 days, `3600s` below 16, `7200s` below 32, `21600s` below 93, `43200s` beyond. A log-based "
+            "metric can only look back 25 hours: shorten its range or offset."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only the `query` of `condition_prometheus_query_language` blocks inside `google_monitoring_alert_policy` resources in .tf files is checked.",
             (
-                "A range is read from the query text or a local of the same file that the query interpolates. When "
-                "`for_each` names a same-file local object of objects, each `each.value` field is read from the "
-                "same member, and every member is checked."
+                "The query must be one string or heredoc, or a conditional between them, whose interpolations are "
+                "locals of the same file. When `for_each` names a same-file local object of objects, each "
+                "`each.value` field is read from the same member, and every member is checked. A query built by a "
+                "function such as `join()` is not checked, and an interpolation that can't be resolved is skipped."
             ),
             (
                 "Only literal `duration` and `evaluation_interval` values, directly or through such an `each.value` "
                 "field, are compared; other references are not followed."
             ),
+            "Custom metrics (`custom.googleapis.com/`), which Google also limits to 25 hours, are not recognised.",
+            "The lookback is the longest single range plus its own `offset`; nested ranges are not added up, and a log-based metric is only found directly before the range.",
         ),
         examples={
             "retest-window": RuleExample(
@@ -116,20 +159,19 @@ class NoRetestOnLongPromqlLookback(Rule):
             return []
         locals_by_name = local_collections(top)
         return [
-            Diagnostic(
-                path,
-                condition.line,
-                condition.col,
-                self.code,
-                "PromQL lookback over 25h is rejected with a non-zero duration or an evaluation interval under "
-                "300s; drop duration and evaluate every 300s or slower",
-                severity=DefaultLevel.WARNING,
-            )
+            Diagnostic(path, rejection.line, rejection.col, self.code, rejection.message)
             for resource in top
             if resource.type == "resource" and resource.labels[:1] == ("google_monitoring_alert_policy",)
-            for condition in _conditions(resource)
-            if any(_rejected(condition, member, locals_by_name) for member in _members(resource, locals_by_name))
+            for rejection in _rejected_conditions(resource, locals_by_name)
         ]
+
+
+def _rejected_conditions(resource: Block, local_values: Mapping[str, str]) -> Iterator[_Rejection]:
+    members = _members(resource, local_values)
+    for condition in _conditions(resource):
+        rejections = (_rejection(condition, member, local_values) for member in members)
+        if (message := next(filter(None, rejections), None)) is not None:
+            yield _Rejection(condition.line, condition.col, message)
 
 
 def _conditions(block: Block) -> Iterator[Block]:
@@ -143,11 +185,11 @@ def _conditions(block: Block) -> Iterator[Block]:
             yield from _conditions(child)
 
 
-def _members(resource: Block, local_values: Mapping[str, str]) -> tuple[Mapping[str, tuple[str, ...]], ...]:
+def _members(resource: Block, local_values: Mapping[str, str]) -> tuple[_Member, ...]:
     if (for_each := resource.attribute("for_each")) is None:
         return ({},)
     parts = tokens(for_each.value)
-    members: list[Mapping[str, tuple[str, ...]]] = []
+    members: list[_Member] = []
     for branch in conditional_branches(parts) or (parts,):
         resolved = resolve_local_tokens(branch, local_values)
         collection = None if resolved is None else object_members(resolved)
@@ -160,33 +202,105 @@ def _members(resource: Block, local_values: Mapping[str, str]) -> tuple[Mapping[
     return tuple(members) or ({},)
 
 
-def _rejected(condition: Block, member: Mapping[str, tuple[str, ...]], local_values: Mapping[str, str]) -> bool:
-    if (query := _bound(condition, "query", member)) is None:
-        return False
-    expanded = _EACH_VALUE.sub(
-        lambda match: literal_string(" ".join(member.get(match[1], ()))) or match[0],
-        expand_locals(query, local_values),
-    )
-    if max((_seconds(match[1]) for match in _RANGE.finditer(expanded)), default=0) <= _LIMIT_SECONDS:
-        return False
-    duration = _literal_seconds(_bound(condition, "duration", member))
+def _rejection(condition: Block, member: _Member, local_values: Mapping[str, str]) -> str | None:
+    lookbacks = _long_lookbacks(_bound(condition, "query", member), member, local_values)
+    if not lookbacks:
+        return None
+    if any(_reads_log_metric(match.string[: match.start()].rstrip()) for match in lookbacks):
+        return (
+            "Cloud Monitoring rejects a log-based metric with a PromQL lookback over 25h; shorten the range or offset"
+        )
+    if _literal_seconds(_bound(condition, "duration", member)):
+        return "Cloud Monitoring rejects a non-zero duration with a PromQL lookback over 25h; drop duration"
+    longest = max(_lookback_seconds(match) for match in lookbacks)
+    minimum = max((interval for limit, interval in _MIN_INTERVALS if longest >= limit), default=0)
     interval = _literal_seconds(_bound(condition, "evaluation_interval", member))
-    return bool(duration) or (interval is not None and interval < _MIN_INTERVAL_SECONDS)
+    if interval is None or interval >= minimum:
+        return None
+    return f"Cloud Monitoring rejects this evaluation interval for so long a PromQL lookback; use {minimum}s or more"
 
 
-def _bound(condition: Block, name: str, member: Mapping[str, tuple[str, ...]]) -> str | None:
+def _long_lookbacks(
+    query: tuple[str, ...], member: _Member, local_values: Mapping[str, str]
+) -> tuple[re.Match[str], ...]:
+    texts = (_text(branch, member, local_values) for branch in _branches(query))
+    return tuple(
+        match
+        for text in texts
+        for match in _LOOKBACK.finditer(_PROMQL_TEXT.sub(_masked, text or ""))
+        if _lookback_seconds(match) > _LIMIT_SECONDS
+    )
+
+
+def _branches(parts: tuple[str, ...]) -> Iterator[tuple[str, ...]]:
+    if not (branches := conditional_branches(parts)):
+        yield parts
+    for branch in branches:
+        yield from _branches(branch)
+
+
+def _text(parts: tuple[str, ...], member: _Member, local_values: Mapping[str, str], depth: int = 0) -> str | None:
+    parts = strip_outer_parentheses(parts)
+    if len(parts) != 1 or depth > _MAX_REFERENCE_DEPTH:
+        return None
+    token = parts[0]
+    if (match := _EACH_FIELD.fullmatch(token)) is not None:
+        return _text(member.get(match[1], ()), member, local_values, depth + 1)
+    if token.startswith("local."):
+        return _text(tokens(local_values.get(token.removeprefix("local."), "")), member, local_values, depth + 1)
+    quoted = token.startswith('"')
+    if not quoted and not token.startswith("<<"):
+        return token if token.isdecimal() else None
+    pieces = list(template_pieces(token))
+    pieces[0] = pieces[0][1:] if quoted else pieces[0].partition("\n")[2]
+    pieces[-1] = pieces[-1][:-1] if quoted else pieces[-1].rpartition("\n")[0]
+    pieces[::2] = map(_unescaped, pieces[::2]) if quoted else pieces[::2]
+    pieces[1::2] = (_interpolated(piece, member, local_values, depth + 1) for piece in pieces[1::2])
+    return "".join(pieces)
+
+
+def _interpolated(piece: str, member: _Member, local_values: Mapping[str, str], depth: int) -> str:
+    if piece.startswith("%"):
+        return " "
+    value = _text(tokens(piece[2:-1]), member, local_values, depth)
+    return _UNRESOLVED if value is None else value
+
+
+def _unescaped(text: str) -> str:
+    return _ESCAPE.sub(lambda match: {"n": "\n", "t": "\t"}.get(match[1], match[1]), text)
+
+
+def _masked(match: re.Match[str]) -> str:
+    names_metric = match["label"] is None or _METRIC_NAME_LABEL.fullmatch(match["label"]) is not None
+    return _LOG_METRIC if names_metric and (match["text"] or "").startswith(_LOG_METRIC_NAME, 1) else " "
+
+
+def _reads_log_metric(selector: str) -> bool:
+    name, brace, matchers = selector.rpartition("{") if selector.endswith("}") else (selector, "", "")
+    if brace and _LOG_METRIC_MATCHER.search(matchers) is not None:
+        return True
+    return _LOG_METRIC_NAME_END.search(name.rstrip()[-_MAX_METRIC_NAME:]) is not None
+
+
+def _lookback_seconds(match: re.Match[str]) -> float:
+    shift = match["shift"] or ""
+    shift_seconds = -_seconds(shift) if shift.startswith("-") else _seconds(shift)
+    return _seconds(match["range"] or match["offset"]) + shift_seconds
+
+
+def _bound(condition: Block, name: str, member: _Member) -> tuple[str, ...]:
     if (attribute := condition.attribute(name)) is None:
-        return None
-    value = attribute.value.strip()
-    if (match := _EACH_FIELD.fullmatch(value)) is None:
-        return value
-    return " ".join(member[match[1]]) if match[1] in member else None
+        return ()
+    parts = tokens(attribute.value)
+    if len(parts) == 1 and (match := _EACH_FIELD.fullmatch(parts[0])) is not None:
+        return member.get(match[1], ())
+    return parts
 
 
-def _literal_seconds(value: str | None) -> float | None:
-    if value is None or re.fullmatch(rf'"{_DURATION}"', value) is None:
+def _literal_seconds(parts: tuple[str, ...]) -> float | None:
+    if len(parts) != 1 or re.fullmatch(rf'"{_DURATION}"', parts[0]) is None:
         return None
-    return _seconds(value)
+    return _seconds(parts[0])
 
 
 def _seconds(text: str) -> float:

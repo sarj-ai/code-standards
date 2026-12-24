@@ -2391,7 +2391,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-retest-on-long-promql-lookback": {
-      "sourceSha256": "2547198d8e642f65a6ad4e34427150bb9ad24a3705f6aac83dbeb309f6044fbe",
+      "sourceSha256": "168567a972a2667e4a3a3536d386f8b669a2a54a0b56d9eac7852bea1a7d14df",
       "examples": [
         {
           "expectedCount": 0,
