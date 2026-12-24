@@ -88,7 +88,6 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("prefer-collection-comprehension", "counting-accumulator-loop"): Severity.WARNING,
     ("prefer-defaultdict", "manual-frequency-counter"): Severity.WARNING,
     ("prefer-defaultdict", "set-grouping"): Severity.WARNING,
-    ("no-state-dependent-nullable", "field-passed-only-for-one-state"): Severity.WARNING,
 }
 
 _RENAMED_RULES = {
