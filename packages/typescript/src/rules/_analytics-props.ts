@@ -6,7 +6,7 @@
  * object is the last object literal among the arguments.
  */
 
-import type { ESTree, Node } from "../types.js";
+import type { ESTree, Node, ObjectPropertyNode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { getPropertyName } from "../utils/static-string.js";
 
@@ -56,7 +56,7 @@ function calleeName(node: ESTree.CallExpression): string | null {
 }
 
 export interface PropEntry {
-  readonly property: ESTree.ObjectProperty;
+  readonly property: ObjectPropertyNode;
   readonly key: string;
 }
 

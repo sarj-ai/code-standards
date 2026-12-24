@@ -1,12 +1,12 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "484d68ea0bf3384a4b92342c99f4dab583c34c5596001e48df6893114fbc193e",
+  "cliSha256": "b9bfcb27e6e80640babe8421868dec96fb68b3126880fc7b45bff23f748c96db",
   "formatterVersions": {
-    "prettier": "3.10.2",
+    "prettier": "3.10.3",
     "prettierPluginSh": "0.20.2",
     "prettierPluginToml": "4.1.0",
-    "ruff": "0.17.7",
-    "sqlFormatter": "15.10.0",
+    "ruff": "0.17.8",
+    "sqlFormatter": "15.10.1",
     "terraform": "1.17.3"
   },
   "rules": {
@@ -46418,8 +46418,8 @@
     }
   },
   "static": {
-    "quickSetup": "uv tool install --python 3.15.2 code-standards\ncode-standards setup\ncode-standards doctor\ncode-standards check\n",
-    "runOnce": "uvx --no-config --isolated --python 3.15.2 --from code-standards code-standards setup\n",
+    "quickSetup": "uv tool install --python 3.15.3 code-standards\ncode-standards setup\ncode-standards doctor\ncode-standards check\n",
+    "runOnce": "uvx --no-config --isolated --python 3.15.3 --from code-standards code-standards setup\n",
     "bootstrap": "[ci]\nbootstrap = [\"yarn generate\", \"uv run --project python generate-api\"]\n",
     "usage": {
       "commit-message": "code-standards commit-message [-h] COMMIT_MSG_FILE\n",

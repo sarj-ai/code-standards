@@ -2,7 +2,7 @@
  * @fileoverview native-fetch-reference — prove bounded native fetch references without evaluating wrappers.
  */
 
-import type { ESTree, Node, SourceCode, TsVariable } from "../types.js";
+import type { ESTree, Node, ObjectPropertyNode, SourceCode, TsVariable } from "../types.js";
 import { unwrapExpression } from "./ast.js";
 import { nativeRuntimeUnchanged } from "./native-runtime-unchanged.js";
 import { findVariable, staticPropertyName } from "./static-string.js";
@@ -41,7 +41,7 @@ function lexicalFetchReference(
   }
   return declarator.id.type === "ObjectPattern" && globalReceiver(declarator.init, sourceCode) &&
     declarator.id.properties.some(property => property.type === "Property" &&
-      staticPropertyName(property as ESTree.ObjectProperty, sourceCode) === "fetch" && property.value.type === "Identifier" &&
+      staticPropertyName(property as ObjectPropertyNode, sourceCode) === "fetch" && property.value.type === "Identifier" &&
       findVariable(sourceCode.getScope(property.value), property.value.name) === binding);
 }
 

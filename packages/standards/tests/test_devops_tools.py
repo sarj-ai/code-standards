@@ -29,7 +29,7 @@ def test_required_tools_match_dockerfile_variants_and_skip_ignore_files(tmp_path
     assert devops.required_tools(tmp_path, (ignored,), capabilities=("hadolint",)) == ()
     assert devops.required_tools(tmp_path, (variant,), capabilities=()) == ()
     commands = devops.install_commands(tmp_path, (variant,), capabilities=("hadolint",))
-    assert commands[0].argv[-1] == "aqua:hadolint/hadolint@2.16.1"
+    assert commands[0].argv[-1] == "aqua:hadolint/hadolint@2.17.0"
     assert devops.install_commands(tmp_path, (ignored,), capabilities=("hadolint",)) == ()
 
 
@@ -266,7 +266,7 @@ def test_tools_only_install_preserves_files_and_never_installs_hooks(
     assert commands[0].argv[:5] == ("mise", "--no-config", "--no-env", "--no-hooks", "install")
     assert [command.argv for command in commands[2:]] == [
         ("uvx", "--no-config", "--isolated", "--python", "3.12", "--from", f"{name}=={version}", name, "--version")
-        for name, version in (("zizmor", "1.33.1"), ("checkov", "3.4.14"))
+        for name, version in (("zizmor", "1.33.1"), ("checkov", "3.4.16"))
         if name in security
     ]
     assert attested == ([tmp_path] if install_status == 0 else [])
@@ -280,7 +280,7 @@ def test_tools_only_install_preserves_files_and_never_installs_hooks(
         ("helm", "bin/helm"),
         ("helm", "darwin-arm64/helm"),
         ("helm", "linux-amd64/helm"),
-        ("shellcheck", "shellcheck-v0.11.0/shellcheck"),
+        ("shellcheck", "shellcheck-v0.12.0/shellcheck"),
     ],
 )
 def test_mise_resolves_backend_archive_layout_without_installing(
@@ -362,9 +362,9 @@ def test_mise_rejects_ambiguous_or_escaping_executable_paths(
 @pytest.mark.parametrize(
     ("name", "stdout", "elapsed", "error"),
     [
-        pytest.param("knip", "6.55.0\n", 6, None, id="six-second-exact-knip"),
-        pytest.param("knip", "6.42.0\n", 6, "exact version 6.55.0", id="slow-wrong-knip"),
-        pytest.param("knip", "6.55.0\n", 16, "timed out after 15", id="knip-exceeds-owned-bound"),
+        pytest.param("knip", "6.58.0\n", 6, None, id="six-second-exact-knip"),
+        pytest.param("knip", "6.42.0\n", 6, "exact version 6.58.0", id="slow-wrong-knip"),
+        pytest.param("knip", "6.58.0\n", 16, "timed out after 15", id="knip-exceeds-owned-bound"),
         pytest.param("helm", "v4.3.3\n", 6, "timed out after 5", id="other-tool-keeps-short-bound"),
         pytest.param("docker", '{"version":"v5.6.1"}\n', 6, "timed out after 5", id="compose-keeps-short-bound"),
     ],
@@ -413,7 +413,7 @@ def test_version_deadline_accepts_slow_knip_without_relaxing_other_native_contra
     if error is None:
         installed = attest()
         assert installed.executable == executable.resolve()
-        assert installed.version == "6.55.0"
+        assert installed.version == "6.58.0"
     else:
         with pytest.raises(NativeToolError, match=error):
             attest()
@@ -447,7 +447,7 @@ def test_managed_knip_keeps_mise_queries_short_before_attesting_aliased_native_v
             return ProcessOutput(0, f"{target}\n", "")
         if request.timeout_seconds < 6:
             raise subprocess.TimeoutExpired(request.argv, request.timeout_seconds)
-        return ProcessOutput(0, "6.55.0\n", "")
+        return ProcessOutput(0, "6.58.0\n", "")
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- isolate managed executable lookup from the host environment.
         "shutil.which", which
@@ -457,8 +457,8 @@ def test_managed_knip_keeps_mise_queries_short_before_attesting_aliased_native_v
 
     assert result.executable == executable.resolve()
     assert calls == [
-        ((str(mise), "--no-config", "--no-env", "--no-hooks", "where", "npm:knip@6.55.0"), 5),
-        ((str(mise), "--no-config", "--no-env", "--no-hooks", "which", "--tool", "npm:knip@6.55.0", "knip"), 5),
+        ((str(mise), "--no-config", "--no-env", "--no-hooks", "where", "npm:knip@6.58.0"), 5),
+        ((str(mise), "--no-config", "--no-env", "--no-hooks", "which", "--tool", "npm:knip@6.58.0", "knip"), 5),
         ((str(executable), "--version"), 15),
     ]
 

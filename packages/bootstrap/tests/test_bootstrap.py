@@ -84,7 +84,7 @@ def test_accepts_supported_manifest_schemas(tmp_path: Path, schema: int) -> None
 
 @pytest.mark.parametrize(
     ("bundle", "python"),
-    [("5.16.5", "3.14"), ("8.39.0", "3.14"), ("8.40.0", "3.15.2"), ("8.100.0", "3.15.2")],
+    [("5.16.5", "3.14"), ("8.39.0", "3.14"), ("8.40.0", "3.15.3"), ("8.100.0", "3.15.3")],
 )
 def test_execs_exact_bundle_and_preserves_environment(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, bundle: str, python: str
@@ -133,10 +133,10 @@ def test_execs_exact_bundle_and_preserves_environment(
     )
     captured_environment = captured["environment"]
     assert isinstance(captured_environment, dict)
-    if python == "3.15.2":
+    if python == "3.15.3":
         assert (
             captured_environment["UV_PYTHON_DOWNLOADS_JSON_URL"]
-            == "https://raw.githubusercontent.com/astral-sh/uv/4cfccfead462cb297673f397d565449fd187d2e2/crates/uv-python-managed/download-metadata.json"
+            == "https://raw.githubusercontent.com/astral-sh/uv/5fa93ac02c84eea0a6dd6eb672562b94d79a75a6/crates/uv-python-managed/download-metadata.json"
         )
     assert captured_environment["UV_OFFLINE"] == "1"
     assert captured_environment["UV_INDEX_URL"] == "https://packages.example/simple"
@@ -386,7 +386,7 @@ def test_provision_failure_cleans_partial_env_and_falls_back_to_uvx(tmp_path: Pa
 def _seed_stale_envs(cache_root: Path, count: int) -> None:
     stale_time = 1000.0
     for idx in range(count):
-        entry = cache_root / f"v1-9.0.{idx}-py3.15.2-linux-x86_64-000000000000"
+        entry = cache_root / f"v1-9.0.{idx}-py3.15.3-linux-x86_64-000000000000"
         entry.mkdir()
         stamp = entry / ".sarj-ready.json"
         stamp.write_text("{}", encoding="utf-8")
@@ -408,5 +408,5 @@ def test_prune_old_envs_removes_only_stale_entries_beyond_budget(tmp_path: Path)
 
     remaining = sorted(entry.name for entry in envs_root.iterdir() if entry.is_dir())
     assert completed.returncode == 11
-    assert "v1-9.0.0-py3.15.2-linux-x86_64-000000000000" not in remaining
+    assert "v1-9.0.0-py3.15.3-linux-x86_64-000000000000" not in remaining
     assert len(remaining) == 4

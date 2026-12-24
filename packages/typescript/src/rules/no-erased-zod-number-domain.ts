@@ -10,7 +10,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { relative } from "node:path";
 
-import { defineRule, type ESTree, type Node } from "../types.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
@@ -374,7 +374,7 @@ export default defineRule({
         if (shape === null) return;
         const fields = zodObjectFields(shape);
         if (fields.length < MIN_KEYS || fields.length !== shape.properties.length) return;
-        const numericFields: { readonly name: string; readonly property: ESTree.ObjectProperty; readonly own: Domain }[] = [];
+        const numericFields: { readonly name: string; readonly property: ObjectPropertyNode; readonly own: Domain }[] = [];
         for (const { name, property } of fields) {
           const chain = zodSchemaChain(unwrapZodFieldWrappers(property.value, context.sourceCode), context.sourceCode);
           const own = chain === null ? null : chainDomain(chain.factory, chain.methods.map((method) => zodMethodName(method, context.sourceCode)));

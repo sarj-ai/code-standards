@@ -139,8 +139,8 @@ def test_every_setup_uv_step_pins_the_uv_binary() -> None:
             if workflow.name == "release-tags.yml" and "version-file: packages/standards/uv.toml" in following:
                 assert text.count("uses: astral-sh/setup-uv@") == 3
                 continue
-            if "version: '0.13.14'" not in following:
-                violations.append(f"setup-uv does not pin uv 0.13.14 in {workflow}")
+            if "version: '0.14.0'" not in following:
+                violations.append(f"setup-uv does not pin uv 0.14.0 in {workflow}")
     assert violations == []
 
 
@@ -545,7 +545,7 @@ def test_kotlin_ci_uses_native_cache_and_requires_complete_analysis(
     commands = _recorded_commands(root)
     downloads = [command for command in commands if command[0] == "gh"]
     assert len(downloads) == (1 if failed_download == "ktlint" else 2)
-    assert downloads[0][1:7] == ["release", "download", "12.3.4", "--repo", "pinterest/ktlint", "--pattern"]
+    assert downloads[0][1:7] == ["release", "download", "12.3.4", "--repo", "ktlint/ktlint", "--pattern"]
     assert downloads[0][-3:] == [
         "--output",
         str(root / "mobile-kotlin-native-cache/code-standards/mobile-tools/ktlint-12.3.4"),

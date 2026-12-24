@@ -332,8 +332,12 @@ BOUNDARY_SUFFIXES = (
 )
 _NON_SERVICE_SUFFIXES = ("Router", "Middleware", "Builder", "Factory")
 _PSYCOPG_HANDLES: Final[Mapping[str, frozenset[str]]] = {
-    "psycopg": frozenset({"AsyncConnection", "Connection", "AsyncCursor", "Cursor", "AsyncServerCursor", "ServerCursor"}),
-    "psycopg_pool": frozenset({"AsyncConnectionPool", "ConnectionPool", "AsyncNullConnectionPool", "NullConnectionPool"}),
+    "psycopg": frozenset(
+        {"AsyncConnection", "Connection", "AsyncCursor", "Cursor", "AsyncServerCursor", "ServerCursor"}
+    ),
+    "psycopg_pool": frozenset(
+        {"AsyncConnectionPool", "ConnectionPool", "AsyncNullConnectionPool", "NullConnectionPool"}
+    ),
 }
 BOUNDARY_DIRECTORIES = frozenset({"services", "stores", "providers", "repositories"})
 _NON_SERVICE_DIRECTORIES = frozenset({"routers", "middleware", "scripts"})

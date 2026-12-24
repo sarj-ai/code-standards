@@ -2,13 +2,13 @@
 
 import type { FixFn } from "@oxlint/plugins";
 
-import type { ESTree, SourceCode } from "../types.js";
+import type { ObjectPropertyNode, SourceCode } from "../types.js";
 import { isPresent } from "../utils/is-present.js";
 import { findVariable } from "../utils/static-string.js";
 import { soleConstDeclarator } from "./_closed-module.js";
 
 /** Inline an already authored primitive route in a complete, otherwise inert module. */
-export function staticMatcherFix(sourceCode: Readonly<SourceCode>, property: ESTree.ObjectProperty): FixFn | null {
+export function staticMatcherFix(sourceCode: Readonly<SourceCode>, property: ObjectPropertyNode): FixFn | null {
   const propertyValue = property.value;
   if (
     sourceCode.ast.body.length !== 2 ||

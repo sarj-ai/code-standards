@@ -1,4 +1,4 @@
-# Canonical ktlint 1.8.0 configuration.
+# Canonical ktlint 2.0.0 configuration.
 root = true
 
 [*]

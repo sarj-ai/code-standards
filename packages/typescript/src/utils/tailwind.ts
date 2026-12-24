@@ -2,7 +2,7 @@
  * @fileoverview tailwind — shared className-position helpers, so the Tailwind rules visit string literals, template quasis, and class compositors alike.
  */
 
-import type { ESTree, Node } from "../types.js";
+import type { ESTree, Node, ObjectPropertyNode } from "../types.js";
 
 /** Call expressions whose string arguments hold Tailwind className fragments. */
 export const TAILWIND_CLASS_FUNCTIONS: ReadonlySet<string> = new Set([
@@ -134,7 +134,7 @@ export function visitClassCompositorArgs(
 }
 
 /** Read the static string name of an ObjectExpression property key, if statically known. */
-export function staticPropertyKey(key: ESTree.ObjectProperty["key"], computed: boolean): string | null {
+export function staticPropertyKey(key: ObjectPropertyNode["key"], computed: boolean): string | null {
   if (!computed && key.type === "Identifier") return key.name;
   if (key.type === "Literal" && typeof key.value === "string") return key.value;
   return null;

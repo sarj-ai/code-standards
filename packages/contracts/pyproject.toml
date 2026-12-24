@@ -10,7 +10,7 @@ authors = [{ name = "sarj-ai" }]
 dependencies = []
 
 [dependency-groups]
-dev = ["pytest>=9.2.0", "ruff>=0.17.7", "basedpyright>=1.40.2"]
+dev = ["pytest>=9.2.0", "ruff>=0.17.8", "basedpyright>=1.40.3"]
 
 [build-system]
 requires = ["hatchling==1.33.0"]

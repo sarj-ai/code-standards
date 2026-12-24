@@ -22,7 +22,7 @@ export function localDeferredSetters(rule: CreateRule): CreateRule {
       messages: {
         ...rule.meta?.messages,
         avoidAdjustingStateWhenAValueChanges:
-          'This effect updates "{{state}}" in response to {{values}}. Derive it during render or guard a render-time adjustment by comparing the dependencies with their previous values. Keep external synchronization in the effect.',
+          "This effect updates `{{state}}` in response to {{values}}. Derive it during render or guard a render-time adjustment by comparing the dependencies with their previous values. Keep external synchronization in the effect.",
       },
     },
     create(context) {

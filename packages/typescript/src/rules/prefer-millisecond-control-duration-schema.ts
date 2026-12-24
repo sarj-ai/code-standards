@@ -7,7 +7,7 @@
  * Examples: https://github.com/sarj-ai/code-standards/blob/main/packages/typescript/tests/rules/prefer-millisecond-control-duration-schema.test.ts
  */
 
-import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode, type SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
@@ -57,7 +57,7 @@ const NUMERIC_REFINEMENTS: ReadonlySet<string> = new Set([
   "readonly",
 ]);
 
-function directIdentifierKey(node: ESTree.ObjectProperty): Identifier | null {
+function directIdentifierKey(node: ObjectPropertyNode): Identifier | null {
   return !node.computed && node.key.type === "Identifier" ? node.key : null;
 }
 

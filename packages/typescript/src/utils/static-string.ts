@@ -8,7 +8,7 @@
  * over them; `staticValue` below covers that subset.
  */
 
-import type { ESTree, Node, Scope, SourceCode, TsVariable } from "../types.js";
+import type { ESTree, Node, ObjectPropertyNode, Scope, SourceCode, TsVariable } from "../types.js";
 import { tsVariable } from "../types.js";
 import { unwrapExpression } from "./ast.js";
 
@@ -70,7 +70,7 @@ export function scopedStaticString(node: Node, sourceCode: SourceCode): string |
   return result;
 }
 
-type NamedNode = ESTree.MemberExpression | ESTree.ObjectProperty | ESTree.MethodDefinition | ESTree.PropertyDefinition;
+type NamedNode = ESTree.MemberExpression | ObjectPropertyNode | ESTree.MethodDefinition | ESTree.PropertyDefinition;
 
 /** The static name of a member or property key, as eslint-utils `getPropertyName` without a scope. */
 export function getPropertyName(node: Node): string | null {
@@ -95,7 +95,7 @@ export function getPropertyName(node: Node): string | null {
 
 /** Preserve literal property decoding and additionally resolve stable local string keys. */
 export function staticPropertyName(
-  node: ESTree.MemberExpression | ESTree.ObjectProperty,
+  node: ESTree.MemberExpression | ObjectPropertyNode,
   sourceCode: SourceCode,
 ): string | null {
   const direct = getPropertyName(node);

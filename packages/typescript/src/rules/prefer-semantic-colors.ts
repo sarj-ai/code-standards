@@ -9,7 +9,7 @@
 import { existsSync, lstatSync, readdirSync, readFileSync } from "fs";
 import { dirname, join, parse } from "path";
 
-import { defineRule, type ESTree, type Node } from "../types.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { classTokens, tailwindBase, tailwindVariantPrefix } from "../utils/tailwind.js";
 
@@ -397,7 +397,7 @@ const expandWorkspaceGlob = (root: string, glob: string): string[] => {
     .map((entry) => join(parent, entry.name));
 };
 
-const propName = (key: ESTree.ObjectProperty["key"]): string | null => {
+const propName = (key: ObjectPropertyNode["key"]): string | null => {
   if (key.type === "Identifier") return key.name;
   if (key.type === "Literal" && typeof key.value === "string") return key.value;
   return null;
@@ -689,7 +689,7 @@ export default defineRule({
           checkClassNode(node.init);
         }
       },
-      Property(node: ESTree.ObjectProperty): void {
+      Property(node: ObjectPropertyNode): void {
         const name = propName(node.key);
         if (name !== null && CLASS_NAME_RE.test(name)) checkClassNode(node.value);
       },
@@ -703,7 +703,7 @@ export default defineRule({
         }
         checkColorValueNode(node.value);
       },
-      "JSXAttribute[name.name='style'] ObjectExpression > Property"(node: ESTree.ObjectProperty): void {
+      "JSXAttribute[name.name='style'] ObjectExpression > Property"(node: ObjectPropertyNode): void {
         const name = propName(node.key);
         if (name !== null && STYLE_COLOR_PROPS.has(name)) checkColorValueNode(node.value);
       },

@@ -2,7 +2,7 @@
  * @fileoverview tailwind-fragments — AST class-fragment extraction helpers for Tailwind rules inspecting JSX className and class compositors.
  */
 
-import type { ESTree, Node, SourceCode } from "../types.js";
+import type { ESTree, Node, ObjectPropertyNode, SourceCode } from "../types.js";
 import { unwrapExpression } from "./ast.js";
 import { enclosingFunction } from "./stable-value-binding.js";
 import { TAILWIND_CLASS_FUNCTIONS } from "./tailwind.js";
@@ -207,7 +207,7 @@ function collectObjectFragments(
   }
 }
 
-function propertyKeyName(key: ESTree.ObjectProperty["key"]): string | null {
+function propertyKeyName(key: ObjectPropertyNode["key"]): string | null {
   if (key.type === "Identifier") return key.name;
   if (key.type === "Literal" && typeof key.value === "string") return key.value;
   return null;

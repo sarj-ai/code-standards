@@ -12,7 +12,7 @@
 import type { ElementAccessExpression, Expression, Identifier, Node as TsNode, PropertyAccessExpression, SourceFile } from "tsrs/ast";
 import type { Signature, Symbol as TsSymbol, Type } from "tsrs/sync";
 
-import { defineRule, type ESTree, type Node, type Scope, type SourceCode, type TsReference, type TsVariable } from "../types.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode, type Scope, type SourceCode, type TsReference, type TsVariable } from "../types.js";
 import { outerExpression, parentOf } from "../utils/ast.js";
 import { declarationNode, nativeTypes, type NativeTypes } from "../utils/checked-native-source.js";
 import { closedObjectContract } from "../utils/closed-object-contract.js";
@@ -32,7 +32,7 @@ const MAX_VALUE_DEPTH = 64;
 // TypeScript 6's ScriptTarget.ES5; TypeScript 7 dropped the member but keeps ES2015 = 2.
 const ES5_TARGET = 1;
 
-type Property = ESTree.ObjectProperty;
+type Property = ObjectPropertyNode;
 
 function plainLiteralFields(node: ESTree.ObjectExpression): Map<string, Property> | null {
   const fields = new Map<string, Property>();

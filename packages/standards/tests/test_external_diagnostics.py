@@ -911,7 +911,7 @@ def test_shellcheck_exact_version_is_attested(monkeypatch: pytest.MonkeyPatch, t
 
     assert issue is not None
     assert issue.kind == "version-mismatch"
-    assert "0.11.0" in issue.message
+    assert "0.12.0" in issue.message
 
 
 def test_react_doctor_discovers_independent_react_projects(tmp_path: Path) -> None:
@@ -948,7 +948,9 @@ def test_react_doctor_discovers_independent_react_projects(tmp_path: Path) -> No
         pytest.param(("linked/fixtures", "missing/fixtures", "node_modules/fixtures"), [], id="unreachable"),
     ],
 )
-def test_react_doctor_finds_excluded_directories(tmp_path: Path, patterns: tuple[str, ...], expected: list[str]) -> None:
+def test_react_doctor_finds_excluded_directories(
+    tmp_path: Path, patterns: tuple[str, ...], expected: list[str]
+) -> None:
     for name in ("apps/web/fixtures/old", "libs/fixtures", "node_modules/fixtures"):
         (tmp_path / name).mkdir(parents=True)
     (tmp_path / "linked").symlink_to(tmp_path / "libs", target_is_directory=True)

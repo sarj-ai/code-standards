@@ -20,7 +20,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Harden the runner
-        uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # v2.24.0
+        uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
         with:
           egress-policy: audit
       # fetch-depth: 0 is load-bearing, not caution. Two gates below need
@@ -36,7 +36,7 @@ jobs:
         run: bash .github/scripts/ci-no-version-edits.sh
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: '0.13.14'
+          version: '0.14.0'
           enable-cache: true
           cache-dependency-glob: 'packages/**/uv.lock'
       - name: Install repository-policy Python

@@ -15,16 +15,18 @@ interface Descriptor {
 const LOCAL_STATE_HOOKS = ["useActionState", "useOptimistic", "useReducer", "useTransition"] as const;
 
 /**
- * Upstream treats every hook value except `useState` as data the parent can fetch, so it asks to "fetch" a reducer
- * state or a React Hook Form form. The component owns those values, as it owns `useState`: report them as live state.
+ * Upstream treats every hook value except `useState` and `useReducer` as data the parent can fetch, so it asks to
+ * load an optimistic value or a React Hook Form form in the parent. The component owns those values, as it owns
+ * `useState`: report them as live state.
  */
 export function localParentData(data: CreateRule): CreateRule {
   return {
     ...data,
     create: (context) =>
       data.create(intercept(context, (descriptor) => {
-        const { external } = passedNames(context.sourceCode, descriptor);
-        if (external.length > 0) context.report(withNames(descriptor, "data", external));
+        const { local, external } = passedNames(context.sourceCode, descriptor);
+        if (local.length === 0) context.report(descriptor);
+        else if (external.length > 0) context.report(withNames(descriptor, "data", external));
       })),
   };
 }
@@ -67,11 +69,11 @@ export function intercept(context: Context, report: (descriptor: Descriptor) => 
 }
 
 function withNames(descriptor: Descriptor, key: string, names: readonly string[]): Descriptor {
-  return { ...descriptor, data: { ...descriptor.data, [key]: names.map((name) => `"${name}"`).join(" and ") } };
+  return { ...descriptor, data: { ...descriptor.data, [key]: names.map((name) => `\`${name}\``).join(" and ") } };
 }
 
 function passedNames(source: SourceCode, { node, data }: Descriptor) {
-  const names = [...data["data"]!.matchAll(/"([^"]+)"/gu)].map((match) => match[1]!);
+  const names = [...data["data"]!.matchAll(/`([^`]+)`/gu)].map((match) => match[1]!);
   const local = new Set(names.filter((name) => isLocalState(source, node, name)));
   return { local: [...local], external: names.filter((name) => !local.has(name)) };
 }

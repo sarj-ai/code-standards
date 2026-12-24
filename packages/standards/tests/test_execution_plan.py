@@ -197,7 +197,7 @@ def test_shellcheck_plan_attests_before_batches_and_preserves_partial_reports(
         if tuple(argv) == ("shellcheck", "--version"):
             assert not batches
             attested.set()
-            version = "0.11.0" if matching_version else "0.10.0"
+            version = "0.12.0" if matching_version else "0.10.0"
             return ProcessOutput(0, f"ShellCheck\nversion: {version}\n", "")
         assert attested.is_set()
         batch = tuple(argv[argv.index("--") + 1 :])
@@ -266,7 +266,7 @@ def test_shellcheck_plan_attests_before_batches_and_preserves_partial_reports(
                     ExecutionIssue(
                         "shellcheck",
                         "version-mismatch",
-                        "ShellCheck 0.10.0 is installed; exact version 0.11.0 is required",
+                        "ShellCheck 0.10.0 is installed; exact version 0.12.0 is required",
                         0,
                     ),
                 ),
@@ -286,7 +286,7 @@ def test_shellcheck_plan_attests_before_batches_and_preserves_partial_reports(
             issues=(ExecutionIssue("shellcheck", "tool-failure", "first batch unavailable", 2),),
             analyzer_id=AnalyzerId("shellcheck"),
             invocation_id=InvocationId("shellcheck:1"),
-            version="0.11.0",
+            version="0.12.0",
             duration_ms=0,
             file_count=250,
         ),
@@ -305,7 +305,7 @@ def test_shellcheck_plan_attests_before_batches_and_preserves_partial_reports(
             ),
             analyzer_id=AnalyzerId("shellcheck"),
             invocation_id=InvocationId("shellcheck:2"),
-            version="0.11.0",
+            version="0.12.0",
             duration_ms=0,
             file_count=1,
         ),
@@ -323,7 +323,7 @@ def test_shellcheck_family_finishes_before_separate_format_and_embedded_stages(
         assert cwd == tmp_path
         if tuple(argv) == ("shellcheck", "--version"):
             calls.append("attest")
-            return ProcessOutput(0, "ShellCheck\nversion: 0.11.0\n", "")
+            return ProcessOutput(0, "ShellCheck\nversion: 0.12.0\n", "")
         assert calls == ["attest"]
         calls.append("batch")
         return ProcessOutput(0, '{"comments":[]}', "")

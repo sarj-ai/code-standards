@@ -2,7 +2,7 @@
  * @fileoverview no-legacy-viewport-height-class — Prefer dynamic or small viewport height utilities (dvh/svh) over legacy vh/h-screen classes.
  */
 
-import { defineRule, type ESTree, type Node } from "../types.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
@@ -274,7 +274,7 @@ export default defineRule({
         if (!isClassFnCall(node) || isNestedInsideClassContext(node)) return;
         for (const fragment of collectClassFragments(node)) inspectFragment(fragment);
       },
-      "JSXAttribute[name.name='style'] ObjectExpression > Property"(node: ESTree.ObjectProperty): void {
+      "JSXAttribute[name.name='style'] ObjectExpression > Property"(node: ObjectPropertyNode): void {
         const key = staticPropertyKey(node.key, node.computed);
         if (key === null || !INLINE_HEIGHT_PROPS.has(key)) return;
         visitStaticStringLeaves(node.value, (leaf, value) => {

@@ -4,7 +4,7 @@
   "parser": "@actions/workflow-parser@0.3.62",
   "expressions": "@actions/expressions@0.3.62",
   "license": "MIT",
-  "bundle_sha256": "d1272563b80323872f085d9ad578614af044b88b99210552be5fe48b6bc83a45",
+  "bundle_sha256": "a7dda03c503ddf6f566d7099753c006136f6fba2bcab0fca6e84066daa119206",
   "build": "npm ci --ignore-scripts --no-audit --no-fund && npm run build; dependency integrity is recorded in package-lock.json",
   "boundary": "GitHub native action-root runner schema and converter; syntax/contexts and runtime requirements. The strict Marketplace metadata root is not imposed on local actions. Runtime values/execution remain external.",
   "runner_reference": "https://github.com/actions/runner/tree/d1eb12d4b115c301201de27d667284e1a80f2ab5/src/Runner.Worker",

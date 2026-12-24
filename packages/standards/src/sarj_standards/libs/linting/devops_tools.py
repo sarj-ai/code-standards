@@ -66,7 +66,7 @@ _MANAGED_TOOL_SPECS: Final = (
         mise_ref="aqua:mvdan/sh",
     ),
     _ManagedToolSpec(
-        tool=NativeTool("shellcheck", "0.11.0", ("--version",), r"^version:[ \t]*(?P<version>\d+\.\d+\.\d+)[ \t]*\r?$"),
+        tool=NativeTool("shellcheck", "0.12.0", ("--version",), r"^version:[ \t]*(?P<version>\d+\.\d+\.\d+)[ \t]*\r?$"),
         mise_ref="aqua:koalaman/shellcheck",
     ),
     _ManagedToolSpec(
@@ -74,15 +74,15 @@ _MANAGED_TOOL_SPECS: Final = (
         mise_ref="aqua:rhysd/actionlint",
     ),
     _ManagedToolSpec(
-        tool=NativeTool("hadolint", "2.16.1", ("--version",), r"v?(?P<version>\d+\.\d+\.\d+)"),
+        tool=NativeTool("hadolint", "2.17.0", ("--version",), r"v?(?P<version>\d+\.\d+\.\d+)"),
         mise_ref="aqua:hadolint/hadolint",
     ),
     _ManagedToolSpec(
-        tool=NativeTool("jscpd", "5.4.3", ("--version",), r"^jscpd (?P<version>\d+\.\d+\.\d+)$", frozenset()),
+        tool=NativeTool("jscpd", "5.4.4", ("--version",), r"^jscpd (?P<version>\d+\.\d+\.\d+)$", frozenset()),
         mise_ref="github:kucherenko/jscpd",
     ),
     _ManagedToolSpec(
-        tool=NativeTool("knip", "6.55.0", ("--version",), r"^(?P<version>\d+\.\d+\.\d+)$", frozenset()),
+        tool=NativeTool("knip", "6.58.0", ("--version",), r"^(?P<version>\d+\.\d+\.\d+)$", frozenset()),
         mise_ref="npm:knip",
     ),
     _ManagedToolSpec(

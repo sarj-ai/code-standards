@@ -2,7 +2,7 @@
  * @fileoverview no-magic-z-index — disallow arbitrary z-index utilities and high numeric inline zIndex values outside overlay primitives.
  */
 
-import { defineRule, type ESTree, type Node } from "../types.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
 import {
@@ -151,7 +151,7 @@ export default defineRule({
       CallExpression(node: ESTree.CallExpression): void {
         visitClassCompositorArgs(node, checkFragment);
       },
-      "JSXAttribute[name.name='style'] ObjectExpression > Property"(node: ESTree.ObjectProperty): void {
+      "JSXAttribute[name.name='style'] ObjectExpression > Property"(node: ObjectPropertyNode): void {
         if (staticPropertyKey(node.key, node.computed) !== "zIndex") return;
         const values: { readonly node: Node; readonly value: number }[] = [];
         collectInlineZIndices(node.value, values);

@@ -38,7 +38,7 @@ _DIGEST_DISK_CACHE_ENABLED = True
 _DIGEST_DISK_CACHE_PATH: Path | None = None
 
 
-_VERSION: Final = "2.3.2"
+_VERSION: Final = "2.3.3"
 _CORE_HOOKS: Final = ("pre-commit", "pre-push", "commit-msg")
 _LFS_POST_HOOKS: Final = ("post-checkout", "post-commit", "post-merge")
 _DISCOVERY_TIMEOUT: Final = timedelta(seconds=5)

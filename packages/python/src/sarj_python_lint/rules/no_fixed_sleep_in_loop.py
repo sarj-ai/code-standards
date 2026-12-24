@@ -251,7 +251,7 @@ def _is_positive_timedelta(context: PythonFileContext, node: ast.expr) -> bool:
         units[unit] = amount
     try:
         return timedelta(**units) > timedelta()
-    except (OverflowError, ValueError):
+    except OverflowError, ValueError:
         return False
 
 

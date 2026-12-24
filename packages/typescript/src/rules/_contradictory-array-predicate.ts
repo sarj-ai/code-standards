@@ -11,7 +11,7 @@
 
 import type { Type } from "tsrs/sync";
 
-import type { ESTree, Node, SourceCode, TsReference } from "../types.js";
+import type { ESTree, Node, ObjectPropertyNode, SourceCode, TsReference } from "../types.js";
 import { tsReference, tsVariable } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
 import type { NativeTypes } from "../utils/checked-native-source.js";
@@ -21,7 +21,7 @@ type Identifier = Node & { readonly type: "Identifier"; readonly name: string };
 
 export interface ArrayPredicateProof {
   matches(native: NativeTypes, expression: Node, parameter: Identifier, input: Type, target: Type): boolean;
-  readonly observeConstructor: (member: ESTree.MemberExpression | ESTree.ObjectProperty) => void;
+  readonly observeConstructor: (member: ESTree.MemberExpression | ObjectPropertyNode) => void;
   readonly stable: () => boolean;
 }
 

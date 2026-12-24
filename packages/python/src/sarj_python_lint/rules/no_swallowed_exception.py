@@ -280,11 +280,7 @@ def _hidden_log(call: ast.Call, imports: ImportIndex) -> bool:
     return (
         is_logger_expr(receiver)
         and not _may_attach_exception(exc_info_calls, "exc_info")
-        and not any(
-            keyword.arg in {None, "exception"}
-            for modifier in modifiers
-            for keyword in modifier.keywords
-        )
+        and not any(keyword.arg in {None, "exception"} for modifier in modifiers for keyword in modifier.keywords)
     )
 
 

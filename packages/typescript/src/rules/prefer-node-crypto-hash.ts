@@ -11,7 +11,7 @@
 
 import type { FixFn } from "@oxlint/plugins";
 
-import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode, type SourceCode, type TsVariable } from "../types.js";
 import { forEachOwnAstChild, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
@@ -132,7 +132,7 @@ function isUnshadowedBuiltinIdentifier(identifier: Identifier, resolve: Resolve)
   return variable === null || variable.defs.length === 0;
 }
 
-function propertyName(node: ESTree.ObjectProperty | ESTree.BindingProperty): string | null {
+function propertyName(node: ObjectPropertyNode | ESTree.BindingProperty): string | null {
   if (!node.computed && node.key.type === "Identifier") return node.key.name;
   if (node.key.type === "Literal" && typeof node.key.value === "string") {
     return node.key.value;

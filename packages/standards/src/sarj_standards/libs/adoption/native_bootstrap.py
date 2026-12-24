@@ -21,15 +21,15 @@ if TYPE_CHECKING:
 
 __run_by__ = ".github/workflows/ci.yml"
 
-VERSION: Final = "2026.12.6"
+VERSION: Final = "2026.12.16"
 _ROUNDS: Final = 3
 _BACKOFF_SECONDS: Final = 2.0
 _TRANSIENT_STATUSES: Final = frozenset({HTTPStatus.REQUEST_TIMEOUT, HTTPStatus.TOO_MANY_REQUESTS})
 _DIGESTS: Final[Mapping[str, str]] = {
-    "linux-x64": "78c52668fc94bc7e4b82a902f9a192f80296edd7a04990c4ff4da47d174ccdef",
-    "linux-arm64": "1ce80ad2b79f13e322c33ae25ecb221b1951fc25c85d5c52a19d05d5d6772395",
-    "macos-x64": "43ddd9877d44137517b23df6a7b12af3f4912544166584eff8a1595804fe4886",
-    "macos-arm64": "ce877812153add3e39f0263480e6f28629fd49716716d6d114759a4cc5232860",
+    "linux-x64": "18b1203efc742337a38bac69d0ad0e083ac1209c1f0f5ba63d69cce79d5cc3c5",
+    "linux-arm64": "2080b1cbac90a3a6304233138ef5387229c03da188a063cc1aa3ff02b532ce2f",
+    "macos-x64": "248ceb83def1a85710169efc05f4e177058da86c2aa283c09b94a06066657bd3",
+    "macos-arm64": "a1dfc4c8035be4b7d49f7c059cc5a665c218076b190fd05bec1965667d598eea",
 }
 
 

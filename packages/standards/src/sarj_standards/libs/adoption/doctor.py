@@ -571,7 +571,7 @@ def _check_shellcheck(root: Path, files: Sequence[Path], *, state: _ManifestStat
             "shellcheck",
             f"ShellCheck is required for {len(eligible)} authored shell file(s) but is not installed",
             "doctor.shellcheck.missing",
-            "install the pinned shellcheck-py companion or system ShellCheck 0.11.0",
+            "install the pinned shellcheck-py companion or system ShellCheck 0.12.0",
         )
         return
     except (OSError, ValueError, subprocess.SubprocessError) as error:
@@ -580,7 +580,7 @@ def _check_shellcheck(root: Path, files: Sequence[Path], *, state: _ManifestStat
             "shellcheck",
             f"cannot attest ShellCheck version: {error}",
             "doctor.shellcheck.version",
-            "install the pinned shellcheck-py companion or system ShellCheck 0.11.0",
+            "install the pinned shellcheck-py companion or system ShellCheck 0.12.0",
         )
         return
     yield Finding(

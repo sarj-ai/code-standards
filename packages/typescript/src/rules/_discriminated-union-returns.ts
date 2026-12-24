@@ -6,7 +6,7 @@
  * the `undefined` checks accept both.
  */
 
-import type { ESTree, Identifier, Node, SourceCode, TsDefinition } from "../types.js";
+import type { ESTree, Identifier, Node, ObjectPropertyNode, SourceCode, TsDefinition } from "../types.js";
 import { isErasedExpression } from "../utils/ast.js";
 import { isPresent } from "../utils/is-present.js";
 import { findVariable } from "../utils/static-string.js";
@@ -444,7 +444,7 @@ function closedReturnInitializer(identifier: Identifier, sourceCode: SourceCode)
 }
 
 
-function propertyName(node: ESTree.ObjectProperty | ESTree.TSPropertySignature): string | undefined {
+function propertyName(node: ObjectPropertyNode | ESTree.TSPropertySignature): string | undefined {
   if (node.key.type === "Literal" && typeof node.key.value === "string") return node.key.value;
   if (!node.computed && node.key.type === "Identifier") return node.key.name;
   return undefined;

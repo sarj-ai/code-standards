@@ -15,7 +15,7 @@
 import type { Node as TsNode } from "tsrs/ast";
 import type { Type } from "tsrs/sync";
 
-import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import { defineRule, type ESTree, type Node, type ObjectPropertyNode, type SourceCode } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { functionNode, type NativeTypes, nativeTypes, unionMembers } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
@@ -133,7 +133,7 @@ export default defineRule({
       context.report({ node: candidate.annotation, messageId, data, ...(fix !== null && { fix }) });
     }
 
-    function observeConstructor(member: ESTree.MemberExpression | ESTree.ObjectProperty): void {
+    function observeConstructor(member: ESTree.MemberExpression | ObjectPropertyNode): void {
       uncheckedArray?.observeConstructor(member);
     }
 

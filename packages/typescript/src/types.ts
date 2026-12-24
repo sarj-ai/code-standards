@@ -14,6 +14,9 @@ export type { Context, CreateOnceRule, ESTree, Scope, SourceCode };
 
 export type Node = ESTree.Node;
 
+/** Any `Property` in an object literal: a plain field, a method, a getter or a setter. */
+export type ObjectPropertyNode = ESTree.ObjectMethodProperty | ESTree.ObjectProperty;
+
 /** Any Oxlint identifier node; they differ only in their `typeAnnotation` typing. */
 export type Identifier = Extract<Node, { type: "Identifier" }>;
 
