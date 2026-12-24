@@ -317,7 +317,9 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-vague-suppression-description": RulePrefilter(
             None, ((False, ("#",)), (True, ("noqa", "pyright", "ruff", "type:")))
         ),
-        "no-validation-error-text-in-log": RulePrefilter("prod", ((False, ("ValidationError",)), (False, ("except",)))),
+        "no-validation-error-text-in-log": RulePrefilter(
+            "prod", ((False, ("ValidationError", "ValueError")), (False, ("except",)))
+        ),
         "no-value-error-forwarder": RulePrefilter(None, ((False, ("ValueError",)),)),
         "no-wall-clock-in-event-identity": RulePrefilter("prod", ((False, ("now", "utcnow", "today", "time")),)),
         "no-wide-interface": RulePrefilter("prod"),

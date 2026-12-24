@@ -5079,7 +5079,7 @@
       "ruleId": "no-validation-error-text-in-log",
       "state": "pending",
       "evidence": "Pydantic 2 renders each failing value as input_value in ValidationError text and returns inputs from errors() by default. An isolated scan of 25,179 files from 373 pinned third-party distributions reported 5 warnings: 4 true positives that log remote or runtime input and 1 false positive whose validated input was a type annotation. A consumer repository reported 8 warnings, all true positives that log webhook payloads, settings, model output or messages. Two consumer handlers were correctly accepted: one also logs the input deliberately and one never validates. No crash was observed.",
-      "outcome": "Promote direct rendering of a resolved Pydantic ValidationError in a logger call. The four-site tier scored 4/4. Mixed handlers and input-omitting lists remain warnings."
+      "outcome": "Promote direct rendering of a resolved Pydantic ValidationError in a logger call. The four-site tier scored 4/4. Mixed handlers and input-omitting lists remain warnings. An attached traceback is an error only when the handler catches ValidationError alone after validating a direct BaseModel subclass of the same file: 3 consumer findings, 3 true. `except ValueError` after `model_validate*` warns: 7 findings, 7 true, and none in five other repositories."
     },
     {
       "task": "rule-audit/python/no-dict-literal-from-dict",
