@@ -114,7 +114,7 @@ class NoValidationErrorTextInLog(Rule):
                 "Errors require an ordinary handler for Pydantic ValidationError alone, with an unrebound exception "
                 "binding. A direct call on the imported Loguru logger must pass a literal message and a named field "
                 "containing direct str/repr or an errors() list with input enabled. An attached traceback is an error when "
-                "the `try` body validates a direct BaseModel subclass of the same file. Other detected forms warn."
+                "the `try` body validates a direct BaseModel subclass of the same file that shares no config. Other detected forms warn."
             ),
             (
                 "A direct `exception()` call on the imported Loguru logger also warns in an ordinary handler for "
@@ -380,7 +380,8 @@ def _catches_model_rejection(attempt: ast.Try | ast.TryStar, handler: ast.Except
 
 
 def _model_validators(body: Sequence[ast.stmt]) -> Iterator[ast.expr]:
-    for node in _scope_walk(body):
+    direct = [statement for statement in body if not isinstance(statement, _DEFERRED)]
+    for node in _scope_walk(direct, stop=_DEFERRED):
         match node:
             case ast.Call(func=ast.Attribute(value=model, attr=method)) if method in _MODEL_VALIDATORS:
                 yield model
@@ -393,21 +394,32 @@ def _validates_local_model(context: PythonFileContext, attempt: ast.Try) -> bool
         if not isinstance(model, ast.Name):
             continue
         match context.runtime_bindings.lookup(context.binding_inventory.scope(model), model.id):
-            case (ast.ClassDef(bases=[base], keywords=[]),) if context.imports.resolves(
+            case (ast.ClassDef(bases=[base], keywords=[], body=members),) if context.imports.resolves(
                 base, sources=_PYDANTIC, symbol="BaseModel"
-            ):
+            ) and not any(_shares_config(member) for member in members):
                 return True
             case _:
                 pass
     return False
 
 
-def _scope_walk(statements: Sequence[ast.stmt]) -> Iterator[ast.AST]:
+def _shares_config(member: ast.stmt) -> bool:
+    match member:
+        case (
+            ast.Assign(targets=[ast.Name(id="model_config")], value=value)
+            | ast.AnnAssign(target=ast.Name(id="model_config"), value=value)
+        ):
+            return not isinstance(value, ast.Call) or any(keyword.arg is None for keyword in value.keywords)
+        case _:
+            return False
+
+
+def _scope_walk(statements: Sequence[ast.stmt], *, stop: tuple[type[ast.AST], ...] = _SCOPES) -> Iterator[ast.AST]:
     pending: list[ast.AST] = list(reversed(statements))
     while pending:
         node = pending.pop()
         yield node
-        pending.extend(reversed([child for child in child_nodes(node) if not isinstance(child, _SCOPES)]))
+        pending.extend(reversed([child for child in child_nodes(node) if not isinstance(child, stop)]))
 
 
 def _validated_inputs(body: Sequence[ast.stmt]) -> frozenset[str] | None:

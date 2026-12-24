@@ -376,6 +376,12 @@ def test_traceback_attachment_warns() -> None:
         pytest.param("class Event(BaseModel):\n    id: int\n", "ValueError", Severity.WARNING, id="value-error"),
         pytest.param("from app.models import Event\n", "ValidationError", Severity.WARNING, id="imported-model"),
         pytest.param("class Event(Base):\n    id: int\n", "ValidationError", Severity.WARNING, id="unknown-base"),
+        pytest.param(
+            "from app.models import CONFIG\nclass Event(BaseModel):\n    model_config = CONFIG\n    id: int\n",
+            "ValidationError",
+            Severity.WARNING,
+            id="shared-config",
+        ),
     ],
 )
 def test_traceback_severity(model: str, caught: str, severity: DiagnosticSeverity) -> None:
@@ -450,6 +456,16 @@ def test_traceback_near_misses(subtests: pytest.Subtests) -> None:
     ]:
         with subtests.test(case):
             assert not NoValidationErrorTextInLog().check(_PATH, source)
+
+
+def test_nested_try_owns_its_model_validation() -> None:
+    source = _LOGURU_IMPORTS + _unbound(
+        "        logger.exception('bad')\n",
+        caught="ValueError",
+        attempt="try:\n            Event.model_validate(payload)\n        except ValidationError:\n            pass",
+    )
+
+    assert not NoValidationErrorTextInLog().check(_PATH, source)
 
 
 @pytest.mark.parametrize(("path", "prefix"), [("tests/test_handlers.py", ""), ("app/handlers.py", "# @generated\n")])

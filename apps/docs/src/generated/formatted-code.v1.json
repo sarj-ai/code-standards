@@ -32261,7 +32261,7 @@
       "optionsSchemaSource": null
     },
     "python:no-validation-error-text-in-log": {
-      "sourceSha256": "30eaacfb4faab956a34c9cf0a8a79f7c3d3a567c565be670e12a949bad56afcb",
+      "sourceSha256": "46b4c60598b11dc9abc6c707eae49c52b7d3a770d1487bbf4e71110c4daab71e",
       "examples": [
         {
           "expectedCount": 0,
