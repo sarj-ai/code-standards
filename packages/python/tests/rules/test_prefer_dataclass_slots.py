@@ -85,6 +85,75 @@ def test_reports_and_safely_fixes_private_and_final_dataclasses(module: Path, so
     assert analyze([_RULE], [module]) == []
 
 
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            "class Positive:\n    def __get__(self, item, owner):\n        return 1\n\n"
+            "@dataclass\nclass _Item:\n    count: int = Positive()\n",
+            id="descriptor-default",
+        ),
+        pytest.param(
+            "POSITIVE = make()\n\n@dataclass\nclass _Item:\n    count: int = POSITIVE\n", id="named-descriptor"
+        ),
+        pytest.param(
+            "from dataclasses import field\n\n@dataclass\nclass _Item:\n    count: int = field(default=make())\n",
+            id="descriptor-in-field",
+        ),
+        pytest.param("@dataclass(init=False)\nclass _Item:\n    count: int = 0\n", id="no-generated-init"),
+        pytest.param(
+            "@dataclass\nclass _Item:\n    name: str\n\n    @property\n    def name(self) -> str:\n        return 'x'\n",
+            id="property-named-like-a-field",
+        ),
+        pytest.param(
+            "@dataclass\nclass _Item:\n    name: str\n    count: int = 0\n\n"
+            "    def __init__(self, name: str) -> None:\n        self.name = name\n",
+            id="own-init-relies-on-a-class-default",
+        ),
+        pytest.param(
+            "from functools import update_wrapper\n\n@dataclass\nclass _Item:\n    call: object\n\n"
+            "    def __post_init__(self) -> None:\n        update_wrapper(self, self.call)\n",
+            id="update-wrapper",
+        ),
+        pytest.param(
+            "from app.memo import memoized\n\n@dataclass\nclass _Item:\n    name: str\n\n"
+            "    @memoized\n    def size(self) -> int:\n        return 1\n",
+            id="unknown-method-decorator",
+        ),
+        pytest.param(
+            "@dataclass\nclass _Item:\n    name: str = 'x'\n\nDEFAULT = _Item.name\n", id="default-read-on-the-class"
+        ),
+        pytest.param(
+            "@dataclass\nclass _Item:\n    name: str = 'x'\n\n    @classmethod\n    def default(cls) -> str:\n"
+            "        return cls.name\n",
+            id="default-read-in-a-classmethod",
+        ),
+        pytest.param(
+            "@dataclass\nclass _Item:\n    name: str = 'x'\n\n"
+            "def default(item: _Item) -> str:\n    return type(item).name\n",
+            id="default-read-through-type",
+        ),
+    ],
+)
+def test_reports_without_autofix_when_slots_change_the_class(module: Path, source: str) -> None:
+    module.write_text(_IMPORT + "\n" + source, encoding="utf-8")
+    (finding,) = analyze([_RULE], [module])
+    assert finding.fixes == ()
+    assert fix_source(module, _IMPORT + "\n" + source, rule_ids=[_RULE]) == _IMPORT + "\n" + source
+
+
+def test_fixes_harmless_defaults_and_method_decorators(module: Path) -> None:
+    source = (
+        "from dataclasses import dataclass, field\nfrom typing import ClassVar, override\n\nLIMIT = 3\n\n"
+        "@dataclass\nclass _Item:\n    kind: ClassVar[object] = object()\n    names: list[str] = field(default_factory=list)\n"
+        "    limit: int = LIMIT\n    first_id: int = field(default=LIMIT, init=False)\n    size: float = float('inf')\n\n"
+        "    @property\n    def first(self) -> str:\n        return self.names[0]\n\n"
+        "    @classmethod\n    def empty(cls) -> object:\n        return cls.kind, cls()\n\n"
+        "    @override\n    def __str__(self) -> str:\n        return ''\n"
+    )
+    assert fix_source(module, source, rule_ids=[_RULE]) == source.replace("@dataclass\n", "@dataclass(slots=True)\n")
+
+
 def test_reports_public_dataclass_without_autofix(module: Path) -> None:
     module.write_text(_IMPORT + "\n@dataclass(frozen=True)\nclass Item:\n    name: str\n", encoding="utf-8")
     (finding,) = analyze([_RULE], [module])

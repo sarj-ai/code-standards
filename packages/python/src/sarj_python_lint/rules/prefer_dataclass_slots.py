@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import builtins
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -20,12 +21,12 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._annotation_semantics import module_rebindings, scope_bound_names
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._ast_names import assigned_values, assignment_names, terminal_name
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Container, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -54,6 +55,28 @@ _CUSTOM_ATTR_DUNDERS: Final = frozenset(
 _REFLECTIVE_NAMES: Final = frozenset({"delattr", "setattr", "vars"})
 _REFLECTIVE_ATTRS: Final = frozenset({"__delattr__", "__dict__", "__orig_class__", "__setattr__"})
 _OBJECT_SETATTR_ARITY: Final = 3
+
+_INERT_METHOD_DECORATORS: Final = frozenset(
+    {
+        "abc.abstractmethod",
+        "builtins.classmethod",
+        "builtins.property",
+        "builtins.staticmethod",
+        "contextlib.asynccontextmanager",
+        "contextlib.contextmanager",
+        "functools.cache",
+        "functools.lru_cache",
+        "typing.final",
+        "typing.overload",
+        "typing.override",
+        "typing_extensions.final",
+        "typing_extensions.overload",
+        "typing_extensions.override",
+    }
+)
+_BUILTIN_NAMES: Final = frozenset(dir(builtins))
+_PROPERTY_ACCESSORS: Final = frozenset({"deleter", "getter", "setter"})
+_FIELD_SPECIFIERS: Final = frozenset({"dataclasses.field", "pydantic.Field"})
 
 _WEAKREF_ADVICE: Final = " Also add `weakref_slot=True` if its instances are weakly referenced."
 
@@ -114,7 +137,9 @@ class PreferDataclassSlots(ProjectRule):
             (
                 "Safe autofixes are emitted for non-generic private (`_Name`) or `@final` dataclasses with single-line "
                 "or comment-free multi-line decorators in modules without reflective attribute access "
-                "(`__dict__`, `__orig_class__`, `vars`, `setattr`, `delattr`) or `weakref`."
+                "(`__dict__`, `__orig_class__`, `vars`, `setattr`, `delattr`) or `weakref`. A class is left for review "
+                "when slots could change it: its own `__init__` or `init=False`, a method named like a field, an unknown method "
+                "decorator, a default that may be a descriptor, or a field read on the class itself."
             ),
             (
                 "On Python 3.10, calling a frozen slotted generic through a subscript (`Box[int](1)`) raises "
@@ -190,7 +215,11 @@ class PreferDataclassSlots(ProjectRule):
                 continue
             fixes = (
                 _build_fix(decorator, context)
-                if module_clean and not node.bases and (node.name.startswith("_") or parsed.is_final)
+                if module_clean
+                and not node.bases
+                and (node.name.startswith("_") or parsed.is_final)
+                and not _disables_init(decorator)
+                and _slots_keep_behaviour(node, context, origins)
                 else ()
             )
             findings.append(
@@ -209,6 +238,93 @@ class PreferDataclassSlots(ProjectRule):
                 )
             )
         return findings
+
+
+def _disables_init(decorator: ast.expr) -> bool:
+    return isinstance(decorator, ast.Call) and any(
+        keyword.arg == "init" and not (isinstance(keyword.value, ast.Constant) and keyword.value.value is True)
+        for keyword in decorator.keywords
+    )
+
+
+def _slots_keep_behaviour(node: ast.ClassDef, context: PythonFileContext, origins: AnnotationOrigins) -> bool:
+    if (tree := context.tree) is None:
+        return False
+    slots = _declared_slot_fields(node, context)
+    fields = {
+        statement.target.id: statement.value
+        for statement in node.body
+        if isinstance(statement, ast.AnnAssign)
+        and isinstance(statement.target, ast.Name)
+        and statement.target.id in slots
+    }
+    methods = [item for item in node.body if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)]
+    return (
+        not any(method.name in fields or method.name == "__init__" for method in methods)
+        and all(_is_inert_decorator(item, method, origins) for method in methods for item in method.decorator_list)
+        and all(_is_plain_default(value, node, tree, origins) for value in fields.values())
+        and not any(_reads_class_state(child, node.name, fields) for child in walk_ast(tree))
+    )
+
+
+def _is_inert_decorator(decorator: ast.expr, method: ast.AST, origins: AnnotationOrigins) -> bool:
+    match decorator:
+        case ast.Attribute(value=ast.Name(), attr=attr) if attr in _PROPERTY_ACCESSORS:
+            return True
+        case ast.Call(func=target):
+            return _qualified(target, method, origins) in _INERT_METHOD_DECORATORS
+        case _:
+            return _qualified(decorator, method, origins) in _INERT_METHOD_DECORATORS
+
+
+def _is_plain_default(value: ast.expr | None, node: ast.ClassDef, tree: ast.Module, origins: AnnotationOrigins) -> bool:
+    match value:
+        case ast.Call(func=target, keywords=keywords) if _qualified(target, node, origins) in _FIELD_SPECIFIERS:
+            defaults = [*value.args, *(keyword.value for keyword in keywords if keyword.arg in {None, "default"})]
+            return all(_is_plain_value(default, node, tree, origins) for default in defaults)
+        case None:
+            return True
+        case _:
+            return _is_plain_value(value, node, tree, origins)
+
+
+def _is_plain_value(value: ast.expr, node: ast.ClassDef, tree: ast.Module, origins: AnnotationOrigins) -> bool:
+    match value:
+        case ast.Call():
+            return _is_builtin_value_call(value, node, origins)
+        case ast.Name(id=name):
+            return all(
+                _is_builtin_value_call(assigned, node, origins)
+                for target, assigned in assigned_values(tree.body)
+                if name in assignment_names(target) and isinstance(assigned, ast.Call)
+            )
+        case _:
+            return True
+
+
+def _is_builtin_value_call(call: ast.Call, node: ast.ClassDef, origins: AnnotationOrigins) -> bool:
+    qualified = _qualified(call.func, node, origins) or ""
+    return qualified.startswith("builtins.") and qualified not in _INERT_METHOD_DECORATORS
+
+
+def _qualified(target: ast.expr, node: ast.AST, origins: AnnotationOrigins) -> str | None:
+    if isinstance(target, ast.Name) and target.id in _BUILTIN_NAMES and origins.builtin(target, target.id, node):
+        return f"builtins.{target.id}"
+    return origins.qualified(target, node)
+
+
+def _reads_class_state(node: ast.AST, class_name: str, fields: Container[str]) -> bool:
+    match node:
+        case ast.Name(id="__class__"):
+            return True
+        case ast.Attribute(value=ast.Name(id=owner), attr=attr):
+            return owner in {class_name, "cls"} and attr in fields
+        case ast.Attribute(value=ast.Call(func=ast.Name(id="type")) | ast.Attribute(attr="__class__"), attr=attr):
+            return attr in fields
+        case ast.Call(func=target):
+            return terminal_name(target) == "update_wrapper"
+        case _:
+            return False
 
 
 def _has_only_generic_bases(node: ast.ClassDef, origins: AnnotationOrigins) -> bool:
