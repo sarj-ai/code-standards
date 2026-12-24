@@ -12,6 +12,9 @@ RuleTester.itOnly = it.only;
 const INCLUDES_EXAMPLE =
   "export function filterAllowed(items: readonly string[], allowed: readonly string[]): string[] { return items.filter((item) => allowed.includes(item)); }";
 
+const INCLUDES_FIXED =
+  "export function filterAllowed(items: readonly string[], allowed: readonly string[]): string[] { const allowedSet = new Set(allowed); return items.filter((item) => allowedSet.has(item)); }";
+
 const UNTYPED_TESTER = new RuleTester({
   eslintCompat: true,
   languageOptions: { parserOptions: { lang: "ts" } },
@@ -157,8 +160,57 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
   ],
   invalid: [
     {
+      name: "autofix hoists one Set per pass and keeps the statement's indentation",
+      code: [
+        "export function split(names: string[], on: string[], off: string[]) {",
+        "  if (names.length === 0) return [];",
+        "  return names.filter((name) => on.includes(name) || off.includes(name)).map((name) => name.trim());",
+        "}",
+      ].join("\n"),
+      output: [
+        "export function split(names: string[], on: string[], off: string[]) {",
+        "  if (names.length === 0) return [];",
+        "  const onSet = new Set(on);",
+        "  return names.filter((name) => onSet.has(name) || off.includes(name)).map((name) => name.trim());",
+        "}",
+      ].join("\n"),
+      errors: [{ messageId: "quadraticIncludes" }, { messageId: "quadraticIncludes" }],
+    },
+    {
+      name: "autofix hoists before an unbraced if",
+      code: "export function pick(items: string[], ids: string[], all: boolean): string[] { if (!all) return items.filter((item) => ids.includes(item)); return items; }",
+      output: "export function pick(items: string[], ids: string[], all: boolean): string[] { const idsSet = new Set(ids); if (!all) return items.filter((item) => idsSet.has(item)); return items; }",
+      errors: [{ messageId: "quadraticIncludes" }],
+    },
+    {
+      name: "autofix declares a second Set for the same array only once",
+      code: "export function twice(items: string[], ids: string[]) { const kept = items.filter((item) => ids.includes(item)); const dropped = items.filter((item) => !ids.includes(item)); return { kept, dropped }; }",
+      output: "export function twice(items: string[], ids: string[]) { const idsSet = new Set(ids); const kept = items.filter((item) => idsSet.has(item)); const dropped = items.filter((item) => !ids.includes(item)); return { kept, dropped }; }",
+      errors: [{ messageId: "quadraticIncludes" }, { messageId: "quadraticIncludes" }],
+    },
+    ...[
+      ["callback that changes the array", "export function dedupe(items: string[], seen: string[]): string[] { return items.filter((item) => !seen.includes(item) && seen.push(item) > 0); }"],
+      ["callback that calls an unknown function", "export function keep(items: string[], ids: string[], log: (item: string) => void): string[] { return items.filter((item) => { log(item); return ids.includes(item); }); }"],
+      ["callback passed by name earlier in the chain", "export function keep(items: string[], ids: string[], visit: (item: string) => string): string[] { return items.map(visit).filter((item) => ids.includes(item)); }"],
+      ["call evaluated earlier in the statement", "export function keep(items: string[], ids: string[], load: () => number): unknown[] { return [load(), items.filter((item) => ids.includes(item))]; }"],
+      ["loop condition evaluated again", "export function drain(items: string[], ids: string[]): void { while (items.some((item) => ids.includes(item))) items.pop(); }"],
+      ["narrowed nullable array", "export function keep(items: string[], ids: string[] | null): string[] { return ids === null ? items : items.filter((item) => ids.includes(item)); }"],
+      ["reassigned array", "export function keep(items: string[], ids: string[]): string[] { ids = ids.slice(1); return items.filter((item) => ids.includes(item)); }"],
+      ["expression-bodied function", "export const keep = (items: string[], ids: string[]): string[] => items.filter((item) => ids.includes(item));"],
+      ["start index", "export function keep(items: string[], ids: string[]): string[] { return items.filter((item) => ids.includes(item, 1)); }"],
+      ["Set name already used", "export function keep(items: string[], ids: string[], idsSet: string): string[] { return items.filter((item) => ids.includes(item) || item === idsSet); }"],
+      ["shadowed Set", "class Set { constructor(readonly ids: string[]) {} } export function keep(items: string[], ids: string[]) { return [items.filter((item) => ids.includes(item)), Set]; }"],
+      ["comment attached to the statement", "export function keep(items: string[], ids: string[]): string[] {\n  // Only the known ones.\n  return items.filter((item) => ids.includes(item));\n}"],
+    ].map(([name, code]) => ({
+      name: `no autofix: ${name}`,
+      code: code ?? "",
+      output: null,
+      errors: [{ messageId: "quadraticIncludes" }],
+    })),
+    {
       name: "readonly array includes inside filter callback",
       code: INCLUDES_EXAMPLE,
+      output: INCLUDES_FIXED,
       errors: [{ messageId: "quadraticIncludes" }],
     },
     {
@@ -224,11 +276,13 @@ TYPED_TESTER.run("no-quadratic-lookup-in-loop", rule, typed({
     {
       name: "findLast as outer iteration callback",
       code: "export function lastAllowed(items: { name: string }[], names: readonly string[]): { name: string } | undefined { return items.findLast((item) => names.includes(item.name)); }",
+      output: "export function lastAllowed(items: { name: string }[], names: readonly string[]): { name: string } | undefined { const namesSet = new Set(names); return items.findLast((item) => namesSet.has(item.name)); }",
       errors: [{ messageId: "quadraticIncludes" }],
     },
     {
       name: "findLastIndex as outer iteration callback",
       code: "export function lastAllowedIndex(items: { name: string }[], names: readonly string[]): number { return items.findLastIndex((item) => names.includes(item.name)); }",
+      output: "export function lastAllowedIndex(items: { name: string }[], names: readonly string[]): number { const namesSet = new Set(names); return items.findLastIndex((item) => namesSet.has(item.name)); }",
       errors: [{ messageId: "quadraticIncludes" }],
     },
     {

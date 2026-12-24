@@ -16,6 +16,7 @@ import {
   type TsrsTupleType,
   type TsrsType,
 } from "../utils/tsrs-services.js";
+import { type QuadraticIncludesFix, quadraticIncludesFix } from "./_quadratic-includes-fix.js";
 
 const NAME = "no-quadratic-lookup-in-loop";
 const SUMMARY = "Hoist repeated Array lookups out of loops into a Set or Map.";
@@ -80,6 +81,12 @@ interface LookupCandidate {
   readonly iterable: Node | null;
   readonly method: LookupMethod;
   readonly invariantKey: boolean;
+  readonly hoist: QuadraticIncludesFix | null;
+}
+
+interface CandidateVerdict {
+  readonly reported: boolean;
+  readonly fixable: boolean;
 }
 
 type RootBinding =
@@ -101,6 +108,7 @@ interface StatementScanMode {
 interface CandidateTypes {
   readonly receiverTypes: readonly (TsrsType | undefined)[];
   readonly iterableTypes: readonly (TsrsType | undefined)[];
+  readonly bindingTypes: readonly (TsrsType | undefined)[];
   readonly allTypes: readonly (TsrsType | undefined)[];
 }
 
@@ -696,8 +704,8 @@ function hasWrittenThisMember(container: Node, sourceCode: Readonly<SourceCode>)
   });
 }
 
-function classifyTypes(file: TsrsFile, candidates: readonly LookupCandidate[]): boolean[] {
-  const { receiverTypes, iterableTypes, allTypes } = fetchCandidateTypes(file, candidates);
+function classifyTypes(file: TsrsFile, candidates: readonly LookupCandidate[]): CandidateVerdict[] {
+  const { receiverTypes, iterableTypes, bindingTypes, allTypes } = fetchCandidateTypes(file, candidates);
   const unionMembers = expandUniqueUnions(file, allTypes);
   const nullishFlags = file.flags.Null | file.flags.Undefined;
   const primitiveFlags =
@@ -732,13 +740,17 @@ function classifyTypes(file: TsrsFile, candidates: readonly LookupCandidate[]): 
       iterConstituents.length > 0 &&
       iterConstituents.every((member) => tupleKindMap.get(member.id) === "small")
     ) {
-      return false;
+      return { reported: false, fixable: false };
     }
-    const recvConstituents = constituentsOf(receiverTypes[index]);
-    return (
-      recvConstituents.length > 0 &&
-      recvConstituents.every((member) => isArrayMap.get(member.id) === true || tupleKindMap.get(member.id) === "large")
-    );
+    const receiverType = receiverTypes[index];
+    const recvConstituents = constituentsOf(receiverType);
+    return {
+      reported:
+        recvConstituents.length > 0 &&
+        recvConstituents.every((member) => isArrayMap.get(member.id) === true || tupleKindMap.get(member.id) === "large"),
+      fixable:
+        receiverType !== undefined && isArrayMap.get(receiverType.id) === true && bindingTypes[index]?.id === receiverType.id,
+    };
   });
 }
 
@@ -753,10 +765,12 @@ function fetchCandidateTypes(file: TsrsFile, candidates: readonly LookupCandidat
       iterableSlots.push(-1);
     }
   }
+  const bindingSlots = candidates.map(({ hoist }) => (hoist === null ? -1 : allNodes.push(hoist.binding) - 1));
   const allTypes = file.typesOf(allNodes);
   return {
     receiverTypes: allTypes.slice(0, candidates.length),
     iterableTypes: iterableSlots.map((slot) => (slot >= 0 ? allTypes[slot] : undefined)),
+    bindingTypes: bindingSlots.map((slot) => (slot >= 0 ? allTypes[slot] : undefined)),
     allTypes,
   };
 }
@@ -853,6 +867,7 @@ function messageFor(candidate: LookupCandidate): MessageId {
 export default defineRule({
   meta: {
     type: "suggestion",
+    fixable: "code",
     docs: { description: SUMMARY, url: docsUrl(NAME) },
     schema: [],
     messages: {
@@ -905,6 +920,7 @@ export default defineRule({
         iterable: outerIterable,
         method: lookup.method,
         invariantKey,
+        hoist: iteration.isLoopStatement || invariantKey ? null : quadraticIncludesFix(sourceCode, node, iteration.node),
       });
     }
 
@@ -926,8 +942,13 @@ export default defineRule({
         if (tsrs === null || list.length === 0) return;
         const results = tsrs.run((file) => classifyTypes(file, list));
         if (results === null) return;
+        const hoisted = new Set<string>();
         for (const [index, candidate] of list.entries()) {
-          if (results[index] !== true) continue;
+          const verdict = results[index];
+          if (verdict?.reported !== true) continue;
+          // One Set per name and pass: a second fix in the same block would declare it twice.
+          const hoist = verdict.fixable && !hoisted.has(candidate.hoist?.setName ?? "") ? candidate.hoist : null;
+          if (hoist !== null) hoisted.add(hoist.setName);
           context.report({
             node: candidate.call,
             messageId: messageFor(candidate),
@@ -935,6 +956,7 @@ export default defineRule({
               method: candidate.method,
               name: sourceCode.getText(candidate.receiver),
             },
+            ...(hoist !== null && { fix: hoist.fix }),
           });
         }
       },
