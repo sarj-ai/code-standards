@@ -55,6 +55,14 @@ def test_documented_examples() -> None:
             ),
         ),
         (
+            "from typing import Generic, TypeVar\n"
+            + _IMPORT
+            + "\nT = TypeVar('T')\n\n@dataclass(frozen=True)\nclass _Box(Generic[T]):\n    value: T\n",
+            "from typing import Generic, TypeVar\n"
+            + _IMPORT
+            + "\nT = TypeVar('T')\n\n@dataclass(frozen=True, slots=True)\nclass _Box(Generic[T]):\n    value: T\n",
+        ),
+        (
             _IMPORT + "\n@dataclass(frozen=True)\nclass _Idle:\n    pass\n",
             _IMPORT + "\n@dataclass(frozen=True, slots=True)\nclass _Idle:\n    pass\n",
         ),
@@ -89,6 +97,17 @@ def test_reports_public_dataclass_without_autofix(module: Path) -> None:
     module.write_text(_IMPORT + "\n@dataclass(frozen=True)\nclass Item:\n    name: str\n", encoding="utf-8")
     (finding,) = analyze([_RULE], [module])
     assert finding.severity == Severity.ERROR
+    assert finding.fixes == ()
+
+
+def test_reports_dataclass_in_weakref_module_without_autofix(module: Path) -> None:
+    module.write_text(
+        "from weakref import WeakKeyDictionary\n" + _IMPORT + "\n@dataclass\nclass _State:\n    ready: bool = False\n"
+        "\n_STATES: WeakKeyDictionary[object, _State] = WeakKeyDictionary()\n",
+        encoding="utf-8",
+    )
+    (finding,) = analyze([_RULE], [module])
+    assert "weakref_slot=True" in finding.message
     assert finding.fixes == ()
 
 
@@ -172,7 +191,16 @@ class _Counter:
             "@dataclass\nclass Item:\n    raw: InitVar[str]\n    name: str = ''\n\n"
             "    def __post_init__(self, raw: str) -> None:\n        self.raw = raw\n"
         ),
-        "import weakref\n" + _IMPORT + "\n@dataclass\nclass Item:\n    name: str\n",
+        (
+            "from typing import Generic, TypeVar\n" + _IMPORT + "\nT = TypeVar('T')\n\n"
+            "@dataclass\nclass Item(Generic[T]):\n    value: T\n\n"
+            "    def kind(self) -> object:\n        return self.__orig_class__\n"
+        ),
+        (
+            "from typing import Generic, TypeVar\n" + _IMPORT + "\nT = TypeVar('T')\n\nclass Base:\n    pass\n\n"
+            "@dataclass\nclass Item(Base, Generic[T]):\n    value: T\n"
+        ),
+        "import weakref\n" + _IMPORT + "\n@dataclass(slots=True, weakref_slot=True)\nclass Item:\n    name: str\n",
         _IMPORT + "\n@dataclass\nclass Parent:\n    name: str\n\nclass Child(Parent):\n    pass\n",
         _IMPORT + "\n@dataclass\n@custom_decorator\nclass Item:\n    name: str\n",
         _IMPORT + "\n@dataclass(**opts)\nclass Item:\n    name: str\n",

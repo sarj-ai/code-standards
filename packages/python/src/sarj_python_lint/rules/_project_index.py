@@ -423,7 +423,7 @@ class _TypeProviderFacts:
     opaque: bool
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _ImportNamespaceWrites:
     modules: frozenset[str]
     dependencies: frozenset[str]
