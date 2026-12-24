@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
-__run_by__ = ".github/workflows/release.yml"
+__run_by__ = ".github/scripts/release-detect.sh"
 
 
 def main(argv: Sequence[str] | None = None) -> int:
