@@ -1,8 +1,11 @@
 {
-  "fingerprints": [],
+  "fingerprints": [
+    "409f2d58b0264a930d44e703047c83b821d19eb4c7dd5bc582eea0937d1f0e6a",
+    "ccd939b1d114f77388d3e40c813c314b808adc34c59261393f0b510f4aca215e"
+  ],
   "include_warnings": true,
   "policy": "sarj",
-  "policy_version": 58,
+  "policy_version": 60,
   "repository_id": "code-standards",
   "schema_version": 2,
   "scope_digest": "c7b4d1a0f75fda59e57a02c0e01e42e2f129b02eafce0d728d8f98b736a91f8e"
