@@ -37929,7 +37929,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-secret-field-type": {
-      "sourceSha256": "f67d69985c68c3949342ddb3204f200e7b2d042b953d9d9866e938447226773a",
+      "sourceSha256": "3a46138f5f5d42030192ce815b48d32ff2e85ceb95cc9c4fbfc330cdac098b9e",
       "examples": [
         {
           "expectedCount": 0,

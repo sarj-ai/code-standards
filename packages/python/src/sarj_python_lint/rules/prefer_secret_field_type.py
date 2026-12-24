@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._declared_contracts import SETTINGS_BASES, DeclaredClass, DeclaredContracts
+from sarj_python_lint.rules._hidden_repr_fix import hidden_repr_fixes
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._value_models import value_model
 
@@ -35,6 +36,12 @@ class WorkerSarjOmniSettings(BaseModel):
 class WorkerSettings(BaseSettings):
     sarj_omni: WorkerSarjOmniSettings
     slack_api_key: {text_type} | None = Field(default=None, alias="SLACK_API_KEY")
+"""
+_DATACLASS_EXAMPLE = """from dataclasses import dataclass{imports}
+
+@dataclass(frozen=True)
+class AcquiredToken:
+    access_token: str{default}
 """
 _SETTINGS_MESSAGE = "Declare {name} with Pydantic {preferred} to mask the credential in settings output."
 _MODEL_MESSAGE = "Use Pydantic {preferred} for {name} to mask the validated credential by default."
@@ -57,12 +64,13 @@ class PreferSecretFieldType(ProjectRule):
         rationale="Plain credential fields expose their values in model representations and default JSON serialization. SecretStr and SecretBytes mask those values after validation.",
         remediation="Use SecretStr for text credentials and SecretBytes for byte credentials. Use get_secret_value() at boundaries that need the raw credential and preserve any required wire format explicitly.",
         category=RuleCategory.SECURITY,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SUGGESTION,
         limitations=(
             "Reports errors on source-resolved Pydantic BaseSettings and Pydantic models directly annotated as their fields in the same module. Other source-resolved Pydantic model findings are warnings. Check the serialization contract before changing a field in a wire schema or database row.",
             "Uses the shared credential vocabulary on field names. Page tokens, token counts, digests, endpoints, visible prefixes, hasher and version fields are excluded.",
             "Only annotated instance fields declared directly in module-level models are inspected. Inherited fields are reported at their declaration. Function parameters, generated files, tests, and already typed credentials are excluded.",
             "Module-level standard-library dataclasses receive a warning unless the field or the decorator sets repr=False.",
+            "A suggestion, never applied by a bulk fix, adds `repr=False` to a dataclass field. It needs a constant default, no default, or an existing `field(...)` call with plain keywords. It is not offered in `__init__.py`, when the class has bases, keywords, another decorator, `__slots__` or its own `__repr__`, when the class names the field again, or when `field` could mean something else in the file. Check that no cache key, comparison or parser uses the repr. Pydantic fields get no suggestion because callers must read a secret type with get_secret_value().",
             "Masking covers validated values. Settings classes can also use hide_input_in_errors to mask raw inputs on validation errors.",
             "SARJ613 takes precedence over SARJ530 at the same field. An exact SARJ613 suppression lets SARJ530 report the field.",
         ),
@@ -74,6 +82,22 @@ class PreferSecretFieldType(ProjectRule):
                 focus_path="app/settings.py",
                 expected_count=2,
                 public=True,
+            ),
+            "dataclass-credential": RuleExample(
+                scenario="dataclass-credential",
+                title="A dataclass prints its access token",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/auth.py": _DATACLASS_EXAMPLE.format(imports="", default="")},
+                focus_path="app/auth.py",
+                expected_count=1,
+            ),
+            "hidden-dataclass-credential": RuleExample(
+                scenario="dataclass-credential",
+                title="A dataclass hides its access token",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/auth.py": _DATACLASS_EXAMPLE.format(imports=", field", default=" = field(repr=False)")},
+                focus_path="app/auth.py",
+                expected_count=0,
             ),
             "masked-settings-credential": RuleExample(
                 title="Worker settings mask their Omni and Slack API keys",
@@ -152,6 +176,7 @@ def _dataclass_findings(
                     code,
                     _DATACLASS_MESSAGE.format(name=name, preferred=preferred),
                     severity=Severity.WARNING,
+                    fixes=hidden_repr_fixes(field, declaration, context),
                 )
 
 
