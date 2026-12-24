@@ -13,7 +13,7 @@ import time
 import tomllib
 from typing import TYPE_CHECKING, Final, NoReturn, TypeIs
 
-from sarj_standards_bootstrap.admission import JSON_PARSER, check_slot
+from sarj_standards_bootstrap.admission import JSON_PARSER, QueueFullError, check_slot
 
 
 if TYPE_CHECKING:
@@ -26,6 +26,7 @@ TOOL_PYTHON: Final = "3.15.3"
 _PYTHON315_BUNDLE: Final = (8, 40, 0)
 _PYTHON_DOWNLOADS: Final = "https://raw.githubusercontent.com/astral-sh/uv/5fa93ac02c84eea0a6dd6eb672562b94d79a75a6/crates/uv-python-managed/download-metadata.json"
 _VERSION: Final = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
+_QUEUE_FULL_EXIT: Final = 75
 _CACHE_SCHEMA: Final = 1
 _READY_STAMP: Final = ".sarj-ready.json"
 _ENV_KEY_DIGEST_CHARS: Final = 12
@@ -207,6 +208,8 @@ def run(arguments: Sequence[str], *, cwd: Path) -> NoReturn:
             with check_slot(environment):
                 execute(exact_command, environment)
         execute(exact_command, environment)
+    except QueueFullError:
+        raise
     except (OSError, ValueError) as exc:
         message = f"could not execute Standards {selected_bundle}: {exc}"
         raise BootstrapError(message) from exc
@@ -451,5 +454,10 @@ def main(argv: Sequence[str] | None = None) -> int:
     except BootstrapError as exc:
         sys.stderr.write(f"code-standards bootstrap: {exc}\n")
         return 2
+    except QueueFullError as exc:
+        sys.stderr.write(
+            f"Not checked: the check queue was full, so your code was not judged. Run the same command again. ({exc})\n"
+        )
+        return _QUEUE_FULL_EXIT
     except KeyboardInterrupt:
         return 130

@@ -187,9 +187,21 @@ def test_help_named_path_after_separator_still_requires_capacity(tmp_path: Path,
         _started(first)
         with _launch(second, {**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}, arguments=("--", "--help")) as two:
             _, stderr = two.communicate(timeout=10)
-            assert two.returncode == 2, stderr
+            assert two.returncode == 75, stderr
             assert "no shared slot" in stderr
             assert not (second / "started").exists()
+
+
+def test_a_full_queue_says_the_code_was_not_judged(tmp_path: Path, environment: dict[str, str]) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    with _launch(first, environment):
+        _started(first)
+        with _launch(second, {**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}) as two:
+            _, stderr = two.communicate(timeout=10)
+    assert two.returncode == 75, stderr
+    assert "Not checked: the check queue was full, so your code was not judged. Run the same command again." in stderr
+    assert "could not execute Standards" not in stderr
+    assert not (second / "started").exists()
 
 
 @pytest.mark.parametrize("command", ["check", "doctor"])
@@ -216,7 +228,7 @@ def test_a_sibling_cannot_reuse_another_launchers_live_marker(tmp_path: Path, en
         options = {"SARJ_LOCAL_CHECK_LEASE": marker, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}
         with _launch(second, {**environment, **options}) as two:
             _, stderr = two.communicate(timeout=10)
-            assert two.returncode == 2
+            assert two.returncode == 75
             assert "no shared slot" in stderr
             assert not (second / "started").exists()
 
@@ -262,7 +274,7 @@ def test_capacity_reduction_waits_for_owners_above_the_new_limit(tmp_path: Path,
             with _launch(third, {**options, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}) as three:
                 (third / "release").touch()
                 _, stderr = three.communicate(timeout=10)
-                assert three.returncode == 2, stderr
+                assert three.returncode == 75, stderr
                 assert "no shared slot" in stderr
                 assert not (third / "started").exists()
                 assert two.poll() is None
@@ -293,7 +305,7 @@ def test_a_temporary_slot_probe_cannot_validate_a_stale_ancestor_marker(
         with _launch(root, options) as process:
             (root / "release").touch()
             _, stderr = process.communicate(timeout=10)
-            assert process.returncode == 2, stderr
+            assert process.returncode == 75, stderr
             assert "admission metadata lock" in stderr
             assert not (root / "started").exists()
 
@@ -352,7 +364,7 @@ def test_invalid_cache_home_uses_the_shared_default(tmp_path: Path, environment:
                 assert two.wait(timeout=10) == 7
             else:
                 _, stderr = two.communicate(timeout=10)
-                assert two.returncode == 2
+                assert two.returncode == 75
                 assert "no shared slot" in stderr
                 assert not (second / "started").exists()
 
@@ -412,7 +424,7 @@ def test_metadata_contention_honors_the_admission_deadline(
 ) -> None:
     with _contended_metadata(tmp_path, environment, stage, timeout=0.5) as process:
         _, stderr = process.communicate(timeout=10)
-        assert process.returncode == 2, stderr
+        assert process.returncode == 75, stderr
         assert "within 0.5s" in stderr
         assert "waiting for admission metadata lock" in stderr
         assert stderr.count("Local checks: waiting") <= 1
