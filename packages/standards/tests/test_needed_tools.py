@@ -123,12 +123,24 @@ def test_terraform_init_is_missing_only_when_terraform_says_so(
 _TERRAFORM = 'resource "google_project_service" "x" {\n  service = "a"\n}\n'
 
 
-def _install_uvx(repository: Path, *installed: str) -> None:
+_OFFLINE_MISSES = (
+    "hint: Packages were unavailable because the network was disabled.",
+    "Network connectivity is disabled, but the requested data wasn't found in the cache",
+    "hint: A managed Python download is available for Python 3.12, but uv is set to offline mode",
+)
+
+
+def _enable(repository: Path, tool: str) -> None:
+    adopted = repository / ".sarj-standards.toml"
+    adopted.write_text(re.sub(rf'\s*"{tool}",?', "", adopted.read_text(encoding="utf-8")), encoding="utf-8")
+
+
+def _install_uvx(repository: Path, *installed: str, error: str = _OFFLINE_MISSES[0]) -> None:
     executable = repository.parent / "bin/uvx"
     executable.write_text(
         f"#!{sys.executable}\nimport sys\n"
         f"if '--offline' in sys.argv and not any(name in sys.argv for name in {installed!r}):\n"
-        "    raise SystemExit('error: No solution found when resolving tool dependencies')\n",
+        f"    raise SystemExit({error!r})\n",
         encoding="utf-8",
     )
     executable.chmod(0o755)
@@ -145,8 +157,7 @@ def test_a_pinned_security_tool_outside_the_offline_cache_is_named_with_its_inst
     repository: Path, tool: security_tools.SecurityTool, name: str, source: str
 ) -> None:
     path = _add(repository, name, source)
-    adopted = repository / ".sarj-standards.toml"
-    adopted.write_text(re.sub(rf'\s*"{tool}",?', "", adopted.read_text(encoding="utf-8")), encoding="utf-8")
+    _enable(repository, tool)
     _install_uvx(repository)
     install = security_tools.install_command(tool)
 
@@ -160,6 +171,29 @@ def test_a_pinned_security_tool_outside_the_offline_cache_is_named_with_its_inst
 
     _install_uvx(repository, f"{tool}=={security_tools.VERSIONS[tool]}")
     assert tool not in _missing(repository, path)
+
+
+@pytest.mark.parametrize("error", _OFFLINE_MISSES)
+def test_each_way_uv_reports_an_offline_miss_counts_as_not_installed(repository: Path, error: str) -> None:
+    _enable(repository, "zizmor")
+    _install_uvx(repository, error=error)
+
+    assert "zizmor" in _missing(repository, _add(repository, ".github/workflows/a.yml", _WORKFLOW))
+
+
+@pytest.mark.parametrize("tool", security_tools.TOOLS)
+def test_a_launcher_that_fails_for_another_reason_keeps_its_own_error(repository: Path, tool: str) -> None:
+    paths = [_add(repository, ".github/workflows/a.yml", _WORKFLOW), _add(repository, "iac/module/main.tf", _TERRAFORM)]
+    _enable(repository, tool)
+    _install_uvx(repository, error="mise ERROR Config files are not trusted")
+
+    report = Standards(repository).analyze(paths, external=True, trust=TrustMode.TRUSTED)
+
+    assert tool not in _missing(repository, *paths)
+    messages = [item.message for item in report.issues if item.source == tool]
+    assert messages
+    assert all("not trusted" in message and "not installed" not in message for message in messages)
+    assert report.exit_code == 2
 
 
 def test_the_command_lists_each_missing_tool_once_and_judges_nothing(

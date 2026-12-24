@@ -128,7 +128,6 @@ _NO_UPSTREAM_RULES = UpstreamRules()
 
 
 _TIMEOUT = timedelta(minutes=15)
-_OFFLINE_PROBE_TIMEOUT: Final = timedelta(seconds=30)
 _SUPPRESSIONS_LOCK = threading.Lock()
 _DETEKT_FINDINGS = 2
 _MAX_STDOUT_BYTES = 16 * 1024 * 1024
@@ -1052,6 +1051,10 @@ def _checkov_reports(
     return tuple(reports)
 
 
+_OFFLINE_PROBE_TIMEOUT: Final = timedelta(seconds=30)
+_OFFLINE_MISS: Final = re.compile(r"(?i)network (?:was|connectivity is) disabled|uv is set to offline mode")
+
+
 def _security_runner(
     runner: ProcessExecutor, request: ProcessRequest, *, name: security_tools.SecurityTool
 ) -> ProcessOutput:
@@ -1063,7 +1066,7 @@ def _security_runner(
         )
         raise OSError(msg)
     if name == "zizmor" and output.returncode != 0:
-        msg = f"zizmor audit failed with exit {output.returncode}"
+        msg = f"zizmor audit failed with exit {output.returncode}: {output.stderr.strip()}".removesuffix(": ")
         raise OSError(msg)
     return output
 
@@ -1073,9 +1076,10 @@ def security_tool_is_absent(name: security_tools.SecurityTool, root: Path, runne
         security_tools.offline_probe(name), cwd=root, timeout_seconds=_OFFLINE_PROBE_TIMEOUT.total_seconds()
     )
     try:
-        return runner.run(probe).returncode > 0
+        output = runner.run(probe)
     except OSError, subprocess.SubprocessError:
         return False
+    return output.returncode > 0 and _OFFLINE_MISS.search(output.stderr) is not None
 
 
 def _mobile_source_reports(
