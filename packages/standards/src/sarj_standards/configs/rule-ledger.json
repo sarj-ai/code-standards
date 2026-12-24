@@ -528,6 +528,7 @@
       "require-kubernetes-image-digest",
       "require-kubernetes-object-reference",
       "require-load-balancing-scheme",
+      "require-log-metric-reference",
       "require-namespace-reference",
       "require-precise-variable-type",
       "require-prevent-destroy-on-irreplaceable",
@@ -1388,7 +1389,8 @@
       "SARJ265",
       "SARJ266",
       "SARJ267",
-      "SARJ268"
+      "SARJ268",
+      "SARJ269"
     ],
     "text": [
       "SARJ300",

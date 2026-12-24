@@ -58,6 +58,7 @@ from sarj_iac_lint.rules.require_https_proxy_tls_policy import RequireHttpsProxy
 from sarj_iac_lint.rules.require_kubernetes_image_digest import RequireKubernetesImageDigest
 from sarj_iac_lint.rules.require_kubernetes_object_reference import RequireKubernetesObjectReference
 from sarj_iac_lint.rules.require_load_balancing_scheme import RequireLoadBalancingScheme
+from sarj_iac_lint.rules.require_log_metric_reference import RequireLogMetricReference
 from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceReference
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.require_prevent_destroy import RequirePreventDestroyOnIrreplaceable
@@ -138,6 +139,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         RedundantDependsOn.id: RedundantDependsOn,
         RequireKubernetesObjectReference.id: RequireKubernetesObjectReference,
         RequireLoadBalancingScheme.id: RequireLoadBalancingScheme,
+        RequireLogMetricReference.id: RequireLogMetricReference,
         NoIgnoredRenderedFile.id: NoIgnoredRenderedFile,
         NoCloudArmorCaptureGroup.id: NoCloudArmorCaptureGroup,
         WorkloadIdentityDisplayNameLength.id: WorkloadIdentityDisplayNameLength,

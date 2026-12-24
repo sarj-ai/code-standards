@@ -35,6 +35,7 @@ from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
 from sarj_iac_lint.rules.require_bounded_terraform_version import RequireBoundedTerraformVersion
 from sarj_iac_lint.rules.require_closed_string_enum_validation import RequireClosedStringEnumValidation
 from sarj_iac_lint.rules.require_kubernetes_object_reference import RequireKubernetesObjectReference
+from sarj_iac_lint.rules.require_log_metric_reference import RequireLogMetricReference
 from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceReference
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.shared_pod_labels import SharedPodLabels
@@ -85,6 +86,7 @@ _SESSION_RULES = MappingProxyType(
         RequireBoundedTerraformVersion.id: RequireBoundedTerraformVersion,
         OptionalResourceReference.id: OptionalResourceReference,
         RequireKubernetesObjectReference.id: RequireKubernetesObjectReference,
+        RequireLogMetricReference.id: RequireLogMetricReference,
         RequireNamespaceReference.id: RequireNamespaceReference,
         RequireClosedStringEnumValidation.id: RequireClosedStringEnumValidation,
         RequirePreciseVariableType.id: RequirePreciseVariableType,
