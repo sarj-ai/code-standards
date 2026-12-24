@@ -137,7 +137,7 @@ def test_every_setup_uv_step_pins_the_uv_binary() -> None:
                 assert text.count("uses: astral-sh/setup-uv@") == 1
                 continue
             if workflow.name == "release-tags.yml" and "version-file: packages/standards/uv.toml" in following:
-                assert text.count("uses: astral-sh/setup-uv@") == 2
+                assert text.count("uses: astral-sh/setup-uv@") == 3
                 continue
             if "version: '0.13.14'" not in following:
                 violations.append(f"setup-uv does not pin uv 0.13.14 in {workflow}")
@@ -164,7 +164,7 @@ def test_private_reference_scanner_uses_its_trusted_projects_uv_pin() -> None:
     assert steps.index(trusted) < steps.index(uv_step) < steps.index(install) < steps.index(candidate)
 
 
-@pytest.mark.parametrize("job", ["preflight", "tag"])
+@pytest.mark.parametrize("job", ["preflight", "tag", "tag-published"])
 def test_release_tag_jobs_use_the_published_projects_uv_pin(job: str) -> None:
     steps = _ci_steps(job, "release-tags.yml")
     checkouts = [
