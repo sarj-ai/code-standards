@@ -166,37 +166,27 @@ def _read_changed_scope(
     staged: bool,
     context: initial_import.InitialImport | None,
 ) -> ChangedLineScope:
-    try:
-        names = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed Git argv with literal repository-relative paths.
-            (*common, "--raw", "--no-abbrev", "-z", "--"),
-            cwd=root,
-            env=environment,
-            check=False,
-            capture_output=True,
-            timeout=30,
+    def read(*arguments: str) -> bytes:
+        completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed Git argv with literal repository-relative paths.
+            (*common, *arguments), cwd=root, env=environment, check=False, capture_output=True, timeout=30
         )
-        changes = _changed_paths(names.stdout)
-        if changes.renamed:
-            selected = ()
-        patch = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed Git argv with literal repository-relative paths.
-            (*common, "--unified=0", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--", *selected),
-            cwd=root,
-            env=environment,
-            check=False,
-            capture_output=True,
-            timeout=30,
-        )
-    except OSError, ValueError, subprocess.TimeoutExpired:
-        return UnavailableChangedLines()
-    if names.returncode != 0 or patch.returncode != 0:
-        return UnavailableChangedLines()
+        completed.check_returncode()
+        return completed.stdout
+
     try:
+        changes = _changed_paths(read("--raw", "--no-abbrev", "-z", "--"))
+        affected = changes.paths & frozenset(selected) if selected and not changes.renamed else changes.paths
+        pathspecs = sorted(affected) if selected and not changes.renamed else ()
+        patch = (
+            read("--unified=0", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--", *pathspecs)
+            if affected
+            else b""
+        )
         initial_import.validate(root, context, staged=staged)
-    except ValueError:
+    except OSError, ValueError, subprocess.SubprocessError:
         return UnavailableChangedLines()
-    affected = changes.paths & frozenset(selected) if selected else changes.paths
     return _changed_lines_from_patch(
-        patch.stdout.decode("utf-8", errors="surrogateescape"), affected, changes.identical_renames
+        patch.decode("utf-8", errors="surrogateescape"), affected, changes.identical_renames
     )
 
 

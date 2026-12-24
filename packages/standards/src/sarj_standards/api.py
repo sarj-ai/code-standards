@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import Future
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import partial
@@ -525,6 +525,7 @@ class Standards:
             staged=staged,
             shell_format=paths is None and not staged,
             trusted=normalized_trust is TrustMode.TRUSTED,
+            sources=active_selected,
         )
         combined = _with_shell_format_severity(combined, paths=paths, staged=staged, changed_scope=changed_scope)
         combined = _with_warning_severity(
@@ -886,6 +887,7 @@ def _analysis_changed_scope(
     staged: bool,
     shell_format: bool = False,
     trusted: bool = False,
+    sources: Sequence[str] = (),
 ) -> diagnostic_baseline.ChangedLineScope | None:
     paths = frozenset(
         item.location.path
@@ -893,13 +895,28 @@ def _analysis_changed_scope(
         if (budget.counts and diagnostic_baseline.is_baselineable(item))
         or (item.source == "shfmt" and item.rule_id == "format" and (shell_format or item.location.region is not None))
     )
-    scope = diagnostic_baseline.changed_line_scope(root, staged=staged, paths=paths) if paths else None
-    if trusted and isinstance(scope, diagnostic_baseline.KnownChangedLines) and scope.paths and budget.counts:
-        from .libs.linting import format_only  # ruff: ignore[import-outside-top-level] -- native proof is only needed when changed source intersects an accepted diagnostic budget.
-
-        equivalent = format_only.equivalent_paths(root, scope.paths, staged=staged)
-        scope = replace(scope, paths=scope.paths - equivalent)
+    if not paths:
+        return None
+    proved = trusted and bool(budget.counts)
+    overlap = proved and staged and not initial_import.locks_index()
+    reported = paths.intersection(Path(source).relative_to(root).as_posix() for source in sources if overlap)
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="format-proof") as worker:
+        early = worker.submit(_format_only_paths, root, reported, staged=staged)
+        scope = diagnostic_baseline.changed_line_scope(root, staged=staged, paths=paths)
+        if proved and isinstance(scope, diagnostic_baseline.KnownChangedLines):
+            equivalent = (
+                early.result() if scope.paths == reported else _format_only_paths(root, scope.paths, staged=staged)
+            )
+            scope = replace(scope, paths=scope.paths - equivalent)
     return scope
+
+
+def _format_only_paths(root: Path, paths: frozenset[str], *, staged: bool) -> frozenset[str]:
+    if not paths:
+        return frozenset()
+    from .libs.linting import format_only  # ruff: ignore[import-outside-top-level] -- native proof is only needed when changed source intersects an accepted diagnostic budget.
+
+    return format_only.equivalent_paths(root, paths, staged=staged)
 
 
 def _with_shell_format_severity(

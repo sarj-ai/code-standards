@@ -9,8 +9,17 @@ import pytest
 
 from sarj_standards import api
 from sarj_standards.libs.adoption.manifest import MANIFEST_NAME, Manifest
-from sarj_standards.libs.diagnostics import baseline, initial_import
-from sarj_standards.libs.linting.analysis import analyze
+from sarj_standards.libs.diagnostics import (
+    Completion,
+    Diagnostic,
+    Location,
+    Severity,
+    ToolReport,
+    baseline,
+    initial_import,
+)
+from sarj_standards.libs.linting import format_only
+from sarj_standards.libs.linting.analysis import analyze, report_from_tools
 from sarj_standards.libs.staged_git import staged_environment
 
 
@@ -319,6 +328,44 @@ def test_initial_import_does_not_authorize_other_object_routing(
     assert report.exit_code == 2
     assert any("unsupported object-store context" in issue.message for issue in report.issues)
     assert pending.read_bytes() == before
+
+
+def test_initial_import_proves_layout_only_after_the_comparison_releases_the_index(
+    imported: ImportRepository, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(_ENV, imported.source)
+    steps: list[str] = []
+    compare = baseline.changed_line_scope
+
+    def comparison(root: Path, *, staged: bool, paths: Iterable[str] | None = None) -> baseline.ChangedLineScope | None:
+        scope = compare(root, staged=staged, paths=paths)
+        steps.append("comparison")
+        return scope
+
+    def proof(_root: Path, _paths: Iterable[str], *, staged: bool) -> frozenset[str]:
+        assert staged
+        steps.append("proof")
+        return frozenset()
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- record when the real comparison ends; injection would bypass the ordering.
+        baseline, "changed_line_scope", comparison
+    )
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- record when the proof starts; injection would bypass the ordering.
+        format_only, "equivalent_paths", proof
+    )
+    finding = Diagnostic("X", "old", Severity.ERROR, "ruff", Location("app.py"), fingerprint="a" * 64)
+    report = report_from_tools(imported.root, (ToolReport("ruff", Completion.COMPLETE, diagnostics=(finding,)),))
+
+    api._analysis_changed_scope(  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- the step order has no public seam.
+        imported.root,
+        report,
+        baseline.Budget({"a" * 64: 1}, None),
+        staged=True,
+        trusted=True,
+        sources=[str(imported.root / "app.py")],
+    )
+
+    assert steps == ["comparison", "proof"]
 
 
 def test_initial_import_rejects_failed_scope_and_preserves_findings(
