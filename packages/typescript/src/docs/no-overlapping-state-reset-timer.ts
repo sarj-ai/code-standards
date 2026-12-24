@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_OVERLAPPING_STATE_RESET_TIMER_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Avoid discarded timers that reset React state or DOM classes after a newer update.",
   rationale: "When a repeatable handler sets feedback state or adds a feedback class to a persistent DOM element and schedules a delayed reset, a second invocation can leave the first timeout pending. The first timeout can then reset the newer feedback before its own display duration has elapsed.",
   remediation: "Retain the timer handle and clear any pending reset before scheduling another; clear it on unmount when owned by a component. For DOM feedback, retain one timer per element (for example, in a WeakMap), replacing it on every highlight. Alternatively, use a distinct token for each update and schedule the reset in an effect with cleanup, so repeated updates rearm the timer.",
@@ -13,7 +13,9 @@ export const NO_OVERLAPPING_STATE_RESET_TIMER_DOCUMENTATION = {
     "A constant is a literal, a template without expressions, undefined, or a name bound earlier in the file by a const declaration to one of those literals.",
     "Also reports adjacent classList.add and discarded global setTimeout statements in a function when the callback only removes the same static class from the same existing DOM element. Allows a sole isConnected guard on that element and skips an explicit early return when the class is already present.",
     "The receiver must be a stable local const document.getElementById result or a function-local let initialized to null and then assigned before the class addition. Each assignment must occur in that function and select a document.getElementById result or a const for-of entry over document.querySelectorAll. Both lookups require an unshadowed document. A local const query result may be read only as the loop iterable. Direct eval that can access the let prevents proving its assignments.",
-    "This is a warning because the rule cannot prove that the handler is invoked again before the timer expires. It skips stored timer handles, updater functions, effect callbacks, test files, and generated files.",
+    "For React state, does not recognise code that prevents a second invocation, such as an early return while the state is set or a control disabled by it.",
+    "Does not report an effect that clears its timer but depends on a primitive state value. Setting the same value again does not rerun that effect, so store a new object or symbol for each update.",
+    "Skips stored timer handles, updater functions, effect callbacks, test files, and generated files.",
   ],
   examples: [
     {
