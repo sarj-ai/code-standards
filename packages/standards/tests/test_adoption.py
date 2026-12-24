@@ -1778,6 +1778,30 @@ def test_setup_converges_peers_duplicated_across_dependency_sections(tmp_path: P
     assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
 
 
+@pytest.mark.parametrize(
+    ("declared", "expected"),
+    [
+        pytest.param("1.91.0", manifest.typescript_peers()["oxlint"], id="moves-with-oxlint"),
+        pytest.param("workspace:*", "workspace:*", id="keeps-a-local-package"),
+        pytest.param(None, None, id="is-not-added"),
+    ],
+)
+def test_setup_moves_oxlint_plugins_with_the_oxlint_that_ships_it(
+    tmp_path: Path, declared: str | None, expected: str | None
+) -> None:
+    _typescript_repo(tmp_path)
+    package_path = tmp_path / "package.json"
+    companions = {} if declared is None else {"@oxlint/plugins": declared}
+    package_path.write_text(json.dumps({"name": "web", "devDependencies": {"oxlint": "1.91.0", **companions}}))
+
+    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
+
+    assert proc.returncode == 0, proc.stderr
+    development = manifest.table_field(manifest.as_table(parse_json(package_path.read_text())), "devDependencies")
+    assert development["oxlint"] == manifest.typescript_peers()["oxlint"]
+    assert development.get("@oxlint/plugins") == expected
+
+
 def test_setup_refuses_to_major_bump_lint_tooling_in_runtime_dependencies(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
     package_path = tmp_path / "package.json"

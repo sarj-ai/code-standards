@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shlex
 import tomllib
+from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Final, Literal, NamedTuple, assert_never
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
@@ -1820,6 +1821,9 @@ def _retained_dependencies(
     return {name: pin for name, pin in dependencies.items() if name not in retired}
 
 
+_PEER_RELEASED_WITH: Final = MappingProxyType({"@oxlint/plugins": "oxlint"})
+
+
 class _PinnedPeers(NamedTuple):
     runtime: Mapping[str, _PackageValue]
     development: Mapping[str, _PackageValue]
@@ -1843,7 +1847,17 @@ def _pinned_peers(runtime: Mapping[str, _PackageValue], development: Mapping[str
             raise ValueError(msg)
         updated_runtime[name] = peer_version
         updated_development.pop(name, None)
+    updated_development.update(_released_with_pinned_peers(development))
     return _PinnedPeers(updated_runtime, updated_development)
+
+
+def _released_with_pinned_peers(dependencies: Mapping[str, _PackageValue]) -> dict[str, str]:
+    peers = manifest.typescript_peers()
+    return {
+        companion: peers[peer]
+        for companion, peer in _PEER_RELEASED_WITH.items()
+        if _semver_major(dependencies.get(companion)) is not None
+    }
 
 
 def _migrated_scripts(
