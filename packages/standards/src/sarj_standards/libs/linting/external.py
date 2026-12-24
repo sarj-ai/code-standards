@@ -57,6 +57,7 @@ from sarj_standards.libs.typed_containers import is_object_list, is_object_mappi
 from sarj_standards.libs.yaml_boundary import parse_yaml
 
 from . import mobile_tools, oxlint, security_tools, stylelint
+from .cpu_wait import CpuWaitClock
 from .execution_plan import RuffProjectPlan, ShellCheckFamilyPlan
 from .process import (
     OutputLimitError as OutputLimitError,
@@ -153,6 +154,7 @@ _DEPTRY_ANNOTATION_RE: Final = re.compile(
     r"(?:,col=(?P<column>[1-9][0-9]*))?,title=(?P<code>DEP00[123])::(?P<message>.*)$"
 )
 _ANALYSIS_DEADLINE = timedelta(seconds=300)
+_SAMPLES_PER_LIMIT: Final = 60
 _NODE_OPTIONS: Final = "--max-old-space-size=4096"
 _LARGE_NODE_OPTIONS: Final = "--max-old-space-size=8192"
 _LARGE_HOST_MEMORY: Final = 12 * 1024**3
@@ -813,19 +815,18 @@ def _typescript_reports(
             ToolReport("oxlint", Completion.FAILED, issues=(ExecutionIssue("oxlint", "project-limit", message),))
         )
         commands = ()
-    deadline = monotonic() + _ANALYSIS_DEADLINE.total_seconds()
+    limited = _SharedTimeLimit(runner)
     environment = {**_analysis_environment(), "NODE_OPTIONS": _node_options()}
     for command in commands:
         with _SUPPRESSIONS_LOCK:
             report = _invoke_oxlint(
                 command,
                 root=root,
-                runner=runner,
+                runner=limited,
                 local_tools=local_tools,
                 trust=trust,
                 request=request,
                 environment=environment,
-                deadline=deadline,
             )
         if pass_on_unpruned_suppressions:
             report = replace(
@@ -841,16 +842,41 @@ def _typescript_reports(
     return reports
 
 
+class _SharedTimeLimit:
+    def __init__(self, runner: ProcessExecutor) -> None:
+        started = monotonic()
+        self._runner = runner
+        self._deadline = started + _ANALYSIS_DEADLINE.total_seconds()
+        self._ceiling = started + _TIMEOUT.total_seconds()
+        self.start_project()
+
+    @property
+    def capabilities(self) -> ProcessCapabilities:
+        return self._runner.capabilities
+
+    def start_project(self) -> bool:
+        now = monotonic()
+        self._timeout_seconds = max(0.0, min(self._deadline, self._ceiling) - now)
+        return self._timeout_seconds > 0
+
+    def run(self, request: ProcessRequest) -> ProcessOutput:
+        max_wall_seconds = max(self._timeout_seconds, self._ceiling - monotonic())
+        output = self._runner.run(
+            replace(request, timeout_seconds=self._timeout_seconds, max_wall_seconds=max_wall_seconds)
+        )
+        self._deadline += output.cpu_wait_seconds
+        return output
+
+
 def _invoke_oxlint(
     command: Command,
     *,
     root: Path,
-    runner: ProcessExecutor,
+    runner: _SharedTimeLimit,
     local_tools: bool,
     trust: TrustMode,
     request: oxlint.OxlintRequest,
     environment: Mapping[str, str],
-    deadline: float,
 ) -> ToolReport:
     invocation = InvocationId(f"oxlint:{command.cwd.relative_to(root).as_posix() or '.'}")
     file_count = len(oxlint.command_files(command))
@@ -860,7 +886,7 @@ def _invoke_oxlint(
     if local_tools and (issue := _missing_local_binary_issue("oxlint", command.cwd, root)) is not None:
         return _oxlint_failure(issue, invocation, file_count)
     started = monotonic()
-    if started >= deadline:
+    if not runner.start_project():
         message = f"Oxlint aggregate analysis exceeded {_ANALYSIS_DEADLINE.total_seconds():g} seconds"
         return _oxlint_failure(ExecutionIssue("oxlint", "aggregate-timeout", message), invocation, file_count)
     try:
@@ -874,7 +900,6 @@ def _invoke_oxlint(
             runner=runner,
             environment=environment,
             request=request,
-            timeout_seconds=deadline - started,
         )
     except (OSError, TypeError, ValueError, RecursionError, subprocess.SubprocessError) as exc:
         message = redact_message(f"{type(exc).__name__}: {exc}", root)
@@ -2550,6 +2575,11 @@ def _run_process(request: ProcessRequest) -> ProcessOutput:
         raise OSError(msg)
     exceeded = threading.Event()
     captures: list[bytes | None] = [None, None]
+    cpu_wait = (
+        None
+        if request.max_wall_seconds is None
+        else CpuWaitClock.start(process.pid, request.timeout_seconds / _SAMPLES_PER_LIMIT, monotonic())
+    )
     threads = (
         threading.Thread(
             target=_capture_stream,
@@ -2566,7 +2596,7 @@ def _run_process(request: ProcessRequest) -> ProcessOutput:
     )
     try:
         _start_capture_threads(threads)
-        returncode = _wait_for_process(process, threads, exceeded, request)
+        returncode = _wait_for_process(process, threads, exceeded, request, cpu_wait)
     except BaseException as error:
         try:
             if process.returncode is None:
@@ -2590,6 +2620,7 @@ def _run_process(request: ProcessRequest) -> ProcessOutput:
         returncode,
         stdout_bytes.decode("utf-8", errors="replace"),
         stderr_bytes.decode("utf-8", errors="replace"),
+        0.0 if cpu_wait is None else cpu_wait.waited_seconds,
     )
 
 
@@ -2623,13 +2654,14 @@ def _wait_for_process(
     threads: Sequence[threading.Thread],
     exceeded: threading.Event,
     request: ProcessRequest,
+    cpu_wait: CpuWaitClock | None,
 ) -> int:
     started = monotonic()
-    deadline = started + request.timeout_seconds
-    if request.deadline is not None:
-        deadline = min(deadline, request.deadline)
+    deadline = _process_deadline(request, started, 0.0)
     while not exceeded.is_set():
         raise_if_cancelled(request.cancellation)
+        if cpu_wait is not None:
+            deadline = _process_deadline(request, started, cpu_wait.refresh(monotonic()))
         if _leader_exited(process) is not False and all(not thread.is_alive() for thread in threads):
             if exceeded.is_set():
                 break
@@ -2642,6 +2674,13 @@ def _wait_for_process(
         _output_limit_reached = exceeded.wait(0.01)
     message = f"analyzer output exceeded the {request.max_stdout_bytes} byte stdout or {request.max_stderr_bytes} byte stderr limit"
     raise OutputLimitError(message)
+
+
+def _process_deadline(request: ProcessRequest, started: float, waited_seconds: float) -> float:
+    deadline = started + request.timeout_seconds + waited_seconds
+    if request.max_wall_seconds is not None:
+        deadline = min(deadline, started + request.max_wall_seconds)
+    return deadline if request.deadline is None else min(deadline, request.deadline)
 
 
 def _leader_exited(process: subprocess.Popen[bytes]) -> bool | None:
