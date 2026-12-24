@@ -182,6 +182,7 @@ class _LoopFacts:
     shrunk_cols: set[str] = field(default_factory=set)
     catches_stop_async: bool = False
     has_sleep: bool = False
+    returns_value: bool = False
     assigned: dict[str, list[ast.expr]] = field(default_factory=dict)
     timeout_budgets: set[str] = field(default_factory=set)
     ifs: list[ast.If] = field(default_factory=list)
@@ -210,9 +211,9 @@ class RequireBoundedWhileLoop(Rule):
         limitations=(
             "Inspects `while` loops inside production functions and methods that execute `await`, `sleep`, or recognized HTTP/DB/subprocess I/O calls (including HTTP `.get(...)` calls with request keywords).",
             "Exempts loops bounded by a monotonic/clock deadline, `asyncio.timeout`, private helpers whose every same-module call site is wrapped in `asyncio.timeout` or `asyncio.wait_for`, `-> Never`/`NoReturn` and daemon-named functions, modified or derived counters checked in the condition or an exiting branch (including `else:` exits and inverted `continue` + trailing exit), grown-collection `len(...)` caps, visited-set cycle checks, shrinking collection drains (`pop`/`popleft`/`clear`/slice), `anext(...)` drain loops, pure `.wait()` / `asyncio.shield(...)` waits, or lifecycle stop/cancel/shutdown/running signals.",
-            "Also exempts a condition variable that is reassigned in the loop and passed to `asyncio.timeout(...)` there, a flag that a deadline branch sets and an exiting branch reads, an exit when an ordered cursor does not advance, and `keep_*` functions that sleep between turns.",
-            "A `while (page := await fetch(cursor))` loop is reported when the loop reassigns a name the awaited call reads, because that is pagination and not a stream drain.",
-            "The safe fix moves an awaited `None` or falsy sentinel guard from the top of a `while True` drain into the loop condition. It abstains on comments, `else` branches, cursor arguments, and a `return` that is not the last step of the function.",
+            "Also exempts a condition variable that is reassigned in the loop and passed to `asyncio.timeout(...)` there, a flag that only a clock or deadline branch sets and whose value forces an exit, an exit when an ordered cursor does not advance, and `keep_*` functions that sleep between turns and return no value.",
+            "A `while (page := await fetch(cursor))` loop is reported when the loop assigns or increases a name in the call arguments, because that is pagination and not a stream drain. A name that only decreases is a remaining budget.",
+            "The safe fix moves an awaited `None` or falsy sentinel guard from the top of a `while True` drain into the loop condition. It abstains on comments, `else` branches, call arguments that the loop body also uses, a source that the loop rebinds, and a `return` that is not the last step of the function.",
             "Inner `break` statements inside nested `for`/`while` loops do not exempt an outer `while` loop. Test files, test-support modules, and generated files are excluded.",
         ),
         examples={
@@ -273,9 +274,9 @@ class RequireBoundedWhileLoop(Rule):
             if func is None or _DAEMON_FUNC_RE.search(func.name) or _returns_never(func, context, hints):
                 continue
             facts = _collect_loop_facts(node, context)
-            if (facts.has_sleep and _KEEPER_FUNC_RE.search(func.name)) or _loop_has_termination_bound(
-                node, facts, context
-            ):
+            if (
+                facts.has_sleep and not facts.returns_value and _KEEPER_FUNC_RE.search(func.name)
+            ) or _loop_has_termination_bound(node, facts, context):
                 continue
             if _is_private_helper_bounded(func, context, hints, bounded_helpers):
                 continue
@@ -290,7 +291,7 @@ class RequireBoundedWhileLoop(Rule):
                         "Production `while` loop performs I/O without a visible termination bound; "
                         "add a monotonic deadline, iteration/page cap, or stop-signal guard."
                     ),
-                    fixes=_sentinel_drain_fix(node, facts, context),
+                    fixes=_sentinel_drain_fix(node, context),
                 )
             )
         return diagnostics
@@ -378,6 +379,12 @@ def _record_loop_node(
             _record_anext_await(sub, facts, context)
         case ast.Call():
             _record_call(sub, facts)
+        case ast.Return(value=ast.expr() as value):
+            facts.returns_value |= not (isinstance(value, ast.Constant) and value.value is None)
+        case ast.Assign(targets=[ast.Tuple(elts=targets)], value=value):
+            for target in targets:
+                if (key := _expr_key(target)) is not None:
+                    facts.assigned.setdefault(key, []).append(value)
         case ast.With() | ast.AsyncWith():
             facts.timeout_budgets |= _timeout_budgets(sub.items)
         case ast.AugAssign(target=target, op=ast.Add() | ast.Sub()):
@@ -540,27 +547,43 @@ def _loop_has_termination_bound(loop: ast.While, facts: _LoopFacts, context: Pyt
     ):
         return True
     latches = _deadline_latches(facts)
-    return any(_expr_compares_any(sub.test, latches, _DEADLINE_COMPARE_OPS) for sub in facts.exiting_ifs)
+    return any(
+        isinstance(sub.body[-1], _EXIT_STMTS) and _flag_forces(sub.test, key, value=value)
+        for sub in facts.exiting_ifs
+        for key, value in latches.items()
+    )
 
 
-def _deadline_latches(facts: _LoopFacts) -> set[str]:
-    latches: set[str] = set()
+def _deadline_latches(facts: _LoopFacts) -> dict[str, bool]:
+    clocked = {key for key, values in facts.assigned.items() if any(_expr_has_deadline(value) for value in values)}
+    latches: dict[str, bool] = {}
     for sub in facts.ifs:
-        if _expr_has_stop_or_deadline(sub.test) or _expr_compares_any(
-            sub.test, facts.deadline_names, _DEADLINE_COMPARE_OPS
-        ):
+        if _expr_has_deadline(sub.test) or _expr_compares_any(sub.test, clocked, _ORDER_COMPARE_OPS):
             latches.update(_assigned_flags((*sub.body, *sub.orelse)))
-    return latches
+    return {key: value for key, value in latches.items() if len(facts.assigned.get(key, ())) == 1}
 
 
-def _assigned_flags(stmts: Sequence[ast.stmt]) -> set[str]:
-    return {
-        key
-        for stmt in stmts
-        if isinstance(stmt, ast.Assign) and isinstance(stmt.value, ast.Constant) and isinstance(stmt.value.value, bool)
-        for target in stmt.targets
-        if (key := _expr_key(target)) is not None
-    }
+def _assigned_flags(stmts: Sequence[ast.stmt]) -> dict[str, bool]:
+    flags: dict[str, bool] = {}
+    for stmt in stmts:
+        match stmt:
+            case ast.Assign(targets=[ast.Name(id=name)], value=ast.Constant(value=bool() as value)):
+                flags[name] = value
+            case _:
+                pass
+    return flags
+
+
+def _flag_forces(test: ast.expr, name: str, *, value: bool) -> bool:
+    match test:
+        case ast.Name(id=found):
+            return value and found == name
+        case ast.UnaryOp(op=ast.Not(), operand=ast.Name(id=found)):
+            return not value and found == name
+        case ast.BoolOp(op=ast.Or(), values=values):
+            return any(_flag_forces(item, name, value=value) for item in values)
+        case _:
+            return False
 
 
 def _requires_cursor_progress(guard: ast.If, facts: _LoopFacts) -> bool:
@@ -609,13 +632,19 @@ def _reads_loop_cursor(read: ast.Await, facts: _LoopFacts) -> bool:
     return any(
         isinstance(node, ast.Name | ast.Attribute)
         and (key := _expr_key(node)) is not None
-        and (key in facts.assigned or key in facts.counters)
+        and (
+            key in facts.grown_cols
+            or any(
+                not (isinstance(value, ast.BinOp) and isinstance(value.op, ast.Sub))
+                for value in facts.assigned.get(key, ())
+            )
+        )
         for argument in arguments
         for node in walk_ast(argument)
     )
 
 
-def _sentinel_drain_fix(loop: ast.While, facts: _LoopFacts, context: PythonFileContext) -> tuple[Fix, ...]:
+def _sentinel_drain_fix(loop: ast.While, context: PythonFileContext) -> tuple[Fix, ...]:
     if (
         not (isinstance(loop.test, ast.Constant) and loop.test.value is True)
         or loop.orelse
@@ -643,7 +672,9 @@ def _sentinel_drain_fix(loop: ast.While, facts: _LoopFacts, context: PythonFileC
         case _:
             return ()
     following = loop.body[1]
-    if _reads_loop_cursor(read, facts) or isinstance(following, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+    if not _drains_fixed_source(read, binding, loop) or isinstance(
+        following, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+    ):
         return ()
     first_line = following.lineno
     if (
@@ -671,6 +702,16 @@ def _sentinel_drain_fix(loop: ast.While, facts: _LoopFacts, context: PythonFileC
             edits,
         ),
     )
+
+
+def _drains_fixed_source(read: ast.Await, binding: ast.NamedExpr, loop: ast.While) -> bool:
+    if not isinstance(read.value, ast.Call):
+        return False
+    source = {node.id for node in walk_ast(read.value.func) if isinstance(node, ast.Name)}
+    arguments = {node.id for node in walk_ast(read.value) if isinstance(node, ast.Name)} - source
+    body = [node for stmt in loop.body[1:] for node in walk_ast(stmt) if isinstance(node, ast.Name)]
+    rebound = {node.id for node in body if not isinstance(node.ctx, ast.Load)} | {binding.target.id}
+    return arguments.isdisjoint({node.id for node in body} | {binding.target.id}) and source.isdisjoint(rebound)
 
 
 def _ends_function(node: ast.stmt, context: PythonFileContext) -> bool:
@@ -825,6 +866,18 @@ def _is_timeout_call(expr: ast.expr) -> bool:
             return name in _TIMEOUT_CONTEXTS
         case _:
             return False
+
+
+def _expr_has_deadline(expr: ast.expr) -> bool:
+    for node in walk_ast(expr):
+        match node:
+            case ast.Name(id=name) | ast.Attribute(attr=name) if _DEADLINE_NAME_RE.search(name):
+                return True
+            case ast.Call(func=ast.Name(id=name) | ast.Attribute(attr=name)) if name.lstrip("_") in _CLOCK_CALLS:
+                return True
+            case _:
+                pass
+    return False
 
 
 def _expr_has_stop_or_deadline(expr: ast.expr) -> bool:

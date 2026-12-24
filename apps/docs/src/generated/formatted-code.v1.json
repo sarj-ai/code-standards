@@ -40163,7 +40163,7 @@
       "optionsSchemaSource": null
     },
     "python:require-bounded-while-loop": {
-      "sourceSha256": "f3e9ed8444cfd18a59932f6b48f9e75e7f9edd0e9182948fb85eca24965522d7",
+      "sourceSha256": "d86da2318e87c9533519033504c4a909f647597ad87666daacee1aff17128137",
       "examples": [
         {
           "expectedCount": 0,

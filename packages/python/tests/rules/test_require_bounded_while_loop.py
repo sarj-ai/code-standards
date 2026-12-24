@@ -201,6 +201,45 @@ async def keep_items(client):
 """,
             id="keep-function-that-never-sleeps",
         ),
+        pytest.param(
+            """
+async def collect(client, out):
+    cursor = None
+    while (page := await client.fetch(cursor)) is not None:
+        rows, cursor = page
+        out.extend(rows)
+""",
+            id="walrus-pagination-unpacks-the-cursor",
+        ),
+        pytest.param(
+            """
+import asyncio
+
+async def _keep_trying(client, payload):
+    while True:
+        try:
+            return await client.post(payload)
+        except OSError:
+            await asyncio.sleep(1)
+""",
+            id="keep-function-that-retries-for-a-value",
+        ),
+        pytest.param(
+            """
+import asyncio
+
+async def wait_done(client):
+    started = False
+    while True:
+        job = await client.get_job()
+        if job.running:
+            started = True
+        elif started:
+            return job
+        await asyncio.sleep(1)
+""",
+            id="flag-set-by-a-job-state-is-not-a-deadline",
+        ),
     ],
 )
 def test_flags_unbounded_io_while_loops(source: str) -> None:
@@ -580,6 +619,15 @@ async def keep_lease(beat, interval: float):
             return
 """,
         ),
+        (
+            "remaining-byte-budget",
+            """
+async def copy(reader, remaining: int, out):
+    while chunk := await reader.read(min(65536, remaining)):
+        remaining -= len(chunk)
+        out.write(chunk)
+""",
+        ),
     ]:
         with subtests.test(case):
             assert _check(source) == []
@@ -636,10 +684,10 @@ def test_moves_a_drain_sentinel_into_the_loop_condition(source: str, expected: s
     assert _check(fixed) == []
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        pytest.param(
+def test_drain_fix_abstains(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        (
+            "return-skips-later-work",
             """
 async def drain(queue, sink):
     while True:
@@ -648,9 +696,9 @@ async def drain(queue, sink):
         sink.write(event)
     sink.close()
 """,
-            id="return-skips-later-work",
         ),
-        pytest.param(
+        (
+            "return-skips-try-else",
             """
 async def drain(queue, sink):
     try:
@@ -663,9 +711,9 @@ async def drain(queue, sink):
     else:
         sink.close()
 """,
-            id="return-skips-try-else",
         ),
-        pytest.param(
+        (
+            "return-leaves-an-outer-loop",
             """
 async def drain(queues, sink):
     for queue in queues:
@@ -674,9 +722,9 @@ async def drain(queues, sink):
                 return
             sink.write(event)
 """,
-            id="return-leaves-an-outer-loop",
         ),
-        pytest.param(
+        (
+            "return-with-a-value",
             """
 async def drain(queue, sink):
     while True:
@@ -684,9 +732,9 @@ async def drain(queue, sink):
             return sink
         sink.write(event)
 """,
-            id="return-with-a-value",
         ),
-        pytest.param(
+        (
+            "comment-on-the-guard",
             """
 async def drain(queue, sink):
     while True:
@@ -695,9 +743,9 @@ async def drain(queue, sink):
             break
         sink.write(event)
 """,
-            id="comment-on-the-guard",
         ),
-        pytest.param(
+        (
+            "pagination-stays-reported",
             """
 async def collect(client, sink):
     cursor = ""
@@ -706,13 +754,56 @@ async def collect(client, sink):
             break
         cursor = page.next
 """,
-            id="pagination-stays-reported",
         ),
-    ],
-)
-def test_drain_fix_abstains(source: str) -> None:
-    assert fix_source(Path("app/relay.py"), source, rule_ids=["require-bounded-while-loop"]) == source
-    assert len(_check(source)) == 1
+        (
+            "params-dict-cursor",
+            """
+async def collect(client, out):
+    params = {"limit": 100}
+    while True:
+        if not (page := await client.list_items(params=params)):
+            break
+        out.extend(page.rows)
+        params["cursor"] = page.next
+""",
+        ),
+        (
+            "request-attribute-cursor",
+            """
+async def collect(client, request, out):
+    while True:
+        if not (page := await client.list_items(request)):
+            break
+        out.extend(page.rows)
+        request.page_token = page.next
+""",
+        ),
+        (
+            "unpacked-cursor",
+            """
+async def collect(client, out):
+    cursor = None
+    while True:
+        if (page := await client.fetch(cursor)) is None:
+            break
+        rows, cursor = page
+        out.extend(rows)
+""",
+        ),
+        (
+            "page-is-its-own-source",
+            """
+async def collect(page, out):
+    while True:
+        if (page := await page.next_page()) is None:
+            break
+        out.extend(page.rows)
+""",
+        ),
+    ]:
+        with subtests.test(case):
+            assert fix_source(Path("app/relay.py"), source, rule_ids=["require-bounded-while-loop"]) == source
+            assert len(_check(source)) == 1
 
 
 def test_skips_test_and_generated_files() -> None:
