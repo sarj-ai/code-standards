@@ -22,9 +22,9 @@
       "task": "rule-audit/iac/require-namespace-reference",
       "family": "iac",
       "ruleId": "require-namespace-reference",
-      "state": "pending",
-      "evidence": "Seeded from four consumer pull requests where a Kubernetes object repeated the namespace local and could be created before its namespace. On one consumer head SARJ257 reports 12 objects, every one with no reference or depends_on path to the namespace resource (7 are the objects the source review named); 22 objects that repeat the name but reach the namespace through another resource are suppressed. 0 findings on the Terraform in three public corpora (52 files) that declare no namespace resources. Later widened to namespaces that a Helm release creates: 13 more objects in four modules on three consumer heads, each read and correct.",
-      "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
+      "state": "complete",
+      "evidence": "Seeded from four consumer pull requests where a Kubernetes object repeated the namespace local and could be created before its namespace. On one consumer head SARJ257 reports 12 objects, every one with no reference or depends_on path to the namespace resource (7 are the objects the source review named); 22 objects that repeat the name but reach the namespace through another resource are suppressed. 0 findings on the Terraform in three public corpora (52 files) that declare no namespace resources. Later widened to namespaces that a Helm release creates: 13 more objects in four modules on three consumer heads, each read and correct. Promotion check on 2026-12-24: a consumer revision from 2026-12-20 has 82 findings in 16 files, and all 82 objects now read a reference; the current heads of four consumers (783 Terraform files) have 0, 6, 0 and 0. Independent blind labels agreed on 48 of 48 sites: 41 reported, 7 near misses. An autofix was tried and dropped: a file does not show which declaration of the namespace counts, and a reference to a release can make it wait for an object that waits for it.",
+      "outcome": "Promoted to ERROR without autofix."
     },
     {
       "task": "rule-audit/iac/no-replace-on-file",

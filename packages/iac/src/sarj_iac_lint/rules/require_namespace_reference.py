@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, final, override
 
+from sarj_iac_lint._hcl import tokens
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -30,10 +31,8 @@ _ADDRESS_PARTS = 2
 _NAMESPACE_TYPES = frozenset({"kubernetes_namespace", "kubernetes_namespace_v1"})
 _OBJECT_TYPES = ("helm_", "kubectl_", "kubernetes_")
 _NAME_EXPRESSION = re.compile(r'(?:local|var)\.[A-Za-z_][\w-]*|"[^"\\$%]+"')
-_OBJECT_NAMESPACE = re.compile(
-    r"(?<![\w.])metadata\s*[=:]\s*\{[^{}]*?(?<![\w.])namespace\s*[=:]\s*"
-    r'(?P<value>(?:local|var)\.[A-Za-z_][\w-]*|"[^"\\$%]+")(?![\w.\[(])'
-)
+_METADATA = frozenset({("metadata", "="), ("metadata", ":")})
+_VALUE_END = re.compile(r'[,}\w"]')
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +48,7 @@ class RequireNamespaceReference(Rule):
     id = "require-namespace-reference"
     code = "SARJ257"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Reference the namespace resource a Kubernetes object lives in instead of repeating its name.",
         rationale=(
             "A Kubernetes object that repeats the local, variable or string that names a namespace resource states "
@@ -76,7 +75,7 @@ class RequireNamespaceReference(Rule):
             (
                 "Only a top-level namespace argument, a metadata block namespace and a metadata object namespace "
                 "are read; role-binding subject namespaces and other nested references do not need the namespace "
-                "to exist."
+                "to exist. Metadata objects inside strings and heredocs are not read."
             ),
             (
                 "Two namespace resources with the same name expression are both skipped, also on different provider aliases. "
@@ -85,6 +84,10 @@ class RequireNamespaceReference(Rule):
             (
                 "Dependency cycles are not detected: an object that its own namespace, or the release that creates it, depends on is reported, but "
                 "must keep the repeated name."
+            ),
+            (
+                "An object that a release waits for, such as a secret its pods read, cannot reference that release: declare "
+                "the namespace as a resource and reference it from both."
             ),
             "Data sources and module calls are not checked.",
         ),
@@ -157,10 +160,10 @@ class RequireNamespaceReference(Rule):
                 self.code,
                 f"namespace {attribute_value} repeats the name of a namespace declared in this module; use {namespace.reference} "
                 "and drop any depends_on entry for that resource",
-                severity=DefaultLevel.WARNING,
             )
             for block in top
             if block.type == "resource"
+            and len(block.labels) == _ADDRESS_PARTS
             and block.labels[0].startswith(_OBJECT_TYPES)
             and block.labels[0] not in _NAMESPACE_TYPES
             for attribute, attribute_value in _namespace_values(block)
@@ -235,8 +238,23 @@ def _namespace_values(block: Block) -> Iterator[tuple[Attribute, str]]:
         if attribute.name == "namespace":
             yield attribute, attribute.value.strip()
         elif attribute.name != "depends_on":
-            for match in _OBJECT_NAMESPACE.finditer(attribute.value):
-                yield attribute, match.group("value")
+            for value in _object_namespaces(tokens(attribute.value)):
+                yield attribute, value
     metadata = block.child("metadata")
     if metadata is not None and (attribute := metadata.attribute("namespace")) is not None:
         yield attribute, attribute.value.strip()
+
+
+def _object_namespaces(parts: Sequence[str]) -> Iterator[str]:
+    in_metadata: list[bool] = []
+    for index, part in enumerate(parts):
+        if part in {"{", "[", "("}:
+            in_metadata.append(part == "{" and tuple(parts[max(index - 2, 0) : index]) in _METADATA)
+        elif part in {"}", "]", ")"}:
+            in_metadata.pop()
+        elif part == "namespace" and in_metadata and in_metadata[-1]:
+            match parts[index + 1 : index + 4]:
+                case ("=" | ":", value, after) if _VALUE_END.match(after):
+                    yield value
+                case _:
+                    pass
