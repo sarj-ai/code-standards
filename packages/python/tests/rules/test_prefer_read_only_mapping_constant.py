@@ -451,8 +451,9 @@ def test_safe_autofix_rewrites_supported_declarations(source: str, expected: str
             id="locally-subclassed-private-classvar",
         ),
         pytest.param(
-            "from typing import Final\n\n_RATES: Final[dict[str, float]] = {'a': 1.0}\n",
-            id="missing-mapping-import",
+            "import typing\nfrom typing import Final\n\n_RATES: Final[dict[str, float]] = {'a': 1.0}\n\n\n"
+            "def scope(Mapping: int) -> int:\n    return Mapping\n",
+            id="mapping-bound-in-another-scope",
         ),
         pytest.param(
             "from typing import TYPE_CHECKING, Final\n\n"
@@ -578,6 +579,24 @@ def test_autofix_respects_suppression_and_empty_selection() -> None:
     )
     assert fix_source(_FIX_PATH, suppressed, rule_ids=[_RULE]) == suppressed
     assert fix_source(_FIX_PATH, source, rule_ids=[]) == source
+
+
+def test_autofix_adds_one_missing_import_for_every_constant() -> None:
+    source = (
+        "import re\nfrom typing import ClassVar, Final, final\n\n"
+        "_RATES: Final[dict[str, float]] = {'a': 1.0}\n"
+        "_NAMES: Final[dict[str, str]] = {'a': 'b'}\n\n\n"
+        "@final\nclass Config:\n    _DATA: ClassVar[dict[str, str]] = {'a': 'b'}\n"
+    )
+    expected = (
+        "from collections.abc import Mapping\nimport re\nfrom typing import ClassVar, Final, final\n\n"
+        "_RATES: Final[Mapping[str, float]] = {'a': 1.0}\n"
+        "_NAMES: Final[Mapping[str, str]] = {'a': 'b'}\n\n\n"
+        "@final\nclass Config:\n    _DATA: ClassVar[Mapping[str, str]] = {'a': 'b'}\n"
+    )
+    fixed = fix_source(_FIX_PATH, source, rule_ids=[_RULE])
+    assert fixed == expected
+    assert fix_source(_FIX_PATH, fixed, rule_ids=[_RULE]) == fixed
 
 
 def test_autofix_mixed_fixable_and_bailout_in_same_file() -> None:

@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 import pytest
 
-from sarj_standards.libs.diagnostics import Completion
-from sarj_standards.libs.linting import oxfmt
+from sarj_standards.libs.adoption import lifecycle
+from sarj_standards.libs.diagnostics import Completion, ToolReport, TrustMode
+from sarj_standards.libs.linting import external, oxfmt
 from sarj_standards.libs.linting.process import ProcessCapabilities, ProcessOutput, ToolResolution
 
 
@@ -25,6 +26,9 @@ if TYPE_CHECKING:
 REPO_ROOT = Path(__file__).resolve().parents[3]
 MODULES = REPO_ROOT / "packages/typescript/node_modules"
 STRICT = REPO_ROOT / "packages/standards/src/sarj_standards/configs/oxfmt.strict.mts"
+_SKIPPED_SUFFIXES = (
+    ".bash", ".hcl", ".kt", ".kts", ".py", ".pyi", ".sh", ".sql", ".swift", ".tf", ".tfvars", ".zsh",
+)  # fmt: skip
 needs_oxfmt = pytest.mark.skipif(not (MODULES / ".bin/oxfmt").is_file(), reason="the pinned oxfmt is not installed")
 
 
@@ -176,6 +180,57 @@ def test_write_command_formats_only_selected_files(tmp_path: Path) -> None:
     subprocess.run(command.argv, cwd=command.cwd, check=True, capture_output=True)
     assert (tmp_path / "selected.ts").read_text(encoding="utf-8") == "export const a = 1;\n"
     assert (tmp_path / "other.ts").read_text(encoding="utf-8") == "export const b=1"
+
+
+@needs_oxfmt
+@pytest.mark.parametrize("suffix", _SKIPPED_SUFFIXES)
+def test_the_real_formatter_ignores_every_skipped_suffix(tmp_path: Path, suffix: str) -> None:
+    _managed_project(tmp_path, {})
+    name = f"source{suffix}"
+    (tmp_path / name).write_text("{}\n", encoding="utf-8")
+    command = oxfmt.write_command([name], project=tmp_path, root=tmp_path)
+
+    assert not oxfmt.may_format(tmp_path / name)
+    completed = subprocess.run(command.argv, cwd=command.cwd, check=True, capture_output=True, text=True)
+
+    assert "No files found matching the given patterns." in completed.stdout + completed.stderr
+
+
+def test_commits_without_formattable_files_need_no_formatter(tmp_path: Path) -> None:
+    (tmp_path / ".oxfmtrc.json").write_text("{}\n", encoding="utf-8")
+    skipped = [str(tmp_path / f"source{suffix}") for suffix in _SKIPPED_SUFFIXES]
+    formatted = [str(tmp_path / name) for name in ("CITATION.cff", "notes.md", "source.ts", "state.tfstate")]
+
+    def check(paths: list[str]) -> list[ToolReport]:
+        return oxfmt.reports(paths, (), root=tmp_path, runner=external.DEFAULT_EXECUTOR, trust=TrustMode.TRUSTED)
+
+    assert lifecycle.oxfmt_write_commands(tmp_path, skipped) == []
+    assert check(skipped) == []
+
+    [command] = lifecycle.oxfmt_write_commands(tmp_path, [*skipped, *formatted])
+    assert command.argv[-len(formatted) - 1 :] == ("--", "CITATION.cff", "notes.md", "source.ts", "state.tfstate")
+    [report] = check([*skipped, *formatted])
+    assert report.completion is Completion.FAILED
+    assert report.issues[0].kind == "missing-dependency"
+
+
+def test_a_directory_named_like_a_source_file_is_still_formatted(tmp_path: Path) -> None:
+    (tmp_path / ".oxfmtrc.json").write_text("{}\n", encoding="utf-8")
+    (tmp_path / "package.py").mkdir()
+
+    [command] = lifecycle.oxfmt_write_commands(tmp_path, ["package.py"])
+    assert command.argv[-1] == "package.py"
+
+
+@pytest.mark.parametrize(("name", "failures"), [("source.py", 0), ("source.ts", 1)])
+def test_an_untrusted_config_matters_only_to_files_it_formats(tmp_path: Path, name: str, failures: int) -> None:
+    (tmp_path / "oxfmt.config.mts").write_text("export default {};\n", encoding="utf-8")
+
+    reports = oxfmt.reports(
+        [str(tmp_path / name)], (), root=tmp_path, runner=external.DEFAULT_EXECUTOR, trust=TrustMode.SAFE
+    )
+
+    assert [issue.kind for report in reports for issue in report.issues] == ["trust-required"] * failures
 
 
 def _migration_runner(migrated: Mapping[str, JsonValue], stderr: str = "") -> _Executor:

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "00cc011c8855ce10b816d2ce01951dae9cd7a9010536e888bf16a81b63a1eda8",
+  "cliSha256": "0a31402243149cf4a5fd3b6e6b82a506b7d04da0e61323100009229ff1b32025",
   "formatterVersions": {
     "prettier": "3.10.3",
     "prettierPluginSh": "0.20.2",
@@ -37537,7 +37537,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-read-only-container-parameter": {
-      "sourceSha256": "9f7c22c5121124c6aa86f1baf67878e2d7ce6035f14655ee03d925c71d3cda3c",
+      "sourceSha256": "2d0d16f9014554feeb640555e8505b246d234bd3f9e0cb1ff712ae0f14023708",
       "examples": [
         {
           "expectedCount": 0,
@@ -37608,7 +37608,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-read-only-mapping-constant": {
-      "sourceSha256": "3c67603f00aee48c392f43aa3d30af12d674e9c20fc9f7296c1a80b63fac5806",
+      "sourceSha256": "24dfd8758e5b6d37ea56ebed41add9bf0f04e1a4a71e400a708863a1f80667c9",
       "examples": [
         {
           "expectedCount": 0,
@@ -44603,7 +44603,7 @@
       "optionsSchemaSource": null
     },
     "sql:prefer-text-over-varchar": {
-      "sourceSha256": "b8c400246a4f19990b9e4b16bcc27cf8f88a9a0d08df23379c845f786aad82d2",
+      "sourceSha256": "db108d04b69b4c3b02993cf6deda6d1344134c55186f2b68acd00b959437ca09",
       "examples": [
         {
           "expectedCount": 1,
@@ -44741,7 +44741,7 @@
       "optionsSchemaSource": null
     },
     "sql:require-check-on-defaulted-status-text": {
-      "sourceSha256": "0f170809d45ce2e0d34e17c7f7b16c02b808ed861eb9d551a865bfa2189f5006",
+      "sourceSha256": "8dd519ba309d3e776b765afdbf5911c04dc581a72c5f77509d0e020de8f8f276",
       "examples": [
         {
           "expectedCount": 0,

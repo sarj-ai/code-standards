@@ -105,6 +105,29 @@ def baselined_fix_workspace(git_root: Path) -> Path:
     return git_root
 
 
+def test_baseline_fix_names_a_refused_module_and_fixes_the_rest(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rule = "iac:conditional-resource-presence"
+    counted = 'resource "terraform_data" "this" {\n  count = true ? 2 : 0\n}\n'
+    hashed = counted + 'locals { fingerprint = filesha256("${path.module}/main.tf") }\n'
+    sources = {"hashed/main.tf": hashed.encode(), "plain/main.tf": counted.encode()}
+    for name, source in sources.items():
+        (git_root / name).parent.mkdir()
+        (git_root / name).write_bytes(source)
+    initial = api.Standards(git_root).analyze(["hashed", "plain"], mode=api.AnalysisMode.RAW, rules=[rule])
+    ledger = git_root / "diagnostic-baseline.json"
+    ledger.write_text(_policy_baseline(initial.diagnostics), encoding="utf-8")
+    (git_root / MANIFEST_NAME).write_text(_manifest(ledger.name).render(), encoding="utf-8")
+
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", rule, "hashed", "plain"]) == 1
+
+    output = capsys.readouterr()
+    assert "Fixed 1 file(s) and removed 1 accepted diagnostic(s)." in output.out
+    assert "not fixed: Terraform module hashed" in output.err
+    assert [name for name, source in sources.items() if (git_root / name).read_bytes() != source] == ["plain/main.tf"]
+
+
 def test_baseline_fix_limits_edits_and_pruning(baselined_fix_workspace: Path) -> None:
     root = baselined_fix_workspace
     ledger = root / "diagnostic-baseline.json"
