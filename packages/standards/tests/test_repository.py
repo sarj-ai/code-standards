@@ -1111,10 +1111,13 @@ def test_hook_install_resolves_environment_binaries(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, hook_type: str, legacy_managed: bool
 ) -> None:
     calls: list[list[str]] = []
+    shims = tmp_path / "mise/shims"
+    shims.mkdir(parents=True)
+    (shims / "uvx").touch(mode=0o755)
 
     def which(name: str, *, path: str | None = None) -> str:
         assert path is not None
-        return f"/bin/{name}"
+        return str(tmp_path / "mise/installs/uv/0.13.14/uvx") if name == "uvx" else f"/bin/{name}"
 
     def run(argv: list[str], **_kwargs: Unpack[SubprocessOptions]) -> subprocess.CompletedProcess[str]:
         calls.append(argv)
@@ -1158,7 +1161,7 @@ def test_hook_install_resolves_environment_binaries(
     assert hook.read_text(encoding="utf-8").count("# sarj-standards: empty-index gate") == (hook_type == "pre-commit")
     assert hooks.managed_hook_call(hook_type) in hook.read_text(encoding="utf-8")
     assert hook.read_text(encoding="utf-8").count("--no-stage-fixed") == (hook_type == "pre-commit")
-    assert hook.read_text(encoding="utf-8").count('export PATH=/bin:"$PATH" # sarj-standards: uvx-path') == 1
+    assert hook.read_text(encoding="utf-8").count(f'export PATH={shims}:"$PATH" # sarj-standards: uvx-path') == 1
 
 
 @pytest.mark.parametrize("count", [0, 2], ids=("missing", "duplicate"))
