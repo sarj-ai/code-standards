@@ -200,10 +200,10 @@ class _ChangedPatch:
 
 
 def _read_patch(root: Path, read: Callable[..., bytes], selected: tuple[str, ...], *, overlap: bool) -> _ChangedPatch:
-    patch = partial(read, "--unified=0", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--")
+    patch = partial(read, "--unified=0", "--no-color", "--src-prefix=a/", "--dst-prefix=b/")
     expected = [path for path in selected if (root / path).is_file()] if overlap else []
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="changed-lines") as worker:
-        early = worker.submit(patch, *expected) if expected else None
+        early = worker.submit(patch, "--no-renames", "--", *expected) if expected else None
         changes = _changed_paths(read("--raw", "--no-abbrev", "-z", "--"))
         scoped = bool(selected) and not changes.renamed
         paths = changes.paths & frozenset(selected) if scoped else changes.paths
@@ -212,7 +212,7 @@ def _read_patch(root: Path, read: Callable[..., bytes], selected: tuple[str, ...
         elif early is not None and scoped and paths.issubset(expected) and early.exception() is None:
             content = early.result()
         else:
-            content = patch(*(sorted(paths) if scoped else ()))
+            content = patch("--", *(sorted(paths) if scoped else ()))
     return _ChangedPatch(paths, changes.identical_renames, content)
 
 
