@@ -35,6 +35,7 @@ ruleTester().run("prefer-readonly-record-constant", rule, {
     "const cache: Record<string, number> = {}; declare function fill(target: Record<string, number>): void; export function warm(): void { fill(cache); }",
     "const cache: Record<string, number> = {}; declare function start(options: { cache: Record<string, number> }): void; start({ cache }); export const size = (key: string): number | undefined => cache[key];",
     "const cache: Record<string, number> = {}; export function open(): Record<string, number> { return cache; }",
+    "const defaults: Record<string, number> = { a: 1 }; export function build(): typeof defaults { const out: typeof defaults = {}; out.b = defaults.a ?? 0; return out; }",
     "const counts: Record<string, number> = {}; export function bump(key: string): void { counts[key] = (counts[key] ?? 0) + 1; }",
     "const queues: Record<string, number[]> = { a: [] }; export function push(value: number): void { queues.a.push(value); }",
     "export function local(): string { const LABELS: Record<string, string> = { a: 'A' }; return LABELS.a ?? ''; }",
@@ -83,10 +84,11 @@ ruleTester().run("prefer-readonly-record-constant", rule, {
     },
     { code: `type Readonly<T> = never; ${table} export const value = TABLE.item;`, errors: [error] },
     { code: `${table} export default TABLE;`, errors: [error] },
+    { code: `${table} export function build(): typeof TABLE { const out: typeof TABLE = { item: 0 }; out.item = TABLE.item; return out; }`, output: null, errors: [error] },
     { code: "const table: Record<'item', number> = { item: 1 }; export default table;", errors: [error] },
     {
-      code: "const labels: Record<string, string> = { a: 'A' }; export type Labels = typeof labels; export const label = (key: string): string | undefined => labels[key];",
-      output: "const labels: Readonly<Record<string, string>> = { a: 'A' }; export type Labels = typeof labels; export const label = (key: string): string | undefined => labels[key];",
+      code: "const labels: Record<string, string> = { a: 'A' }; export type Label = keyof typeof labels; export const label = (key: string): string | undefined => labels[key];",
+      output: "const labels: Readonly<Record<string, string>> = { a: 'A' }; export type Label = keyof typeof labels; export const label = (key: string): string | undefined => labels[key];",
       errors: [error],
     },
     {

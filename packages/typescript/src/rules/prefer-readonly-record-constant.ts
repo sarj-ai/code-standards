@@ -51,13 +51,21 @@ function referenceMutates(
   return false;
 }
 
+/** `typeof table` outside `keyof` gives the table's type to another declaration, which may be written. */
+function copiesTableType(identifier: Node): boolean {
+  const query = parentOf(identifier);
+  if (query?.type !== "TSTypeQuery") return false;
+  const parent = parentOf(query);
+  return parent?.type !== "TSTypeOperator" || parent.operator !== "keyof";
+}
+
 /** Whether every use after the declaration only reads an entry, so the table never reaches code that could write to it. */
 function onlyReadsEntries(variable: TsVariable): boolean {
   return variable.references.every((reference) => {
     if (reference.init === true) return true;
     const value = outerExpression(reference.identifier);
     const parent = parentOf(value);
-    return parent?.type === "TSTypeQuery" || (parent?.type === "MemberExpression" && parent.object === value);
+    return (parent?.type === "TSTypeQuery" && !copiesTableType(reference.identifier)) || (parent?.type === "MemberExpression" && parent.object === value);
   });
 }
 
@@ -159,7 +167,7 @@ export default defineRule({
           node: id,
           messageId: "readonlyRecord",
           data: { name: id.name, type, advice: readonlyAvailable ? `Type it \`Readonly<${type}<…>>\`` : "Use a readonly mapped type" },
-          ...(!exported && readonlyAvailable && {
+          ...(!exported && readonlyAvailable && !variable.references.some((reference) => copiesTableType(reference.identifier)) && {
             fix: (fixer: Fixer) => fixer.replaceText(annotation, `Readonly<${context.sourceCode.getText(annotation)}>`),
           }),
         });
