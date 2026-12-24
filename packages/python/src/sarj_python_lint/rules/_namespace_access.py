@@ -34,6 +34,7 @@ _MODULE_APIS: Final[Mapping[str, frozenset[str]]] = {
     "builtins": _NAMESPACE_APIS,
 }
 _RESOLVED_MEMBERS = _NAMESPACE_APIS | {"modules", "import_module"}
+_NAME_COLLECTIONS = frozenset({"list", "tuple", "set", "frozenset", "sorted", "len"})
 
 
 def dynamic_namespace_access(
@@ -76,8 +77,11 @@ def _namespace_reference(
             return True
         if node.attr not in _RESOLVED_MEMBERS:
             return False
-        return imports.resolved_qualified_name(node) in {"sys.modules", "importlib.import_module"} or (
-            imports.resolved_symbol(node, sources=frozenset({"builtins"})) in _NAMESPACE_APIS
+        qualified = imports.resolved_qualified_name(node)
+        return (
+            qualified == "importlib.import_module"
+            or (qualified == "sys.modules" and not _reads_names_only(node, parents, imports))
+            or imports.resolved_symbol(node, sources=frozenset({"builtins"})) in _NAMESPACE_APIS
         )
     if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
         return False
@@ -87,4 +91,20 @@ def _namespace_reference(
     if module is None:
         return False
     parent = parents.get(node)
-    return not isinstance(parent, ast.Attribute) or parent.value is not node or parent.attr in _MODULE_APIS[module]
+    if not isinstance(parent, ast.Attribute) or parent.value is not node:
+        return True
+    if module == "sys" and parent.attr == "modules" and _reads_names_only(parent, parents, imports):
+        return False
+    return parent.attr in _MODULE_APIS[module]
+
+
+def _reads_names_only(modules: ast.expr, parents: Mapping[ast.AST, ast.AST], imports: ImportIndex) -> bool:
+    match parents.get(modules):
+        case ast.Call(func=ast.Name(id=name), args=[argument]) if name in _NAME_COLLECTIONS:
+            return argument is modules and imports.builtin_is_unshadowed(name)
+        case ast.Compare(ops=[ast.In() | ast.NotIn()], comparators=[container]):
+            return container is modules
+        case ast.For(iter=iterable) | ast.comprehension(iter=iterable):
+            return iterable is modules
+        case _:
+            return False
