@@ -200,7 +200,7 @@ def test_flags_raw_passthrough_and_predicate_validators(tmp_path: Path) -> None:
             "    return raw\n\n"
             "def forward(client: object, raw: str) -> str:\n"
             "    checked = validate_token(raw)\n"
-            "    return checked\n"
+            "    return raw\n"
         ),
     }
     assert len(_run_project(passthrough_files, "app/service.py", tmp_path)) == 1
@@ -472,3 +472,24 @@ def test_package_import_can_bind_submodule_name_to_another_module(
     }
 
     assert [finding.line for finding in _run_project(files, "app/service.py", tmp_path)] == expected
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("    checked = validate_token(raw)\n    return checked\n", id="new-name"),
+        pytest.param("    raw = validate_token(raw)\n    return raw\n", id="same-name"),
+        pytest.param("    checked: str = validate_token(raw)\n    return client.send(checked)\n", id="annotated"),
+    ],
+)
+def test_allows_passthrough_result_used_instead_of_raw_value(tmp_path: Path, body: str) -> None:
+    files = {
+        "app/service.py": (
+            "def validate_token(raw: str) -> str:\n"
+            "    if not raw:\n"
+            "        raise ValueError(raw)\n"
+            "    return raw\n\n"
+            "def forward(client: object, raw: str) -> str:\n" + body
+        ),
+    }
+    assert _run_project(files, "app/service.py", tmp_path) == []

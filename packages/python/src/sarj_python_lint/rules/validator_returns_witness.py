@@ -666,18 +666,14 @@ def _match_validator_statement(
     seen_lines: set[int],
 ) -> Diagnostic | None:
     if (call := _discarded_call(stmt)) is not None:
-        return _check_call_site(
-            call, later, analysis, seen_lines, allowed_kinds={"raising", "passthrough"}, extra_targets=()
-        )
+        return _check_call_site(call, later, analysis, seen_lines, allowed_kinds={"raising", "passthrough"})
     if (assigned := _assigned_passthrough_call(stmt)) is not None:
         target_name, call = assigned
         return _check_call_site(
-            call, later, analysis, seen_lines, allowed_kinds={"passthrough"}, extra_targets=(target_name,)
+            call, later, analysis, seen_lines, allowed_kinds={"passthrough"}, checked_name=target_name
         )
     if (pred_call := _predicate_raise_guard_call(stmt)) is not None:
-        return _check_call_site(
-            pred_call, later, analysis, seen_lines, allowed_kinds={"predicate", "raising"}, extra_targets=()
-        )
+        return _check_call_site(pred_call, later, analysis, seen_lines, allowed_kinds={"predicate", "raising"})
     return None
 
 
@@ -688,7 +684,7 @@ def _check_call_site(
     seen_lines: AbstractSet[int],
     *,
     allowed_kinds: AbstractSet[_ValidatorKind],
-    extra_targets: tuple[str, ...],
+    checked_name: str | None = None,
 ) -> Diagnostic | None:
     if call.lineno in seen_lines or analysis.context.suppressions.is_suppressed(
         call.lineno, ValidatorReturnsWitness.code
@@ -703,17 +699,15 @@ def _check_call_site(
         if target_name is not None and _NONE_VALIDATOR_NAME.match(target_name) is None:
             return None
     possible_args = _possible_validated_arg_texts(call)
-    if not possible_args or not any(
-        _raw_passed_in_later_stmts(later, expr_text) for expr_text in (*possible_args, *extra_targets)
-    ):
+    if not any(_raw_passed_in_later_stmts(later, expr_text) for expr_text in possible_args):
         return None
     spec = _resolve_validator_spec(call.func, analysis)
     if spec is None or spec.kind not in allowed_kinds:
         return None
     if (arg_expr := _extract_validated_arg(call, spec)) is None:
         return None
-    tracked = {ast.unparse(arg_expr), *extra_targets}
-    if any(_raw_passed_in_later_stmts(later, expr_text) for expr_text in tracked):
+    raw_text = ast.unparse(arg_expr)
+    if raw_text != checked_name and _raw_passed_in_later_stmts(later, raw_text):
         return Diagnostic(
             analysis.context.path,
             call.lineno,
