@@ -3,17 +3,21 @@ from dataclasses import dataclass, field
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
+from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
+    Fix,
     Rule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
+    TextEdit,
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
+from sarj_python_lint.rules._comments import comment_line_numbers
 from sarj_python_lint.rules._nonempty_guards import enclosing_function
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._suite_flow import following_statements
@@ -101,6 +105,7 @@ _DAEMON_FUNC_RE: Final = re.compile(
     r"(?:worker|event|main|interval|watch|poll|flush|prompting)_loop)(?:$|_)|^_?loop$",
     re.IGNORECASE,
 )
+_KEEPER_FUNC_RE: Final = re.compile(r"^_*keep_", re.IGNORECASE)
 _WAIT_ONLY_METHODS: Final = frozenset({"wait"})
 _GROW_METHODS: Final = frozenset({"append", "extend", "update"})
 _SHRINK_METHODS: Final = frozenset({"clear", "pop", "popitem", "popleft"})
@@ -112,6 +117,7 @@ _DEADLINE_COMPARE_OPS: Final = (ast.Lt, ast.LtE, ast.Gt, ast.GtE, ast.Eq, ast.No
 _SENTINEL_COMPARE_OPS: Final = (ast.Is, ast.IsNot, ast.Eq, ast.NotEq)
 _ANEXT_MIN_DEFAULT_ARGS: Final = 2
 _WAIT_FOR_MIN_POS_ARGS: Final = 2
+_DRAIN_MIN_BODY_LEN: Final = 2
 
 _BAD_EXAMPLE = """\
 async def fetch_all_pages(client) -> list[dict[str, object]]:
@@ -141,6 +147,21 @@ async def fetch_all_pages(client) -> list[dict[str, object]]:
 """
 
 
+_DRAIN_EXAMPLE = """\
+async def relay(queue, send) -> None:
+    while True:
+        if (event := await queue.get()) is None:
+            return
+        await send(event)
+"""
+
+_FIXED_DRAIN_EXAMPLE = """\
+async def relay(queue, send) -> None:
+    while (event := await queue.get()) is not None:
+        await send(event)
+"""
+
+
 @dataclass(frozen=True, slots=True)
 class _FileHints:
     has_io_import: bool
@@ -160,6 +181,11 @@ class _LoopFacts:
     grown_cols: set[str] = field(default_factory=set)
     shrunk_cols: set[str] = field(default_factory=set)
     catches_stop_async: bool = False
+    has_sleep: bool = False
+    exits: bool = False
+    assigned: dict[str, list[ast.expr]] = field(default_factory=dict)
+    timeout_budgets: set[str] = field(default_factory=set)
+    ifs: list[ast.If] = field(default_factory=list)
     exiting_ifs: list[ast.If] = field(default_factory=list)
 
 
@@ -177,13 +203,17 @@ class RequireBoundedWhileLoop(Rule):
         remediation=(
             "Add an explicit termination bound: a monotonic deadline check (`time.monotonic() < deadline` or "
             "`async with asyncio.timeout(...)`), a bounded counter (`for _ in range(MAX_PAGES)` or `attempts < MAX_ATTEMPTS`), "
-            "a cyclic-cursor `seen` set, or an explicit cancellation/stop-event condition."
+            "a cyclic-cursor `seen` set, a guard that raises when an ordered cursor does not advance "
+            "(`if last_seq <= after_seq: raise ...`), or an explicit cancellation/stop-event condition."
         ),
         category=RuleCategory.CORRECTNESS,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             "Inspects `while` loops inside production functions and methods that execute `await`, `sleep`, or recognized HTTP/DB/subprocess I/O calls (including HTTP `.get(...)` calls with request keywords).",
             "Exempts loops bounded by a monotonic/clock deadline, `asyncio.timeout`, private helpers whose every same-module call site is wrapped in `asyncio.timeout` or `asyncio.wait_for`, `-> Never`/`NoReturn` and daemon-named functions, modified or derived counters checked in the condition or an exiting branch (including `else:` exits and inverted `continue` + trailing exit), grown-collection `len(...)` caps, visited-set cycle checks, shrinking collection drains (`pop`/`popleft`/`clear`/slice), `anext(...)` drain loops, pure `.wait()` / `asyncio.shield(...)` waits, or lifecycle stop/cancel/shutdown/running signals.",
+            "Also exempts a condition variable that is reassigned in the loop and passed to `asyncio.timeout(...)` there, a flag that only a clock comparison sets and whose value forces an exit, an exit when an ordered cursor does not advance, and `while True` loops in `keep_*` functions that sleep first, or that sleep and never exit.",
+            "A `while (page := await fetch(cursor))` loop is reported when a whole call argument is a name that the loop replaces or increases, because that is pagination and not a stream drain. Names inside a larger argument expression, such as a remaining byte count, are not cursors.",
+            "The safe fix moves an awaited `is None` sentinel guard from the top of a `while True` drain into the loop condition. It applies only when the receiver is a plain dotted name and the call takes no arguments or integer constants. It abstains when the loop sleeps, rebinds the receiver or stores to its attributes or items, on comments, on `else` branches, and on a `return` that is not the last step of the function.",
             "Inner `break` statements inside nested `for`/`while` loops do not exempt an outer `while` loop. Test files, test-support modules, and generated files are excluded.",
         ),
         examples={
@@ -202,6 +232,14 @@ class RequireBoundedWhileLoop(Rule):
                 focus_path="app/pagination.py",
                 expected_count=0,
                 public=True,
+            ),
+            "sentinel-drain-autofix": RuleExample(
+                title="A queue drain states its sentinel in the loop condition",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/relay.py": _DRAIN_EXAMPLE},
+                fixed_files={"app/relay.py": _FIXED_DRAIN_EXAMPLE},
+                focus_path="app/relay.py",
+                expected_count=1,
             ),
         },
     )
@@ -235,7 +273,8 @@ class RequireBoundedWhileLoop(Rule):
             func = enclosing_function(node, context)
             if func is None or _DAEMON_FUNC_RE.search(func.name) or _returns_never(func, context, hints):
                 continue
-            if _loop_has_termination_bound(node, _collect_loop_facts(node, context), context):
+            facts = _collect_loop_facts(node, context)
+            if _is_keeper_loop(node, func, facts) or _loop_has_termination_bound(node, facts, context):
                 continue
             if _is_private_helper_bounded(func, context, hints, bounded_helpers):
                 continue
@@ -250,9 +289,20 @@ class RequireBoundedWhileLoop(Rule):
                         "Production `while` loop performs I/O without a visible termination bound; "
                         "add a monotonic deadline, iteration/page cap, or stop-signal guard."
                     ),
+                    fixes=_sentinel_drain_fix(node, facts, context),
                 )
             )
         return diagnostics
+
+
+def _is_keeper_loop(loop: ast.While, func: ast.FunctionDef | ast.AsyncFunctionDef, facts: _LoopFacts) -> bool:
+    if _KEEPER_FUNC_RE.search(func.name) is None or not facts.has_sleep or not isinstance(loop.test, ast.Constant):
+        return False
+    match loop.body[0]:
+        case ast.Expr(value=ast.Await(value=ast.Call(func=ast.Attribute(attr="sleep") | ast.Name(id="sleep")))):
+            return True
+        case _:
+            return not facts.exits
 
 
 def _source_has_candidate_while_loop(source: str) -> bool:
@@ -337,6 +387,14 @@ def _record_loop_node(
             _record_anext_await(sub, facts, context)
         case ast.Call():
             _record_call(sub, facts)
+        case ast.Return() | ast.Break():
+            facts.exits = True
+        case ast.Assign(targets=[ast.Tuple(elts=targets)], value=value):
+            for target in targets:
+                if (key := _expr_key(target)) is not None:
+                    facts.assigned.setdefault(key, []).append(value)
+        case ast.With() | ast.AsyncWith():
+            facts.timeout_budgets |= _timeout_budgets(sub.items)
         case ast.AugAssign(target=target, op=ast.Add() | ast.Sub()):
             if (key := _expr_key(target)) is not None:
                 facts.counters.add(key)
@@ -350,13 +408,27 @@ def _record_loop_node(
             if _catches_stop_async_iteration(sub.type) and _stmts_exit_loop(sub.body, nested_loop=in_nested):
                 facts.catches_stop_async = True
         case ast.If():
+            facts.ifs.append(sub)
             if _if_exits_loop(sub, context, nested_loop=in_nested):
                 facts.exiting_ifs.append(sub)
         case _:
             pass
 
 
+def _timeout_budgets(items: Sequence[ast.withitem]) -> set[str]:
+    calls = [item.context_expr for item in items if isinstance(item.context_expr, ast.Call)]
+    return {
+        key
+        for call in calls
+        if _is_timeout_call(call)
+        for argument in call.args
+        if (key := _expr_key(argument)) is not None
+    }
+
+
 def _record_call(call: ast.Call, facts: _LoopFacts) -> None:
+    if isinstance(call.func, ast.Name | ast.Attribute) and (_expr_key(call.func) or "").rpartition(".")[-1] == "sleep":
+        facts.has_sleep = True
     if not isinstance(call.func, ast.Attribute) or (key := _expr_key(call.func.value)) is None:
         return
     attr = call.func.attr
@@ -377,6 +449,7 @@ def _record_assignment(
 ) -> None:
     if (key := _expr_key(target)) is None:
         return
+    facts.assigned.setdefault(key, []).append(value)
     if _expr_has_stop_or_deadline(value):
         facts.deadline_names.add(key)
     match value:
@@ -463,7 +536,7 @@ def _loop_has_termination_bound(loop: ast.While, facts: _LoopFacts, context: Pyt
     if (
         _enclosed_in_timeout_context(loop, context)
         or _expr_has_stop_or_deadline(loop.test)
-        or _is_sentinel_stream_loop(loop.test)
+        or _is_sentinel_stream_loop(loop.test, facts)
         or _drains_condition_collection(loop, facts.shrunk_cols)
     ):
         return True
@@ -472,11 +545,67 @@ def _loop_has_termination_bound(loop: ast.While, facts: _LoopFacts, context: Pyt
         or _has_cycle_seen_guard(loop, facts)
         or _expr_compares_any(loop.test, facts.counters, _COUNTER_COMPARE_OPS)
         or _expr_compares_any(loop.test, facts.deadline_names, _DEADLINE_COMPARE_OPS)
+        or _expr_compares_any(loop.test, facts.timeout_budgets & facts.assigned.keys(), _ORDER_COMPARE_OPS)
     ):
         return True
     if facts.has_anext and (facts.catches_stop_async or _enclosed_in_stop_async_try(loop, context)):
         return True
-    return any(_exiting_if_bounds_loop(sub.test, facts) for sub in facts.exiting_ifs)
+    if any(
+        _exiting_if_bounds_loop(sub.test, facts) or _requires_cursor_progress(sub, facts) for sub in facts.exiting_ifs
+    ):
+        return True
+    latches = _deadline_latches(facts)
+    return any(
+        isinstance(sub.body[-1], _EXIT_STMTS) and _flag_forces(sub.test, key, value=value)
+        for sub in facts.exiting_ifs
+        for key, value in latches.items()
+    )
+
+
+def _deadline_latches(facts: _LoopFacts) -> dict[str, bool]:
+    clocked = {key for key, values in facts.assigned.items() if any(_expr_reads_clock(value) for value in values)}
+    latches: dict[str, bool] = {}
+    for sub in facts.ifs:
+        if _expr_reads_clock(sub.test) or _expr_compares_any(sub.test, clocked, _ORDER_COMPARE_OPS):
+            latches.update(_assigned_flags((*sub.body, *sub.orelse)))
+    return {key: value for key, value in latches.items() if len(facts.assigned.get(key, ())) == 1}
+
+
+def _assigned_flags(stmts: Sequence[ast.stmt]) -> dict[str, bool]:
+    flags: dict[str, bool] = {}
+    for stmt in stmts:
+        match stmt:
+            case ast.Assign(targets=[ast.Name(id=name)], value=ast.Constant(value=bool() as value)):
+                flags[name] = value
+            case _:
+                pass
+    return flags
+
+
+def _flag_forces(test: ast.expr, name: str, *, value: bool) -> bool:
+    match test:
+        case ast.Name(id=found):
+            return value and found == name
+        case ast.UnaryOp(op=ast.Not(), operand=ast.Name(id=found)):
+            return not value and found == name
+        case ast.BoolOp(op=ast.Or(), values=values):
+            return any(_flag_forces(item, name, value=value) for item in values)
+        case _:
+            return False
+
+
+def _requires_cursor_progress(guard: ast.If, facts: _LoopFacts) -> bool:
+    match guard.test:
+        case ast.Compare(left=following, ops=[ast.LtE()], comparators=[current]):
+            pass
+        case ast.Compare(left=current, ops=[ast.GtE()], comparators=[following]):
+            pass
+        case _:
+            return False
+    if (key := _expr_key(current)) is None or not isinstance(guard.body[-1], _EXIT_STMTS):
+        return False
+    expected = ast.dump(following)
+    return any(ast.dump(value) == expected for value in facts.assigned.get(key, ()))
 
 
 def _exiting_if_bounds_loop(test: ast.expr, facts: _LoopFacts) -> bool:
@@ -489,19 +618,131 @@ def _exiting_if_bounds_loop(test: ast.expr, facts: _LoopFacts) -> bool:
     )
 
 
-def _is_sentinel_stream_loop(test: ast.expr) -> bool:
+def _is_sentinel_stream_loop(test: ast.expr, facts: _LoopFacts) -> bool:
     match test:
         case (
             ast.Compare(
-                left=ast.NamedExpr(value=ast.Await()),
+                left=ast.NamedExpr(value=ast.Await() as read),
                 ops=[ast.IsNot() | ast.NotEq()],
                 comparators=[ast.Constant(value=None | "" | b"")],
             )
-            | ast.NamedExpr(value=ast.Await())
+            | ast.NamedExpr(value=ast.Await() as read)
         ):
-            return True
+            return not _reads_loop_cursor(read, facts)
         case _:
             return False
+
+
+def _reads_loop_cursor(read: ast.Await, facts: _LoopFacts) -> bool:
+    if not isinstance(read.value, ast.Call):
+        return False
+    arguments = (*read.value.args, *(keyword.value for keyword in read.value.keywords))
+    keys = {key for argument in arguments if (key := _expr_key(argument)) is not None}
+    return any(
+        key in facts.grown_cols
+        or any(
+            key not in {_expr_key(node) for node in walk_ast(value) if isinstance(node, ast.Name | ast.Attribute)}
+            for value in facts.assigned.get(key, ())
+        )
+        for key in keys
+    )
+
+
+def _sentinel_drain_fix(loop: ast.While, facts: _LoopFacts, context: PythonFileContext) -> tuple[Fix, ...]:
+    if (
+        not (isinstance(loop.test, ast.Constant) and loop.test.value is True)
+        or loop.orelse
+        or len(loop.body) < _DRAIN_MIN_BODY_LEN
+        or not isinstance(guard := loop.body[0], ast.If)
+        or guard.orelse
+    ):
+        return ()
+    match guard.test:
+        case ast.Compare(
+            left=ast.NamedExpr(value=ast.Await() as read) as binding,
+            ops=[ast.Is()],
+            comparators=[ast.Constant(value=None)],
+        ):
+            pass
+        case _:
+            return ()
+    match guard.body:
+        case [ast.Break()]:
+            pass
+        case [ast.Return(value=None)] if _ends_function(loop, context):
+            pass
+        case _:
+            return ()
+    following = loop.body[1]
+    if (
+        facts.has_sleep
+        or not _reads_plain_stream(read, loop)
+        or isinstance(following, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
+    ):
+        return ()
+    first_line = following.lineno
+    if (
+        first_line <= (guard.end_lineno or guard.lineno)
+        or guard.lineno == loop.lineno
+        or comment_line_numbers(context.source).intersection(range(loop.lineno, first_line))
+        or (segment := ast.get_source_segment(context.source, binding)) is None
+    ):
+        return ()
+    edits = (
+        TextEdit(
+            loop.test.lineno,
+            loop.test.col_offset + 1,
+            loop.test.end_lineno or loop.test.lineno,
+            (loop.test.end_col_offset or 0) + 1,
+            f"({segment}) is not None",
+        ),
+        TextEdit(guard.lineno, 1, first_line, 1, ""),
+    )
+    return (
+        Fix(
+            "Move the sentinel into the loop condition",
+            AutofixPolicy.SAFE,
+            python_source_hash(context.source),
+            edits,
+        ),
+    )
+
+
+def _reads_plain_stream(read: ast.Await, loop: ast.While) -> bool:
+    if (
+        not isinstance(read.value, ast.Call)
+        or read.value.keywords
+        or not all(isinstance(arg, ast.Constant) and isinstance(arg.value, int) for arg in read.value.args)
+        or (source := _expr_key(read.value.func)) is None
+    ):
+        return False
+    stored = {
+        root.id
+        for node in walk_ast(loop)
+        if isinstance(node, ast.Name | ast.Attribute | ast.Subscript) and not isinstance(node.ctx, ast.Load)
+        for root in walk_ast(node)
+        if isinstance(root, ast.Name)
+    }
+    return source.partition(".")[0] not in stored
+
+
+def _ends_function(node: ast.stmt, context: PythonFileContext) -> bool:
+    current: ast.AST = node
+    while (parent := context.parents.get(current)) is not None:
+        if isinstance(current, ast.stmt) and following_statements(current, parent):
+            return False
+        match parent:
+            case ast.FunctionDef() | ast.AsyncFunctionDef():
+                return True
+            case ast.Try() | ast.TryStar():
+                if current in parent.finalbody or (current in parent.body and parent.orelse):
+                    return False
+            case ast.If() | ast.With() | ast.AsyncWith() | ast.ExceptHandler() | ast.Match() | ast.match_case():
+                pass
+            case _:
+                return False
+        current = parent
+    return False
 
 
 def _expr_key(node: ast.expr) -> str | None:
@@ -637,6 +878,15 @@ def _is_timeout_call(expr: ast.expr) -> bool:
             return name in _TIMEOUT_CONTEXTS
         case _:
             return False
+
+
+def _expr_reads_clock(expr: ast.expr) -> bool:
+    return any(
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name | ast.Attribute)
+        and (_expr_key(node.func) or "").rpartition(".")[-1].lstrip("_") in _CLOCK_CALLS
+        for node in walk_ast(expr)
+    )
 
 
 def _expr_has_stop_or_deadline(expr: ast.expr) -> bool:
