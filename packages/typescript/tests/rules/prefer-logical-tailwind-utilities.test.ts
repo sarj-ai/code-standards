@@ -38,9 +38,74 @@ RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
       code: `<div className="fixed ${classes}" />`,
       options: [{ checkInsets: true }],
     })),
+    ...[
+      "data-[side=left]:-right-1 data-[side=right]:-left-1!",
+      "group-data-[side=left]:border-r",
+      "[[data-side=left][data-collapsible=offcanvas]_&]:-right-2",
+      "left-(--highlight-left)",
+      "right-[var(--right)]",
+      "left-0 translate-x-(--active-tab-left)",
+      "sm:left-0 sm:translate-x-[var(--active-tab-left)]",
+    ].map((classes) => ({
+      name: `keeps an inset tied to a physical side or measurement: ${classes}`,
+      code: `<div className="absolute ${classes}" />`,
+      options: [{ checkInsets: true }],
+    })),
+    ...[
+      'cn(side === "left" && ["left-0 border-r", size])',
+      'cn(side === "left" ? "left-0" : "right-0")',
+    ].map((classes) => ({
+      name: `keeps the classes of a physical side prop: ${classes}`,
+      code: `<div className={${classes}} />`,
+      options: [{ checkInsets: true }],
+    })),
+    'const Cell = (props) => <td className="text-left" {...props} />;',
+    'const Cell = ({ title, ...props }) => <td className="text-left" {...props} />;',
+    'const Cell = ({ className, ...props }) => <td className="text-left" {...other} />;',
   ],
   invalid: [
+    {
+      name: "reports a class name that a rest spread without className cannot override",
+      code: 'function Cell({ className, ...props }) { return <td className={cn("text-left", className)} {...props} />; }',
+      errors: [
+        {
+          messageId: "physicalUtility",
+          suggestions: [
+            {
+              messageId: "replaceWithLogical",
+              output:
+                'function Cell({ className, ...props }) { return <td className={cn("text-start", className)} {...props} />; }',
+            },
+          ],
+        },
+      ],
+    },
+    {
+      name: "reports a class name chosen by something other than a side",
+      code: '<div className={cn(align === "left" && "text-left")} />',
+      errors: [
+        {
+          messageId: "physicalUtility",
+          suggestions: [
+            {
+              messageId: "replaceWithLogical",
+              output: '<div className={cn(align === "left" && "text-start")} />',
+            },
+          ],
+        },
+      ],
+    },
     ...[
+      ["data-[side=top]:left-1", "data-[side=top]:start-1"],
+      ["left-(--at)", "start-(--at)"],
+      ["left-(--gap-right)", "start-(--gap-right)"],
+      ["left-0 translate-x-(--offset)", "start-0 translate-x-(--offset)"],
+      ["right-0 translate-x-(--tab-left)", "end-0 translate-x-(--tab-left)"],
+      ["left-0 sm:translate-x-(--tab-left)", "start-0 sm:translate-x-(--tab-left)"],
+      [
+        "left-0 translate-x-(--tab-left) rtl:translate-x-0",
+        "start-0 translate-x-(--tab-left) rtl:translate-x-0",
+      ],
       ["left-1/2 translate-x-1/2", "start-1/2 translate-x-1/2"],
       ["right-1/2 -translate-x-1/2", "end-1/2 -translate-x-1/2"],
       ["left-1/2 sm:-translate-x-1/2", "start-1/2 sm:-translate-x-1/2"],
@@ -51,7 +116,7 @@ RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
       ],
       ["ml-2 left-1/2 -translate-x-1/2", "ms-2 left-1/2 -translate-x-1/2"],
     ].map(([classes, logical]) => ({
-      name: `reports a physical offset that does not center: ${classes}`,
+      name: `reports a physical utility without a physical reason: ${classes}`,
       code: `<div className="${classes}" />`,
       options: [{ checkInsets: true }],
       errors: [

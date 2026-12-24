@@ -4,6 +4,7 @@
 
 import type { ESTree, Node, SourceCode } from "../types.js";
 import { unwrapExpression } from "./ast.js";
+import { enclosingFunction } from "./stable-value-binding.js";
 import { TAILWIND_CLASS_FUNCTIONS } from "./tailwind.js";
 
 export { classTokens, tailwindBase, tailwindVariantPrefix } from "./tailwind.js";
@@ -49,10 +50,34 @@ export function effectiveClassNameAttribute(
 ): ESTree.JSXAttribute | null {
   const attribute = node.attributes.findLast(
     (entry) =>
-      entry.type === "JSXSpreadAttribute" ||
-      (entry.name.type === "JSXIdentifier" && entry.name.name === "className"),
+      (entry.type === "JSXSpreadAttribute" && !isRestWithoutClassName(entry.argument)) ||
+      (entry.type === "JSXAttribute" &&
+        entry.name.type === "JSXIdentifier" &&
+        entry.name.name === "className"),
   );
   return attribute?.type === "JSXAttribute" ? attribute : null;
+}
+
+/** `function C({ className, ...props })`: spreading `props` cannot override className. */
+function isRestWithoutClassName(argument: Node): boolean {
+  if (argument.type !== "Identifier") return false;
+  const [parameter] = enclosingFunction(argument)?.params ?? [];
+  return (
+    parameter?.type === "ObjectPattern" &&
+    parameter.properties.some(
+      (property) =>
+        property.type === "RestElement" &&
+        property.argument.type === "Identifier" &&
+        property.argument.name === argument.name,
+    ) &&
+    parameter.properties.some(
+      (property) =>
+        property.type === "Property" &&
+        !property.computed &&
+        property.key.type === "Identifier" &&
+        property.key.name === "className",
+    )
+  );
 }
 
 export function isDirectlyReplaceableString(
