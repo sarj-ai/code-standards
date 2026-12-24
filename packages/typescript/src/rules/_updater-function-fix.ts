@@ -23,14 +23,14 @@ interface SettledReads {
 }
 
 /**
- * The updater must give today's result, so the call is the whole inline handler of a native element, which React
- * runs once per event, and nothing else uses the setter. Any other handler may run or write twice in one event.
+ * The updater must give today's result, so the call is the whole inline handler of a `<button>`, and nothing else
+ * uses the setter. Buttons cannot nest, so one event runs it once. Any other handler may run or write twice.
  */
 export function updaterFunctionFix({ argument, state, setter }: StateWrite, source: Readonly<SourceCode>): FixFn | null {
   // A cast can name the setter's whole parameter type, which the updater would no longer match.
   if (isErasedExpression(argument)) return null;
   const handler = enclosingFunction(argument);
-  if (handler === null || !isNativeEventHandler(handler) || !isWholeBody(argument, handler) || !isOnlyWrite(setter) ||
+  if (handler === null || !isButtonHandler(handler) || !isWholeBody(argument, handler) || !isOnlyWrite(setter) ||
     !hasPlainInitialValue(state) || !isReadOutside(state, handler) ||
     findVariable(source.getScope(argument), PARAMETER) !== null) return null;
   const reads: Node[] = [];
@@ -48,12 +48,12 @@ function isShorthand(read: Node): boolean {
   return parent?.type === "Property" && parent.shorthand;
 }
 
-function isNativeEventHandler(handler: Node): boolean {
+function isButtonHandler(handler: Node): boolean {
   const container = parentOf(handler);
   const attribute = container?.type === "JSXExpressionContainer" ? parentOf(container) : null;
   const element = attribute?.type === "JSXAttribute" ? parentOf(attribute) : null;
   return attribute?.type === "JSXAttribute" && attribute.name.type === "JSXIdentifier" && /^on[A-Z]/u.test(attribute.name.name) &&
-    element?.type === "JSXOpeningElement" && element.name.type === "JSXIdentifier" && /^[a-z]/u.test(element.name.name);
+    element?.type === "JSXOpeningElement" && element.name.type === "JSXIdentifier" && element.name.name === "button";
 }
 
 function isWholeBody(argument: Node, handler: ESTree.Function | ESTree.ArrowFunctionExpression): boolean {
@@ -92,7 +92,8 @@ function hasPlainInitialValue(state: TsVariable): boolean {
   const type = call.typeArguments?.params[0];
   if (type !== undefined) return call.arguments.length === 1 && (type.type === "TSArrayType" || PRIMITIVE_TYPES.has(type.type));
   const [initial] = call.arguments;
-  return initial?.type === "ObjectExpression" || initial?.type === "TemplateLiteral" ||
+  return (initial?.type === "ObjectExpression" && !initial.properties.some((property) => property.type === "SpreadElement")) ||
+    initial?.type === "TemplateLiteral" ||
     (initial?.type === "Literal" && ["boolean", "number", "string"].includes(typeof initial.value));
 }
 

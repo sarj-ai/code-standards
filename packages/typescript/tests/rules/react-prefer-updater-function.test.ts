@@ -145,6 +145,7 @@ const MANUAL = [
   ["a parameter that may be an updater", OPEN, "(next) => setOpen(open || next)"],
   ["a state that a guard can narrow", "const [user, setUser] = useState<{ name: string } | null>(null);", "() => setUser({ ...user, name: 'next' })"],
   ["a state that may be any", "const [open, setOpen] = useState(JSON.parse('false'));", "() => setOpen(!open)"],
+  ["an initial object that may spread any", "const [form, setForm] = useState({ ...JSON.parse('{}'), name: '' });", "() => setForm({ ...form, name: 'next' })"],
   ["a cast state tuple", "const [label, setLabel] = useState('') as [string, (next: string) => void];", "() => setLabel(label + 'a')"],
   ["an annotated state tuple", "const [open, setOpen]: [boolean, (next: boolean) => void] = useState(false);", "() => setOpen(!open)"],
   ["a cast of the whole value", FORM, "() => setForm({ ...form, name: 'next' } as typeof form)"],
@@ -167,8 +168,8 @@ ruleTester({ lang: "tsx" }).run("react-prefer-updater-function autofix", rule, {
     {
       name: "fixes a list row that compares the state with a number parameter",
       filename: "view.tsx",
-      code: `${IMPORT}export function Rows() { ${COUNT} return [1, 2].map((row: number) => <li key={row} onClick={() => setCount(count === row ? 0 : row)}>{count}</li>); }`,
-      output: `${IMPORT}export function Rows() { ${COUNT} return [1, 2].map((row: number) => <li key={row} onClick={() => setCount((previous) => previous === row ? 0 : row)}>{count}</li>); }`,
+      code: `${IMPORT}export function Rows() { ${COUNT} return [1, 2].map((row: number) => <button key={row} onClick={() => setCount(count === row ? 0 : row)}>{count}</button>); }`,
+      output: `${IMPORT}export function Rows() { ${COUNT} return [1, 2].map((row: number) => <button key={row} onClick={() => setCount((previous) => previous === row ? 0 : row)}>{count}</button>); }`,
       errors: [STALE],
     },
     {
@@ -179,7 +180,8 @@ ruleTester({ lang: "tsx" }).run("react-prefer-updater-function autofix", rule, {
       errors: [STALE, STALE],
     },
     { name: "leaves a component prop, which may run twice", filename: "view.tsx", code: screen("<Dialog open={open} onToggle={() => setOpen(!open)} />"), output: null, errors: [STALE] },
-    { name: "leaves a prop that is not an event", filename: "view.tsx", code: screen("<div ref={() => setOpen(!open)}>{String(open)}</div>"), output: null, errors: [STALE] },
+    { name: "leaves a prop that is not an event", filename: "view.tsx", code: screen("<button ref={() => setOpen(!open)}>{String(open)}</button>"), output: null, errors: [STALE] },
+    { name: "leaves an element that can nest in itself", filename: "view.tsx", code: screen("<li onClick={() => setOpen(!open)}>{String(open)}</li>"), output: null, errors: [STALE] },
     { name: "leaves the only read of the state, which would become unused", filename: "view.tsx", code: screen("<button onClick={() => setOpen(!open)} />"), output: null, errors: [STALE] },
   ],
 });
