@@ -37,6 +37,11 @@ def _deployment(pod: str, *, extra: str = "") -> str:
 _KEY_REF = 'container {\n env {\n value_from {\n secret_key_ref {\n name = "keys"\n key = "a"\n }\n }\n }\n }\n'
 
 
+def _gateway(kind: str, name: str, *, spec: str = "", namespace: str = '"voice"') -> str:
+    api = '    apiVersion = "gateway.networking.k8s.io/v1"\n'
+    return _manifest(kind, name, spec=spec, namespace=namespace).replace("manifest = {\n", f"manifest = {{\n{api}")
+
+
 def _messages(source: str, *, session: TerraformSession | None = None) -> list[str]:
     rule = RequireKubernetesObjectReference() if session is None else RequireKubernetesObjectReference(session=session)
     return [diagnostic.message for diagnostic in rule.check(Path("main.tf"), source)]
@@ -112,6 +117,125 @@ def test_reports_a_name_that_the_module_declares(subtests: pytest.Subtests) -> N
         with subtests.test(owner=owner, reader=reader, reference=reference):
             (message,) = _messages(owner + reader)
             assert f"use {reference} and" in message
+
+
+def test_reports_names_in_gateway_api_references(subtests: pytest.Subtests) -> None:
+    edge, reference = _gateway("Gateway", "edge"), "kubernetes_manifest.edge.manifest.metadata.name"
+    for owner, reader, expected in [
+        (
+            edge,
+            _gateway("HTTPRoute", "web", spec='parentRefs = [{ name = "edge", sectionName = "https" }]'),
+            [reference],
+        ),
+        (
+            edge,
+            _gateway(
+                "HTTPRoute",
+                "web",
+                spec='parentRefs = [{ name = "edge", namespace = "voice" }]',
+                namespace='"other"',
+            ),
+            [reference],
+        ),
+        (
+            edge,
+            _manifest(
+                "GCPGatewayPolicy",
+                "tls",
+                spec='targetRef = { group = "gateway.networking.k8s.io", kind = "Gateway", name = "edge" }',
+            ),
+            [reference],
+        ),
+        (
+            _manifest("Service", "api").replace("manifest = {", 'manifest = {\n apiVersion = "v1"'),
+            _manifest("Policy", "p", spec='targetRefs = [{ group = "", kind = "Service", name = "api" }]'),
+            ["kubernetes_manifest.api.manifest.metadata.name"],
+        ),
+        (
+            _gateway("GatewayClass", "turn", namespace='"ignored"'),
+            _gateway("Gateway", "edge", spec='gatewayClassName = "turn"'),
+            ["kubernetes_manifest.turn.manifest.metadata.name"],
+        ),
+        (
+            _manifest("Certificate", "cert", spec='secretName = "tls"'),
+            _gateway("Gateway", "edge", spec='listeners = [{ tls = { certificateRefs = [{ name = "tls" }] } }]'),
+            ["kubernetes_manifest.cert.manifest.spec.secretName"],
+        ),
+        (
+            _typed("kubernetes_service_v1", "api") + _typed("kubernetes_service_v1", "chat"),
+            _gateway(
+                "HTTPRoute",
+                "web",
+                spec='rules = [{ backendRefs = [{ name = "api", port = 80 }, { name = "chat", filters = [{ name = "x" }] }] }]',
+            ),
+            ["kubernetes_service_v1.api.metadata[0].name", "kubernetes_service_v1.chat.metadata[0].name"],
+        ),
+    ]:
+        with subtests.test(reader=reader):
+            messages = _messages(owner + reader)
+            assert len(messages) == len(expected)
+            assert all(f"use {name} and" in message for name, message in zip(expected, messages, strict=True))
+
+
+def test_leaves_other_gateway_references_alone(subtests: pytest.Subtests) -> None:
+    edge = _gateway("Gateway", "edge")
+    for case, source in [
+        (
+            "gateway in another namespace",
+            edge + _gateway("HTTPRoute", "web", spec='parentRefs = [{ name = "edge", namespace = "other" }]'),
+        ),
+        (
+            "parent of another kind",
+            edge + _gateway("HTTPRoute", "web", spec='parentRefs = [{ kind = "Service", name = "edge" }]'),
+        ),
+        (
+            "target of another group",
+            edge
+            + _manifest("Policy", "p", spec='targetRef = { group = "example.com", kind = "Gateway", name = "edge" }'),
+        ),
+        (
+            "target of another apiVersion",
+            edge
+            + _manifest(
+                "Policy",
+                "p",
+                spec='targetRef = { apiVersion = "networking.istio.io/v1", kind = "Gateway", name = "edge" }',
+            ),
+        ),
+        (
+            "service of another group",
+            _typed("kubernetes_service_v1", "api")
+            + _gateway(
+                "HTTPRoute", "web", spec='backendRefs = [{ group = "example.com", kind = "Service", name = "api" }]'
+            ),
+        ),
+        (
+            "Knative service",
+            _manifest("Service", "api").replace("manifest = {", 'manifest = {\n apiVersion = "serving.knative.dev/v1"')
+            + _gateway("HTTPRoute", "web", spec='backendRefs = [{ name = "api" }]'),
+        ),
+        (
+            "solver of an issuer",
+            edge
+            + _manifest("ClusterIssuer", "acme", spec='solvers = [{ http01 = { parentRefs = [{ name = "edge" }] } }]'),
+        ),
+        ("target without a kind", edge + _manifest("Policy", "p", spec='targetRef = { name = "edge" }')),
+        (
+            "Istio gateway",
+            _manifest("Gateway", "edge") + _gateway("HTTPRoute", "web", spec='parentRefs = [{ name = "edge" }]'),
+        ),
+        ("class of the provider", edge + _gateway("Gateway", "other", spec='gatewayClassName = "gke-l7"')),
+        ("read from a local", edge + _gateway("HTTPRoute", "web", spec="parentRefs = local.parents")),
+        (
+            "reference to it",
+            edge
+            + _gateway(
+                "HTTPRoute", "web", spec="parentRefs = [{ name = kubernetes_manifest.edge.manifest.metadata.name }]"
+            ),
+        ),
+    ]:
+        with subtests.test(case):
+            assert _messages(source) == []
 
 
 def test_leaves_other_names_alone(subtests: pytest.Subtests) -> None:
