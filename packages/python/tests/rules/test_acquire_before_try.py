@@ -5,9 +5,10 @@ from typing import TYPE_CHECKING
 
 from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.__main__ import analyze, check_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.acquire_before_try import AcquireBeforeTry
+from sarj_python_lint.rules.no_unused_suppression import NoUnusedSuppression
 
 
 if TYPE_CHECKING:
@@ -40,6 +41,7 @@ def test_flags_await_commit_between_pg_advisory_lock_and_try() -> None:
     assert findings[0].code == "SARJ799"
     assert findings[0].severity is Severity.ERROR
     assert findings[0].line == 2
+    assert "close the connection unless the unlock succeeded" in findings[0].message
 
 
 def test_flags_await_between_semaphore_acquire_and_try() -> None:
@@ -57,6 +59,7 @@ def test_flags_await_between_semaphore_acquire_and_try() -> None:
 
     assert len(findings) == 1
     assert findings[0].line == 2
+    assert "Use `async with`" in findings[0].message
 
 
 def test_flags_await_between_counter_increment_and_try() -> None:
@@ -142,4 +145,19 @@ def test_allows_acquire_inside_try_and_abstains_on_tests_and_suppression() -> No
 
     assert _check(inside_try) == []
     assert _check(bad, path="tests/test_locks.py") == []
-    assert _check(suppressed) == []
+    assert check_source([AcquireBeforeTry()], Path("app/locks.py"), suppressed) == []
+
+
+def test_reports_unused_suppression_on_a_safe_acquire() -> None:
+    source = (
+        "async def run_job(sem: object, worker: object) -> None:\n"
+        "    await sem.acquire()  # sarj-noqa: SARJ799 -- no longer needed\n"
+        "    try:\n"
+        "        await worker.run()\n"
+        "    finally:\n"
+        "        sem.release()\n"
+    )
+
+    findings = check_source([AcquireBeforeTry(), NoUnusedSuppression()], Path("app/locks.py"), source)
+
+    assert [(finding.line, finding.code) for finding in findings] == [(2, NoUnusedSuppression.code)]

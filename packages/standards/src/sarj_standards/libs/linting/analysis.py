@@ -113,6 +113,10 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
         "null_resource needs the hashicorp/null provider; use the built-in terraform_data with triggers_replace and a "
         "moved block"
     ),
+    "sarj-python-lint:acquire-before-try": (
+        "Move the resource acquisition immediately before or inside the try block that releases it; an await between "
+        "acquire and try can cancel before cleanup runs."
+    ),
     "sarj-python-lint:fakes-in-shared-location": (
         "named top-level test double `{name}` may need shared ownership; move it only when reused across modules, "
         "otherwise keep it local with an exact SARJ428 suppression and rationale"
