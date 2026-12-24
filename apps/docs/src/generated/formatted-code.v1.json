@@ -21885,7 +21885,7 @@
       "optionsSchemaSource": null
     },
     "python:negative-only-http-status-assertion": {
-      "sourceSha256": "28179878999e7c9c6098046ebda851267e9264d758be526410d22cbda817642f",
+      "sourceSha256": "19ce00ab844e7c9d3b6bf5aaebd8da4cb42ee2f8e0f8450b9f2058aa8e451d9f",
       "examples": [
         {
           "expectedCount": 0,
@@ -21901,6 +21901,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Assert the intended validation response"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_route.py",
+              "source": "from hypothesis import given, strategies as st\n\n\n@given(body=st.binary())\ndef test_any_body_is_answered(client, body):\n    response = client.post(\"/items\", content=body)\n    assert response.status_code < 500\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_route.py",
+          "id": "generated-requests",
+          "outcome": "accept",
+          "scenarioId": "many-inputs",
+          "title": "A property test cannot name the status of a generated request"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_route.py",
+              "source": "import pytest\n\n\n@pytest.mark.parametrize(\"body\", [b\"\", b\"{\"])\ndef test_broken_body_is_refused(client, body):\n    response = client.post(\"/items\", content=body)\n    assert response.status_code < 500\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_route.py",
+          "id": "listed-requests",
+          "outcome": "reject",
+          "scenarioId": "many-inputs",
+          "title": "A listed request has a status the test can name"
         },
         {
           "expectedCount": 1,

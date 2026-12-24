@@ -15,7 +15,8 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import children as child_nodes
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk
+from sarj_python_lint.rules._ast_names import expression_root
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -33,6 +34,8 @@ _STATUS_FAMILY_DIVISOR = 100
 _RANGE_COMPARISON_COUNT = 2
 _STATUS_CONSTANT_RE = re.compile(r"HTTP_(\d{3})(?:_.+)?")
 _HTTP_STATUS_SOURCES = frozenset({"http"})
+_HYPOTHESIS_SOURCES = frozenset({"hypothesis"})
+_LISTING_STRATEGIES = frozenset({"just", "sampled_from"})
 _FRAMEWORK_STATUS_SOURCES = frozenset(
     {
         "fastapi",
@@ -166,6 +169,85 @@ def _all_server_errors(node: ast.expr, imports: ImportIndex) -> bool:
     return all(value is not None and _SERVER_ERROR_MIN <= value <= _SERVER_ERROR_MAX for value in values)
 
 
+def _has_generated_inputs(test: ast.FunctionDef | ast.AsyncFunctionDef, imports: ImportIndex) -> bool:
+    return any(
+        isinstance(decorator, ast.Call)
+        and imports.resolves(decorator.func, sources=_HYPOTHESIS_SOURCES, symbol="given")
+        and not all(map(_lists_literals, _argument_values(decorator)))
+        for decorator in test.decorator_list
+    )
+
+
+def _lists_literals(strategy: ast.expr) -> bool:
+    return (
+        isinstance(strategy, ast.Call)
+        and isinstance(strategy.func, (ast.Attribute, ast.Name))
+        and (strategy.func.attr if isinstance(strategy.func, ast.Attribute) else strategy.func.id)
+        in _LISTING_STRATEGIES
+        and all(map(_literal, _argument_values(strategy)))
+    )
+
+
+def _asserts_literal_request(assertion: ast.Assert, test: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    responses = [
+        node.value for node in walk(assertion.test) if isinstance(node, ast.Attribute) and _status_code(node)
+    ]
+    return any(_literal_request(response, test) for response in responses)
+
+
+def _literal_request(response: ast.expr, test: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    request: ast.expr | None = response
+    if isinstance(response, ast.Name):
+        request = _only_value(response.id, test)
+    if isinstance(request, ast.Await):
+        request = request.value
+    return (
+        isinstance(request, ast.Call)
+        and isinstance(request.func, ast.Attribute)
+        and (sender := expression_root(request.func.value)) is not None
+        and sender not in _generated_names(test)
+        and bool(arguments := _argument_values(request))
+        and all(map(_literal, arguments))
+    )
+
+
+def _generated_names(test: ast.FunctionDef | ast.AsyncFunctionDef) -> set[str]:
+    return {
+        keyword.arg
+        for decorator in test.decorator_list
+        if isinstance(decorator, ast.Call)
+        for keyword in decorator.keywords
+        if keyword.arg is not None
+    }
+
+
+def _only_value(name: str, test: ast.FunctionDef | ast.AsyncFunctionDef) -> ast.expr | None:
+    nodes = list(_test_nodes(test))
+    stores = sum(isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Store) for node in nodes)
+    values = [
+        node.value
+        for node in nodes
+        if isinstance(node, (ast.Assign, ast.AnnAssign))
+        and any(
+            isinstance(target, ast.Name) and target.id == name
+            for target in (node.targets if isinstance(node, ast.Assign) else [node.target])
+        )
+    ]
+    return values[0] if stores == 1 and len(values) == 1 else None
+
+
+def _argument_values(call: ast.Call) -> list[ast.expr]:
+    return [*call.args, *(keyword.value for keyword in call.keywords)]
+
+
+def _literal(node: ast.expr) -> bool:
+    try:
+        ast.literal_eval(node)
+    except ValueError, TypeError, SyntaxError, RecursionError:
+        return False
+    return True
+
+
 def _test_nodes(test: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.AST]:
     stack: list[ast.AST] = [*reversed(test.body)]
     while stack:
@@ -219,6 +301,7 @@ class NegativeOnlyHttpStatusAssertion(Rule):
             "Only assertions on an attribute named `status_code` in collected Python tests are checked.",
             "Exact status contracts, finite success sets, arbitrary `.status` attributes, and locally suppressed chaos tests are excluded.",
             "Only Python `assert` statements in default test_* collection shapes are analyzed.",
+            "In a test decorated with Hypothesis's `@given`, the assertion is reported only when the response comes, directly or through one local assignment, from a client call with arguments that are all literals, or when every strategy is `just` or `sampled_from` over literals. Otherwise the request is generated and the test cannot name its status. Other decorators called `given` and parametrized tests stay checked.",
             "The intended status cannot be inferred safely, so the rule has no autofix.",
         ),
         examples={
@@ -233,6 +316,36 @@ class NegativeOnlyHttpStatusAssertion(Rule):
                 },
                 focus_path="tests/test_route.py",
                 expected_count=0,
+                public=True,
+            ),
+            "generated-requests": RuleExample(
+                scenario="many-inputs",
+                title="A property test cannot name the status of a generated request",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "tests/test_route.py": "from hypothesis import given, strategies as st\n\n\n"
+                    "@given(body=st.binary())\n"
+                    "def test_any_body_is_answered(client, body):\n"
+                    "    response = client.post('/items', content=body)\n"
+                    "    assert response.status_code < 500\n"
+                },
+                focus_path="tests/test_route.py",
+                expected_count=0,
+                public=True,
+            ),
+            "listed-requests": RuleExample(
+                scenario="many-inputs",
+                title="A listed request has a status the test can name",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "tests/test_route.py": "import pytest\n\n\n"
+                    "@pytest.mark.parametrize('body', [b'', b'{'])\n"
+                    "def test_broken_body_is_refused(client, body):\n"
+                    "    response = client.post('/items', content=body)\n"
+                    "    assert response.status_code < 500\n"
+                },
+                focus_path="tests/test_route.py",
+                expected_count=1,
                 public=True,
             ),
             "negative-only-server-status": RuleExample(
@@ -260,6 +373,7 @@ class NegativeOnlyHttpStatusAssertion(Rule):
         imports = context.imports
         findings: list[Diagnostic] = []
         for test in _collected_tests(tree):
+            generated = _has_generated_inputs(test, imports)
             findings.extend(
                 Diagnostic(
                     path=path,
@@ -274,7 +388,9 @@ class NegativeOnlyHttpStatusAssertion(Rule):
                     ),
                 )
                 for node in _test_nodes(test)
-                if isinstance(node, ast.Assert) and _negative_only(node.test, imports)
+                if isinstance(node, ast.Assert)
+                and _negative_only(node.test, imports)
+                and (not generated or _asserts_literal_request(node, test))
             )
         findings.sort(key=lambda finding: (finding.line, finding.col))
         return findings
