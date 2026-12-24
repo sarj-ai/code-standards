@@ -82,7 +82,7 @@ def guard_adapter(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _GuardFixt
     def git(_self: CoreIAC, *arguments: str, absent_ok: bool = False) -> str:
         assert isinstance(absent_ok, bool)
         if arguments[0] == "log":
-            return _INTRODUCTION + "\n" if state.introduced else ""
+            return f"{_INTRODUCTION} {_REVISION}\n" if state.introduced else ""
         if arguments[:2] == ("rev-parse", "--verify"):
             return _REVISION + "\n"
         if arguments[0] in {"ls-tree", "ls-files"}:
@@ -475,7 +475,7 @@ class _RecordedGuardProof:
     revision: str
     introduction: str
     calls: tuple[tuple[str, ...], ...]
-    reads: tuple[tuple[str, ...], ...]
+    reads: tuple[str, ...]
 
 
 def _record_guard_proof(tmp_path: Path, paths: Sequence[str], *, staged: bool) -> _RecordedGuardProof:
@@ -494,21 +494,17 @@ def _record_guard_proof(tmp_path: Path, paths: Sequence[str], *, staged: bool) -
     _commit(tmp_path, "Adopt guards")
     introduction = _git(tmp_path, "rev-parse", "HEAD")
     calls: list[tuple[str, ...]] = []
-    reads: list[tuple[str, ...]] = []
+    reads: list[str] = []
 
     class RecordingCoreIAC(CoreIAC):
         @override
-        def _git(self, *arguments: str, absent_ok: bool = False) -> str:
-            calls.append(arguments)
-            return super()._git(*arguments, absent_ok=absent_ok)
-
-        @override
-        def _blobs(self, names: Sequence[str]) -> tuple[str, ...]:
-            reads.append(tuple(names))
-            return super()._blobs(names)
+        def _run(self, arguments: Sequence[str], stdin: bytes | None = None) -> subprocess.CompletedProcess[bytes]:
+            calls.append(tuple(arguments))
+            reads.append((stdin or b"").decode())
+            return super()._run(arguments, stdin)
 
     assert RecordingCoreIAC(tmp_path, staged=staged).prepare() is not None
-    return _RecordedGuardProof(revision, introduction, tuple(calls), tuple(reads))
+    return _RecordedGuardProof(revision, introduction, tuple(calls), tuple(filter(None, reads)))
 
 
 @pytest.mark.parametrize(
@@ -524,10 +520,14 @@ def test_guard_provenance_batches_literal_paths(tmp_path: Path, name: str, count
     assert all(arguments[:4] == ("ls-tree", "-z", proof.revision, "--") for arguments in tree_reads)
     assert all(len(arguments) <= 68 for arguments in tree_reads)
     assert [path for arguments in tree_reads for path in arguments[4:]] == sorted(paths)
-    assert proof.calls.count(("show", f"{proof.introduction}:{CONTRACT_PATH}")) == 1
-    assert proof.calls.count(("rev-parse", "--verify", f"{proof.introduction}^1")) == 1
-    assert proof.reads[0] == tuple(f"{proof.revision}:{path}" for path in sorted(paths))
-    assert proof.reads[1:] == ((tuple(f":{path}" for path in sorted(paths)),) if staged else ())
+    index = [f":{path}" for path in (CONTRACT_PATH, ".sarj-standards.toml", *sorted(paths))] if staged else []
+    names = [
+        f"{proof.introduction}:{CONTRACT_PATH}",
+        *index,
+        *(f"{proof.revision}:{path}" for path in sorted(paths)),
+    ]
+    assert proof.reads == ("".join(f"{name}\0" for name in names),)
+    assert {"show", "rev-parse"}.isdisjoint(arguments[0] for arguments in proof.calls[1:])
 
 
 @pytest.mark.parametrize("kind", ["symlink", "directory", "missing"])

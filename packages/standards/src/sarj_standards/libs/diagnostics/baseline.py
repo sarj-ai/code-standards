@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import ast
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from functools import partial
 from hashlib import sha256
 from itertools import chain
 import json
@@ -181,20 +183,37 @@ def _read_changed_scope(
         return completed.stdout
 
     try:
-        changes = _changed_paths(read("--raw", "--no-abbrev", "-z", "--"))
-        affected = changes.paths & frozenset(selected) if selected and not changes.renamed else changes.paths
-        pathspecs = sorted(affected) if selected and not changes.renamed else ()
-        patch = (
-            read("--unified=0", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--", *pathspecs)
-            if affected
-            else b""
-        )
+        patch = _read_patch(root, read, selected, overlap=context is None)
         initial_import.validate(root, context, staged=staged)
     except OSError, ValueError, subprocess.SubprocessError:
         return UnavailableChangedLines()
     return _changed_lines_from_patch(
-        patch.decode("utf-8", errors="surrogateescape"), affected, changes.identical_renames
+        patch.content.decode("utf-8", errors="surrogateescape"), patch.paths, patch.identical_renames
     )
+
+
+@dataclass(frozen=True, slots=True)
+class _ChangedPatch:
+    paths: frozenset[str]
+    identical_renames: frozenset[str]
+    content: bytes
+
+
+def _read_patch(root: Path, read: Callable[..., bytes], selected: tuple[str, ...], *, overlap: bool) -> _ChangedPatch:
+    patch = partial(read, "--unified=0", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--")
+    expected = [path for path in selected if (root / path).is_file()] if overlap else []
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="changed-lines") as worker:
+        early = worker.submit(patch, *expected) if expected else None
+        changes = _changed_paths(read("--raw", "--no-abbrev", "-z", "--"))
+        scoped = bool(selected) and not changes.renamed
+        paths = changes.paths & frozenset(selected) if scoped else changes.paths
+        if not paths:
+            content = b""
+        elif early is not None and scoped and paths.issubset(expected) and early.exception() is None:
+            content = early.result()
+        else:
+            content = patch(*(sorted(paths) if scoped else ()))
+    return _ChangedPatch(paths, changes.identical_renames, content)
 
 
 def _changed_paths(payload: bytes) -> _ChangedPaths:
