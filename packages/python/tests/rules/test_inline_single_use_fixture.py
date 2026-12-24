@@ -11,7 +11,7 @@ from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint._fixes import apply_fixes
-from sarj_python_lint.autofix import fix_source
+from sarj_python_lint.autofix import fix_paths, fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.inline_single_use_fixture import InlineSingleUseFixture
@@ -119,6 +119,192 @@ _BORROWED = (
 _SUBJECT = (
     "import pytest\nfrom app.services import Store\n\n@pytest.fixture\ndef store() -> Store:\n    return Store()\n\n"
     "def test_read(store: Store) -> None:\n    assert store.read() == 1\n"
+)
+
+
+_USES_INVOICE = (
+    "import pytest\n\n" + _FIXTURE + "def test_total(order, invoice):\n    assert invoice['total'] == order['total']\n"
+)
+_INVOICE = "import pytest\n\n@pytest.fixture\ndef invoice(order):\n    return dict(order)\n"
+_CHAIN = (
+    _INVOICE.replace("def invoice(order)", "def bill(order)")
+    + "\n@pytest.fixture\ndef invoice(bill):\n    return bill\n"
+)
+_PLUGIN = "pytest_plugins = ('tests.shared',)\n"
+_READS_INVOICE = "def test_invoice(invoice):\n    assert invoice['total'] == 0\n"
+_EXTENDS = _INVOICE.replace("(order)", "(invoice)")
+_PLAIN = _INVOICE.replace("(order)", "()", 1).replace("dict(order)", "{'total': 0}")
+_HIDING_CLASS = (
+    "\nclass TestOther:\n    @pytest.fixture\n    def invoice(self):\n        return {'total': 2}\n\n"
+    "    def test_a(self, invoice):\n        assert invoice\n\n    def test_b(self, invoice):\n        assert invoice\n"
+)
+_AUTOUSE = _INVOICE.replace("fixture\n", "fixture(autouse=True)\n")
+
+
+@dataclass(frozen=True, slots=True)
+class _SharedCase:
+    case_id: str
+    files: dict[str, str]
+    findings: int
+    source: str = _USES_INVOICE
+
+
+SHARED_CASES = (
+    _SharedCase("same-folder", {"tests/orders/conftest.py": _INVOICE}, 0),
+    _SharedCase("parent-folder", {"tests/conftest.py": _INVOICE}, 0),
+    _SharedCase("through-another-fixture", {"tests/conftest.py": _CHAIN}, 0),
+    _SharedCase(
+        "across-conftests",
+        {
+            "tests/conftest.py": _CHAIN.split("\n@pytest.fixture\ndef invoice")[0],
+            "tests/orders/conftest.py": _INVOICE.replace("order", "bill"),
+        },
+        0,
+    ),
+    _SharedCase("autouse", {"tests/conftest.py": _AUTOUSE}, 0, _BASE),
+    _SharedCase(
+        "usefixtures",
+        {"tests/conftest.py": _INVOICE},
+        0,
+        _BASE.replace("def test_total", "@pytest.mark.usefixtures('invoice')\ndef test_total"),
+    ),
+    _SharedCase("conftest-also-defines-it", {"tests/conftest.py": _INVOICE + "\n" + _FIXTURE}, 0),
+    _SharedCase("plugin", {"tests/__init__.py": "", "tests/shared.py": _INVOICE, "tests/conftest.py": _PLUGIN}, 0),
+    _SharedCase(
+        "plugin-of-a-plugin",
+        {
+            "tests/__init__.py": "",
+            "tests/bills.py": _INVOICE,
+            "tests/shared.py": _PLUGIN.replace("shared", "bills"),
+            "tests/conftest.py": _PLUGIN.replace("('tests.shared',)", "'tests.shared'"),
+        },
+        0,
+    ),
+    _SharedCase("unregistered-module", {"tests/__init__.py": "", "tests/shared.py": _INVOICE}, 1),
+    _SharedCase("read-for-another-test", {"tests/conftest.py": _INVOICE}, 0, _BASE + _READS_INVOICE),
+    _SharedCase(
+        "nearer-conftest-extends-the-reader", {"tests/conftest.py": _INVOICE, "tests/orders/conftest.py": _EXTENDS}, 0
+    ),
+    _SharedCase(
+        "module-extends-the-reader",
+        {"tests/conftest.py": _INVOICE},
+        0,
+        _USES_INVOICE + "\n" + _EXTENDS.removeprefix("import pytest\n\n"),
+    ),
+    _SharedCase("another-class-hides-the-reader", {"tests/conftest.py": _INVOICE}, 0, _USES_INVOICE + _HIDING_CLASS),
+    _SharedCase(
+        "autouse-by-its-outer-definition",
+        {
+            "tests/conftest.py": _AUTOUSE.replace("(order)", "()").replace("dict(order)", "{}"),
+            "tests/orders/conftest.py": _INVOICE,
+        },
+        0,
+        _BASE,
+    ),
+    _SharedCase(
+        "last-plugin-wins",
+        {
+            "tests/__init__.py": "",
+            "tests/first.py": _PLAIN,
+            "tests/second.py": _INVOICE,
+            "tests/conftest.py": "pytest_plugins = 'tests.first,tests.second'\n",
+        },
+        0,
+    ),
+    _SharedCase(
+        "getfixturevalue",
+        {"tests/conftest.py": _INVOICE},
+        0,
+        _BASE + "def test_lookup(request):\n    request.getfixturevalue('invoice')\n",
+    ),
+    _SharedCase(
+        "imported-by-conftest",
+        {
+            "tests/__init__.py": "",
+            "tests/shared.py": _INVOICE,
+            "tests/conftest.py": "from tests.shared import invoice\n",
+        },
+        0,
+    ),
+    _SharedCase(
+        "imported-by-the-module",
+        {"tests/__init__.py": "", "tests/shared.py": _INVOICE},
+        0,
+        "from tests.shared import invoice\n" + _USES_INVOICE,
+    ),
+    _SharedCase(
+        "name-in-an-unrelated-string",
+        {"tests/conftest.py": _INVOICE},
+        1,
+        _BASE.replace("'total': 0", "'total': 0, 'kind': 'invoice'"),
+    ),
+    _SharedCase(
+        "reader-replaced-by-parametrize",
+        {"tests/conftest.py": _INVOICE},
+        1,
+        _USES_INVOICE.replace("def test_total", "@pytest.mark.parametrize('invoice', [{'total': 0}])\ndef test_total"),
+    ),
+    _SharedCase(
+        "reader-parametrized-indirectly",
+        {"tests/conftest.py": _INVOICE},
+        0,
+        _USES_INVOICE.replace(
+            "def test_total", "@pytest.mark.parametrize('invoice', [1], indirect=True)\ndef test_total"
+        ),
+    ),
+    _SharedCase(
+        "defaulted-parameter-is-not-injected", {"tests/conftest.py": _INVOICE.replace("(order)", "(order=())", 1)}, 1
+    ),
+    _SharedCase(
+        "first-plugin-is-hidden",
+        {
+            "tests/__init__.py": "",
+            "tests/first.py": _INVOICE,
+            "tests/second.py": _PLAIN,
+            "tests/conftest.py": "pytest_plugins = ['tests.first', 'tests.second']\n",
+        },
+        1,
+    ),
+    _SharedCase(
+        "switches-an-autouse-fixture-off",
+        {"tests/conftest.py": "import pytest\n\n" + _FIXTURE.replace("fixture\n", "fixture(autouse=True)\n")},
+        0,
+        _BASE,
+    ),
+    _SharedCase(
+        "re-exported-by-a-package",
+        {
+            "tests/__init__.py": "",
+            "tests/shared/__init__.py": "from .bills import invoice\n",
+            "tests/shared/bills.py": _INVOICE,
+            "tests/conftest.py": "from tests.shared import invoice\n",
+        },
+        0,
+    ),
+    _SharedCase(
+        "imported-under-another-name",
+        {
+            "tests/__init__.py": "",
+            "tests/shared.py": _INVOICE,
+            "tests/conftest.py": "from tests.shared import invoice as bill\n",
+        },
+        0,
+        _USES_INVOICE.replace("invoice", "bill"),
+    ),
+    _SharedCase("other-folder", {"tests/billing/conftest.py": _INVOICE}, 1),
+    _SharedCase("unused-by-the-test", {"tests/conftest.py": _INVOICE}, 1, _BASE),
+    _SharedCase("only-defined-in-conftest", {"tests/conftest.py": "import pytest\n\n" + _FIXTURE}, 1),
+    _SharedCase("other-input", {"tests/conftest.py": _INVOICE.replace("order", "customer")}, 1),
+    _SharedCase(
+        "hidden-by-a-nearer-conftest",
+        {
+            "tests/conftest.py": _INVOICE,
+            "tests/orders/conftest.py": _INVOICE.replace("(order)", "()").replace("dict(order)", "{'total': 0}"),
+        },
+        1,
+    ),
+    _SharedCase("not-a-fixture", {"tests/conftest.py": _INVOICE.replace("@pytest.fixture\n", "")}, 1),
+    _SharedCase("parent-extends-the-name", {"tests/conftest.py": _INVOICE.replace("def invoice", "def order")}, 1),
 )
 
 
@@ -454,6 +640,29 @@ def test_reports_the_fixture_definition_as_an_error() -> None:
 @pytest.mark.parametrize("path", ["tests/conftest.py", "testing/test_orders.py", "tests/orders.py"])
 def test_shared_and_non_test_modules_are_outside_scope(path: str) -> None:
     assert InlineSingleUseFixture().check(Path(path), _BASE) == []
+
+
+@pytest.mark.parametrize("case", SHARED_CASES, ids=tuple(case.case_id for case in SHARED_CASES))
+def test_a_fixture_that_a_shared_fixture_reads_stays(case: _SharedCase, tmp_path: Path) -> None:
+    path = tmp_path / "tests" / "orders" / "test_orders.py"
+    sources = {path: case.source, **{tmp_path / name: source for name, source in case.files.items()}}
+    for target, source in sources.items():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(source, encoding="utf-8")
+    (tmp_path / "pyproject.toml").touch()
+    session = AnalysisSession()
+    session.project = ProjectIndexSet.build([path], {path: case.source})
+    findings = InlineSingleUseFixture().check_context(PythonFileContext(path, case.source, session=session))
+    assert len(findings) == case.findings
+
+
+@pytest.mark.parametrize(("conftest", "changed"), [(_AUTOUSE, 0), (_AUTOUSE.replace("order", "customer"), 1)])
+def test_the_fixer_reads_the_conftest_on_disk(tmp_path: Path, conftest: str, changed: int) -> None:
+    path = tmp_path / "test_orders.py"
+    path.write_text(_BASE, encoding="utf-8")
+    (tmp_path / "conftest.py").write_text(conftest, encoding="utf-8")
+    (tmp_path / "pyproject.toml").touch()
+    assert fix_paths([path], rule_ids=[_RULE_ID]) == changed
 
 
 @pytest.mark.parametrize("case", AUTOFIX_CASES, ids=tuple(case.case_id for case in AUTOFIX_CASES))

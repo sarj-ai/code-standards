@@ -21532,8 +21532,46 @@
       "optionsSchemaSource": null
     },
     "python:inline-single-use-fixture": {
-      "sourceSha256": "6ac2696a7fbb3e368b4895f291547b315ee2b6fe0873c26051a36ae498746c8c",
+      "sourceSha256": "032affdbbd1168b693ab6d7251fd4a9c5c81c565896094834b15a530db24efcc",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/conftest.py",
+              "source": "import pytest\n\n\n@pytest.fixture\ndef invoice():\n    return dict(paid=False)\n"
+            },
+            {
+              "path": "tests/test_orders.py",
+              "source": "import pytest\n\n\n@pytest.fixture\ndef order():\n    return dict(total=0)\n\n\ndef test_unpaid_order(order, invoice):\n    assert invoice != order\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_orders.py",
+          "id": "fixture-not-read-by-conftest",
+          "outcome": "reject",
+          "scenarioId": "conftest-override",
+          "title": "The shared fixture the test uses does not read the module's version"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/conftest.py",
+              "source": "import pytest\n\n\n@pytest.fixture\ndef invoice(order):\n    return dict(order, paid=False)\n"
+            },
+            {
+              "path": "tests/test_orders.py",
+              "source": "import pytest\n\n\n@pytest.fixture\ndef order():\n    return dict(total=0)\n\n\ndef test_unpaid_order(order, invoice):\n    assert invoice != order\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_orders.py",
+          "id": "fixture-read-by-conftest",
+          "outcome": "accept",
+          "scenarioId": "conftest-override",
+          "title": "A shared fixture receives the module's version"
+        },
         {
           "expectedCount": 1,
           "files": [
