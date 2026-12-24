@@ -63,7 +63,7 @@ from sarj_standards.libs.adoption.configs import (
 from sarj_standards.libs.diagnostics import baseline as diagnostic_baseline
 from sarj_standards.libs.json_boundary import parse_json, parse_json_documents, parse_unique_json
 from sarj_standards.libs.linting import directive_formatter, native_byte_bridge, oxlint, oxlint_directives
-from sarj_standards.libs.release import metadata_verification, retirement
+from sarj_standards.libs.release import base_movement, metadata_verification, retirement
 from sarj_standards.libs.release.verification_process import BaseWatch
 from sarj_standards.libs.repository import ledger as rule_ledger, rule_catalog_artifact
 from sarj_standards.libs.result import Failure, Result, Success
@@ -80,7 +80,7 @@ _BINARY_PROBE_BYTES = 8_192
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Sequence
+    from collections.abc import Callable, Collection, Generator, Sequence
 
     from pydantic import JsonValue
 
@@ -100,6 +100,7 @@ WORKFLOW_RUNNERS = frozenset(
 )
 MAX_CONCURRENT_CONSUMERS = 16
 BASE_WATCH_POLL_SECONDS = 10
+MAX_REPORTED_UPGRADE_INPUTS = 5
 MAX_CONSUMER_TIMINGS = 32
 CONSUMER_TIMING = re.compile(r"^\[verify\] pnpm [A-Za-z0-9@:/._ -]{1,160}: [0-9]+(?:\.[0-9]+)?s \(exit [0-9]{1,3}\)$")
 SUPPORTS_VERIFICATION_PROCESS_GROUPS = os.name == "posix"
@@ -749,10 +750,22 @@ def desired_version(body: str) -> str:
         raise RolloutError(msg) from exc
 
 
+ROLLOUT_DOWNGRADE_DETAIL = "refusing rollout downgrade"
+
+
 def reject_rollout_downgrade(current: str, requested: str) -> None:
     if Version(validate_version(current)) > Version(validate_version(requested)):
-        msg = f"refusing rollout downgrade from Standards {current} to {requested}"
+        msg = f"{ROLLOUT_DOWNGRADE_DETAIL} from Standards {current} to {requested}"
         raise RolloutError(msg)
+
+
+def includes_release(adopted: str | None, requested: str) -> bool:
+    if adopted is None:
+        return False
+    try:
+        return Version(adopted) >= Version(requested)
+    except InvalidVersion:
+        return False
 
 
 def stdout(result: subprocess.CompletedProcess[str]) -> str:
@@ -1127,10 +1140,22 @@ def failed_verification_outcome(consumer: Consumer, pull: Mapping[str, object], 
 
 
 def status_one(consumer: Consumer, version: str, runner: CommandRunner) -> Outcome:
+    outcome = _managed_status(consumer, version, runner)
+    unneeded_pull = outcome.url and (
+        outcome.state is OutcomeState.MISSING
+        or outcome.detail == VERIFICATION_RETRY_DETAIL
+        or outcome.detail.startswith(ROLLOUT_DOWNGRADE_DETAIL)
+    )
+    if unneeded_pull and includes_release(manifest_version(base_manifest(consumer, runner) or ""), version):
+        return Outcome(consumer, AlreadyCurrent())
+    return outcome
+
+
+def _managed_status(consumer: Consumer, version: str, runner: CommandRunner) -> Outcome:
     pull = pull_request(consumer, version, runner)
     if pull is None:
         adopted = manifest_version(base_manifest(consumer, runner) or "")
-        if adopted == version:
+        if includes_release(adopted, version):
             return Outcome(consumer, AlreadyCurrent())
         if (declined := closed_rollout_decline(consumer, version, runner)) is not None:
             return declined
@@ -1804,33 +1829,87 @@ def managed_tree_provenance_matches(message: object, tree_sha: object) -> bool:
     return message.startswith(BOT_COMMIT_PREFIX) and MANAGED_TRAILER in message and declared_trees == [tree_sha]
 
 
+def base_movement_restart_reason(
+    consumer: Consumer,
+    expected_sha: str,
+    live_sha: str,
+    runner: CommandRunner,
+    *,
+    upgrade_paths: Collection[str],
+) -> Result[str | None, str]:
+    comparison = runner.run(
+        (
+            "gh",
+            "api",
+            f"repos/{consumer.repository}/compare/{expected_sha}...{live_sha}",
+            "--jq",
+            base_movement.COMPARE_PROJECTION,
+        ),
+        check=False,
+    )
+    if comparison.returncode != 0:
+        return Failure("the changes between both bases could not be read")
+    match base_movement.forward_changed_paths(comparison.stdout):
+        case Failure(error):
+            return Success(error)
+        case Success(moved):
+            touched = base_movement.paths_requiring_restart(
+                moved, upgrade_paths=upgrade_paths, upgrade_names=MANAGED_ROLLOUT_NAMES | {MANIFEST}
+            )
+            return Success(
+                f"it changed upgrade inputs: {', '.join(touched[:MAX_REPORTED_UPGRADE_INPUTS])}" if touched else None
+            )
+
+
+def _assert_base_movement_is_unrelated(
+    consumer: Consumer,
+    expected_sha: str,
+    live_sha: str,
+    runner: CommandRunner,
+    *,
+    phase: str,
+    upgrade_paths: Collection[str],
+) -> None:
+    if live_sha == expected_sha:
+        return
+    match base_movement_restart_reason(consumer, expected_sha, live_sha, runner, upgrade_paths=upgrade_paths):
+        case Success(reason) | Failure(reason):
+            restart_reason = reason
+    if restart_reason is None:
+        progress(consumer, f"keeping base {expected_sha}: {live_sha} changed no upgrade input")
+        return
+    msg = (
+        f"{consumer.name}: consumer base moved from {expected_sha} to {live_sha} {phase} verification; "
+        f"{restart_reason}; reconcile will retry from the refreshed base"
+    )
+    raise ConsumerBaseMovedError(msg)
+
+
 def assert_consumer_base_unchanged(
     repo: Path,
     consumer: Consumer,
     expected_sha: str,
     runner: CommandRunner,
+    *,
+    upgrade_paths: Collection[str],
 ) -> None:
     runner.run(("git", "fetch", "origin", consumer.branch), cwd=repo)
     live_sha = stdout(runner.run(("git", "rev-parse", "FETCH_HEAD"), cwd=repo))
     if re.fullmatch(r"[0-9a-f]{40}", live_sha) is None:
         msg = f"{consumer.name}: refreshed consumer base did not resolve to a full commit SHA"
         raise RolloutError(msg)
-    if live_sha != expected_sha:
-        msg = (
-            f"{consumer.name}: consumer base moved from {expected_sha} to {live_sha} during verification; "
-            "reconcile will retry from the refreshed base"
-        )
-        raise ConsumerBaseMovedError(msg)
+    _assert_base_movement_is_unrelated(
+        consumer, expected_sha, live_sha, runner, phase="during", upgrade_paths=upgrade_paths
+    )
 
 
-def assert_consumer_base_current(consumer: Consumer, expected_sha: str, runner: CommandRunner) -> None:
+def assert_consumer_base_current(
+    consumer: Consumer, expected_sha: str, runner: CommandRunner, *, upgrade_paths: Collection[str]
+) -> None:
     current_sha = _require_success(live_consumer_base_sha(consumer, runner))
-    if current_sha != expected_sha:
-        msg = (
-            f"{consumer.name}: consumer base moved from {expected_sha} to {current_sha} before verification; "
-            "reconcile will retry from the refreshed base"
-        )
-        raise ConsumerBaseMovedError(msg)
+    _assert_base_movement_is_unrelated(
+        consumer, expected_sha, current_sha, runner, phase="before", upgrade_paths=upgrade_paths
+    )
 
 
 def unauthenticated_environment() -> dict[str, str]:
@@ -2421,7 +2500,9 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
         failures: list[str] = []
         directive_rewrites = _NO_DIRECTIVE_REWRITES
         report("updating bundle and dependencies")
-        with consumer_work_runner(consumer, runner, base_sha, phase="preparation") as candidate_runner:
+        with consumer_work_runner(
+            consumer, runner, base_sha, phase="preparation", upgrade_paths=allowed_paths
+        ) as candidate_runner:
             try:
                 update_consumer_bundle(
                     repo,
@@ -2451,7 +2532,7 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
             repository_baselines = repository_baseline_migration(
                 repo, previous_repository_baseline, previous_repository_manifest, retired_fingerprints
             )
-            assert_consumer_base_current(consumer, base_sha, runner)
+            assert_consumer_base_current(consumer, base_sha, runner, upgrade_paths=allowed_paths)
             report("bootstrapping consumer and checking baseline state")
             baseline_rules = rollout_baseline_rules(
                 consumer,
@@ -2535,7 +2616,7 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
         if bootstrap is not None:
             failures.append("consumer bootstrap failed:\n" + verification_detail(bootstrap))
         else:
-            assert_consumer_base_current(consumer, base_sha, runner)
+            assert_consumer_base_current(consumer, base_sha, runner, upgrade_paths=allowed_paths)
             report("verifying candidate patch")
             verification_failure_detail = _verify_rollout_patch(
                 consumer,
@@ -2582,7 +2663,14 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
         report("validating and pushing managed head")
         assert_preserved_baselines(repo, preserved)
         pushed_head_sha = push_rollout_head(
-            repo, consumer, preparation, base_sha, runner, version=version, environment=unauthenticated
+            repo,
+            consumer,
+            preparation,
+            base_sha,
+            runner,
+            version=version,
+            environment=unauthenticated,
+            upgrade_paths=allowed_paths.union(branch_paths),
         )
     report("publishing pull request")
     return _publish_rollout_pull(
@@ -2668,6 +2756,7 @@ def push_rollout_head(
     *,
     version: str,
     environment: Mapping[str, str],
+    upgrade_paths: Collection[str],
 ) -> str:
     declined = closed_rollout_decline(consumer, version, runner)
     if declined is not None:
@@ -2681,7 +2770,7 @@ def push_rollout_head(
         ):
             msg = f"{consumer.name}: {declined.detail}: {declined.url}"
             raise RolloutError(msg)
-    assert_consumer_base_unchanged(repo, consumer, base_sha, runner)
+    assert_consumer_base_unchanged(repo, consumer, base_sha, runner, upgrade_paths=upgrade_paths)
     head_sha = stdout(runner.run(("git", "rev-parse", "HEAD"), cwd=repo))
     if re.fullmatch(r"[0-9a-f]{40}", head_sha) is None:
         msg = f"{consumer.name}: managed rollout head did not resolve to a full commit SHA"
@@ -3450,7 +3539,9 @@ def _publish_rollout_pull(
                 url=known_pull_request_url(refreshed_url),
             ),
         )
-    if (provenance := open_pull_commit_provenance(consumer, refreshed_pull, runner)) is not None:
+    if (
+        provenance := _published_provenance(consumer, refreshed_pull, runner, verified=not verification_failure)
+    ) is not None:
         return provenance
     url = pull_request_url(refreshed_url)
     if consumer.auto_merge and not verification_failure:
@@ -3461,6 +3552,15 @@ def _publish_rollout_pull(
             RolloutBlocked(f"{VERIFICATION_FAILED_DETAIL}; PR opened for remediation", url=known_pull_request_url(url)),
         )
     return Outcome(consumer, PullRequestOpen(pull_request_url(url)))
+
+
+def _published_provenance(
+    consumer: Consumer, pull: Mapping[str, object], runner: CommandRunner, *, verified: bool
+) -> Outcome | None:
+    provenance = open_pull_commit_provenance(consumer, pull, runner)
+    if provenance is not None and provenance.state is OutcomeState.MISSING and not verified:
+        return None
+    return provenance
 
 
 def _enable_auto_merge(consumer: Consumer, runner: CommandRunner, url: PullRequestUrl, *, pushed_head_sha: str) -> None:
@@ -3757,7 +3857,9 @@ def _verify_rollout_patch(
         started = monotonic()
         verification: subprocess.CompletedProcess[str] | None = None
         try:
-            with consumer_verification_runner(consumer, runner, base_sha) as verification_runner:
+            with consumer_verification_runner(
+                consumer, runner, base_sha, upgrade_paths=allowed_paths
+            ) as verification_runner:
                 verification = run_consumer_verification(
                     consumer,
                     repo,
@@ -3802,14 +3904,16 @@ def _verify_rollout_patch(
 
 
 @contextmanager
-def consumer_verification_runner(consumer: Consumer, runner: CommandRunner, base_sha: str) -> Generator[CommandRunner]:
-    with consumer_work_runner(consumer, runner, base_sha, phase="verification") as watched:
+def consumer_verification_runner(
+    consumer: Consumer, runner: CommandRunner, base_sha: str, *, upgrade_paths: Collection[str]
+) -> Generator[CommandRunner]:
+    with consumer_work_runner(consumer, runner, base_sha, phase="verification", upgrade_paths=upgrade_paths) as watched:
         yield watched
 
 
 @contextmanager
 def consumer_work_runner(
-    consumer: Consumer, runner: CommandRunner, base_sha: str, *, phase: str
+    consumer: Consumer, runner: CommandRunner, base_sha: str, *, phase: str, upgrade_paths: Collection[str]
 ) -> Generator[CommandRunner]:
     if not isinstance(runner, SubprocessRunner) or not SUPPORTS_VERIFICATION_PROCESS_GROUPS:
         yield runner
@@ -3817,7 +3921,7 @@ def consumer_work_runner(
     poll_runner = replace(runner, command_timeout=min(runner.command_timeout, 10))
     watched = BaseWatch(
         base_sha,
-        partial(_read_watched_consumer_base, consumer, poll_runner),
+        partial(_read_watched_consumer_base, consumer, poll_runner, base_sha, upgrade_paths=upgrade_paths),
         runner.command_timeout,
         poll_interval=BASE_WATCH_POLL_SECONDS,
         phase=phase,
@@ -3843,14 +3947,26 @@ def _movement_detail(consumer: Consumer, base_sha: str, watched: BaseWatch, phas
     )
 
 
-def _read_watched_consumer_base(consumer: Consumer, runner: CommandRunner) -> str | None:
+def _read_watched_consumer_base(
+    consumer: Consumer, runner: CommandRunner, base_sha: str, *, upgrade_paths: Collection[str]
+) -> str | None:
     try:
-        base = live_consumer_base_sha(consumer, runner)
-    except (OSError, RolloutError) as exc:
-        base = Failure(str(exc))
-    match base:
-        case Success(sha):
-            return sha
+        match live_consumer_base_sha(consumer, runner):
+            case Failure():
+                return None
+            case Success(live_sha) if live_sha == base_sha:
+                return base_sha
+            case Success(live_sha):
+                movement = base_movement_restart_reason(
+                    consumer, base_sha, live_sha, runner, upgrade_paths=upgrade_paths
+                )
+    except OSError, RolloutError:
+        return None
+    match movement:
+        case Success(None):
+            return base_sha
+        case Success():
+            return live_sha
         case Failure():
             return None
 

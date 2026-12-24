@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 import json
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
-from typing import TypeGuard
+from typing import TYPE_CHECKING, TypeGuard
 
 from pydantic import RootModel
 import pytest
@@ -16,6 +17,10 @@ import yaml
 
 from sarj_standards.libs.release.process import credential_free_environment
 from sarj_standards.libs.typed_containers import is_object_mapping
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
@@ -210,8 +215,8 @@ def test_release_tags_dispatches_rollout_from_the_immutable_release_tag() -> Non
     assert 'version="${STANDARDS_TAG#standards-v}"' in command
     assert "gh workflow run standards-rollout.yml" in command
     assert '--repo "$GITHUB_REPOSITORY"' in command
-    assert '--ref "$STANDARDS_TAG"' in command
-    assert '-f version="$version"' in command
+    assert '--ref "standards-v$upgrade"' in command
+    assert '-f version="$upgrade"' in command
 
 
 @pytest.mark.parametrize(
@@ -242,7 +247,7 @@ def test_publication_preserves_active_controllers_without_duplicate_dispatch(
         tmp_path,
         ACTIVE_RUNS=json.dumps(records),
         ROLLOUT_JOBS=json.dumps(jobs),
-        STANDARDS_TAG="standards-v8.38.4",
+        STANDARDS_TAG="standards-v8.40.0",
     )
 
     recorder.environment.update(_dispatch_step_environment("e" * 40))
@@ -254,10 +259,38 @@ def test_publication_preserves_active_controllers_without_duplicate_dispatch(
     assert bool(mutations) is dispatch
     assert not any(command[:3] == ["gh", "run", "cancel"] for command in commands)
     if dispatch:
-        assert mutations[0][-4:] == ["-f", "version=8.38.4", "-f", "preserve_baselines=true"]
+        assert mutations[0][mutations[0].index("--ref") + 1] == "standards-v8.39.0"
+        assert mutations[0][-4:] == ["-f", "version=8.39.0", "-f", "preserve_baselines=true"]
     concurrency = _workflow()["concurrency"]
     assert _is_object(concurrency)
     assert concurrency["cancel-in-progress"] == "false"
+
+
+@pytest.mark.parametrize(
+    ("created", "dispatched"),
+    [
+        (datetime(2026, 12, 7, 19, 13, 37, tzinfo=UTC), True),
+        (datetime.now(UTC) - timedelta(hours=25), True),
+        (datetime.now(UTC) - timedelta(hours=23), False),
+    ],
+    ids=["recorded-queued-without-jobs", "older-than-a-day", "within-a-day"],
+)
+def test_an_abandoned_run_does_not_hold_back_the_next_rollout(
+    tmp_path: Path, created: datetime, *, dispatched: bool
+) -> None:
+    run = {
+        "databaseId": 47_899_669_368,
+        "status": "queued",
+        "attempt": 1,
+        "createdAt": created.strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    recorder = _rollout_recorder(tmp_path, ACTIVE_RUNS=json.dumps([run]), STANDARDS_TAG="standards-v8.40.0")
+
+    result = _run_rollout("dispatch-standards-rollout.sh", recorder.environment)
+
+    assert result.returncode == 0, result.stderr
+    commands = _recorded_commands(recorder.commands)
+    assert any(command[:3] == ["gh", "workflow", "run"] for command in commands) is dispatched
 
 
 @pytest.mark.parametrize("failure", ["list", "jobs"])
@@ -267,7 +300,7 @@ def test_publication_does_not_dispatch_when_running_job_metadata_is_unavailable(
         ACTIVE_RUNS='[{"databaseId":17,"status":"in_progress","attempt":1}]',
         GH_LIST_STATUS="17" if failure == "list" else "0",
         GH_JOBS_STATUS="19" if failure == "jobs" else "0",
-        STANDARDS_TAG="standards-v8.38.4",
+        STANDARDS_TAG="standards-v8.40.0",
     )
 
     assert _run_rollout("dispatch-standards-rollout.sh", recorder.environment).returncode != 0
@@ -294,7 +327,7 @@ def _dispatch_step_environment(published: str) -> dict[str, str]:
     assert _is_object(step_environment)
     context = {
         "${{ github.token }}": "fixture-token",
-        "${{ needs.preflight.outputs.standards_tag }}": "standards-v8.38.4",
+        "${{ needs.preflight.outputs.standards_tag }}": "standards-v8.40.0",
         "${{ github.event.workflow_run.head_sha }}": published,
     }
     environment: dict[str, str] = {}
@@ -308,6 +341,10 @@ def _dispatch_step_environment(published: str) -> dict[str, str]:
 class _RolloutRecorder:
     environment: dict[str, str]
     commands: Path
+
+
+def _package_index(*versions: str, yanked: Sequence[str] = ()) -> str:
+    return json.dumps({"releases": {version: [{"yanked": version in yanked}] for version in versions}})
 
 
 def _rollout_recorder(tmp_path: Path, **values: str) -> _RolloutRecorder:
@@ -326,8 +363,9 @@ name = Path(sys.argv[0]).name
 args = sys.argv[1:]
 with Path(os.environ["RECORDS"]).open("a") as stream:
     stream.write(json.dumps([name, *args]) + "\n")
-if name == "uvx":
-    print("code-standards " + os.environ.get("PUBLISHED_VERSION", "8.39.0"))
+if name == "curl":
+    print(os.environ.get("PACKAGE_INDEX", '{"releases": {}}'))
+    sys.exit(int(os.environ.get("CURL_STATUS", "0")))
 elif name == "uv":
     if "--github-output" in args:
         Path(args[args.index("--github-output") + 1]).write_text(os.environ.get("MATRIX_OUTPUT", "consumers=[]\n"))
@@ -360,7 +398,7 @@ elif name == "sha256sum" and "--check" not in args:
         encoding="utf-8",
     )
     runner.chmod(0o755)
-    for name in ("uv", "uvx", "git", "gh", "sha256sum"):
+    for name in ("uv", "curl", "git", "gh", "sha256sum"):
         (binary / name).symlink_to(runner)
     output = tmp_path / "outputs"
     output.touch()
@@ -380,6 +418,7 @@ elif name == "sha256sum" and "--check" not in args:
         "GH_TOKEN": "fixture-token",
         "REGISTRY_TOML": "fixture registry\n",
         "VERSION": "8.39.0",
+        "PACKAGE_INDEX": _package_index(*(f"8.{minor}.0" for minor in range(20, 40))),
         **values,
     }
     return _RolloutRecorder(environment=environment, commands=commands)
@@ -410,42 +449,115 @@ def _recorded_commands(path: Path) -> list[list[str]]:
 @pytest.mark.parametrize(
     ("requested", "event", "expected", "status"),
     [
-        ("8.39.0", "workflow_dispatch", "8.39.0", 0),
-        ("", "schedule", "8.39.0", 0),
+        ("8.38.4", "workflow_dispatch", "8.38.4", 0),
+        ("", "schedule", "8.29.0", 0),
         ("", "workflow_dispatch", "", 2),
         ("bad; command", "workflow_dispatch", "", 2),
     ],
 )
-@pytest.mark.parametrize("runtime", ["3.14", "3.15.3"])
-def test_rollout_version_executes_only_the_schedule_lookup(
-    tmp_path: Path, requested: str, event: str, expected: str, status: int, *, runtime: str
+def test_rollout_version_looks_up_the_upgrade_release_only_for_the_schedule(
+    tmp_path: Path, requested: str, event: str, expected: str, status: int
 ) -> None:
-    recorder = _rollout_recorder(tmp_path, REQUESTED_VERSION=requested, EVENT_NAME=event, STANDARDS_PYTHON=runtime)
-    environment = recorder.environment
-    commands = recorder.commands
-    result = _run_rollout("rollout-version.sh", environment)
+    recorder = _rollout_recorder(tmp_path, REQUESTED_VERSION=requested, EVENT_NAME=event)
+
+    result = _run_rollout("rollout-version.sh", recorder.environment)
+
     assert result.returncode == status
-    assert Path(environment["GITHUB_OUTPUT"]).read_text(encoding="utf-8") == (
+    assert Path(recorder.environment["GITHUB_OUTPUT"]).read_text(encoding="utf-8") == (
         f"version={expected}\n" if expected else ""
     )
-    assert _recorded_commands(commands) == (
-        [
-            [
-                "uvx",
-                "--no-config",
-                "--isolated",
-                "--python",
-                runtime,
-                "--refresh",
-                "--from",
-                "code-standards",
-                "code-standards",
-                "--version",
-            ]
-        ]
-        if event == "schedule"
-        else []
+    assert [command[0] for command in _recorded_commands(recorder.commands)] == (
+        ["curl"] if event == "schedule" else []
     )
+
+
+@pytest.mark.parametrize(
+    ("versions", "yanked", "expected"),
+    [
+        (("9.878.0", "9.879.0", "9.880.0"), (), "9.879.0"),
+        (("9.869.0", "9.878.0", "9.879.0"), (), "9.869.0"),
+        (("9.871.0", "9.876.0", "9.883.0"), (), "9.876.0"),
+        (("9.878.0", "9.879.0", "9.880.0"), ("9.879.0",), "9.878.0"),
+        (("9.879.0", "9.879.1", "9.880.0"), (), "9.879.1"),
+        (("9.873.0", "9.874.0", "9.880.0"), (), "9.873.0"),
+        (("9.869.0", "9.874.0", "9.880.0"), (), "9.869.0"),
+        (("9.869.0", "9.879.0", "9.880.0"), ("9.879.0", "9.880.0"), "9.869.0"),
+        (("9.999.0", "9.1000.0"), (), "9.999.0"),
+        (("9.883.0", "10.0.0"), (), "9.883.0"),
+    ],
+    ids=[
+        "finished",
+        "unfinished",
+        "gaps",
+        "yanked-last",
+        "patch",
+        "broken",
+        "only-broken-skips-the-group",
+        "only-yanked-skips-the-group",
+        "numeric-order",
+        "major",
+    ],
+)
+def test_consumers_upgrade_to_the_newest_good_release_of_a_finished_group(
+    tmp_path: Path, versions: Sequence[str], yanked: Sequence[str], expected: str
+) -> None:
+    recorder = _rollout_recorder(tmp_path, PACKAGE_INDEX=_package_index(*versions, yanked=yanked))
+
+    result = _run_rollout("rollout-upgrade-release.sh", recorder.environment)
+
+    assert (result.returncode, result.stdout) == (0, f"{expected}\n"), result.stderr
+
+
+@pytest.mark.parametrize(
+    "index",
+    [
+        {"PACKAGE_INDEX": '{"releases": {}}'},
+        {"PACKAGE_INDEX": '{"releases": {"9.879.0": [{"yanked": false}]}}'},
+        {"PACKAGE_INDEX": "not json"},
+        {"CURL_STATUS": "22"},
+    ],
+    ids=["empty", "no-finished-group", "malformed", "unreachable"],
+)
+def test_a_schedule_without_an_upgrade_release_fails(tmp_path: Path, index: dict[str, str]) -> None:
+    recorder = _rollout_recorder(tmp_path, REQUESTED_VERSION="", EVENT_NAME="schedule", **index)
+
+    assert _run_rollout("rollout-version.sh", recorder.environment).returncode != 0
+    assert not Path(recorder.environment["GITHUB_OUTPUT"]).read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("published", ["8.39.0", "8.41.0"])
+def test_a_release_that_finishes_no_group_starts_no_rollout(tmp_path: Path, published: str) -> None:
+    recorder = _rollout_recorder(
+        tmp_path,
+        STANDARDS_TAG=f"standards-v{published}",
+        PACKAGE_INDEX=_package_index("8.29.0", "8.38.0", *(("8.40.0",) if published == "8.41.0" else ())),
+    )
+
+    result = _run_rollout("dispatch-standards-rollout.sh", recorder.environment)
+
+    assert result.returncode == 0, result.stderr
+    assert {command[0] for command in _recorded_commands(recorder.commands)} == {"curl"}
+
+
+def test_a_scheduled_consumer_leg_runs_the_controller_of_the_release_it_applies() -> None:
+    jobs = _workflow()["jobs"]
+    assert _is_object(jobs)
+    job = jobs["rollout"]
+    assert _is_object(job)
+    steps = job["steps"]
+    assert _is_array(steps)
+    options = {
+        str(step["uses"]).partition("@")[0]: step["with"] for step in steps if _is_object(step) and "uses" in step
+    }
+    checkout = options["actions/checkout"]
+    assert _is_object(checkout)
+    assert checkout["ref"] == (
+        "${{ github.event_name == 'schedule' && "
+        "format('refs/tags/standards-v{0}', needs.plan.outputs.version) || github.sha }}"
+    )
+    setup_uv = options["astral-sh/setup-uv"]
+    assert _is_object(setup_uv)
+    assert setup_uv["version-file"] == "packages/standards/uv.toml"
 
 
 @pytest.mark.parametrize("controller_status", [0, 17])
@@ -734,7 +846,7 @@ def test_publication_requires_the_complete_current_attempt_and_terminal_report(t
         tmp_path,
         ACTIVE_RUNS='[{"databaseId":17,"status":"in_progress","attempt":2}]',
         ROLLOUT_JOBS=jobs,
-        STANDARDS_TAG="standards-v8.38.4",
+        STANDARDS_TAG="standards-v8.40.0",
     )
 
     assert _run_rollout("dispatch-standards-rollout.sh", recorder.environment).returncode == 0
@@ -748,7 +860,7 @@ def test_publication_keeps_a_new_attempt_while_an_older_header_is_stale(tmp_path
         tmp_path,
         ACTIVE_RUNS='[{"databaseId":17,"status":"in_progress","attempt":1},{"databaseId":17,"status":"queued","attempt":2}]',
         ROLLOUT_JOBS='{"total_count":1,"jobs":[{"name":"report","status":"completed"}]}',
-        STANDARDS_TAG="standards-v8.38.4",
+        STANDARDS_TAG="standards-v8.40.0",
     )
 
     assert _run_rollout("dispatch-standards-rollout.sh", recorder.environment).returncode == 0
@@ -764,7 +876,7 @@ def test_publication_keeps_a_new_attempt_while_an_older_header_is_stale(tmp_path
     ],
 )
 def test_publication_refuses_incomplete_run_identity(tmp_path: Path, runs: str) -> None:
-    recorder = _rollout_recorder(tmp_path, ACTIVE_RUNS=runs, STANDARDS_TAG="standards-v8.38.4")
+    recorder = _rollout_recorder(tmp_path, ACTIVE_RUNS=runs, STANDARDS_TAG="standards-v8.40.0")
 
     assert _run_rollout("dispatch-standards-rollout.sh", recorder.environment).returncode != 0
     commands = _recorded_commands(recorder.commands)

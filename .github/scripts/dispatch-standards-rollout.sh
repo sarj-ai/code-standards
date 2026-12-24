@@ -5,12 +5,18 @@ if [[ -z "$version" || "$version" == "$STANDARDS_TAG" ]]; then
   echo "::error::invalid immutable Standards tag: $STANDARDS_TAG"
   exit 2
 fi
-# Preserve active controllers; scheduled reconciliation selects the new release later.
+upgrade="$(bash "${BASH_SOURCE[0]%/*}/rollout-upgrade-release.sh" "$version")"
+previous="$(bash "${BASH_SOURCE[0]%/*}/rollout-upgrade-release.sh" --before "$version")"
+if [[ "$upgrade" == "$previous" ]]; then
+  echo "$version does not finish a group of releases; consumers stay on upgrade release $upgrade"
+  exit 0
+fi
+abandoned_before="$(jq -nr 'now - 24 * 60 * 60 | todate')"
 if ! active="$(
   for state in in_progress waiting pending requested queued; do
     timeout --kill-after=5s 30s gh run list --repo "$GITHUB_REPOSITORY" --workflow standards-rollout.yml \
-      --status "$state" --limit 20 --json databaseId,status,attempt || exit "$?"
-  done | jq -sc 'if any(.[]; type != "array" or length >= 20) then error("incomplete active-rollout inventory") else add | unique_by([.databaseId, .attempt, .status]) end'
+      --status "$state" --limit 20 --json databaseId,status,attempt,createdAt || exit "$?"
+  done | jq -sc --arg abandoned_before "$abandoned_before" 'if any(.[]; type != "array" or length >= 20) then error("incomplete active-rollout inventory") else add | unique_by([.databaseId, .attempt, .status]) | map(select(.createdAt == null or .createdAt > $abandoned_before)) end'
 )"; then
   echo "::error::could not inspect active rollouts; leaving them unchanged"
   exit 1
@@ -29,11 +35,11 @@ while IFS=$'\t' read -r run_id state attempt; do
       continue
     fi
   fi
-  echo "Rollout $run_id is active; scheduled reconciliation will pick up $version"
+  echo "Rollout $run_id is active; scheduled reconciliation will pick up $upgrade"
   exit 0
 done <<<"$run_rows"
 gh workflow run standards-rollout.yml \
   --repo "$GITHUB_REPOSITORY" \
-  --ref "$STANDARDS_TAG" \
-  -f version="$version" \
+  --ref "standards-v$upgrade" \
+  -f version="$upgrade" \
   -f preserve_baselines=true

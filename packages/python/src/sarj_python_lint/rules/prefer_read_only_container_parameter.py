@@ -1,4 +1,5 @@
 import ast
+from collections import defaultdict
 from dataclasses import dataclass
 from enum import StrEnum
 from io import StringIO
@@ -18,6 +19,7 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
+from sarj_python_lint.rules._abc_import_edit import missing_abc_import
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._nullable_outcome import nullable_annotation
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -30,7 +32,7 @@ from sarj_python_lint.rules.no_erased_enum_argument import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
@@ -74,6 +76,7 @@ class _HeadImport:
 class _EligibleFix:
     target: _FindingTarget
     head_import: _HeadImport
+    import_edits: tuple[TextEdit, ...]
 
 
 _READ_ONLY_TYPE: Final[Mapping[str, _ReadOnlyType]] = {
@@ -169,6 +172,9 @@ _ANNOTATED: Final = frozenset({"typing.Annotated", "typing_extensions.Annotated"
 _FINAL_DECORATORS: Final = frozenset({"typing.final", "typing_extensions.final"})
 _ABC_MODULES: Final = frozenset({"collections.abc", "typing"})
 _BUILTIN_CONTAINERS: Final = frozenset({"list", "dict", "set"})
+_BARE_GENERICS: Final = frozenset(
+    {"dict", "frozenset", "list", "set", "tuple", "Dict", "FrozenSet", "List", "Set", "Tuple"}
+)
 _TYPE_CHECKING_NAMES: Final = frozenset({"typing.TYPE_CHECKING", "typing_extensions.TYPE_CHECKING"})
 _REFLECTION_NAMES: Final = frozenset({"__annotations__", "get_type_hints", "get_annotations"})
 _REFLECTION_QUALIFIED: Final = frozenset(
@@ -314,13 +320,19 @@ class PreferReadOnlyContainerParameter(ProjectRule):
             ),
             (
                 "The safe autofix replaces only the container head (`list` to `Sequence`, `dict` to `Mapping`, "
-                "`set` to `Collection`) when the target ABC is already imported at module level from "
+                "`set` to `Collection`). It uses the target ABC when it is already imported at module level from "
                 "`collections.abc` or `typing` (or under `TYPE_CHECKING` when `from __future__ import annotations` "
                 "is present) and unshadowed in the function scope and PEP 695 type "
-                "parameters. It applies only to module-level functions, functions nested directly in a function and only called, "
+                "parameters. When the module neither binds nor reads that name, it adds a runtime import from "
+                "`collections.abc`; it bails out when the module has no import at its top, when a comment sits in a "
+                "multi-line `collections.abc` import or directly above the only place for the new line. It applies "
+                "only to functions and methods that their module only calls, never passes as a value (a use in another "
+                "module is not seen): module-level functions, functions nested directly in a function, "
                 "`@staticmethod` methods, private methods, or methods on `@final`, private, or non-subclassed "
                 "classes; it bails out when replacing an imported container would leave an unused "
-                "import, when `__annotations__`, `get_type_hints`, `get_annotations`, or `inspect.signature` is "
+                "import, when the container is forwarded to a parameter that this run leaves mutable, when a class in the module overrides the method, when a view of the "
+                "mapping is reversed, when a type argument "
+                "is a bare `dict` or `list`, when `__annotations__`, `get_type_hints`, `get_annotations`, or `inspect.signature` is "
                 "referenced in the module, or when comments appear inside the container head span."
             ),
         ),
@@ -379,7 +391,7 @@ class PreferReadOnlyContainerParameter(ProjectRule):
         ]
         if not targets:
             return []
-        planned = _AutofixPlanner(context, reader.names, targets).fixes()
+        planned = _AutofixPlanner(context, reader.names, targets, chain).fixes()
         return [
             Diagnostic(
                 path=context.path,
@@ -427,6 +439,10 @@ class _Chain:
         self._known: dict[ast.arg, bool] = {}
         self._stack: list[ast.arg] = []
         self._lows: list[int] = []
+        self._forwards: dict[ast.arg, set[ast.arg]] = defaultdict(set)
+
+    def mutable_receivers(self, parameter: ast.arg) -> AbstractSet[ast.arg]:
+        return self._forwards.get(parameter, frozenset())
 
     def reader(self, context: PythonFileContext) -> _Reader:
         reader = _Reader(context, RuntimeNames(context), self)
@@ -443,13 +459,17 @@ class _Chain:
         reader = self._readers[context]
         if reader is None or not _reported_function(function, reader):
             return False
-        return any(
-            candidate.parameter.arg == slot.name
-            and candidate.kind is kind
-            and _reported_parameter(candidate.parameter, context)
-            and self.only_read(function, candidate, reader)
-            for candidate in _container_parameters(function, reader.names)
-        )
+        for candidate in _container_parameters(function, reader.names):
+            if (
+                candidate.parameter.arg == slot.name
+                and candidate.kind is kind
+                and _reported_parameter(candidate.parameter, context)
+                and self.only_read(function, candidate, reader)
+            ):
+                if self._stack:
+                    self._forwards[self._stack[-1]].add(candidate.parameter)
+                return True
+        return False
 
     def only_read(
         self, function: ast.FunctionDef | ast.AsyncFunctionDef, candidate: _Candidate, reader: _Reader
@@ -977,7 +997,9 @@ class _AutofixPlanner:
         context: PythonFileContext,
         names: RuntimeNames,
         targets: Sequence[_FindingTarget],
+        chain: _Chain,
     ) -> None:
+        self._chain = chain
         self._context = context
         self._names = names
         self._targets = targets
@@ -998,28 +1020,39 @@ class _AutofixPlanner:
         local_bases = _local_base_names(tree)
         provenance = self._context.resource_provenance
         eligible = [
-            _EligibleFix(target, head_import)
+            _EligibleFix(target, head_import, import_edits)
             for target in self._targets
-            if (head_import := self._eligible_head_import(target, tree, local_bases, provenance, has_future=has_future))
-            is not None
+            if (import_edits := self._import_edits(target, tree, has_future=has_future)) is not None
+            if (head_import := self._eligible_head_import(target, tree, local_bases, provenance)) is not None
         ]
+        eligible = self._consistent(eligible, provenance)
         if not eligible:
             return {}
-        rewritten_roots = frozenset(id(item.head_import.root) for item in eligible if item.head_import.root is not None)
         digest = python_source_hash(self._context.source)
         planned: dict[_FindingTarget, tuple[Fix, ...]] = {}
         for item in eligible:
-            if item.head_import.root is not None and not _retained_import_use(
-                item.head_import, self._context, provenance, rewritten_roots
-            ):
-                continue
             head = item.target.candidate.head
             if head.end_lineno is None or head.end_col_offset is None:
                 continue
             kind = item.target.candidate.kind
             edit = TextEdit(head.lineno, head.col_offset + 1, head.end_lineno, head.end_col_offset + 1, kind.value)
-            planned[item.target] = (Fix(f"Use {kind.value}", AutofixPolicy.SAFE, digest, (edit,)),)
+            planned[item.target] = (Fix(f"Use {kind.value}", AutofixPolicy.SAFE, digest, (*item.import_edits, edit)),)
         return planned
+
+    def _consistent(self, eligible: Sequence[_EligibleFix], provenance: ResourceProvenance) -> list[_EligibleFix]:
+        current = list(eligible)
+        while True:
+            roots = frozenset(id(item.head_import.root) for item in current if item.head_import.root is not None)
+            rewritten = frozenset(item.target.candidate.parameter for item in current)
+            kept = [
+                item
+                for item in current
+                if _retained_import_use(item.head_import, self._context, provenance, roots)
+                and self._chain.mutable_receivers(item.target.candidate.parameter) <= rewritten
+            ]
+            if len(kept) == len(current):
+                return kept
+            current = kept
 
     def _eligible_head_import(
         self,
@@ -1027,26 +1060,27 @@ class _AutofixPlanner:
         tree: ast.Module,
         local_bases: frozenset[str],
         provenance: ResourceProvenance,
-        *,
-        has_future: bool,
     ) -> _HeadImport | None:
         head = target.candidate.head
         if (
             head.end_lineno is None
             or head.end_col_offset is None
             or self._has_head_comment(head)
+            or _rejected_by_the_type_checker(target)
             or not _allows_autofix_owner(target.function, self._context, self._names, tree, local_bases)
-            or not _abc_available(
-                target.candidate.kind.value,
-                target.function,
-                self._context,
-                self._names,
-                tree,
-                has_future=has_future,
-            )
         ):
             return None
         return _head_import_binding(head, self._context, self._names, provenance)
+
+    def _import_edits(
+        self, target: _FindingTarget, tree: ast.Module, *, has_future: bool
+    ) -> tuple[TextEdit, ...] | None:
+        name = target.candidate.kind.value
+        if _abc_available(name, target.function, self._context, self._names, tree, has_future=has_future):
+            return ()
+        owner = _top_level_statement(target.function, self._context, tree)
+        edit = None if owner is None else missing_abc_import(name, self._context, before_line=owner.lineno)
+        return None if edit is None else (edit,)
 
     def _has_head_comment(self, head: ast.expr) -> bool:
         if head.end_lineno is None or head.end_col_offset is None or head.end_lineno == head.lineno:
@@ -1135,11 +1169,14 @@ def _allows_autofix_owner(
     local_bases: frozenset[str],
 ) -> bool:
     owner = context.parents.get(function)
-    if owner is tree:
-        return True
-    if isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef):
+    if owner is tree or isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef):
         return _only_called(function.name, context)
-    if not isinstance(owner, ast.ClassDef):
+    if (
+        not isinstance(owner, ast.ClassDef)
+        or not _only_called(function.name, context)
+        or _passed_as_attribute(function.name, context)
+        or _overridden_in_module(function.name, owner, context, local_bases)
+    ):
         return False
     if any(_is_staticmethod_decorator(decorator, names) for decorator in function.decorator_list) or _is_private_name(
         function.name
@@ -1166,6 +1203,52 @@ def _only_called(name: str, context: PythonFileContext) -> bool:
         isinstance(call := context.parents.get(read), ast.Call) and call.func is read
         for read in context.binding_inventory.reads.get(name, ())
     )
+
+
+def _passed_as_attribute(name: str, context: PythonFileContext) -> bool:
+    return any(
+        node.attr == name
+        and isinstance(node.ctx, ast.Load)
+        and not (isinstance(call := context.parents.get(node), ast.Call) and call.func is node)
+        for node in context.nodes(ast.Attribute)
+    )
+
+
+def _overridden_in_module(
+    name: str, owner: ast.ClassDef, context: PythonFileContext, local_bases: frozenset[str]
+) -> bool:
+    return owner.name in local_bases and any(
+        isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef) and member.name == name
+        for other in context.nodes(ast.ClassDef)
+        if other is not owner
+        for member in other.body
+    )
+
+
+def _rejected_by_the_type_checker(target: _FindingTarget) -> bool:
+    return _reverses_a_view(target) or _has_bare_generic(target.candidate.parameter.annotation)
+
+
+def _has_bare_generic(annotation: ast.expr | None) -> bool:
+    if annotation is None:
+        return False
+    found = list(walk_ast(annotation))
+    applied = {id(node.value) for node in found if isinstance(node, ast.Subscript)}
+    return any(isinstance(node, ast.Name) and node.id in _BARE_GENERICS and id(node) not in applied for node in found)
+
+
+def _reverses_a_view(target: _FindingTarget) -> bool:
+    name = target.candidate.parameter.arg
+    for node in walk_ast(target.function):
+        match node:
+            case ast.Call(
+                func=ast.Name(id="reversed") | ast.Attribute(attr="reversed"),
+                args=[ast.Call(func=ast.Attribute(value=ast.Name(id=found)))],
+            ) if found == name:
+                return True
+            case _:
+                pass
+    return False
 
 
 def _is_staticmethod_decorator(decorator: ast.expr, names: RuntimeNames) -> bool:

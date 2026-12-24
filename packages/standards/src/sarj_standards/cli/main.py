@@ -1204,7 +1204,18 @@ def _run_check(args: _Args, root: Path, scope: _CheckScope) -> int:
         return preparation_status
     if args.output_format != "text":
         return _check_machine_output(args, root, scope)
-    return _check_text_output(args, root, scope)
+    return _with_missing_fix_tools(_check_text_output(args, root, scope), scope)
+
+
+def _with_missing_fix_tools(status: int, scope: _CheckScope) -> int:
+    if not scope.missing_fix_tools:
+        return status
+    print(
+        f"code-standards: not finished, because {', '.join(scope.missing_fix_tools)} is not installed here. "
+        "Run the repository's locked package install or `code-standards setup`, then retry.",
+        file=sys.stderr,
+    )
+    return max(status, 2)
 
 
 def _prepare_check_inputs(args: _Args, root: Path, scope: _CheckScope) -> int | None:
@@ -1220,11 +1231,18 @@ def _prepare_check_inputs(args: _Args, root: Path, scope: _CheckScope) -> int | 
 
 def _apply_check_fixes(args: _Args, root: Path, scope: _CheckScope) -> int | None:
     if args.fix:
-        result = _apply_safe_fixes(root, args.files, args=args, scoped=args.staged or scope.pull_request_scoped)
-        if result.status > 1:
+        result = _apply_safe_fixes(
+            root,
+            args.files,
+            args=args,
+            scoped=args.staged or scope.pull_request_scoped,
+            past_missing_tools=args.output_format == "text",
+        )
+        if result.status > 1 and not result.only_missing_tools:
             return _emit_fix_failure(args, root, result.status)
+        scope.missing_fix_tools = result.only_missing_tools
         if result.changed and args.staged:
-            return _emit_fix_review_required(args, root)
+            return _with_missing_fix_tools(_emit_fix_review_required(args, root), scope)
     return None
 
 
@@ -1308,6 +1326,7 @@ class _CheckScope:
     git_environment: dict[str, str] | None = None
     pull_request_scoped: bool = False
     react_doctor_triggered: bool = False
+    missing_fix_tools: tuple[str, ...] = ()
 
 
 def _select_check_scope(args: _Args, root: Path, scope: _CheckScope) -> int | None:
@@ -2668,7 +2687,13 @@ def _format_adoption_status(root: Path) -> int | None:
 
 
 def _apply_safe_fixes(
-    root: Path, files: Sequence[str], *, args: _Args, trusted: bool = False, scoped: bool = False
+    root: Path,
+    files: Sequence[str],
+    *,
+    args: _Args,
+    trusted: bool = False,
+    scoped: bool = False,
+    past_missing_tools: bool = False,
 ) -> autofix.FixResult:
     from sarj_standards.libs.linting import autofix  # ruff: ignore[import-outside-top-level] -- native fixers are not needed for read-only checks.
 
@@ -2679,7 +2704,7 @@ def _apply_safe_fixes(
             from sarj_standards.libs.linting import format_only  # ruff: ignore[import-outside-top-level] -- the staged formatter proof needs the provisioned native runtime only for a trusted fix.
 
             format_only_paths = format_only.equivalent_paths(root, files, staged=True)
-        return autofix.run(
+        result = autofix.run(
             root,
             requested,
             trusted=trusted or args.trust_repository_code,
@@ -2689,10 +2714,21 @@ def _apply_safe_fixes(
             format_only_paths=format_only_paths,
             staged=args.staged,
             rules=frozenset(map(str, args.selected_rules)),
+            past_missing_tools=past_missing_tools,
         )
     except (OSError, SyntaxError, UnicodeError, ValueError) as exc:
         print(f"error: cannot apply safe fixes: {exc}", file=sys.stderr)
         return autofix.FixResult(2, ())
+    _report_refused_modules(root, result.refused_modules)
+    return result
+
+
+def _report_refused_modules(root: Path, modules: Sequence[Path]) -> None:
+    from sarj_standards.libs.linting import autofix  # ruff: ignore[import-outside-top-level] -- native fixers are not needed for read-only checks.
+
+    for module in modules:
+        name = module.relative_to(root.resolve()).as_posix()
+        print(f"not fixed: Terraform module {name}: {autofix.REFUSED_MODULE}", file=sys.stderr)
 
 
 def _emit_fix_failure(args: _Args, root: Path, status: int) -> int:
@@ -2991,7 +3027,8 @@ def _fix_diagnostic_baseline(root: Path, files: Sequence[str], rule: str) -> int
         print(f"error: cannot fix baselined diagnostics: {exc}", file=sys.stderr)
         return 2
     print(f"Fixed {result.files} file(s) and removed {result.removed} accepted diagnostic(s).")
-    return 0
+    _report_refused_modules(root, result.refused_modules)
+    return 1 if result.refused_modules else 0
 
 
 def _show_diagnostic_baseline(args: _Args) -> int:

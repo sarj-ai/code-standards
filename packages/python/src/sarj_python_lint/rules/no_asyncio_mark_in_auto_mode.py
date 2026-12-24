@@ -85,7 +85,8 @@ class NoAsyncioMarkInAutoMode(Rule):
                 "Reports nothing when `pytestmark` or a decorator of an enclosing class is an asyncio mark with "
                 "arguments, which the bare decorator overrides, or is not written as `pytest.mark.<name>`, or when an "
                 "enclosing class has base classes. The same holds for a file with a star import or another asyncio "
-                "mark with arguments, and for a test with an imported decorator that is not called."
+                "mark with arguments, and for a test with an imported decorator that is not called. "
+                "An imported mark that reaches the test through an alias, a call or `pytest.param` is not seen."
             ),
             (
                 "Safe autofix deletes the decorator line. It is withheld when a comment is on that line or next to it, "

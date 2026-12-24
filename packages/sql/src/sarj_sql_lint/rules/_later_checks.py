@@ -45,6 +45,7 @@ class _ColumnHistory:
     column: str
     checks: set[str] = field(default_factory=set)
     dropped: bool = False
+    retyped: bool = False
 
     def apply(self, tokens: Sequence[Token]) -> None:
         if (dropped := drop_table(tokens)) is not None:
@@ -56,6 +57,8 @@ class _ColumnHistory:
             self._apply_action(action)
         if (renamed := alter_table(tokens)) is not None and renamed[3] is not None:
             self.table = relation_key(renamed[3])
+        elif len(altered[1]) == 1 and (schema := _new_schema(altered[1][0])) is not None:
+            self.table = f"{schema}.{self.table.rpartition('.')[2]}"
 
     def _apply_action(self, action: Sequence[Token]) -> None:
         if (constraint := _dropped_constraint(action)) is not None:
@@ -64,9 +67,21 @@ class _ColumnHistory:
             self.checks.add(constraint or f"{self.table.rpartition('.')[2]}_{self.column}_check")
         elif _drops_column(action, self.column):
             self.dropped = True
+        elif _changes_type(action, self.column):
+            self.retyped = True
 
 
 def is_checked_or_dropped_later(path: Path, source: str, declaration: TableDef | AddedColumn, column: str) -> bool:
+    history = _later_history(path, source, declaration, column)
+    return history.dropped or bool(history.checks)
+
+
+def is_retyped_or_dropped_later(path: Path, source: str, declaration: TableDef | AddedColumn, column: str) -> bool:
+    history = _later_history(path, source, declaration, column)
+    return history.dropped or history.retyped
+
+
+def _later_history(path: Path, source: str, declaration: TableDef | AddedColumn, column: str) -> _ColumnHistory:
     history = _ColumnHistory(relation_key(declaration.table_key), column)
     following = [statement for statement in _table_statements(source) if statement.start >= declaration.offset]
     if isinstance(declaration, AddedColumn) and following:
@@ -79,7 +94,7 @@ def is_checked_or_dropped_later(path: Path, source: str, declaration: TableDef |
             break
         for statement in _table_statements(text):
             history.apply(statement.tokens)
-    return history.dropped or bool(history.checks)
+    return history
 
 
 @lru_cache(maxsize=_MAX_LATER_FILES)
@@ -115,6 +130,22 @@ def _drops_column(action: Sequence[Token], column: str) -> bool:
         return False
     cursor = 2 if consume(action, 1, "COLUMN") else 1
     return _names(action, cursor + 2 if sequence(action, cursor, ("IF", "EXISTS")) else cursor, column)
+
+
+def _changes_type(action: Sequence[Token], column: str) -> bool:
+    if not consume(action, 0, "ALTER"):
+        return False
+    cursor = 2 if consume(action, 1, "COLUMN") else 1
+    return _names(action, cursor, column) and (
+        consume(action, cursor + 1, "TYPE") or sequence(action, cursor + 1, ("SET", "DATA", "TYPE"))
+    )
+
+
+def _new_schema(action: Sequence[Token]) -> str | None:
+    if not sequence(action, 0, ("SET", "SCHEMA")):
+        return None
+    name = identifier(action, 2)
+    return None if name is None else name[0][0]
 
 
 def _dropped_constraint(action: Sequence[Token]) -> str | None:

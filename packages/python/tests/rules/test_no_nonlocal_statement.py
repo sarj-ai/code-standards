@@ -96,3 +96,59 @@ def test_generated_and_vendored_sources_are_excluded(path: str) -> None:
         "# This file is generated; do not edit.\n" if path.startswith("app/") else ""
     ) + "def outer():\n    value = 0\n    def update():\n        nonlocal value\n        value += 1\n"
     assert _check(source, path) == []
+
+
+def _boxed(setup: str, update: str, *after: str) -> str:
+    return "\n".join(
+        (
+            "def outer():",
+            f"    {setup}",
+            "    def update():",
+            f"        {update}",
+            "    update()",
+            *(f"    {line}" for line in after),
+            "",
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _boxed("state = [0]", "state[0] += 1", "return state[0]"),
+        _boxed("state: list[int] = [0]", "state[0] = 1"),
+        _boxed('state = {"n": 0}', 'state["n"] += 1', 'state["n"] = 0'),
+        _boxed("state = [0]", "return lambda: state[0]\n        state[0] = 1"),
+    ],
+    ids=["list", "annotated", "one-key-dict", "read-in-lambda"],
+)
+def test_warns_once_about_a_one_item_container_that_a_nested_function_rewrites(source: str) -> None:
+    assert [(item.line, item.col, item.severity) for item in _check(source)] == [(2, 5, Severity.WARNING)]
+
+
+def test_does_not_report_real_containers(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        ("empty", _boxed("state = []", "state[0] = 1")),
+        ("two-items", _boxed("state = [0, 1]", "state[0] = 1")),
+        ("unpacked-list", _boxed("state = [*items]", "state[0] = 1")),
+        ("new-key", _boxed('state = {"n": 0}', 'state["other"] = 1')),
+        ("unpacked-dict", _boxed("state = {**defaults}", 'state["n"] = 1')),
+        ("returned", _boxed("state = [0]", "state[0] = 1", "return state")),
+        ("resized", _boxed("state = [0]", "state[0] = 1", "state.append(2)")),
+        ("measured", _boxed("state = [0]", "state[0] = 1", "return len(state)")),
+        ("only-read-in-closure", _boxed("state = [0]", "return state[0]", "state[0] = 1")),
+        ("local-shadow", _boxed("state = [0]", "state = [1]; state[0] = 2")),
+        ("rebound", _boxed("state = [0]", "state[0] = 1", "state = [2]")),
+        ("deleted", _boxed("state = [0]", "del state[0]")),
+        ("opaque-container", "def outer(load):\n    state = load()\n    def update():\n        state[None] = 1\n"),
+        ("class-body-write", "def outer():\n    state = [0]\n    class Inner:\n        state[0] = 1\n"),
+        ("module-state", "state = [0]\ndef update():\n    state[0] = 1\n"),
+        ("class-state", "class Owner:\n    state = [0]\n    def update(self):\n        state[0] = 1\n"),
+    ]:
+        with subtests.test(case):
+            assert _check(source) == []
+
+
+def test_a_one_item_container_can_be_suppressed() -> None:
+    directive = "# sarj-noqa: SARJ578 -- Required closure-binding fixture for the compiler contract."
+    assert _check(_boxed(f"state = [0]  {directive}", "state[0] = 1")) == []

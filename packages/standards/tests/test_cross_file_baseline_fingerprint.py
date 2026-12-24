@@ -185,3 +185,45 @@ def test_guarded_flag_pair_variant_advice_keeps_the_published_fingerprint() -> N
         for message in (published, published + advice)
     )
     assert first.fingerprint == second.fingerprint
+
+
+def _factory(*peers: str, function: str = "_call", path: str = "tests/test_calls.py") -> Diagnostic:
+    (finding,) = _report(
+        Diagnostic(
+            "SARJ755",
+            f"`{function}` privately builds `Call`, like {len(peers)} other test modules "
+            f"({', '.join(f'`tests.{peer}`' for peer in peers)}); "
+            "keep one shared factory with defaults in test support and import it.",
+            Severity.ERROR,
+            "sarj-python-lint",
+            Location(path),
+            rule_id="no-duplicate-test-record-factory",
+        )
+    ).diagnostics
+    return finding
+
+
+@pytest.mark.parametrize(
+    "peers",
+    [
+        pytest.param(("test_a", "test_b"), id="module-left"),
+        pytest.param(("test_a", "test_b", "test_c", "test_d"), id="module-joined"),
+        pytest.param(("test_a", "test_b", "test_x"), id="module-renamed"),
+    ],
+)
+def test_a_factory_row_survives_changes_in_other_modules(peers: tuple[str, ...]) -> None:
+    accepted = _row(_factory("test_a", "test_b", "test_c"))
+
+    assert _visible(_factory(*peers), accepted) == ()
+
+    other_function = _factory(*peers, function="_other")
+    other_module = _factory(*peers, path="tests/test_new.py")
+    assert _visible(other_function, accepted) == (other_function,)
+    assert _visible(other_module, accepted) == (other_module,)
+
+
+def test_factory_rows_written_with_peer_modules_keep_matching() -> None:
+    written = "f33925d17743f027a5a4b7fae33487f9a5e074bda90a8317027b7d005e795456"
+
+    assert _visible(_factory("test_a", "test_b"), {written: 1}) == ()
+    assert _visible(_factory("test_a", "test_b", function="_other"), {written: 1}) != ()

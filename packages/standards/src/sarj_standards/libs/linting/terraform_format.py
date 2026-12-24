@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from sarj_iac_lint.declaration_fixes import observes_source
@@ -15,10 +16,16 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def format_sources(root: Path, sources: Mapping[Path, str], *, selected: Collection[Path]) -> dict[Path, str]:
+@dataclass(frozen=True, slots=True)
+class FormattedSources:
+    changes: Mapping[Path, str]
+    refused_modules: frozenset[Path]
+
+
+def format_sources(root: Path, sources: Mapping[Path, str], *, selected: Collection[Path]) -> FormattedSources:
     targets = tuple(sorted(path for path in selected if path.suffix == ".tf"))
     if not targets:
-        return {}
+        return FormattedSources({}, frozenset())
     parsed = {path: terraform_blocks(path, source) for path, source in sources.items()}
     observed = {
         directory: observes_source({path: blocks for path, blocks in parsed.items() if path.parent == directory})
@@ -27,6 +34,7 @@ def format_sources(root: Path, sources: Mapping[Path, str], *, selected: Collect
     tool = checked_tool("terraform", root=root)
     executable = str(tool.executable) if tool.executable is not None else tool.name
     changes: dict[Path, str] = {}
+    refused: set[Path] = set()
     for path in targets:
         source = sources[path]
         formatted = _format_one(root, path, source, executable)
@@ -36,12 +44,10 @@ def format_sources(root: Path, sources: Mapping[Path, str], *, selected: Collect
             message = f"Review the generator for generated Terraform source {path}; no files changed"
             raise ValueError(message)
         if observed[path.parent]:
-            message = (
-                f"Terraform formatting requires review of source-reading functions in {path.parent}; no files changed"
-            )
-            raise ValueError(message)
+            refused.add(path.parent)
+            continue
         changes[path] = formatted
-    return changes
+    return FormattedSources(changes, frozenset(refused))
 
 
 def _format_one(root: Path, path: Path, source: str, executable: str) -> str:

@@ -238,7 +238,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-nested-pool-acquisition": RulePrefilter("prod", ((False, ("with", "async")),)),
         "no-nested-pydantic-field-validator": RulePrefilter("prod"),
         "no-none-passthrough-parameter": RulePrefilter("prod", ((False, ("None",)), (False, ("def", "async")))),
-        "no-nonlocal-statement": RulePrefilter(None, ((False, ("nonlocal",)),)),
+        "no-nonlocal-statement": RulePrefilter(None, ((False, ("def",)),)),
         "no-nullable-collaborator": RulePrefilter("prod"),
         "no-nullable-dependency-fallback": RulePrefilter("prod", ((False, ("def", "async")),)),
         "no-nullable-tenant-scope": RulePrefilter("prod"),
