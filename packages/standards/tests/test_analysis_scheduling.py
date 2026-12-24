@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
+from pathlib import Path
 from threading import Barrier, Event
 from typing import TYPE_CHECKING, override
 
@@ -24,6 +26,7 @@ from sarj_standards.libs.linting.process import (
     ProcessOutput,
     ProcessRequest,
     RequestExecutor,
+    ToolResolution,
     current_cancellation,
     initialize_process_cancellation,
 )
@@ -31,7 +34,7 @@ from sarj_standards.libs.linting.scheduling import analyze_groups
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Callable, Mapping
 
     from sarj_standards.libs.linting.scheduling import AnalyzeGroup
 
@@ -127,6 +130,79 @@ def test_react_doctor_overlaps_source_tools_and_reports_last(tmp_path: Path) -> 
         ("shellcheck", Completion.COMPLETE),
         ("react-doctor", Completion.COMPLETE),
     ]
+
+
+def _typed_project(root: Path) -> dict[str, str]:
+    for name, text in {
+        "app.ts": "export const value = 1;\n",
+        "app.py": "value = 1\n",
+        "tsconfig.json": "{}",
+        "oxlint.config.mts": "export default {};\n",
+        "oxfmt.config.mts": "export default {};\n",
+        "pyproject.toml": "[tool.basedpyright]\n",
+    }.items():
+        (root / name).write_text(text, encoding="utf-8")
+    (root / "node_modules/.bin").mkdir(parents=True)
+    (root / "node_modules/.bin/tsgolint").touch(mode=0o755)
+    return {
+        "oxlint": '{"diagnostics": [], "number_of_files": 1}',
+        "oxfmt": "",
+        "basedpyright": '{"generalDiagnostics": [], "summary": {"filesAnalyzed": 1}}',
+    }
+
+
+def _tool(request: ProcessRequest, outputs: Mapping[str, str]) -> str | None:
+    return next((name for part in request.argv if (name := Path(part).name) in outputs), None)
+
+
+def _typed_reports(
+    root: Path, execute: Callable[[ProcessRequest], ProcessOutput], *extra: str, parallel: bool
+) -> tuple[ToolReport, ...]:
+    reports = analyze_external(
+        (str(root / "app.py"), str(root / "app.ts")),
+        root=root,
+        trust="trusted",
+        runner=RequestExecutor(execute, ProcessCapabilities(ToolResolution.PROVIDED)),
+        capabilities=frozenset({"typescript", "ruff", "pyright", *extra}),
+        parallel=parallel,
+    )
+    return tuple(replace(report, duration_ms=None) for report in reports)
+
+
+def test_python_tools_overlap_typescript_tools_without_reordering_reports(tmp_path: Path) -> None:
+    outputs = _typed_project(tmp_path)
+    started = Barrier(2, timeout=5)
+
+    def execute(request: ProcessRequest) -> ProcessOutput:
+        return ProcessOutput(0, "[]" if (tool := _tool(request, outputs)) is None else outputs[tool], "")
+
+    def overlapping(request: ProcessRequest) -> ProcessOutput:
+        if _tool(request, outputs) in {"oxlint", "basedpyright"}:
+            started.wait()
+        return execute(request)
+
+    serial = _typed_reports(tmp_path, execute, parallel=False)
+    assert {report.name for report in serial} >= set(outputs)
+    assert all(report.completion is Completion.COMPLETE for report in serial), serial
+    assert _typed_reports(tmp_path, overlapping, parallel=True) == serial
+
+
+def test_whole_tree_tools_start_after_the_typescript_tools_removed_their_config(tmp_path: Path) -> None:
+    outputs = _typed_project(tmp_path)
+    quality_started = Event()
+    overlapped: list[bool] = []
+
+    def slow_typescript(request: ProcessRequest) -> ProcessOutput:
+        tool = _tool(request, outputs)
+        if tool == "oxfmt":
+            overlapped.append(quality_started.wait(timeout=0.2))
+        elif any("jscpd" in part for part in request.argv):
+            quality_started.set()
+        return ProcessOutput(0, "[]" if tool is None else outputs[tool], "")
+
+    _typed_reports(tmp_path, slow_typescript, "jscpd", parallel=True)
+    assert quality_started.is_set()
+    assert overlapped == [False]
 
 
 def test_one_job_completes_native_before_starting_external(tmp_path: Path) -> None:
