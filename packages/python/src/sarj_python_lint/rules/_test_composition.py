@@ -22,14 +22,14 @@ _PORT_BASES = frozenset({"abc.ABC", "typing.Protocol", "typing_extensions.Protoc
 _MIN_COLLABORATORS = 2
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Constructor:
     symbol: SymbolRef
     positional: tuple[str, ...]
     collaborators: frozenset[str]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class WiringScope:
     parameters: frozenset[str]
     aliases: Mapping[str, ast.expr]

@@ -50,7 +50,7 @@ _VALIDATOR_DECORATORS = frozenset(
 )
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class _TargetScope:
     path: Path
     module: str | None

@@ -87,13 +87,13 @@ def _implicit_alias(tree: ast.Module, name: str) -> ast.expr | None:
     return None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DeclaredClass:
     unit: SourceUnit
     declaration: ast.ClassDef
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class DeclaredAnnotation:
     unit: SourceUnit
     expression: ast.expr
