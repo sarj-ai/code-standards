@@ -1070,7 +1070,8 @@ def _assigns_enum_subset(
                 values.append(value)
     if set(context.runtime_bindings.lookup(scope, subject.id) or ()) != set(targets):
         return False
-    assigned = _enum_member_set(values, lookup)
+    members = [value for value in values if not (isinstance(value, ast.Constant) and value.value is None)]
+    assigned = _enum_member_set(members, lookup)
     return assigned is not None and assigned.domain == coverage.domain and assigned.covered < coverage.domain.members
 
 

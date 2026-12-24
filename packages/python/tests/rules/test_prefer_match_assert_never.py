@@ -372,6 +372,7 @@ def handle(status: Status) -> None:
     ("other", "initial", "expected"),
     [
         pytest.param("Status.FAILED", "", 0, id="proper-subset"),
+        pytest.param("None", "", 0, id="proper-subset-or-none"),
         pytest.param("Status.CANCELLED", "", 1, id="all-members"),
         pytest.param("Status.FAILED", "    status = Status.CANCELLED\n", 1, id="earlier-binding"),
     ],
