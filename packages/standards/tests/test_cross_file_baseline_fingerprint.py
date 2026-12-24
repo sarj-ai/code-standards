@@ -16,6 +16,7 @@ from sarj_standards.libs.diagnostics import (
     baseline,
 )
 from sarj_standards.libs.linting.analysis import baseline_alternates, report_from_tools
+from sarj_standards.libs.linting.external import redact_message
 
 
 _COPY = "apps/web/src/a.ts"
@@ -74,21 +75,33 @@ def test_rows_written_with_the_cited_line_keep_matching(line: int) -> None:
     assert _visible(_duplicate(name="Receipt", other=f"apps/web/src/b.ts:{line}"), {written: 1}) != ()
 
 
-def test_zod_brand_rule_masks_the_cited_line() -> None:
-    def brand(line: int) -> Diagnostic:
-        (finding,) = _report(
-            Diagnostic(
-                "sarj(no-redeclared-zod-brand)",
-                f'Brand "OrderId" is also declared in apps/web/src/ids.tsx:{line} over a different schema.',
-                Severity.ERROR,
-                "oxlint",
-                Location(_COPY),
-                rule_id="@sarj/no-redeclared-zod-brand",
-            )
-        ).diagnostics
-        return finding
+def _brand(other: str) -> Diagnostic:
+    (finding,) = _report(
+        Diagnostic(
+            "sarj(no-redeclared-zod-brand)",
+            f'Brand "OrderId" is also declared in {other} over a different schema.',
+            Severity.ERROR,
+            "oxlint",
+            Location(_COPY),
+            rule_id="@sarj/no-redeclared-zod-brand",
+        )
+    ).diagnostics
+    return finding
 
-    assert brand(3).fingerprint == brand(30).fingerprint
+
+def test_zod_brand_rule_masks_the_cited_line() -> None:
+    assert _brand("apps/web/src/ids.tsx:3").fingerprint == _brand("apps/web/src/ids.tsx:30").fingerprint
+
+
+def test_a_cited_route_group_file_masks_the_line_after_redaction() -> None:
+    def cited(line: int) -> str:
+        return redact_message(f"apps/web/src/app/(shop)/orders/page.tsx:{line}", Path("/repository"))
+
+    written = "fd968ecf13b2a56fd30603605eeb0e0dc6fc7892b5a1d17f0d9cdab8e14d0ad7"
+
+    assert cited(3) == "apps/web/src/app/(shop)<path>:3"
+    assert _brand(cited(3)).fingerprint == _brand(cited(30)).fingerprint
+    assert _visible(_brand(cited(30)), {written: 1}) == ()
 
 
 def test_python_line_reference_fingerprints_are_unchanged() -> None:
