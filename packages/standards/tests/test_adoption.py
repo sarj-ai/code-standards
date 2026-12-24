@@ -1778,6 +1778,35 @@ def test_setup_converges_peers_duplicated_across_dependency_sections(tmp_path: P
     assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
 
 
+@pytest.mark.parametrize(
+    ("lockfile", "declared", "expected"),
+    [
+        pytest.param("package-lock.json", "1.91.0", manifest.typescript_peers()["oxlint"], id="moves-with-oxlint"),
+        pytest.param("package-lock.json", "^1.91.0", manifest.typescript_peers()["oxlint"], id="pins-a-range"),
+        pytest.param("package-lock.json", "workspace:*", "workspace:*", id="keeps-a-local-package"),
+        pytest.param("package-lock.json", None, None, id="is-not-added"),
+        pytest.param("pnpm-lock.yaml", "1.91.0", "1.91.0", id="pnpm-age-exemption-does-not-cover-it"),
+        pytest.param("yarn.lock", "1.91.0", "1.91.0", id="yarn-age-exemption-does-not-cover-it"),
+    ],
+)
+def test_setup_moves_oxlint_plugins_with_oxlint_where_both_face_the_same_age_gate(
+    tmp_path: Path, lockfile: str, declared: str | None, expected: str | None
+) -> None:
+    _typescript_repo(tmp_path)
+    (tmp_path / "package-lock.json").unlink(missing_ok=True)
+    (tmp_path / lockfile).write_text("{}\n" if lockfile.endswith(".json") else "", encoding="utf-8")
+    package_path = tmp_path / "package.json"
+    companions = {} if declared is None else {"@oxlint/plugins": declared}
+    package_path.write_text(json.dumps({"name": "web", "devDependencies": {"oxlint": "1.91.0", **companions}}))
+
+    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
+
+    assert proc.returncode == 0, proc.stderr
+    development = manifest.table_field(manifest.as_table(parse_json(package_path.read_text())), "devDependencies")
+    assert development["oxlint"] == manifest.typescript_peers()["oxlint"]
+    assert development.get("@oxlint/plugins") == expected
+
+
 def test_setup_refuses_to_major_bump_lint_tooling_in_runtime_dependencies(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
     package_path = tmp_path / "package.json"

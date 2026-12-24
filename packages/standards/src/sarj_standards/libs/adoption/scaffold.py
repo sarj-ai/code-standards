@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import shlex
 import tomllib
+from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Final, Literal, NamedTuple, assert_never
 
 from packaging.specifiers import InvalidSpecifier, SpecifierSet
@@ -1797,6 +1798,8 @@ def _merged_npm_overrides(
     updated_runtime, updated_peers = (
         _pinned_peers(remaining_runtime, remaining) if peers else _PinnedPeers(remaining_runtime, remaining)
     )
+    if peers and client is PackageManager.NPM:
+        updated_peers = {**updated_peers, **_released_with_pinned_peers(remaining)}
     if (scripts := _migrated_scripts(parsed, package.scripts)) is not None:
         data["scripts"] = scripts
         changed = True
@@ -1818,6 +1821,9 @@ def _retained_dependencies(
     dependencies: Mapping[str, _PackageValue], retired: frozenset[str]
 ) -> dict[str, _PackageValue]:
     return {name: pin for name, pin in dependencies.items() if name not in retired}
+
+
+_PEER_RELEASED_WITH: Final = MappingProxyType({"@oxlint/plugins": "oxlint"})
 
 
 class _PinnedPeers(NamedTuple):
@@ -1844,6 +1850,15 @@ def _pinned_peers(runtime: Mapping[str, _PackageValue], development: Mapping[str
         updated_runtime[name] = peer_version
         updated_development.pop(name, None)
     return _PinnedPeers(updated_runtime, updated_development)
+
+
+def _released_with_pinned_peers(dependencies: Mapping[str, _PackageValue]) -> dict[str, str]:
+    peers = manifest.typescript_peers()
+    return {
+        companion: peers[peer]
+        for companion, peer in _PEER_RELEASED_WITH.items()
+        if _semver_major(dependencies.get(companion)) is not None
+    }
 
 
 def _migrated_scripts(
