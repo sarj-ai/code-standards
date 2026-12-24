@@ -91,6 +91,8 @@ _LINE_REFERENCE_RULES = frozenset(
         ("sarj-sql-lint", "mixed-migration-phases"),
     }
 )
+_FACTORY_RULE = ("sarj-python-lint", "no-duplicate-test-record-factory")
+_FACTORY_PEERS = re.compile(r", like \d+ other test modules \([^)]*\);")
 _RULE_MEASURES: Final[Mapping[str, re.Pattern[str]]] = {
     "oxlint:complexity": re.compile(r"has a complexity of (\d+)\."),
     "oxlint:max-classes-per-file": re.compile(r"has too many classes \((\d+)\)"),
@@ -457,12 +459,16 @@ def _fingerprint_anchor(diagnostic: Diagnostic) -> str:
         return _AGENT_INSTRUCTION_BUDGET_FINGERPRINT_ANCHOR
     if (diagnostic.source, diagnostic.rule_id) in _LINE_REFERENCE_RULES:
         return _LINE_REFERENCE.sub(r"\1N", diagnostic.message)
+    if (diagnostic.source, diagnostic.rule_id) == _FACTORY_RULE:
+        return _FACTORY_PEERS.sub(", like other test modules;", diagnostic.message)
     return diagnostic.message
 
 
 def baseline_alternates(diagnostic: Diagnostic) -> Iterator[str]:
     if (diagnostic.source, diagnostic.rule_id) in _LINE_REFERENCE_RULES:
         yield from _legacy_line_reference_fingerprints(diagnostic)
+    if (diagnostic.source, diagnostic.rule_id) == _FACTORY_RULE:
+        yield diagnostic_fingerprint(diagnostic, anchor=diagnostic.message)
     rule = f"{diagnostic.source}:{diagnostic.rule_id or diagnostic.code}"
     if (former := _FORMER_MESSAGES.get(rule)) is not None:
         name = diagnostic.message.partition("`")[2].partition("`")[0]
