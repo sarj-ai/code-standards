@@ -213,7 +213,7 @@ class RequireBoundedWhileLoop(Rule):
             "Exempts loops bounded by a monotonic/clock deadline, `asyncio.timeout`, private helpers whose every same-module call site is wrapped in `asyncio.timeout` or `asyncio.wait_for`, `-> Never`/`NoReturn` and daemon-named functions, modified or derived counters checked in the condition or an exiting branch (including `else:` exits and inverted `continue` + trailing exit), grown-collection `len(...)` caps, visited-set cycle checks, shrinking collection drains (`pop`/`popleft`/`clear`/slice), `anext(...)` drain loops, pure `.wait()` / `asyncio.shield(...)` waits, or lifecycle stop/cancel/shutdown/running signals.",
             "Also exempts a condition variable that is reassigned in the loop and passed to `asyncio.timeout(...)` there, a flag that only a clock comparison sets and whose value forces an exit, an exit when an ordered cursor does not advance, and `while True` loops in `keep_*` functions that sleep first, or that sleep and never exit.",
             "A `while (page := await fetch(cursor))` loop is reported when a whole call argument is a name that the loop replaces or increases, because that is pagination and not a stream drain. Names inside a larger argument expression, such as a remaining byte count, are not cursors.",
-            "The safe fix moves an awaited `None` or falsy sentinel guard from the top of a `while True` drain into the loop condition. It applies only when the awaited call takes no arguments or integer constants. It abstains when the loop sleeps or rebinds the source, on comments, on `else` branches, and on a `return` that is not the last step of the function.",
+            "The safe fix moves an awaited `is None` sentinel guard from the top of a `while True` drain into the loop condition. It applies only when the receiver is a plain dotted name and the call takes no arguments or integer constants. It abstains when the loop sleeps, rebinds the receiver or stores to its attributes or items, on comments, on `else` branches, and on a `return` that is not the last step of the function.",
             "Inner `break` statements inside nested `for`/`while` loops do not exempt an outer `while` loop. Test files, test-support modules, and generated files are excluded.",
         ),
         examples={
@@ -663,9 +663,7 @@ def _sentinel_drain_fix(loop: ast.While, facts: _LoopFacts, context: PythonFileC
             ops=[ast.Is()],
             comparators=[ast.Constant(value=None)],
         ):
-            suffix = " is not None"
-        case ast.UnaryOp(op=ast.Not(), operand=ast.NamedExpr(value=ast.Await() as read) as binding):
-            suffix = ""
+            pass
         case _:
             return ()
     match guard.body:
@@ -696,7 +694,7 @@ def _sentinel_drain_fix(loop: ast.While, facts: _LoopFacts, context: PythonFileC
             loop.test.col_offset + 1,
             loop.test.end_lineno or loop.test.lineno,
             (loop.test.end_col_offset or 0) + 1,
-            f"({segment}){suffix}",
+            f"({segment}) is not None",
         ),
         TextEdit(guard.lineno, 1, first_line, 1, ""),
     )
@@ -715,10 +713,17 @@ def _reads_plain_stream(read: ast.Await, loop: ast.While) -> bool:
         not isinstance(read.value, ast.Call)
         or read.value.keywords
         or not all(isinstance(arg, ast.Constant) and isinstance(arg.value, int) for arg in read.value.args)
+        or (source := _expr_key(read.value.func)) is None
     ):
         return False
-    stored = {node.id for node in walk_ast(loop) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)}
-    return stored.isdisjoint(node.id for node in walk_ast(read.value.func) if isinstance(node, ast.Name))
+    stored = {
+        root.id
+        for node in walk_ast(loop)
+        if isinstance(node, ast.Name | ast.Attribute | ast.Subscript) and not isinstance(node.ctx, ast.Load)
+        for root in walk_ast(node)
+        if isinstance(root, ast.Name)
+    }
+    return source.partition(".")[0] not in stored
 
 
 def _ends_function(node: ast.stmt, context: PythonFileContext) -> bool:

@@ -705,21 +705,21 @@ async def stream(self, queue):
         ),
         pytest.param(
             """
-async def drain(reader, sink):
+async def drain(queue, sink):
     while True:
-        if not (chunk := await reader.read(1024)):
+        if (item := await queue.get()) is None:
             break
 
-        sink.write(chunk)
+        sink.write(item)
     sink.close()
 """,
             """
-async def drain(reader, sink):
-    while (chunk := await reader.read(1024)):
-        sink.write(chunk)
+async def drain(queue, sink):
+    while (item := await queue.get()) is not None:
+        sink.write(item)
     sink.close()
 """,
-            id="falsy-break",
+            id="break-before-later-work",
         ),
     ],
 )
@@ -799,6 +799,38 @@ async def collect(client, sink):
         if (page := await client.fetch(cursor)) is None:
             break
         cursor = page.next
+""",
+        ),
+        (
+            "cursor-kept-on-the-receiver",
+            """
+async def pages(self, sink):
+    while True:
+        if (page := await self._fetch_page()) is None:
+            break
+        sink.extend(page.items)
+        self._cursor = page.next_cursor
+""",
+        ),
+        (
+            "cursor-inside-the-call-chain",
+            """
+async def rows(db, state, sink):
+    while True:
+        if (row := await db.select("t").where(state.last_id).fetch()) is None:
+            break
+        sink.append(row)
+        state.last_id = row.id
+""",
+        ),
+        (
+            "batch-that-may-never-empty",
+            """
+async def send_pending(repo, send):
+    while True:
+        if not (rows := await repo.fetch_pending(100)):
+            break
+        await send(rows)
 """,
         ),
         (
