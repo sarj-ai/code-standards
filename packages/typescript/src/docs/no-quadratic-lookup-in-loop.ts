@@ -15,7 +15,7 @@ export const NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION = {
     "Requires type-aware linting (`tsrs`) to prove the lookup receiver is an unbounded `Array`, `ReadonlyArray`, open tuple, or large tuple (including nullable unions via optional chaining), so `string.includes()`, `string.indexOf()`, and custom collections are never reported.",
     "For predicate methods (`.find()`, `.findIndex()`, `.findLast()`, `.findLastIndex()`, `.some()`, `.filter()`), flags direct key-equality predicates (`(row) => row.id === target`, destructured parameters, static computed keys, and keys with a static string `??` fallback such as `(row.id ?? \"?\") === target`) rather than arbitrary predicate searches.",
     "Small static arrays, fixed-length tuples, `Set`/`Map` literals, and `Object.keys`/`values`/`entries` objects (8 elements or fewer, including non-expanding transforms), arrays created or reassigned inside the loop body, lookups followed unconditionally by loop exit, test files, and generated files are excluded.",
-    "The autofix covers `.includes()` on a named array inside an inline callback when only reads run between the new `Set` and the last lookup. Loops, narrowed or reassigned arrays, and statements that call other functions first need a manual change.",
+    "The autofix covers `.includes()` on a named array inside an inline callback of an array method when only reads run between the new `Set` and the last lookup. Lookups inside loops or nested callbacks, narrowed or reassigned arrays, and statements that call other functions first need a manual change.",
   ],
   examples: [
     {

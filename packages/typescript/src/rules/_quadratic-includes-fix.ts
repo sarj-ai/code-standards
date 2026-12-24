@@ -15,6 +15,12 @@ const EFFECT_TYPES: ReadonlySet<string> = new Set([
   "AssignmentExpression", "AwaitExpression", "ImportExpression", "NewExpression", "TaggedTemplateExpression",
   "UpdateExpression", "YieldExpression",
 ]);
+const REPEATING_TYPES: ReadonlySet<string> = new Set([
+  "DoWhileStatement", "ForInStatement", "ForOfStatement", "ForStatement", "WhileStatement",
+]);
+const REPEATING_METHODS: ReadonlySet<string> = new Set([
+  ...CALLBACK_METHODS, "forEach", "from", "groupBy", "reduce", "reduceRight", "sort", "toSorted",
+]);
 const STATEMENT_TYPES: ReadonlySet<string> = new Set([
   "ExpressionStatement", "IfStatement", "ReturnStatement", "VariableDeclaration",
 ]);
@@ -45,7 +51,7 @@ export function quadraticIncludesFix(
   )
     return null;
   const statement = enclosingBlockStatement(iteration);
-  if (statement === null || changesBefore(statement, iteration, sourceCode)) return null;
+  if (statement === null || runsRepeatedly(statement) || changesBefore(statement, iteration, sourceCode)) return null;
   const { name } = member.object;
   const variable = findVariable(sourceCode.getScope(member.object), name);
   const definition = variable?.defs[0];
@@ -56,7 +62,7 @@ export function quadraticIncludesFix(
     (definition?.type !== "Parameter" && definition?.type !== "Variable") ||
     binding.range[1] > statement.range[0] || !stableValueBinding(variable) ||
     sourceCode.text.includes(setName) || (findVariable(sourceCode.getScope(statement), "Set")?.defs.length ?? 0) > 0 ||
-    sourceCode.getCommentsBefore(statement).length > 0
+    sourceCode.getCommentsBefore(statement).length > 0 || sourceCode.getCommentsInside(member).length > 0
   )
     return null;
   const lineStart = sourceCode.text.lastIndexOf("\n", statement.range[0] - 1) + 1;
@@ -79,11 +85,28 @@ function enclosingBlockStatement(node: Node): Node | null {
     }
     if (
       parent.type === "ArrowFunctionExpression" || parent.type === "FunctionExpression" ||
+      parent.type === "ClassBody" ||
       (STATEMENT_TYPES.has(current.type) && !(parent.type === "IfStatement" && parent.test !== current))
     )
       return null;
   }
   return null;
+}
+
+/** Whether an enclosing loop or array callback would build the Set again on every pass. */
+function runsRepeatedly(statement: Node): boolean {
+  for (let current = parentOf(statement); current !== null; current = parentOf(current)) {
+    if (REPEATING_TYPES.has(current.type)) return true;
+    if (current.type === "FunctionDeclaration") return false;
+    if (current.type === "ArrowFunctionExpression" || current.type === "FunctionExpression") {
+      const call = parentOf(current);
+      if (call?.type !== "CallExpression" || call.callee === current) return false;
+      const callee = unwrapExpression(call.callee);
+      const method = callee.type === "MemberExpression" ? getPropertyName(callee) : null;
+      return method !== null && REPEATING_METHODS.has(method);
+    }
+  }
+  return false;
 }
 
 function changesBefore(node: Node, iteration: Node, sourceCode: Readonly<SourceCode>): boolean {
@@ -109,7 +132,8 @@ function readsOnly(node: Node, sourceCode: Readonly<SourceCode>): boolean {
       if (
         node.arguments.length !== 1 ||
         (callback?.type !== "ArrowFunctionExpression" && callback?.type !== "FunctionExpression") ||
-        callback.async || callback.generator || callback.body === null || !readsOnly(callback.body, sourceCode)
+        callback.async || callback.generator || callback.body === null ||
+        ![...callback.params, callback.body].every((part) => readsOnly(part, sourceCode))
       )
         return false;
     } else if (!READ_METHODS.has(method)) return false;

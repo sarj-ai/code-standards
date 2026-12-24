@@ -749,6 +749,9 @@ function classifyTypes(file: TsrsFile, candidates: readonly LookupCandidate[]): 
         recvConstituents.length > 0 &&
         recvConstituents.every((member) => isArrayMap.get(member.id) === true || tupleKindMap.get(member.id) === "large"),
       fixable:
+        // An iterator or stream runs its callback later, after the array may have changed.
+        iterConstituents.length > 0 &&
+        iterConstituents.every((member) => isArrayMap.get(member.id) === true || tupleKindMap.has(member.id)) &&
         receiverType !== undefined && isArrayMap.get(receiverType.id) === true && bindingTypes[index]?.id === receiverType.id,
     };
   });
@@ -800,7 +803,7 @@ function queryConstituentKinds(
   const arrayCheckTypes = new Map<number, TsrsType>();
   const tupleTargetTypes = new Map<number, TsrsType>();
   collectConstituents(receiverTypes, primitiveFlags, constituentsOf, tupleTargetTypes, arrayCheckTypes);
-  collectConstituents(iterableTypes, primitiveFlags, constituentsOf, tupleTargetTypes, null);
+  collectConstituents(iterableTypes, primitiveFlags, constituentsOf, tupleTargetTypes, arrayCheckTypes);
 
   const arrayList = [...arrayCheckTypes.values()];
   const tupleList = [...tupleTargetTypes.values()];
@@ -829,14 +832,14 @@ function collectConstituents(
   primitiveFlags: number,
   constituentsOf: (type: TsrsType | undefined) => readonly TsrsType[],
   tupleTargetTypes: Map<number, TsrsType>,
-  arrayCheckTypes: Map<number, TsrsType> | null,
+  arrayCheckTypes: Map<number, TsrsType>,
 ): void {
   for (const type of types) {
     for (const member of constituentsOf(type)) {
       if ((member.flags & primitiveFlags) !== 0) continue;
       if (member.isTupleType()) {
         tupleTargetTypes.set(member.id, member);
-      } else if (arrayCheckTypes !== null) {
+      } else {
         arrayCheckTypes.set(member.id, member);
       }
     }

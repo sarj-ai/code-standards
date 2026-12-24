@@ -10236,7 +10236,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-quadratic-lookup-in-loop": {
-      "sourceSha256": "eba41d30f274a1c0066284054c8ea5f86558e45b5ebe8b66e0851fe041cbb73d",
+      "sourceSha256": "fe052d5f1b527b8bb5783d00fd0fd3bb4ae8e4ff958a5db6d1691a97f4521147",
       "examples": [
         {
           "expectedCount": 0,
