@@ -129,8 +129,10 @@ class DefinitionComparer:
             return None
         symbol = self.project.resolve(site.scope.unit, node)
         for _ in range(_MAXIMUM_REEXPORTS):
-            unit = None if symbol is None else self.project.source_unit(symbol.module)
-            if symbol is None or unit is None:
+            if symbol is None:
+                return None
+            own = site.scope.unit
+            if (unit := own if symbol.module == own.module else self.project.source_unit(symbol.module)) is None:
                 return None
             if (found := self._definition(unit, symbol.name)) is not None:
                 return found

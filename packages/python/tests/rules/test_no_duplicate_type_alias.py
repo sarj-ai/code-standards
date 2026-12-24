@@ -122,3 +122,12 @@ def test_tells_apart_distributions_that_share_a_module_name(tmp_path: Path) -> N
     expected = [("b/main.py", 3, Severity.ERROR)]
     assert _project(tmp_path, files) == expected
     assert _project(tmp_path, dict(reversed(files.items()))) == expected
+
+
+def test_follows_a_local_validator_when_another_distribution_reuses_the_module_name(tmp_path: Path) -> None:
+    for name in ("billing", "orders"):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "pyproject.toml").write_text(f'[project]\nname = "{name}"\n', encoding="utf-8")
+    copy = _VALIDATED.format(body="str(value)")
+    files = {"billing/main.py": "class Settings: ...\n", "orders/config.py": copy, "orders/main.py": copy}
+    assert _project(tmp_path, files) == [("orders/main.py", 5, Severity.ERROR)]
