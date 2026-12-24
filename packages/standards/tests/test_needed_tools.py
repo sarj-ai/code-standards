@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -10,7 +11,7 @@ import pytest
 
 from sarj_standards.api import Standards, TrustMode
 from sarj_standards.cli import main as cli
-from sarj_standards.libs.linting import needed_tools
+from sarj_standards.libs.linting import needed_tools, security_tools
 from sarj_standards.libs.linting.devops_tools import TOOLS
 
 
@@ -117,6 +118,48 @@ def test_terraform_init_is_missing_only_when_terraform_says_so(
 
     (repository / "iac/module/.terraform").mkdir()
     assert downloads not in _missing(repository, path)
+
+
+_TERRAFORM = 'resource "google_project_service" "x" {\n  service = "a"\n}\n'
+
+
+def _install_uvx(repository: Path, *installed: str) -> None:
+    executable = repository.parent / "bin/uvx"
+    executable.write_text(
+        f"#!{sys.executable}\nimport sys\n"
+        f"if '--offline' in sys.argv and not any(name in sys.argv for name in {installed!r}):\n"
+        "    raise SystemExit('error: No solution found when resolving tool dependencies')\n",
+        encoding="utf-8",
+    )
+    executable.chmod(0o755)
+
+
+@pytest.mark.parametrize(
+    ("tool", "name", "source"),
+    [
+        pytest.param("zizmor", ".github/workflows/a.yml", _WORKFLOW, id="zizmor"),
+        pytest.param("checkov", "iac/module/main.tf", _TERRAFORM, id="checkov"),
+    ],
+)
+def test_a_pinned_security_tool_outside_the_offline_cache_is_named_with_its_install_command(
+    repository: Path, tool: security_tools.SecurityTool, name: str, source: str
+) -> None:
+    path = _add(repository, name, source)
+    adopted = repository / ".sarj-standards.toml"
+    adopted.write_text(re.sub(rf'\s*"{tool}",?', "", adopted.read_text(encoding="utf-8")), encoding="utf-8")
+    _install_uvx(repository)
+    install = security_tools.install_command(tool)
+
+    missing = needed_tools.missing_tools(repository, (path,), trusted=False, typescript=True)
+    report = Standards(repository).analyze([path], external=True, trust=TrustMode.TRUSTED)
+
+    assert [item.setup for item in missing if item.name == tool] == [install]
+    assert "--offline" not in install
+    assert [item.message for item in report.issues if item.source == tool and install in item.message]
+    assert report.exit_code == 2
+
+    _install_uvx(repository, f"{tool}=={security_tools.VERSIONS[tool]}")
+    assert tool not in _missing(repository, path)
 
 
 def test_the_command_lists_each_missing_tool_once_and_judges_nothing(

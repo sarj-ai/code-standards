@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Final
 from sarj_standards.libs.adoption import manifest, packagemanager
 from sarj_standards.libs.adoption.lifecycle import TYPESCRIPT_CAPABILITY
 
-from . import devops_source, embedded_shell, external, oxfmt, oxlint, runner, shell_format
+from . import devops_source, embedded_shell, external, oxfmt, oxlint, runner, security_tools, shell_format
 from .devops_tools import NativeToolMissingError, checked_tool
 from .policy import Policy
 
@@ -42,6 +42,7 @@ def missing_tools(
     if trusted and typescript and TYPESCRIPT_CAPABILITY in capabilities:
         missing.extend(_node_tools(root, grouped, files, policy=policy))
     missing.extend(_native_tools(root, grouped, capabilities, policy=policy, trusted=trusted))
+    missing.extend(_security_tools(root, grouped, capabilities))
     if trusted and "terraform" in capabilities:
         missing.extend(_uninitialized_terraform(root, grouped))
     return tuple(dict.fromkeys(missing))
@@ -101,6 +102,23 @@ def _native_tools(
             and (direct or embedded_shell.runs_on_any(name, root=root, paths=embedded))
         ):
             yield _native_tool(name)
+
+
+def _security_tools(root: Path, grouped: GroupedPaths, capabilities: frozenset[str]) -> Iterator[MissingTool]:
+    if capabilities.isdisjoint(security_tools.TOOLS):
+        return
+    try:
+        selected = security_tools.select_inputs(grouped.iac, root=root, capabilities=capabilities)
+    except OSError, TypeError, ValueError:
+        return
+    inputs = {"zizmor": selected.workflows, "checkov": (*selected.terraform, *selected.kubernetes)}
+    for name in security_tools.TOOLS:
+        if (
+            name in capabilities
+            and inputs[name]
+            and external.security_tool_is_absent(name, root, external.DEFAULT_EXECUTOR)
+        ):
+            yield MissingTool(name, "on this machine", security_tools.install_command(name))
 
 
 def _native_tool(name: str) -> MissingTool:
