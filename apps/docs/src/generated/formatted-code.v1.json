@@ -10455,7 +10455,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allow\": {\n      \"description\": \"Regular-expression sources matched against the filename. Replaces the defaults.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"basePath\": {\n      \"description\": \"Static application URL base path without query strings, fragments or parent segments.\",\n      \"pattern\": \"^/(?!$)(?!.*[?#])(?!(?:.*/)?\\\\.\\\\.?(?:/|$))(?:[^/]+/)*[^/]+$\",\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-raw-history-search-manipulation": {
-      "sourceSha256": "e15b5140a70c11820101151e40e88d79afa91abc6a0010147795a3c3fc9b8961",
+      "sourceSha256": "8ad078f28985d175f50fceb74c065cf0b1b5114f86a7f40a2787bb971bdd2000",
       "examples": [
         {
           "expectedCount": 0,
@@ -10481,7 +10481,7 @@
           "files": [
             {
               "path": "package.json",
-              "source": "{ \"private\": true, \"dependencies\": { \"@tanstack/react-router\": \"1.0.0\" } }\n"
+              "source": "{ \"private\": true, \"dependencies\": { \"react-router\": \"7.0.0\" } }\n"
             },
             {
               "path": "src/routes/calls.tsx",
@@ -10493,7 +10493,7 @@
           "id": "raw-history-replace",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "Do not bypass TanStack Router with window.history.replaceState"
+          "title": "Do not bypass React Router with window.history.replaceState"
         }
       ],
       "optionsSchemaSource": null
