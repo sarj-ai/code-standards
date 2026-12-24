@@ -119,7 +119,8 @@ class NoRetestOnLongPromqlLookback(Rule):
                 "The query must be one string or heredoc, or a conditional between them, whose interpolations are "
                 "locals of the same file. When `for_each` names a same-file local object of objects, each "
                 "`each.value` field is read from the same member, and every member is checked. A query built by a "
-                "function such as `join()` is not checked, and an interpolation that can't be resolved is skipped."
+                "function such as `join()` is not checked, an interpolation that can't be resolved is skipped, "
+                "and an interpolated conditional is read as its first value that isn't empty."
             ),
             (
                 "Only literal `duration` and `evaluation_interval` values, directly or through such an `each.value` "
@@ -241,7 +242,11 @@ def _branches(parts: tuple[str, ...]) -> Iterator[tuple[str, ...]]:
 
 def _text(parts: tuple[str, ...], member: _Member, local_values: Mapping[str, str], depth: int = 0) -> str | None:
     parts = strip_outer_parentheses(parts)
-    if len(parts) != 1 or depth > _MAX_REFERENCE_DEPTH:
+    if depth > _MAX_REFERENCE_DEPTH:
+        return None
+    if branches := conditional_branches(parts):
+        return next(filter(None, (_text(branch, member, local_values, depth + 1) for branch in branches)), None)
+    if len(parts) != 1:
         return None
     token = parts[0]
     if (match := _EACH_FIELD.fullmatch(token)) is not None:

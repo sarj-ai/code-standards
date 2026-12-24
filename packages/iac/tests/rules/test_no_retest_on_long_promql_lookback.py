@@ -216,6 +216,15 @@ def test_reports_a_log_metric_only_beyond_25_hours(selector: str) -> None:
     assert _messages(_policy(f'"count_over_time({selector}[1h]) > avg_over_time(up[7d])"', slow)) == []
 
 
+def test_reads_a_metric_that_is_empty_while_a_switch_is_off() -> None:
+    source = (
+        'locals {\n  rows = var.enabled ? "logging_googleapis_com:user_${google_logging_metric.done[0].name}'
+        '{job_name=${jsonencode(local.job)}}" : ""\n  window = "25h45m"\n}\n'
+    ) + _policy('"sum(absent_over_time(${local.rows}[${local.window}]))"', '      evaluation_interval = "300s"\n')
+    [message] = _messages(source)
+    assert "log-based metric" in message
+
+
 def test_reads_locals_inside_locals() -> None:
     source = (
         'locals {\n  days  = 7\n  range = "${local.days}d"\n  loop  = "${local.loop}"\n}\n'
