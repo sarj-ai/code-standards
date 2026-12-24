@@ -145,6 +145,8 @@ def _introduced_rules(
     *,
     refused: list[RefusedFile],
 ) -> tuple[str, ...]:
+    if not authored.lines.get(item.relative) and not authored.cuts.get(item.relative):
+        return ()
     introduced: list[str] = []
     for rule in item.rules:
         staged = [baseline.touches_changed_lines(finding, authored) for finding in reported if finding.rule_id == rule]
@@ -225,6 +227,8 @@ def _candidates(
         rules = tuple(rule for rule in fixer.allowed(path) if accepted[relative].isdisjoint({rule, fixer.codes[rule]}))
         try:
             item = _Candidate.read(path, relative, rules).with_fixable_rules(fixer)
+        except UnicodeDecodeError:
+            continue
         except (SyntaxError, ValueError) as exc:
             refused.append(RefusedFile(path, f"a fixer failed: {exc}"))
             continue

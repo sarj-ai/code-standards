@@ -114,6 +114,16 @@ def test_the_file_stays_as_staged(old_file: Path, accepted: str, unlisted: str |
     assert old_file.read_text(encoding="utf-8") == accepted + added
 
 
+def test_a_mode_change_alone_fixes_nothing(old_file: Path) -> None:
+    source = _IMPORT + _ACCEPTED + _UNREPORTED
+    _accept(old_file, source, unlisted=_SLOTS)
+    old_file.chmod(0o755)
+
+    _check_commit(old_file, source)
+
+    assert old_file.read_text(encoding="utf-8") == source
+
+
 def test_a_rule_with_older_findings_in_the_file_is_not_fixed(
     old_file: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
