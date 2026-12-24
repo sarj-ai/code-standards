@@ -114,7 +114,7 @@ class NoValidationErrorTextInLog(Rule):
                 "Errors require an ordinary handler for Pydantic ValidationError alone, with an unrebound exception "
                 "binding. A direct call on the imported Loguru logger must pass a literal message and a named field "
                 "containing direct str/repr or an errors() list with input enabled. An attached traceback is an error when "
-                "the `try` body validates a direct BaseModel subclass of the same file that shares no config. Other detected forms warn."
+                "the `try` body validates a direct BaseModel subclass of the same file that sets no config. Other detected forms warn."
             ),
             (
                 "A direct `exception()` call on the imported Loguru logger also warns in an ordinary handler for "
@@ -394,24 +394,23 @@ def _validates_local_model(context: PythonFileContext, attempt: ast.Try) -> bool
         if not isinstance(model, ast.Name):
             continue
         match context.runtime_bindings.lookup(context.binding_inventory.scope(model), model.id):
-            case (ast.ClassDef(bases=[base], keywords=[], body=members),) if context.imports.resolves(
-                base, sources=_PYDANTIC, symbol="BaseModel"
-            ) and not any(_shares_config(member) for member in members):
+            case (ast.ClassDef(bases=[base], keywords=[], decorator_list=[], body=members),) if (
+                context.imports.resolves(base, sources=_PYDANTIC, symbol="BaseModel")
+                and not any(_configures_model(member) for member in members)
+            ):
                 return True
             case _:
                 pass
     return False
 
 
-def _shares_config(member: ast.stmt) -> bool:
-    match member:
-        case (
-            ast.Assign(targets=[ast.Name(id="model_config")], value=value)
-            | ast.AnnAssign(target=ast.Name(id="model_config"), value=value)
-        ):
-            return not isinstance(value, ast.Call) or any(keyword.arg is None for keyword in value.keywords)
-        case _:
-            return False
+def _configures_model(member: ast.stmt) -> bool:
+    return any(
+        (isinstance(node, ast.Name) and node.id == "model_config")
+        or (isinstance(node, ast.alias) and (node.asname or node.name) in {"model_config", "*"})
+        or (isinstance(node, ast.ClassDef) and node.name == "Config")
+        for node in ast.walk(member)
+    )
 
 
 def _scope_walk(statements: Sequence[ast.stmt], *, stop: tuple[type[ast.AST], ...] = _SCOPES) -> Iterator[ast.AST]:

@@ -382,6 +382,18 @@ def test_traceback_attachment_warns() -> None:
             Severity.WARNING,
             id="shared-config",
         ),
+        pytest.param(
+            "from app.models import make_config\nclass Event(BaseModel):\n    model_config = make_config()\n    id: int\n",
+            "ValidationError",
+            Severity.WARNING,
+            id="built-config",
+        ),
+        pytest.param(
+            "from app.models import Shared\nclass Event(BaseModel):\n    class Config(Shared):\n        pass\n",
+            "ValidationError",
+            Severity.WARNING,
+            id="legacy-config",
+        ),
     ],
 )
 def test_traceback_severity(model: str, caught: str, severity: DiagnosticSeverity) -> None:
