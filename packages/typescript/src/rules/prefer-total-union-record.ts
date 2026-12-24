@@ -119,7 +119,10 @@ function unwrapReadonly(node: ESTree.TSType): { readonly type: ESTree.TSType; re
 /** The object and type of `{ ... } satisfies T`, also when the object is written `{ ... } as const`. */
 function satisfiesTable(init: ESTree.Expression | null) {
   if (init?.type !== "TSSatisfiesExpression") return null;
-  const value = init.expression.type === "TSAsExpression" ? init.expression.expression : init.expression;
+  const { expression } = init;
+  const value = expression.type === "TSAsExpression" && expression.typeAnnotation.type === "TSTypeReference" &&
+      expression.typeAnnotation.typeName.type === "Identifier" && expression.typeAnnotation.typeName.name === "const"
+    ? expression.expression : expression;
   return value.type === "ObjectExpression" ? { initializer: value, type: init.typeAnnotation } : null;
 }
 

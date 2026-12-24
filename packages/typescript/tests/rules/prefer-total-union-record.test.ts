@@ -34,6 +34,7 @@ ruleTester({ cwd: FIXTURES }).run("prefer-total-union-record", rule, typed({
     { name: "keeps a satisfies Partial<Record<U, V>> table whose own type lists its keys", code: `${DOMAIN} export const labels = { failed: 'red' } as const satisfies Partial<Record<State, string>>;` },
     { name: "keeps a string-indexed table that satisfies a total record", code: `${DOMAIN} const labels: Record<string, string | null> = { failed: 'red', passed: null } satisfies Record<State, string | null>; export const label = (key: string) => labels[key];` },
     { name: "keeps a string-indexed satisfies Partial<Record<U, V>> table that is written", code: `${DOMAIN} const labels: Record<string, string> = { failed: 'red' } satisfies Partial<Record<State, string>>; export const set = (key: string) => { labels[key] = 'blue'; };` },
+    { name: "abstains when satisfies checks an asserted type instead of the object", code: `${DOMAIN} const labels: Record<string, string> = { failed: 'red', passed: 'green' } as { failed: string } satisfies Partial<Record<State, string>>; export const label = (key: string) => labels[key];` },
     { name: "abstains on a shadowed Record type", code: `${CLOSED_LOOKUP} type Record<K, V> = { [key: string]: V };` },
     { name: "abstains on a shadowed Readonly wrapper around Record<string, V>", code: `type Readonly<T> = { [K in keyof T]: T[K] }; ${DOMAIN} const labels: Readonly<Record<string, string>> = { failed: 'red', passed: 'green' }; ${LOOKUP}` },
     { name: "abstains on an unresolved domain", code: `${TABLE} type State = Missing; ${LOOKUP}` },
