@@ -545,6 +545,24 @@ def test_generator_warning_keeps_its_former_fingerprint(git_root: Path) -> None:
     assert finding.fingerprint == diagnostic_fingerprint(finding, anchor=former_message)
 
 
+def test_authoritative_iam_warning_keeps_its_former_fingerprint(git_root: Path) -> None:
+    path = git_root / "main.tf"
+    path.write_text('resource "google_storage_bucket_iam_binding" "readers" {\n  members = []\n}\n', encoding="utf-8")
+
+    (finding,) = (
+        api.Standards(git_root)
+        .analyze([str(path)], mode=api.AnalysisMode.RAW, rules=["iac:no-authoritative-iam"])
+        .diagnostics
+    )
+    former_message = (
+        "google_storage_bucket_iam_binding is authoritative and deletes grants made elsewhere on each apply; grant each "
+        "member with google_storage_bucket_iam_member"
+    )
+
+    assert "a removed block that sets destroy = false" in finding.message
+    assert finding.fingerprint == diagnostic_fingerprint(finding, anchor=former_message)
+
+
 def test_mocked_terraform_test_can_be_ratcheted_without_hiding_new_files(tmp_path: Path) -> None:
     test_source = """override_module {
   target = module.fixture

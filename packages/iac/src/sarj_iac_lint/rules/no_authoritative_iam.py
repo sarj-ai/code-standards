@@ -31,7 +31,12 @@ class NoAuthoritativeIam(Rule):
             "An *_iam_binding owns every member of its role and an *_iam_policy owns the whole policy of the resource, "
             "so each apply silently deletes grants made by other modules, other roots or the console."
         ),
-        remediation="Grant each member with the matching *_iam_member resource.",
+        remediation=(
+            "Grant each member with the matching *_iam_member resource. Destroying the old resource revokes its grants, "
+            "and can also revoke the new members in the same or a later apply. In the change that adds the members, "
+            "replace the old resource with a removed block that sets destroy = false. Members you do not carry over then "
+            "keep their access until you revoke them."
+        ),
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
         limitations=("Only Google provider resource types ending in _iam_binding or _iam_policy are reported.",),
@@ -79,7 +84,8 @@ class NoAuthoritativeIam(Rule):
                 block.col,
                 self.code,
                 f"{block.labels[0]} is authoritative and deletes grants made elsewhere on each apply; grant each "
-                f"member with {block.labels[0].rsplit('_', 1)[0]}_member",
+                f"member with {block.labels[0].rsplit('_', 1)[0]}_member. Destroying it can also revoke the new "
+                "grants: replace it with a removed block that sets destroy = false",
                 severity=DefaultLevel.WARNING,
             )
             for block in top
