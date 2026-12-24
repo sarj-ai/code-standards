@@ -39,6 +39,21 @@ def test_qualified_builtins_str_email_field() -> None:
 
 
 @pytest.mark.parametrize(
+    ("use", "expected"),
+    [
+        ("def ids() -> builtins.list[str]: ...", 1),
+        ("builtins.str = bytes", 0),
+        ("setattr(builtins, 'str', bytes)", 0),
+        ("builtins.__dict__['str'] = bytes", 0),
+        ("__builtins__['str'] = bytes", 0),
+    ],
+)
+def test_builtins_import_hides_a_field_only_when_it_can_change_str(use: str, expected: int) -> None:
+    source = f"import builtins\nfrom pydantic import BaseModel\n{use}\nclass Contact(BaseModel):\n    email: str\n"
+    assert len(PreferEmailFieldType().check(Path("app/models.py"), source)) == expected
+
+
+@pytest.mark.parametrize(
     ("header", "expected"),
     [
         ("from pydantic_settings import BaseSettings\nclass Model(BaseSettings):", 1),
