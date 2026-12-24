@@ -11591,7 +11591,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-rsc-sequential-data-waterfalls": {
-      "sourceSha256": "74a0525f9128034e3903449b1dd910d839d787ee797df4edbf30aafb7766b32a",
+      "sourceSha256": "506f2d9fbb92fef0e2ec0df6ecd2fb994c4edbfae34dcc19347755a60a5b2939",
       "examples": [
         {
           "expectedCount": 0,
@@ -11613,7 +11613,7 @@
           "files": [
             {
               "path": "src/app/calls/page.tsx",
-              "source": "export default async function CallsPage({\n  searchParams,\n}: {\n  searchParams: Promise<{ q?: string }>;\n}) {\n  const params = await searchParams;\n  const pageSize = await getSavedPageSize();\n  return <main data-size={pageSize}>{params.q}</main>;\n}\n"
+              "source": "export default async function CallsPage() {\n  const calls = await listCalls();\n  const agents = await listAgents();\n  return <main data-calls={calls.length}>{agents.length}</main>;\n}\n"
             }
           ],
           "fixedFiles": [],
