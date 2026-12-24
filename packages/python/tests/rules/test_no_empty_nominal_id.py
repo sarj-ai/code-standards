@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rules.no_empty_nominal_id import NoEmptyNominalId
 
 
@@ -75,8 +76,26 @@ def test_reading_loaded_module_names_keeps_the_constructor_known(subtests: pytes
         ("alias", "LOADED = sys.modules", 0),
         ("contained-table", "LOADED = sys.modules in loaded", 0),
         ("shadowed-builtin", "def list(value): ...\nLOADED = list(sys.modules)", 0),
+        ("relative-import", "from .tools import same as list\nLOADED = list(sys.modules)", 0),
+        ("local-import", "def load():\n    from tools import list\n    return list(sys.modules)", 0),
+        (
+            "conditional-import",
+            "try:\n    from fast import list\nexcept ImportError:\n    from slow import list\nLOADED = list(sys.modules)",
+            0,
+        ),
     ]:
         with subtests.test(case):
             source = f'import sys\n{_PREFIX}{statement}\nMISSING = AccountId("")\n'
 
             assert len(NoEmptyNominalId().check(Path("app/accounts.py"), source)) == expected
+
+
+def test_replaceable_builtins_keep_the_namespace_dynamic(subtests: pytest.Subtests) -> None:
+    for case, setup in [
+        ("wildcard-import", "from tools import *"),
+        ("replaced-builtin", "import builtins\nbuiltins.list = same"),
+    ]:
+        with subtests.test(case):
+            source = f"import sys\n{setup}\nLOADED = list(sys.modules)\n"
+
+            assert PythonFileContext(Path("app/accounts.py"), source).dynamic_namespace

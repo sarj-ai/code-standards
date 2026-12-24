@@ -43,7 +43,23 @@ def dynamic_namespace_access(
     indexed = tuple(nodes)
     aliases = _namespace_api_aliases(indexed)
     modules = _namespace_module_bindings(indexed)
-    return any(_namespace_reference(node, aliases, modules, imports, parents) for node in indexed)
+    readers = _name_readers(indexed, imports)
+    return any(_namespace_reference(node, aliases, modules, imports, parents, readers=readers) for node in indexed)
+
+
+def _name_readers(nodes: Iterable[ast.AST], imports: ImportIndex) -> frozenset[str]:
+    rebound: set[str] = set()
+    for node in nodes:
+        match node:
+            case ast.alias(name="*"):
+                return frozenset()
+            case ast.alias(name=name, asname=asname):
+                rebound.add(asname or name)
+            case ast.Attribute(attr=name, ctx=ast.Store() | ast.Del()):
+                rebound.add(name)
+            case _:
+                pass
+    return frozenset(name for name in _NAME_COLLECTIONS - rebound if imports.builtin_is_unshadowed(name))
 
 
 def _namespace_api_aliases(nodes: Iterable[ast.AST]) -> set[str]:
@@ -71,6 +87,8 @@ def _namespace_reference(
     modules: Mapping[str, str],
     imports: ImportIndex,
     parents: Mapping[ast.AST, ast.AST],
+    *,
+    readers: AbstractSet[str],
 ) -> bool:
     if isinstance(node, ast.Attribute):
         if node.attr in _DYNAMIC_MEMBERS:
@@ -80,7 +98,7 @@ def _namespace_reference(
         qualified = imports.resolved_qualified_name(node)
         return (
             qualified == "importlib.import_module"
-            or (qualified == "sys.modules" and not _reads_names_only(node, parents, imports))
+            or (qualified == "sys.modules" and not _reads_names_only(node, parents, readers))
             or imports.resolved_symbol(node, sources=frozenset({"builtins"})) in _NAMESPACE_APIS
         )
     if not isinstance(node, ast.Name) or not isinstance(node.ctx, ast.Load):
@@ -93,15 +111,15 @@ def _namespace_reference(
     parent = parents.get(node)
     if not isinstance(parent, ast.Attribute) or parent.value is not node:
         return True
-    if module == "sys" and parent.attr == "modules" and _reads_names_only(parent, parents, imports):
+    if module == "sys" and parent.attr == "modules" and _reads_names_only(parent, parents, readers):
         return False
     return parent.attr in _MODULE_APIS[module]
 
 
-def _reads_names_only(modules: ast.expr, parents: Mapping[ast.AST, ast.AST], imports: ImportIndex) -> bool:
+def _reads_names_only(modules: ast.expr, parents: Mapping[ast.AST, ast.AST], readers: AbstractSet[str]) -> bool:
     match parents.get(modules):
-        case ast.Call(func=ast.Name(id=name), args=[argument]) if name in _NAME_COLLECTIONS:
-            return argument is modules and imports.builtin_is_unshadowed(name)
+        case ast.Call(func=ast.Name(id=name), args=[argument]):
+            return argument is modules and name in readers
         case ast.Compare(ops=[ast.In() | ast.NotIn()], comparators=[container]):
             return container is modules
         case ast.For(iter=iterable) | ast.comprehension(iter=iterable):
