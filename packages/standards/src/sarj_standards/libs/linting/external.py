@@ -856,13 +856,13 @@ class _SharedTimeLimit:
 
     def start_project(self) -> bool:
         now = monotonic()
-        self._timeout_seconds = max(0.0, self._deadline - now)
-        self._max_wall_seconds = max(0.0, self._ceiling - now)
-        return min(self._timeout_seconds, self._max_wall_seconds) > 0
+        self._timeout_seconds = max(0.0, min(self._deadline, self._ceiling) - now)
+        return self._timeout_seconds > 0
 
     def run(self, request: ProcessRequest) -> ProcessOutput:
+        max_wall_seconds = max(self._timeout_seconds, self._ceiling - monotonic())
         output = self._runner.run(
-            replace(request, timeout_seconds=self._timeout_seconds, max_wall_seconds=self._max_wall_seconds)
+            replace(request, timeout_seconds=self._timeout_seconds, max_wall_seconds=max_wall_seconds)
         )
         self._deadline += output.cpu_wait_seconds
         return output
