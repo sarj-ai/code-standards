@@ -556,6 +556,13 @@ _TARGETS = (
             id="unpacked-row-fields-in-a-loop",
         ),
         pytest.param(
+            "NIL = 0\n"
+            "def points(result):\n"
+            "    return [Point.model_validate({'bucket': None if b == NIL else b, 'inbound': n}) for b, n in result.result_rows]\n",
+            "positional fields of each `(b, n)`",
+            id="unpacked-row-fields-with-a-module-constant",
+        ),
+        pytest.param(
             "def metrics(result):\n"
             "    return {kb: (count, languages) for kb, count, languages in Metrics.model_validate(result).root}\n",
             "unpacked by position",
@@ -591,6 +598,12 @@ def test_keeps_per_item_shapes_with_extra_data_or_named_access(subtests: pytest.
         "def points(result, out):\n    total = 0\n    for b, n in result.result_rows:\n        point = Point.model_validate({'bucket': b, 'inbound': n + total})\n        total += point.inbound\n        out.append(point)\n",
         "def points(flags):\n    items = flags.items()\n    return [Point.model_validate({'bucket': k, 'inbound': v}) for k, v in items]\n",
         "def points(result):\n    return [Point.model_validate({'bucket': b, 'inbound': b + 1}) for b, _ in result.result_rows]\n",
+        "def points(r, t):\n    return [Point.model_validate({'bucket': b, 'inbound': n, 'extra': t}) for b, n in r.result_rows]",
+        "def points(r, names):\n    return [Point.model_validate({'bucket': names[b], 'inbound': n}) for b, n in r.result_rows]",
+        "def points(r):\n    return [Point.model_validate({'bucket': int(b), 'inbound': n}) for b, n in r.result_rows]",
+        "async def points(r, g):\n    return [Point.model_validate({'bucket': await g(b), 'inbound': n}) for b, n in r.result_rows]",
+        "def points(r):\n    return next(Point.model_validate({'bucket': b, 'inbound': n}) for b, n in r.result_rows)",
+        "def points(r, out):\n    for b, n in r.result_rows:\n        point = Point.model_validate({'bucket': b, 'inbound': n})\n        out.append(point)\n        if point.inbound:\n            raise ValueError",
         "def convert(updates, out):\n    for u in updates:\n        field = Field.model_validate(u.model_dump())\n        out.append(field)\n",
         "def pairs(raw):\n    return {kb: count for kb, count in Point.model_validate(raw).model_dump().items()}\n",
     ]:

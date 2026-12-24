@@ -44,7 +44,16 @@ _MAX_ANCESTRY = 8
 _BATCH_SAFE_OPTIONS = frozenset({("from_attributes", True), ("strict", False)})
 _MIN_POSITIONAL_FIELDS = 2
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
-_LAZY_LOOP = (ast.Break, ast.Return, ast.Await, ast.Yield, ast.YieldFrom)
+_LAZY_LOOP = (
+    ast.Break,
+    ast.Return,
+    ast.Raise,
+    ast.Await,
+    ast.AsyncFor,
+    ast.AsyncWith,
+    ast.Yield,
+    ast.YieldFrom,
+)
 type _Comprehension = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
 
 
@@ -90,8 +99,8 @@ class PreferDeclarativeBatchValidation(ProjectRule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Locally proven, undecorated Pydantic BaseModel classes, local inheritance and unique aliases are recognized, as are first-party models imported (absolutely or relatively) under an unrebound name whose project-indexed ancestry reaches BaseModel or RootModel. Dynamic ancestry and third-party models remain unreported.",
-            "Two per-item shapes are also reported in any comprehension: re-validating each item's model_dump() as another proven model, and building a proven model from two or more positional fields of each row (or unpacking a proven RootModel's rows into names). Merged dumps, preprocessing and extra per-item data abstain.",
-            "Positional fields are integer subscripts, a zip with the row, or names unpacked from it. Unpacked names and for loops are reported only over a materialized .result_rows attribute. A loop must also validate the row in its first statement, build it from that row alone, and never break, return, await or yield in its body.",
+            "Two per-item shapes are also reported in any comprehension: re-validating each item's model_dump() as another proven model, and building a proven model from two or more positional fields of each row (or unpacking a proven RootModel's rows into names). Merged dumps abstain.",
+            "Positional fields are integer subscripts, a zip with the row, or names unpacked from it. Unpacked names and for loops are reported only over a materialized .result_rows attribute. Both must build the model from the row and module constants alone, without calls, and a generator must be collected by list() or tuple(). A loop must also validate the row in its first statement and never break, return, raise, await or yield in its body.",
             "Inputs must be a literal collection, an unambiguous list/tuple/Sequence declaration, materialized rows from a locally bound Psycopg dict_row/class_row cursor, a slice of one of these, or a decoded JSON body (a no-argument .json() call, optionally awaited and subscripted with string keys). Unknown and streaming iterables are excluded.",
             "Comprehensions must have one synchronous generator and no filter: a list comprehension, or a generator expression passed as the only argument to builtin list() or tuple(). Loops require an adjacent fresh list and one validation-only try block with a proven ValidationError handler that only logs and drops a record.",
             "Changing models or context, preprocessing, rejection reports, secondary effects, observable loop locals, and validation options other than literal from_attributes=True and strict=False are excluded; strict=True also rejects a non-list batch.",
@@ -314,6 +323,12 @@ class _Facts:
             and isinstance(call.func, ast.Attribute)
             and call.func.attr == "cursor"
             and _import_name(reference, index) in _ROW_FACTORIES
+        )
+
+    def module_constant(self, name: ast.Name) -> bool:
+        bindings = self.bindings(name.id, name)
+        return len(bindings) == 1 and bindings == tuple(
+            self.provenance.bindings.get(self.context.tree, {}).get(name.id, ())
         )
 
     def builtin(self, name: str, at: ast.AST) -> bool:
@@ -585,8 +600,9 @@ def _reshape_message(node: _Comprehension | ast.For, facts: _Facts) -> str | Non
             name = ast.unparse(model)
         case _:
             return None
-    if isinstance(node, ast.For):
-        if not _reads_only_the_row(argument, target, name):
+    if isinstance(node, ast.For) or isinstance(target, ast.Tuple):
+        lazy = isinstance(node, ast.GeneratorExp) and not _collected(node, facts)
+        if lazy or not _reads_only_the_row(argument, target, facts):
             return None
     elif isinstance(target, ast.Name) and _dump_of(argument, target.id) is not None:
         return (
@@ -603,9 +619,19 @@ def _reshape_message(node: _Comprehension | ast.For, facts: _Facts) -> str | Non
     return None
 
 
-def _reads_only_the_row(argument: ast.expr, target: ast.expr, model: str) -> bool:
-    allowed = {"dict", "zip", model, *(node.id for node in walk_ast(target) if isinstance(node, ast.Name))}
-    return all(node.id in allowed for node in walk_ast(argument) if isinstance(node, ast.Name))
+def _reads_only_the_row(argument: ast.expr, target: ast.expr, facts: _Facts) -> bool:
+    fields = {node.id for node in walk_ast(target) if isinstance(node, ast.Name)}
+    for node in walk_ast(argument):
+        match node:
+            case ast.Call(func=ast.Name(id="dict" | "zip")) | ast.Name(id="dict" | "zip"):
+                pass
+            case ast.Await() | ast.Call():
+                return False
+            case ast.Name(id=name) if name not in fields and not facts.module_constant(node):
+                return False
+            case _:
+                pass
+    return True
 
 
 def _unpacked_root_rows(generator: ast.comprehension, facts: _Facts) -> str | None:
