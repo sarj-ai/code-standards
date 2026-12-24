@@ -179,6 +179,7 @@ class DuplicateModuleHelper(ProjectRule):
             "Only undecorated module-level functions and static methods of module-level classes with at least three executable statements are compared. Methods, nested functions and other decorated functions are skipped.",
             "Bodies are compared after renaming parameters and local names in order of first use and dropping annotations, docstrings and the function name. Constants, attribute names and called names must match exactly, so a copy that changed one literal is not reported.",
             "Both copies must be production sources in the analysed project; tests, test support, stubs and generated files are neither reported nor used as evidence. Without a project index there is no second module and nothing is reported. Every copy is reported, and there is no automatic fix.",
+            "Copies in two packages of one repository are ignored when nothing links the packages: their manifests are static, reach neither each other nor a shared repository package through runtime, optional or group dependencies, and neither package imports the other. If any pyproject.toml of the repository has no readable [project] table, the copies are reported.",
         ),
         examples={
             "copied-timezone-check": RuleExample(
@@ -231,7 +232,7 @@ class DuplicateModuleHelper(ProjectRule):
                 (
                     helper
                     for helper in index.copies(item.function, item.shape, current_path=here)
-                    if helper.path != here
+                    if helper.path != here and not _unrelated(context, project, helper.path)
                 ),
                 None,
             )
@@ -528,6 +529,14 @@ def _record_structural_anchor(
             exact_tokens.update(("{", "}"))
         case _:
             pass
+
+
+def _unrelated(context: PythonFileContext, project: ProjectIndexSet, other: Path) -> bool:
+    nominal_project, first_party = context.session.nominal_project, context.session.first_party
+    here = _resolved(context.path)
+    return nominal_project.proves_unrelated(here, other, first_party, project) and nominal_project.proves_unrelated(
+        other, here, first_party, project
+    )
 
 
 def _grouped(candidates: tuple[_Candidate, ...]) -> Mapping[str, tuple[_Helper, ...]]:

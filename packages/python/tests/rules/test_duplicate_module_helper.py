@@ -124,3 +124,27 @@ def test_short_helpers_are_not_compared(project: Path) -> None:
     first = _write(project, "emails.py", short.format(name="normalized_email"))
     second = _write(project, "invites.py", short.format(name="key"))
     assert analyze([_RULE], [first, second]) == []
+
+
+@pytest.mark.parametrize(
+    ("dependencies", "extra", "expected"),
+    [
+        ({}, "", 0),
+        ({"api": ["worker"]}, "", 2),
+        ({"worker": ["api"]}, "", 2),
+        ({"api": ["shared"], "worker": ["shared"]}, "", 2),
+        ({}, "import api.keys\n\n\n", 2),
+    ],
+    ids=["unlinked", "depends", "depended-on", "shared-dependency", "undeclared-import"],
+)
+def test_copies_in_unlinked_packages_are_kept(
+    tmp_path: Path, dependencies: dict[str, list[str]], extra: str, expected: int
+) -> None:
+    (tmp_path / ".git").mkdir()
+    for name in ("api", "worker", "shared"):
+        manifest = f"[project]\nname = '{name}'\nversion = '0.1.0'\ndependencies = {dependencies.get(name, [])}\n"
+        _write(tmp_path / name, "pyproject.toml", manifest)
+        _write(tmp_path / name / name, "__init__.py", "")
+    first = _write(tmp_path / "api" / "api", "keys.py", _HELPER.format(name="normalized_email"))
+    second = _write(tmp_path / "worker" / "worker", "keys.py", extra + _HELPER.format(name="key"))
+    assert len(analyze([_RULE], [first, second])) == expected

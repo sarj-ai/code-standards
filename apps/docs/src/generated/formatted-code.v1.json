@@ -20571,7 +20571,7 @@
       "optionsSchemaSource": null
     },
     "python:duplicate-module-helper": {
-      "sourceSha256": "a05f90ac5e320c33f4c99ffac1dd541901028f6838a30dd3ba24b8823757b2f3",
+      "sourceSha256": "8752a5a0a9d51e067158c37dae6784e9b2105fa1f992e5ceda846c86be6b4703",
       "examples": [
         {
           "expectedCount": 1,
