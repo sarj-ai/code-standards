@@ -56,14 +56,16 @@ class DefinitionComparer:
     _scopes: dict[Path, _Scope] = field(default_factory=dict, init=False)
     _equal: set[_NodePair] = field(default_factory=set, init=False)
 
-    def same_class(self, left: Path, right: Path, name: str) -> bool:
+    def same_definition(self, left: Path, right: Path, name: str) -> bool:
         left_unit, right_unit = self.project.unit(left), self.project.unit(right)
         if left_unit is None or right_unit is None:
             return False
         first, second = self._definition(left_unit, name), self._definition(right_unit, name)
         if first is None or second is None:
             return False
-        pending = [_Comparison(first, first.node, second, second.node)]
+        pending = [
+            _Comparison(first, _assigned(first.node) or first.node, second, _assigned(second.node) or second.node)
+        ]
         assumed = {_NodePair(first.node, second.node)}
         while pending:
             inner = self._inner(pending.pop(), assumed)
@@ -127,8 +129,10 @@ class DefinitionComparer:
             return None
         symbol = self.project.resolve(site.scope.unit, node)
         for _ in range(_MAXIMUM_REEXPORTS):
-            unit = None if symbol is None else self.project.source_unit(symbol.module)
-            if symbol is None or unit is None:
+            if symbol is None:
+                return None
+            own = site.scope.unit
+            if (unit := own if symbol.module == own.module else self.project.source_unit(symbol.module)) is None:
                 return None
             if (found := self._definition(unit, symbol.name)) is not None:
                 return found

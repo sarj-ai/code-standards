@@ -191,7 +191,7 @@ def _original(comparer: DefinitionComparer, copy: _Declaration) -> _Declaration 
             if candidate.module < copy.module
             and candidate.fields == copy.fields
             and not _unimportable(project, copy.path, candidate.path)
-            and comparer.same_class(candidate.path, copy.path, copy.node.name)
+            and comparer.same_definition(candidate.path, copy.path, copy.node.name)
         ),
         None,
     )
