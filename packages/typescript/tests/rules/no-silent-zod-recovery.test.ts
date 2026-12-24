@@ -14,6 +14,11 @@ ruleTester().run("no-silent-zod-recovery", rule, {
     "import { z } from 'zod'; const Rows = z.array(Row).transform((rows) => rows.filter((row) => Row.safeParse(row).success));",
     { filename: "src/settings.ts", code: "export const load = () => fetch(url).catch(() => null);" },
     { filename: "src/batches.test.ts", code: droppedRows.files[0].source },
+    "import { z } from 'zod'; const Rows = z.array(z.unknown()).transform((rows) => rows.flatMap((row) => { const p = Row.safeParse(row); if (p.success) return [p.data]; report('skipped invalid row', { issues: p.error.issues }); return []; }));",
+    { filename: "src/client.ts", code: "import { z } from 'zod'; const ApiError = z.object({ error: z.string() }).catch({ error: '' }); export const read = (body) => ApiError.parse(body); export const url = process.env.API_URL;" },
+    { filename: "src/worker.ts", code: "import { z } from 'zod'; const Reply = z.object({ text: z.string().catch('') }); const Env = z.object({ KEY: z.string() }); Env.parse(process.env); Reply.parse(body);" },
+    { filename: "src/lib/settings.ts", code: "import { z } from 'zod'; const Saved = z.object({ theme: z.enum(['dark', 'light']).catch('light') }); export const load = () => Saved.parse(JSON.parse(readSaved()));" },
+    { filename: "src/worker.ts", code: "import { z } from 'zod'; const Mode = z.object({ next: z.lazy(() => Mode).catch(null) }); export const home = process.env.HOME;" },
   ],
   invalid: [
     { code: droppedRows.files[0].source, errors: [{ messageId: "droppedRows" }] },
@@ -31,6 +36,9 @@ ruleTester().run("no-silent-zod-recovery", rule, {
       code: "import { z } from 'zod'; const Rows = z.array(z.any()).transform((rows) => rows.flatMap((row) => { const p = Row.safeParse(row); return p.success ? [p.data] : []; }));",
       errors: [{ messageId: "droppedRows" }],
     },
+    { filename: "src/worker.ts", code: "import { z } from 'zod'; const Mode = z.enum(['on', 'off']).catch('off'); const Env = z.object({ MODE: Mode }); export const env = Env.safeParse({ ...process.env });", errors: [{ messageId: "configCatch" }] },
+    { filename: "src/worker.ts", code: "import { z } from 'zod'; export const mode = z.parse(z.enum(['on', 'off']).catch('off'), process.env.MODE);", errors: [{ messageId: "configCatch" }] },
+    { filename: "src/read-backend-env.ts", code: "import { z } from 'zod'; export const Url = z.string().catch('');", errors: [{ messageId: "configCatch" }] },
     {
       filename: "src/env.ts",
       code: "import { z } from 'zod'; export const Port = z.catch(z.int(), 8080);",

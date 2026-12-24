@@ -167,6 +167,46 @@ def test_reworded_rule_keeps_rows_written_with_its_former_message() -> None:
     assert visible == (added, elsewhere)
 
 
+def test_reworded_zod_recovery_rule_keeps_rows_written_with_its_former_messages() -> None:
+    def recovery(message: str, path: str) -> Diagnostic:
+        return Diagnostic(
+            "sarj(no-silent-zod-recovery)",
+            message,
+            Severity.ERROR,
+            "oxlint",
+            Location(path),
+            rule_id="@sarj/no-silent-zod-recovery",
+        )
+
+    def rows(path: str) -> Diagnostic:
+        return recovery(
+            "Rows that fail this safeParse vanish from the list, so a producer change hides real records. Log the id "
+            "and issues of each dropped row, or parse with `z.array(RowSchema)` if one bad row should fail the whole list.",
+            path,
+        )
+
+    def config(path: str) -> Diagnostic:
+        return recovery(
+            "`.catch(…)` turns a mistyped configuration value into the fallback. Remove the catch so the settings parse "
+            "fails on an invalid value. Check deployed values first, including empty ones, or log the issues in a "
+            "`.catch` callback.",
+            path,
+        )
+
+    written = {
+        "1d385f1645298618bdf2bc91e268a6a0a15c631d0538d0ca6ae3735095ccf019": 1,
+        "cf84701708b06e959e8ee076061f8ba94d20f174dab020e5966af127c988cc96": 1,
+    }
+    new_config, old_config, new_rows, old_rows = _report(
+        rows("src/rows.ts"), rows("src/other.ts"), config("src/env.ts"), config("src/config.ts")
+    ).diagnostics
+
+    report = _report(new_config, old_config, new_rows, old_rows)
+    visible = api._without_baselined_diagnostics(report, written).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert visible == (new_config, new_rows)
+
+
 def test_reworded_rule_keeps_rows_whose_former_message_names_the_symbol() -> None:
     def double(name: str) -> Diagnostic:
         return Diagnostic(
