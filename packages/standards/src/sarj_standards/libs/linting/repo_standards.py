@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -163,18 +164,22 @@ def _rejected_warning_fingerprints(ratchet: RatchetComparison | None) -> frozens
 def _baseline_includes_warnings(root: Path, *, staged: bool, environment: Mapping[str, str] | None = None) -> bool:
     git = shutil.which("git")
     if git is not None:
-        spec = f":{_BASELINE.as_posix()}" if staged else f"HEAD:{_BASELINE.as_posix()}"
-        completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git blob query.
-            (git, *_GIT_READ_OPTIONS, "show", spec),
-            cwd=root,
-            env=isolated_environment() if environment is None else environment,
-            check=False,
-            capture_output=True,
-            timeout=30,
-        )
-        if completed.returncode == 0:
+        variables = isolated_environment() if environment is None else environment
+        content = _checked_out_baseline(root, git, variables) if staged else None
+        if content is None:
+            spec = f":{_BASELINE.as_posix()}" if staged else f"HEAD:{_BASELINE.as_posix()}"
+            completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git blob query.
+                (git, *_GIT_READ_OPTIONS, "show", spec),
+                cwd=root,
+                env=variables,
+                check=False,
+                capture_output=True,
+                timeout=30,
+            )
+            content = completed.stdout if completed.returncode == 0 else None
+        if content is not None:
             try:
-                return parse_baseline_bytes(completed.stdout).include_warnings
+                return parse_baseline_bytes(content).include_warnings
             except TypeError, ValueError:
                 return False
     selected = read_tracked_blob_contents(
@@ -186,6 +191,26 @@ def _baseline_includes_warnings(root: Path, *, staged: bool, environment: Mappin
         return parse_baseline_bytes(selected[0].content).include_warnings
     except TypeError, ValueError:
         return False
+
+
+def _checked_out_baseline(root: Path, git: str, environment: Mapping[str, str]) -> bytes | None:
+    listed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git index query.
+        (git, *_GIT_READ_OPTIONS, "ls-files", "--stage", "-z", "--", _BASELINE.as_posix()),
+        cwd=root,
+        env=environment,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    try:
+        _, blob, stage = listed.stdout.partition("\t")[0].split()
+        content = (root / _BASELINE).read_bytes()
+    except OSError, ValueError:
+        return None
+    digest = hashlib.sha1(b"blob %d\0" % len(content), usedforsecurity=False)
+    digest.update(content)
+    return content if stage == "0" and digest.hexdigest() == blob else None
 
 
 def _comparison_notes(provenance: InputProvenance | None) -> tuple[str, ...]:
