@@ -213,7 +213,7 @@ def _root_readme(
             "The planner briefly waits for a new tag to become visible after PyPI publication. "
             "Canary, early, and stable waves advance only after earlier waves merge; targeted retries "
             "retain that gate. The apply command reports PR creation independently of adoption.\n\n"
-            "Hosted reconciliation runs every 15 minutes and starts jobs only for consumers requiring work. "
+            "Hosted reconciliation runs every four hours and starts jobs only for consumers requiring work. It moves consumers once per ten releases, to the version `bash .github/scripts/rollout-upgrade-release.sh` prints; pass that VERSION to a manual reconcile as well. "
             "Open verified PRs wait for their existing approvals. Pending adoption appears as pending "
             "in the durable issue; verification and transport failures still fail the workflow. "
             "Status exits 0 for complete adoption, 1 for pending adoption, and 2 for blocked or failed reads. "

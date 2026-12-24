@@ -749,10 +749,22 @@ def desired_version(body: str) -> str:
         raise RolloutError(msg) from exc
 
 
+ROLLOUT_DOWNGRADE_DETAIL = "refusing rollout downgrade"
+
+
 def reject_rollout_downgrade(current: str, requested: str) -> None:
     if Version(validate_version(current)) > Version(validate_version(requested)):
-        msg = f"refusing rollout downgrade from Standards {current} to {requested}"
+        msg = f"{ROLLOUT_DOWNGRADE_DETAIL} from Standards {current} to {requested}"
         raise RolloutError(msg)
+
+
+def includes_release(adopted: str | None, requested: str) -> bool:
+    if adopted is None:
+        return False
+    try:
+        return Version(adopted) >= Version(requested)
+    except InvalidVersion:
+        return False
 
 
 def stdout(result: subprocess.CompletedProcess[str]) -> str:
@@ -1127,10 +1139,22 @@ def failed_verification_outcome(consumer: Consumer, pull: Mapping[str, object], 
 
 
 def status_one(consumer: Consumer, version: str, runner: CommandRunner) -> Outcome:
+    outcome = _managed_status(consumer, version, runner)
+    unneeded_pull = outcome.url and (
+        outcome.state is OutcomeState.MISSING
+        or outcome.detail == VERIFICATION_RETRY_DETAIL
+        or outcome.detail.startswith(ROLLOUT_DOWNGRADE_DETAIL)
+    )
+    if unneeded_pull and includes_release(manifest_version(base_manifest(consumer, runner) or ""), version):
+        return Outcome(consumer, AlreadyCurrent())
+    return outcome
+
+
+def _managed_status(consumer: Consumer, version: str, runner: CommandRunner) -> Outcome:
     pull = pull_request(consumer, version, runner)
     if pull is None:
         adopted = manifest_version(base_manifest(consumer, runner) or "")
-        if adopted == version:
+        if includes_release(adopted, version):
             return Outcome(consumer, AlreadyCurrent())
         if (declined := closed_rollout_decline(consumer, version, runner)) is not None:
             return declined
