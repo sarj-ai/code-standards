@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 
 _PG_LOCK_RE: Final = re.compile(r"pg_(?:try_)?advisory_lock\(")
 _PG_RELEASE_RE: Final = re.compile(r"pg_advisory_unlock|\.close\(\)")
+_ACQUIRE_TOKENS: Final = ("acquire", "advisory", "-=")
 _BUFFERED_FETCH: Final = frozenset({"fetchone", "fetchall", "fetchmany"})
 _COMPOUND_STMTS: Final = (
     ast.Try,
@@ -42,8 +43,13 @@ _COMPOUND_STMTS: Final = (
     ast.AsyncWith,
 )
 _MESSAGE: Final = (
-    "Move the resource acquisition immediately before or inside the try block that releases it; an await between "
-    "acquire and try can cancel before cleanup runs."
+    "An await between this acquire and the try block that releases it can be cancelled, and then nothing releases it. "
+    "Use `async with` if the object supports it; otherwise acquire on the line directly before `try`."
+)
+_SESSION_LOCK_MESSAGE: Final = (
+    "An await between taking this session lock and the try block that releases it can be cancelled, and then a pooled "
+    "connection keeps the lock. Take the lock inside the try block, and close the connection unless the unlock "
+    "succeeded."
 )
 _BAD: Final = (
     "async def with_advisory_lock(cursor: object, conn: object, key: int):\n"
@@ -79,8 +85,11 @@ class AcquireBeforeTry(Rule):
             "block that releases it can be cancelled, leaking the acquired resource."
         ),
         remediation=(
-            "Enter the try/finally block immediately after acquiring the resource (or move the acquire inside the try "
-            "block with a guarded release) so no cancellation point sits between acquire and cleanup."
+            "Use `async with` for an asyncio lock or semaphore. Otherwise put the acquire or increment on the line "
+            "directly before try. Do not move it inside a try whose finally always releases: a cancelled acquire then "
+            "releases a lock that another task holds. A PostgreSQL session lock is different: the server can grant it "
+            "while the query is being cancelled, and a rollback does not release it. Take it inside the try block, and "
+            "close the connection unless the unlock succeeded."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -94,6 +103,10 @@ class AcquireBeforeTry(Rule):
                 "Reports only when an await expression (excluding already-buffered .fetchone()/.fetchall()/.fetchmany() "
                 "calls) sits between the acquisition and the sibling try whose finally or bare/BaseException handler "
                 "releases the same resource."
+            ),
+            (
+                "Does not report a session advisory lock taken directly before try, although cancelling that query can "
+                "also leave the lock on a pooled connection."
             ),
             "Abstains on test paths, generated files, and releases performed in callbacks or separate functions.",
         ),
@@ -124,6 +137,7 @@ class AcquireBeforeTry(Rule):
             is_test_path(context.path)
             or is_test_support_path(context.path)
             or context.generated
+            or not _may_contain_finding(context.source)
             or context.tree is None
         ):
             return []
@@ -133,11 +147,13 @@ class AcquireBeforeTry(Rule):
         return sorted(findings, key=lambda finding: (finding.line, finding.col))
 
 
+def _may_contain_finding(source: str) -> bool:
+    return "await" in source and any(token in source for token in _ACQUIRE_TOKENS)
+
+
 def _check_block(block: Sequence[ast.stmt], context: PythonFileContext, findings: list[Diagnostic]) -> None:
     for index, stmt in enumerate(block):
-        if isinstance(stmt, _COMPOUND_STMTS) or context.suppressions.is_suppressed(stmt.lineno, AcquireBeforeTry.code):
-            continue
-        if (key := _acquire_key(stmt)) is None:
+        if isinstance(stmt, _COMPOUND_STMTS) or (key := _acquire_key(stmt)) is None:
             continue
         for later_index in range(index + 1, len(block)):
             candidate = block[later_index]
@@ -149,7 +165,7 @@ def _check_block(block: Sequence[ast.stmt], context: PythonFileContext, findings
                             stmt.lineno,
                             stmt.col_offset + 1,
                             AcquireBeforeTry.code,
-                            _MESSAGE,
+                            _SESSION_LOCK_MESSAGE if key[0] == "pglock" else _MESSAGE,
                             Severity.ERROR,
                         )
                     )

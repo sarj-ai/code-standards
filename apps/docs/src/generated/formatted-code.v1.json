@@ -20221,7 +20221,7 @@
       "optionsSchemaSource": null
     },
     "python:acquire-before-try": {
-      "sourceSha256": "67f2327646c3e1abb14de013a607661ce4f8f070142f2c36168a2648e0dd53cc",
+      "sourceSha256": "66fc93b512f77df0e3d3c7339b990b231781d38925b2011c52506bbfb3eabfa4",
       "examples": [
         {
           "expectedCount": 0,
