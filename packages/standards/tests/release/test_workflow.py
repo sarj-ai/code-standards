@@ -227,6 +227,62 @@ def test_release_tags_registry_visible_packages_at_the_published_commit() -> Non
     assert '--commit "$PUBLISHED_SHA"' in workflow  # sarj-noqa: SARJ402 -- workflow text is the release-policy contract
 
 
+def test_failed_release_tags_from_its_own_commit_on_main_only() -> None:
+    job = _job("release-tags.yml", "tag-published")
+
+    assert str(job["if"]).split(" && ") == [
+        "github.event.workflow_run.conclusion == 'failure'",
+        "github.event.workflow_run.head_branch == 'main'",
+        "github.event.workflow_run.head_repository.full_name == github.repository",
+    ]
+    assert job["permissions"] == {"actions": "read", "contents": "write"}
+    assert _steps("release-tags.yml", "tag-published")[-1]["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "RELEASE_RUN_ID": "${{ github.event.workflow_run.id }}",
+        "RELEASE_RUN_ATTEMPT": "${{ github.event.workflow_run.run_attempt }}",
+        "PUBLISHED_SHA": "${{ github.event.workflow_run.head_sha }}",
+    }
+
+
+@pytest.mark.parametrize(
+    ("conclusions", "targets"),
+    [
+        ({"publish-python": "success", "publish-iac": "success", "publish-standards": "failure"}, ["python", "iac"]),
+        ({"build-python": "success", "publish-python": "failure", "publish-sql": "skipped"}, []),
+        ({"publish-python": "cancelled", "release-safety": "success"}, []),
+    ],
+    ids=("siblings-of-a-failure", "failed-publication", "cancelled-publication"),
+)
+def test_failed_release_tags_only_packages_whose_publish_job_succeeded(
+    tmp_path: Path, conclusions: dict[str, str], targets: list[str]
+) -> None:
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    jobs = [{"name": name, "conclusion": conclusion} for name, conclusion in conclusions.items()]
+    (tmp_path / "jobs.json").write_text(json.dumps({"total_count": len(jobs), "jobs": jobs}), encoding="utf-8")
+    _write_executable(binaries / "gh", '#!/bin/sh\nprintf "%s\\n" "$@" > gh-called\ncat jobs.json\n')
+    _write_executable(binaries / "uv", '#!/bin/sh\nprintf "%s\\n" "$@" > uv-called\n')
+
+    subprocess.run(
+        ("bash", str(REPO_ROOT / ".github/scripts/release-tag-published.sh")),
+        cwd=tmp_path,
+        env={
+            "PATH": f"{binaries}:/usr/bin:/bin",
+            "GITHUB_REPOSITORY": "sarj-ai/code-standards",
+            "RELEASE_RUN_ID": "12",
+            "RELEASE_RUN_ATTEMPT": "3",
+            "PUBLISHED_SHA": "publish-sha",
+        },
+        check=True,
+        timeout=10,
+    )
+
+    assert "repos/sarj-ai/code-standards/actions/runs/12/attempts/3/jobs" in (tmp_path / "gh-called").read_text()
+    called = tmp_path / "uv-called"
+    command = called.read_text().splitlines() if called.exists() else []
+    assert command[command.index("create-tags") + 1 :] == [*targets, "--commit", "publish-sha"] if targets else not command
+
+
 def test_maintenance_uses_its_successful_publisher_identity_and_never_rolls_out() -> None:
     preflight = _steps("release-tags.yml", "preflight")
     lane_index, lane = next((index, step) for index, step in enumerate(preflight) if step.get("id") == "lane")
