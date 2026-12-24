@@ -5345,7 +5345,9 @@
       "task": "rule-audit/sql/clickhouse-single-statement-migration",
       "family": "sql",
       "ruleId": "clickhouse-single-statement-migration",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "692 SQL files from three repositories, suppressions disabled: the 27 ClickHouse migrations with 54 dbmate sections report nothing. A second statement added to a copy of a real migration moves the exit code from 0 to 1. Semicolons in heredocs, Unicode quotes, # and // comments and nested block comments no longer count; valid and broken sections were run on ClickHouse 26.8 through dbmate 2.38.2.",
+      "outcome": "Promoted SARJ142 to ERROR without autofix: dbmate sends a section as one query. The server refuses a second statement, or after INSERT VALUES drops it silently while the migration is recorded as applied. The corpus is clean, so precision on live defects is not measured."
     },
     {
       "task": "rule-audit/sql/require-not-null-with-default",
