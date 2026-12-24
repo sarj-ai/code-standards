@@ -120,11 +120,11 @@ class NoRetestOnLongPromqlLookback(Rule):
                 "locals of the same file. When `for_each` names a same-file local object of objects, each "
                 "`each.value` field is read from the same member, and every member is checked. A query built by a "
                 "function such as `join()` is not checked, an interpolation that can't be resolved is skipped, "
-                "and an interpolated conditional is read as its first value that isn't empty."
+                "and a conditional in a local or interpolation is read as its first value that isn't empty."
             ),
             (
                 "Only literal `duration` and `evaluation_interval` values, directly or through such an `each.value` "
-                "field, are compared; other references are not followed."
+                "field, are compared; other references and a missing `evaluation_interval` are not reported."
             ),
             "Custom metrics (`custom.googleapis.com/`), which Google also limits to 25 hours, are not recognised.",
             "The lookback is the longest single range plus its own `offset`; nested ranges are not added up, and a log-based metric is only found directly before the range.",
