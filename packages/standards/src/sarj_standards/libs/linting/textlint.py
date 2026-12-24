@@ -432,7 +432,7 @@ _COMMAND_ARGUMENT_RE: Final = re.compile(r"(?<![A-Za-z0-9_])\$ARGUMENTS(?![A-Za-
 _QUERY_LANGUAGE_NAMES: Final = frozenset({"logql", "postgres", "postgresql", "psql", "sql"})
 _SHELL_LANGUAGE_NAMES: Final = frozenset({"", "bash", "console", "sh", "shell", "zsh"})
 _LARGE_SHELL_SUBSTANTIVE_LINES: Final = 200
-_MISE_BOOTSTRAP: Final = re.compile(r"^__mise_bootstrap\(\) \{$", re.MULTILINE)
+_MISE_BOOTSTRAP: Final = re.compile(r"^__mise_bootstrap\(\) \{\n.*?^\}$", re.MULTILINE | re.DOTALL)
 _QUERY_TOKEN_RE: Final = re.compile(
     r"(?<![\w./-])(?:SELECT|INSERT|UPDATE|DELETE|WHERE|FROM|logQl)(?![\w./-])", re.IGNORECASE
 )
@@ -1087,8 +1087,8 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                 ),
             },
             limitations=(
-                "Blank lines, comment-only lines, the shebang, heredoc bodies, and lines wholly inside a quoted string do not count toward the threshold, even when that text is a program for another interpreter.",
-                "The bootstrap written by `mise generate bootstrap` is excluded: it runs before Python exists and is regenerated, not edited.",
+                "Blank lines, comment-only lines, the shebang, heredoc bodies, and lines wholly inside a quoted string do not count toward the threshold, even when that text is a program, such as Lua for Redis or shell passed to `sh -c`.",
+                "The function written by `mise generate bootstrap` does not count: it runs before Python exists and is regenerated, not edited.",
                 "The count uses physical lines, not program complexity; continuations count. Migration is a manual architecture decision, not an equivalent automatic translation.",
                 "Embedded shell in YAML, Makefiles, and Dockerfiles is intentionally outside this advisory.",
             ),
@@ -1411,9 +1411,10 @@ def _exact_wall_narration(body: str, statement: str) -> bool:
 
 
 def _large_shell_program_findings(path: Path, source: str) -> list[Finding]:
-    if shell_dialect(path) is None or _MISE_BOOTSTRAP.search(source) is not None:
+    if shell_dialect(path) is None:
         return []
-    lines = list(islice(shell_code_lines(source), _LARGE_SHELL_SUBSTANTIVE_LINES))
+    authored = _MISE_BOOTSTRAP.sub(lambda bootstrap: "\n" * bootstrap[0].count("\n"), source)
+    lines = list(islice(shell_code_lines(authored), _LARGE_SHELL_SUBSTANTIVE_LINES))
     if len(lines) < _LARGE_SHELL_SUBSTANTIVE_LINES:
         return []
     return [

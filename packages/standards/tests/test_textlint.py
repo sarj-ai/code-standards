@@ -1634,7 +1634,10 @@ def test_large_shell_program_excludes_heredoc_bodies_and_supports_extensionless_
         pytest.param("awk '/<<EOF/'\n" + "run_step\n" * 199, True, id="quoted-heredoc-text"),
         pytest.param('text="$(cat <<EOF\n' + "it's \"\n" * 250 + 'EOF\n)"\nsend "$text"\n', False, id="nested-heredoc"),
         pytest.param("echo don\\'t # it's fine\n" * 200, True, id="escaped-and-commented-quotes"),
-        pytest.param("__mise_bootstrap() {\n" + "run_step\n" * 250 + "}\n", False, id="mise-bootstrap"),
+        pytest.param('y="${x//\'"\'/_}"\n' + "run_step\n" * 199, True, id="quote-inside-an-expansion"),
+        pytest.param('x="`sed \'s/"//\' f`"\n' + "run_step\n" * 199, True, id="quote-inside-backticks"),
+        pytest.param("__mise_bootstrap() {\n" + "  run_step\n" * 250 + "}\n", False, id="mise-bootstrap"),
+        pytest.param("__mise_bootstrap() {\n  :\n}\n" + "run_step\n" * 200, True, id="code-after-mise-bootstrap"),
     ],
 )
 def test_large_shell_program_counts_only_shell_code(tmp_path: Path, source: str, expected: bool) -> None:

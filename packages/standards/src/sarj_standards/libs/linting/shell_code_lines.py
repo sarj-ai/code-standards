@@ -1,5 +1,6 @@
 from collections import deque
 import re
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 
@@ -7,32 +8,49 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 
-_CODE: Final = re.compile(
-    r"""
-      (?P<newline>\n)
-    | (?P<space>[^\S\n]+)
-    | (?P<comment>(?<![^\s;|&(])\#[^\n]*)
-    | (?P<string>\$'(?:\\.|[^'\\])*'|'[^']*')
-    | (?P<double>")
-    | (?P<arithmetic>\(\((?:[^()\n]|\([^()\n]*\))*\)\))
-    | (?P<open>\()
-    | (?P<close>\))
-    | (?P<here_string><<<)
-    | (?P<heredoc><<(?P<strip>-?)[ \t]*(?P<word>(?:'[^'\n]*'|"[^"\n]*"|\\.|[^\s;|&()<>'"\\])+))
-    | (?P<word_part>[\w./=,:@%+*?{}\[\]-]+|\\.|.)
-    """,
-    re.VERBOSE | re.DOTALL,
+def _code_ending_at(closer: str) -> re.Pattern[str]:
+    return re.compile(
+        rf"""
+          (?P<newline>\n)
+        | (?P<space>[^\S\n]+)
+        | (?P<comment>(?<![^\s;|&(])\#[^\n{closer if closer == "`" else ""}]*)
+        | (?P<string>\$'(?:\\.|[^'\\])*'|'[^']*')
+        | (?P<double>")
+        | (?P<arithmetic>\(\((?:[^()\n]|\([^()\n]*\))*\)\))
+        | (?P<open>\()
+        | (?P<close>{re.escape(closer)})
+        | (?P<here_string><<<)
+        | (?P<heredoc><<(?P<strip>-?)[ \t]*(?P<word>(?:'[^'\n]*'|"[^"\n]*"|\\.|[^\s;|&()<>'"\\])+))
+        | (?P<word_part>[\w./=,:@%+*?{{}}\[\]-]+|\\.|.)
+        """,
+        re.VERBOSE | re.DOTALL,
+    )
+
+
+def _text_ending_at(closer: str, literal: str) -> re.Pattern[str]:
+    return re.compile(
+        rf"""
+          (?P<close>{re.escape(closer)})
+        | (?P<arithmetic>\$\(\((?:[^()\n]|\([^()\n]*\))*\)\))
+        | (?P<open>\$\()
+        | (?P<expansion>\$\{{)
+        | (?P<backtick>`)
+        | (?P<double>")
+        | (?P<text>{literal}|[^"'\\$`}}]+|\\.|.)
+        """,
+        re.VERBOSE | re.DOTALL,
+    )
+
+
+_CODE: Final = _code_ending_at(")")
+_BACKTICKED: Final = _code_ending_at("`")
+_DOUBLE_QUOTED: Final = _text_ending_at('"', "'")
+_EXPANSION: Final = _text_ending_at("}", r"'[^'\n}]*'")
+_NESTED: Final = MappingProxyType(
+    {"double": _DOUBLE_QUOTED, "open": _CODE, "expansion": _EXPANSION, "backtick": _BACKTICKED}
 )
-_DOUBLE_QUOTED: Final = re.compile(
-    r"""
-      (?P<close>")
-    | (?P<arithmetic>\$\(\((?:[^()\n]|\([^()\n]*\))*\)\))
-    | (?P<open>\$\()
-    | (?P<text>[^"\\$]+|\\.|.)
-    """,
-    re.VERBOSE | re.DOTALL,
-)
-_NOT_CODE: Final = frozenset({"newline", "space", "comment", "text"})
+_TEXT: Final = frozenset({_DOUBLE_QUOTED, _EXPANSION})
+_NOT_CODE: Final = frozenset({"newline", "space", "comment", "text", "expansion"})
 _QUOTING: Final = re.compile(r"['\"\\]")
 
 
@@ -47,14 +65,12 @@ def shell_code_lines(source: str) -> Iterator[int]:
     cursor, line, reported = 0, 1, 0
     while (token := contexts[-1].match(source, cursor)) is not None:
         kind, end = token.lastgroup, token.end()
-        if kind not in _NOT_CODE and not (kind == "close" and contexts[-1] is _DOUBLE_QUOTED) and line != reported:
+        if kind not in _NOT_CODE and not (kind == "close" and contexts[-1] in _TEXT) and line != reported:
             yield line
             reported = line
         match kind:
-            case "double":
-                contexts.append(_DOUBLE_QUOTED)
-            case "open":
-                contexts.append(_CODE)
+            case "double" | "open" | "expansion" | "backtick":
+                contexts.append(_NESTED[kind])
             case "close" if len(contexts) > 1:
                 contexts.pop()
             case "heredoc":
