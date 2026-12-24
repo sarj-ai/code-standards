@@ -1446,7 +1446,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-literal-key-option-bag": {
-      "sourceSha256": "f111e35541e7f377ae0360a270158003b7af41cea7f7ae45c828948bae058771",
+      "sourceSha256": "76af3fcfd894d45fc2449e15b3f12197ebda42cf660cfb5e017d35bb3ef66a07",
       "examples": [
         {
           "expectedCount": 1,
@@ -1468,7 +1468,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "variable \"image_digests\" {\n  type    = object({ dashboard = optional(string, \"latest\") })\n  default = {}\n}\nlocals {\n  dashboard_image = var.image_digests.dashboard\n}\n"
+              "source": "variable \"image_digests\" {\n  type = object({ dashboard = string })\n}\nlocals {\n  dashboard_image = var.image_digests.dashboard\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -1476,7 +1476,7 @@
           "id": "object-attributes",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "Object attributes are checked at plan"
+          "title": "Terraform requires every declared attribute"
         }
       ],
       "optionsSchemaSource": null
