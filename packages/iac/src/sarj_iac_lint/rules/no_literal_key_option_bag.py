@@ -49,8 +49,10 @@ class NoLiteralKeyOptionBag(Rule):
             "reviewed pin or setting is silently replaced."
         ),
         remediation=(
-            "Type the variable as object({ key = optional(string) }) so Terraform rejects unknown keys at plan, or read "
-            "the decoded file with an index that fails when the key is missing."
+            "Type the variable as object({ key = string }) and let callers pass null for a key without a value, so "
+            "Terraform rejects a caller that misspells the key. Terraform silently drops attributes the type does not "
+            "declare, so optional() would hide the same mistake. Or read the key with an index that fails when it is "
+            "missing."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -71,11 +73,10 @@ class NoLiteralKeyOptionBag(Rule):
                 public=True,
             ),
             "object-attributes": RuleExample(
-                title="Object attributes are checked at plan",
+                title="Terraform requires every declared attribute",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "main.tf": 'variable "image_digests" {\n  type    = object({ dashboard = optional(string, "latest") })\n'
-                    "  default = {}\n}\n"
+                    "main.tf": 'variable "image_digests" {\n  type = object({ dashboard = string })\n}\n'
                     "locals {\n  dashboard_image = var.image_digests.dashboard\n}\n"
                 },
                 focus_path="main.tf",
@@ -97,21 +98,27 @@ class NoLiteralKeyOptionBag(Rule):
             top = balanced_blocks(source)
         except ValueError:
             return []
+        reads = [
+            (attribute, *read)
+            for attribute, parts in expressions(block for block in top if block.type != "variable")
+            for read in _reads(parts)
+        ]
+        if not reads:
+            return []
         subjects = _bags(self.session.blocks(path) or top)
         findings: dict[tuple[int, str, str], Diagnostic] = {}
-        for attribute, parts in expressions(block for block in top if block.type != "variable"):
-            for subject, key in _reads(parts):
-                if subject in subjects and (attribute.line, subject, key) not in findings:
-                    findings[attribute.line, subject, key] = Diagnostic(
-                        path,
-                        attribute.line,
-                        attribute.col,
-                        self.code,
-                        f'{subject} is read by the hand-typed key "{key}" with a fallback, so a misspelt key '
-                        f"silently takes the default; declare the keys as object({{ {key} = optional(...) }}) "
-                        "attributes or index without a fallback",
-                        severity=DefaultLevel.ERROR,
-                    )
+        for attribute, subject, key in reads:
+            if subject in subjects and (attribute.line, subject, key) not in findings:
+                findings[attribute.line, subject, key] = Diagnostic(
+                    path,
+                    attribute.line,
+                    attribute.col,
+                    self.code,
+                    f'{subject} is read by the hand-typed key "{key}" with a fallback, so a misspelt key silently '
+                    "takes the default; declare the keys as required object attributes, without optional(), or index "
+                    "without a fallback",
+                    severity=DefaultLevel.ERROR,
+                )
         return list(findings.values())
 
 

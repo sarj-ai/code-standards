@@ -40,3 +40,13 @@ def test_follows_one_local_to_a_decoded_file(tmp_path: Path) -> None:
     )
 
     assert len(analyze([NoLiteralKeyOptionBag.id], [tmp_path / "main.tf"])) == 1
+
+
+def test_advises_required_attributes(tmp_path: Path) -> None:
+    (tmp_path / "main.tf").write_text(
+        'variable "bag" {\n  type = map(string)\n}\nlocals {\n  value = lookup(var.bag, "db", null)\n}\n'
+    )
+
+    [finding] = analyze([NoLiteralKeyOptionBag.id], [tmp_path / "main.tf"])
+
+    assert "required object attributes, without optional()" in finding.message
