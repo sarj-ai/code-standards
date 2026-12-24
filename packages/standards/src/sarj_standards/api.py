@@ -454,7 +454,7 @@ class Standards:
             changed_scope = _analysis_changed_scope(
                 self.root, combined, baseline_budget, staged=staged, trusted=normalized_trust is TrustMode.TRUSTED
             )
-            _native_typescript_coverage(selected_groups, adopted, rule_selection, coverage)
+            _native_typescript_coverage(selected_groups, adopted, rule_selection, coverage, staged=staged)
             if normalized_mode in _POLICY_OR_OBSERVE_MODES:
                 combined = _with_warning_severity(combined, _warning_rule_keys(normalized_mode, rule_selection))
             return _validated_initial_import(
@@ -1376,7 +1376,10 @@ def _native_typescript_coverage(
     adopted: Manifest | None,
     rule_selection: RuleSelection | None,
     coverage: list[CoverageNotice],
+    *,
+    staged: bool,
 ) -> None:
+    unavailable = CoverageDisposition.NOT_REQUESTED if staged else CoverageDisposition.FAILED
     if selected_groups.typescript and (rule_selection is None or RuleEngine.OXLINT in rule_selection.engines):
         typescript_enabled = adopted is None or "typescript" in adopted.configs
         coverage.append(
@@ -1388,7 +1391,7 @@ def _native_typescript_coverage(
                     else "disabled by repository capabilities"
                 ),
                 len(selected_groups.typescript),
-                CoverageDisposition.FAILED if typescript_enabled else CoverageDisposition.NOT_REQUESTED,
+                unavailable if typescript_enabled else CoverageDisposition.NOT_REQUESTED,
             )
         )
 
@@ -1399,7 +1402,7 @@ def _native_typescript_coverage(
                 "stylelint",
                 "CSS analysis requires external trusted analysis" if enabled else "disabled by repository capabilities",
                 len(selected_groups.css),
-                CoverageDisposition.FAILED if enabled else CoverageDisposition.NOT_REQUESTED,
+                unavailable if enabled else CoverageDisposition.NOT_REQUESTED,
             )
         )
 
