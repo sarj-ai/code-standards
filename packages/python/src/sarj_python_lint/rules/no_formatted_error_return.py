@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from sarj_python_lint.rules._store_writes import Function
 
 
-_FAILURE_WORDS = frozenset({"error", "failure", "issue", "mismatch", "problem", "reason", "violation"})
+_FAILURE_WORDS = frozenset({"error", "failure", "fault", "issue", "mismatch", "problem", "reason", "violation"})
 _FAILURE_NAMES = _FAILURE_WORDS | {f"{word}s" for word in _FAILURE_WORDS - {"mismatch"}} | {"mismatches"}
 _ERROR_KEYWORDS = _FAILURE_NAMES | {"detail"}
 _STRING_CONTAINERS = frozenset({"Iterable", "Iterator", "Sequence", "Generator", "List", "Set", "FrozenSet", "Tuple"})

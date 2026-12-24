@@ -40,8 +40,13 @@ def validate(code: int) -> None:
     if (detail := check(code)) is not None:
         raise ValueError(detail)
 """,
+        """def find_recording_fault(seconds: float, longest: float) -> str | None:
+    if seconds > longest:
+        return f"too long: {seconds:.1f} s, at most {longest:.1f} s expected"
+    return None
+""",
     ],
-    ids=["returned-accumulator", "yield-from", "optional-alias", "caller-rejects-present"],
+    ids=["returned-accumulator", "yield-from", "optional-alias", "caller-rejects-present", "fault-name"],
 )
 def test_runtime_values_reach_failure_results(source: str) -> None:
     (finding,) = NoFormattedErrorReturn().check(Path("app/service.py"), source)
