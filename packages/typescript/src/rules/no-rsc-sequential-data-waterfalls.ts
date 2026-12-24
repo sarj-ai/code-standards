@@ -11,6 +11,8 @@ const NAME = "no-rsc-sequential-data-waterfalls";
 const ROUTE_ENTRY_RE = /(?:^|\/)app\/(?:.*\/)?(?:page|layout|template|default)\.[cm]?[jt]sx?$/u;
 const ROUTE_HANDLER_RE = /(?:^|\/)app\/(?:.*\/)?route\.[cm]?[jt]sx?$/u;
 const READ_ROUTE_HANDLERS: ReadonlySet<string> = new Set(["GET", "HEAD"]);
+const INSTANT_PROMISE_PROPS: ReadonlySet<string> = new Set(["params", "searchParams"]);
+const INSTANT_REQUEST_READS: ReadonlySet<string> = new Set(["cookies", "draftMode", "headers"]);
 const JSX_FILE_RE = /\.[jt]sx$/u;
 const SIDE_EFFECT_PREFIX_RE =
   /^(?:set|save|create|insert|update|upsert|delete|remove|destroy|write|put|post|patch|send|emit|publish|dispatch|notify|log|audit|track|redirect|notFound|revalidate|invalidate|assert|require|verify|authorize|authenticate|ensure|guard|check|connect|close|flush|commit|rollback|lock|unlock|acquire|release|start|stop|init|setup|migrate|seed|clear|reset|purge|revoke|sign|logout|login|register|mutate|execute|run)(?:[A-Z0-9_]|$)/u;
@@ -92,7 +94,10 @@ function inspectBlockStatements(
       inspectNestedBlocks(statement, report);
       continue;
     }
-    if (activeBindings === null || expressionReferencesAny(current.awaitExpression.argument, activeBindings)) {
+    const { argument } = current.awaitExpression;
+    const isDependent = activeBindings !== null && expressionReferencesAny(argument, activeBindings);
+    if (!isDependent && isInstantRequestRead(argument)) continue;
+    if (activeBindings === null || isDependent) {
       activeBindings = new Set(current.bindings);
       reportedRun = false;
       continue;
@@ -103,6 +108,16 @@ function inspectBlockStatements(
     }
     for (const name of current.bindings) activeBindings.add(name);
   }
+}
+
+/** Next.js already holds these values, so running them beside another read saves no time. */
+function isInstantRequestRead(argument: Node): boolean {
+  const node = unwrapExpression(argument);
+  if (node.type === "Identifier") return INSTANT_PROMISE_PROPS.has(node.name);
+  if (node.type === "MemberExpression") {
+    return !node.computed && node.property.type === "Identifier" && INSTANT_PROMISE_PROPS.has(node.property.name);
+  }
+  return node.type === "CallExpression" && node.callee.type === "Identifier" && INSTANT_REQUEST_READS.has(node.callee.name);
 }
 
 function absorbPureSyncConst(statement: ESTree.Statement, activeBindings: Set<string>): boolean {

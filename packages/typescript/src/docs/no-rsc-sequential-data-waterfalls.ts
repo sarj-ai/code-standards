@@ -34,7 +34,7 @@ export const NO_RSC_SEQUENTIAL_DATA_WATERFALLS_DOCUMENTATION = {
       files: [
         {
           path: "src/app/calls/page.tsx",
-          source: "export default async function CallsPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {\n  const params = await searchParams;\n  const pageSize = await getSavedPageSize();\n  return <main data-size={pageSize}>{params.q}</main>;\n}\n",
+          source: "export default async function CallsPage() {\n  const calls = await listCalls();\n  const agents = await listAgents();\n  return <main data-calls={calls.length}>{agents.length}</main>;\n}\n",
         },
       ],
       focusPath: "src/app/calls/page.tsx",
