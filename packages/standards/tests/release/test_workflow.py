@@ -177,6 +177,58 @@ def test_lint_config_release_waits_for_typescript_and_preflights_registry() -> N
     assert "maintain release verify-publications" in lint_config_job
 
 
+def test_standards_publication_requires_a_consumer_lint_run_that_holds_no_credentials() -> None:
+    publication = _job("release.yml", "publish-standards")
+    consumer = _job("release.yml", "consumer-config-standards")
+
+    assert is_object_list(publication["needs"])
+    assert "consumer-config-standards" in publication["needs"]
+    assert "needs.consumer-config-standards.result == 'success'" in str(publication["if"])
+    assert is_object_list(consumer["needs"])
+    assert "publish-typescript" in consumer["needs"]
+    assert consumer["permissions"] == {"contents": "read"}
+    assert "environment" not in consumer
+
+
+@pytest.mark.parametrize("oxlint_status", [0, 1], ids=("config-loads", "published-plugin-lacks-a-rule"))
+def test_consumer_lint_config_uses_registry_packages_and_reports_oxlint(tmp_path: Path, oxlint_status: int) -> None:
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    _write_executable(binaries / "code-standards", '#!/bin/sh\nprintf "%s\\n" "$*" > "$RECORDS/setup"\n')
+    _write_executable(
+        binaries / "npm",
+        """
+        #!/bin/sh
+        printf "%s\\n" "$*" > "$RECORDS/npm"
+        mkdir -p node_modules/.bin
+        cp "$RECORDS/bin/oxlint" node_modules/.bin/oxlint
+        """,
+    )
+    _write_executable(binaries / "oxlint", '#!/bin/sh\ntest -f "$1/greeting.ts" && exit "$OXLINT_STATUS"\nexit 64\n')
+
+    completed = subprocess.run(
+        (
+            "bash",
+            str(REPO_ROOT / ".github/scripts/release-consumer-lint-config.sh"),
+            str(binaries / "code-standards"),
+        ),
+        env={
+            "PATH": f"{binaries}:/usr/bin:/bin",
+            "TMPDIR": str(tmp_path),
+            "RECORDS": str(tmp_path),
+            "OXLINT_STATUS": str(oxlint_status),
+        },
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=20,
+    )
+
+    assert completed.returncode == oxlint_status, completed.stderr
+    assert (tmp_path / "setup").read_text().endswith("setup --no-install\n")
+    assert (tmp_path / "npm").read_text().startswith("install --ignore-scripts --prefer-online")
+
+
 @pytest.mark.parametrize("filename", ["release.yml", "release-tags.yml"])
 def test_publication_and_tag_recovery_require_security_at_exact_revision(filename: str) -> None:
     job = _job(filename, "release-safety")

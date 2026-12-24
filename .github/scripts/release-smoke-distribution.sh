@@ -32,9 +32,7 @@ case "$package" in
 esac
 environment="$RUNNER_TEMP/$package-$format"
 uv venv --python "${STANDARDS_PYTHON:-3.15}" "$environment"
-# Siblings may have been published earlier in this run. Refresh cached registry
-# metadata, and wait while PyPI's index, cached for ten minutes, omits one.
-install() {
+install_once_index_lists_siblings() {
   local attempt log="$RUNNER_TEMP/$package-$format-install.log"
   for attempt in {1..33}; do
     if uv pip install --refresh --python "$environment/bin/python" "$@" 2>"$log"; then
@@ -49,17 +47,17 @@ install() {
   done
 }
 case "$format" in
-  wheel) install dist/*.whl ;;
+  wheel) install_once_index_lists_siblings dist/*.whl ;;
   sdist)
     if [[ "$package" == standards ]]; then
-      install --find-links dist/deps dist/*.tar.gz
+      install_once_index_lists_siblings --find-links dist/deps dist/*.tar.gz
     else
-      install dist/*.tar.gz
+      install_once_index_lists_siblings dist/*.tar.gz
     fi
     ;;
   *) exit 64 ;;
 esac
-if [[ "$format" == wheel || "$package" == contracts ]]; then
+if [[ -n "$module" && ("$format" == wheel || "$package" == contracts) ]]; then
   "$environment/bin/python" ../../.github/scripts/release-import-smoke.py "$module"
 fi
 if [[ "$package" == bootstrap ]]; then
