@@ -60,6 +60,16 @@ def test_documented_examples() -> None:
             "        return ''\n"
             "    return items[0]\n"
         ),
+        "def run(*argv: str) -> str:\n    return argv[0]\n",
+        "def last_turn(turns: list[str]) -> str:\n    *_, last = turns\n    return last\n",
+        (
+            "def split(items: list[str]) -> str:\n"
+            "    try:\n"
+            "        first, *_ = items\n"
+            "    except IndexError:\n"
+            "        return ''\n"
+            "    return first\n"
+        ),
     ],
     ids=[
         "unguarded-list-head",
@@ -69,6 +79,9 @@ def test_documented_examples() -> None:
         "entry-len-zero-raise",
         "len-less-than-zero-constant",
         "len-less-than-runtime-param",
+        "unguarded-varargs-head",
+        "unguarded-starred-unpack",
+        "starred-unpack-wrong-handler",
     ],
 )
 def test_flags_unguarded_index_and_entry_raise(tmp_path: Path, source: str) -> None:
@@ -163,6 +176,35 @@ def test_flags_unguarded_index_and_entry_raise(tmp_path: Path, source: str) -> N
             "def is_install(items: list[str]) -> bool:\n"
             "    return len(items) in {SHORT, LONG} and items[0] == 'install'\n"
         ),
+        "def run(*argv: str) -> str:\n    return argv[0] if argv else ''\n",
+        "def forward[**P](*args: P.args, **kwargs: P.kwargs) -> str:\n    return str(args[0])\n",
+        "from typing import Unpack\n\ndef code(*args: Unpack[tuple[int, str]]) -> int:\n    return args[0]\n",
+        "from typing import Any\n\ndef forward(*args: Any) -> str:\n    return str(args[0])\n",
+        "def last(turns: list[str]) -> str:\n    if not turns:\n        return ''\n    *_, last = turns\n    return last\n",
+        "def copy(items: list[str]) -> list[str]:\n    [*copied] = items\n    return copied\n",
+        (
+            "def split(items: list[str]) -> str:\n"
+            "    try:\n"
+            "        first, *_ = items\n"
+            "    except ValueError:\n"
+            "        return ''\n"
+            "    return first\n"
+        ),
+        (
+            "from typing import override\n\n"
+            "class Client(Base):\n"
+            "    @override\n"
+            "    def subscribe(self, events: list[str]) -> None:\n"
+            "        if not events:\n"
+            "            raise ValueError('no events')\n"
+        ),
+        (
+            "from app.sizes import PAIR_SIZE\n\n"
+            "def first(items: list[str]) -> str:\n"
+            "    if len(items) != PAIR_SIZE:\n"
+            "        return ''\n"
+            "    return items[0]\n"
+        ),
     ],
     ids=[
         "early-return-guard",
@@ -186,6 +228,15 @@ def test_flags_unguarded_index_and_entry_raise(tmp_path: Path, source: str) -> N
         "loop-over-param",
         "append-before-read",
         "length-in-positive-sizes",
+        "guarded-varargs-head",
+        "param-spec-forwarding",
+        "unpacked-fixed-tuple",
+        "untyped-forwarding",
+        "guarded-starred-unpack",
+        "starred-copy-of-any-length",
+        "starred-unpack-value-error-handler",
+        "override-cannot-narrow-signature",
+        "exact-length-imported-constant",
     ],
 )
 def test_allows_guarded_and_constrained_collections(tmp_path: Path, source: str) -> None:

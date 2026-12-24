@@ -76,15 +76,15 @@ class PreferNonemptyCollectionContract(Rule):
         limitations=(
             (
                 "Reports parameters annotated `list[T]`, `Sequence[T]`, `MutableSequence[T]`, or variadic "
-                "`tuple[T, ...]` when the function either reads `param[0]`/`param[-1]` without a dominating "
-                "emptiness guard or immediately executes `if not param: raise ...` / `if len(param) == 0: raise ...` "
-                "at function entry."
+                "`tuple[T, ...]`, and typed `*args`, when the function either reads `param[0]`/`param[-1]` or unpacks "
+                "`first, *rest = param` without a dominating emptiness guard, or immediately executes "
+                "`if not param: raise ...` / `if len(param) == 0: raise ...` at function entry."
             ),
             (
                 "Exempts fixed-length tuples (`tuple[T, U]`), `Annotated` parameters carrying `min_length >= 1` / "
                 "`MinLen`, mutable single-element reference cells (`param[0] = ...` / `param[0] += ...`), `IndexError` "
                 "handlers, boundary parsers/validators (`parse_*`, `validate_*`, `from_*`, Pydantic validators, FastAPI "
-                "route handlers) for entry guards, and `NonEmpty*` wrapper constructors."
+                "route handlers) and `@override` methods for entry guards, and `NonEmpty*` wrapper constructors."
             ),
             "Tests, test-support modules, and generated files are excluded.",
         ),
@@ -144,21 +144,24 @@ def _check_function(
             diagnostics.append(
                 Diagnostic(context.path, guard_stmt.lineno, guard_stmt.col_offset + 1, code, message, Severity.WARNING)
             )
-    for sub in _edge_subscript_reads(fn, params - reported - _mutated_or_rebound_params(fn, params)):
-        if not isinstance(sub.value, ast.Name):
-            continue
-        param = sub.value.id
-        if param in reported or context.suppressions.is_suppressed(sub.lineno, code):
-            continue
-        if _is_guarded(sub, param, fn, context):
+    for read, param in _nonempty_reads(fn, params - reported - _mutated_or_rebound_params(fn, params)):
+        if (
+            param in reported
+            or context.suppressions.is_suppressed(read.lineno, code)
+            or _is_guarded(read, param, fn, context)
+            or _handles_failure(read, context)
+        ):
             continue
         reported.add(param)
-        index_text = ast.unparse(sub.slice)
-        message = (
-            f"`{param}[{index_text}]` assumes `{param}` is non-empty without a dominating check; "
-            "encode non-emptiness in the type contract (e.g. `NonEmptySequence[T]` or `(first, rest)`) or guard it."
+        contract = (
+            f"take the first value as its own parameter (`first: T, *{param}: T`)"
+            if fn.args.vararg is not None and fn.args.vararg.arg == param
+            else "encode non-emptiness in the type contract (e.g. `NonEmptySequence[T]` or `(first, rest)`)"
         )
-        diagnostics.append(Diagnostic(context.path, sub.lineno, sub.col_offset + 1, code, message, Severity.WARNING))
+        message = (
+            f"`{ast.unparse(read)}` assumes `{param}` is non-empty without a dominating check; {contract} or guard it."
+        )
+        diagnostics.append(Diagnostic(context.path, read.lineno, read.col_offset + 1, code, message, Severity.WARNING))
     return diagnostics
 
 
@@ -169,7 +172,18 @@ def _variable_length_collection_params(fn: ast.FunctionDef | ast.AsyncFunctionDe
             continue
         if _is_unconstrained_variable_collection(arg.annotation):
             found.add(arg.arg)
+    if (
+        (rest := fn.args.vararg) is not None
+        and rest.annotation is not None
+        and _can_name_first_argument(rest.annotation)
+    ):
+        found.add(rest.arg)
     return found
+
+
+def _can_name_first_argument(annotation: ast.expr) -> bool:
+    owner = annotation.value if isinstance(annotation, ast.Subscript) else annotation
+    return not isinstance(owner, ast.Starred) and terminal_name(owner) not in {"args", "Any", "object", "Unpack"}
 
 
 def _is_unconstrained_variable_collection(annotation: ast.expr) -> bool:
@@ -215,7 +229,7 @@ def _is_boundary_validator(fn: ast.FunctionDef | ast.AsyncFunctionDef, context: 
         return True
     for decorator in fn.decorator_list:
         target = decorator.func if isinstance(decorator, ast.Call) else decorator
-        if terminal_name(target) in _VALIDATOR_DECORATORS:
+        if terminal_name(target) in _VALIDATOR_DECORATORS | {"override"}:
             return True
         if (
             isinstance(decorator, ast.Call)
@@ -273,25 +287,44 @@ def _mutated_or_rebound_params(fn: ast.FunctionDef | ast.AsyncFunctionDef, param
     return excluded
 
 
-def _edge_subscript_reads(fn: ast.FunctionDef | ast.AsyncFunctionDef, params: AbstractSet[str]) -> list[ast.Subscript]:
+def _nonempty_reads(
+    fn: ast.FunctionDef | ast.AsyncFunctionDef, params: AbstractSet[str]
+) -> list[tuple[ast.Subscript | ast.Assign, str]]:
     if not params:
         return []
-    found: list[ast.Subscript] = []
+    found: list[tuple[ast.Subscript | ast.Assign, str]] = []
     stack: list[ast.AST] = list(fn.body)
     while stack:
         current = stack.pop()
         if isinstance(current, _SCOPES):
             continue
-        if (
-            isinstance(current, ast.Subscript)
-            and isinstance(current.ctx, ast.Load)
-            and isinstance(current.value, ast.Name)
-            and current.value.id in params
-            and _is_zero_or_neg_one(current.slice)
-        ):
-            found.append(current)
+        match current:
+            case ast.Subscript(value=ast.Name(id=name), slice=index, ctx=ast.Load()) if (
+                name in params and _is_zero_or_neg_one(index)
+            ):
+                found.append((current, name))
+            case ast.Assign(targets=[ast.Tuple(elts=targets) | ast.List(elts=targets)], value=ast.Name(id=name)) if (
+                name in params and len(targets) > 1 and any(isinstance(target, ast.Starred) for target in targets)
+            ):
+                found.append((current, name))
+            case _:
+                pass
         stack.extend(child_nodes(current))
-    return sorted(found, key=lambda node: (node.lineno, node.col_offset))
+    return sorted(found, key=lambda read: (read[0].lineno, read[0].col_offset))
+
+
+def _handles_failure(read: ast.Subscript | ast.Assign, context: PythonFileContext) -> bool:
+    caught = {"Exception"} | ({"ValueError"} if isinstance(read, ast.Assign) else {"IndexError", "LookupError"})
+    child: ast.AST = read
+    while (parent := context.parents.get(child)) is not None and not isinstance(child, _SCOPES):
+        if (
+            isinstance(parent, ast.Try)
+            and child in parent.body
+            and any(_catches(handler, caught) for handler in parent.handlers)
+        ):
+            return True
+        child = parent
+    return False
 
 
 def _is_zero_or_neg_one(node: ast.expr) -> bool:
@@ -303,7 +336,7 @@ def _is_zero_or_neg_one(node: ast.expr) -> bool:
 
 
 def _is_guarded(
-    sub: ast.Subscript, param: str, fn: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
+    sub: ast.Subscript | ast.Assign, param: str, fn: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
 ) -> bool:
     witnesses = _derived_witnesses(sub, param, fn, context)
     child: ast.AST = sub
@@ -323,7 +356,7 @@ def _is_guarded(
 
 
 def _derived_witnesses(
-    sub: ast.Subscript, param: str, fn: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
+    sub: ast.Subscript | ast.Assign, param: str, fn: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
 ) -> frozenset[str]:
     chain: list[tuple[ast.AST, ast.AST]] = []
     child: ast.AST = sub
@@ -437,8 +470,6 @@ def _parent_guards_child(
             return _boolop_guards_child(parent, child, witnesses, context)
         case ast.While(test=test, body=body) if child in body:
             return _test_implies_nonempty(test, witnesses, context)
-        case ast.Try(body=body, handlers=handlers) if child in body:
-            return any(_catches_index_error(handler) for handler in handlers)
         case ast.match_case(pattern=pattern, body=body) if child in body:
             return isinstance(pattern, ast.MatchSequence) and bool(pattern.patterns)
         case ast.comprehension(ifs=ifs):
@@ -477,11 +508,11 @@ def _boolop_guards_child(
             return False
 
 
-def _catches_index_error(handler: ast.ExceptHandler) -> bool:
+def _catches(handler: ast.ExceptHandler, names: AbstractSet[str]) -> bool:
     if handler.type is None:
         return True
     types = handler.type.elts if isinstance(handler.type, ast.Tuple) else [handler.type]
-    return any(terminal_name(t) in {"IndexError", "LookupError", "Exception"} for t in types)
+    return any(terminal_name(t) in names for t in types)
 
 
 def _preceding_statements(parent: ast.AST, child: ast.stmt) -> list[ast.stmt]:
@@ -562,17 +593,24 @@ def _is_len_of(node: ast.expr, witnesses: AbstractSet[str]) -> bool:
     )
 
 
+def _length_bound(bound: ast.expr, op: ast.cmpop, context: PythonFileContext) -> int | None:
+    if (value := resolve_static_int(bound, context)) is not None:
+        return value
+    is_imported_exact_size = isinstance(op, ast.Eq | ast.NotEq) and (terminal_name(bound) or "").isupper()
+    return 1 if is_imported_exact_size else None
+
+
 def _len_compare_implies_nonempty(
     left: ast.expr, op: ast.cmpop, right: ast.expr, witnesses: AbstractSet[str], context: PythonFileContext
 ) -> bool:
-    if _is_len_of(left, witnesses) and (val := resolve_static_int(right, context)) is not None:
+    if _is_len_of(left, witnesses) and (val := _length_bound(right, op, context)) is not None:
         return (
             (isinstance(op, ast.Gt) and val >= 0)
             or (isinstance(op, ast.GtE) and val >= 1)
             or (isinstance(op, ast.Eq) and val >= 1)
             or (isinstance(op, ast.NotEq) and val == 0)
         )
-    if _is_len_of(right, witnesses) and (val := resolve_static_int(left, context)) is not None:
+    if _is_len_of(right, witnesses) and (val := _length_bound(left, op, context)) is not None:
         return (
             (isinstance(op, ast.Lt) and val >= 0)
             or (isinstance(op, ast.LtE) and val >= 1)
@@ -585,14 +623,14 @@ def _len_compare_implies_nonempty(
 def _len_compare_checks_empty(
     left: ast.expr, op: ast.cmpop, right: ast.expr, witnesses: AbstractSet[str], context: PythonFileContext
 ) -> bool:
-    if _is_len_of(left, witnesses) and (val := resolve_static_int(right, context)) is not None:
+    if _is_len_of(left, witnesses) and (val := _length_bound(right, op, context)) is not None:
         return (
             (isinstance(op, ast.Eq) and val == 0)
             or (isinstance(op, ast.LtE) and val >= 0)
             or (isinstance(op, ast.Lt) and val >= 1)
             or (isinstance(op, ast.NotEq) and val >= 1)
         )
-    if _is_len_of(right, witnesses) and (val := resolve_static_int(left, context)) is not None:
+    if _is_len_of(right, witnesses) and (val := _length_bound(left, op, context)) is not None:
         return (
             (isinstance(op, ast.Eq) and val == 0)
             or (isinstance(op, ast.GtE) and val >= 0)

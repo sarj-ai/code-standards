@@ -36238,7 +36238,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-nonempty-collection-contract": {
-      "sourceSha256": "6436be5a4dc56fef91e9f004155e30721fbaacbcedfe390ff7abd6f712402a00",
+      "sourceSha256": "a7fbc5189624272a5f75a808e18a700ad80d67bca9db29dc4bfa26e2d58c9108",
       "examples": [
         {
           "expectedCount": 0,
