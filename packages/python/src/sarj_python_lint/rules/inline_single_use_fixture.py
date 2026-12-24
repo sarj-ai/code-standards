@@ -303,7 +303,11 @@ def _builds_reported_collaborator(context: PythonFileContext, fixture: _Function
     if (setup := _inline_setup(functions[fixture.lineno, fixture.col_offset], inlined)) == 0:
         return False
     position = [*collected_tests(tree.body)].index(inlined)
-    preview = PythonFileContext(context.path, ast.unparse(tree), session=context.session)
+    try:
+        source = ast.unparse(tree)
+    except RecursionError:
+        return False
+    preview = PythonFileContext(context.path, source, session=context.session)
     if preview.tree is None:
         return False
     body = [*collected_tests(preview.tree.body)][position].body
@@ -334,12 +338,13 @@ def _inline_setup(fixture: _Function, test: _Function) -> int:
     ]
     arguments.kwonlyargs += borrowed
     arguments.kw_defaults += [None] * len(borrowed)
-    fixture.decorator_list = []
     statements = [
         *setup,
         ast.copy_location(ast.Assign(targets=[ast.Name(id=fixture.name, ctx=ast.Store())], value=value), value),
     ]
     test.body[:0] = statements
+    fixture.decorator_list = []
+    fixture.name = f"_{fixture.name}"
     return len(statements)
 
 

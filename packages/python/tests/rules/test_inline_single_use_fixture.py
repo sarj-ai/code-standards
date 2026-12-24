@@ -531,6 +531,13 @@ def test_project_without_cross_unit_import_still_fixes(tmp_path: Path) -> None:
         ),
         pytest.param(_BORROWED.replace("return Store()", "return lambda: Store()"), 0, id="lambda-factory"),
         pytest.param(_SUBJECT, 1, id="subject"),
+        pytest.param(
+            "import pytest\nfrom app.services import Store\n\n@pytest.fixture\ndef test_value() -> int:\n"
+            "    return Store().read()\n\ndef test_read(test_value: int) -> None:\n    assert test_value == 1\n",
+            1,
+            id="fixture-named-like-a-test",
+        ),
+        pytest.param(_COLLABORATOR + "X = " + " + ".join(["1"] * 450) + "\n", 1, id="too-deep-to-preview"),
     ],
 )
 def test_collaborators_stay_in_fixtures(tmp_path: Path, source: str, expected: int) -> None:
