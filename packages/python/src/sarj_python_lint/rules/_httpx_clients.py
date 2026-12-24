@@ -128,6 +128,7 @@ def allocates(
     clients: frozenset[str],
     follow_factory: bool,
     factories: dict[ast.FunctionDef | ast.Lambda, bool],
+    factory_setup: bool = False,
 ) -> bool:
     target = _target(context, call.func)
     if isinstance(target, str):
@@ -149,7 +150,7 @@ def allocates(
         ):
             return False
     if target not in factories:
-        factories[target] = _factory_allocates(context, target, clients, factories)
+        factories[target] = _factory_allocates(context, target, clients, factories, setup=factory_setup)
     return factories[target]
 
 
@@ -158,6 +159,8 @@ def _factory_allocates(
     target: ast.FunctionDef | ast.Lambda,
     clients: frozenset[str],
     factories: dict[ast.FunctionDef | ast.Lambda, bool],
+    *,
+    setup: bool,
 ) -> bool:
     if has_own_yield(target):
         return False
@@ -171,6 +174,7 @@ def _factory_allocates(
     if (
         not isinstance(result, ast.Return)
         or result.value is None
+        or (not setup and len(target.body) > (2 if ast.get_docstring(target, clean=False) is not None else 1))
         or any(
             returned is not result and context.binding_inventory.scope(returned) is target
             for returned in context.nodes(ast.Return)

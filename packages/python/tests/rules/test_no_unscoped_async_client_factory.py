@@ -65,6 +65,14 @@ FACTORY_CASES = (
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
+        "factory-registers-closure",
+        Language.PYTHON,
+        _factory(
+            "return Dao(make_client(token))",
+            "import httpx\ndef make_client(stack):\n    client = httpx.AsyncClient()\n    stack.push_async_callback(client.aclose)\n    return client",
+        ),
+    ),
+    EvaluationCase(
         "async-factory",
         Language.PYTHON,
         _factory("return Dao(httpx.AsyncClient())", signature="async def build():"),
