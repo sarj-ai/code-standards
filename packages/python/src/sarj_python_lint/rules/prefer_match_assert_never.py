@@ -532,6 +532,7 @@ def _silent_closed_enum_chain(
 def _enum_chain(head: ast.If, lookup: _EnumLookup, *, elif_only: bool = False) -> _EnumChain | None:
     branches: list[ast.If] = []
     covered: set[str] = set()
+    comparison_count = 0
     domain: _EnumDomain | None = None
     subject: ast.expr | None = None
     target = ""
@@ -545,6 +546,7 @@ def _enum_chain(head: ast.If, lookup: _EnumLookup, *, elif_only: bool = False) -
             compared = parsed.target
             domain = parsed.coverage.domain
             covered.update(parsed.coverage.covered)
+            comparison_count += 1
         if subject is None:
             subject, target = compared, ast.dump(compared)
         elif ast.dump(compared) != target:
@@ -555,7 +557,7 @@ def _enum_chain(head: ast.If, lookup: _EnumLookup, *, elif_only: bool = False) -
                 branch = child
             case _:
                 branch = None
-    if subject is None or domain is None or len(covered) < min(_MIN_ARMS, len(branches)):
+    if subject is None or domain is None or max(len(covered), comparison_count) < min(_MIN_ARMS, len(branches)):
         return None
     return _EnumChain(subject, _EnumCoverage(domain, frozenset(covered)), tuple(branches))
 

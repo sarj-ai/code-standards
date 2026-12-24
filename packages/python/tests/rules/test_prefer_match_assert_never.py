@@ -299,6 +299,7 @@ def label(status, ready):
         ("status is None", "status is Status.CLOSED", 1),
         ("status == None", "status in (Status.CLOSED,)", 1),
         ("None is status", "status is Status.CLOSED", 1),
+        ("status is Status.CLOSED", "status is Status.CLOSED", 1),
         ("other is None", "status is Status.CLOSED", 0),
         ("status is not None", "status is Status.CLOSED", 0),
         ("status is None", "ready", 0),
