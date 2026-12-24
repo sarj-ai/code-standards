@@ -70,6 +70,18 @@ _NON_ESCAPING_CALLS = frozenset(
         "tuple",
     }
 )
+_ITERATING_CALLS = frozenset({"filter", "map", "zip"})
+_SET_READING_METHODS = frozenset(
+    {
+        "difference",
+        "intersection",
+        "isdisjoint",
+        "issubset",
+        "issuperset",
+        "symmetric_difference",
+        "union",
+    }
+)
 
 
 class PreferImmutableModuleConstant(Rule):
@@ -94,7 +106,7 @@ class PreferImmutableModuleConstant(Rule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Empty collections and collections intentionally mutated or passed to unknown calls are not reported.",
+            "Empty collections and collections intentionally mutated or passed to unknown calls are not reported. Calls that only read a collection, such as `len`, `map`, `dict.fromkeys`, a literal separator's `join` and set methods such as `union`, are recognised by name.",
             "`sorted(...)`, splitting a string literal, and conditional expressions whose branches build the same kind of collection are reported; a list added to a value of unknown type is not.",
             "Direct declarations and declarations in module-level if/try suites are checked; repeated bindings, loops, functions, and class bodies are excluded.",
             "Final has no runtime enforcement and permits item mutation on collections; tuple and frozenset are shallow.",
@@ -393,7 +405,7 @@ def _mutated_names(tree: ast.Module) -> frozenset[str]:
         for name, _ in _bindings(statement):
             module_bindings[name] = module_bindings.get(name, 0) + 1
     mutated.update(name for name, count in module_bindings.items() if count > 1)
-    _MutationVisitor(mutated, _module_bound_names(tree) & _NON_ESCAPING_CALLS).visit(tree)
+    _MutationVisitor(mutated, _module_bound_names(tree) & (_NON_ESCAPING_CALLS | _ITERATING_CALLS)).visit(tree)
     return frozenset(mutated)
 
 
@@ -478,10 +490,28 @@ class _MutationVisitor(ast.NodeVisitor):
             and node.func.id in _NON_ESCAPING_CALLS
             and not self._is_shadowed(node.func.id)
         ):
+            read = self._read_arguments(node)
             for argument in (*node.args, *(keyword.value for keyword in node.keywords)):
+                if isinstance(argument, ast.Name) and argument in read:
+                    continue
                 for name in self._module_roots(argument, call_argument=True):
                     self._record_name(name)
         self.generic_visit(node)
+
+    def _read_arguments(self, node: ast.Call) -> Sequence[ast.expr]:
+        match node:
+            case ast.Call(func=ast.Name(id=name)) if name in _ITERATING_CALLS and not self._is_shadowed(name):
+                return node.args
+            case ast.Call(func=ast.Attribute(value=ast.Name(id="dict"), attr="fromkeys")) if not self._is_shadowed(
+                "dict"
+            ):
+                return node.args[:1]
+            case ast.Call(func=ast.Attribute(value=ast.Constant(value=str() | bytes()), attr="join")):
+                return node.args
+            case ast.Call(func=ast.Attribute(attr=method)) if method in _SET_READING_METHODS:
+                return node.args
+            case _:
+                return ()
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
         if node.attr in _CONCRETE_COLLECTION_METHODS:
@@ -790,7 +820,15 @@ def _literal_container_root_names(value: ast.expr) -> tuple[str, ...]:
             root = _root_name(parent)
             return (root,) if root is not None else ()
         case ast.Dict(keys=keys, values=values):
-            items = (*[key for key in keys if key is not None], *values)
+            return tuple(
+                name
+                for key, item in zip(keys, values, strict=True)
+                for name in (
+                    _spread_root_names(item)
+                    if key is None
+                    else (*_literal_container_root_names(key), *_literal_container_root_names(item))
+                )
+            )
         case ast.List(elts=items) | ast.Tuple(elts=items) | ast.Set(elts=items):
             pass
         case ast.Starred(value=(ast.List() | ast.Tuple()) as item):
@@ -802,6 +840,19 @@ def _literal_container_root_names(value: ast.expr) -> tuple[str, ...]:
         case _:
             return ()
     return tuple(name for item in items for name in _literal_container_root_names(item))
+
+
+def _spread_root_names(value: ast.expr) -> tuple[str, ...]:
+    match value:
+        case ast.Name():
+            return ()
+        case ast.IfExp(body=body, orelse=orelse):
+            items = [body, orelse]
+        case ast.BoolOp(values=items):
+            pass
+        case _:
+            return _literal_container_root_names(value)
+    return tuple(name for item in items for name in _spread_root_names(item))
 
 
 def _message(name: str, kind: str) -> str:

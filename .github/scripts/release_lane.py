@@ -78,7 +78,7 @@ BACKPORT_PATHS = frozenset(
         REACT_SCOPE_TESTS,
     }
 )
-COMMIT_POLICY_BACKPORT_SHA256 = {
+COMMIT_POLICY_BACKPORT_SHA256: Final[Mapping[str, str]] = {
     f"{PACKAGE}/src/sarj_standards/libs/adoption/scaffold.py": (
         "8a656b177839655c9bc34c8dc7ed751e559cdc342f44fd608d38bf6b7efd9c3d"
     ),

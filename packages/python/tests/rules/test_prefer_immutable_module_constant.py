@@ -538,6 +538,37 @@ def test_constants_escaping_through_a_choice_are_clean(source: str) -> None:
     assert PreferImmutableModuleConstant().check(Path("service.py"), source) == []
 
 
+def test_calls_that_only_read_a_constant_do_not_hide_it(subtests: pytest.Subtests) -> None:
+    for use, expected in [
+        ("names = list(map(str.upper, VALUES))", 1),
+        ("names = list(filter(None, VALUES))", 1),
+        ("pairs = list(zip(names, VALUES, strict=True))", 1),
+        ("text = '|'.join(VALUES)", 1),
+        ("text = '|'.join(map(re.escape, VALUES))", 1),
+        ("blank = dict.fromkeys(VALUES)", 1),
+        ("extra = names.union(VALUES)", 1),
+        ("known = model.fields_set.intersection(VALUES)", 1),
+        ("LABELS = MappingProxyType({**VALUES, 'b': 'B'})", 1),
+        ("consume({**VALUES, 'b': 'B'})", 1),
+        ("consume({'nested': VALUES})", 0),
+        ("consume({**(VALUES if enabled else {}), 'b': 'B'})", 1),
+        ("consume({**(overrides or VALUES)})", 1),
+        ("consume({**{'nested': VALUES}})", 0),
+        ("consume({**({'nested': VALUES} if enabled else {})})", 0),
+        ("consume({**(extra or {'nested': VALUES})})", 0),
+        ("def run():\n    body = {**({'nested': VALUES} if on else {})}\n    body['nested'].clear()", 0),
+        ("list(map(mutate, [VALUES]))", 0),
+        ("blank = dict.fromkeys(names, VALUES)", 0),
+        ("path.join(VALUES)", 0),
+        ("from custom import map\nmap(mutate, VALUES)", 0),
+        ("from custom import dict\ndict.fromkeys(VALUES)", 0),
+        ("def run(zip):\n    zip(VALUES)", 0),
+    ]:
+        source = f"VALUES = {{'a': 'A'}}\n{use}\n"
+        with subtests.test(use=use, expected=expected):
+            assert len(PreferImmutableModuleConstant().check(Path("service.py"), source)) == expected
+
+
 def test_dictionary_message_recommends_a_read_only_mapping_first() -> None:
     [finding] = PreferImmutableModuleConstant().check(Path("service.py"), "LABELS = {'a': 'A'}")
     assert finding.message.index("Final[Mapping[K, V]]") < finding.message.index("Final[dict[K, V]]")
