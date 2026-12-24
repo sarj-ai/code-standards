@@ -4,6 +4,14 @@ import { ruleTester } from "./_tester.js";
 
 const RULE_TESTER = ruleTester({ lang: "tsx" });
 
+function physicalUtility(utility: string, replacement: string, output: string) {
+  return {
+    messageId: "physicalUtility",
+    data: { utility, replacement },
+    suggestions: [{ messageId: "replaceWithLogical", output }],
+  };
+}
+
 RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
   valid: [
     '<div className="constructor toString __proto__ hasOwnProperty" />',
@@ -132,185 +140,56 @@ RULE_TESTER.run("prefer-logical-tailwind-utilities", rule, {
     })),
     {
       code: '<div className="[margin-left:1rem] [text-align:right]" />',
-      errors: [
-        {
-          messageId: "physicalUtility",
-          data: {
-            utility: "[margin-left:1rem] [text-align:right]",
-            replacement: "[margin-inline-start:1rem] [text-align:end]",
-          },
-          suggestions: [
-            {
-              messageId: "replaceWithLogical",
-              output: '<div className="[margin-inline-start:1rem] [text-align:end]" />',
-            },
-          ],
-        },
-      ],
+      errors: [physicalUtility("[margin-left:1rem] [text-align:right]", "[margin-inline-start:1rem] [text-align:end]", '<div className="[margin-inline-start:1rem] [text-align:end]" />')],
     },
     {
       code: '<div className="ml-2" />',
-      errors: [
-        {
-          messageId: "physicalUtility",
-          data: { utility: "ml-2", replacement: "ms-2" },
-          suggestions: [{ messageId: "replaceWithLogical", output: '<div className="ms-2" />' }],
-        },
-      ],
+      errors: [physicalUtility("ml-2", "ms-2", '<div className="ms-2" />')],
     },
     {
       code: '<div className="hover:!mr-2" />',
-      errors: [
-        {
-          messageId: "physicalUtility",
-          data: { utility: "hover:!mr-2", replacement: "hover:!me-2" },
-          suggestions: [{ messageId: "replaceWithLogical", output: '<div className="hover:!me-2" />' }],
-        },
-      ],
+      errors: [physicalUtility("hover:!mr-2", "hover:!me-2", '<div className="hover:!me-2" />')],
     },
     {
       code: '<div className="md:-ml-2!" />',
-      errors: [
-        {
-          messageId: "physicalUtility",
-          data: { utility: "md:-ml-2!", replacement: "md:-ms-2!" },
-          suggestions: [{ messageId: "replaceWithLogical", output: '<div className="md:-ms-2!" />' }],
-        },
-      ],
+      errors: [physicalUtility("md:-ml-2!", "md:-ms-2!", '<div className="md:-ms-2!" />')],
     },
     {
       code: '<div className="[&:hover]:border-l-2" />',
-      errors: [
-        {
-          messageId: "physicalUtility",
-          data: {
-            utility: "[&:hover]:border-l-2",
-            replacement: "[&:hover]:border-s-2",
-          },
-          suggestions: [{ messageId: "replaceWithLogical", output: '<div className="[&:hover]:border-s-2" />' }],
-        },
-      ],
+      errors: [physicalUtility("[&:hover]:border-l-2", "[&:hover]:border-s-2", '<div className="[&:hover]:border-s-2" />')],
     },
     {
       code: '<div className="rounded-tl-lg text-right" />',
-      errors: [
-        {
-          messageId: "physicalUtility",
-          data: {
-            utility: "rounded-tl-lg text-right",
-            replacement: "rounded-ss-lg text-end",
-          },
-          suggestions: [{ messageId: "replaceWithLogical", output: '<div className="rounded-ss-lg text-end" />' }],
-        },
-      ],
+      errors: [physicalUtility("rounded-tl-lg text-right", "rounded-ss-lg text-end", '<div className="rounded-ss-lg text-end" />')],
     },
     {
       code: '<div className="scroll-ml-4 scroll-pr-2" />',
-      errors: [
-        {
-          messageId: "physicalUtility",
-          data: {
-            utility: "scroll-ml-4 scroll-pr-2",
-            replacement: "scroll-ms-4 scroll-pe-2",
-          },
-          suggestions: [
-            {
-              messageId: "replaceWithLogical",
-              output: '<div className="scroll-ms-4 scroll-pe-2" />',
-            },
-          ],
-        },
-      ],
+      errors: [physicalUtility("scroll-ml-4 scroll-pr-2", "scroll-ms-4 scroll-pe-2", '<div className="scroll-ms-4 scroll-pe-2" />')],
     },
     {
       code: '<div className={cn("pl-4", active && "text-right")} />',
       errors: [
-        {
-          messageId: "physicalUtility",
-          data: { utility: "pl-4", replacement: "ps-4" },
-          suggestions: [
-            {
-              messageId: "replaceWithLogical",
-              output: '<div className={cn("ps-4", active && "text-right")} />',
-            },
-          ],
-        },
-        {
-          messageId: "physicalUtility",
-          data: { utility: "text-right", replacement: "text-end" },
-          suggestions: [
-            {
-              messageId: "replaceWithLogical",
-              output: '<div className={cn("pl-4", active && "text-end")} />',
-            },
-          ],
-        },
+        physicalUtility("pl-4", "ps-4", '<div className={cn("ps-4", active && "text-right")} />'),
+        physicalUtility("text-right", "text-end", '<div className={cn("pl-4", active && "text-end")} />'),
       ],
     },
     {
       code: 'const cls = clsx({ "mr-2": active });',
-      errors: [
-        {
-          messageId: "physicalUtility",
-          data: { utility: "mr-2", replacement: "me-2" },
-          suggestions: [
-            {
-              messageId: "replaceWithLogical",
-              output: 'const cls = clsx({ "me-2": active });',
-            },
-          ],
-        },
-      ],
+      errors: [physicalUtility("mr-2", "me-2", 'const cls = clsx({ "me-2": active });')],
     },
     {
       code: 'const card = cva("pl-3", { variants: { tone: { muted: "border-r-2" } } });',
       errors: [
-        {
-          messageId: "physicalUtility",
-          data: { utility: "pl-3", replacement: "ps-3" },
-          suggestions: [
-            {
-              messageId: "replaceWithLogical",
-              output: 'const card = cva("ps-3", { variants: { tone: { muted: "border-r-2" } } });',
-            },
-          ],
-        },
-        {
-          messageId: "physicalUtility",
-          data: { utility: "border-r-2", replacement: "border-e-2" },
-          suggestions: [
-            {
-              messageId: "replaceWithLogical",
-              output: 'const card = cva("pl-3", { variants: { tone: { muted: "border-e-2" } } });',
-            },
-          ],
-        },
+        physicalUtility("pl-3", "ps-3", 'const card = cva("ps-3", { variants: { tone: { muted: "border-r-2" } } });'),
+        physicalUtility("border-r-2", "border-e-2", 'const card = cva("pl-3", { variants: { tone: { muted: "border-e-2" } } });'),
       ],
     },
     {
       code: 'const panel = tv({ base: "right-2", slots: { body: "rounded-br-md" } });',
       options: [{ checkInsets: true }],
       errors: [
-        {
-          messageId: "physicalUtility",
-          data: { utility: "right-2", replacement: "end-2" },
-          suggestions: [
-            {
-              messageId: "replaceWithLogical",
-              output: 'const panel = tv({ base: "end-2", slots: { body: "rounded-br-md" } });',
-            },
-          ],
-        },
-        {
-          messageId: "physicalUtility",
-          data: { utility: "rounded-br-md", replacement: "rounded-ee-md" },
-          suggestions: [
-            {
-              messageId: "replaceWithLogical",
-              output: 'const panel = tv({ base: "right-2", slots: { body: "rounded-ee-md" } });',
-            },
-          ],
-        },
+        physicalUtility("right-2", "end-2", 'const panel = tv({ base: "end-2", slots: { body: "rounded-br-md" } });'),
+        physicalUtility("rounded-br-md", "rounded-ee-md", 'const panel = tv({ base: "right-2", slots: { body: "rounded-ee-md" } });'),
       ],
     },
     {

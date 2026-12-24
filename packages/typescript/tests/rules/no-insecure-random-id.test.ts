@@ -4,30 +4,6 @@ import { ruleTester } from "./_tester.js";
 
 const RULE_TESTER = ruleTester();
 
-const NO_INSECURE_RANDOM_ID_DOCUMENTATION = {
-  examples: [
-    { files: [{ path: "src/session.ts", source: "const sessionToken = crypto.randomUUID();" }], focusPath: "src/session.ts" },
-    { files: [{ path: "src/session.ts", source: "const sessionToken = Math.random();" }], focusPath: "src/session.ts" },
-    {
-      focusPath: "src/ids.ts",
-      files: [
-        {
-          path: "src/ids.ts",
-          source:
-            "const nativeUuid = crypto.randomUUID.bind(crypto); function nativeId(): string { return nativeUuid(); } function recipeId(): string { return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const uuidDigit = Math.random() * 16 | 0; return (c === 'x' ? uuidDigit : (uuidDigit & 3) | 8).toString(16); }); } export function ids(): string[] { return [nativeId(), recipeId()]; }",
-        },
-      ],
-      fixedFiles: [
-        {
-          path: "src/ids.ts",
-          source:
-            "const nativeUuid = crypto.randomUUID.bind(crypto); function nativeId(): string { return nativeUuid(); } function recipeId(): string { return nativeUuid(); } export function ids(): string[] { return [nativeId(), recipeId()]; }",
-        },
-      ],
-    },
-  ],
-} as const;
-
 RULE_TESTER.run("no-insecure-random-id", rule, {
   valid: [
     {
@@ -42,7 +18,7 @@ RULE_TESTER.run("no-insecure-random-id", rule, {
       name: "local Math is not the native random source",
       code: "function createToken(Math) { return Math.random(); }",
     },
-    { code: NO_INSECURE_RANDOM_ID_DOCUMENTATION.examples[0].files[0].source },
+    { code: "const sessionToken = crypto.randomUUID();" },
 
     { code: "const jitter = Math.random() * 100;" },
 
@@ -112,14 +88,13 @@ RULE_TESTER.run("no-insecure-random-id", rule, {
   invalid: [
     {
       name: "reuses an existing canonical native UUID provider",
-      filename: NO_INSECURE_RANDOM_ID_DOCUMENTATION.examples[2].focusPath,
-      code: NO_INSECURE_RANDOM_ID_DOCUMENTATION.examples[2].files[0].source,
-      output:
-        NO_INSECURE_RANDOM_ID_DOCUMENTATION.examples[2].fixedFiles[0].source,
+      filename: "src/ids.ts",
+      code: "const nativeUuid = crypto.randomUUID.bind(crypto); function nativeId(): string { return nativeUuid(); } function recipeId(): string { return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => { const uuidDigit = Math.random() * 16 | 0; return (c === 'x' ? uuidDigit : (uuidDigit & 3) | 8).toString(16); }); } export function ids(): string[] { return [nativeId(), recipeId()]; }",
+      output: "const nativeUuid = crypto.randomUUID.bind(crypto); function nativeId(): string { return nativeUuid(); } function recipeId(): string { return nativeUuid(); } export function ids(): string[] { return [nativeId(), recipeId()]; }",
       errors: [{ messageId: "insecureRandomId" }],
     },
     {
-      code: NO_INSECURE_RANDOM_ID_DOCUMENTATION.examples[1].files[0].source,
+      code: "const sessionToken = Math.random();",
       errors: [{ messageId: "insecureRandomId" }],
     },
 
