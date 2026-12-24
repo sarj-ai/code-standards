@@ -16944,7 +16944,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": { \"fixStyle\": { \"enum\": [\"property\", \"private-wrapper\"] } },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-readonly-record-constant": {
-      "sourceSha256": "8fc5e9c92c3533968b105709dcbd04a28a71ed0af12154fce36e47c0c4bb6ee3",
+      "sourceSha256": "ae7ecec8bed7343817b8f80d2ba3a42bf4baa450809ac0b882d048ae66ce6c7f",
       "examples": [
         {
           "expectedCount": 1,

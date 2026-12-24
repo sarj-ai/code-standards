@@ -51,6 +51,16 @@ function referenceMutates(
   return false;
 }
 
+/** Whether every use after the declaration only reads an entry, so the table never reaches code that could write to it. */
+function onlyReadsEntries(variable: TsVariable): boolean {
+  return variable.references.every((reference) => {
+    if (reference.init === true) return true;
+    const value = outerExpression(reference.identifier);
+    const parent = parentOf(value);
+    return parent?.type === "TSTypeQuery" || (parent?.type === "MemberExpression" && parent.object === value);
+  });
+}
+
 /** Whether `object.a.b` is written, deleted, updated or receives a mutating method call. */
 function memberChainMutates(start: ESTree.MemberExpression): boolean {
   let member = start;
@@ -137,11 +147,12 @@ export default defineRule({
         if (container.type !== "Program" && !directlyExported) return;
         const id = node.id;
         const exported = directlyExported || exportedNames.has(id.name);
-        if (!exported && !CONSTANT_NAME.test(id.name)) return;
         const annotation = recordAnnotation(id, isGlobalType);
         if (annotation === null) return;
         const variable = context.sourceCode.getDeclaredVariables(node)[0] as TsVariable | undefined;
         if (variable === undefined || mutated(variable)) return;
+        // Without a constant's name, a private table that leaves the module may be a cache that its receiver fills.
+        if (!exported && !CONSTANT_NAME.test(id.name) && !onlyReadsEntries(variable)) return;
         const type = annotation.typeName.type === "Identifier" ? annotation.typeName.name : "Record";
         const readonlyAvailable = findTypeBinding(context.sourceCode.getScope(annotation), "Readonly") === null;
         context.report({

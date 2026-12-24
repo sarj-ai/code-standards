@@ -10,8 +10,9 @@ export const PREFER_READONLY_RECORD_CONSTANT_DOCUMENTATION = {
   category: "correctness",
   autofix: "safe",
   limitations: [
-    "Checks module-level `const` bindings that are exported or named in UPPER_CASE and annotated with the global `Record<K, V>` or `Partial<Record<K, V>>`. Other annotations stay with `prefer-immutable-module-constant`.",
+    "Checks module-level `const` bindings annotated with the global `Record<K, V>` or `Partial<Record<K, V>>`. Other annotations stay with `prefer-immutable-module-constant`.",
     "A binding written in the file directly, through `Object.assign` or through a local alias is skipped; passing it to another function counts as a read. Exported constants are reported without a fix because importers may write to them; the compiler then shows those writes.",
+    "A private binding not named in UPPER_CASE is reported only when every use reads an entry; passing or returning it may hand a cache to code that fills it.",
     "Readonly is shallow: values stay writable. Generated, test and JavaScript files are skipped.",
   ],
   examples: [
