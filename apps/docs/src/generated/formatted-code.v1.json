@@ -17864,7 +17864,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-total-union-record": {
-      "sourceSha256": "fa1df27aef8448832dc4f7eafe61bc97160e71c6b91649c9f828dbea2b644601",
+      "sourceSha256": "b4fd9dd85bf853a2a2c0bd3b44b727249e52ff8fb7896cd4d295ef3cbca5fbc0",
       "examples": [
         {
           "expectedCount": 0,
