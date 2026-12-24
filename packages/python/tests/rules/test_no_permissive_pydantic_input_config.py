@@ -112,3 +112,16 @@ def test_checks_posonly_route_bodies_keyword_tool_models_and_aliased_markers() -
     )
     findings = NoPermissivePydanticInputConfig().check(Path("app/routes.py"), source)
     assert [(f.line, f.code) for f in findings] == [(5, "SARJ708"), (7, "SARJ708")]
+
+
+def test_body_message_asks_for_a_caller_check_and_settings_message_names_dotenv_only() -> None:
+    source = (
+        "from pydantic import BaseModel\n"
+        "from pydantic_settings import BaseSettings, SettingsConfigDict\n"
+        "class ToolArg(BaseModel):\n    query: str = 'b'\n"
+        "class Settings(BaseSettings):\n    model_config = SettingsConfigDict(extra='allow')\n"
+        "tool = pydantic_function_tool(ToolArg)\n"
+    )
+    settings, body = NoPermissivePydanticInputConfig().check(Path("app/tools.py"), source)
+    assert "every unrelated dotenv key is kept" in settings.message
+    assert body.message.endswith("First check what deployed callers send: an unlisted key will be rejected.")

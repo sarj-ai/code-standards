@@ -59,13 +59,17 @@ class NoPermissivePydanticInputConfig(Rule):
         rationale=(
             "With the default `extra='ignore'`, a misspelt or unsupported key in a request body or LLM tool "
             "argument is dropped and the field's default is used, so the call succeeds and does something else. "
-            "`extra='allow'` on settings keeps every environment and dotenv key on the object, and "
-            "`use_enum_values=True` turns enum fields into plain strings. This is about unknown keys, not lax "
-            "coercion, which the retired strict-model rule covered."
+            "`extra='allow'` on settings keeps every unrelated dotenv key on the object; process environment keys are "
+            "read only when a field names them. `use_enum_values=True` turns supplied enum values into plain values "
+            "while unvalidated defaults stay members. This is about unknown keys, not lax coercion, which the retired "
+            "strict-model rule covered."
         ),
         remediation=(
             "Set `model_config = ConfigDict(extra='forbid')` on request bodies and tool-argument models, "
-            "`extra='ignore'` on settings, and keep enum members (dump with `mode='json'` at the wire)."
+            "`extra='ignore'` on settings, and keep enum members (dump with `mode='json'` at the wire). First check "
+            "what deployed callers send, because forbidding makes an unlisted key a 422 or a failed tool call. Where "
+            "released apps or third parties send keys you cannot change, keep ignoring them and suppress this rule "
+            "with that reason."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -118,7 +122,8 @@ class NoPermissivePydanticInputConfig(Rule):
                     model.node,
                     (
                         f"`{name}` parses caller input but drops unknown keys and falls back to defaults; set "
-                        "`model_config = ConfigDict(extra='forbid')`."
+                        "`model_config = ConfigDict(extra='forbid')`. First check what deployed callers send: an "
+                        "unlisted key will be rejected."
                     ),
                 )
                 for name, model in models.items()
@@ -156,8 +161,8 @@ def _config_findings(
             yield (
                 _config_finding_node(declaration, config["extra"]),
                 (
-                    f"`{declaration.name}` is settings with `extra='allow'`, so every unrelated environment or dotenv "
-                    "key is kept on it; use `extra='ignore'`."
+                    f"`{declaration.name}` is settings with `extra='allow'`, so every unrelated dotenv key is kept on "
+                    "it; use `extra='ignore'`."
                 ),
             )
 
