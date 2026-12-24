@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import re
+import shlex
 from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Final, Literal
 from urllib.parse import unquote, urlparse
@@ -222,6 +223,14 @@ def command(name: SecurityTool, *, offline: bool = True) -> tuple[str, ...]:
         f"{name}=={VERSIONS[name]}",
         name,
     )
+
+
+def offline_probe(name: SecurityTool) -> tuple[str, ...]:
+    return (*command(name)[:-1], "python", "-c", "pass")
+
+
+def install_command(name: SecurityTool) -> str:
+    return shlex.join((*command(name, offline=False), "--version"))
 
 
 def select_inputs(

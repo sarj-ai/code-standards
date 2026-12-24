@@ -1051,12 +1051,38 @@ def _checkov_reports(
     return tuple(reports)
 
 
-def _security_runner(runner: ProcessExecutor, request: ProcessRequest, *, name: str) -> ProcessOutput:
+_OFFLINE_PROBE_TIMEOUT: Final = timedelta(seconds=30)
+_OFFLINE_MISS: Final = re.compile(
+    r"(?i)no solution found when resolving tool dependencies"
+    r"|network (?:was|connectivity is) disabled|uv is set to offline mode"
+)
+
+
+def _security_runner(
+    runner: ProcessExecutor, request: ProcessRequest, *, name: security_tools.SecurityTool
+) -> ProcessOutput:
     output = runner.run(replace(request, timeout_seconds=min(request.timeout_seconds, 300)))
+    if output.returncode > 0 and not output.stdout.strip() and security_tool_is_absent(name, request.cwd, runner):
+        msg = (
+            f"{name} {security_tools.VERSIONS[name]} is not installed here, so it judged nothing; "
+            f"install it, then run the same command again: {security_tools.install_command(name)}"
+        )
+        raise OSError(msg)
     if name == "zizmor" and output.returncode != 0:
-        msg = f"zizmor audit failed with exit {output.returncode}"
+        msg = f"zizmor audit failed with exit {output.returncode}: {output.stderr.strip()}".removesuffix(": ")
         raise OSError(msg)
     return output
+
+
+def security_tool_is_absent(name: security_tools.SecurityTool, root: Path, runner: ProcessExecutor) -> bool:
+    probe = process_request(
+        security_tools.offline_probe(name), cwd=root, timeout_seconds=_OFFLINE_PROBE_TIMEOUT.total_seconds()
+    )
+    try:
+        output = runner.run(probe)
+    except OSError, subprocess.SubprocessError:
+        return False
+    return output.returncode > 0 and _OFFLINE_MISS.search(output.stderr) is not None
 
 
 def _mobile_source_reports(
