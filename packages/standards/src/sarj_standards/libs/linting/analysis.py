@@ -108,6 +108,10 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
         "This bare `<div>` has no attributes and wraps a single JSX element. Remove the redundant wrapper node or add "
         "the layout/semantic attributes it requires."
     ),
+    "sarj-iac-lint:prefer-terraform-data": (
+        "null_resource needs the hashicorp/null provider; use the built-in terraform_data with triggers_replace and a "
+        "moved block"
+    ),
     "sarj-python-lint:fakes-in-shared-location": (
         "named top-level test double `{name}` may need shared ownership; move it only when reused across modules, "
         "otherwise keep it local with an exact SARJ428 suppression and rationale"
