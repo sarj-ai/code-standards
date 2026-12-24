@@ -9,6 +9,7 @@ import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { nativeTypes, type NativeTypes, unionMembers } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { reactHook } from "../utils/react-prop-bindings.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
 import { isZodModule } from "../utils/zod.js";
@@ -260,7 +261,7 @@ export default defineRule({
         evaluateShape(node.id, node.id.name, fields);
       },
       TSTypeLiteral(node: ESTree.TSTypeLiteral) {
-        if (!isProducedInlineShape(node)) return;
+        if (!isProducedInlineShape(context.sourceCode, node)) return;
         evaluateShape(node, null, analyzeTypeMembers(node.members, typeAliasUnions));
       },
       CallExpression(node: ESTree.CallExpression) {
@@ -296,24 +297,26 @@ export default defineRule({
   },
 });
 
-// An unnamed shape is judged only where this code produces the value: a function's own return type
-// or the type argument of `useState`. A parameter or property annotation often names just the
+// An unnamed shape is judged only where this code declares its own output: a function's return type
+// or the type argument of React's `useState`. A parameter or property annotation often names just the
 // fields it reads from someone else's object, such as a query result, so it is left alone.
-function isProducedInlineShape(literal: ESTree.TSTypeLiteral): boolean {
+function isProducedInlineShape(source: SourceCode, literal: ESTree.TSTypeLiteral): boolean {
   let current: Node | null = parentOf(literal);
   while (current !== null) {
     switch (current.type) {
       case "TSUnionType":
       case "TSArrayType":
       case "TSParenthesizedType":
-      case "TSTypeOperator":
       case "TSTypeParameterInstantiation":
+        break;
+      case "TSTypeOperator":
+        if (current.operator !== "readonly") return false;
         break;
       case "TSTypeReference":
         if (current.typeName.type !== "Identifier" || !TRANSPARENT_WRAPPER_NAMES.has(current.typeName.name)) return false;
         break;
       case "CallExpression":
-        return isUseStateCallee(current.callee);
+        return reactHook(source, current.callee, "useState");
       case "TSTypeAnnotation": {
         const owner = parentOf(current);
         return (
@@ -329,12 +332,6 @@ function isProducedInlineShape(literal: ESTree.TSTypeLiteral): boolean {
     current = parentOf(current);
   }
   return false;
-}
-
-function isUseStateCallee(callee: Node): boolean {
-  const target = unwrapExpression(callee);
-  if (target.type === "Identifier") return target.name === "useState";
-  return target.type === "MemberExpression" && !target.computed && getPropertyName(target) === "useState";
 }
 
 function isFiniteStringUnionTsrsNode(native: NativeTypes, node: Node): boolean {

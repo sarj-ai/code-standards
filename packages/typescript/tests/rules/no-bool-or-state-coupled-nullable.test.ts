@@ -183,6 +183,31 @@ ruleTester().run(
         `,
       },
       {
+        filename: "src/inline-key-return.ts",
+        code: `
+          export function key(): keyof { ok: boolean; error?: string } {
+            return "ok";
+          }
+        `,
+      },
+      {
+        filename: "src/inline-other-use-state.ts",
+        code: `
+          interface Store { useState<T>(key: string): T }
+          declare const store: Store;
+          declare function useState<T>(key: string): T;
+          export const first = store.useState<{ ok: boolean; error?: string }>("a");
+          export const second = useState<{ ok: boolean; error?: string }>("b");
+        `,
+      },
+      {
+        filename: "src/inline-use-ref.ts",
+        code: `
+          import { useRef } from "react";
+          export const useLast = () => useRef<{ ok: boolean; error?: string }>(null);
+        `,
+      },
+      {
         filename: "src/inline-discriminated-return.ts",
         code: `
           export async function save(): Promise<{ ok: true; data: string } | { ok: false; error: string }> {
@@ -220,6 +245,37 @@ ruleTester().run(
         errors: [{ messageId: "boolCoupledNullable", data: { flag: "valid", fields: "error" } }],
       },
       {
+        filename: "src/inline-array-wrappers.ts",
+        code: `
+          export const first = (): Array<{ ok: boolean; error?: string }> => [];
+          export const second = (): ReadonlyArray<{ ok: boolean; error?: string }> => [];
+        `,
+        errors: [{ messageId: "boolCoupledNullable" }, { messageId: "boolCoupledNullable" }],
+      },
+      {
+        filename: "src/alias-beside-inline.ts",
+        code: `
+          type Outcome = { ok: boolean; error?: string };
+          export const first = (): Outcome => ({ ok: true });
+          export const second = (): { ok: boolean; error?: string } => ({ ok: true });
+        `,
+        errors: [
+          { messageId: "boolCoupledNullable", line: 2 },
+          { messageId: "boolCoupledNullable", line: 4 },
+        ],
+      },
+      {
+        filename: "src/inline-typed-status-return.ts",
+        code: `
+          const RUN_STATUSES = ["queued", "running", "failed"] as const;
+          type RunStatus = (typeof RUN_STATUSES)[number];
+          export function run(): { status: RunStatus; startedAt: string | null; failedAt: string | null } {
+            return { status: "queued", startedAt: null, failedAt: null };
+          }
+        `,
+        errors: [{ messageId: "stateCoupledNullable" }],
+      },
+      {
         filename: "src/inline-lifecycle-return.ts",
         code: `
           export function job(): { status: "open" | "done"; startedAt: Date | null; finishedAt: Date | null } {
@@ -232,9 +288,9 @@ ruleTester().run(
         filename: "src/inline-use-state.tsx",
         code: `
           import * as React from "react";
-          import { useState } from "react";
+          import { useState as useLocalState } from "react";
           export function useComparison() {
-            const first = useState<{ detail: null | string; failed: boolean }>({ detail: null, failed: false });
+            const first = useLocalState<{ detail: null | string; failed: boolean }>({ detail: null, failed: false });
             const second = React.useState<{ detail: null | string; failed: boolean } | null>(null);
             return [first, second];
           }

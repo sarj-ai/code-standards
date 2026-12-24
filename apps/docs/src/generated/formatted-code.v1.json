@@ -5164,7 +5164,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-bool-or-state-coupled-nullable": {
-      "sourceSha256": "978e58109f9fc560d218d1f5d465570d660fd43da533df890538c93278f7f3b0",
+      "sourceSha256": "28d5be9fef50724d922b912117d3edfc1430bcac5b955fc38f122ca5e649b339",
       "examples": [
         {
           "expectedCount": 0,
