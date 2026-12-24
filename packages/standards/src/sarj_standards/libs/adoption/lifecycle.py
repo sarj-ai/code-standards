@@ -437,10 +437,8 @@ def oxfmt_write_commands(root: Path, paths: Sequence[str]) -> list[Command]:
 
     projects: dict[Path, list[str]] = {}
     for path in paths:
-        if not oxfmt.may_format(root / path):
-            continue
         project = oxfmt.project_for(Path(path), root)
-        if project is not None:
+        if project is not None and oxfmt.may_format(root / path, project):
             projects.setdefault(project, []).append(path)
     return [oxfmt.write_command(scoped, project=project, root=root) for project, scoped in sorted(projects.items())]
 

@@ -197,10 +197,25 @@ def test_the_real_formatter_ignores_every_skipped_file(tmp_path: Path, name: str
     (tmp_path / name).write_text("{}\n", encoding="utf-8")
     command = oxfmt.write_command([name], project=tmp_path, root=tmp_path)
 
-    assert not oxfmt.may_format(tmp_path / name)
+    assert not oxfmt.may_format(tmp_path / name, tmp_path)
     completed = subprocess.run(command.argv, cwd=command.cwd, check=True, capture_output=True, text=True)
 
     assert "No files found matching the given patterns." in completed.stdout + completed.stderr
+
+
+@needs_oxfmt
+def test_a_skipped_type_is_still_checked_where_the_config_maps_it_to_a_language(tmp_path: Path) -> None:
+    config = {"associations": [{"files": ["*.svg"], "language": "html"}]}
+    (tmp_path / ".oxfmtrc.json").write_text(json.dumps(config), encoding="utf-8")
+    (tmp_path / "package.json").write_text("{}\n", encoding="utf-8")
+    (tmp_path / "node_modules").symlink_to(MODULES)
+    icon = tmp_path / "icon.svg"
+    icon.write_text("<svg   ><g></g   ></svg>", encoding="utf-8")
+
+    [report] = oxfmt.reports([str(icon)], (), root=tmp_path, runner=external.DEFAULT_EXECUTOR, trust=TrustMode.TRUSTED)
+
+    assert [item.location.path for item in report.diagnostics] == ["icon.svg"]
+    assert len(lifecycle.oxfmt_write_commands(tmp_path, ["icon.svg"])) == 1
 
 
 def test_commits_without_formattable_files_need_no_formatter(tmp_path: Path) -> None:
