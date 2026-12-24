@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Mapping, Sequence, Set as AbstractSet
+from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 from dataclasses import dataclass
 from itertools import pairwise
 import re
@@ -29,7 +29,7 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
-    from sarj_python_lint.rules._project_index import ProjectIndexSet
+    from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
 _SERVICE_NAME_RE = re.compile(r"(?:Service|Store|DAO|Dao|Gateway|Provider)$")
@@ -191,7 +191,7 @@ class RequirePortForService(ProjectRule):
             "This advisory uses service-family names, constructor annotations, collaborator calls, and public-method counts as heuristics.",
             "Only direct module classes are checked; tests, generated code, scripts, framework callbacks, Store/Repository persistence dependencies, and external or interface-like bases are excluded.",
             "A suffixless class can also qualify when it retains a locally typed factory-created collaborator driving multiple public operations and production code constructs it directly to call at least two distinct operations. Constructor aliases and explicit module imports are resolved within the bounded project index; package-export indirection, wildcard imports, duplicate module identities, variable-held instances, factory indirection, and ambiguous control flow are not inferred. Top-level functions are analyzed in indexed modules; ordinary function-only modules may be excluded by the shared type index's lexical admission.",
-            "Otherwise, a one-method, suffixless, or store-backed class requires a concrete production type dependency and a test that replaces it with a typed mock or a subclass. Reuse by several consumers is not evidence, and neither is a test subclass whose overrides all call `super()`, because the real implementation still runs. A port owned in another module may require an exact suppression on the implementation.",
+            "Otherwise, a one-method, suffixless, or store-backed class requires a concrete production type dependency and a test that replaces it with a typed mock or a subclass. Reuse by several consumers is not evidence, and neither is a test subclass whose overrides return only after calling the base operation; one that raises first is a fault around the real implementation. Test subclasses are followed through other module-level test classes, not into function bodies. A port owned in another module may require an exact suppression on the implementation.",
             "The factory-created path requires stable local runtime classes. Unknown class decorators are not inferred; proven typing final and runtime_checkable decorators preserve class identity. Definition-time defaults and decorator expressions count as enclosing runtime bindings, while nested function bodies do not.",
             "Factory-created collaborator storage and public operations also require original method bodies; unknown method decorators are excluded while canonical typing final and override aliases remain in scope. An unrelated decorated operation does not hide two proven consumed operations.",
         ),
@@ -444,8 +444,7 @@ def _is_replaced_in_tests(path: Path, node: ast.ClassDef, indexes: ProjectIndexS
         return False
     operations = frozenset(method.name for method in class_methods(node) if not method.name.startswith("_"))
     return any(
-        _is_test_or_support(subclass_path) and _replaces_operation(indexes, subclass_path, name, operations)
-        for subclass_path, name in indexes.direct_subclasses(unit, node.name)
+        _replaces_operation(subclass, operations) for subclass in _test_subclasses(indexes, unit, node.name)
     ) or any(_is_test_or_support(test_path) for test_path in indexes.test_mock_specs(unit, node.name))
 
 
@@ -453,32 +452,83 @@ def _is_test_or_support(path: Path) -> bool:
     return is_test_path(path) or is_test_support_path(path)
 
 
-def _replaces_operation(indexes: ProjectIndexSet, path: Path, name: str, operations: frozenset[str]) -> bool:
-    unit = indexes.unit(path)
-    members = [
-        member
-        for statement in (unit.tree.body if unit is not None and unit.tree is not None else ())
-        if isinstance(statement, ast.ClassDef) and statement.name == name
-        for member in statement.body
-    ]
-    return any(
-        (isinstance(member, _FUNC_NODES) and member.name in operations and not _delegates_to_super(member))
-        or (
-            isinstance(member, ast.Assign)
-            and any(isinstance(target, ast.Name) and target.id in operations for target in member.targets)
-        )
-        for member in members
-    )
+def _test_subclasses(indexes: ProjectIndexSet, unit: SourceUnit, name: str) -> Iterator[ast.ClassDef]:
+    pending = [(unit, name)]
+    seen: set[tuple[Path, str]] = set()
+    while pending:
+        for path, subclass in indexes.direct_subclasses(*pending.pop()):
+            if (path, subclass) in seen or not _is_test_or_support(path):
+                continue
+            seen.add((path, subclass))
+            if (subclass_unit := indexes.unit(path)) is None or subclass_unit.tree is None:
+                continue
+            pending.append((subclass_unit, subclass))
+            for statement in subclass_unit.tree.body:
+                if isinstance(statement, ast.ClassDef) and statement.name == subclass:
+                    yield statement
 
 
-def _delegates_to_super(method: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+def _replaces_operation(node: ast.ClassDef, operations: frozenset[str]) -> bool:
+    bases = frozenset(filter(None, map(_dotted_tail, node.bases)))
+    for member in node.body:
+        match member:
+            case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name):
+                if name in operations and _may_skip_base_operation(member, bases):
+                    return True
+            case ast.Assign(targets=targets):
+                if any(isinstance(target, ast.Name) and target.id in operations for target in targets):
+                    return True
+            case ast.AnnAssign(target=ast.Name(id=name), value=ast.expr()):
+                if name in operations:
+                    return True
+            case _:
+                pass
+    return False
+
+
+def _may_skip_base_operation(method: ast.FunctionDef | ast.AsyncFunctionDef, bases: frozenset[str]) -> bool:
+    if not _calls_base_operation(method, method.name, bases):
+        return True
+    flow = _base_operation_flow(method.body, method.name, bases)
+    return flow.returns_without_base or flow.continues_without_base
+
+
+@dataclass(frozen=True, slots=True)
+class _BaseOperationFlow:
+    returns_without_base: bool
+    continues_without_base: bool
+
+
+def _base_operation_flow(statements: Sequence[ast.stmt], name: str, bases: frozenset[str]) -> _BaseOperationFlow:
+    returns = False
+    for statement in statements:
+        match statement:
+            case ast.If(test=test, body=body, orelse=orelse) if not _calls_base_operation(test, name, bases):
+                taken = _base_operation_flow(body, name, bases)
+                skipped = _base_operation_flow(orelse, name, bases)
+                returns = returns or taken.returns_without_base or skipped.returns_without_base
+                if not (taken.continues_without_base or skipped.continues_without_base):
+                    return _BaseOperationFlow(returns, continues_without_base=False)
+            case _ if _calls_base_operation(statement, name, bases):
+                return _BaseOperationFlow(returns, continues_without_base=False)
+            case ast.Return():
+                return _BaseOperationFlow(returns_without_base=True, continues_without_base=False)
+            case ast.Raise():
+                return _BaseOperationFlow(returns, continues_without_base=False)
+            case _:
+                pass
+    return _BaseOperationFlow(returns, continues_without_base=True)
+
+
+def _calls_base_operation(node: ast.AST, name: str, bases: frozenset[str]) -> bool:
     return any(
         isinstance(reference, ast.Attribute)
-        and reference.attr == method.name
-        and isinstance(reference.value, ast.Call)
-        and isinstance(reference.value.func, ast.Name)
-        and reference.value.func.id == "super"
-        for reference in walk_ast(method)
+        and reference.attr == name
+        and (
+            _dotted_tail(reference.value) in bases
+            or (isinstance(reference.value, ast.Call) and _dotted_tail(reference.value.func) == "super")
+        )
+        for reference in walk_ast(node)
     )
 
 

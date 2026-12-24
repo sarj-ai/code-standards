@@ -263,6 +263,53 @@ def test_proven_concrete_service_substitution_needs_port(
             1,
             id="assigned-replacement",
         ),
+        pytest.param(
+            "class Seam(Settlement): pass\n"
+            "class Gone(Seam):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return False\n",
+            1,
+            id="indirect-replacement",
+        ),
+        pytest.param(
+            "class Canned(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        if self.canned:\n"
+            "            return True\n"
+            "        return await super().settle()\n",
+            1,
+            id="one-path-skips-the-base",
+        ),
+        pytest.param(
+            "class Canned(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        if self.live:\n"
+            "            return await super().settle()\n"
+            "        return True\n",
+            1,
+            id="later-path-skips-the-base",
+        ),
+        pytest.param(
+            "class Flaky(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        if self.fails:\n"
+            "            raise RuntimeError\n"
+            "        return await super().settle()\n",
+            0,
+            id="fault-around-the-base",
+        ),
+        pytest.param(
+            "class Spy(Settlement):\n"
+            "    async def settle(self) -> bool:\n"
+            "        return await Settlement.settle(self)\n",
+            0,
+            id="explicit-base-call",
+        ),
+        pytest.param(
+            "class Annotated(Settlement):\n    settle: object = None\n",
+            1,
+            id="annotated-assignment",
+        ),
     ],
 )
 def test_shared_concrete_dependency_needs_port_only_when_a_test_replaces_an_operation(
