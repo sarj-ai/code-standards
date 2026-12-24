@@ -936,6 +936,28 @@ def test_react_doctor_discovers_independent_react_projects(tmp_path: Path) -> No
     )
 
 
+@pytest.mark.parametrize(
+    ("patterns", "expected"),
+    [
+        pytest.param(("apps/web/fixtures/**",), ["apps/web/fixtures/old"], id="below-prefix"),
+        pytest.param(("/apps/web", "apps/web/fixtures"), ["apps/web"], id="nested-exclusions"),
+        pytest.param(("fixtures/ ",), ["apps/web/fixtures/old"], id="trailing-space"),
+        pytest.param(("fixtures",), ["apps/web/fixtures", "libs/fixtures"], id="unanchored"),
+        pytest.param(("*/fixtures", "!libs/fixtures"), [], id="negated"),
+        pytest.param(("**/fixtures", "!libs/fixtures"), ["apps/web/fixtures"], id="leading-globstar"),
+        pytest.param(("linked/fixtures", "missing/fixtures", "node_modules/fixtures"), [], id="unreachable"),
+    ],
+)
+def test_react_doctor_finds_excluded_directories(tmp_path: Path, patterns: tuple[str, ...], expected: list[str]) -> None:
+    for name in ("apps/web/fixtures/old", "libs/fixtures", "node_modules/fixtures"):
+        (tmp_path / name).mkdir(parents=True)
+    (tmp_path / "linked").symlink_to(tmp_path / "libs", target_is_directory=True)
+
+    excluded = external_module._react_doctor_excluded_directories(tmp_path, patterns)  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal _react_doctor_excluded_directories contract directly with controlled fixture data.
+
+    assert excluded == [str(tmp_path.resolve() / name) for name in expected]
+
+
 def test_react_doctor_honors_manifest_doctor_project_exclusions(tmp_path: Path) -> None:
     (tmp_path / "package.json").write_text('{"private": true}\n', encoding="utf-8")
     included = tmp_path / "apps" / "web"

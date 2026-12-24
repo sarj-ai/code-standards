@@ -1,11 +1,12 @@
 // Native Oxlint diagnostics plus official security scan callbacks; no React Doctor CLI.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFile, execFileSync } from "node:child_process";
 // eslint-disable-next-line @sarj/prefer-node-fs-promises -- This short-lived adapter performs a bounded synchronous scan and then exits.
 import { existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import {
   hideWarning,
   ignoredFinding,
@@ -101,7 +102,7 @@ function selectedSources(project) {
     .sort();
 }
 
-function nativeDiagnostics(project, config, settings) {
+async function nativeDiagnostics(project, config, settings) {
   if (!project.files.length) return [];
   const capabilities = new Set(settings.capabilities);
   const rules = Object.fromEntries(
@@ -139,9 +140,10 @@ function nativeDiagnostics(project, config, settings) {
       rules: { ...rules, ...nativeCompilerRules(config, project, settings) },
     }),
   );
-  return [...sourceBatches(project)].flatMap((files) =>
-    runNativeBatch(files, project.root, configPath, config),
-  );
+  const findings = [];
+  for (const files of sourceBatches(project))
+    findings.push(...(await runNativeBatch(files, project.root, configPath, config)));
+  return findings;
 }
 
 function nativeCompilerRules(config, project, settings) {
@@ -196,15 +198,16 @@ function* sourceBatches(project) {
   if (files.length) yield files;
 }
 
-function runNativeBatch(files, root, configPath, config) {
-  const result = spawnSync(
+async function runNativeBatch(files, root, configPath, config) {
+  const result = await promisify(execFile)(
     process.execPath,
     [join(oxlintRoot, "bin/oxlint"), "-c", configPath, "--format=json", "--", ...files],
     { cwd: temporary, encoding: "utf8", timeout: 600000, maxBuffer: 16 * 1024 * 1024 },
-  );
-  if (result.error) throw result.error;
-  if (![0, 1].includes(result.status))
-    throw new Error(`Oxlint failed: ${result.stderr || result.stdout}`);
+  ).catch((error) => {
+    if (error.code === 1) return error;
+    const output = Number.isInteger(error.code) ? error.stderr || error.stdout : "";
+    throw new Error(`Oxlint failed: ${output || error.message}`);
+  });
   let report;
   try {
     report = JSON.parse(result.stdout);
@@ -303,13 +306,18 @@ try {
       throw new Error("Doctor config must export an object");
     project.files = selectedSources(project);
     const settings = projectSettings(project.root, core, request.repositoryRoot, parseSync);
-    const findings = [
-      ...nativeDiagnostics(project, config, settings),
-      ...scanSecurity(project.root, core, config, project.excluded, isExcluded, {
-        parseSync,
-        visitorKeys,
-      }),
-    ];
+    // Oxlint runs in its own process while this one scans the project files.
+    const [native, security] = await Promise.allSettled([
+      nativeDiagnostics(project, config, settings),
+      (async () =>
+        scanSecurity(project.root, core, config, project.excluded, isExcluded, {
+          parseSync,
+          visitorKeys,
+        }))(),
+    ]);
+    if (native.status === "rejected") throw native.reason;
+    if (security.status === "rejected") throw security.reason;
+    const findings = [...native.value, ...security.value];
     diagnostics.push(
       ...findings.map((finding) => ({
         ...finding,

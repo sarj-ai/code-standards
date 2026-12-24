@@ -11,7 +11,7 @@ export function stagedRequest(request, temporary) {
     cwd: original,
     encoding: "utf8",
   }).trim();
-  execFileSync("git", ["checkout-index", "--all", `--prefix=${snapshot}/`], {
+  execFileSync("git", ["-c", "checkout.workers=4", "checkout-index", "--all", `--prefix=${snapshot}/`], {
     cwd: original,
     maxBuffer: 16 * 1024 * 1024,
   });

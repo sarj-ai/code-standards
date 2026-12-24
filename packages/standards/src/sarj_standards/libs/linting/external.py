@@ -8,7 +8,7 @@ from datetime import timedelta
 from enum import StrEnum
 from functools import cache, partial
 import io
-from itertools import batched, groupby
+from itertools import batched, groupby, takewhile
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -215,6 +215,7 @@ _JAVASCRIPT_SCAN_SKIP_DIRS = frozenset(
         "vendor",
     }
 )
+_LITERAL_PATH_SEGMENT = re.compile(r"\.?[\w-][\w.-]*")
 _SAFE_ENVIRONMENT_KEYS = frozenset(
     {
         "GOMAXPROCS",
@@ -1450,8 +1451,8 @@ def _react_project_roots(
     repository_root = root.resolve() if repository is None else repository.resolve()
     exclusions = PathSpec.from_lines("gitignore", excluded)
     projects: list[Path] = []
-    for parent, directories, filenames in os.walk(root, topdown=True, followlinks=False):
-        directory = Path(parent).resolve()
+    for parent, directories, filenames in os.walk(root.resolve(), topdown=True, followlinks=False):
+        directory = Path(parent)
         relative = directory.relative_to(repository_root).as_posix()
         if relative and exclusions.match_file(relative):
             directories[:] = []
@@ -1552,15 +1553,31 @@ def _react_doctor_excluded_directories(root: Path, patterns: Sequence[str]) -> l
     if not patterns:
         return []
     exclusions = PathSpec.from_lines("gitignore", patterns)
+    repository = root.resolve()
     excluded: list[str] = []
-    for parent, directories, _filenames in os.walk(root, topdown=True, followlinks=False):
-        directory = Path(parent).resolve()
-        if exclusions.match_file(directory.relative_to(root).as_posix()):
-            excluded.append(str(directory))
-            directories[:] = []
-            continue
-        directories[:] = sorted(name for name in directories if name not in _JAVASCRIPT_SCAN_SKIP_DIRS)
+    for start in _exclusion_scan_roots(repository, patterns):
+        for parent, directories, _filenames in os.walk(start, topdown=True, followlinks=False):
+            directory = Path(parent)
+            if exclusions.match_file(directory.relative_to(repository).as_posix()):
+                excluded.append(str(directory))
+                directories[:] = []
+                continue
+            directories[:] = sorted(name for name in directories if name not in _JAVASCRIPT_SCAN_SKIP_DIRS)
     return excluded
+
+
+def _exclusion_scan_roots(root: Path, patterns: Sequence[str]) -> list[Path]:
+    candidates: set[Path] = set()
+    for pattern in map(str.rstrip, patterns):
+        anchored_segments = pattern.strip("/").split("/") if "/" in pattern.rstrip("/") else ()
+        candidates.add(root.joinpath(*takewhile(_LITERAL_PATH_SEGMENT.fullmatch, anchored_segments)))
+    return [
+        start
+        for start in sorted(candidates)
+        if candidates.isdisjoint(start.parents)
+        and _JAVASCRIPT_SCAN_SKIP_DIRS.isdisjoint(start.relative_to(root).parts)
+        and start.resolve() == start
+    ]
 
 
 class _NativeReactDoctorReport(_ReactDoctorProtocolModel):
