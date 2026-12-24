@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
+from contextlib import redirect_stdout
 from dataclasses import dataclass, replace
+import io
 import json
 from pathlib import Path
 import subprocess
@@ -2515,3 +2517,28 @@ def _commit(root: Path) -> None:
         cwd=root,
         check=True,
     )
+
+
+def test_upgrade_shows_the_planned_changes_before_the_installer_can_print(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _outdated_python_repo(tmp_path)
+    written = io.BytesIO()
+    shown: list[str] = []
+
+    def apply_after_preview(
+        _plan: upgrade.UpgradePlan, *, install: bool = True, preserve_baselines: bool = False
+    ) -> int:
+        assert not install
+        assert not preserve_baselines
+        shown.append(written.getvalue().decode())
+        return 0
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- observes what an installer sharing the descriptor would follow.
+        upgrade, "apply", apply_after_preview
+    )
+
+    with redirect_stdout(io.TextIOWrapper(written, encoding="utf-8")):
+        assert _main(["upgrade", "--offline", "--no-install", "--dest", str(tmp_path)]) == 0
+    assert len(shown) == 1
+    assert "update: " in shown[0]

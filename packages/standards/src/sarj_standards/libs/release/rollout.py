@@ -2278,21 +2278,23 @@ def verification_output(result: subprocess.CompletedProcess[str]) -> str:
 
 
 def verification_detail(result: subprocess.CompletedProcess[str]) -> str:
-    limit = 4000
-    rendered = verification_output(result)
-    if len(rendered) > limit and result.stdout and result.stderr:
-        stdout, stderr = result.stdout.strip(), result.stderr.strip()
-        if stdout and stderr:
-            stdout_tail = stdout[-max(limit // 2, limit - len(stderr) - 1) :]
-            rendered = stdout_tail + "\n" + stderr[-(limit - len(stdout_tail) - 1) :]
-    return rendered[-limit:] or f"verification command exited {result.returncode}"
+    return _both_stream_tails(result.stdout, result.stderr) or f"verification command exited {result.returncode}"
 
 
 def process_failure_detail(error: subprocess.CalledProcessError) -> str:
     stdout: object = error.stdout  # pyright: ignore[reportAny] - subprocess exception boundary
     stderr: object = error.stderr  # pyright: ignore[reportAny] - subprocess exception boundary
-    values = [value.strip() for value in (stdout, stderr) if isinstance(value, str) and value]
-    return ("\n".join(values)[-_FAILURE_PREVIEW_CHARS:] or str(error)).strip()
+    detail = _both_stream_tails(stdout if isinstance(stdout, str) else "", stderr if isinstance(stderr, str) else "")
+    return detail or str(error).strip()
+
+
+def _both_stream_tails(stdout: str, stderr: str) -> str:
+    stdout, stderr = (stdout or "").strip(), (stderr or "").strip()
+    if not stdout or not stderr:
+        return (stdout or stderr)[-_FAILURE_PREVIEW_CHARS:]
+    room = _FAILURE_PREVIEW_CHARS - 1
+    stdout_tail = stdout[-max(_FAILURE_PREVIEW_CHARS // 2, room - len(stderr)) :]
+    return f"{stdout_tail}\n{stderr[-(room - len(stdout_tail)) :]}"
 
 
 def prepare_branch(

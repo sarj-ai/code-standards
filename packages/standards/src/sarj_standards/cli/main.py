@@ -765,7 +765,7 @@ def _apply_update(
     if not plan.changes and not current_drift and not missing_hooks and not skipped_commands and not migrated_legacy:
         print(f"current: {root} already matches standards {__version__}")
         return 0
-    print(preview or f"current: {root} already matches standards {__version__}")
+    print(preview or f"current: {root} already matches standards {__version__}", flush=True)
     previewed_notes = len(plan.notes)
     status = upgrade.apply(plan, install=not args.no_install, preserve_baselines=args.preserve_baselines)
     if status:

@@ -227,6 +227,22 @@ def test_verification_detail_preserves_both_output_streams(stdout: str, stderr: 
     assert len(detail) <= 4000
 
 
+def test_failed_update_keeps_the_installer_error_that_long_diagnosis_follows() -> None:
+    installer_error = "YN0016: oxc-parser@npm:0.164.0: All versions satisfying the range are quarantined"
+    error = subprocess.CalledProcessError(
+        1,
+        ("code-standards", "update"),
+        output="update: package.json\n" * 400 + installer_error,
+        stderr="error: doctor.version.pin\n" * 400,
+    )
+
+    detail = rollout.process_failure_detail(error)
+
+    assert installer_error in detail
+    assert detail.endswith("error: doctor.version.pin")
+    assert len(detail) == 4000
+
+
 @pytest.mark.parametrize("jobs", [1, 2])
 def test_consumer_verification_retains_short_stdout_error_with_noisy_stderr(tmp_path: Path, jobs: int) -> None:
     diagnostic = "app/example.ts:42:7: error TS9999: required value missing"
