@@ -579,11 +579,7 @@ class Standards:
                 exit_code=_INVALID_EXIT,
             )
         changes = tuple(Change("update", "applied safe fixes", path) for path in result.changed)
-        findings = tuple(
-            Finding("fix.module.refused", "warning", module.describe(self.root), str(module.directory))
-            for module in result.refused
-        )
-        return _operation_result(result.status, changes, findings=findings)
+        return _operation_result(result.status, changes)
 
     def doctor(self) -> Result:
         diagnosed = diagnose(self.root)

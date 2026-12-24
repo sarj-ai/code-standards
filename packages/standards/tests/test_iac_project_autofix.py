@@ -198,23 +198,3 @@ def test_module_overrides_refuse_guard_removal_without_silencing_its_diagnostic(
 
     assert autofix.fix_paths(tmp_path, (str(path),), staged=staged) == ()
     assert path.read_text() == source
-
-
-def test_staged_fix_keeps_a_refused_module_out_and_fixes_the_python_beside_it(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
-) -> None:
-    fixture = _repository(tmp_path)
-    refused = tmp_path / "hashed" / "main.tf"
-    refused.parent.mkdir()
-    source = 'locals {fingerprint=filesha256("${path.module}/main.tf")}\n'
-    refused.write_text(source)
-    python = tmp_path / "limits.py"
-    python.write_text("LIMIT = 1000000\n")
-    _git(tmp_path, "add", ".")
-
-    assert main(["--root", str(tmp_path), "check", "--staged", "--fix", "--trust-repository-code"]) == 1
-
-    assert "hashed/main.tf:1 may read" in capsys.readouterr().err
-    assert refused.read_text() == source
-    assert 'variable "region"' in fixture.target.read_text()
-    assert python.read_text() == "LIMIT = 1_000_000\n"

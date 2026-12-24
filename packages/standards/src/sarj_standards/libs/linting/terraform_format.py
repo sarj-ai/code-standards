@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from sarj_iac_lint.declaration_fixes import observes_source
 from sarj_iac_lint.rules.no_restated_comment import has_generated_header
 from sarj_iac_lint.terraform import comment_texts, terraform_blocks
 
@@ -18,6 +19,11 @@ def format_sources(root: Path, sources: Mapping[Path, str], *, selected: Collect
     targets = tuple(sorted(path for path in selected if path.suffix == ".tf"))
     if not targets:
         return {}
+    parsed = {path: terraform_blocks(path, source) for path, source in sources.items()}
+    observed = {
+        directory: observes_source({path: blocks for path, blocks in parsed.items() if path.parent == directory})
+        for directory in {path.parent for path in targets}
+    }
     tool = checked_tool("terraform", root=root)
     executable = str(tool.executable) if tool.executable is not None else tool.name
     changes: dict[Path, str] = {}
@@ -28,6 +34,11 @@ def format_sources(root: Path, sources: Mapping[Path, str], *, selected: Collect
             continue
         if has_generated_header(source):
             message = f"Review the generator for generated Terraform source {path}; no files changed"
+            raise ValueError(message)
+        if observed[path.parent]:
+            message = (
+                f"Terraform formatting requires review of source-reading functions in {path.parent}; no files changed"
+            )
             raise ValueError(message)
         changes[path] = formatted
     return changes

@@ -44,12 +44,6 @@ _TEMPLATE_READ = re.compile(rf"\b(?:{'|'.join(sorted(_SOURCE_READS))})\s*\(|\bpr
 
 
 @dataclass(frozen=True, slots=True)
-class SourceObservation:
-    path: Path
-    line: int
-
-
-@dataclass(frozen=True, slots=True)
 class _FileRead:
     function: str
     argument: str | None
@@ -142,47 +136,23 @@ def _append_blocks(content: str, bodies: Sequence[str]) -> str:
 
 
 def observes_source(parsed: Mapping[Path, tuple[Block, ...]]) -> bool:
-    return _first_read(parsed, _may_read_terraform) is not None
+    return _observes(parsed, _may_read_terraform)
 
 
 def reads_files(parsed: Mapping[Path, tuple[Block, ...]]) -> bool:
-    return _first_read(parsed, lambda _read, _module: True) is not None
+    return _observes(parsed, lambda _read, _module: True)
 
 
-def source_observations(sources: Mapping[Path, str]) -> dict[Path, SourceObservation]:
-    modules: dict[Path, dict[Path, tuple[Block, ...]]] = defaultdict(dict)
-    for path, source in sources.items():
-        modules[path.parent][path] = terraform_blocks(path, source)
-    return {
-        directory: observation
-        for directory, parsed in modules.items()
-        if (observation := _first_read(parsed, _may_read_terraform)) is not None
-    }
-
-
-def _first_read(
-    parsed: Mapping[Path, tuple[Block, ...]], matters: Callable[[_FileRead, Path], bool]
-) -> SourceObservation | None:
-    for path, blocks in sorted(parsed.items()):
-        pending = list(blocks)
-        while pending:
-            block = pending.pop()
-            pending.extend(block.blocks)
-            line = block.line if _runs_or_archives(block) else _reading_line(block, path.parent, matters)
-            if line is not None:
-                return SourceObservation(path, line)
-    return None
-
-
-def _reading_line(block: Block, module: Path, matters: Callable[[_FileRead, Path], bool]) -> int | None:
-    return next(
-        (
-            attribute.line
-            for attribute in block.attributes
-            if any(matters(read, module) for read in _file_reads(attribute.value))
-        ),
-        None,
-    )
+def _observes(parsed: Mapping[Path, tuple[Block, ...]], matters: Callable[[_FileRead, Path], bool]) -> bool:
+    pending = [(path.parent, block) for path, blocks in parsed.items() for block in blocks]
+    while pending:
+        module, block = pending.pop()
+        pending.extend((module, child) for child in block.blocks)
+        if _runs_or_archives(block) or any(
+            matters(read, module) for attribute in block.attributes for read in _file_reads(attribute.value)
+        ):
+            return True
+    return False
 
 
 def _runs_or_archives(block: Block) -> bool:
