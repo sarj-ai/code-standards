@@ -130,3 +130,127 @@ def test_does_not_bind_members_of_an_unresolved_collection() -> None:
         "for_each = local.disk_alerts", "for_each = merge(local.disk_alerts, var.extra)"
     )
     assert _lines(source) == []
+
+
+def _messages(source: str) -> list[str]:
+    return [finding.message for finding in NoRetestOnLongPromqlLookback().check(Path("alerts.tf"), source)]
+
+
+@pytest.mark.parametrize(
+    ("lookback", "too_fast", "allowed"),
+    [
+        ("26h", 60, 300),
+        ("191h", 240, 300),
+        ("8d", 300, 3600),
+        ("9d", 300, 3600),
+        ("15d", 1800, 3600),
+        ("16d", 3600, 7200),
+        ("30d", 3600, 7200),
+        ("90d", 7200, 21_600),
+        ("1y", 21_600, 43_200),
+        ("20h] offset [6h", 60, 300),
+    ],
+)
+def test_each_lookback_has_its_own_minimum_interval(lookback: str, too_fast: int, allowed: int) -> None:
+    query = f'"avg_over_time(up[{lookback}]) < 1"'.replace("offset [6h]", "offset 6h")
+    assert _messages(_policy(query, f'      evaluation_interval = "{allowed}s"\n')) == []
+    [message] = _messages(_policy(query, f'      evaluation_interval = "{too_fast}s"\n'))
+    assert message.endswith(f"use {allowed}s or more")
+
+
+_RETEST = '      duration = "3600s"\n'
+_LONG_QUERY = 'locals {\n  long_query = "rate(up[7d]) > 0"\n}\n'
+
+
+def test_reports_a_retest_window_on_a_long_lookback(subtests: pytest.Subtests) -> None:
+    for case, query in [
+        ("offset-without-range", '"up offset 26h == 0"'),
+        ("heredoc", '<<-EOT\n        # seven days\n        rate(up{a="b"}[7d]) > 0\n      EOT'),
+        ("conditional-query", 'var.long ? "rate(up[7d])" : "rate(up[1h])"'),
+        ("unresolved-label", '"rate(up{a=\\"${join("|", var.names)}\\"}[7d]) > 0"'),
+        ("hash-in-a-label", '"rate(up{a=\\"# b\\"}[7d]) > 0"'),
+        ("hash-in-a-template", '"up{a=\\"${replace(var.x, "#", "")}\\"} > avg_over_time(up[7d])"'),
+        ("offset-after-a-timestamp", '"rate(up[20h] @ end() offset 6h)"'),
+        ("chained-conditional", 'var.a ? "up" : var.b ? "rate(up[7d])" : "up"'),
+        ("query-in-a-local", "local.long_query"),
+        ("nested-template", '"sum(${"rate(up[${"7d"}])"})"'),
+    ]:
+        with subtests.test(case):
+            [message] = _messages(_LONG_QUERY + _policy(query, _RETEST))
+            assert "non-zero duration" in message
+
+
+def test_accepts_text_that_is_no_long_lookback(subtests: pytest.Subtests) -> None:
+    for case, query in [
+        ("double-quoted-label", '"up{a=\\"[7d]\\"} == 0"'),
+        ("single-quoted-label", "\"up{a='offset 7d'} == 0\""),
+        ("comment", "<<-EOT\n        # was rate(up[7d])\n        rate(up[1h]) > 0\n      EOT"),
+        ("trailing-comment", '"rate(up[1h]) > 0 # was [7d]"'),
+        ("range-in-a-test", 'strcontains(var.name, "[7d]") ? "rate(up[1h])" : "up"'),
+        ("range-in-a-template", '"rate(up{a=\\"${lookup(var.m, "x", "offset 7d")}\\"}[1h])"'),
+        ("quote-in-a-template", '"up{a=\'${replace(var.x, "\'", "")}\', b=\'offset 7d\'}"'),
+        ("template-comment", '"up > ${ /* offset 7d */ var.x }"'),
+        ("offset-within-25-hours", '"rate(up[12h] offset 13h)"'),
+        ("offset-into-the-future", '"rate(up[26h] offset -2h)"'),
+        ("label-named-offset", '"sum by (offset) (up) > 1"'),
+    ]:
+        with subtests.test(case):
+            assert _messages(_policy(query, _RETEST)) == []
+
+
+@pytest.mark.parametrize(
+    "selector",
+    [
+        '{\\"logging.googleapis.com/user/canary\\", job=\\"a\\"}',
+        '{__name__=\\"logging.googleapis.com/user/canary\\"}',
+        "logging_googleapis_com:user_canary",
+        'logging_googleapis_com:user_canary{job=\\"a\\"}',
+        "logging_googleapis_com:user_${google_logging_metric.canary.name}",
+    ],
+)
+def test_reports_a_log_metric_only_beyond_25_hours(selector: str) -> None:
+    slow = '      evaluation_interval = "300s"\n'
+    [message] = _messages(_policy(f'"absent_over_time({selector}[28h]) == 1"', slow))
+    assert "log-based metric" in message
+    assert _messages(_policy(f'"absent_over_time({selector}[25h]) == 1"', slow)) == []
+    assert _messages(_policy(f'"count_over_time({selector}[1h]) > avg_over_time(up[7d])"', slow)) == []
+
+
+def test_reads_a_metric_that_is_empty_while_a_switch_is_off() -> None:
+    source = (
+        'locals {\n  rows = var.enabled ? "logging_googleapis_com:user_${google_logging_metric.done[0].name}'
+        '{job_name=${jsonencode(local.job)}}" : ""\n  window = "25h45m"\n}\n'
+    ) + _policy('"sum(absent_over_time(${local.rows}[${local.window}]))"', '      evaluation_interval = "300s"\n')
+    [message] = _messages(source)
+    assert "log-based metric" in message
+
+
+def test_reads_locals_inside_locals() -> None:
+    source = (
+        'locals {\n  days  = 7\n  range = "${local.days}d"\n  loop  = "${local.loop}"\n}\n'
+        + _policy('"rate(up[${local.range}]) > 0"', _RETEST)
+        + _policy('"rate(up[${local.loop}]) > 0"', _RETEST)
+    )
+    assert _lines(source) == [8]
+
+
+@pytest.mark.parametrize(
+    "selector",
+    [
+        '{__name__!=\\"logging.googleapis.com/user/canary\\", job=\\"a\\"}',
+        'up{metric=\\"logging.googleapis.com/user/canary\\"}',
+        "job:logging_googleapis_com:user_canary",
+        "logging_googleapis_com:user_canary:rate5m",
+    ],
+)
+def test_accepts_names_that_only_mention_a_log_metric(selector: str) -> None:
+    query = f'"absent_over_time({selector}[7d]) == 1"'
+    assert _messages(_policy(query, '      evaluation_interval = "300s"\n')) == []
+
+
+def test_reads_past_a_member_query_built_from_a_heredoc() -> None:
+    source = (
+        "locals {\n  a = {\n    x = {\n      query = trimspace(<<-EOT\n        rate(up[7d])\n      EOT\n      )\n"
+        '      duration = "60s"\n    }\n  }\n}\n'
+    ) + _policy("each.value.query", "      duration = each.value.duration\n", header="  for_each = local.a\n")
+    assert _messages(source) == []
