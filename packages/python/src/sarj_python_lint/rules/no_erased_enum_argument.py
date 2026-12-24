@@ -264,6 +264,8 @@ class _ProjectCalls:
             for unit in self.project.source_units:
                 if unit.module is not None:
                     projects[unit.module.partition(".")[2]].append(unit)
+            for unit in self.project.source_units:
+                projects.pop(unit.module or "", None)
             self._projects = {module: tuple(units) for module, units in projects.items()}
         match [unit for unit in self._projects.get(name, ()) if _project_directory(unit)]:
             case [unit]:
@@ -302,12 +304,12 @@ class NoErasedEnumArgument(ProjectRule):
                 "A receiver stays silent when any call in the project outside tests passes it a value outside the "
                 "enum: a string literal or constant that is not a member value, an f-string, a concatenation, an open-text "
                 "attribute such as `error.message`, a `str`-annotated parameter, local, `self` attribute or model "
-                "field, `str(...)` of a UUID or a number, a local assigned one of these, or a member of a different enum. Calls of a direct subclass "
-                "of the declaring record count for its fields, and so do assignments to a record's field and the "
-                "receiver's own default. Typing a receiver shared with such callers with "
+                "field, `str(...)` of a new UUID or of a value annotated `UUID`, `int` or `float`, a local assigned one of these, or a member of a different enum. Calls of a direct subclass "
+                "of the declaring record count for its fields, and so do plain assignments to the field in a file that names the "
+                "record, and a string literal, even an empty one, as the receiver's own default. Typing a receiver shared with such callers with "
                 "the enum would be wrong. Callers in a script directory without `__init__.py` may import the receiver from "
                 "a sibling script (`from bundle import read_sources`). Imports also resolve into a project directory "
-                "that holds both `pyproject.toml` and `__init__.py`, whose own name is not part of the import."
+                "that holds both `pyproject.toml` and `__init__.py`, whose own name is not part of the import, unless a module with the imported name exists elsewhere."
             ),
             (
                 "The receiving field or parameter must be annotated exactly `str` or `str | None`; parameter names "
@@ -459,10 +461,29 @@ class _ArgumentResolver(ClassResolver):
         )
 
     def _may_hold(self, receiver: ast.expr, slot: _Slot) -> bool:
-        if (model := self._declared_model(receiver)) is None:
-            return True
-        field = self._fields(model, 0).get(slot.name)
-        return field is not None and _receiver(field) == _receiver(slot)
+        if (model := self._declared_model(receiver)) is not None:
+            field = self._fields(model, 0).get(slot.name)
+            return field is not None and _receiver(field) == _receiver(slot)
+        return any(
+            isinstance(node, ast.Name) and node.id == slot.owner
+            for origin in self._origins(receiver)
+            for node in walk_ast(origin)
+        )
+
+    def _origins(self, receiver: ast.expr) -> Iterator[ast.expr]:
+        match receiver:
+            case ast.Name(id=name):
+                binding = self.local.provenance.runtime_binding(name, receiver)
+                if isinstance(binding, ast.arg) and binding.annotation is not None:
+                    yield binding.annotation
+                elif (value := self._assigned(receiver)) is not None:
+                    yield value
+            case ast.Attribute(value=ast.Name(id="self"), attr=attr):
+                for statement in self.local.context.nodes(ast.Assign):
+                    if any(isinstance(target, ast.Attribute) and target.attr == attr for target in statement.targets):
+                        yield statement.value
+            case _:
+                pass
 
     def _constant(self, argument: ast.expr) -> ast.expr | None:
         if not isinstance(argument, ast.Name):

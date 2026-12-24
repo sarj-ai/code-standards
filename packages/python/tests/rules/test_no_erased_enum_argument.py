@@ -258,6 +258,9 @@ def test_counts_the_default_of_the_receiver_as_a_producer(tmp_path: Path, receiv
         pytest.param("event.kind = text", [], id="text"),
         pytest.param("event.kind = ReportKind.DAILY", ["emit.py:6"], id="member"),
         pytest.param("report.kind = text", ["emit.py:6"], id="other-record"),
+        pytest.param("span.kind = text", ["emit.py:6"], id="external-type"),
+        pytest.param("self.kind = text", ["emit.py:6"], id="other-class"),
+        pytest.param("self._event.kind = text", [], id="unannotated-attribute"),
     ],
 )
 def test_counts_assignments_to_a_record_field_as_a_producer(tmp_path: Path, store: str, expected: list[str]) -> None:
@@ -270,8 +273,12 @@ def test_counts_assignments_to_a_record_field_as_a_producer(tmp_path: Path, stor
             "def emit(report: Report) -> Event:\n    return Event(kind=report.kind.value)\n"
         ),
         "app/change.py": (
+            "from typing import override\n\nfrom opentelemetry.trace import Span\n\n"
             "from app.event import Event\nfrom app.kinds import Report, ReportKind\n\n\n"
-            f"def change(event: Event, report: Report, text: str) -> None:\n    {store}\n"
+            "class Holder:\n    def __init__(self, event: Event | None = None) -> None:\n"
+            "        self._event = event or Event(kind='daily')\n\n    @override\n"
+            "    def change(self, event: Event, report: Report, span: Span, text: str) -> None:\n"
+            f"        {store}\n"
         ),
     }
     assert _analyze(tmp_path, files) == expected
@@ -411,3 +418,18 @@ def test_resolves_imports_into_a_project_directory_that_is_also_a_package(
         "libs/common/app/relay.py": f"from uuid import uuid4\n\n{_RELAY}body(channel={argument})\n",
     }
     assert _analyze(tmp_path, files) == expected
+
+
+def test_keeps_an_ambiguous_import_unresolved(tmp_path: Path) -> None:
+    typed = "from app.kinds import Channel\n\n\ndef channel_body(*, channel: Channel) -> None:\n    print(channel)\n"
+    files = {
+        "libs/common/__init__.py": "",
+        "libs/common/pyproject.toml": '[project]\nname = "common"\n',
+        "libs/common/app/__init__.py": "",
+        "libs/common/app/kinds.py": _KINDS,
+        "libs/common/app/body.py": _SHARED["app/body.py"],
+    }
+    for service in ("services/a", "services/b"):
+        files[f"{service}/pyproject.toml"] = '[project]\nname = "service"\n'
+        files.update({f"{service}/{name}": source for name, source in {**_SHARED, "app/body.py": typed}.items()})
+    assert _analyze(tmp_path, files) == []
