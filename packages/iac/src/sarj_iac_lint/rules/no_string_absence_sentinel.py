@@ -60,7 +60,7 @@ class NoStringAbsenceSentinel(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            'Reports a type = string variable with no default or default = "" when a reader in the same module directory compares it with "", or passes it to compact() (or to coalesce() when the default is "").',
+            'Reports a type = string variable with no default or default = "" when a reader in the same module directory compares it with "". With default = "", compact() and coalesce() count too; without a default they do not, because both skip null as well.',
             'Reports a local whose conditional arm is "" when a reader compares it with "" or compacts it, and try(<reference>[0]..., "<literal>") fallbacks anywhere outside guard blocks.',
             'Reports a literal "" or null argument of coalesce(), except anywhere inside try() or can(). A literal in parentheses and calls inside guard blocks or string templates are not read.',
             "A variable passed straight to a provider or module with no such reader is not reported. Readers inside validation, precondition, postcondition and check blocks, and inside string templates, are not read. Native .tf files only; fixtures and generated files are excluded.",
@@ -162,7 +162,7 @@ def _inputs(top: Sequence[Block], readers: Sequence[Expression]) -> Iterator[tup
                 kind is not None
                 and kind.value.strip() == "string"
                 and (default is None or empty_default)
-                and _tests_empty(f"var.{block.labels[0]}", readers, coalesced=empty_default)
+                and _tests_empty(f"var.{block.labels[0]}", readers, empty_is_absent=empty_default)
             ):
                 yield (
                     block.line,
@@ -173,7 +173,7 @@ def _inputs(top: Sequence[Block], readers: Sequence[Expression]) -> Iterator[tup
         if (
             kind == "locals"
             and _EMPTY in conditional_branches(parts)
-            and _tests_empty(f"local.{attribute.name}", readers, coalesced=True)
+            and _tests_empty(f"local.{attribute.name}", readers, empty_is_absent=True)
         ):
             yield (
                 attribute.line,
@@ -182,11 +182,16 @@ def _inputs(top: Sequence[Block], readers: Sequence[Expression]) -> Iterator[tup
             )
 
 
-def _tests_empty(subject: str, readers: Sequence[Expression], *, coalesced: bool) -> bool:
+def _tests_empty(subject: str, readers: Sequence[Expression], *, empty_is_absent: bool) -> bool:
     return any(
         "" in compared_literals(parts, subject)
-        or any(_element(args[0], subject) for args in calls(parts, "compact") if len(args) == 1)
-        or (coalesced and any((subject,) in args for args in calls(parts, "coalesce")))
+        or (
+            empty_is_absent
+            and (
+                any(_element(args[0], subject) for args in calls(parts, "compact") if len(args) == 1)
+                or any((subject,) in args for args in calls(parts, "coalesce"))
+            )
+        )
         for _kind, _attribute, parts in readers
     )
 

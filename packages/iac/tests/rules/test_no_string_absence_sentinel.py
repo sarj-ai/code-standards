@@ -17,6 +17,8 @@ def test_documented_examples() -> None:
         ("type = string", 'locals {\n  a = trimspace(var.host) == "" ? null : var.host\n}\n', 1),
         ('type = string\n  default = ""', "locals {\n  a = compact([var.host, var.other])\n}\n", 1),
         ('type = string\n  default = ""', 'locals {\n  a = coalesce(var.host, "fallback")\n}\n', 1),
+        ("type = string", "locals {\n  a = compact([var.host, var.other])\n}\n", 0),
+        ("type = string", 'locals {\n  a = compact([var.host])\n  b = var.host != ""\n}\n', 1),
         ("type = string", 'locals {\n  a = coalesce(var.host, "fallback")\n}\n', 0),
         ('type = string\n  default = ""', 'provider "p" {\n  api_token = var.host\n}\n', 0),
         ("type = string\n  default = null", "locals {\n  a = var.host != null\n}\n", 0),
