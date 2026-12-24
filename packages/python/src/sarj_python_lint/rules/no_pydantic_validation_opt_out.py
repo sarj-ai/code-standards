@@ -38,7 +38,7 @@ class NoPydanticValidationOptOut(Rule):
         limitations=(
             "Checks import-proven Field, ConfigDict, Annotated Strict metadata, and explicit lax configuration on source-proven Pydantic classes. Model defaults are a model-level choice.",
             "Accepts Field(strict=False) on string enums, UUIDs, NewTypes over them, containers of them, and frozenset, set or tuple fields of strings, where lax validation only parses the canonical string or list form.",
-            "Checks lax validate_call configuration and TypeAdapter defaults for known coercive built-in and standard library schemas. Strict direct uses and equivalent JSON-only uses of simple string schemas are accepted.",
+            "Checks lax validate_call configuration and TypeAdapter defaults for known coercive built-in and standard library schemas. Strict direct uses and equivalent JSON-only uses of string and JsonValue schemas are accepted.",
             "Checks explicit strict=False on native validation methods of source-proven models and adapters, including models imported directly from local source. Dynamic configuration, indirect method aliases, generated files, and tests are excluded.",
         ),
         examples={
