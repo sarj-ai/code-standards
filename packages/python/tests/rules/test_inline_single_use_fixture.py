@@ -537,6 +537,7 @@ def test_project_without_cross_unit_import_still_fixes(tmp_path: Path) -> None:
             1,
             id="fixture-named-like-a-test",
         ),
+        pytest.param(_COLLABORATOR + "X = 0x" + "f" * 3600 + "\n", 1, id="too-long-to-preview"),
         pytest.param(_COLLABORATOR + "X = " + " + ".join(["1"] * 450) + "\n", 1, id="too-deep-to-preview"),
     ],
 )
@@ -548,3 +549,15 @@ def test_collaborators_stay_in_fixtures(tmp_path: Path, source: str, expected: i
     target = tmp_path / "test_services.py"
     target.write_text(source, encoding="utf-8")
     assert len(analyze([_RULE_ID], [target, services])) == expected
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_COLLABORATOR, id="imported"),
+        pytest.param(_COLLABORATOR.replace("Service, Store", "Service") + "\nclass Store: ...\n", id="local"),
+    ],
+)
+def test_autofix_leaves_a_possible_collaborator_in_its_fixture(source: str) -> None:
+    source = source.replace("store: Store", "store")
+    assert fix_source(_PATH, source, rule_ids=[_RULE_ID]) == source

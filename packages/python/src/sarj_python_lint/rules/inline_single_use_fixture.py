@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import ast
+import builtins
 from collections import Counter, defaultdict
 from contextlib import suppress
 from dataclasses import dataclass
 from io import StringIO
+import sys
 import tokenize
 from typing import TYPE_CHECKING, final, override
 
@@ -24,6 +26,7 @@ from sarj_python_lint.rule_base import (
     TextEdit,
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk
+from sarj_python_lint.rules._ast_names import expression_root
 from sarj_python_lint.rules._model_scope import parse_annotation
 from sarj_python_lint.rules._pytest import collected_tests
 from sarj_python_lint.rules.prefer_pytest_dependency_fixtures import PreferPytestDependencyFixtures
@@ -41,6 +44,7 @@ if TYPE_CHECKING:
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 type _Comprehension = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
 
+_BUILTINS = frozenset(dir(builtins))
 _MAX_STATEMENTS = 3
 _MAX_BODY_LINES = 6
 _MIN_POSITIONAL_AUTOUSE_ARGS = 2
@@ -158,7 +162,8 @@ class InlineSingleUseFixture(ProjectRule):
                 "modules with `autouse=True` fixtures, wildcard imports, dynamic namespace access, shadowed free "
                 "names, external references to the test function, cross-unit imports of the fixture or test, "
                 "multi-alias imports that would become unused, or comments on the fixture, test signature, or first "
-                "test line."
+                "test line. The fixer reads one file at a time and cannot rule out a collaborator, so it also skips "
+                "fixtures that call anything other than a builtin or the standard library."
             ),
         ),
         examples={
@@ -305,7 +310,7 @@ def _builds_reported_collaborator(context: PythonFileContext, fixture: _Function
     position = [*collected_tests(tree.body)].index(inlined)
     try:
         source = ast.unparse(tree)
-    except RecursionError:
+    except RecursionError, ValueError:
         return False
     preview = PythonFileContext(context.path, source, session=context.session)
     if preview.tree is None:
@@ -463,6 +468,11 @@ def _build_candidate(
         return None
     if any(isinstance(node, ast.NamedExpr) for node in walk(return_stmt.value)):
         return None
+    if context.session.project is None and any(
+        isinstance(node, ast.Call) and _may_build_collaborator(node.func, context, facts)
+        for node in walk(return_stmt.value)
+    ):
+        return None
     param = test.args.args[0]
     if not _safe_scopes_and_annotations(fixture, test, param, return_stmt.value, facts):
         return None
@@ -481,6 +491,13 @@ def _build_candidate(
         param_delete=edits.param_delete,
         body_insert=edits.body_insert,
     )
+
+
+def _may_build_collaborator(callee: ast.expr, context: PythonFileContext, facts: _ModuleFacts) -> bool:
+    if (qualified := context.module_imports.resolved_qualified_name(callee)) is not None:
+        return qualified.partition(".")[0] not in sys.stdlib_module_names
+    root = expression_root(callee)
+    return root is not None and (root not in _BUILTINS or root in facts.top_level_def_counts)
 
 
 def _is_safe_fixture(fixture: FixtureDeclaration, tree: ast.Module) -> bool:

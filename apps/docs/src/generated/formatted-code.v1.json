@@ -21437,7 +21437,7 @@
       "optionsSchemaSource": null
     },
     "python:inline-single-use-fixture": {
-      "sourceSha256": "eeea06cbb2fa3564d69216c2075c31f5e52ecbce3276f9179fcc29b03a17229d",
+      "sourceSha256": "d0ab805366cc10e4e1a35b6d4178662002b4ae407859a9fe685fc982d62b58b8",
       "examples": [
         {
           "expectedCount": 1,
