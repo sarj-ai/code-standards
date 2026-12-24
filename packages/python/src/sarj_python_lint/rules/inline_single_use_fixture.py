@@ -152,7 +152,7 @@ class InlineSingleUseFixture(ProjectRule):
             "Only `test_*.py` and `*_test.py` modules outside `testing/` directories are analyzed; `conftest.py` fixtures are shared and never reported.",
             "Reports module-level or `Test*` class fixtures whose only decorator arguments are `autouse=False` or `scope='function'`, without `yield`, and with at most three statements spanning at most six lines after the `def` line.",
             "A `type[...]` fixture that only returns a class reference, after an optional docstring, is the typed factory seam `prefer-pytest-dependency-fixtures` asks for and is never reported.",
-            "A fixture that builds a collaborator, directly or through a factory it returns, is never reported when `prefer-pytest-dependency-fixtures` would report the same construction inside the test.",
+            "A fixture that constructs a collaborator, directly or through a single-return factory, is not reported when `prefer-pytest-dependency-fixtures` would report the same construction inside the test.",
             "Exactly one collected test in the module, in the fixture's class for a class fixture, must request the fixture. A fixture parameter, a `Name` read outside that test, a string literal naming it (as in `usefixtures`, `getfixturevalue`, `parametrize` or `__all__`) or a second definition skips it.",
             "Requests from other modules, plugins and `conftest.py` overrides are not visible.",
             (
@@ -305,8 +305,7 @@ def _builds_reported_collaborator(context: PythonFileContext, fixture: _Function
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
     }
     inlined = functions[test.lineno, test.col_offset]
-    if (setup := _inline_setup(functions[fixture.lineno, fixture.col_offset], inlined)) == 0:
-        return False
+    setup = _inline_setup(functions[fixture.lineno, fixture.col_offset], inlined)
     position = [*collected_tests(tree.body)].index(inlined)
     try:
         source = ast.unparse(tree)
@@ -330,27 +329,26 @@ def _inline_setup(fixture: _Function, test: _Function) -> int:
             pass
         case [*setup, ast.Return(value=ast.Lambda(body=value))] | [*setup, ast.Return(value=ast.expr() as value)]:
             pass
-        case _:
-            return 0
+        case setup:
+            value = ast.Constant(value=None)
     arguments = test.args
+    defaults = {
+        argument.arg: default for argument, default in zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True)
+    }
     for group in (arguments.posonlyargs, arguments.args, arguments.kwonlyargs):
         group[:] = [argument for argument in group if argument.arg != fixture.name]
     requested = frozenset(_parameters(test))
-    borrowed = [
+    arguments.kwonlyargs += [
         argument
         for argument in (*fixture.args.posonlyargs, *fixture.args.args, *fixture.args.kwonlyargs)
         if argument.arg not in requested
     ]
-    arguments.kwonlyargs += borrowed
-    arguments.kw_defaults += [None] * len(borrowed)
-    statements = [
-        *setup,
-        ast.copy_location(ast.Assign(targets=[ast.Name(id=fixture.name, ctx=ast.Store())], value=value), value),
-    ]
-    test.body[:0] = statements
+    arguments.kw_defaults = [defaults.get(argument.arg) for argument in arguments.kwonlyargs]
+    assignment = ast.Assign(targets=[ast.Name(id=fixture.name, ctx=ast.Store())], value=value, lineno=fixture.lineno)
+    test.body[:0] = [*setup, assignment]
     fixture.decorator_list = []
     fixture.name = f"_{fixture.name}"
-    return len(statements)
+    return len(setup) + 1
 
 
 def _build_fixes(

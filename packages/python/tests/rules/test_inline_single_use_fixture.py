@@ -530,6 +530,14 @@ def test_project_without_cross_unit_import_still_fixes(tmp_path: Path) -> None:
             id="local-factory",
         ),
         pytest.param(_BORROWED.replace("return Store()", "return lambda: Store()"), 0, id="lambda-factory"),
+        pytest.param(
+            _BORROWED.replace("(spare: Store)", "(*, spare: Store, x: int = 1)"), 0, id="keyword-only-request"
+        ),
+        pytest.param(
+            _COLLABORATOR.replace("    return Store()", "    with open('x'):\n        return Service(Store())"),
+            0,
+            id="return-inside-a-block",
+        ),
         pytest.param(_SUBJECT, 1, id="subject"),
         pytest.param(
             "import pytest\nfrom app.services import Store\n\n@pytest.fixture\ndef test_value() -> int:\n"
