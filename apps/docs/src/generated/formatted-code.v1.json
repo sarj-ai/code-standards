@@ -27547,6 +27547,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-match-for-early-return": {
+      "sourceSha256": "a3316bb9c491d0daeab3ec9753330c10d37eaa77e99f7d52be808de3980c2e01",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "orders.py",
+              "source": "from app.store import Failed, Order, load\n\n\ndef describe(order_id: int) -> str | Failed:\n    order = load(order_id)\n    match order:\n        case Failed():\n            return order\n        case Order():\n            if order.paid:\n                return f\"{order.name}: paid\"\n            return f\"{order.name}: {order.total}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "orders.py",
+          "id": "failure-handed-back",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The first arm only hands the failure back"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "orders.py",
+              "source": "from app.store import Failed, Order, load\n\n\ndef describe(order_id: int) -> str | Failed:\n    order = load(order_id)\n    if isinstance(order, Failed):\n        return order\n    if order.paid:\n        return f\"{order.name}: paid\"\n    return f\"{order.name}: {order.total}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "orders.py",
+          "id": "guard-clause",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A guard clause returns early"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-method-contradicting-route": {
       "sourceSha256": "8b5a3cfb27ac3ad271e13fd004f795451e936680379219d0b6842dda00c96e53",
       "examples": [

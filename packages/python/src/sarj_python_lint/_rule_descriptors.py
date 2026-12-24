@@ -15,6 +15,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-match-for-early-return"),
+        module="sarj_python_lint.rules.no_match_for_early_return",
+        class_name="NoMatchForEarlyReturn",
+        code="SARJ806",
+        description="Hand a failure back with a guard clause, not with a two-arm `match`.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("pytest-large-table-as-cases"),
         module="sarj_python_lint.rules.pytest_large_table_as_cases",
         class_name="PytestLargeTableAsCases",

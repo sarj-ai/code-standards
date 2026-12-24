@@ -162,6 +162,7 @@
       "no-loguru-exc-info",
       "no-loguru-printf-format",
       "no-magic-arithmetic",
+      "no-match-for-early-return",
       "no-method-contradicting-route",
       "no-mirror-model",
       "no-missing-money-as-zero",
@@ -1284,7 +1285,8 @@
       "SARJ802",
       "SARJ803",
       "SARJ804",
-      "SARJ805"
+      "SARJ805",
+      "SARJ806"
     ],
     "sql": [
       "SARJ101",
