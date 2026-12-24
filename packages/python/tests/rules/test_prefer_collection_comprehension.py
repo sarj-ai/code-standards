@@ -137,9 +137,8 @@ def test_keeps_builders_with_inspect_wildcard_observers(observer: str) -> None:
     assert _check(source) == []
 
 
-@pytest.mark.parametrize(
-    ("imports", "expression"),
-    [
+def test_other_inspect_names_do_not_hide_builder_findings(subtests: pytest.Subtests) -> None:
+    for imports, expression in [
         ("", "provider.stack()"),
         ("", "provider.trace()"),
         ("", "provider.getouterframes()"),
@@ -155,19 +154,18 @@ def test_keeps_builders_with_inspect_wildcard_observers(observer: str) -> None:
         ("import inspect\n", "inspect.getframeinfo(frame)"),
         ("", "compile('row', 'probe', 'eval')"),
         ("import inspect\nframes = inspect.stack\n", "frames()"),
-    ],
-)
-def test_other_inspect_names_do_not_hide_builder_findings(imports: str, expression: str) -> None:
-    source = (
-        imports
-        + "def build(rows, provider, frame):\n"
-        + "    result = {}\n"
-        + "    for row in rows:\n"
-        + "        result[row.id] = row.value\n"
-        + f"    return result, {expression}\n"
-    )
+    ]:
+        with subtests.test(imports=imports, expression=expression):
+            source = (
+                imports
+                + "def build(rows, provider, frame):\n"
+                + "    result = {}\n"
+                + "    for row in rows:\n"
+                + "        result[row.id] = row.value\n"
+                + f"    return result, {expression}\n"
+            )
 
-    assert len(_check(source)) == 1
+            assert len(_check(source)) == 1
 
 
 @pytest.mark.parametrize(
@@ -334,9 +332,8 @@ def test_defers_shapes_owned_by_ruff(source: str) -> None:
     assert _check(source) == []
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_excludes_non_equivalent_or_less_readable_forms(subtests: pytest.Subtests) -> None:
+    for source in [
         "caps = {}\nfor row in rows:\n    caps[row.id] = row.cap\n",
         "class Caps:\n    caps = {}\n    for row in rows:\n        caps[row.id] = row.cap\n",
         "def build(rows):\n    caps = existing\n    for row in rows:\n        caps[row.id] = row.cap\n",
@@ -371,15 +368,13 @@ def test_defers_shapes_owned_by_ruff(source: str) -> None:
             "    result.extend(action_reasons(actions, endpoints))\n"
             "    return result\n"
         ),
-    ],
-)
-def test_excludes_non_equivalent_or_less_readable_forms(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
+def test_excludes_unsafe_or_dense_computed_candidate_forms(subtests: pytest.Subtests) -> None:
+    for body in [
         "first = parse(value)\n        second = normalize(first)\n        if second:\n            result.append(second)",
         "candidate: Parsed = parse(value)\n        if candidate:\n            result.append(candidate)",
         "holder.candidate = parse(value)\n        if holder.candidate:\n            result.append(holder.candidate)",
@@ -391,12 +386,13 @@ def test_excludes_non_equivalent_or_less_readable_forms(source: str) -> None:
         "candidate = parse(value)\n        if candidate is None:\n            continue\n        result.extend(candidate)",
         "candidate = [part for part in value]\n        if candidate:\n            result.append(candidate)",
         "candidate = parse(result, value)\n        if candidate:\n            result.append(candidate)",
-    ],
-)
-def test_excludes_unsafe_or_dense_computed_candidate_forms(body: str) -> None:
-    source = f"def build(values):\n    result = []\n    for value in values:\n        {body}\n    return result\n"
+    ]:
+        with subtests.test(body=body):
+            source = (
+                f"def build(values):\n    result = []\n    for value in values:\n        {body}\n    return result\n"
+            )
 
-    assert _check(source) == []
+            assert _check(source) == []
 
 
 @pytest.mark.parametrize(
@@ -516,9 +512,8 @@ def test_flags_dictionary_constructor_values(value: str) -> None:
     assert len(_check(source)) == 1
 
 
-@pytest.mark.parametrize(
-    "value",
-    [
+def test_excludes_unsafe_dictionary_constructor_values(subtests: pytest.Subtests) -> None:
+    for value in [
         "Entry(raw=result)",
         "Entry(raw=await load(row))",
         "Entry(raw=(value := row.value))",
@@ -529,11 +524,10 @@ def test_flags_dictionary_constructor_values(value: str) -> None:
         "Entry(raw=merge(*row.parts))",
         "Entry(raw=merge(**row.fields))",
         "make_factory()(row)",
-    ],
-)
-def test_excludes_unsafe_dictionary_constructor_values(value: str) -> None:
-    source = f"async def views(rows):\n    result = {{}}\n    for row in rows:\n        result[row.id] = {value}\n    return result\n"
-    assert _check(source) == []
+    ]:
+        with subtests.test(value=value):
+            source = f"async def views(rows):\n    result = {{}}\n    for row in rows:\n        result[row.id] = {value}\n    return result\n"
+            assert _check(source) == []
 
 
 def test_constructor_comprehension_is_already_compliant() -> None:
@@ -1021,9 +1015,8 @@ def test_counting_and_first_match_loops_warn(source: str, expected_snippet: str)
     assert expected_snippet in findings[0].message
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_counting_and_first_match_loop_boundaries(subtests: pytest.Subtests) -> None:
+    for source in [
         "def shadowed_sum(rows, sum):\n    total = 0\n    for row in rows:\n        if row.active:\n            total += 1\n    return total\n",
         "def shadowed_next(rows, next):\n    matched = None\n    for row in rows:\n        if row.ready:\n            matched = row\n            break\n    return matched\n",
         "def non_unit_step(rows):\n    total = 0\n    for row in rows:\n        if row.active:\n            total += 2\n    return total\n",
@@ -1032,7 +1025,40 @@ def test_counting_and_first_match_loops_warn(source: str, expected_snippet: str)
         "def leaks_target(rows):\n    matched = None\n    for row in rows:\n        if row.ready:\n            matched = row.id\n            break\n    return matched, row\n",
         "def assigns_none(rows):\n    matched = None\n    for row in rows:\n        if row.ready:\n            matched = None\n            break\n    return matched\n",
         "def suppressed(rows):\n    total = 0\n    for row in rows:  # sarj-noqa: SARJ430 -- keep loop\n        if row.active:\n            total += 1\n    return total\n",
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("operator", "body"),
+    [
+        ("is", "            continue\n        result.append(candidate.name)\n"),
+        ("is not", "            result.append(candidate.name)\n"),
     ],
 )
-def test_counting_and_first_match_loop_boundaries(source: str) -> None:
-    assert _check(source) == []
+def test_reports_the_same_replacement_when_the_none_test_binds_the_lookup(operator: str, body: str) -> None:
+    head = "def build(values):\n    result = []\n    for value in values:\n"
+    tail = f"{body}    return result\n"
+    separate = f"{head}        candidate = parse(value)\n        if candidate {operator} None:\n{tail}"
+    bound = f"{head}        if (candidate := parse(value)) {operator} None:\n{tail}"
+    [separate_finding] = _check(separate)
+    [bound_finding] = _check(bound)
+    assert bound_finding == separate_finding
+    assert _check(bound.replace("    return result", "    return result, candidate")) == []
+
+
+@pytest.mark.parametrize(
+    ("test", "bound"),
+    [
+        ("candidate is None", "(candidate := parse(value)) is None"),
+        ("None is candidate", "None is (candidate := parse(value))"),
+    ],
+)
+def test_walrus_guard_fix_keeps_the_comprehension_finding(test: str, bound: str) -> None:
+    path = Path("app/service.py")
+    source = f"def build(values):\n    result = []\n    for value in values:\n        candidate = parse(value)\n        if {test}:\n            continue\n        result.append(candidate)\n    return result\n"
+    fixed = fix_source(path, source, rule_ids=["prefer-walrus-awaited-none-guard"])
+    assert f"if {bound}:" in fixed
+    assert _check(fixed) == _check(source)
+    assert len(_check(fixed)) == 1

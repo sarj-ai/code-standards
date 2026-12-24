@@ -33040,7 +33040,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-collection-comprehension": {
-      "sourceSha256": "6d3f46002793771336bb260b71be2a2105d298edba55c57a230ecd5e849b2d05",
+      "sourceSha256": "6e2dceb7f2918e21cdfd664ea1c2f5132bd8d41f2ebe200cfca2c94096fab7dc",
       "examples": [
         {
           "expectedCount": 0,
@@ -39036,7 +39036,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-walrus-awaited-none-guard": {
-      "sourceSha256": "efcbad5cb8047268e325e043cf9313e23b21cba824faf3aecf1ef7e68bde6458",
+      "sourceSha256": "308dbb91447eb0076c2c3187ff93d9bda5d7f1b47f17c2a8cd051de3a7d59c1f",
       "examples": [
         {
           "expectedCount": 1,
