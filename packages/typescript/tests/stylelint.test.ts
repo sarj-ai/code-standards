@@ -122,9 +122,46 @@ describe("managed CSS guidance", () => {
       "safe outline suppression paired with focus-visible rule",
       ".btn:focus { outline: none; } .btn:focus-visible { outline: 2px solid var(--ring); }",
     ],
+    ["safe mouse-only focus suppression", ".btn:focus:not(:focus-visible) { outline: none; }"],
     [
-      "safe mouse-only focus suppression",
-      ".btn:focus:not(:focus-visible) { outline: none; }",
+      "outline drawn by the container that has focus",
+      ".group:has(:focus-visible) { outline: 2px solid var(--ring); } .group :focus-visible { outline: none; }",
+    ],
+    [
+      "border drawn by a focus-within container",
+      ".group:focus-within { border-color: var(--ring); } .group input { border: 0; outline: 0; }",
+    ],
+    [
+      "focus-within mark on the focused element itself",
+      ".menu { outline: none; } .menu:focus-within { box-shadow: 0 0 0 2px var(--ring); }",
+    ],
+    [
+      "outline drawn by a container that names the focused element",
+      ".card:has(.link:focus-visible) { outline: 2px solid var(--ring); } .link:focus-visible { outline: none; }",
+    ],
+    [
+      "focus mark drawn by a descendant",
+      ".btn:focus-visible { outline: none; } .btn:focus-visible .disc { box-shadow: 0 0 0 2px var(--ring); }",
+    ],
+    [
+      "focus mark drawn by a pseudo-element",
+      ".btn:focus-visible { outline: none; } .btn:focus-visible::after { outline: 2px solid var(--ring); }",
+    ],
+    [
+      "logical border colour on focus",
+      ".amount:focus { outline: none; border-block-end-color: var(--ring); }",
+    ],
+    [
+      "base suppression with a mark on focus",
+      ".field input { outline: none; border: 1px solid var(--line); } input:focus { border-color: var(--ring); }",
+    ],
+    [
+      "nested focus-visible rule",
+      ".btn { outline: none; &:focus-visible { outline: 2px solid var(--ring); } }",
+    ],
+    [
+      "focus-visible rule over a selector list",
+      ":is(.a, .b) { outline: none; } :is(.a, .b):focus-visible { outline: 2px solid var(--ring); }",
     ],
     [
       "keyframes guarded by prefers-reduced-motion",
@@ -194,6 +231,40 @@ describe("managed CSS guidance", () => {
     ["@sarj/no-unsafe-outline-none", ".btn { outline: 0; }"],
     ["@sarj/no-unsafe-outline-none", ".btn { outline: 0 none; }"],
     ["@sarj/no-unsafe-outline-none", ".btn { outline-width: 0rem; }"],
+    ["@sarj/no-unsafe-outline-none", ".btn { outline: none; border: 1px solid var(--line); }"],
+    [
+      "@sarj/no-unsafe-outline-none",
+      ".btn { outline: none; } .btn:focus-visible { cursor: pointer; }",
+    ],
+    [
+      "@sarj/no-unsafe-outline-none",
+      ".btn { outline: none; } .btn:focus-visible { outline: 2px solid transparent; }",
+    ],
+    [
+      "@sarj/no-unsafe-outline-none",
+      ".btn:focus { outline: none; } .btn:focus:not(:focus-visible) { box-shadow: 0 0 0 2px var(--ring); }",
+    ],
+    ["@sarj/no-unsafe-outline-none", ".a:focus:not(:focus-visible), .b:focus { outline: none; }"],
+    [
+      "@sarj/no-unsafe-outline-none",
+      ".group:focus-within { border-color: var(--ring); } .other input { outline: none; }",
+    ],
+    [
+      "@sarj/no-unsafe-outline-none",
+      ".group:has(input:focus-visible) { border-color: var(--ring); } input { outline: none; }",
+    ],
+    [
+      "@sarj/no-unsafe-outline-none",
+      ".group:focus-within { opacity: 1; } .group input { outline: none; }",
+    ],
+    [
+      "@sarj/no-unsafe-outline-none",
+      ".group:focus-within { border-color: var(--ring); } .group + input { outline: none; }",
+    ],
+    [
+      "@sarj/no-unsafe-outline-none",
+      ":focus-visible { outline: 2px solid var(--ring); } .btn:focus-visible { outline: none; }",
+    ],
     [
       "@sarj/require-reduced-motion-guard",
       "@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }",
@@ -259,20 +330,36 @@ describe("@sarj/no-literal-color-outside-token", () => {
     ["light-dark literals", ".a { color: light-dark(black, white); }", 2],
     ["two literals", ".a { border: 1px solid #334fae; background: #3b5bdb; }", 2],
     ["color function", ".a { box-shadow: 0 1px 2px rgb(0 0 0 / 5%); }", 1],
-    ["literal mixed with a token", ".a { background: color-mix(in oklch, var(--primary) 85%, white); }", 1],
+    [
+      "literal mixed with a token",
+      ".a { background: color-mix(in oklch, var(--primary) 85%, white); }",
+      1,
+    ],
     ["backdrop-filter named color", ".a { backdrop-filter: drop-shadow(0 2px 4px red); }", 1],
   ])("reports %s", async (_label, css, expected) => {
     expect(await count(css)).toBe(expected);
   });
 
   it.each([
-    ["token definition", ":root { --brand: #392868; --tint: color-mix(in oklch, #392868 85%, white); }"],
-    ["token read", ".a { color: var(--foreground); background: oklch(from var(--primary) l c h); }"],
+    [
+      "token definition",
+      ":root { --brand: #392868; --tint: color-mix(in oklch, #392868 85%, white); }",
+    ],
+    [
+      "token read",
+      ".a { color: var(--foreground); background: oklch(from var(--primary) l c h); }",
+    ],
     ["keywords", ".a { color: currentColor; background: transparent; border-color: inherit; }"],
-    ["mask alpha", ".a { mask-image: linear-gradient(to bottom, #000 80%, transparent); -webkit-mask-image: radial-gradient(black 1px, transparent); }"],
+    [
+      "mask alpha",
+      ".a { mask-image: linear-gradient(to bottom, #000 80%, transparent); -webkit-mask-image: radial-gradient(black 1px, transparent); }",
+    ],
     ["strings and urls", '.a { content: "white #fff"; background-image: url("#red"); }'],
     ["non-color identifiers", ".a { animation-name: tan; grid-area: navy; }"],
-    ["values the parser rejects", ".a { color: theme(colors.red.500); filter: progid:DXImageTransform.Microsoft.Alpha(opacity=50); }"],
+    [
+      "values the parser rejects",
+      ".a { color: theme(colors.red.500); filter: progid:DXImageTransform.Microsoft.Alpha(opacity=50); }",
+    ],
   ])("accepts %s", async (_label, css) => {
     expect(await count(css)).toBe(0);
   });

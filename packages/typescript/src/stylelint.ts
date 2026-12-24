@@ -1,6 +1,16 @@
 import stylelint, { type Rule } from "stylelint";
-import type { AtRule, Declaration, Node as PostcssNode, Rule as PostcssRule } from "postcss";
-import { ident, parse, walk, type Value } from "@eslint/css-tree";
+import type { AtRule, Declaration, Node as PostcssNode, Root, Rule as PostcssRule } from "postcss";
+import {
+  generate,
+  ident,
+  parse,
+  walk,
+  type CssNode,
+  type PseudoClassSelector,
+  type Selector,
+  type SelectorList,
+  type Value,
+} from "@eslint/css-tree";
 
 const SHORTHAND_RESET_NAME = "@sarj/no-modern-shorthand-reset";
 const UNSAFE_OUTLINE_NAME = "@sarj/no-unsafe-outline-none";
@@ -25,14 +35,20 @@ const SHORTHANDS: ReadonlyMap<string, string> = new Map([
   ["animation-range-end", "animation"],
 ]);
 
-const ZERO_OR_NONE: ReadonlySet<string> = new Set(["none", "0", "0px"]);
 const ZERO_LENGTH_RE = /^0+(?:\.0+)?(?:[a-z%]+)?$/i;
 const REDUCED_MOTION_RE = /prefers-reduced-motion\s*:\s*reduce/i;
 const ANY_REDUCED_MOTION_RE = /prefers-reduced-motion/i;
 const INFINITE_ANIMATION_RE = /\binfinite\b/i;
-const SAFE_NOT_FOCUS_VISIBLE_RE = /:not\(\s*:focus-visible\s*\)/i;
-const FOCUS_VISIBLE_PSEUDO_RE = /:focus-visible\b/i;
-const STRIP_FOCUS_PSEUDO_RE = /:(?:focus-visible|focus-within|focus|active)\b/gi;
+const FOCUS_STATES: ReadonlySet<string> = new Set(["focus", "focus-visible", "focus-within"]);
+const INTERACTION_STATES: ReadonlySet<string> = new Set([
+  ...FOCUS_STATES,
+  "active",
+  "hover",
+]);
+const INVISIBLE_MARK_RE =
+  /^(?:none|transparent|0(?:px)?|0(?:px)?\s+0(?:px)?\s+(?:#0000|transparent))$/iu;
+const FOCUS_MARK_RE =
+  /^(?:--.+|box-shadow|background(?:-color|-image)?|text-decoration(?:-line)?|border(?:-(?:top|right|bottom|left|block|inline))?(?:-(?:start|end))?(?:-(?:color|width|style))?)$/u;
 
 function keyword(name: string): string {
   return (name.includes("\\") ? ident.decode(name) : name).toLowerCase();
@@ -193,61 +209,219 @@ function isZeroOrNoneOutline(value: string): boolean {
   return tokens.length > 0 && tokens.every((token) => token === "none" || ZERO_LENGTH_RE.test(token));
 }
 
-function hasVisibleFocusReplacement(declarations: readonly Declaration[]): boolean {
-  return declarations.some(isVisibleFocusDeclaration);
+/** One compound selector with its focus and `:active` states taken out. */
+interface Compound {
+  readonly simples: ReadonlySet<string>;
+  readonly states: ReadonlySet<string>;
+  /** Whether a descendant or child combinator follows, so the subject sits inside it. */
+  readonly encloses: boolean;
+  /** What holds focus inside it: X for `:has(X:focus)`, anything for `:focus-within`. */
+  readonly focusedInside: ReadonlySet<string> | undefined;
+}
+type Chain = readonly Compound[];
+
+/** The focus marks a stylesheet draws, by the element that has to be focused. */
+interface FocusMarks {
+  readonly outlined: Chain[];
+  /** Marked without an outline, or through a descendant, so `outline: none` cannot undo it. */
+  readonly marked: Chain[];
+  /** Containers marked while something inside them has focus. */
+  readonly containers: Chain[];
 }
 
-function isVisibleFocusDeclaration(declaration: Declaration): boolean {
-  const property = keyword(declaration.prop);
-  const value = declaration.value.trim().toLowerCase();
-  if (property.startsWith("--tw-ring")) return true;
-  switch (property) {
-    case "box-shadow":
-      return value !== "none" && value !== "0";
-    case "border":
-    case "border-color":
-    case "border-width":
-    case "border-style":
-      return !ZERO_OR_NONE.has(value);
-    case "background":
-    case "background-color":
-      return value !== "none" && value !== "transparent";
-    case "text-decoration":
-    case "text-decoration-line":
-      return value !== "none";
-    default:
-      return false;
+function drawsFocusMark(declaration: Declaration): boolean {
+  const value = declaration.value.trim();
+  return FOCUS_MARK_RE.test(keyword(declaration.prop)) && !INVISIBLE_MARK_RE.test(value);
+}
+
+function drawsOutline(declaration: Declaration): boolean {
+  return (
+    ["outline", "outline-style", "outline-width"].includes(keyword(declaration.prop)) &&
+    !isOutlineSuppression(declaration) &&
+    !/\btransparent\b/iu.test(declaration.value)
+  );
+}
+
+function declarationsOf(block: PostcssRule): readonly Declaration[] {
+  return block.nodes.filter((node) => node.type === "decl");
+}
+
+/** The selectors of a rule, with native nesting written out. */
+function resolvedSelectors(block: PostcssRule): readonly string[] {
+  let parent: PostcssNode | undefined = block.parent;
+  while (parent !== undefined && parent.type !== "rule") parent = parent.parent;
+  if (parent === undefined) return block.selectors;
+  return resolvedSelectors(parent as PostcssRule).flatMap((outer) =>
+    block.selectors.map((inner) =>
+      inner.includes("&") ? inner.replaceAll("&", outer) : `${outer} ${inner}`,
+    ),
+  );
+}
+
+/** The compounds of one selector; empty when it does not parse. */
+function chainOf(selector: string): Chain {
+  return selectorsOf(parsedSelector(selector)).flatMap(compoundsOf);
+}
+
+function parsedSelector(selector: string): SelectorList | undefined {
+  try {
+    const parsed = parse(selector, { context: "selectorList" });
+    if (parsed.type !== "SelectorList") return undefined;
+    return parsed;
+  } catch {
+    return undefined;
   }
 }
 
-function selectorBases(selector: string): readonly string[] {
-  return selector
-    .split(",")
-    .map((part) => part.replace(STRIP_FOCUS_PSEUDO_RE, "").trim())
-    .filter((part) => part.length > 0);
+function selectorsOf(node: CssNode | undefined): readonly Selector[] {
+  if (node?.type !== "SelectorList") return [];
+  return [...node.children].filter((child) => child.type === "Selector");
 }
 
-function hasFocusVisibleOutline(block: PostcssRule): boolean {
-  const declarations = block.nodes.filter((node) => node.type === "decl");
-  if (declarations.length === 0) return false;
-  return !declarations.some(isOutlineSuppression) || hasVisibleFocusReplacement(declarations);
+function compoundsOf(selector: Selector): Chain {
+  const chain: Compound[] = [];
+  let nodes: CssNode[] = [];
+  for (const node of selector.children) {
+    if (node.type === "Combinator") {
+      chain.push(compoundOf(nodes, node.name === " " || node.name === ">"));
+      nodes = [];
+    } else {
+      nodes.push(node);
+    }
+  }
+  return [...chain, compoundOf(nodes, false)];
+}
+
+function compoundOf(nodes: readonly CssNode[], encloses: boolean): Compound {
+  const simples = new Set<string>();
+  const states = new Set<string>();
+  let focusedInside: ReadonlySet<string> | undefined;
+  for (const node of nodes) {
+    const found = node.type === "PseudoClassSelector" ? statesOf(node) : [];
+    const inside = node.type === "PseudoClassSelector" ? focusedInsideOf(node) : undefined;
+    for (const state of found) states.add(state);
+    focusedInside ??= inside;
+    const universal = node.type === "TypeSelector" && node.name === "*";
+    const onlyWhileActive = found.length > 0 && !found.includes("hover");
+    if (!universal && !onlyWhileActive && inside === undefined) simples.add(generate(node));
+  }
+  return { simples, states, encloses, focusedInside };
+}
+
+/** The states a pseudo-class stands for: its own, or those of `:is(:focus, :active)`. */
+function statesOf(pseudo: PseudoClassSelector): readonly string[] {
+  const name = keyword(pseudo.name);
+  if (INTERACTION_STATES.has(name)) return [name];
+  if (name !== "is" && name !== "where") return [];
+  const alternatives = alternativesOf(pseudo).map(onlyState);
+  const states = alternatives.filter((state) => state !== undefined);
+  return states.length === alternatives.length ? states : [];
+}
+
+function focusedInsideOf(pseudo: PseudoClassSelector): ReadonlySet<string> | undefined {
+  const name = keyword(pseudo.name);
+  if (name === "focus-within") return new Set();
+  if (name !== "has") return undefined;
+  return alternativesOf(pseudo)
+    .map((part) => compoundsOf(part).at(-1))
+    .find(holdsFocus)?.simples;
+}
+
+function alternativesOf(pseudo: PseudoClassSelector): readonly Selector[] {
+  return [...(pseudo.children ?? [])].flatMap(selectorsOf);
+}
+
+function onlyState(selector: Selector): string | undefined {
+  const [first, ...rest] = selector.children;
+  if (first?.type !== "PseudoClassSelector" || rest.length > 0) return undefined;
+  const state = keyword(first.name);
+  return INTERACTION_STATES.has(state) ? state : undefined;
+}
+
+function holdsFocus(compound: Compound | undefined): boolean {
+  return compound !== undefined && [...compound.states].some((state) => FOCUS_STATES.has(state));
+}
+
+function focusMarks(root: Root): FocusMarks {
+  const marks: FocusMarks = { outlined: [], marked: [], containers: [] };
+  root.walkRules((block) => {
+    const declarations = declarationsOf(block);
+    const marked = declarations.some(drawsFocusMark);
+    if (!marked && !declarations.some(drawsOutline)) return;
+    for (const chain of resolvedSelectors(block).map(chainOf)) {
+      for (const [index, compound] of chain.entries()) {
+        const upTo = chain.slice(0, index + 1);
+        if (compound.focusedInside !== undefined) marks.containers.push(upTo);
+        if (!holdsFocus(compound)) continue;
+        const elsewhere = index < chain.length - 1 || [...compound.simples].some(isPseudoElement);
+        const element = new Set([...compound.simples].filter((simple) => !isPseudoElement(simple)));
+        (marked || elsewhere ? marks.marked : marks.outlined).push([
+          ...chain.slice(0, index),
+          { ...compound, simples: element },
+        ]);
+      }
+    }
+  });
+  return marks;
+}
+
+function isPseudoElement(simple: string): boolean {
+  return simple.startsWith("::");
+}
+
+/** Whether every element the specific selector matches also matches the general one. */
+function covers(general: Chain, specific: Chain): boolean {
+  const subject = general.at(-1);
+  const target = specific.at(-1);
+  if (!subject || !target || !subject.simples.isSubsetOf(target.simples)) return false;
+  let at = specific.length - 2;
+  for (const outer of general.slice(0, -1).toReversed()) {
+    while (at >= 0 && !specific[at]?.simples.isSupersetOf(outer.simples)) at -= 1;
+    if (at < 0) return false;
+    at -= 1;
+  }
+  return true;
+}
+
+function keepsFocusVisible(chain: Chain, marks: FocusMarks): boolean {
+  return (
+    chain.at(-1)?.simples.has(":not(:focus-visible)") === true ||
+    marks.marked.some((mark) => covers(mark, chain)) ||
+    marks.outlined.some((mark) => covers(mark, chain) && covers(chain, mark)) ||
+    marks.containers.some((container) => marksFocusInside(container, chain))
+  );
+}
+
+function marksFocusInside(container: Chain, chain: Chain): boolean {
+  const focused = container.at(-1)?.focusedInside;
+  const target = chain.at(-1);
+  if (!focused || !target || !focused.isSubsetOf(target.simples)) return false;
+  // `.card:has(.link:focus)` names the link, so `.link` alone is known to sit in a card.
+  const named = [...focused].some((simple) => /^[.#[]/u.test(simple));
+  return (
+    named ||
+    chain.some(
+      (compound, index) => compound.encloses && covers(container, chain.slice(0, index + 1)),
+    )
+  );
 }
 
 const unsafeOutlineRule: Rule = (enabled) => (root, result) => {
   if (!stylelint.utils.validateOptions(result, UNSAFE_OUTLINE_NAME, { actual: enabled })) return;
-  const focusVisibleBases = new Set<string>();
+  let marks: FocusMarks | undefined;
   root.walkRules((block) => {
-    if (FOCUS_VISIBLE_PSEUDO_RE.test(block.selector) && hasFocusVisibleOutline(block)) {
-      for (const base of selectorBases(block.selector)) focusVisibleBases.add(base);
-    }
-  });
-  root.walkRules((block) => {
-    if (SAFE_NOT_FOCUS_VISIBLE_RE.test(block.selector)) return;
-    const declarations = block.nodes.filter((node) => node.type === "decl");
+    const declarations = declarationsOf(block);
     const suppressions = declarations.filter(isOutlineSuppression);
-    if (suppressions.length === 0 || hasVisibleFocusReplacement(declarations)) return;
-    const bases = selectorBases(block.selector);
-    if (bases.length > 0 && bases.every((base) => focusVisibleBases.has(base))) return;
+    if (suppressions.length === 0) return;
+    marks ??= focusMarks(root);
+    const known = marks;
+    const marked = declarations.some(drawsFocusMark);
+    const safe = resolvedSelectors(block).every((selector) => {
+      const chain = chainOf(selector);
+      const interacting = (chain.at(-1)?.states.size ?? 0) > 0;
+      return (marked && interacting) || keepsFocusVisible(chain, known);
+    });
+    if (safe) return;
     for (const declaration of suppressions) {
       stylelint.utils.report({
         ruleName: UNSAFE_OUTLINE_NAME,
