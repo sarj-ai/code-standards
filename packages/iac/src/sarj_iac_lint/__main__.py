@@ -201,6 +201,7 @@ def _source_diagnostics(rules: Sequence[Rule], path: Path, source: str) -> list[
         "SARJ204": ("SARJ221", "SARJ215"),
         "SARJ219": ("SARJ218",),
         "SARJ221": ("SARJ215",),
+        "SARJ248": ("SARJ221",),
     }
     covered = {
         (diagnostic.line, diagnostic.col, code)
