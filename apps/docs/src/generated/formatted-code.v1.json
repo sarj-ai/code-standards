@@ -37149,7 +37149,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-pytest-fixture-contract": {
-      "sourceSha256": "73a0d30219f76703c390d86369238e9afc478d5a760b3b523ea7f33cadbd6b60",
+      "sourceSha256": "1810f18d02960788a0ec874aac1266336e847307d40a32bcb00e03e1f5492e5a",
       "examples": [
         {
           "expectedCount": 0,

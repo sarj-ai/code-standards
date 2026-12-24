@@ -159,12 +159,12 @@ def _declared_alias(owner: SourceUnit, name: str, *, new_types: bool) -> _AliasT
         return None
     if (value := module_alias(owner.tree, name)) is not None:
         return _AliasTarget(owner, name, value)
-    if new_types and (supertype := _new_type_supertype(owner.tree, name)) is not None:
+    if new_types and (supertype := new_type_supertype(owner.tree, name)) is not None:
         return _AliasTarget(owner, name, supertype, new_type=True)
     return None
 
 
-def _new_type_supertype(tree: ast.Module, name: str) -> ast.expr | None:
+def new_type_supertype(tree: ast.Module, name: str) -> ast.expr | None:
     if name in module_rebindings(tree):
         return None
     imports = ImportIndex.from_tree(tree, module_scope_only=True)

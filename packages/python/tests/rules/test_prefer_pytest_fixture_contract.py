@@ -457,6 +457,93 @@ def test_opaque_annotation_origins_preserve_concrete_guarantees(
     assert rule.check(tmp_path / "tests/conftest.py", sources["tests/conftest.py"]) == []
 
 
+@pytest.mark.parametrize(
+    ("kinds", "expected"),
+    [
+        pytest.param("from typing import NewType\nKind = NewType('Kind', str)\n", 1, id="new-type"),
+        pytest.param("type Kind = dict[str, Kind] | list[Kind] | str | None\n", 1, id="recursive-type-statement"),
+        pytest.param("from typing import Literal\ntype Kind = Literal['a', 'b']\n", 1, id="literal"),
+        pytest.param("from typing import TypeAlias\nKind: TypeAlias = str\n", 1, id="explicit-alias"),
+        pytest.param("class A: ...\nclass B: ...\nKind = A | B\n", 1, id="class-union"),
+        pytest.param("from app.origin import Kind\n", 1, id="re-exported-new-type"),
+        pytest.param("import app.origin as origin\ntype Kind = origin.Kind | None\n", 1, id="module-qualified"),
+        pytest.param(
+            "from dataclasses import dataclass\n@dataclass(frozen=True)\nclass Kind: ...\n", 1, id="decorated-class"
+        ),
+        pytest.param("from typing import Self\ntype Kind = Self\n", 0, id="self"),
+        pytest.param("from typing import Self\ntype Inner = Self\ntype Kind = Inner | None\n", 0, id="nested-self"),
+        pytest.param("from typing import Optional\nKind = Optional['Self']\n", 0, id="quoted-self"),
+        pytest.param("from typing import TypeVar\nKind = TypeVar('Kind')\n", 0, id="type-variable"),
+        pytest.param("type Kind = str\nKind = make()\n", 0, id="rebound-alias"),
+        pytest.param("str = os.sep\ntype Kind = str\n", 0, id="shadowed-builtin"),
+        pytest.param("type Kind = Missing\n", 0, id="unknown-name"),
+        pytest.param("from uuid import UUID\ntype Kind = UUID | None\n", 1, id="standard-library"),
+        pytest.param("from typing import Annotated\ntype Kind = Annotated[str, make('x')]\n", 1, id="annotated"),
+        pytest.param(
+            "import sys\nif sys.version_info >= (3, 11):\n    from typing import Self as Kind\nelse:\n    class Kind: ...\n",
+            0,
+            id="self-with-class-fallback",
+        ),
+        pytest.param(
+            "from typing import Self as Kind\nclass Outer:\n    class Kind: ...\n", 0, id="self-beside-nested-class"
+        ),
+        pytest.param(
+            "from typing import TYPE_CHECKING\nfrom typing_extensions import Self\nif TYPE_CHECKING:\n    from typing import Self\ntype Kind = Self\n",
+            0,
+            id="self-imported-twice",
+        ),
+        pytest.param("from typing import Optional, Self as Me\nKind = Optional['Me']\n", 0, id="quoted-renamed-self"),
+        pytest.param("import app.origin\ntype Kind = app.origin.Kind\n", 0, id="dotted-module"),
+        pytest.param("from typing import Annotated\ntype Kind = Annotated[()]\n", 0, id="empty-annotated"),
+        pytest.param("from external import Me\ntype Kind = Me\n", 0, id="third-party"),
+        pytest.param("from app.origin import *\n", 0, id="star-import"),
+        pytest.param(
+            "".join(
+                f"type {name} = {' | '.join(f'list[{other}]' for other in ('Kind', *'ABCDEFGHIJKLMNOP'))}\n"
+                for name in ("Kind", *"ABCDEFGHIJKLMNOP")
+            ),
+            1,
+            id="mutually-recursive-aliases",
+        ),
+    ],
+)
+def test_imported_operation_types_match_unless_they_can_depend_on_the_owner(
+    rule: ProjectRule, tmp_path: Path, kinds: str, expected: int
+) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'kinds'\nversion = '0.0.0'\n", encoding="utf-8")
+    sources = {
+        "app/__init__.py": "",
+        "app/origin.py": "from typing import NewType\nKind = NewType('Kind', str)\n",
+        "app/kinds.py": f"import os\n{kinds}",
+        "app/stores.py": "from abc import ABC, abstractmethod\nfrom app.kinds import Kind\nclass Store(ABC):\n    @abstractmethod\n    def read(self, kind: Kind) -> list[Kind]: ...\nclass SqlStore(Store):\n    def read(self, kind: Kind) -> list[Kind]: return [kind]\n",
+        "tests/test_store.py": "from app.stores import SqlStore\ndef test_read(store: SqlStore) -> None:\n    assert store.read(None)\n",
+    }
+    paths: list[Path] = []
+    for relative, source in sources.items():
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source, encoding="utf-8")
+        paths.append(path)
+    rule.prepare(ProjectIndexSet.build(paths, {tmp_path / name: source for name, source in sources.items()}))
+    assert len(rule.check(tmp_path / "tests/test_store.py", sources["tests/test_store.py"])) == expected
+
+
+def test_signature_type_imported_twice_is_not_compared(rule: ProjectRule, tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'kinds'\nversion = '0.0.0'\n", encoding="utf-8")
+    sources = {
+        "app/__init__.py": "",
+        "app/kinds.py": "from typing import NewType\nKind = NewType('Kind', str)\n",
+        "app/stores.py": "import sys\nfrom abc import ABC, abstractmethod\nfrom app.kinds import Kind\nif sys.version_info >= (3, 11):\n    from typing import Self as Kind\nclass Store(ABC):\n    @abstractmethod\n    def read(self) -> Kind: ...\nclass SqlStore(Store):\n    def read(self) -> Kind: return self\n",
+        "tests/test_store.py": "from app.stores import SqlStore\ndef test_read(store: SqlStore) -> None:\n    assert store.read()\n",
+    }
+    paths = [tmp_path / name for name in sources]
+    for path, source in zip(paths, sources.values(), strict=True):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source, encoding="utf-8")
+    rule.prepare(ProjectIndexSet.build(paths, dict(zip(paths, sources.values(), strict=True))))
+    assert rule.check(paths[-1], sources["tests/test_store.py"]) == []
+
+
 @pytest.mark.parametrize(("operation", "expected"), [("return source()", 1), ("yield 1", 0)])
 def test_async_generator_shape_is_part_of_the_consumed_contract(rule: Rule, operation: str, expected: int) -> None:
     call = "await store.stream()" if expected else "store.stream()"

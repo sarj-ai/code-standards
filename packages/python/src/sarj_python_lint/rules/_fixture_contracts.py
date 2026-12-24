@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._binding_inventory import scope_binding_names
+from sarj_python_lint.rules._closed_types import is_closed_type
 from sarj_python_lint.rules._declared_contracts import DeclaredClass
 from sarj_python_lint.rules._project_index import SourceUnit, SymbolRef
 from sarj_python_lint.rules._resolved_operation_signature import resolved_operation_signature
@@ -287,4 +288,7 @@ def _opaque_annotation(
 def _source_alias_annotation(node: ast.Name | ast.Attribute, unit: SourceUnit, contracts: DeclaredContracts) -> bool:
     symbol = contracts.project.resolve(unit, node)
     source = contracts.project.source_unit(symbol.module) if symbol is not None else None
-    return source is not None and source is not unit and contracts.class_type(node, unit) is None
+    if symbol is None or source is None or source is unit or contracts.class_type(node, unit) is not None:
+        return False
+    written = SymbolRef(unit.module, node.id) if isinstance(node, ast.Name) and unit.module is not None else symbol
+    return not is_closed_type(written, contracts.project)
