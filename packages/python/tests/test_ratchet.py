@@ -232,6 +232,13 @@ def test_measure_skips_excluded_directories(tmp_path: Path):
     assert measure(tmp_path, ["svc"]).total == 1
 
 
+def test_measure_counts_a_checkout_below_an_excluded_directory_name(tmp_path: Path):
+    checkout = tmp_path / "build" / "repo"
+    _tree(checkout, {"svc/app.py": "x = 1  # noqa: E501\n", "svc/build/out.py": "y = 2  # noqa: E501\n"})
+    assert measure(checkout, ["svc"]).total == 1
+    assert discover_packages(checkout) == ["svc"]
+
+
 def test_measure_honours_excluded_subtrees(tmp_path: Path):
     _tree(
         tmp_path,

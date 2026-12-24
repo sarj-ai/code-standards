@@ -3521,27 +3521,33 @@ def _publish_rollout_pull(
         return provenance
     url = pull_request_url(refreshed_url)
     if consumer.auto_merge and not verification_failure:
-        runner.run(
-            (
-                "gh",
-                "pr",
-                "merge",
-                "--repo",
-                consumer.repository,
-                "--auto",
-                "--squash",
-                "--match-head-commit",
-                pushed_head_sha,
-                url,
-            ),
-            check=False,
-        )
+        _enable_auto_merge(consumer, runner, url, pushed_head_sha=pushed_head_sha)
     if verification_failure:
         return Outcome(
             consumer,
             RolloutBlocked(f"{VERIFICATION_FAILED_DETAIL}; PR opened for remediation", url=known_pull_request_url(url)),
         )
     return Outcome(consumer, PullRequestOpen(pull_request_url(url)))
+
+
+def _enable_auto_merge(consumer: Consumer, runner: CommandRunner, url: PullRequestUrl, *, pushed_head_sha: str) -> None:
+    merge = runner.run(
+        (
+            "gh",
+            "pr",
+            "merge",
+            "--repo",
+            consumer.repository,
+            "--auto",
+            "--squash",
+            "--match-head-commit",
+            pushed_head_sha,
+            url,
+        ),
+        check=False,
+    )
+    if merge.returncode != 0:
+        progress(consumer, "auto-merge was not enabled: " + verification_detail(merge))
 
 
 def rollout_body_sections(repo: Path) -> Result[tuple[str, ...], str]:

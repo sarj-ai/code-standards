@@ -1969,6 +1969,7 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         self,
         monkeypatch: pytest.MonkeyPatch,
         tmp_path: Path,
+        capsys: pytest.CaptureFixture[str],
         *,
         returncodes: tuple[int, ...],
         dirty_runs: frozenset[int],
@@ -2074,7 +2075,7 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
                 if rendered[:3] == ("gh", "pr", "create"):
                     return subprocess.CompletedProcess(rendered, 0, "https://github.com/example/consumer/pull/1\n", "")
                 if rendered[:3] == ("gh", "pr", "merge"):
-                    return subprocess.CompletedProcess(rendered, 0, "", "")
+                    return subprocess.CompletedProcess(rendered, 1, "", "Auto merge is not allowed")
                 if rendered[:2] == ("gh", "api") and rendered[2].startswith("repos/example/consumer/commits/"):
                     message = subprocess.run(
                         ("git", "show", "-s", "--format=%B", "HEAD"),
@@ -2314,6 +2315,7 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
                 text=True,
             ).stdout.strip()
             assert merge_command[merge_command.index("--match-head-commit") + 1] == validated_sha
+            assert "auto-merge was not enabled: Auto merge is not allowed" in capsys.readouterr().err
 
     def test_pre_push_base_recheck_accepts_the_captured_base(self, tmp_path: Path) -> None:
         base_sha = "a" * 40

@@ -144,7 +144,7 @@ def measure(
     counter = source_counter if source_counter is not None else partial(count_source, ruff_aliases=ruff_aliases)
     for package in packages:
         package_counts[package] = 0
-        for path in _python_files(root / package, excluded_dir_names):
+        for path in _python_files(root, package, excluded_dir_names):
             relative = path.relative_to(root).as_posix()
             if any(_inside_subtree(relative, subtree) for subtree in excluded):
                 continue
@@ -277,7 +277,7 @@ def discover_packages(root: Path, excluded_dir_names: frozenset[str] = DEFAULT_E
         if (name := child.name) not in excluded_dir_names
         and not name.startswith(".")
         and child.is_dir()
-        and any(True for _ in _python_files(child, excluded_dir_names))
+        and any(True for _ in _python_files(root, name, excluded_dir_names))
     )
 
 
@@ -317,11 +317,11 @@ def _inside_subtree(relative: str, subtree: str) -> bool:
     return relative == subtree or relative.startswith(f"{subtree}/")
 
 
-def _python_files(root: Path, excluded_dir_names: frozenset[str]) -> Iterator[Path]:
-    if not root.is_dir():
+def _python_files(root: Path, package: str, excluded_dir_names: frozenset[str]) -> Iterator[Path]:
+    if not (root / package).is_dir():
         return
-    for path in sorted(root.rglob("*.py")):
-        if not excluded_dir_names.intersection(path.parts):
+    for path in sorted((root / package).rglob("*.py")):
+        if not excluded_dir_names.intersection(path.relative_to(root).parts):
             yield path
 
 

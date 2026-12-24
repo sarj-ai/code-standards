@@ -15,6 +15,7 @@ from sarj_python_lint.rules.excessive_commentary import ExcessiveCommentary
 
 from sarj_standards import api
 from sarj_standards._meta import CONFIGS_DIR
+from sarj_standards.cli import main as cli
 from sarj_standards.cli.main import main as cli_main
 from sarj_standards.libs.adoption.manifest import (
     ALL_CAPABILITIES,
@@ -1742,6 +1743,20 @@ def test_baseline_init_refuses_to_overwrite_and_update_replaces(tmp_path: Path) 
     original = baseline_path.read_bytes()
     assert cli_main(["--root", str(tmp_path), "baseline", "update", "--budget", str(tmp_path / "missing.json")]) == 2
     assert baseline_path.read_bytes() == original
+
+
+def test_failed_baseline_write_keeps_the_previous_baseline(tmp_path: Path) -> None:
+    output = tmp_path / "diagnostic-baseline.json"
+    output.write_text("previous\n", encoding="utf-8")
+    unencodable = "\udc80"
+
+    status = cli._write_diagnostic_baseline(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- the write must fail without failing the analysis before it.
+        tmp_path, output, unencodable, 1
+    )
+
+    assert status == 2
+    assert output.read_text(encoding="utf-8") == "previous\n"
+    assert [path.name for path in tmp_path.iterdir()] == ["diagnostic-baseline.json"]
 
 
 @pytest.mark.parametrize(
