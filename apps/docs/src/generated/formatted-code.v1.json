@@ -298,7 +298,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-authoritative-iam": {
-      "sourceSha256": "4aabecb59748e280893dcb9347a612b4c90eb49ee4c84e4614bd10cd472c793e",
+      "sourceSha256": "3c703a6500a5697dab868d01e85dc9e3222b7e1562d6a4c8b18b90271ac0628a",
       "examples": [
         {
           "expectedCount": 1,
