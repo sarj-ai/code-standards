@@ -3613,6 +3613,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-log-metric-reference": {
+      "sourceSha256": "e222bb914fb194c42d603130af09c01e97af19c318789e84e7f32ff193da20fe",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_logging_metric\" \"failed_logins\" {\n  name   = \"failed_logins\"\n  filter = \"jsonPayload.event=\\\"login_failed\\\"\"\n}\n\nresource \"google_monitoring_alert_policy\" \"failed_logins\" {\n  display_name = \"Many failed logins\"\n  combiner     = \"OR\"\n  conditions {\n    display_name = \"Over 50 in 5 minutes\"\n    condition_threshold {\n      filter          = \"metric.type=\\\"logging.googleapis.com/user/${google_logging_metric.failed_logins.name}\\\"\"\n      comparison      = \"COMPARISON_GT\"\n      threshold_value = 50\n      duration        = \"300s\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "referenced-metric-name",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The alert reads the name from the metric"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_logging_metric\" \"failed_logins\" {\n  name   = \"failed_logins\"\n  filter = \"jsonPayload.event=\\\"login_failed\\\"\"\n}\n\nresource \"google_monitoring_alert_policy\" \"failed_logins\" {\n  display_name = \"Many failed logins\"\n  combiner     = \"OR\"\n  conditions {\n    display_name = \"Over 50 in 5 minutes\"\n    condition_threshold {\n      filter          = \"metric.type=\\\"logging.googleapis.com/user/failed_logins\\\"\"\n      comparison      = \"COMPARISON_GT\"\n      threshold_value = 50\n      duration        = \"300s\"\n    }\n  }\n  depends_on = [google_logging_metric.failed_logins]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "written-metric-name",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The alert writes out the metric's name and orders itself by hand"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-namespace-reference": {
       "sourceSha256": "3407be1d69d3ecad833f761275e17eae26f418d341f003e169052daf32860625",
       "examples": [

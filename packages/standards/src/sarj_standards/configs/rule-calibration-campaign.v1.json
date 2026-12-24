@@ -91,6 +91,14 @@
       "outcome": "Introduce at WARNING without autofix, as every new rule; the API rejects every reported policy, so promote to ERROR after one release. Removing the attribute or setting a duration is a choice a fixer cannot make."
     },
     {
+      "task": "rule-audit/iac/require-log-metric-reference",
+      "family": "iac",
+      "ruleId": "require-log-metric-reference",
+      "state": "pending",
+      "evidence": "Seeded from alert policies that write out the name of a log-based metric declared in the same module. On three consumer heads (781 Terraform files) SARJ269 reports 10 attributes; each was read and all name a metric of their module, while 74 other places already read the name from the resource. With mocked providers an alert on a metric nobody declares passes validate and plan. Labeled near misses: for_each, a count that differs, names from variables, names declared twice, longer names, suffixes of metrics that are not distributions, and a local that the metric itself reads.",
+      "outcome": "Introduce at WARNING without autofix: a reference can close a dependency cycle, and the fix also removes a depends_on entry."
+    },
+    {
       "task": "rule-audit/iac/single-promql-condition",
       "family": "iac",
       "ruleId": "single-promql-condition",
