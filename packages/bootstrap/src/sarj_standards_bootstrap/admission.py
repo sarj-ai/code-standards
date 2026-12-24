@@ -40,6 +40,10 @@ LEASE_ENV: Final = "SARJ_LOCAL_CHECK_LEASE"
 JSON_PARSER: Callable[[str], dict[str, object] | list[object] | str | int | float | bool | None] = json.loads
 
 
+class QueueFullError(TimeoutError):
+    pass
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class PressureLimit:
     resource: str
@@ -198,7 +202,7 @@ def _pause(wait: Wait, description: str) -> None:
     remaining = wait.timeout - (now - wait.started)
     if remaining <= 0:
         message = f"local checks: no shared slot became free within {wait.timeout:g}s (waiting for {description})"
-        raise TimeoutError(message)
+        raise QueueFullError(message)
     time.sleep(min(0.25, remaining))
 
 
