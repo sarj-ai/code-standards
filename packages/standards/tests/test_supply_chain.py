@@ -638,6 +638,31 @@ def test_npm_release_disables_install_scripts_and_keeps_publishers_dependency_fr
     assert_dependency_free("publish-tsconfig")
 
 
+def test_ci_audits_every_npm_lock(tmp_path: Path) -> None:
+    environment = _record_commands(tmp_path, "npm")
+    typescript = _named_step(_ci_steps("typescript"), "Audit locked npm dependencies")
+    deployment = _named_step(_ci_steps("npm-audit"), "Audit locked deployment toolchain")
+    assert _run_ci_step(typescript, root=tmp_path, environment=environment).returncode == 0
+    assert _run_ci_step(deployment, root=tmp_path, environment=environment).returncode == 0
+
+    parser = "src/sarj_standards/configs/action-parser"
+    assert _recorded_commands(tmp_path) == [
+        ["npm", "audit", "--audit-level=moderate"],
+        ["npm", "--prefix", f"../standards/{parser}", "audit", "--audit-level=moderate"],
+        ["npm", "--prefix", "../../.github/deploy", "audit", "--omit=dev", "--audit-level=moderate"],
+    ]
+    assert any(step.get("run") == "npm run audit:dependencies" for step in _ci_steps("npm-audit"))
+    tracked = subprocess.run(
+        ("git", "ls-files", "*package-lock.json"), cwd=REPO_ROOT, check=True, capture_output=True, text=True
+    ).stdout.split()
+    assert {str(Path(lock).parent) for lock in tracked} == {
+        ".github/deploy",
+        "apps/docs",
+        "packages/typescript",
+        f"packages/standards/{parser}",
+    }
+
+
 def test_every_workflow_job_has_a_timeout() -> None:
     workflows = sorted((REPO_ROOT / ".github/workflows").glob("*.yml"))
     violations: list[str] = []
