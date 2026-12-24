@@ -37,9 +37,8 @@ def test_accepts_literal_permanent_or_dated_lifecycle(declaration: str) -> None:
     assert RequireEntryPointLifecycle().check(Path("seed.py"), f"{declaration}{_GUARD}") == []
 
 
-@pytest.mark.parametrize(
-    ("declaration", "issue"),
-    [
+def test_invalid_declarations(subtests: pytest.Subtests) -> None:
+    for declaration, issue in [
         ('__permanent__ = ""\n', "has no permanent rationale"),
         ('__permanent__ = "needed"\n', "has no permanent rationale"),
         (_RETIRE.replace("2099-12-31", "next month") + _REMOVE, "literal YYYY-MM-DD"),
@@ -51,11 +50,10 @@ def test_accepts_literal_permanent_or_dated_lifecycle(declaration: str) -> None:
         (_PERMANENT + _RETIRE, "declares more than one lifecycle"),
         (_PERMANENT + _PERMANENT, "assigns __permanent__ more than once"),
         ("__retire_by__ = DEADLINE\n", "__retire_by__ must be a string literal"),
-    ],
-)
-def test_invalid_declarations(declaration: str, issue: str) -> None:
-    [finding] = RequireEntryPointLifecycle().check(Path("seed.py"), f"{declaration}{_GUARD}")
-    assert issue in finding.message
+    ]:
+        with subtests.test(declaration=declaration, issue=issue):
+            [finding] = RequireEntryPointLifecycle().check(Path("seed.py"), f"{declaration}{_GUARD}")
+            assert issue in finding.message
 
 
 @pytest.mark.parametrize(
@@ -104,6 +102,11 @@ def test_caller_symlink_cannot_leave_checkout(tmp_path: Path) -> None:
         ("seed.py", "def run():\n    start()\n", []),
         ("seed.py", "if [\n", []),
         ("app/__main__.py", "\nrun()\n", [1]),
+        ("filter.py", "#!/usr/bin/env python3\nimport sys\n\nsys.stdout.write(sys.stdin.read())\n", [1]),
+        ("filter.py", "#!/usr/bin/env -S uv run --script\nrun()\n", [1]),
+        ("filter.py", "#!/usr/bin/env python3\n" + _PERMANENT + "run()\n", []),
+        ("render.py", "#!/usr/bin/env python3\nif TYPE_CHECKING:\n    import app\n\ndef run():\n    start()\n", []),
+        ("render.py", "import logging\n\nlogging.captureWarnings(True)\n", []),
         ("seed.pyi", _GUARD, []),
         ("tests/probe.py", _GUARD, []),
         ("app/testing/probe.py", _GUARD, []),

@@ -5,6 +5,7 @@ from collections import defaultdict
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import date
+import re
 import tomllib
 from typing import TYPE_CHECKING
 
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
 
 LIFECYCLE_MODES = frozenset({"__run_by__", "__permanent__", "__retire_by__"})
 _DECLARATION_NAMES = LIFECYCLE_MODES | {"__remove_when__"}
+_PYTHON_SHEBANG = re.compile(r"#!.*\b(?:python|uv run\b)")
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,7 +47,10 @@ def entry_point(context: PythonFileContext) -> EntryPoint | None:
     line = (
         1
         if path.name == "__main__.py"
-        else next((node.lineno for node in tree.body if isinstance(node, ast.If) and is_main_guard(node.test)), None)
+        else next(
+            (node.lineno for node in tree.body if isinstance(node, ast.If) and is_main_guard(node.test)),
+            1 if _is_unguarded_script(context.source, tree) else None,
+        )
     )
     if line is None or context.generated or _is_test_launcher(context):
         return None
@@ -65,6 +70,12 @@ def retirement_date(value: str) -> date | None:
     except ValueError:
         return None
     return parsed if parsed.isoformat() == value else None
+
+
+def _is_unguarded_script(source: str, tree: ast.Module) -> bool:
+    return _PYTHON_SHEBANG.match(source) is not None and any(
+        isinstance(node, ast.Expr) and isinstance(node.value, ast.Call) for node in tree.body
+    )
 
 
 def _is_test_launcher(context: PythonFileContext) -> bool:
