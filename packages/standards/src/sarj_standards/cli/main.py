@@ -2679,7 +2679,7 @@ def _apply_safe_fixes(
             from sarj_standards.libs.linting import format_only  # ruff: ignore[import-outside-top-level] -- the staged formatter proof needs the provisioned native runtime only for a trusted fix.
 
             format_only_paths = format_only.equivalent_paths(root, files, staged=True)
-        return autofix.run(
+        result = autofix.run(
             root,
             requested,
             trusted=trusted or args.trust_repository_code,
@@ -2693,6 +2693,16 @@ def _apply_safe_fixes(
     except (OSError, SyntaxError, UnicodeError, ValueError) as exc:
         print(f"error: cannot apply safe fixes: {exc}", file=sys.stderr)
         return autofix.FixResult(2, ())
+    _report_refused_modules(root, result.refused_modules)
+    return result
+
+
+def _report_refused_modules(root: Path, modules: Sequence[Path]) -> None:
+    from sarj_standards.libs.linting import autofix  # ruff: ignore[import-outside-top-level] -- native fixers are not needed for read-only checks.
+
+    for module in modules:
+        name = module.relative_to(root.resolve()).as_posix()
+        print(f"not fixed: Terraform module {name}: {autofix.REFUSED_MODULE}", file=sys.stderr)
 
 
 def _emit_fix_failure(args: _Args, root: Path, status: int) -> int:
@@ -2991,7 +3001,8 @@ def _fix_diagnostic_baseline(root: Path, files: Sequence[str], rule: str) -> int
         print(f"error: cannot fix baselined diagnostics: {exc}", file=sys.stderr)
         return 2
     print(f"Fixed {result.files} file(s) and removed {result.removed} accepted diagnostic(s).")
-    return 0
+    _report_refused_modules(root, result.refused_modules)
+    return 1 if result.refused_modules else 0
 
 
 def _show_diagnostic_baseline(args: _Args) -> int:

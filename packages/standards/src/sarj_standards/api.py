@@ -579,7 +579,11 @@ class Standards:
                 exit_code=_INVALID_EXIT,
             )
         changes = tuple(Change("update", "applied safe fixes", path) for path in result.changed)
-        return _operation_result(result.status, changes)
+        findings = tuple(
+            Finding("fix.terraform.refused", "error", autofix.REFUSED_MODULE, str(path))
+            for path in result.refused_modules
+        )
+        return _operation_result(result.status, changes, findings=findings)
 
     def doctor(self) -> Result:
         diagnosed = diagnose(self.root)
