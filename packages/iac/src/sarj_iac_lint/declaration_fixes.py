@@ -178,11 +178,9 @@ def _file_reads(value: str) -> Iterator[_FileRead]:
 
 
 def _may_read_terraform(read: _FileRead, module: Path) -> bool:
-    if read.argument is None or not _names_other_file(read.argument):
+    if read.argument is None or not _names_other_file(read.argument) or _links_to_terraform(module):
         return True
     location = _module_file(read.argument, module)
-    if location is not None and location.resolve().name.endswith((".tf", ".tf.json")):
-        return True
     return read.function == "templatefile" and (location is None or not _reads_nothing_else(location))
 
 
@@ -195,6 +193,12 @@ def _names_other_file(argument: str) -> bool:
         return False
     whole_name = len(pieces) == 1 or "/" in pieces[-1]
     return whole_name or (name.count(".") > 1 if name.endswith(".json") else "." in name[:-1])
+
+
+def _links_to_terraform(module: Path) -> bool:
+    return module.is_dir() and any(
+        entry.is_symlink() and entry.resolve().name.endswith((".tf", ".tf.json")) for entry in module.iterdir()
+    )
 
 
 def _module_file(argument: str, module: Path) -> Path | None:

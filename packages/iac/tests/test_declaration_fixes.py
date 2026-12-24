@@ -80,8 +80,8 @@ def test_source_observation_functions_prevent_movement(subtests: pytest.Subtests
         'file("main.%{ if true }tf%{ endif }")',
         '[for name in fileset(path.module, "*") : filesha256("${path.module}/${name}")]',
         'templatefile("${path.module}/absent.tftpl", {})',
-        'file("${path.module}/main.tf/.")',
-        'file("${path.module}/main.tf/x/..")',
+        'file("main.tf/.")',
+        'file("main.tf/x/..")',
         'file("MAIN.TF")',
         'file("a.txt" == "" ? "a.txt" : "main.tf")',
     ]:
@@ -135,7 +135,7 @@ def test_a_template_blocks_a_fix_unless_it_is_seen_to_read_nothing(
 def test_a_link_to_terraform_source_prevents_movement(tmp_path: Path) -> None:
     (tmp_path / "main.txt").symlink_to(tmp_path / "main.tf")
     sources = {tmp_path / name: source for name, source in _sources().items()} | {
-        tmp_path / "locals.tf": 'locals { own = filesha256("${path.module}/main.txt") }\n'
+        tmp_path / "locals.tf": 'locals { own = filesha256("${path.root}/main.txt") }\n'
     }
     assert consolidate_declarations(sources, selected=tuple(sources)) == {}
 
