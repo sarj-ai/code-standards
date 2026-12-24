@@ -44,6 +44,16 @@ _MAX_ANCESTRY = 8
 _BATCH_SAFE_OPTIONS = frozenset({("from_attributes", True), ("strict", False)})
 _MIN_POSITIONAL_FIELDS = 2
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
+_LAZY_LOOP = (
+    ast.Break,
+    ast.Return,
+    ast.Raise,
+    ast.Await,
+    ast.AsyncFor,
+    ast.AsyncWith,
+    ast.Yield,
+    ast.YieldFrom,
+)
 type _Comprehension = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
 
 
@@ -82,14 +92,15 @@ class PreferDeclarativeBatchValidation(ProjectRule):
             "module-level TypeAdapter(list[Model]) or a named RootModel[list[Model]]. Declare whether invalid records "
             "reject the batch or are intentionally omitted (for example with OnErrorOmit). Preserve required logging "
             "and rejection reports. When each item is another model's dump, give both models one shared field type so "
-            "no per-item conversion is needed. When rows are unpacked by position, declare a row model with named "
-            "fields (nested models for inner rows) and validate the rows once."
+            "no per-item conversion is needed. When rows are read by position, declare the row as a NamedTuple (or a "
+            "model, for named rows), nest one for inner rows, and validate the rows once."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Locally proven, undecorated Pydantic BaseModel classes, local inheritance and unique aliases are recognized, as are first-party models imported (absolutely or relatively) under an unrebound name whose project-indexed ancestry reaches BaseModel or RootModel. Dynamic ancestry and third-party models remain unreported.",
-            "The homogeneous-batch form remains a warning because a batch can change error aggregation and omission. Two per-item shapes are errors in any comprehension: re-validating each item's model_dump() as another proven model, and building a proven model from two or more positional fields of each row (or unpacking a proven RootModel's rows into names). Merged dumps, preprocessing and extra per-item data abstain.",
+            "Two per-item shapes are also reported in any comprehension: re-validating each item's model_dump() as another proven model, and building a proven model from two or more positional fields of each row (or unpacking a proven RootModel's rows into names). Merged dumps abstain.",
+            "Positional fields are integer subscripts, a zip with the row, or names unpacked from it. Unpacked names and for loops are reported only over a materialized .result_rows attribute. Both must build the model from the row and module constants alone, without calls, and a generator must be collected by list() or tuple(). A loop must also validate the row in its first statement and never break, return, raise, await or yield in its body.",
             "Inputs must be a literal collection, an unambiguous list/tuple/Sequence declaration, materialized rows from a locally bound Psycopg dict_row/class_row cursor, a slice of one of these, or a decoded JSON body (a no-argument .json() call, optionally awaited and subscripted with string keys). Unknown and streaming iterables are excluded.",
             "Comprehensions must have one synchronous generator and no filter: a list comprehension, or a generator expression passed as the only argument to builtin list() or tuple(). Loops require an adjacent fresh list and one validation-only try block with a proven ValidationError handler that only logs and drops a record.",
             "Changing models or context, preprocessing, rejection reports, secondary effects, observable loop locals, and validation options other than literal from_attributes=True and strict=False are excluded; strict=True also rejects a non-list batch.",
@@ -149,7 +160,7 @@ class PreferDeclarativeBatchValidation(ProjectRule):
         candidates = [
             node for node in context.nodes(ast.ListComp, ast.GeneratorExp, ast.For) if _may_validate_batch(node)
         ]
-        shaped = [node for node in context.nodes(*_COMPREHENSIONS) if _may_reshape(node)]
+        shaped = [node for node in context.nodes(*_COMPREHENSIONS, ast.For) if _may_reshape(node)]
         if not candidates and not shaped:
             return []
         facts = _Facts(context)
@@ -162,7 +173,7 @@ class PreferDeclarativeBatchValidation(ProjectRule):
         return sorted(findings, key=lambda finding: (finding.line, finding.col))
 
     def _reshape_findings(
-        self, context: PythonFileContext, shaped: Sequence[_Comprehension], facts: _Facts
+        self, context: PythonFileContext, shaped: Sequence[_Comprehension | ast.For], facts: _Facts
     ) -> list[Diagnostic]:
         return [
             Diagnostic(
@@ -200,7 +211,7 @@ class PreferDeclarativeBatchValidation(ProjectRule):
                     line=node.lineno,
                     col=node.col_offset + 1,
                     code=self.code,
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                     message=(
                         f"per-record validation of `{model}` builds a homogeneous batch; use class_row({model}) "
                         f"for unchanged database rows, or validate the collection once with a module-level "
@@ -312,6 +323,12 @@ class _Facts:
             and isinstance(call.func, ast.Attribute)
             and call.func.attr == "cursor"
             and _import_name(reference, index) in _ROW_FACTORIES
+        )
+
+    def module_constant(self, name: ast.Name) -> bool:
+        bindings = self.bindings(name.id, name)
+        return len(bindings) == 1 and bindings == tuple(
+            self.provenance.bindings.get(self.context.tree, {}).get(name.id, ())
         )
 
     def builtin(self, name: str, at: ast.AST) -> bool:
@@ -536,7 +553,9 @@ def _pydantic_ancestry(project: ProjectIndexSet, summary: ClassSummary, depth: i
     return False
 
 
-def _may_reshape(node: _Comprehension) -> bool:
+def _may_reshape(node: _Comprehension | ast.For) -> bool:
+    if isinstance(node, ast.For):
+        return _loop_validation(node) is not None
     generator = node.generators[0]
     return (
         len(node.generators) == 1
@@ -549,39 +568,77 @@ def _element(node: _Comprehension) -> ast.expr:
     return node.value if isinstance(node, ast.DictComp) else node.elt
 
 
-def _reshape_message(node: _Comprehension, facts: _Facts) -> str | None:
-    generator = node.generators[0]
-    if isinstance(generator.target, ast.Tuple):
-        return _unpacked_root_rows(generator, facts)
-    if not isinstance(generator.target, ast.Name):
-        return None
-    call = _element(node)
-    if not isinstance(call, ast.Call) or not isinstance(call.func, ast.Attribute) or len(call.args) != 1:
-        return None
-    target = generator.target.id
-    model = call.func.value
-    if call.keywords or not facts.declared_model(model):
-        return None
-    name = ast.unparse(model)
-    argument = call.args[0]
-    if _dump_of(argument, target) is not None:
+def _loop_validation(loop: ast.For) -> ast.expr | None:
+    match loop.body[0]:
+        case (
+            ast.Assign(value=value)
+            | ast.AnnAssign(value=value)
+            | ast.Expr(value=ast.Call(func=ast.Attribute(attr="append"), args=[value]))
+        ) if value is not None and _is_validation_call(value):
+            lazy = any(isinstance(node, _LAZY_LOOP) for statement in loop.body for node in walk_ast(statement))
+            return None if lazy or not _materialized_rows(loop.iter) else value
+        case _:
+            return None
+
+
+def _materialized_rows(rows: ast.expr) -> bool:
+    return isinstance(rows, ast.Attribute) and rows.attr == "result_rows"
+
+
+def _reshape_message(node: _Comprehension | ast.For, facts: _Facts) -> str | None:
+    if isinstance(node, ast.For):
+        target, rows, value = node.target, node.iter, _loop_validation(node)
+    else:
+        generator = node.generators[0]
+        if (unpacked := _unpacked_root_rows(generator, facts)) is not None:
+            return unpacked
+        target, rows, value = generator.target, generator.iter, _element(node)
+    match value:
+        case ast.Call(func=ast.Attribute(value=model, attr="model_validate"), args=[argument], keywords=[]) if (
+            facts.declared_model(model)
+        ):
+            name = ast.unparse(model)
+        case _:
+            return None
+    if isinstance(node, ast.For) or isinstance(target, ast.Tuple):
+        lazy = isinstance(node, ast.GeneratorExp) and not _collected(node, facts)
+        if lazy or not _reads_only_the_row(argument, target, facts):
+            return None
+    elif isinstance(target, ast.Name) and _dump_of(argument, target.id) is not None:
         return (
-            f"each `{target}` is dumped and re-validated as `{name}`; give both models one shared field type so no "
+            f"each `{target.id}` is dumped and re-validated as `{name}`; give both models one shared field type so no "
             f"per-item conversion is needed, or validate the dumped list once with a module-level "
-            f"TypeAdapter(list[{name}])"
+            f"TypeAdapter(list[{name}]); or use a named RootModel[list[{name}]]"
         )
-    if _positional_fields(argument, target) >= _MIN_POSITIONAL_FIELDS:
+    if _positional_fields(argument, target, rows) >= _MIN_POSITIONAL_FIELDS:
         return (
-            f"`{name}` is built from positional fields of each `{target}`; read named rows and validate them once "
-            f"with a module-level TypeAdapter(list[{name}]) so the loop stops re-deriving structure"
+            f"`{name}` is built from positional fields of each `{ast.unparse(target)}`; read named rows and "
+            f"validate them once with a module-level TypeAdapter(list[{name}]) so the loop stops re-deriving structure; "
+            "or use a named RootModel[list[Row]] whose Row is a NamedTuple with these fields"
         )
     return None
+
+
+def _reads_only_the_row(argument: ast.expr, target: ast.expr, facts: _Facts) -> bool:
+    fields = {node.id for node in walk_ast(target) if isinstance(node, ast.Name)}
+    for node in walk_ast(argument):
+        match node:
+            case ast.Call(func=ast.Name(id="dict" | "zip")) | ast.Name(id="dict" | "zip"):
+                pass
+            case ast.Await() | ast.Call():
+                return False
+            case ast.Name(id=name) if name not in fields and not facts.module_constant(node):
+                return False
+            case _:
+                pass
+    return True
 
 
 def _unpacked_root_rows(generator: ast.comprehension, facts: _Facts) -> str | None:
     rows = generator.iter
     if not (
-        isinstance(rows, ast.Attribute)
+        isinstance(generator.target, ast.Tuple)
+        and isinstance(rows, ast.Attribute)
         and rows.attr == "root"
         and isinstance(rows.value, ast.Call)
         and isinstance(rows.value.func, ast.Attribute)
@@ -604,7 +661,27 @@ def _dump_of(argument: ast.expr, target: str) -> ast.Call | None:
             return None
 
 
-def _positional_fields(argument: ast.expr, target: str) -> int:
+def _positional_fields(argument: ast.expr, target: ast.expr, rows: ast.expr) -> int:
+    match target:
+        case ast.Name(id=row):
+            return _subscripted_fields(argument, row)
+        case ast.Tuple() if _materialized_rows(rows):
+            return _unpacked_fields(argument, target)
+        case _:
+            return 0
+
+
+def _unpacked_fields(argument: ast.expr, target: ast.Tuple) -> int:
+    names = {node.id for node in walk_ast(target) if isinstance(node, ast.Name)}
+    match argument:
+        case ast.Dict(keys=keys, values=values) if all(isinstance(key, ast.Constant) for key in keys):
+            read = {node.id for value in values for node in walk_ast(value) if isinstance(node, ast.Name)}
+            return len(names & read)
+        case _:
+            return 0
+
+
+def _subscripted_fields(argument: ast.expr, target: str) -> int:
     match argument:
         case ast.Dict(keys=keys, values=values) if all(isinstance(key, ast.Constant) for key in keys):
             return sum(_positional_read(value, target) for value in values)
