@@ -39,6 +39,7 @@ def test_digest_scope_includes_records(header: str) -> None:
         ("config_sha256: Mapping[str, str | None]", 1),
         ("config_sha256: dict[str, str]", 1),
         ("config_sha256: dict[str, Digest]", 0),
+        ("path_by_sha256: dict[str, str]", 0),
         ("config_sha256: list[str]", 0),
         ("expected_sha256: Digest", 0),
         ("plan_hash: str", 0),

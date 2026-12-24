@@ -44,7 +44,8 @@ class PreferDigestFieldType(ProjectRule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Checks a bare str or optional str field, or a mapping to such text, with a final name token of md5, sha, sha1, sha224, sha256, sha384 or sha512 in a model, settings class, dataclass, NamedTuple or TypedDict.",
+            "Checks a bare str or optional str field, or a required mapping to such text, with a final name token of md5, sha, sha1, sha224, sha256, sha384 or sha512 in a model, settings class, dataclass, NamedTuple or TypedDict.",
+            "A mapping named by its key, such as path_by_sha256, and an optional mapping are excluded.",
             "Other hash, fingerprint and digest names can represent unrelated encodings. Tests, generated files, aliases, Annotated metadata and a Pydantic Field with a pattern are excluded.",
             "A Python annotation on an ordinary record documents the format. Use a Pydantic boundary when the format must be validated at run time.",
         ),
@@ -91,8 +92,14 @@ class PreferDigestFieldType(ProjectRule):
             if name.lower().rsplit("_", 1)[-1] in _DIGEST_NAMES
             and not context.suppressions.is_suppressed(field.lineno, self.code)
             and not _declares_pattern(field.value, origins)
-            and plain_str(origins.mapping_value(field.annotation) or field.annotation, origins, contracts)
+            and plain_str(_digest_annotation(name, field.annotation, origins), origins, contracts)
         ]
+
+
+def _digest_annotation(name: str, annotation: ast.expr, origins: AnnotationOrigins) -> ast.expr:
+    if "by" in name.lower().split("_"):
+        return annotation
+    return origins.mapping_value(annotation) or annotation
 
 
 def _declares_pattern(default: ast.expr | None, origins: AnnotationOrigins) -> bool:

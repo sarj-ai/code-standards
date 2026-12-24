@@ -33972,7 +33972,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-digest-field-type": {
-      "sourceSha256": "cf911585c03ba3954c264b91fea3037bdc004a149a809abedfcef06a535a2e68",
+      "sourceSha256": "528d7f75bb6174f22ba4253eeac668114938237f47d8c5905202d10be178a781",
       "examples": [
         {
           "expectedCount": 1,
