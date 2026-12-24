@@ -3686,7 +3686,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-precise-variable-type": {
-      "sourceSha256": "654c973e9f9026faa3fd244748e9a8f2e99c9904ae86c6617741b1b208588485",
+      "sourceSha256": "7893701f4331472652a6008a8ae6f9354db5173fa123f39cdf4a75cfc6593a85",
       "examples": [
         {
           "expectedCount": 0,
