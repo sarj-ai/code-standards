@@ -2427,7 +2427,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-string-absence-sentinel": {
-      "sourceSha256": "2ad9ac358145de4e1e21883b0013af4fdfce481fde36a025d0192927d4a9eb83",
+      "sourceSha256": "ddb04d62a9d805b25e2279c9601da12e7dc520d35d6b5d38702d6f8da3922684",
       "examples": [
         {
           "expectedCount": 1,
