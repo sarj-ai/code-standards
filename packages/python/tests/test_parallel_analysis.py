@@ -21,6 +21,7 @@ from sarj_rule_contracts import SourceCatalog
 
 from sarj_python_lint import __main__ as engine
 from sarj_python_lint.__main__ import analyze, main
+from sarj_python_lint._collector import start_worker
 import sarj_python_lint._parallel as parallel_engine
 from sarj_python_lint.rule_base import Diagnostic, ProjectRule, Rule
 from sarj_python_lint.rules import REGISTRY
@@ -580,6 +581,19 @@ def test_restored_project_facts_match_recomputed_facts(monkeypatch: pytest.Monke
     )
     assert not warm.value_origins_complete
     assert warm.source_snapshot(with_facts=True).facts is None
+
+
+def _class_index_leaves_the_collector() -> bool:
+    start_worker()
+    project = ProjectIndexSet(_index_units({"app.models": "class Record:\n    pass\n"}), sealed=True)
+    before = gc.get_freeze_count()
+    assert not tuple(project.class_references(frozenset({SymbolRef("app.models", "Missing")})))
+    return gc.get_freeze_count() > before and gc.isenabled()
+
+
+def test_a_worker_never_collects_the_trees_behind_its_class_index() -> None:
+    with ProcessPoolExecutor(1, mp_context=multiprocessing.get_context("spawn")) as pool:
+        assert pool.submit(_class_index_leaves_the_collector).result()
 
 
 @pytest.mark.parametrize("jobs", [1, 2])

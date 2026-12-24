@@ -39,8 +39,8 @@
       "family": "iac",
       "ruleId": "optional-resource-reference",
       "state": "pending",
-      "evidence": "Three consumer repositories (763 Terraform files) held 21 try(X[0].attribute, null) reads of a resource whose count is 0 or 1. one() gives the same value for each, but terraform validate checks a resource attribute inside try() and not after a splat, so the advice removed a check. For module outputs it is the reverse. Reproduced on six Terraform versions from 1.14.8 to 1.17.3. The rule now reports modules only, and no current file has a finding.",
-      "outcome": "Keep at WARNING without autofix, limited to modules: the count usually sits in another file, which the per-file fixer does not read."
+      "evidence": "Three consumer repositories (763 Terraform files) held 21 try(X[0].attribute, null) reads of a resource whose count is 0 or 1. one() gives the same value for each, but terraform validate checks a resource attribute inside try() and not after a splat, so the advice removed a check. For module outputs it is the reverse. Reproduced on six Terraform versions from 1.14.8 to 1.17.3. The rule reported modules only after that. It was widened on 2026-12-23 to try(var.input.field, null) on object inputs: terraform validate accepts a misspelled field there and after a null check, but not after a splat (1.14.8 and 1.16.7). Three consumer heads held 9 such reads in 8 files, all true; both forms have the same value and type for an unset input, an unset field and a set field. A null sensitive or ephemeral input is different: one() keeps the mark and try() drops it, so inputs declared with either are not reported. A mark that comes only from the caller is not seen.",
+      "outcome": "Keep at WARNING without autofix, limited to modules and object inputs: the count usually sits in another file, which the per-file fixer does not read."
     },
     {
       "task": "rule-audit/iac/no-unused-module-default",
@@ -81,6 +81,14 @@
       "state": "pending",
       "evidence": "Seeded from two consumer modules that read google_service_account.*.member beside hundreds of hand-built copies of the same string. On three consumer heads (763 Terraform files) SARJ263 reports 233 strings, every one a direct google_service_account email, and `member` is already read at 41 other places. The google provider exports the attribute in 4.x to 7.x, and a plan of a new account shows both values known, or both unknown when the account id is. Labeled near misses: emails from variables, module outputs, each.value and service identities, longer strings, deleted: members, heredocs.",
       "outcome": "Introduce at WARNING with a safe autofix. The two rules on project-wide service account grants now also recognise the member attribute, so the rewrite does not hide a grant from them."
+    },
+    {
+      "task": "rule-audit/iac/no-missing-data-without-duration",
+      "family": "iac",
+      "ruleId": "no-missing-data-without-duration",
+      "state": "pending",
+      "evidence": "Seeded from one consumer change that passed validation and planning, then failed at apply with \"Conditions setting evaluation_missing_data must have a non-zero duration\" and blocked every later apply of the root. SARJ268 reports that revision once and nothing else on three consumer heads (744 Terraform files, 16 conditions that set the attribute). Labeled near misses: a positive duration, a duration from a variable, null, and a conditional that yields null for a zero duration.",
+      "outcome": "Introduce at WARNING without autofix, as every new rule; the API rejects every reported policy, so promote to ERROR after one release. Removing the attribute or setting a duration is a choice a fixer cannot make."
     },
     {
       "task": "rule-audit/iac/single-promql-condition",
@@ -5337,7 +5345,9 @@
       "task": "rule-audit/sql/clickhouse-single-statement-migration",
       "family": "sql",
       "ruleId": "clickhouse-single-statement-migration",
-      "state": "pending"
+      "state": "complete",
+      "evidence": "692 SQL files from three repositories, suppressions disabled: the 27 ClickHouse migrations with 54 dbmate sections report nothing. A second statement added to a copy of a real migration moves the exit code from 0 to 1. Semicolons in heredocs, Unicode quotes, # and // comments and nested block comments no longer count; valid and broken sections were run on ClickHouse 26.8 through dbmate 2.38.2.",
+      "outcome": "Promoted SARJ142 to ERROR without autofix: dbmate sends a section as one query. The server refuses a second statement, or after INSERT VALUES drops it silently while the migration is recorded as applied. The corpus is clean, so precision on live defects is not measured."
     },
     {
       "task": "rule-audit/sql/require-not-null-with-default",

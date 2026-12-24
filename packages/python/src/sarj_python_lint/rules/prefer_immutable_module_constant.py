@@ -49,6 +49,8 @@ _MUTATING_METHODS = frozenset(
     }
 )
 _CONCRETE_COLLECTION_METHODS = _MUTATING_METHODS | {"copy"}
+_COLLECTION_BUILTINS = frozenset({"dict", "list", "set", "sorted"})
+_SPLIT_METHODS = frozenset({"split", "rsplit", "splitlines"})
 _NON_ESCAPING_CALLS = frozenset(
     {
         "all",
@@ -68,6 +70,18 @@ _NON_ESCAPING_CALLS = frozenset(
         "tuple",
     }
 )
+_ITERATING_CALLS = frozenset({"filter", "map", "zip"})
+_SET_READING_METHODS = frozenset(
+    {
+        "difference",
+        "intersection",
+        "isdisjoint",
+        "issubset",
+        "issuperset",
+        "symmetric_difference",
+        "union",
+    }
+)
 
 
 class PreferImmutableModuleConstant(Rule):
@@ -84,14 +98,16 @@ class PreferImmutableModuleConstant(Rule):
         ),
         remediation=(
             "When the concrete list or set API is not part of the contract, use a tuple for ordered values or a frozenset "
-            "for membership. Preserve a concrete list or set contract with Final[list[T]] or Final[set[T]], and a "
-            "dictionary contract with Final[dict[K, V]]. Final prevents reassignment in type-checked code but does not "
+            "for membership. Preserve a concrete list or set contract with Final[list[T]] or Final[set[T]]. Annotate a "
+            "dictionary that is only read as Final[Mapping[K, V]], and keep Final[dict[K, V]] when code needs the "
+            "concrete dict API. Final prevents reassignment in type-checked code but does not "
             "freeze contents. Use MappingProxyType when runtime mapping write protection is required."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Empty collections and collections intentionally mutated or passed to unknown calls are not reported.",
+            "Empty collections and collections intentionally mutated or passed to unknown calls are not reported. Calls that only read a collection, such as `len`, `map`, `dict.fromkeys`, a literal separator's `join` and set methods such as `union`, are recognised by name.",
+            "`sorted(...)`, splitting a string literal, and conditional expressions whose branches build the same kind of collection are reported; a list added to a value of unknown type is not.",
             "Direct declarations and declarations in module-level if/try suites are checked; repeated bindings, loops, functions, and class bodies are excluded.",
             "Final has no runtime enforcement and permits item mutation on collections; tuple and frozenset are shallow.",
             "Changing a list or set to an immutable type can affect consumers, serialization, and concrete API methods.",
@@ -125,10 +141,10 @@ class PreferImmutableModuleConstant(Rule):
             ),
             "immutable-module-mapping": RuleExample(
                 scenario="keyed-values",
-                title="Final dictionary binding used for keyed values",
+                title="Final read-only mapping used for keyed values",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "settings.py": 'from typing import Final\n\nROLE_LABELS: Final[dict[str, str]] = {"admin": "Administrator"}\n'
+                    "settings.py": 'from collections.abc import Mapping\nfrom typing import Final\n\nROLE_LABELS: Final[Mapping[str, str]] = {"admin": "Administrator"}\n'
                 },
                 focus_path="settings.py",
                 expected_count=0,
@@ -150,7 +166,7 @@ class PreferImmutableModuleConstant(Rule):
                 title="Conditional dictionary factory declares a Final binding",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "settings.py": 'from typing import Final\n\nif voice_enabled:\n    TOOL_LABELS: Final[dict[str, str]] = dict.fromkeys(("call", "transfer"), "Voice")\n'
+                    "settings.py": 'from collections.abc import Mapping\nfrom typing import Final\n\nif voice_enabled:\n    TOOL_LABELS: Final[Mapping[str, str]] = dict.fromkeys(("call", "transfer"), "Voice")\n'
                 },
                 focus_path="settings.py",
                 expected_count=0,
@@ -170,7 +186,7 @@ class PreferImmutableModuleConstant(Rule):
             return []
         mutated = _mutated_names(tree)
         module_names = _module_bound_names(tree)
-        shadowed_builtins = {"dict", "list", "set"} if "*" in module_names else module_names & {"dict", "list", "set"}
+        shadowed_builtins = _COLLECTION_BUILTINS if "*" in module_names else module_names & _COLLECTION_BUILTINS
         statements = tuple(_module_statements(tree.body))
         final_names = _final_names(statements, context)
         findings: list[Diagnostic] = []
@@ -288,8 +304,16 @@ def _mutable_literal_kind(value: ast.expr, *, shadowed_builtins: AbstractSet[str
             and not any(isinstance(argument, ast.Starred) for argument in args)
         ):
             return None if _empty_literal(args[0]) else "dict"
+        case ast.Call(func=ast.Name(id="sorted")) if "sorted" not in shadowed_builtins:
+            return "list"
+        case ast.Call(func=ast.Attribute(value=ast.Constant(value=str() | bytes() as text), attr=method)) if (
+            text and method in _SPLIT_METHODS
+        ):
+            return "list"
         case ast.BinOp():
             return _mutable_binop_kind(value, shadowed_builtins=shadowed_builtins)
+        case ast.IfExp(body=body, orelse=orelse):
+            return _same_kind(body, orelse, allowed={"dict", "list", "set"}, shadowed_builtins=shadowed_builtins)
         case _:
             return None
 
@@ -297,18 +321,25 @@ def _mutable_literal_kind(value: ast.expr, *, shadowed_builtins: AbstractSet[str
 def _mutable_binop_kind(node: ast.BinOp, *, shadowed_builtins: AbstractSet[str]) -> str | None:
     match node.op:
         case ast.BitOr():
-            return _same_kind_binop(node.left, node.right, allowed={"dict", "set"}, shadowed_builtins=shadowed_builtins)
+            return _left_operand_kind(node, allowed={"dict", "set"}, shadowed_builtins=shadowed_builtins)
         case ast.BitAnd() | ast.Sub() | ast.BitXor():
-            return _same_kind_binop(node.left, node.right, allowed={"set"}, shadowed_builtins=shadowed_builtins)
+            return _left_operand_kind(node, allowed={"set"}, shadowed_builtins=shadowed_builtins)
         case ast.Add():
-            return _same_kind_binop(node.left, node.right, allowed={"list"}, shadowed_builtins=shadowed_builtins)
+            return _same_kind(node.left, node.right, allowed={"list"}, shadowed_builtins=shadowed_builtins)
         case ast.Mult():
             return _list_repeat_kind(node.left, node.right, shadowed_builtins=shadowed_builtins)
         case _:
             return None
 
 
-def _same_kind_binop(
+def _left_operand_kind(
+    node: ast.BinOp, *, allowed: AbstractSet[str], shadowed_builtins: AbstractSet[str]
+) -> str | None:
+    kind = _container_operand_kind(node.left, shadowed_builtins=shadowed_builtins)
+    return kind if kind in allowed and not (_empty_literal(node.left) and _empty_literal(node.right)) else None
+
+
+def _same_kind(
     left: ast.expr,
     right: ast.expr,
     *,
@@ -374,7 +405,7 @@ def _mutated_names(tree: ast.Module) -> frozenset[str]:
         for name, _ in _bindings(statement):
             module_bindings[name] = module_bindings.get(name, 0) + 1
     mutated.update(name for name, count in module_bindings.items() if count > 1)
-    _MutationVisitor(mutated, _module_bound_names(tree) & _NON_ESCAPING_CALLS).visit(tree)
+    _MutationVisitor(mutated, _module_bound_names(tree) & (_NON_ESCAPING_CALLS | _ITERATING_CALLS)).visit(tree)
     return frozenset(mutated)
 
 
@@ -459,10 +490,28 @@ class _MutationVisitor(ast.NodeVisitor):
             and node.func.id in _NON_ESCAPING_CALLS
             and not self._is_shadowed(node.func.id)
         ):
+            read = self._read_arguments(node)
             for argument in (*node.args, *(keyword.value for keyword in node.keywords)):
+                if isinstance(argument, ast.Name) and argument in read:
+                    continue
                 for name in self._module_roots(argument, call_argument=True):
                     self._record_name(name)
         self.generic_visit(node)
+
+    def _read_arguments(self, node: ast.Call) -> Sequence[ast.expr]:
+        match node:
+            case ast.Call(func=ast.Name(id=name)) if name in _ITERATING_CALLS and not self._is_shadowed(name):
+                return node.args
+            case ast.Call(func=ast.Attribute(value=ast.Name(id="dict"), attr="fromkeys")) if not self._is_shadowed(
+                "dict"
+            ):
+                return node.args[:1]
+            case ast.Call(func=ast.Attribute(value=ast.Constant(value=str() | bytes()), attr="join")):
+                return node.args
+            case ast.Call(func=ast.Attribute(attr=method)) if method in _SET_READING_METHODS:
+                return node.args
+            case _:
+                return ()
 
     def visit_Attribute(self, node: ast.Attribute) -> None:
         if node.attr in _CONCRETE_COLLECTION_METHODS:
@@ -771,20 +820,46 @@ def _literal_container_root_names(value: ast.expr) -> tuple[str, ...]:
             root = _root_name(parent)
             return (root,) if root is not None else ()
         case ast.Dict(keys=keys, values=values):
-            items = (*[key for key in keys if key is not None], *values)
+            return tuple(
+                name
+                for key, item in zip(keys, values, strict=True)
+                for name in (
+                    _spread_root_names(item)
+                    if key is None
+                    else (*_literal_container_root_names(key), *_literal_container_root_names(item))
+                )
+            )
         case ast.List(elts=items) | ast.Tuple(elts=items) | ast.Set(elts=items):
             pass
         case ast.Starred(value=(ast.List() | ast.Tuple()) as item):
             items = (item,)
+        case ast.IfExp(body=body, orelse=orelse):
+            items = (body, orelse)
+        case ast.BoolOp(values=items):
+            pass
         case _:
             return ()
     return tuple(name for item in items for name in _literal_container_root_names(item))
 
 
+def _spread_root_names(value: ast.expr) -> tuple[str, ...]:
+    match value:
+        case ast.Name():
+            return ()
+        case ast.IfExp(body=body, orelse=orelse):
+            items = [body, orelse]
+        case ast.BoolOp(values=items):
+            pass
+        case _:
+            return _literal_container_root_names(value)
+    return tuple(name for item in items for name in _spread_root_names(item))
+
+
 def _message(name: str, kind: str) -> str:
     if kind == "dict":
         return (
-            f"uppercase module dictionary `{name}` should declare constant intent with Final[dict[K, V]]; "
+            f"uppercase module dictionary `{name}` should declare constant intent with Final[Mapping[K, V]], "
+            "or Final[dict[K, V]] when code needs the concrete dict API; "
             "Final prevents reassignment in type-checked code but does not freeze dictionary contents."
         )
     replacement = {"list": "tuple", "set": "frozenset"}[kind]

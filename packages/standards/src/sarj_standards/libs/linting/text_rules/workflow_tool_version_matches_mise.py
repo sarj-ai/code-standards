@@ -68,7 +68,10 @@ _WORKFLOW = """jobs:
           terraform_version: {version}
 """
 _EXAMPLE_PATH = ".github/workflows/apply.yml"
-_MISE = {".sarj-standards.toml": "# Repository root.\n", "mise.toml": '[tools]\nterraform = "1.17.2"\n'}
+_MISE: Final[Mapping[str, str]] = {
+    ".sarj-standards.toml": "# Repository root.\n",
+    "mise.toml": '[tools]\nterraform = "1.17.2"\n',
+}
 
 
 @final

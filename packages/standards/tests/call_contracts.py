@@ -77,6 +77,7 @@ class ExternalAnalyzeOptions(TypedDict, total=False):
     security_selection: RuleSelection | None
     python_type_check: bool
     typescript: bool
+    parallel: bool
 
 
 class CorpusProcessOptions(TypedDict):

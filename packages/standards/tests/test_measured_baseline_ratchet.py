@@ -4,6 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from sarj_python_lint.rules.prefer_immutable_module_constant import PreferImmutableModuleConstant
 
 from sarj_standards import api
 from sarj_standards.libs.diagnostics import (
@@ -179,6 +180,26 @@ def test_reworded_rule_keeps_rows_whose_former_message_names_the_symbol() -> Non
 
     written = "803c310c6a6c77d861a29adb420d9fe9d22149d65fa1aaebd39543fd939cdfd5"
     added, accepted = _report(double("FakeClock"), double("FakeModel")).diagnostics
+
+    visible = api._without_baselined_diagnostics(_report(accepted, added), {written: 1}).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert visible == (added,)
+
+
+def test_reworded_constant_rule_keeps_rows_written_with_its_former_message() -> None:
+    def constant(name: str) -> Diagnostic:
+        [finding] = PreferImmutableModuleConstant().check(Path("service.py"), f"{name} = {{'a': 'A'}}")
+        return Diagnostic(
+            finding.code,
+            finding.message,
+            Severity.ERROR,
+            "sarj-python-lint",
+            Location("agent/prompts.py"),
+            rule_id="prefer-immutable-module-constant",
+        )
+
+    written = "7ef84f67fd1d750ca00af6b6a23382c396f7c5c7c2cb7bb7ce073c5e5464abe8"
+    added, accepted = _report(constant("_OTHER"), constant("_STAGES")).diagnostics
 
     visible = api._without_baselined_diagnostics(_report(accepted, added), {written: 1}).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
 

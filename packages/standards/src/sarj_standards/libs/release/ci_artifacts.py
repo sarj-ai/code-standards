@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import timedelta
 import hashlib
 import math
 from pathlib import Path, PurePosixPath
@@ -43,6 +44,7 @@ _TEST_JOB = "standards wheel and integration"
 _PACKAGE_GATE = "CI packages"
 _MAX_BYTES = 100_000_000
 _MAX_FILES = 10_000
+_JOB_LIST_RETRY_DELAYS = (timedelta(seconds=5), timedelta(seconds=10), timedelta(seconds=20), timedelta(seconds=40))
 
 
 @dataclass(slots=True)
@@ -201,14 +203,7 @@ def _is_exact_run(run: _Run, repository: str, sha: str) -> bool:
 def _standards_job_status(
     root: Path, repository: str, run: RunIdentity, runner: ProcessRunner
 ) -> Literal["pending", "skipped", "package", "full"]:
-    jobs = WorkflowJobs.model_validate_json(
-        github_api(
-            root, f"repos/{repository}/actions/runs/{run.run_id}/attempts/{run.attempt}/jobs?per_page=100", runner
-        )
-    )
-    if jobs.total_count != len(jobs.jobs):
-        msg = "incomplete CI job response"
-        raise ValueError(msg)
+    jobs = _complete_jobs(root, repository, run, runner)
     matches = [job for job in jobs.jobs if job.name == _TEST_JOB]
     if not matches:
         if any(
@@ -229,6 +224,18 @@ def _standards_job_status(
         msg = f"Standards wheel tests concluded {job.conclusion}"
         raise ValueError(msg)
     return _aggregate_status(jobs)
+
+
+def _complete_jobs(root: Path, repository: str, run: RunIdentity, runner: ProcessRunner) -> WorkflowJobs:
+    endpoint = f"repos/{repository}/actions/runs/{run.run_id}/attempts/{run.attempt}/jobs?per_page=100"
+    for delay in (*_JOB_LIST_RETRY_DELAYS, None):
+        jobs = WorkflowJobs.model_validate_json(github_api(root, endpoint, runner))
+        if jobs.total_count == len(jobs.jobs):
+            return jobs
+        if delay is not None:
+            time.sleep(delay.total_seconds())
+    msg = "incomplete CI job response"
+    raise ValueError(msg)
 
 
 def _aggregate_status(jobs: WorkflowJobs) -> Literal["pending", "package", "full"]:

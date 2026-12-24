@@ -3,11 +3,14 @@ from __future__ import annotations
 from contextlib import contextmanager
 import gc
 import threading
-from typing import TYPE_CHECKING, final
+from typing import TYPE_CHECKING, Final, final
 
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+
+
+_WORKER_THRESHOLD: Final = 200_000
 
 
 @final
@@ -19,6 +22,12 @@ class _Collector:
         self._froze = False
         self._loading = 0
         self._was_enabled = False
+
+    def start_worker(self) -> None:
+        with self._lock:
+            self._analyses += 1
+            self._may_freeze = True
+        gc.set_threshold(_WORKER_THRESHOLD, *gc.get_threshold()[1:])
 
     @contextmanager
     def analysis(self) -> Generator[None]:
@@ -56,4 +65,5 @@ class _Collector:
 
 _COLLECTOR = _Collector()
 analysis = _COLLECTOR.analysis
+start_worker = _COLLECTOR.start_worker
 retained_allocations = _COLLECTOR.retained_allocations

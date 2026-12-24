@@ -112,6 +112,10 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
         "named top-level test double `{name}` may need shared ownership; move it only when reused across modules, "
         "otherwise keep it local with an exact SARJ428 suppression and rationale"
     ),
+    "sarj-python-lint:prefer-immutable-module-constant": (
+        "uppercase module dictionary `{name}` should declare constant intent with Final[dict[K, V]]; "
+        "Final prevents reassignment in type-checked code but does not freeze dictionary contents."
+    ),
     "sarj-python-lint:no-uninspected-speech-handle-await": (
         "This waits for speech and never checks whether it was heard, then {name} acts as if it was. "
         "A failed or interrupted utterance completes the wait normally. "

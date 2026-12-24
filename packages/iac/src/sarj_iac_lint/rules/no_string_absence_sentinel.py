@@ -31,6 +31,8 @@ if TYPE_CHECKING:
 
 
 _EMPTY = ('""',)
+_SKIPPED_BY_COALESCE = frozenset({_EMPTY, ("null",)})
+_FAILURE_HANDLERS = frozenset({"try", "can"})
 _TRY_ARGUMENTS = 2
 _INDEX = ("[", "0", "]")
 
@@ -47,17 +49,20 @@ class NoStringAbsenceSentinel(Rule):
         rationale=(
             'An empty or constant string that stands for "absent" is a legal value of the type: readers must '
             'remember to test for it, a caller\'s null bypasses a default of "", and a missed test passes the '
-            "sentinel to a provider or an application as if it were real."
+            "sentinel to a provider or an application as if it were real. coalesce() skips empty strings and null, so "
+            'coalesce(value, "") never returns its fallback: Terraform fails when value is not set.'
         ),
         remediation=(
             "Declare default = null and test != null, produce null in conditional arms, and export a counted "
-            "resource attribute with one(res[*].attr) or a null fallback instead of a string."
+            "resource attribute with one(res[*].attr) or a null fallback instead of a string. "
+            "Drop an empty or null argument of coalesce() and test != null where every other argument can be absent."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             'Reports a type = string variable with no default or default = "" when a reader in the same module directory compares it with "", or passes it to compact() (or to coalesce() when the default is "").',
             'Reports a local whose conditional arm is "" when a reader compares it with "" or compacts it, and try(<reference>[0]..., "<literal>") fallbacks anywhere outside guard blocks.',
+            'Reports a literal "" or null argument of coalesce(), except anywhere inside try() or can(). A literal in parentheses and calls inside guard blocks or string templates are not read.',
             "A variable passed straight to a provider or module with no such reader is not reported. Readers inside validation, precondition, postcondition and check blocks, and inside string templates, are not read. Native .tf files only; fixtures and generated files are excluded.",
         ),
         examples={
@@ -92,6 +97,26 @@ class NoStringAbsenceSentinel(Rule):
                 expected_count=1,
                 public=True,
             ),
+            "empty-coalesce-fallback": RuleExample(
+                scenario="coalesce",
+                title="Report a coalesce() fallback that never applies",
+                outcome=ExampleOutcome.MATCH,
+                files={"main.tf": 'locals {\n  registry = coalesce(module.access.bucket_name, "")\n}\n'},
+                focus_path="main.tf",
+                expected_count=1,
+                public=True,
+            ),
+            "real-coalesce-fallback": RuleExample(
+                scenario="coalesce",
+                title="Give coalesce() a fallback it can return",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "main.tf": 'locals {\n  registry = coalesce(module.access.bucket_name, "${var.project}-registry")\n}\n'
+                },
+                focus_path="main.tf",
+                expected_count=0,
+                public=True,
+            ),
             "null-output": RuleExample(
                 scenario="counted-output",
                 title="Export a counted resource attribute as null when the instance is absent",
@@ -122,7 +147,7 @@ class NoStringAbsenceSentinel(Rule):
         return sorted(
             (
                 Diagnostic(path, line, col, self.code, message, severity=DefaultLevel.WARNING)
-                for line, col, message in (*_inputs(top, readers), *_fallbacks(top))
+                for line, col, message in (*_inputs(top, readers), *_fallbacks(top), *_skipped_arguments(top))
             ),
             key=lambda diagnostic: (diagnostic.line, diagnostic.col),
         )
@@ -193,3 +218,24 @@ def _fallbacks(top: Sequence[Block]) -> Iterator[tuple[int, int, str]]:
                 attribute.col,
                 f'try() turns a missing {reference} element into the string "{sentinel}"; return null instead (one({reference}[*].attr) or a null fallback) so readers test != null.',
             )
+
+
+def _skipped_arguments(top: Sequence[Block]) -> Iterator[tuple[int, int, str]]:
+    message = (
+        'coalesce() skips "" and null, so it never returns this argument: Terraform fails when every other one is '
+        "absent; drop it and test != null where the value can be absent."
+    )
+    for _kind, attribute, parts in reader_expressions(top):
+        if any(not _SKIPPED_BY_COALESCE.isdisjoint(args) for args in _unguarded_coalesces(parts)):
+            yield attribute.line, attribute.col, message
+
+
+def _unguarded_coalesces(parts: tuple[str, ...]) -> Iterator[tuple[tuple[str, ...], ...]]:
+    callers: list[str] = []
+    for index, part in enumerate(parts):
+        if part == "(":
+            callers.append(parts[index - 1] if index else "")
+            if callers[-1] == "coalesce" and _FAILURE_HANDLERS.isdisjoint(callers):
+                yield next(calls(parts[index - 1 :], "coalesce"), ())
+        elif part == ")":
+            callers.pop()

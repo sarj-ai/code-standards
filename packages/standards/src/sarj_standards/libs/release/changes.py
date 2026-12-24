@@ -5,7 +5,7 @@ import re
 import time
 from typing import TYPE_CHECKING, Final
 
-from sarj_standards.libs.release.process import ProcessRunner, run_process
+from sarj_standards.libs.release.process import ProcessFailureError, ProcessRunner, run_process
 from sarj_standards.libs.release.registry import (
     PublicationChecker,
     publication_exists,
@@ -13,6 +13,8 @@ from sarj_standards.libs.release.registry import (
     target_requirements,
 )
 from sarj_standards.libs.release.tags import (
+    RELEASE_ARTIFACT_FILES,
+    RELEASE_ARTIFACT_PREFIXES,
     RELEASE_TARGETS,
     ReleaseTargetId,
     current_release_tag,
@@ -76,9 +78,23 @@ def pending_release_targets(
         missing_tags = set(tag_verifier(root, commit=after, runner=runner))
         published_tags |= _published_tags(root, checker=checker)
     return {
-        name: (tag := current_release_tag(ReleaseTargetId(name), root)) in missing_tags or tag not in published_tags
+        name: (tag := current_release_tag(ReleaseTargetId(name), root)) in missing_tags
+        or (tag not in published_tags and not _changed_since_tag(root, name, tag=tag, after=after, runner=runner))
         for name in RELEASE_TARGETS
     }
+
+
+def _changed_since_tag(root: Path, target: str, *, tag: str, after: str, runner: ProcessRunner) -> bool:
+    reference = f"refs/tags/{tag}"
+    runner(("git", "fetch", "--quiet", "origin", f"{reference}:{reference}"), cwd=root)
+    paths = (*RELEASE_ARTIFACT_FILES[target], *RELEASE_ARTIFACT_PREFIXES[target])
+    try:
+        runner(("git", "diff", "--quiet", reference, after, "--", *paths), cwd=root)
+    except ProcessFailureError as exc:
+        if exc.returncode == 1:
+            return True
+        raise
+    return False
 
 
 def _published_tags(root: Path, *, checker: PublicationChecker) -> set[str]:

@@ -10,6 +10,7 @@ from typing import NamedTuple
 import pytest
 import yaml
 
+from sarj_standards.libs.release.tags import RELEASE_TARGETS
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 
 
@@ -225,6 +226,81 @@ def test_release_tags_registry_visible_packages_at_the_published_commit() -> Non
         "maintain release create-tags typescript bootstrap contracts python sql iac standards tsconfig" in workflow
     )  # sarj-noqa: SARJ402 -- workflow text is the release-policy contract
     assert '--commit "$PUBLISHED_SHA"' in workflow  # sarj-noqa: SARJ402 -- workflow text is the release-policy contract
+
+
+def test_failed_release_tags_from_its_own_commit_on_main_only() -> None:
+    job = _job("release-tags.yml", "tag-published")
+
+    assert str(job["if"]).split(" && ") == [
+        "github.event.workflow_run.conclusion == 'failure'",
+        "github.event.workflow_run.head_branch == 'main'",
+        "github.event.workflow_run.head_repository.full_name == github.repository",
+    ]
+    assert job["permissions"] == {"actions": "read", "contents": "write"}
+    assert _steps("release-tags.yml", "tag-published")[-1]["env"] == {
+        "GH_TOKEN": "${{ github.token }}",
+        "RELEASE_RUN_ID": "${{ github.event.workflow_run.id }}",
+        "RELEASE_RUN_ATTEMPT": "${{ github.event.workflow_run.run_attempt }}",
+        "PUBLISHED_SHA": "${{ github.event.workflow_run.head_sha }}",
+    }
+
+
+def test_every_publish_job_is_named_after_its_release_target() -> None:
+    document: object = yaml.safe_load((REPO_ROOT / ".github/workflows/release.yml").read_text())  # pyright: ignore[reportAny] -- narrow the workflow parser boundary.
+    assert is_object_mapping(document)
+    jobs = document["jobs"]
+    assert is_object_mapping(jobs)
+    published = {str(name).removeprefix("publish-") for name in jobs if str(name).startswith("publish-")}
+
+    assert published == set(RELEASE_TARGETS)
+    assert all("name" not in _job("release.yml", f"publish-{target}") for target in published)
+
+
+@pytest.mark.parametrize(
+    ("conclusions", "unlisted", "tagged"),
+    [
+        ({"publish-python": "success", "publish-iac": "success", "publish-standards": "failure"}, "", "python iac"),
+        ({"publish-python": "success", "publish-iac": "success"}, "python", "python iac"),
+        ({"build-python": "success", "publish-python": "failure", "publish-sql": "skipped"}, "", ""),
+        ({"publish-python": "cancelled", "release-safety": "success"}, "", ""),
+    ],
+    ids=("siblings-of-a-failure", "one-package-stays-unlisted", "failed-publication", "cancelled-publication"),
+)
+def test_failed_release_tags_each_package_whose_publish_job_succeeded(
+    tmp_path: Path, conclusions: dict[str, str], unlisted: str, tagged: str
+) -> None:
+    binaries = tmp_path / "bin"
+    binaries.mkdir()
+    jobs = [{"name": name, "conclusion": conclusion} for name, conclusion in conclusions.items()]
+    (tmp_path / "jobs.json").write_text(json.dumps({"total_count": len(jobs), "jobs": jobs}), encoding="utf-8")
+    _write_executable(binaries / "gh", '#!/bin/sh\nprintf "%s\\n" "$@" > gh-called\ncat jobs.json\n')
+    _write_executable(
+        binaries / "uv",
+        '#!/bin/sh\necho "$*" >> uv-called\ncase "$*" in *"create-tags $UNLISTED "*) exit 1 ;; esac\n',
+    )
+
+    completed = subprocess.run(
+        ("bash", str(REPO_ROOT / ".github/scripts/release-tag-published.sh")),
+        cwd=tmp_path,
+        env={
+            "PATH": f"{binaries}:/usr/bin:/bin",
+            "GITHUB_REPOSITORY": "sarj-ai/code-standards",
+            "RELEASE_RUN_ID": "12",
+            "RELEASE_RUN_ATTEMPT": "3",
+            "PUBLISHED_SHA": "publish-sha",
+            "UNLISTED": unlisted,
+        },
+        check=False,
+        timeout=10,
+    )
+
+    assert completed.returncode == int(bool(unlisted))
+    assert "repos/sarj-ai/code-standards/actions/runs/12/attempts/3/jobs" in (tmp_path / "gh-called").read_text()
+    called = tmp_path / "uv-called"
+    commands = called.read_text().splitlines() if called.exists() else []
+    assert [command.split("create-tags ")[1] for command in commands] == [
+        f"{target} --commit publish-sha --attempts 40 --delay-seconds 15" for target in tagged.split()
+    ]
 
 
 def test_maintenance_uses_its_successful_publisher_identity_and_never_rolls_out() -> None:
@@ -640,6 +716,7 @@ def test_release_tag_preflight_rejects_malformed_manifest(tmp_path: Path) -> Non
         "package-skipped",
         "package-rerun",
         "package-missing",
+        "package-list-growing",
     ],
 )
 def test_release_fallback_requires_successful_terminal_ci(tmp_path: Path, filename: str, terminal: str | None) -> None:
@@ -677,7 +754,8 @@ def test_release_fallback_requires_successful_terminal_ci(tmp_path: Path, filena
         jobs.append({"name": "CI complete", "status": "completed", "conclusion": terminal})
     fake_bin = tmp_path / "bin"
     fake_bin.mkdir()
-    _write_executable(fake_bin / "sleep", "#!/bin/sh\nexit 99\n")
+    list_grows = terminal == "package-list-growing"
+    _write_executable(fake_bin / "sleep", f"#!/bin/sh\nexit {0 if list_grows else 99}\n")
     _write_executable(
         fake_bin / "gh",
         f"""
@@ -687,7 +765,10 @@ def test_release_fallback_requires_successful_terminal_ci(tmp_path: Path, filena
             log.write(json.dumps(sys.argv[1:]) + '\\n')
         endpoint = sys.argv[4]
         if endpoint.endswith('/jobs'):
-            print(os.environ['JOBS'])
+            document = json.loads(os.environ['JOBS'])
+            if {list_grows} and open(os.environ['CALLS']).read().count('/jobs') == 1:
+                document['total_count'] += 1
+            print(json.dumps(document))
         elif '/workflows/' in endpoint:
             run = {{'head_sha': os.environ['TARGET_SHA'], 'head_branch': os.environ['TARGET_BRANCH'], 'event': 'push', 'path': '.github/workflows/' + endpoint.split('/workflows/')[1].split('/')[0], 'head_repository': {{'full_name': os.environ['GITHUB_REPOSITORY']}}, 'id': 42, 'run_attempt': 1, 'conclusion': json.loads(os.environ['RUN_CONCLUSION']) if '/ci.yml/' in endpoint else 'success'}}
             wrong_sha = {{**run, 'head_sha': 'b' * 40, 'conclusion': 'success'}}
@@ -723,7 +804,10 @@ def test_release_fallback_requires_successful_terminal_ci(tmp_path: Path, filena
         check=False,
         timeout=10,
     )
-    assert (process.returncode == 0) is (terminal in {"success", "package-success"}), process.stderr
+    assert (process.returncode == 0) is (
+        terminal in {"success", "package-success", "package-list-growing"}
+    ), process.stderr
+    assert ("waiting for the complete job list" in process.stdout) is list_grows
     calls = (tmp_path / "calls.jsonl").read_text().splitlines()
     expected = [
         [
@@ -740,10 +824,13 @@ def test_release_fallback_requires_successful_terminal_ci(tmp_path: Path, filena
         ]
         for workflow in ("repo-ci.yml", "private-refs.yml", "ci.yml")
     ]
-    expected.append(
-        ["api", "--method", "GET", "repos/example/repo/actions/runs/42/attempts/1/jobs", "-f", "per_page=100"]
-    )
-    if terminal in {"success", "package-success", "package-rerun"}:
+    if list_grows:
+        expected.append(expected[-1])
+    jobs_call = ["api", "--method", "GET", "repos/example/repo/actions/runs/42/attempts/1/jobs", "-f", "per_page=100"]
+    expected[3:3] = [jobs_call]
+    if list_grows:
+        expected.append(jobs_call)
+    if terminal in {"success", "package-success", "package-rerun", "package-list-growing"}:
         expected.append(["api", "--method", "GET", "repos/example/repo/actions/runs/42"])
     assert [json.loads(call) for call in calls] == expected
 

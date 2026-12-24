@@ -493,6 +493,7 @@
       "no-literal-key-option-bag",
       "no-literal-secret-version",
       "no-managed-service-account-key",
+      "no-missing-data-without-duration",
       "no-mocked-terraform-test-oracle",
       "no-nested-conditional",
       "no-nullable-boolean-variable",
@@ -1386,7 +1387,8 @@
       "SARJ264",
       "SARJ265",
       "SARJ266",
-      "SARJ267"
+      "SARJ267",
+      "SARJ268"
     ],
     "text": [
       "SARJ300",

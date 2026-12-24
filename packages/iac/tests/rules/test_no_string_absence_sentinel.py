@@ -51,3 +51,25 @@ def test_reports_string_sentinel_locals_and_fallbacks(tmp_path: Path, source: st
     (tmp_path / "main.tf").write_text(source)
 
     assert len(analyze([NoStringAbsenceSentinel.id], [tmp_path / "main.tf"])) == expected
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ('coalesce(var.host, "")', 1),
+        ("coalesce(var.host, null)", 1),
+        ('var.on ? coalesce(module.dns.host, "") : null', 1),
+        ('coalesce(var.host, trimspace(""))', 0),
+        ('coalesce(var.host, "fallback")', 0),
+        ("coalesce(var.hosts, [])", 0),
+        ('try(coalesce(var.host, var.other), "")', 0),
+        ('try(coalesce(var.host, ""), "none")', 0),
+        ('can(regex("^a", coalesce(var.host, "")))', 0),
+        ('[can(var.host), coalesce(var.host, "")]', 1),
+        ('coalesce(try(var.host, ""), "fallback")', 0),
+    ],
+)
+def test_reports_coalesce_arguments_that_never_apply(tmp_path: Path, value: str, expected: int) -> None:
+    (tmp_path / "main.tf").write_text(f"locals {{\n  a = {value}\n}}\n")
+
+    assert len(analyze([NoStringAbsenceSentinel.id], [tmp_path / "main.tf"])) == expected

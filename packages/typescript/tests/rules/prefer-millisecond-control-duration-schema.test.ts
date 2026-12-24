@@ -59,6 +59,7 @@ RULE_TESTER.run("prefer-millisecond-control-duration-schema", rule, {
   invalid: [
     { name: "supports quoted direct object factory imports", code: 'import { "object" as shape, "number" as numeric } from "zod"; const Schema = shape({ timeout_seconds: numeric() });', errors: [ERROR] },
     { name: "supports quoted direct strict object factory imports", code: 'import { "strictObject" as shape, "number" as numeric } from "zod/v4"; const Schema = shape({ timeout_seconds: numeric() });', errors: [ERROR] },
+    { name: "reports an integer check in seconds", code: zod("const Schema = z.object({ timeout_seconds: z.number().check(z.int()).positive() });"), errors: [ERROR] },
     {
       name: "reports the documented seconds field",
       filename: "src/request.ts",

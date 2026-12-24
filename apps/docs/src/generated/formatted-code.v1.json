@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "11a2aed4852485fc1d40b26d94f7d54bb86408d83153c13c4f9511bf1be53189",
+  "cliSha256": "7c8fa50739e4f9261113c422f93e9d0692dd62b3ba8c2ae7c6ef31c53fec5a2d",
   "formatterVersions": {
     "prettier": "3.10.2",
     "prettierPluginSh": "0.20.2",
@@ -1512,6 +1512,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-missing-data-without-duration": {
+      "sourceSha256": "728a8da3521eb34d8a3c035e3b478f04b733d80dc1b072b22d6d30f0975f5890",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_monitoring_alert_policy\" \"job_failed\" {\n  conditions {\n    condition_threshold {\n      filter   = \"metric.type = 1\"\n      duration = \"600s\"\n\n      evaluation_missing_data = \"EVALUATION_MISSING_DATA_INACTIVE\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "ten-minutes",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Missing data handling on a condition that must hold for ten minutes"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_monitoring_alert_policy\" \"job_failed\" {\n  conditions {\n    condition_threshold {\n      filter   = \"metric.type = 1\"\n      duration = \"0s\"\n\n      evaluation_missing_data = \"EVALUATION_MISSING_DATA_INACTIVE\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "zero-duration",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Missing data handling on a zero duration fails at apply"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-mocked-terraform-test-oracle": {
       "sourceSha256": "4018f9ac7d3cde04b42d231a08091be4fcc144e872f6fca5d4376451123f4b6e",
       "examples": [
@@ -2298,8 +2334,23 @@
       "optionsSchemaSource": null
     },
     "iac:no-string-absence-sentinel": {
-      "sourceSha256": "77d35d3a3fd5eaf0e26a7b9451ec788c69c6ad8f8ad8dfc72d6a7eab7ce1d97c",
+      "sourceSha256": "2ad9ac358145de4e1e21883b0013af4fdfce481fde36a025d0192927d4a9eb83",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  registry = coalesce(module.access.bucket_name, \"\")\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "empty-coalesce-fallback",
+          "outcome": "reject",
+          "scenarioId": "coalesce",
+          "title": "Report a coalesce() fallback that never applies"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -2344,6 +2395,21 @@
           "outcome": "accept",
           "scenarioId": "counted-output",
           "title": "Export a counted resource attribute as null when the instance is absent"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  registry = coalesce(module.access.bucket_name, \"${var.project}-registry\")\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "real-coalesce-fallback",
+          "outcome": "accept",
+          "scenarioId": "coalesce",
+          "title": "Give coalesce() a fallback it can return"
         },
         {
           "expectedCount": 1,
@@ -2777,7 +2843,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-unused-module-inputs": {
-      "sourceSha256": "13f0a7144fd0b556c7d5084a5c146aae4a1184323cdf2ab328ff221a221a4112",
+      "sourceSha256": "6ed54e43f01e8501f77baaaa9bb8d1a5be0bda0257d5cc51e90ddcae7ee43ee7",
       "examples": [
         {
           "expectedCount": 1,
@@ -2837,7 +2903,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-unused-module-outputs": {
-      "sourceSha256": "ce594f498517fc8b06a5775126c9e0893c38daa4c7daa0e679965b3692943732",
+      "sourceSha256": "e9ea07020a48437786ec76138eb3dabcfe54d0169fa07b37180acbe8ff6fa841",
       "examples": [
         {
           "expectedCount": 0,
@@ -2889,8 +2955,38 @@
       "optionsSchemaSource": null
     },
     "iac:optional-resource-reference": {
-      "sourceSha256": "65f1403b391903eb5f2993c63adb315c5b28edd1c3e1e97919bb85f04d58a703",
+      "sourceSha256": "87b7d8f758d0f3d75c45e259c9be1bba287d5bb8268da2859333f8f4d4fd262c",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"cache\" {\n  type    = object({ bucket = string })\n  default = null\n}\n\nlocals {\n  bucket = try(var.cache.bukcet, null)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "guarded-input-field",
+          "outcome": "reject",
+          "scenarioId": "input",
+          "title": "try() hides a misspelled field"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"routes\" {\n  type    = map(object({ drain_seconds = number }))\n  default = {}\n}\n\noutput \"drain\" {\n  value = try(var.routes[\"api\"].drain_secnods, 300)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "guarded-map-field",
+          "outcome": "reject",
+          "scenarioId": "map",
+          "title": "try() hides a misspelled field of an entry that exists"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -2905,6 +3001,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "try() hides more than the missing module"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"routes\" {\n  type    = map(object({ drain_seconds = number }))\n  default = {}\n}\n\noutput \"drain\" {\n  value = lookup(var.routes, \"api\", { drain_seconds = 300 }).drain_seconds\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "lookup-map-field",
+          "outcome": "accept",
+          "scenarioId": "map",
+          "title": "terraform validate checks the field after lookup()"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "variable \"cache\" {\n  type    = object({ bucket = string })\n  default = null\n}\n\nlocals {\n  bucket = one(var.cache[*].bucket)\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "splat-input-field",
+          "outcome": "accept",
+          "scenarioId": "input",
+          "title": "terraform validate checks the field after a splat"
         },
         {
           "expectedCount": 0,
@@ -6109,7 +6235,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-duplicate-type-declaration": {
-      "sourceSha256": "20f386ae4b5cabbfc7804b18bc3ffbea96705e3186bf32a7204406f964cbb0b1",
+      "sourceSha256": "9f5561b7666d8988534d92dc5eb4b44a70f38c2ad5892343b4c3632db5a9f057",
       "examples": [
         {
           "expectedCount": 1,
@@ -10359,7 +10485,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allow\": {\n      \"description\": \"Regular-expression sources matched against the filename. Replaces the defaults.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"basePath\": {\n      \"description\": \"Static application URL base path without query strings, fragments or parent segments.\",\n      \"pattern\": \"^/(?!$)(?!.*[?#])(?!(?:.*/)?\\\\.\\\\.?(?:/|$))(?:[^/]+/)*[^/]+$\",\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-raw-history-search-manipulation": {
-      "sourceSha256": "e15b5140a70c11820101151e40e88d79afa91abc6a0010147795a3c3fc9b8961",
+      "sourceSha256": "8ad078f28985d175f50fceb74c065cf0b1b5114f86a7f40a2787bb971bdd2000",
       "examples": [
         {
           "expectedCount": 0,
@@ -10385,7 +10511,7 @@
           "files": [
             {
               "path": "package.json",
-              "source": "{ \"private\": true, \"dependencies\": { \"@tanstack/react-router\": \"1.0.0\" } }\n"
+              "source": "{ \"private\": true, \"dependencies\": { \"react-router\": \"7.0.0\" } }\n"
             },
             {
               "path": "src/routes/calls.tsx",
@@ -10397,7 +10523,7 @@
           "id": "raw-history-replace",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "Do not bypass TanStack Router with window.history.replaceState"
+          "title": "Do not bypass React Router with window.history.replaceState"
         }
       ],
       "optionsSchemaSource": null
@@ -11495,7 +11621,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-rsc-sequential-data-waterfalls": {
-      "sourceSha256": "74a0525f9128034e3903449b1dd910d839d787ee797df4edbf30aafb7766b32a",
+      "sourceSha256": "506f2d9fbb92fef0e2ec0df6ecd2fb994c4edbfae34dcc19347755a60a5b2939",
       "examples": [
         {
           "expectedCount": 0,
@@ -11517,7 +11643,7 @@
           "files": [
             {
               "path": "src/app/calls/page.tsx",
-              "source": "export default async function CallsPage({\n  searchParams,\n}: {\n  searchParams: Promise<{ q?: string }>;\n}) {\n  const params = await searchParams;\n  const pageSize = await getSavedPageSize();\n  return <main data-size={pageSize}>{params.q}</main>;\n}\n"
+              "source": "export default async function CallsPage() {\n  const calls = await listCalls();\n  const agents = await listAgents();\n  return <main data-calls={calls.length}>{agents.length}</main>;\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -15437,7 +15563,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-logical-tailwind-utilities": {
-      "sourceSha256": "d70c984e7ee3e3b4535a3360d31f13c38d7edca4177d999c9a137aacbe0800b2",
+      "sourceSha256": "3f5cd9c73d4de3238d5d4cfae255d4104cabd5270e0153d15086e24a6671a389",
       "examples": [
         {
           "expectedCount": 0,
@@ -20475,7 +20601,7 @@
       "optionsSchemaSource": null
     },
     "python:duplicate-module-helper": {
-      "sourceSha256": "a05f90ac5e320c33f4c99ffac1dd541901028f6838a30dd3ba24b8823757b2f3",
+      "sourceSha256": "e2479515e699ed94600cedcd907433d5cd7c031f70311b922651c34c76b9d80e",
       "examples": [
         {
           "expectedCount": 1,
@@ -21563,7 +21689,7 @@
       "optionsSchemaSource": null
     },
     "python:no-analytical-aggregation-in-postgres-store": {
-      "sourceSha256": "6da681c83978e0d17fb746b005a1a856c8afdd50695d74ac755d2cfb14eac9d0",
+      "sourceSha256": "342b29b8f310fe101e3a33dedd81d91a894e5dc51ec3120c74ecf0516d4622eb",
       "examples": [
         {
           "expectedCount": 0,
@@ -22139,7 +22265,7 @@
       "optionsSchemaSource": null
     },
     "python:no-broad-keyword-capture": {
-      "sourceSha256": "ea8ced4ec90241da699d160708c5b879cba5c6020dcf4876792dc9d05104f1a8",
+      "sourceSha256": "78ace9888a8396774c57b5199a87ad6882d31de38344346cc048b2ef40867489",
       "examples": [
         {
           "expectedCount": 1,
@@ -24679,7 +24805,7 @@
       "optionsSchemaSource": null
     },
     "python:no-erased-enum-argument": {
-      "sourceSha256": "888e84d8f30d7c537f96f578c97a5d1bef6c6ab599fe813fce5d1714424ec75d",
+      "sourceSha256": "e60152ec7a9a5572b3ea7ffd6409dd307a1720b0c33fd467e4b79fcd5f477647",
       "examples": [
         {
           "expectedCount": 2,
@@ -31153,7 +31279,7 @@
       "optionsSchemaSource": null
     },
     "python:no-transport-error-text-in-log": {
-      "sourceSha256": "cfe670c846c7f422ce755558a9a4cf8c4b7820a084ef1cafc17590ed0720e553",
+      "sourceSha256": "a985a67a923b8f41f0d92236936e3efdec2680cd4379881f57f869f78c1aaee5",
       "examples": [
         {
           "expectedCount": 0,
@@ -34033,7 +34159,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-immutable-module-constant": {
-      "sourceSha256": "af99e322536b369bd35ef233ddcc6cbc7399e6bc9cd1425a8de098701f2db376",
+      "sourceSha256": "a6ca78fc5a26e62db032c1372ee2189d1b797fe75ec9aaac94c292e87c249769",
       "examples": [
         {
           "expectedCount": 1,
@@ -34055,7 +34181,7 @@
           "files": [
             {
               "path": "settings.py",
-              "source": "from typing import Final\n\nif voice_enabled:\n    TOOL_LABELS: Final[dict[str, str]] = dict.fromkeys((\"call\", \"transfer\"), \"Voice\")\n"
+              "source": "from collections.abc import Mapping\nfrom typing import Final\n\nif voice_enabled:\n    TOOL_LABELS: Final[Mapping[str, str]] = dict.fromkeys((\"call\", \"transfer\"), \"Voice\")\n"
             }
           ],
           "fixedFiles": [],
@@ -34085,7 +34211,7 @@
           "files": [
             {
               "path": "settings.py",
-              "source": "from typing import Final\n\nROLE_LABELS: Final[dict[str, str]] = {\"admin\": \"Administrator\"}\n"
+              "source": "from collections.abc import Mapping\nfrom typing import Final\n\nROLE_LABELS: Final[Mapping[str, str]] = {\"admin\": \"Administrator\"}\n"
             }
           ],
           "fixedFiles": [],
@@ -34093,7 +34219,7 @@
           "id": "immutable-module-mapping",
           "outcome": "accept",
           "scenarioId": "keyed-values",
-          "title": "Final dictionary binding used for keyed values"
+          "title": "Final read-only mapping used for keyed values"
         },
         {
           "expectedCount": 1,
@@ -34471,7 +34597,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-match-assert-never": {
-      "sourceSha256": "53fcc2b9bccab9d64f8b5f9b3f38aae94466e1de6f3cc083165edc58874dcba0",
+      "sourceSha256": "56f46d4f1a92022e4c562d525791939e0d54808b7e80a5217991f1565e94e641",
       "examples": [
         {
           "expectedCount": 1,
@@ -35398,7 +35524,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-named-literal-alias": {
-      "sourceSha256": "835df2e43d958bebd837a28417ac4d67b44be29aea95f488f88de6295fa4d5a7",
+      "sourceSha256": "7ecdfdafb0e1e3c6cb179bb68225fabf5bddedbd70cc6587c4d6257c4ca7247f",
       "examples": [
         {
           "expectedCount": 2,
@@ -35708,7 +35834,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-nominal-id-types": {
-      "sourceSha256": "1aa7281ef72c8fe7b9477abbe9461298e279a981cd292b97bcc035bfa9709588",
+      "sourceSha256": "fe33303965bee61a6629d5124c30d719af589ddae1cb7c01c96b9799d8167f22",
       "examples": [
         {
           "expectedCount": 1,
@@ -37559,7 +37685,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-runtime-validation": {
-      "sourceSha256": "fd6a48cdae5909315cd001825f53216a397391ebb70c3afd470f0981af055210",
+      "sourceSha256": "48a5191414827608c74d9e6a5961d219709dddf84293c5d868410df7a085e021",
       "examples": [
         {
           "expectedCount": 1,
@@ -42208,7 +42334,7 @@
       "optionsSchemaSource": null
     },
     "sql:clickhouse-single-statement-migration": {
-      "sourceSha256": "fbde1bf596110e681c7b9c4435178843989d67842a7ac22415f7db9fc08bcfc7",
+      "sourceSha256": "54e74e1bc5b2642c7d6c5a5f61776e4b536e747659c70a22efc8359be1ad0b80",
       "examples": [
         {
           "expectedCount": 1,

@@ -87,6 +87,11 @@ ruleTester({ cwd: root }).run("no-erased-zod-number-domain", rule, {
     },
     {
       filename: at,
+      code: `${head}const CheckedLineSchema = z.object({ lineId: z.string(), seatCount: z.number().check(z.int()), label: z.string() });\n`,
+      errors: [{ messageId: "erasedDomain", data: { field: "seatCount", missing: "lower bound", schema: "zLineSummary" } }],
+    },
+    {
+      filename: at,
       code: `${head}const FloatLineSchema = z.object({ lineId: z.string(), seatCount: z.float32(), label: z.string() });\n`,
       errors: [{ messageId: "erasedDomain", data: { field: "seatCount", missing: "integer and lower bound", schema: "zLineSummary" } }],
     },

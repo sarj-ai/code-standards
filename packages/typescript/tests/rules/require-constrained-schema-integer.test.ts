@@ -30,6 +30,7 @@ TESTER.run("require-constrained-schema-integer", rule, {
     { name: "string version domain", code: "import { z } from 'zod'; const S = z.object({ version: z.string() });" },
     { name: "version zero origin", code: "import { z } from 'zod'; const S = z.object({ version: z.number().int().min(0) });" },
     { name: "explicit named lower bound", code: "import { z } from 'zod'; const S = z.object({ limit: z.number().int().min(MINIMUM_LIMIT) });" },
+    { name: "other checks may own the domain", code: "import { z } from 'zod'; const S = z.object({ limit: z.number().check(z.int(), z.gte(1)), offset: z.int().check(z.gte(0)) });" },
     { name: "transform owns domain", code: "import { z } from 'zod'; const S = z.object({ limit: z.number().transform(decodeLimit) });" },
     { name: "generated artifact", filename: "src/options.generated.ts", code: UNCONSTRAINED_LIMIT_EXAMPLE },
     { name: "standalone wrapped constrained integer", code: "import { z } from 'zod/v4'; const S = z.strictObject({ limit: z.optional(z.int().positive()), timeoutMs: z.nullable(z.number().nonnegative()) });" },
@@ -55,6 +56,7 @@ TESTER.run("require-constrained-schema-integer", rule, {
     { name: "negative fractional elapsed seconds", code: "import { z } from 'zod'; const S = z.object({ averageDurationSeconds: z.number().gt(-1).nullish() });", errors: [{ messageId: "constrainNonNegative" }] },
     ...[
       ["unbounded integer", "import { z } from 'zod'; const S = z.object({ version: z.int() });"],
+      ["unbounded integer check", "import { z } from 'zod'; const S = z.object({ limit: z.number().check(z.int('Whole number')) });"],
       ["fractional positive", "import { z } from 'zod'; const S = z.object({ limit: z.number().positive() });"],
       ["zero limit", "import { z } from 'zod'; const S = z.object({ limit: z.number().int().nonnegative() });"],
       ["zero page", "import { z } from 'zod'; const S = z.object({ page: z.number().int().nonnegative() });"],

@@ -52,12 +52,44 @@ ruleTester().run("no-rsc-sequential-data-waterfalls", rule, {
       filename: "src/app/batch-calls/create/page.tsx",
       code: "export default async function Page({ searchParams }: { searchParams: Promise<{ id?: string }> }) { const { id } = await searchParams; const scenarioId = typeof id === 'string' && id.length > 0 ? id : null; const scenario = await getScenario(scenarioId); return <div>{scenario.name}</div>; }",
     },
+    {
+      name: "request value already held by Next.js followed by one read",
+      filename: "src/app/calls/page.tsx",
+      code: "export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string>> }) { const sp = await searchParams; const pageSize = await getSavedPageSize(); return <div>{sp.q}{pageSize}</div>; }",
+    },
+    {
+      name: "route params followed by one read in GET handler",
+      filename: "src/app/api/items/[id]/route.ts",
+      code: "export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) { try { const { id } = await params; const svcs = await Services.forRequest(); return Response.json(await svcs.get(id)); } catch { return Response.json({}, { status: 500 }); } }",
+    },
+    {
+      name: "headers, props.params and cookies around one read",
+      filename: "src/app/calls/[id]/page.tsx",
+      code: "export default async function Page(props: { params: Promise<{ id: string }> }) { const h = await headers(); const { id } = await props.params; const item = await getItem(id); const jar = await cookies(); return <div>{h.get('x')}{item.name}{jar.size}</div>; }",
+    },
+    {
+      name: "params taken from an earlier read keep the dependency",
+      filename: "src/app/calls/page.tsx",
+      code: "export default async function Page() { const link = await getLink(); const { id } = await link.params; const item = await getItem(id); return <div>{item.name}</div>; }",
+    },
   ],
   invalid: [
     {
-      name: "two independent awaits in page.tsx",
+      name: "two independent reads after an instant request value",
       filename: "src/app/calls/page.tsx",
-      code: "export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string>> }) { const sp = await searchParams; const pageSize = await getSavedPageSize(); return <div>{sp.q}{pageSize}</div>; }",
+      code: "export default async function Page({ searchParams }: { searchParams: Promise<Record<string, string>> }) { const sp = await searchParams; const calls = await listCalls(sp.q); const agents = await listAgents(); return <div>{calls.length}{agents.length}</div>; }",
+      errors: [{ messageId: "sequentialWaterfall", column: 190 }],
+    },
+    {
+      name: "two independent reads with an instant request value between them",
+      filename: "src/app/calls/page.tsx",
+      code: "export default async function Page() { const calls = await listCalls(); const jar = await cookies(); const agents = await listAgents(jar.get('org')?.value); return <div>{calls.length}{agents.length}</div>; }",
+      errors: [{ messageId: "sequentialWaterfall" }],
+    },
+    {
+      name: "independent awaits in GET route handler inside try block",
+      filename: "src/app/api/items/route.ts",
+      code: "export async function GET() { try { const items = await listItems(); const totals = await getTotals(); return Response.json({ items, totals }); } catch { return Response.json({}, { status: 500 }); } }",
       errors: [{ messageId: "sequentialWaterfall" }],
     },
     {
@@ -70,12 +102,6 @@ ruleTester().run("no-rsc-sequential-data-waterfalls", rule, {
       name: "independent awaits in TanStack Router loader",
       filename: "src/routes/dashboard.ts",
       code: "export const Route = createRoute({ loader: async ({ context }) => { const a = await context.queryClient.fetchQuery(q1); const b = await context.queryClient.fetchQuery(q2); return { a, b }; } });",
-      errors: [{ messageId: "sequentialWaterfall" }],
-    },
-    {
-      name: "independent awaits in GET route handler inside try block",
-      filename: "src/app/api/items/[id]/route.ts",
-      code: "export async function GET(_req: Request, { params }: { params: Promise<{ id: string }> }) { try { const { id } = await params; const svcs = await Services.forRequest(); return Response.json(await svcs.get(id)); } catch { return Response.json({}, { status: 500 }); } }",
       errors: [{ messageId: "sequentialWaterfall" }],
     },
     {
@@ -111,7 +137,7 @@ ruleTester().run("no-rsc-sequential-data-waterfalls", rule, {
     {
       name: "independent awaits separated by pure synchronous const binding",
       filename: "src/app/batch-calls/create/page.tsx",
-      code: "export default async function Page({ searchParams }: { searchParams: Promise<{ id?: string }> }) { const { id } = await searchParams; const currentId = typeof id === 'string' && id.length > 0 ? id : null; const svcs = await Services.forRequest(); return <div data-id={currentId}>{svcs.name}</div>; }",
+      code: "export default async function Page() { const { id } = await getSelection(); const currentId = typeof id === 'string' && id.length > 0 ? id : null; const svcs = await Services.forRequest(); return <div data-id={currentId}>{svcs.name}</div>; }",
       errors: [{ messageId: "sequentialWaterfall" }],
     },
   ],

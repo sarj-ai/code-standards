@@ -19,7 +19,7 @@ import { getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
 import { parseModuleSource } from "./_shadcn-project.js";
 import { packageGeneratedFiles } from "./no-copied-generated-enum.js";
-import { unwrapZodFieldWrappers, zodExtensionShape, zodObjectFields, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
+import { unwrapZodFieldWrappers, zodExtensionShape, zodMethodName, zodObjectFields, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
 
 const NAME = "no-erased-zod-number-domain";
 const ZOD_IMPORT = /\bfrom\s*["']zod(?:\/[\w-]+)?["']/u;
@@ -377,7 +377,7 @@ export default defineRule({
         const numericFields: { readonly name: string; readonly property: ESTree.ObjectProperty; readonly own: Domain }[] = [];
         for (const { name, property } of fields) {
           const chain = zodSchemaChain(unwrapZodFieldWrappers(property.value, context.sourceCode), context.sourceCode);
-          const own = chain === null ? null : chainDomain(chain.factory, chain.methods.map((method) => method.name));
+          const own = chain === null ? null : chainDomain(chain.factory, chain.methods.map((method) => zodMethodName(method, context.sourceCode)));
           if (own !== null && (!own.integer || !own.lower || !own.upper)) {
             numericFields.push({ name, property, own });
           }

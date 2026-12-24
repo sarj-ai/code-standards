@@ -12,7 +12,7 @@ import { findVariable, getPropertyName } from "../utils/static-string.js";
 const NAME = "no-raw-history-search-manipulation";
 const HISTORY_METHODS: ReadonlySet<string> = new Set(["pushState", "replaceState"]);
 const GLOBAL_ROOTS: ReadonlySet<string> = new Set(["window", "globalThis", "self"]);
-const UNOBSERVING_ROUTERS: ReadonlySet<string> = new Set(["@tanstack/react-router", "react-router", "react-router-dom"]);
+const UNOBSERVING_ROUTERS: ReadonlySet<string> = new Set(["react-router", "react-router-dom"]);
 
 function importsPagesRouter(program: ESTree.Program): boolean {
   return program.body.some(statement => statement.type === "ImportDeclaration" && statement.source.value === "next/router");
@@ -55,13 +55,13 @@ export default defineRule({
   meta: {
     type: "suggestion",
     docs: {
-      description: "Update the URL through TanStack Router, React Router or the Next.js pages router instead of calling history.pushState or history.replaceState.",
+      description: "Update the URL through React Router or the Next.js pages router instead of calling history.pushState or history.replaceState.",
       url: docsUrl(NAME),
     },
     schema: [],
     messages: {
       noRawHistoryManipulation:
-        "Do not mutate the URL directly with `history.{{method}}`: this module's router does not observe native history writes. Navigate through the router (`useNavigate` in TanStack Router or React Router, `useRouter` from `next/router`) so route state stays synchronized.",
+        "Do not mutate the URL directly with `history.{{method}}`: this module's router does not observe native history writes. Navigate through the router (`useNavigate` in React Router, `useRouter` from `next/router`) so route state stays synchronized.",
     },
   },
   createOnce(context) {

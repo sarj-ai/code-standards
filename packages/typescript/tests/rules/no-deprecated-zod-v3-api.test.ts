@@ -8,11 +8,11 @@ it.each([
   { value: "bad", message: "ZodNumber" },
   { value: 1.5, message: "ZodNumberFormat" },
 ])("preserves the numeric schema observed by the error callback for $value", ({ value, message }) => {
-  const schema = z.object({ count: z.number().check(z.int()) });
+  const schema = z.object({ amount: z.number().check(z.int()) });
 
-  expect(schema.safeParse({ count: value }, { error: (issue) => issue.inst?.constructor.name })).toMatchObject({
+  expect(schema.safeParse({ amount: value }, { error: (issue) => issue.inst?.constructor.name })).toMatchObject({
     success: false,
-    error: { issues: [{ path: ["count"], message }] },
+    error: { issues: [{ path: ["amount"], message }] },
   });
 });
 

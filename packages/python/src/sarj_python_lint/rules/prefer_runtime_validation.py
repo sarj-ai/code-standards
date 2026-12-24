@@ -37,7 +37,7 @@ class PreferRuntimeValidation(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Warns on import-proven typing/typing_extensions TypeGuard return annotations, including quoted annotations and stable module type aliases. This is an architecture preference even when a particular guard correctly validates its result.",
-            "Shadowed or mutated imports, dynamic namespaces, wildcard imports, generated/vendor files and unresolved imported application aliases abstain. Boolean predicates and TypeIs are outside this policy; existing guard correctness rules still check unsafe narrowing.",
+            "Shadowed or mutated imports, wildcard imports, generated/vendor files and unresolved imported application aliases abstain. Runtime namespace access such as vars() does not, because type checkers read the annotation statically. Boolean predicates and TypeIs are outside this policy; existing guard correctness rules still check unsafe narrowing.",
             "No automatic rewrite: validated values, boolean predicates and rejecting parsers have different APIs and error behavior. Runtime validation must actually inspect or construct the accepted value.",
         ),
         examples={
@@ -66,7 +66,7 @@ class PreferRuntimeValidation(Rule):
         if "TypeGuard" not in context.symbol_source or context.tree is None or context.generated:
             return []
         facts = AnnotationOrigins(context)
-        if facts.provenance.wildcard or facts.provenance.dynamic_namespace:
+        if facts.provenance.wildcard:
             return []
         return [
             Diagnostic(

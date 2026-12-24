@@ -12,7 +12,7 @@ import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { getPropertyName } from "../utils/static-string.js";
-import { unwrapZodFieldWrappers, zodExtensionShape, zodFactory, zodObjectShape } from "./_zod-schema.js";
+import { unwrapZodFieldWrappers, zodExtensionShape, zodFactory, zodMethodName, zodObjectShape } from "./_zod-schema.js";
 
 const NAME = "prefer-millisecond-control-duration-schema";
 
@@ -69,7 +69,8 @@ function isNumericSchema(input: Node, sourceCode: SourceCode): boolean {
   const callee = unwrapExpression(node.callee);
   if (callee.type !== "MemberExpression") return false;
   const method = getPropertyName(callee);
-  return method !== null && NUMERIC_REFINEMENTS.has(method) && isNumericSchema(callee.object, sourceCode);
+  return method !== null && NUMERIC_REFINEMENTS.has(zodMethodName({ name: method, call: node }, sourceCode)) &&
+    isNumericSchema(callee.object, sourceCode);
 }
 
 export default defineRule({

@@ -166,21 +166,26 @@ class _LazyScopeSources(Mapping[str, NominalSource]):
         return len(self._scope.sources)
 
 
-def _role_identifier_patterns(role: str) -> tuple[re.Pattern[bytes] | None, re.Pattern[str]] | None:
+@dataclass(frozen=True, slots=True)
+class _RoleIdentifier:
+    letters: str
+    raw: re.Pattern[bytes] | None
+    text: re.Pattern[str]
+
+
+def _role_identifier(role: str) -> _RoleIdentifier | None:
     parts = [token for token in role.lower().split("_") if token]
     if not parts:
         return None
     pattern = "_*".join(re.escape(part) for part in parts)
     text_re = re.compile(rf"\b_*{pattern}_*\b", re.IGNORECASE)
-    bytes_re = re.compile(pattern.encode("ascii"), re.IGNORECASE) if all(part.isascii() for part in parts) else None
-    return bytes_re, text_re
+    if not role.isascii():
+        return _RoleIdentifier("", None, text_re)
+    return _RoleIdentifier("".join(parts), re.compile(pattern.encode("ascii"), re.IGNORECASE), text_re)
 
 
-def _source_matches_role_identifier(
-    source: NominalSource, patterns: tuple[re.Pattern[bytes] | None, re.Pattern[str]]
-) -> bool:
-    bytes_re, text_re = patterns
-    return source.raw_matches_regex(bytes_re, text_re)
+def _source_matches_role_identifier(source: NominalSource, role: _RoleIdentifier) -> bool:
+    return source.may_name(role.letters) and source.raw_matches_regex(role.raw, role.text)
 
 
 _LAZY_ROLE_FULL_THRESHOLD = 64
@@ -224,7 +229,7 @@ class _LazyStringRoles(Mapping[str, "tuple[StringDomain, ...]"]):
         if len(self._cache) >= _LAZY_ROLE_FULL_THRESHOLD:
             self._full = _canonical_string_roles(self._valid_sources())
             return self._full.get(role, ())
-        if (patterns := _role_identifier_patterns(role)) is None:
+        if (identifier := _role_identifier(role)) is None:
             self._cache[role] = ()
             return ()
         found: list[StringDomain] = []
@@ -232,7 +237,7 @@ class _LazyStringRoles(Mapping[str, "tuple[StringDomain, ...]"]):
             source = candidate.effective
             if (
                 not (source.raw_contains_any(("Literal",)) or source.raw_contains_all(("enum", "Enum")))
-                or not _source_matches_role_identifier(source, patterns)
+                or not _source_matches_role_identifier(source, identifier)
                 or (candidate.is_valid is not None and not candidate.is_valid(candidate.original))
             ):
                 continue
@@ -295,14 +300,14 @@ class _LazyValidatedRoles(Mapping[str, "_ValidatedDomain"]):
         if len(self._cache) >= _LAZY_ROLE_FULL_THRESHOLD:
             self._full = _canonical_validated_roles_from_sources(self._valid_sources(), self._nominal_roles)
             return self._full.get(role)
-        if (patterns := _role_identifier_patterns(role)) is None:
+        if (identifier := _role_identifier(role)) is None:
             self._cache[role] = None
             return None
         options: list[_ValidatedDomain | None] = []
         for candidate in self._candidates:
             source = candidate.effective
             if (
-                not _source_matches_role_identifier(source, patterns)
+                not _source_matches_role_identifier(source, identifier)
                 or self._scope.get(candidate.module) is not candidate.original
             ):
                 continue
@@ -430,7 +435,7 @@ class PreferNominalIdTypes(ProjectRule):
             "Plural `*_ids` record fields and owned parameters receive a warning when a raw collection element carrier erases the unique project NewType for the matching singular `*_id` role. The element carrier and distribution visibility must match; validated aliases, test, script and tool code are excluded.",
             "An unbounded record field receives advisory type evidence when one importable refinement with the same carrier has at least five votes from fields with its exact name, twice the bare declarations and at least 80 percent of the typed votes. Test, script, adapter and settings records are excluded. Outside a validation boundary, the annotation documents the domain.",
             "Fields of Pydantic models, dataclasses, NamedTuples and TypedDicts are errors when their bare str, int or UUID annotation erases a project type for that field name: a NewType, or an Annotated alias with a validator or pattern, whose snake-case name equals the field name, or else the one such type that other fields and parameters of that exact name already use when both names end in the same two role tokens. Private nominal types only apply in their declaring module. The index spans every analyzed project module; test and script modules neither declare nor use project types, ambiguous names abstain, and settings models, test and script code and fields already reported for another reason are skipped. Scripts often mirror third-party payloads whose ids only share a name with a project type, such as an identity provider's connector_id. Length- or range-only aliases are refinements, not identities, and do not count.",
-            "For these record fields, a type from another package of the repository is ignored when nothing links the two packages. Their manifests must be static and must not reach each other or a shared repository package through runtime, optional or group dependencies, and the owning package must not import the other one. The report stays if any pyproject.toml of the repository has no readable [project] table, if a package has only a setuptools manifest, or if a Poetry or legacy development dependency table is on the way.",
+            "For these record fields, a type from another package of the repository is ignored when nothing links the two packages. Their manifests must be static and must not reach each other or a shared repository package through runtime, optional or group dependencies, and the owning package must not import the other one. The report stays if any pyproject.toml of the repository has neither a readable [project] table nor a uv workspace table, if a package has only a setuptools manifest, or if a Poetry or legacy development dependency table is on the way.",
             "A NewType over str leaves the JSON schema and accepted wire values unchanged, so models that mirror LLM structured output or an external payload still use the nominal type. A validating alias such as a normalizing phone-number type changes the input a field accepts; that is the intent, but it is a behaviour change, so there is no automatic rewrite.",
         ),
         examples={

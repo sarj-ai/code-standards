@@ -285,3 +285,61 @@ def test_wrong_commit_verification_tag_fails_closed(tmp_path: Path) -> None:
             checker=lambda _requirement: True,
             tag_verifier=reject_wrong_commit,
         )
+
+
+@pytest.mark.parametrize("changed", [True, False])
+def test_tagged_version_that_the_index_lists_late_is_not_rebuilt_from_changed_files(
+    tmp_path: Path, *, changed: bool
+) -> None:
+    _manifests(tmp_path)
+    calls: list[tuple[str, ...]] = []
+
+    def runner(
+        argv: tuple[str, ...],
+        *,
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+    ) -> ProcessResult:
+        calls.append(argv)
+        if argv[1] == "diff" and changed:
+            raise ProcessFailureError(argv, 1)
+        return ProcessResult(0, "")
+
+    pending = pending_release_targets(
+        tmp_path,
+        before="before",
+        after="after",
+        runner=runner,
+        checker=lambda requirement: requirement.name != "code-standards",
+        tag_verifier=lambda *_args, **_kwargs: (),
+    )
+
+    reference = "refs/tags/standards-v1.0.0"
+    assert pending["standards"] is not changed
+    assert [call[:5] for call in calls] == [
+        ("git", "fetch", "--quiet", "origin", f"{reference}:{reference}"),
+        ("git", "diff", "--quiet", reference, "after"),
+    ]
+    assert "packages/standards/pyproject.toml" in calls[-1]
+
+
+def test_unreadable_tag_comparison_fails_closed(tmp_path: Path) -> None:
+    _manifests(tmp_path)
+
+    def runner(
+        argv: tuple[str, ...],
+        *,
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+    ) -> ProcessResult:
+        raise ProcessFailureError(argv, 128)
+
+    with pytest.raises(ProcessFailureError):
+        pending_release_targets(
+            tmp_path,
+            before="before",
+            after="after",
+            runner=runner,
+            checker=lambda _requirement: False,
+            tag_verifier=lambda *_args, **_kwargs: (),
+        )

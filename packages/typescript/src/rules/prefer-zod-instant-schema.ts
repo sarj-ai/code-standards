@@ -4,7 +4,7 @@ import { defineRule } from "../types.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import {
-  ZOD_FIELD_WRAPPERS, unwrapZodFieldWrappers, zodExtensionShape, zodObjectFields, zodObjectShape, zodSchemaChain,
+  ZOD_FIELD_WRAPPERS, unwrapZodFieldWrappers, zodExtensionShape, zodMethodName, zodObjectFields, zodObjectShape, zodSchemaChain,
 } from "./_zod-schema.js";
 
 const NAME = "prefer-zod-instant-schema";
@@ -50,7 +50,7 @@ export default defineRule({
           if (STRING_FACTORIES.has(chain.factory) && chain.methods.every(({ name: method }) => method !== "brand" && PLAIN_STRING_CHECKS.has(method))) {
             context.report({ node: property, messageId: "stringInstant", data: { field: name } });
           } else if (NUMERIC_FACTORIES.has(chain.factory) &&
-            chain.methods.every(({ name: method }) => method !== "brand" && NUMERIC_CHECKS.has(method))) {
+            chain.methods.every((method) => method.name !== "brand" && NUMERIC_CHECKS.has(zodMethodName(method, context.sourceCode)))) {
             context.report({ node: property, messageId: "numericInstant", data: { field: name } });
           }
         }

@@ -29,7 +29,7 @@ def test_documented_examples() -> None:
     verify_native_rule(ClickhouseSingleStatementMigration, analyze)
 
 
-def test_replay_multi_statement_up_and_down_sections_report_warning(tmp_path: Path) -> None:
+def test_replay_multi_statement_up_and_down_sections_report_errors(tmp_path: Path) -> None:
     migrations = _setup_root(tmp_path)
     first = migrations / "001_audit_log.sql"
     first.write_text(
@@ -55,10 +55,10 @@ def test_replay_multi_statement_up_and_down_sections_report_warning(tmp_path: Pa
     findings = analyze([ClickhouseSingleStatementMigration.id], [first, second])
 
     assert [(item.path.name, item.line, item.code, item.severity) for item in findings] == [
-        ("001_audit_log.sql", 3, "SARJ142", DefaultLevel.WARNING),
-        ("001_audit_log.sql", 6, "SARJ142", DefaultLevel.WARNING),
-        ("002_rollup.sql", 3, "SARJ142", DefaultLevel.WARNING),
-        ("002_rollup.sql", 6, "SARJ142", DefaultLevel.WARNING),
+        ("001_audit_log.sql", 3, "SARJ142", DefaultLevel.ERROR),
+        ("001_audit_log.sql", 6, "SARJ142", DefaultLevel.ERROR),
+        ("002_rollup.sql", 3, "SARJ142", DefaultLevel.ERROR),
+        ("002_rollup.sql", 6, "SARJ142", DefaultLevel.ERROR),
     ]
 
 
@@ -80,6 +80,39 @@ def test_semicolons_inside_literals_and_comments_do_not_split_statement(tmp_path
     )
 
     assert analyze([ClickhouseSingleStatementMigration.id], [migration]) == []
+
+
+@pytest.mark.parametrize(
+    ("section", "expected_lines"),
+    [
+        ("ALTER TABLE t MODIFY COMMENT $note$first; second$note$;\n", []),
+        ("ALTER TABLE t MODIFY COMMENT $$first; second$$;\nSELECT 1;\n", [3]),
+        ("# first; second\n#! third; fourth\nSELECT 1;\n", []),
+        ("SELECT 1; # done\nSELECT 2;\n", [3]),
+        ("/* outer; /* inner; */ still; */\nSELECT 1;\n", []),
+        ("/* outer; /* inner; */ still; */\nSELECT 1;\nSELECT 2;\n", [4]),
+        ("/* reads products/*.sql */\nSELECT 1;\nSELECT 2;\n", [4]),
+        ("// first; second\nSELECT 1; // done\n", []),
+        ("SELECT 1; // done\nSELECT 2;\n", [3]),
+        ("SELECT \N{LEFT SINGLE QUOTATION MARK}a;b\N{RIGHT SINGLE QUOTATION MARK};\n", []),
+        ("SELECT \N{LEFT DOUBLE QUOTATION MARK}a;b\N{RIGHT DOUBLE QUOTATION MARK};\nSELECT 1;\n", [3]),
+        (
+            "SELECT \N{LEFT SINGLE QUOTATION MARK}a; b\\\N{RIGHT SINGLE QUOTATION MARK};\nSELECT 1;\n",
+            [3],
+        ),
+        ("SELECT \N{LEFT SINGLE QUOTATION MARK}a;\nSELECT 2;\n", [3]),
+        ("SELECT a$x$b;\nSELECT a$x$c;\n", [3]),
+    ],
+)
+def test_only_separators_outside_comments_and_literals_end_a_statement(
+    tmp_path: Path, section: str, expected_lines: list[int]
+) -> None:
+    migration = _setup_root(tmp_path) / "001.sql"
+    migration.write_text(f"-- migrate:up transaction:false\n{section}", encoding="utf-8")
+
+    findings = analyze([ClickhouseSingleStatementMigration.id], [migration])
+
+    assert [item.line for item in findings] == expected_lines
 
 
 def test_abstains_without_dbmate_markers(tmp_path: Path) -> None:

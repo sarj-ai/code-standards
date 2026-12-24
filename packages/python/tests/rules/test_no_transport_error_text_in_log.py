@@ -23,6 +23,20 @@ async def push(client: httpx.AsyncClient, payload: dict[str, str]) -> None:
         response.raise_for_status()
 """
 _CASE_PATH = Path("sync/contacts.py")
+_DIRECT_LOGS = frozenset(
+    {
+        "log-str",
+        "log-f-string",
+        "log-bare-name",
+        "log-keyword-repr",
+        "tuple-member",
+        "imported-name",
+        "unrelated-suppression",
+        "urllib3-handler",
+        "httpcore-handler",
+        "too-many-redirects",
+    }
+)
 
 
 def _case(
@@ -272,7 +286,7 @@ CASES = (
 def test_labeled_cases(case: EvaluationCase) -> None:
     findings = NoTransportErrorTextInLog().check(_CASE_PATH, case.source)
     assert len(findings) == (1 if case.expected is ExpectedOutcome.MATCH else 0)
-    expected_severity = Severity.ERROR if case.case_id == "log-str" else Severity.WARNING
+    expected_severity = Severity.ERROR if case.case_id in _DIRECT_LOGS else Severity.WARNING
     assert all(finding.severity is expected_severity and not finding.fixes for finding in findings)
 
 
@@ -301,6 +315,16 @@ def test_labeled_cases(case: EvaluationCase) -> None:
             "    except httpx.HTTPError as exc:\n        str = sanitize\n        logger.warning('failed', error=str(exc))\n",
             Severity.WARNING,
             id="shadowed-builtin",
+        ),
+        pytest.param(
+            "    except httpx.HTTPError as exc:\n        repr = sanitize\n        logger.warning(f'failed: {repr(exc)}')\n",
+            Severity.WARNING,
+            id="shadowed-repr",
+        ),
+        pytest.param(
+            "    except httpx.HTTPError as exc:\n        logger.warning(f'failed: {str(exc)}')\n",
+            Severity.ERROR,
+            id="f-string-of-str",
         ),
         pytest.param(
             "    except* httpx.HTTPError as exc:\n        logger.warning('failed', error=str(exc))\n",
@@ -334,6 +358,69 @@ def test_response_body_of_local_http_call() -> None:
     assert (
         finding.line == _RESPONSE_BODY.splitlines().index('        logger.error("lookup failed: %s", reply.text)') + 1
     )
+
+
+_CLASS_CLIENT = """\
+import httpx
+
+
+class Client:
+    def __init__(self, base_url: str) -> None:
+        self._client: httpx.AsyncClient | None = None
+
+    async def open(self) -> None:
+        self._client = httpx.AsyncClient()
+
+    async def request(self, method: str, path: str) -> None:
+        response = await self._client.request(method, path)
+        raise RuntimeError(response.text[:200])
+"""
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        pytest.param("", "", 1, id="annotated-optional"),
+        pytest.param("self._client: httpx.AsyncClient | None = None", "self._client = None", 1, id="created-later"),
+        pytest.param(
+            "class Client:\n", "class Client:\n    _client: httpx.AsyncClient\n\n", 1, id="class-body-annotation"
+        ),
+        pytest.param("self._client = httpx.AsyncClient()", "self._client = connect()", 1, id="annotation-decides"),
+        pytest.param("response.text[:200]", "str(response.status_code)", 0, id="status-only"),
+        pytest.param("self._client.request", "self._parser.request", 0, id="other-attribute"),
+    ],
+)
+def test_response_body_from_client_held_by_class(old: str, new: str, expected: int) -> None:
+    findings = NoTransportErrorTextInLog().check(_CASE_PATH, _CLASS_CLIENT.replace(old, new) if old else _CLASS_CLIENT)
+    assert [finding.severity for finding in findings] == [Severity.WARNING] * expected
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        "self._client = connect()",
+        "self._client = self._other = connect()",
+        "self._client, self._other = connect(), 1",
+        "self._client = httpx.AsyncClient",
+        "self._client = base_url or httpx.AsyncClient()",
+        "with connect() as self._client:\n            pass",
+    ],
+)
+def test_attribute_that_can_hold_another_object_is_ignored(assignment: str) -> None:
+    source = _CLASS_CLIENT.replace("self._client: httpx.AsyncClient | None = None", assignment)
+    assert NoTransportErrorTextInLog().check(_CASE_PATH, source) == []
+
+
+@pytest.mark.parametrize("annotation", ["httpx.AsyncClient", "httpx.AsyncClient | None"])
+def test_response_body_from_injected_client(annotation: str) -> None:
+    source = _CLASS_CLIENT.replace("base_url: str", f"client: {annotation}").replace(
+        "self._client: httpx.AsyncClient | None = None", "self._client = client or httpx.AsyncClient()"
+    )
+    assert len(NoTransportErrorTextInLog().check(_CASE_PATH, source)) == 1
+    source = source.replace("client or httpx.AsyncClient()", "client")
+    assert len(NoTransportErrorTextInLog().check(_CASE_PATH, source)) == 1
+    source = source.replace("self._client = client\n", "client = wrap(client)\n        self._client = client\n")
+    assert NoTransportErrorTextInLog().check(_CASE_PATH, source) == []
 
 
 def test_body_of_unrelated_object_is_ignored() -> None:

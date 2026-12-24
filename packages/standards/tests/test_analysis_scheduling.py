@@ -17,8 +17,13 @@ from sarj_standards.libs.diagnostics import (
 )
 from sarj_standards.libs.linting import scheduling
 from sarj_standards.libs.linting.analysis import report_from_tools
+from sarj_standards.libs.linting.external import analyze_external
 from sarj_standards.libs.linting.process import (
     ProcessCancelledError,
+    ProcessCapabilities,
+    ProcessOutput,
+    ProcessRequest,
+    RequestExecutor,
     current_cancellation,
     initialize_process_cancellation,
 )
@@ -53,54 +58,75 @@ def test_two_jobs_overlap_groups_without_reordering_results(tmp_path: Path) -> N
     assert [report.name for report in reports] == ["native", "external"]
 
 
-def test_repository_group_uses_first_available_worker(tmp_path: Path) -> None:
-    started = Barrier(2, timeout=5)
-    external_finished = Event()
-    repository_finished = Event()
+def test_repository_group_overlaps_both_groups_and_reports_last(tmp_path: Path) -> None:
+    started = Barrier(3, timeout=5)
 
-    def native() -> tuple[ToolReport, ...]:
-        started.wait()
-        assert repository_finished.wait(timeout=5)
-        return (ToolReport("native", Completion.COMPLETE),)
+    def group(name: str) -> AnalyzeGroup:
+        def analyze() -> tuple[ToolReport, ...]:
+            started.wait()
+            return (ToolReport(name, Completion.COMPLETE),)
 
-    def external() -> tuple[ToolReport, ...]:
-        started.wait()
-        external_finished.set()
-        return (ToolReport("external", Completion.COMPLETE),)
+        return analyze
 
-    def repository() -> tuple[ToolReport, ...]:
-        assert external_finished.is_set()
-        repository_finished.set()
-        return (ToolReport("repo-standards", Completion.COMPLETE),)
-
-    reports = analyze_groups(tmp_path, native, external, jobs=2, repository=repository)
+    reports = analyze_groups(tmp_path, group("native"), group("external"), jobs=2, repository=group("repo-standards"))
     assert [report.name for report in reports] == ["native", "external", "repo-standards"]
 
 
-def test_fatal_group_failure_prevents_repository_dispatch(tmp_path: Path) -> None:
-    started = Barrier(2, timeout=5)
-    repository_started = Event()
+def test_fatal_group_failure_cancels_repository_group(tmp_path: Path) -> None:
+    started = Barrier(3, timeout=5)
+    stopped: list[bool] = []
 
     def native() -> tuple[ToolReport, ...]:
         started.wait()
         message = "native analysis stopped"
         raise LookupError(message)
 
-    def external() -> tuple[ToolReport, ...]:
+    def cancelled() -> tuple[ToolReport, ...]:
         started.wait()
         cancellation = current_cancellation()
         assert cancellation is not None
-        assert cancellation.wait(timeout=5)
-        return ()
-
-    def repository() -> tuple[ToolReport, ...]:
-        repository_started.set()
+        stopped.append(cancellation.wait(timeout=5))
         return ()
 
     with pytest.raises(LookupError, match="native analysis stopped"):
-        analyze_groups(tmp_path, native, external, jobs=2, repository=repository)
+        analyze_groups(tmp_path, native, cancelled, jobs=2, repository=cancelled)
 
-    assert not repository_started.is_set()
+    assert stopped == [True, True]
+
+
+def test_react_doctor_overlaps_source_tools_and_reports_last(tmp_path: Path) -> None:
+    source = tmp_path / "fixture.sh"
+    source.write_text("#!/bin/sh\nprintf fixture\n", encoding="utf-8")
+    (tmp_path / "package.json").write_text('{"dependencies": {"react": "19.2.8"}}', encoding="utf-8")
+    started = Barrier(2, timeout=5)
+
+    def execute(request: ProcessRequest) -> ProcessOutput:
+        assert request.cancellation is not None
+        if request.argv[1:] == ("--version",):
+            started.wait()
+            return ProcessOutput(0, "version: 0.11.0\n", "")
+        if request.argv[0] == "shellcheck":
+            return ProcessOutput(0, '{"comments": []}', "")
+        started.wait()
+        return ProcessOutput(0, '{"complete": true, "diagnostics": []}', "")
+
+    def external() -> tuple[ToolReport, ...]:
+        return analyze_external(
+            (str(source),),
+            root=tmp_path,
+            trust="trusted",
+            runner=RequestExecutor(execute, ProcessCapabilities()),
+            capabilities=frozenset({"shellcheck", "react-doctor"}),
+            include_react_doctor=True,
+            force_react_doctor=True,
+            parallel=True,
+        )
+
+    reports = analyze_groups(tmp_path, tuple, external, jobs=2)
+    assert [(report.name, report.completion) for report in reports] == [
+        ("shellcheck", Completion.COMPLETE),
+        ("react-doctor", Completion.COMPLETE),
+    ]
 
 
 def test_one_job_completes_native_before_starting_external(tmp_path: Path) -> None:

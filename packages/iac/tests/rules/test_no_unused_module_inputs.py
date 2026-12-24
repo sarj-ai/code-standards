@@ -68,6 +68,11 @@ def test_native_unused_declarations_and_public_interfaces_are_not_duplicated() -
     assert _findings(_sources(), internal=()) == set()
 
 
+def test_folder_entry_covers_the_inputs_of_called_modules() -> None:
+    sources = {f"infra/{path}": source for path, source in _sources().items()}
+    assert _findings(sources, internal=("infra/**",)) == {"config"}
+
+
 def test_transitive_forwarding_and_multiple_roots() -> None:
     sources = _sources('module "leaf" {\n source = "./leaf"\n config = var.config\n}\n')
     sources["child/leaf/main.tf"] = 'variable "config" { type = string }\nlocals { unused = var.config }\n'

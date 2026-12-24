@@ -18,15 +18,17 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._sql import sql_string_value
 from sarj_python_lint.rules._transactional_sql import (
+    fills_template,
     forwarded_postgres_queries,
     pattern_match_signal,
     query_signal,
     transactional_queries,
+    unparsed_signal,
 )
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sqlglot import exp
 
@@ -151,6 +153,7 @@ class NoAnalyticalAggregationInPostgresStore(Rule):
         limitations=(
             "Statically recoverable SQL in non-test, non-generated Python modules with native PostgreSQL, MySQL, or SQLite imports is analyzed, regardless of filename. The historical SARJ020 identifier is retained.",
             "Keyword fields of an import-proven psycopg.sql.SQL template's .format() are filled with SQL() string-constant fragments, directly or through an unambiguous, unmutated binding. Templates may also be literals or reached through one unambiguous, unmutated binding to a string constant or SQL() of a string constant. The filled template is analyzed at the use site, including writes whose RETURNING fields contain the SELECT. A fragment or template that is reported on its own stays unfilled at the use site.",
+            "Composed Psycopg SQL that does not parse until its fields are filled, such as a CTE list or a WHERE clause spliced into a t-string, is checked by its tokens: SELECT DISTINCT, GROUP BY, a deduplicating set operation, or an unquoted, unqualified built-in aggregate call. A template or fragment already reported where it is filled is not reported again. Strings outside SQL() and t-strings abstain.",
             "A same-class method can forward an import-proven SQL() template with a literal or uniquely bound string to an unmutated helper parameter. Named-field composition is analyzed at each proven caller, with native PostgreSQL execution evidence required in mixed-backend modules.",
             "Every parsed SELECT DISTINCT (including DISTINCT ON), deduplicating UNION/INTERSECT/EXCEPT, GROUP BY, and built-in SQL aggregate is reported, including temporary-table AS queries, CTEs, nested writes, windowed aggregates, identity-bounded queries, and LIMIT queries. ALL set operations remain valid. This deliberately replaces the former reporting-size thresholds.",
             "A single imported backend owns module SQL. Resolvable first-party query contracts and re-exports retain their native analytical-provider evidence. Mixed backend modules require a direct query sink on a source-proven native connection or annotated parameter; unresolved receivers and separately bound queries abstain.",
@@ -158,7 +161,7 @@ class NoAnalyticalAggregationInPostgresStore(Rule):
             "SQLite multi-argument MIN/MAX and MySQL ANY_VALUE retain their scalar semantics; PostgreSQL ANY_VALUE remains an aggregate.",
             "PostgreSQL pg_catalog aggregates and lowercase quoted built-ins retain native identity. Unknown schemas and distinct quoted uppercase PostgreSQL function names abstain. Executing EXPLAIN ANALYZE is analyzed; plan-only EXPLAIN and unsupported PostgreSQL EXPLAIN options abstain.",
             "PostgreSQL LIKE, ILIKE, SIMILAR TO and regex match operators (~, ~*, and their NOT forms) are reported in recovered queries and in string arguments to import-proven psycopg.sql.SQL constructors, which is how search filters are usually composed. A prefix-anchored constant pattern is not exempt. Bitwise NOT (unary ~) and regex functions such as regexp_match are not reported.",
-            "Dynamic SQL grammar, ORM expression trees, unknown wrappers, user-defined aggregates, and malformed SQL are not inferred. No automatic datastore migration is safe.",
+            "Other dynamic SQL grammar, ORM expression trees, unknown wrappers, user-defined aggregates, and malformed SQL are not inferred. No automatic datastore migration is safe.",
         ),
         examples={
             "postgres-reporting-rollup": RuleExample(
@@ -246,16 +249,23 @@ class NoAnalyticalAggregationInPostgresStore(Rule):
             return []
         findings: dict[tuple[int, int], str] = {}
         operational: list[TransactionalQuery] = []
+        reported: list[str] = []
+        unparsed: dict[TransactionalQuery, str] = {}
         for candidate in transactional_queries(context):
             if (signal := query_signal(candidate.sql, dialect=candidate.dialect)) is not None:
                 findings[candidate.node.lineno, candidate.node.col_offset] = _aggregate_message(signal)
+                reported.append(candidate.sql)
                 continue
             operational.append(candidate)
+            if (signal := unparsed_signal(candidate)) is not None:
+                unparsed[candidate] = signal
             if candidate.dialect == "postgres" and (operator := pattern_match_signal(candidate.sql)) is not None:
                 findings[candidate.node.lineno, candidate.node.col_offset] = _pattern_message(operator)
         for forwarded in forwarded_postgres_queries(operational, context):
             if (signal := query_signal(forwarded.sql)) is not None:
                 findings.setdefault((forwarded.node.lineno, forwarded.node.col_offset), _aggregate_message(signal))
+                reported.append(forwarded.sql)
+        findings.update(_unfilled_findings(unparsed, reported))
         for fragment in _psycopg_sql_fragments(context):
             if (operator := pattern_match_signal(fragment.value)) is not None:
                 findings.setdefault((fragment.node.lineno, fragment.node.col_offset), _pattern_message(operator))
@@ -263,6 +273,16 @@ class NoAnalyticalAggregationInPostgresStore(Rule):
             Diagnostic(path=path, line=line, col=col + 1, code=self.code, severity=Severity.ERROR, message=message)
             for (line, col), message in sorted(findings.items())
         ]
+
+
+def _unfilled_findings(
+    unparsed: Mapping[TransactionalQuery, str], reported: Sequence[str]
+) -> dict[tuple[int, int], str]:
+    return {
+        (query.node.lineno, query.node.col_offset): _aggregate_message(signal)
+        for query, signal in unparsed.items()
+        if not any(fills_template(query.sql, sql) for sql in reported)
+    }
 
 
 _TEMPLATE_SQL = re.compile(r"\b(?:SELECT|WHERE|AND|OR|I?LIKE|SIMILAR\s+TO)\b")

@@ -646,6 +646,18 @@ _CASES = (
         "import typing as t\nfrom typing import final as marker\ndef require_room(function):\n def wrapper(*, room: str):\n  return function(room=room)\n return wrapper\nt.final = require_room\n@marker\ndef start(**kwargs: object):\n return kwargs\n",
         ExpectedOutcome.MATCH,
     ),
+    EvaluationCase(
+        "constructor-drops-keywords",
+        Language.PYTHON,
+        "class Client(Base):\n def __init__(self, room: str, **kwargs: object) -> None:\n  super().__init__(room)\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "override-constructor",
+        Language.PYTHON,
+        "from typing import override\nclass Client(Base):\n @override\n def __init__(self, **kwargs: object) -> None:\n  super().__init__(**kwargs)\n",
+        ExpectedOutcome.MATCH,
+    ),
     EvaluationCase("malformed", Language.PYTHON, "def f(**:\n"),
 )
 
@@ -666,6 +678,7 @@ def test_labeled_contract_cases(case: EvaluationCase) -> None:
             "dynamic-attribute-api",
             "known-override-contract",
             "known-extensions-override",
+            "override-constructor",
             "runtime-keyword-hook",
         }
         else Severity.ERROR

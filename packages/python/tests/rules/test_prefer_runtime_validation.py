@@ -40,6 +40,11 @@ CASES = (
         "from typing import TypeGuard, TypeAlias\nGuard: TypeAlias = TypeGuard[str]\ndef f(value: object) -> Guard: return isinstance(value, str)",
         1,
     ),
+    (
+        "runtime-namespace-read",
+        "from typing import TypeGuard\ndef f(value: object) -> TypeGuard[str]: return isinstance(value, str)\nvars(f)",
+        1,
+    ),
     ("generic", "from typing import TypeGuard\ndef f[T](value: object) -> TypeGuard[T]: return check(value)", 1),
     (
         "nested",

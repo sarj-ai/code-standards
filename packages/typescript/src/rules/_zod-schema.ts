@@ -71,6 +71,14 @@ export interface ZodMethod {
   readonly call: ESTree.CallExpression;
 }
 
+/** The method's name, or `int` for `.check(z.int())`, which enforces the same domain. */
+export function zodMethodName({ name, call }: ZodMethod, source: Readonly<SourceCode>): string {
+  const [argument, ...rest] = call.arguments;
+  if (name !== "check" || argument === undefined || rest.length > 0) return name;
+  const check = unwrapExpression(argument);
+  return check.type === "CallExpression" && zodFactory(check.callee, source) === "int" ? "int" : name;
+}
+
 export interface ZodSchemaChain {
   readonly factory: string;
   readonly base: ESTree.CallExpression;
