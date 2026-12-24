@@ -795,7 +795,7 @@ class _FunctionAnalyzer:
             and (owner := self._expression_origin(node.func.value, state)) is not None
         ):
             return owner
-        if called is None or called[:1].isupper() or not node.args:
+        if called is None or called.lstrip("_")[:1].isupper() or not node.args:
             return None
         lending_pool = self._expression_origin(node.args[0], state)
         return lending_pool if lending_pool is _Origin.INJECTED else None

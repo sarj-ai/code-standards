@@ -426,6 +426,7 @@ def test_follows_a_connection_that_a_helper_lends_from_an_injected_pool(subtests
         ("one_trip_read(self.name, self.pool)", False),
         ("JobRunner(self.pool)", False),
         ("jobs.JobRunner(self.pool)", False),
+        ("_JobRunner(self.pool)", False),
     ):
         with subtests.test(opened):
             extracted = extract_sql_literals(Path("store.py"), template.replace("OPENED", opened))
