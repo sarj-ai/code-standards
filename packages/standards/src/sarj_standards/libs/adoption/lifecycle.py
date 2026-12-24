@@ -437,7 +437,7 @@ def oxfmt_write_commands(root: Path, paths: Sequence[str]) -> list[Command]:
 
     projects: dict[Path, list[str]] = {}
     for path in paths:
-        if Path(path).suffix.lower() in oxfmt.NEVER_FORMATTED_SUFFIXES:
+        if not oxfmt.may_format(Path(path)):
             continue
         project = oxfmt.project_for(Path(path), root)
         if project is not None:

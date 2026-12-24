@@ -46,7 +46,7 @@ FORMAT_EXTENSIONS: Final = frozenset({
     "cjs", "css", "cts", "gql", "graphql", "gs", "handlebars", "hbs", "htm", "html", "js", "json", "json5", "jsonc",
     "jsx", "less", "markdown", "md", "mdx", "mjs", "mts", "pcss", "scss", "toml", "ts", "tsx", "vue", "yaml", "yml",
 })  # fmt: skip
-NEVER_FORMATTED_SUFFIXES: Final = frozenset({
+_NEVER_FORMATTED_SUFFIXES: Final = frozenset({
     ".bash", ".hcl", ".kt", ".kts", ".py", ".pyi", ".sh", ".sql", ".swift", ".tf", ".tfvars", ".zsh",
 })  # fmt: skip
 _PRETTIER_EXTENSIONS: Final = FORMAT_EXTENSIONS - {"gs", "toml"}
@@ -190,10 +190,16 @@ def reports(
         elif not _overlaps_selection(project, operands):
             operands.setdefault(owner, set()).add(owner)
     for owner, paths in sorted(operands.items()):
-        scoped = sorted(path for path in paths if not _covered_by_other_owner(path, owner, operands))
+        scoped = sorted(
+            path for path in paths if may_format(path) and not _covered_by_other_owner(path, owner, operands)
+        )
         if scoped:
             results.append(_report(scoped, owner, root=root, runner=runner, trust=trust))
     return results
+
+
+def may_format(path: Path) -> bool:
+    return path.suffix.lower() not in _NEVER_FORMATTED_SUFFIXES or path.is_dir()
 
 
 def _missing_config(project: Path, root: Path) -> ToolReport:
