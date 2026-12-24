@@ -126,7 +126,8 @@ class CoreIAC:
         for entry in gone:
             if entry.path not in deleted or (entry.path in final and entry not in parse(entry.path, final[entry.path])):
                 continue
-            if (target := follow(entry)) is None or not relocated(target):
+            target = follow(entry)
+            if not (self._retired_after_move(entry, parse) if target is None else relocated(target)):
                 message = f"guarded file is missing: {entry.path}; merge the removal of its guards before deleting it"
                 raise ValueError(message)
         return GuardContracts(self.root, found & recorded, relocated)
@@ -327,27 +328,37 @@ class CoreIAC:
         return candidate.exists() or candidate.is_symlink()
 
     def _follow_relocations(self, entry: GuardContract) -> GuardContract | None:
+        try:
+            return next((target for target in self._relocations(entry) if self._present(target)), None)
+        except ValueError, TypeError, OSError, subprocess.SubprocessError, UnicodeDecodeError:
+            return None
+
+    def _retired_after_move(self, entry: GuardContract, parse: _ParseContracts) -> bool:
+        for target in self._relocations(entry):
+            if self._exists(target.path):
+                return target not in parse(target.path, self._read_file(target.path))
+            final = self._sources_before_deletion([target.path])
+            if target.path in final and target not in parse(target.path, final[target.path]):
+                return True
+        return False
+
+    def _relocations(self, entry: GuardContract) -> Iterator[GuardContract]:
         from sarj_iac_lint.guard_contracts import relocated_contract  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
 
         seen = {entry}
         current = entry
         for _ in range(_MAX_RELOCATIONS):
-            try:
-                evidence = self._removal_evidence(current)
-                target = (
-                    None
-                    if evidence is None
-                    else relocated_contract(current, evidence.before, evidence.after, evidence.directories)
-                )
-                if target is None or target in seen:
-                    return None
-                if self._present(target):
-                    return target
-            except ValueError, TypeError, OSError, subprocess.SubprocessError, UnicodeDecodeError:
-                return None
+            evidence = self._removal_evidence(current)
+            target = (
+                None
+                if evidence is None
+                else relocated_contract(current, evidence.before, evidence.after, evidence.directories)
+            )
+            if target is None or target in seen:
+                return
+            yield target
             seen.add(target)
             current = target
-        return None
 
     def _removal_evidence(self, entry: GuardContract) -> _Evidence | None:
         if not self._git("rev-parse", "--verify", "--quiet", "HEAD", absent_ok=True):

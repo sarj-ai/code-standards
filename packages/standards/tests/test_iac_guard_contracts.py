@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, override
 import pytest
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.guard_contracts import GuardContracts, contracts_for_source, verify_sources
+from sarj_iac_lint.rule_base import DefaultLevel
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks
 
 from sarj_standards.api import AnalysisMode, Standards
@@ -21,7 +22,7 @@ from sarj_standards.libs.typed_containers import is_object_list, is_object_mappi
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from sarj_iac_lint.guard_contracts import GuardContract
@@ -763,11 +764,13 @@ _INPUT = 'variable "approved" {\n  type = bool\n}\n'
 _MOVED = "moved {\n  from = terraform_data.protected\n  to   = module.app.terraform_data.protected\n}\n"
 
 
-def _adopted(root: Path, source: str = _ORIGINAL) -> None:
+def _adopted(root: Path, source: str = _ORIGINAL, *, others: Mapping[str, str] | None = None) -> None:
     _git(root, "init", "--quiet", "--template=", "--initial-branch=main")
-    (root / "main.tf").write_text(source)
+    sources = {"main.tf": source, **(others or {})}
+    for path, text in sources.items():
+        (root / path).write_text(text)
     _commit(root, "Original guards")
-    manifest = CoreIAC(root).initialize(["main.tf"], original_revision=_git(root, "rev-parse", "HEAD"))
+    manifest = CoreIAC(root).initialize(tuple(sources), original_revision=_git(root, "rev-parse", "HEAD"))
     (root / CONTRACT_PATH).write_text(manifest, newline="\n")
     (root / ".sarj-standards.toml").write_text(
         Manifest(
@@ -833,6 +836,14 @@ def _findings(root: Path, path: str, *, staged: bool = False) -> list[str]:
     assert policy is not None
     file = root / path
     return [item.code for item in NoTerraformGuardBlocks(policy).check(file, file.read_text())]
+
+
+def _errors(root: Path, path: str, *, staged: bool = False) -> list[str]:
+    policy = CoreIAC(root, staged=staged).prepare()
+    assert policy is not None
+    file = root / path
+    found = NoTerraformGuardBlocks(policy).check(file, file.read_text())
+    return [item.code for item in found if item.severity is DefaultLevel.ERROR]
 
 
 @pytest.mark.parametrize("state", ["worktree", "staged", "committed"])
@@ -1043,6 +1054,94 @@ def test_a_guard_cannot_return_in_another_file_after_its_file_is_deleted(tmp_pat
     _commit(tmp_path, "Bring the guard back elsewhere")
 
     assert "SARJ222" in _findings(tmp_path, "other.tf")
+
+
+_VALIDATED = """variable "replicas" {
+  type = number
+  validation {
+    condition     = var.replicas > 0
+    error_message = "Require a positive replica count."
+  }
+}
+"""
+
+
+@pytest.mark.parametrize("state", ["worktree", "staged", "committed"])
+@pytest.mark.parametrize("source", [_VALIDATED, _ORIGINAL], ids=["variable", "resource"])
+@pytest.mark.parametrize("remaining", ["", _INPUT, None], ids=["emptied", "kept", "deleted"])
+def test_guard_follows_its_block_to_another_file_of_the_module(
+    tmp_path: Path, source: str, remaining: str | None, state: str
+) -> None:
+    _adopted(tmp_path, source)
+    (tmp_path / "variables.tf").write_text(source)
+    if remaining is None:
+        (tmp_path / "main.tf").unlink()
+    else:
+        (tmp_path / "main.tf").write_text(remaining.replace("approved", "other"))
+    if state == "staged":
+        _git(tmp_path, "add", "--all")
+    elif state == "committed":
+        _commit(tmp_path, "Move the block")
+
+    assert "SARJ222" not in _errors(tmp_path, "variables.tf", staged=state == "staged")
+
+
+def test_guard_follows_its_block_into_a_recorded_file(tmp_path: Path) -> None:
+    _adopted(tmp_path, _VALIDATED, others={"variables.tf": _VALIDATED.replace("replicas", "nodes")})
+    (tmp_path / "variables.tf").write_text(_VALIDATED.replace("replicas", "nodes") + _VALIDATED)
+    (tmp_path / "main.tf").unlink()
+
+    assert not _errors(tmp_path, "variables.tf")
+
+
+@pytest.mark.parametrize("change", ["condition", "message", "owner", "kept-copy", "other-module", "override"])
+def test_a_guard_that_did_not_only_change_its_file_is_new(tmp_path: Path, change: str) -> None:
+    _adopted(tmp_path, _VALIDATED)
+    source, path, remaining = _VALIDATED, "variables.tf", ""
+    match change:
+        case "condition":
+            source = source.replace("> 0", "> 1")
+        case "message":
+            source = source.replace("positive", "large")
+        case "owner":
+            source = source.replace('variable "replicas"', 'variable "nodes"')
+        case "kept-copy":
+            remaining = 'variable "replicas" {\n  type = number\n}\n'
+        case "other-module":
+            path = "app/variables.tf"
+        case _:
+            remaining, path = 'variable "replicas" {\n  type = number\n}\n', "variables_override.tf"
+    (tmp_path / "app").mkdir()
+    (tmp_path / path).write_text(source)
+    (tmp_path / "main.tf").write_text(remaining)
+    _commit(tmp_path, "Move and change the guard")
+
+    assert _errors(tmp_path, path) == ["SARJ222"]
+
+
+@pytest.mark.parametrize("file_stays", [True, False])
+def test_a_moved_guard_can_be_retired_later(tmp_path: Path, *, file_stays: bool) -> None:
+    _adopted(tmp_path, _VALIDATED)
+    (tmp_path / "main.tf").rename(tmp_path / "inputs.tf")
+    _commit(tmp_path, "Move the block and delete the recorded file")
+    (tmp_path / "inputs.tf").write_text(_INPUT)
+    _commit(tmp_path, "Retire the guard")
+    if not file_stays:
+        (tmp_path / "inputs.tf").unlink()
+        _commit(tmp_path, "Delete the second file")
+
+    assert CoreIAC(tmp_path).prepare() == GuardContracts(tmp_path, frozenset())
+
+
+def test_deleting_the_file_a_guard_moved_to_fails_closed(tmp_path: Path) -> None:
+    _adopted(tmp_path, _VALIDATED)
+    (tmp_path / "main.tf").rename(tmp_path / "inputs.tf")
+    _commit(tmp_path, "Move the block and delete the recorded file")
+    (tmp_path / "inputs.tf").unlink()
+    _commit(tmp_path, "Delete the guarded file")
+
+    with pytest.raises(ValueError, match="merge the removal of its guards"):
+        CoreIAC(tmp_path).prepare()
 
 
 def test_relocation_follows_chained_moves_in_and_out_of_modules(tmp_path: Path) -> None:

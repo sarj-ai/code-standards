@@ -1,10 +1,10 @@
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import json
 from pathlib import Path, PurePosixPath
 import posixpath
 import re
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from sarj_iac_lint._hcl import (
     Attribute,
@@ -51,7 +51,7 @@ class GuardContracts:
         contract = _contract(relative, owner, guard)
         if contract in self.entries:
             return True
-        return owner.type == "resource" and self.relocations is not None and self.relocations(contract)
+        return self.relocations is not None and self.relocations(contract)
 
 
 def relative_tf_path(value: str) -> str:
@@ -97,6 +97,8 @@ def verify_sources(entries: frozenset[GuardContract], sources: Mapping[str, str]
 def relocated_contract(
     contract: GuardContract, before: ModuleSources, after: ModuleSources, evidence_directories: Iterable[str]
 ) -> GuardContract | None:
+    if (moved_to := _other_file_of_module(contract, before, after)) is not None:
+        return moved_to
     if contract.owner[0] != "resource" or len(contract.owner) != _RESOURCE_OWNER_LENGTH:
         return None
     origin = (posixpath.dirname(contract.path), *contract.owner[1:])
@@ -116,6 +118,20 @@ def relocated_contract(
             if carried is not None and _same_inputs(carried.guard, source, target):
                 found.add(carried.contract)
     return found.pop() if len(found) == 1 else None
+
+
+def _other_file_of_module(contract: GuardContract, before: ModuleSources, after: ModuleSources) -> GuardContract | None:
+    directory = posixpath.dirname(contract.path)
+    declared = _paths_declaring(contract.owner, before(directory))
+    found = _paths_declaring(contract.owner, after(directory))
+    if declared != (contract.path,) or len(found) != 1 or found == declared:
+        return None
+    target = replace(contract, path=found[0])
+    return target if target in contracts_for_source(target.path, after(directory)[target.path]) else None
+
+
+def _paths_declaring(owner: tuple[str, ...], sources: Mapping[str, str]) -> tuple[str, ...]:
+    return tuple(found.path for found in _blocks(sources, owner[0]) if (found.block.type, *found.block.labels) == owner)
 
 
 @dataclass(frozen=True, slots=True)
@@ -145,10 +161,7 @@ class _Carried:
     guard: Block
 
 
-type _BlockType = Literal["module", "moved", "resource", "variable"]
-
-
-def _blocks(sources: Mapping[str, str], block_type: _BlockType) -> tuple[_Located, ...]:
+def _blocks(sources: Mapping[str, str], block_type: str) -> tuple[_Located, ...]:
     found: list[_Located] = []
     for path, source in sorted(sources.items()):
         parsed = document_result(source)

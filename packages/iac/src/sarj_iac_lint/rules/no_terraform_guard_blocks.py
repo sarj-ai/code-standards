@@ -64,6 +64,7 @@ class NoTerraformGuardBlocks(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Reviewed immutable existing-guard contracts may preserve exact path, owner, kind, condition and error identities through Core. Unlisted or changed guards retain ERROR; contracts are not baseline debt.",
+            "A contracted guard keeps its contract when its unchanged owner block moves to another file of the same module in one commit; Terraform reads all files of a folder as one module.",
             "Retained contracted variable validations still emit unsuppressible, non-baselineable migration warnings. A prohibited block is detectable even when no safe replacement for its substantive invariant has been established.",
             "Reports variable validation, resource/data/ephemeral lifecycle preconditions and postconditions, output preconditions, and top-level check blocks in .tf files.",
             "Ordinary conditional expressions, count, for_each, provider condition blocks, prevent_destroy and deletion protection are allowed.",
