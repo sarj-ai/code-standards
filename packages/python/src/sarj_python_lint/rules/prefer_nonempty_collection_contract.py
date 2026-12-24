@@ -182,7 +182,8 @@ def _variable_length_collection_params(fn: ast.FunctionDef | ast.AsyncFunctionDe
 
 
 def _can_name_first_argument(annotation: ast.expr) -> bool:
-    return not isinstance(annotation, ast.Starred) and terminal_name(annotation) not in {"args", "Any", "object"}
+    owner = annotation.value if isinstance(annotation, ast.Subscript) else annotation
+    return not isinstance(owner, ast.Starred) and terminal_name(owner) not in {"args", "Any", "object", "Unpack"}
 
 
 def _is_unconstrained_variable_collection(annotation: ast.expr) -> bool:
