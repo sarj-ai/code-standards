@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 _OWNER = re.compile(r"(?P<entity>\w+?)(?:Store|Repository)")
 _WORD_BREAK = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+_IDENTIFIER = re.compile(r"[A-Za-z]\w*")
 _QUALIFIERS = frozenset(
     {"after", "at", "before", "between", "by", "for", "from", "in", "of", "on", "since", "to", "with", "without"}
 )
@@ -81,6 +82,10 @@ class StoreMethodRepeatsEntity(Rule):
                 "reported. `set_`, `is_` and `has_` methods are skipped because their noun usually names a state."
             ),
             (
+                "A method named after the type it returns (`open_run` returning `OpenRun`) is not reported: its first "
+                "word describes the result and is not a verb, so dropping the entity would leave `open`."
+            ),
+            (
                 "Renaming changes callers across the project, so `--fix` never does it. "
                 "`sarj-python-lint rename-store-methods ROOT` plans the renames that the complete Python tree proves "
                 "unambiguous and lists the rest with a reason; add `--write` to apply them."
@@ -125,6 +130,7 @@ class StoreMethodRepeatsEntity(Rule):
             for member in owner.body
             if isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef)
             and (renamed := renamed_method(owner.name, member.name)) is not None
+            and not _names_its_result(member, renamed)
         ]
 
 
@@ -133,8 +139,20 @@ def renamed_method(owner: str, method: str) -> str | None:
     return None if match is None else _renamed(method, _entity_spellings(match["entity"]))
 
 
+def _names_its_result(method: ast.FunctionDef | ast.AsyncFunctionDef, renamed: str) -> bool:
+    if method.returns is None:
+        return False
+    named = method.name.removesuffix(renamed.removeprefix(method.name.split("_")[0]))
+    results = (_words(match.group()) for match in _IDENTIFIER.finditer(ast.unparse(method.returns)))
+    return any(named == "_".join([*words[:-1], last]) for words in results for last in _plural_forms(words[-1]))
+
+
+def _words(name: str) -> list[str]:
+    return [word.lower() for word in _WORD_BREAK.split(name.strip("_")) if word]
+
+
 def _entity_spellings(entity: str) -> frozenset[str]:
-    words = [word.lower() for word in _WORD_BREAK.split(entity.strip("_")) if word]
+    words = _words(entity)
     return frozenset(
         "_".join([*words[start:-1], last]) for start in range(len(words)) for last in _plural_forms(words[-1])
     )
