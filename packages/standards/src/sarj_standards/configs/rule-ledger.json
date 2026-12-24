@@ -485,6 +485,7 @@
       "no-dead-environment-input",
       "no-duplicate-deployment-literal",
       "no-environment-conditional",
+      "no-escaped-json",
       "no-hardcoded-deployment-location",
       "no-ignored-declared-attribute",
       "no-ignored-rendered-file",
@@ -1390,7 +1391,8 @@
       "SARJ266",
       "SARJ267",
       "SARJ268",
-      "SARJ269"
+      "SARJ269",
+      "SARJ270"
     ],
     "text": [
       "SARJ300",
