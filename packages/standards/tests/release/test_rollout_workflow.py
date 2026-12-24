@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 import json
 import os
 from pathlib import Path
@@ -263,6 +264,33 @@ def test_publication_preserves_active_controllers_without_duplicate_dispatch(
     concurrency = _workflow()["concurrency"]
     assert _is_object(concurrency)
     assert concurrency["cancel-in-progress"] == "false"
+
+
+@pytest.mark.parametrize(
+    ("created", "dispatched"),
+    [
+        (datetime(2026, 12, 7, 19, 13, 37, tzinfo=UTC), True),
+        (datetime.now(UTC) - timedelta(hours=25), True),
+        (datetime.now(UTC) - timedelta(hours=23), False),
+    ],
+    ids=["recorded-queued-without-jobs", "older-than-a-day", "within-a-day"],
+)
+def test_an_abandoned_run_does_not_hold_back_the_next_rollout(
+    tmp_path: Path, created: datetime, *, dispatched: bool
+) -> None:
+    run = {
+        "databaseId": 47_899_669_368,
+        "status": "queued",
+        "attempt": 1,
+        "createdAt": created.strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    recorder = _rollout_recorder(tmp_path, ACTIVE_RUNS=json.dumps([run]), STANDARDS_TAG="standards-v8.40.0")
+
+    result = _run_rollout("dispatch-standards-rollout.sh", recorder.environment)
+
+    assert result.returncode == 0, result.stderr
+    commands = _recorded_commands(recorder.commands)
+    assert any(command[:3] == ["gh", "workflow", "run"] for command in commands) is dispatched
 
 
 @pytest.mark.parametrize("failure", ["list", "jobs"])

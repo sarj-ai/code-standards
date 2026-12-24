@@ -11,11 +11,12 @@ if [[ "$upgrade" == "$previous" ]]; then
   echo "$version does not finish a group of releases; consumers stay on upgrade release $upgrade"
   exit 0
 fi
+abandoned_before="$(jq -nr 'now - 24 * 60 * 60 | todate')"
 if ! active="$(
   for state in in_progress waiting pending requested queued; do
     timeout --kill-after=5s 30s gh run list --repo "$GITHUB_REPOSITORY" --workflow standards-rollout.yml \
-      --status "$state" --limit 20 --json databaseId,status,attempt || exit "$?"
-  done | jq -sc 'if any(.[]; type != "array" or length >= 20) then error("incomplete active-rollout inventory") else add | unique_by([.databaseId, .attempt, .status]) end'
+      --status "$state" --limit 20 --json databaseId,status,attempt,createdAt || exit "$?"
+  done | jq -sc --arg abandoned_before "$abandoned_before" 'if any(.[]; type != "array" or length >= 20) then error("incomplete active-rollout inventory") else add | unique_by([.databaseId, .attempt, .status]) | map(select(.createdAt == null or .createdAt > $abandoned_before)) end'
 )"; then
   echo "::error::could not inspect active rollouts; leaving them unchanged"
   exit 1
