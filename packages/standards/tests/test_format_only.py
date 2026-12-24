@@ -168,24 +168,6 @@ def test_baseline_guard_keeps_budgets_without_hiding_new_diagnostics(project: Pa
     assert filtered.diagnostics == ((existing, new) if changed_code else (new,))
 
 
-def test_early_changed_lines_keep_only_paths_with_findings(project: Path) -> None:
-    (project / "source.ts").write_text('export const value = "changed";\n')
-    (project / "other.ts").write_text('export const value = "added";\n')
-    _git(project, "add", "--all")
-    finding = Diagnostic(
-        "existing", "accepted finding", Severity.ERROR, "oxlint", Location("source.ts", position=Position(0, 0, 0))
-    )
-    report = report_from_tools(project, (ToolReport("oxlint", Completion.COMPLETE, diagnostics=(finding,)),))
-    budget = baseline.Budget({"a" * 64: 1}, None)
-    early = api._staged_changed_lines(project)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- compare the early read with the scoped read it replaces.
-
-    scope = api._analysis_changed_scope(project, report, budget, staged=True, changed_lines=early)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- compare the early read with the scoped read it replaces.
-
-    assert isinstance(scope, baseline.KnownChangedLines)
-    assert scope.paths == {"source.ts"}
-    assert scope.lines["source.ts"] == {1}
-
-
 def test_unreadable_or_oversized_sources_do_not_shift_later_reads(project: Path) -> None:
     (project / "large.py").write_text("#" * (3 * 1024 * 1024))
     _git(project, "add", "--all")

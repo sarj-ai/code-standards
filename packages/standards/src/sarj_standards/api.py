@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
+from concurrent.futures import Future
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import partial
@@ -94,7 +94,6 @@ if TYPE_CHECKING:
 _INVALID_EXIT = 2
 _INTERRUPTED_EXIT = 130
 _NO_UPSTREAM_RULES = UpstreamRules()
-_MAX_EARLY_DIFF_BYTES = 4 * 1024 * 1024
 _REVISION_ANALYZERS = frozenset({"sarj-python-lint", "sarj-sql-lint", "sarj-iac-lint", "sarj-text-lint"})
 _EXTERNAL_ENGINE_CAPABILITIES: Mapping[RuleEngine, str] = MappingProxyType(
     {RuleEngine.OXLINT: "typescript", RuleEngine.CHECKOV: "checkov", RuleEngine.ZIZMOR: "zizmor"}
@@ -441,11 +440,10 @@ class Standards:
                 module_summaries=adopted is not None and adopted.terraform_module_summaries,
             ),
             selected_groups.python,
-            selected=selected,
             staged=staged,
             parallel=jobs > 1,
             baselined=bool(baseline_budget.counts),
-        )
+        ).report
 
         coverage = _selection_coverage(
             self.root, selected, active_selected, selected_groups, rule_selection, upstream_rules=upstream_rules
@@ -454,12 +452,7 @@ class Standards:
         if not external:
             combined = report_from_tools(self.root, native_analysis())
             changed_scope = _analysis_changed_scope(
-                self.root,
-                combined,
-                baseline_budget,
-                staged=staged,
-                trusted=normalized_trust is TrustMode.TRUSTED,
-                changed_lines=base_analysis.changed_lines,
+                self.root, combined, baseline_budget, staged=staged, trusted=normalized_trust is TrustMode.TRUSTED
             )
             _native_typescript_coverage(selected_groups, adopted, rule_selection, coverage)
             if normalized_mode in _POLICY_OR_OBSERVE_MODES:
@@ -471,7 +464,7 @@ class Standards:
                         baseline_budget.counts,
                         changed_scope=changed_scope,
                         provenance=baseline_budget.provenance,
-                        base_analysis=base_analysis.report,
+                        base_analysis=base_analysis,
                     ),
                     coverage,
                 ),
@@ -532,7 +525,6 @@ class Standards:
             staged=staged,
             shell_format=paths is None and not staged,
             trusted=normalized_trust is TrustMode.TRUSTED,
-            changed_lines=base_analysis.changed_lines,
         )
         combined = _with_shell_format_severity(combined, paths=paths, staged=staged, changed_scope=changed_scope)
         combined = _with_warning_severity(
@@ -549,7 +541,7 @@ class Standards:
                     baseline_budget.counts,
                     changed_scope=changed_scope,
                     provenance=baseline_budget.provenance,
-                    base_analysis=base_analysis.report,
+                    base_analysis=base_analysis,
                 ),
                 coverage,
             ),
@@ -886,17 +878,6 @@ def _validated_initial_import(
     )
 
 
-def _total_bytes(paths: Sequence[str]) -> int:
-    return sum(path.stat().st_size for path in map(Path, paths) if path.is_file())
-
-
-def _staged_changed_lines(root: Path) -> Callable[[], diagnostic_baseline.ChangedLineScope | None]:
-    worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix="changed-lines")
-    changed_lines = worker.submit(diagnostic_baseline.changed_line_scope, root, staged=True)
-    worker.shutdown(wait=False)
-    return changed_lines.result
-
-
 def _analysis_changed_scope(
     root: Path,
     report: AnalysisReport,
@@ -905,7 +886,6 @@ def _analysis_changed_scope(
     staged: bool,
     shell_format: bool = False,
     trusted: bool = False,
-    changed_lines: Callable[[], diagnostic_baseline.ChangedLineScope | None] | None = None,
 ) -> diagnostic_baseline.ChangedLineScope | None:
     paths = frozenset(
         item.location.path
@@ -913,14 +893,7 @@ def _analysis_changed_scope(
         if (budget.counts and diagnostic_baseline.is_baselineable(item))
         or (item.source == "shfmt" and item.rule_id == "format" and (shell_format or item.location.region is not None))
     )
-    if not paths:
-        return None
-    if changed_lines is None:
-        scope = diagnostic_baseline.changed_line_scope(root, staged=staged, paths=paths)
-    else:
-        scope = changed_lines()
-        if isinstance(scope, diagnostic_baseline.KnownChangedLines):
-            scope = replace(scope, paths=scope.paths & paths)
+    scope = diagnostic_baseline.changed_line_scope(root, staged=staged, paths=paths) if paths else None
     if trusted and isinstance(scope, diagnostic_baseline.KnownChangedLines) and scope.paths and budget.counts:
         from .libs.linting import format_only  # ruff: ignore[import-outside-top-level] -- native proof is only needed when changed source intersects an accepted diagnostic budget.
 
@@ -1026,7 +999,6 @@ class _BaseAnalysis:
     analysis: Callable[..., AnalysisReport]
     staged: bool
     speculation: _Speculation | None
-    changed_lines: Callable[[], diagnostic_baseline.ChangedLineScope | None] | None
 
     @classmethod
     def start(
@@ -1035,7 +1007,6 @@ class _BaseAnalysis:
         analysis: Callable[..., AnalysisReport],
         python_files: Sequence[str],
         *,
-        selected: Sequence[str],
         staged: bool,
         parallel: bool,
         baselined: bool,
@@ -1045,9 +1016,7 @@ class _BaseAnalysis:
         blobs = diagnostic_baseline.base_sources(root, sources, staged=staged) if parallel and baselined else {}
         changed_selection = staged or all(_differs(root / path, raw) for path, raw in blobs.items())
         speculation = _Speculation.start(root, analysis, blobs) if blobs and changed_selection else None
-        early = staged and parallel and baselined and _total_bytes(selected) <= _MAX_EARLY_DIFF_BYTES
-        changed_lines = _staged_changed_lines(root) if early else None
-        return cls(root, analysis, staged, speculation, changed_lines)
+        return cls(root, analysis, staged, speculation)
 
     def report(self, files: frozenset[str]) -> AnalysisReport | None:
         blobs = diagnostic_baseline.base_sources(self.root, sorted(files), staged=self.staged)
