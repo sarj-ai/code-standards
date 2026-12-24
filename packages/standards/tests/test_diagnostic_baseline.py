@@ -563,6 +563,27 @@ def test_authoritative_iam_warning_keeps_its_former_fingerprint(git_root: Path) 
     assert finding.fingerprint == diagnostic_fingerprint(finding, anchor=former_message)
 
 
+def test_ignored_declared_map_warning_keeps_its_former_fingerprint(git_root: Path) -> None:
+    path = git_root / "main.tf"
+    path.write_text(
+        'resource "r" "x" {\n  labels = { app = "api" }\n  lifecycle {\n    ignore_changes = [labels]\n  }\n}\n',
+        encoding="utf-8",
+    )
+
+    (finding,) = (
+        api.Standards(git_root)
+        .analyze([str(path)], mode=api.AnalysisMode.RAW, rules=["iac:no-ignored-declared-attribute"])
+        .diagnostics
+    )
+    former_message = (
+        "ignore_changes covers labels, which this resource declares; the declared value is never enforced after create, "
+        "so ignore only the keys another owner writes"
+    )
+
+    assert "Read the plan before you apply" in finding.message
+    assert finding.fingerprint == diagnostic_fingerprint(finding, anchor=former_message)
+
+
 def test_mocked_terraform_test_can_be_ratcheted_without_hiding_new_files(tmp_path: Path) -> None:
     test_source = """override_module {
   target = module.fixture

@@ -1354,7 +1354,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-ignored-declared-attribute": {
-      "sourceSha256": "378efb98283a4f77a19c24427c50ff824ff4635c67bb9e730540b2529f3b7efb",
+      "sourceSha256": "323c31a6f20afbbe28c3bbf45aba0a980d778a797828a67619a5e6e0364ddd1f",
       "examples": [
         {
           "expectedCount": 0,
