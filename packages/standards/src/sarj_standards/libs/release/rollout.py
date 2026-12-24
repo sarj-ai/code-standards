@@ -3539,7 +3539,9 @@ def _publish_rollout_pull(
                 url=known_pull_request_url(refreshed_url),
             ),
         )
-    if (provenance := open_pull_commit_provenance(consumer, refreshed_pull, runner)) is not None:
+    if (
+        provenance := _published_provenance(consumer, refreshed_pull, runner, verified=not verification_failure)
+    ) is not None:
         return provenance
     url = pull_request_url(refreshed_url)
     if consumer.auto_merge and not verification_failure:
@@ -3550,6 +3552,15 @@ def _publish_rollout_pull(
             RolloutBlocked(f"{VERIFICATION_FAILED_DETAIL}; PR opened for remediation", url=known_pull_request_url(url)),
         )
     return Outcome(consumer, PullRequestOpen(pull_request_url(url)))
+
+
+def _published_provenance(
+    consumer: Consumer, pull: Mapping[str, object], runner: CommandRunner, *, verified: bool
+) -> Outcome | None:
+    provenance = open_pull_commit_provenance(consumer, pull, runner)
+    if provenance is not None and provenance.state is OutcomeState.MISSING and not verified:
+        return None
+    return provenance
 
 
 def _enable_auto_merge(consumer: Consumer, runner: CommandRunner, url: PullRequestUrl, *, pushed_head_sha: str) -> None:
