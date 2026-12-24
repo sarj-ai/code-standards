@@ -99,6 +99,14 @@
       "outcome": "Introduce at WARNING without autofix: only the author knows which resource needs the order."
     },
     {
+      "task": "rule-audit/iac/require-cloud-run-service-settings",
+      "family": "iac",
+      "ruleId": "require-cloud-run-service-settings",
+      "state": "pending",
+      "evidence": "Seeded from one service that took 160 requests per instance in two environments and 80 in a third, which no plan had shown, because the provider computes an unset concurrency and timeout. An unset cpu_idle beside resources bills CPU between requests; provider documentation says so. On three consumer heads (786 Terraform files, 24 services) SARJ272 reports 9 services, each read by hand and true; the 14 that state all three settings and the one with ignore_changes = all are not reported. Labeled near misses: a setting covered by ignore_changes, a sidecar without cpu_idle, no resources block, a probe's own timeout, a dynamic block, jobs, data sources and override files.",
+      "outcome": "Introduce at WARNING without autofix: the right value has to be read from the live service."
+    },
+    {
       "task": "rule-audit/iac/no-escaped-json",
       "family": "iac",
       "ruleId": "no-escaped-json",

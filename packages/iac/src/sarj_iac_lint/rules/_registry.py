@@ -52,6 +52,7 @@ from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
 from sarj_iac_lint.rules.redundant_depends_on import RedundantDependsOn
 from sarj_iac_lint.rules.require_bounded_terraform_version import RequireBoundedTerraformVersion
 from sarj_iac_lint.rules.require_closed_string_enum_validation import RequireClosedStringEnumValidation
+from sarj_iac_lint.rules.require_cloud_run_service_settings import RequireCloudRunServiceSettings
 from sarj_iac_lint.rules.require_cloud_sql_encrypted_connections import RequireCloudSqlEncryptedConnections
 from sarj_iac_lint.rules.require_computed_pod_template_annotations import RequireComputedPodTemplateAnnotations
 from sarj_iac_lint.rules.require_deletion_protection import RequireDeletionProtection
@@ -143,6 +144,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         RequireKubernetesObjectReference.id: RequireKubernetesObjectReference,
         RequireLoadBalancingScheme.id: RequireLoadBalancingScheme,
         RequireLogMetricReference.id: RequireLogMetricReference,
+        RequireCloudRunServiceSettings.id: RequireCloudRunServiceSettings,
         NoEscapedJson.id: NoEscapedJson,
         NoIgnoredRenderedFile.id: NoIgnoredRenderedFile,
         NoCloudArmorCaptureGroup.id: NoCloudArmorCaptureGroup,
