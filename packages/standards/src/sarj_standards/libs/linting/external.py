@@ -848,22 +848,21 @@ class _SharedTimeLimit:
         self._runner = runner
         self._deadline = started + _ANALYSIS_DEADLINE.total_seconds()
         self._ceiling = started + _TIMEOUT.total_seconds()
+        self.start_project()
 
     @property
     def capabilities(self) -> ProcessCapabilities:
         return self._runner.capabilities
 
-    def is_used_up(self) -> bool:
-        return monotonic() >= min(self._deadline, self._ceiling)
+    def start_project(self) -> bool:
+        now = monotonic()
+        self._timeout_seconds = max(0.0, self._deadline - now)
+        self._max_wall_seconds = max(0.0, self._ceiling - now)
+        return min(self._timeout_seconds, self._max_wall_seconds) > 0
 
     def run(self, request: ProcessRequest) -> ProcessOutput:
-        now = monotonic()
         output = self._runner.run(
-            replace(
-                request,
-                timeout_seconds=max(0.0, self._deadline - now),
-                max_wall_seconds=max(0.0, self._ceiling - now),
-            )
+            replace(request, timeout_seconds=self._timeout_seconds, max_wall_seconds=self._max_wall_seconds)
         )
         self._deadline += output.cpu_wait_seconds
         return output
@@ -887,7 +886,7 @@ def _invoke_oxlint(
     if local_tools and (issue := _missing_local_binary_issue("oxlint", command.cwd, root)) is not None:
         return _oxlint_failure(issue, invocation, file_count)
     started = monotonic()
-    if runner.is_used_up():
+    if not runner.start_project():
         message = f"Oxlint aggregate analysis exceeded {_ANALYSIS_DEADLINE.total_seconds():g} seconds"
         return _oxlint_failure(ExecutionIssue("oxlint", "aggregate-timeout", message), invocation, file_count)
     try:
@@ -2579,7 +2578,7 @@ def _run_process(request: ProcessRequest) -> ProcessOutput:
     cpu_wait = (
         None
         if request.max_wall_seconds is None
-        else CpuWaitClock(process.pid, request.timeout_seconds / _SAMPLES_PER_LIMIT)
+        else CpuWaitClock.start(process.pid, request.timeout_seconds / _SAMPLES_PER_LIMIT, monotonic())
     )
     threads = (
         threading.Thread(

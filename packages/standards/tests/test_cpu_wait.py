@@ -23,6 +23,7 @@ if TYPE_CHECKING:
 
 
 _SECOND = 1_000_000_000
+_CPUS = 8
 _BURN_ONE_CPU_SECOND = "import time\nwhile time.process_time() < 1: pass\nprint('finished')"
 _BURN_FOREVER = "while True: pass"
 
@@ -34,30 +35,50 @@ def _thread(proc: Path, pid: int, *, running: float, waiting: float, children: s
     (task / "children").write_text(children, encoding="ascii")
 
 
+def _ticks_per_second() -> int:
+    if sys.platform == "win32":
+        pytest.skip("needs the Unix clock tick")
+    return os.sysconf("SC_CLK_TCK")
+
+
+def _machine(proc: Path, *, busy: float) -> None:
+    ticks = int(busy * _ticks_per_second() / _CPUS)
+    lines = [f"cpu{cpu} {ticks} 0 0 999 999 0 0 0 0 0\n" for cpu in range(_CPUS)]
+    (proc / "stat").write_text("cpu 1 1 1 1 1 1 1 1 1 1\n" + "".join(lines), encoding="ascii")
+
+
 def _clock(proc: Path) -> CpuWaitClock:
-    return CpuWaitClock(7, 5, proc, cpus=8, _sampled_at=100.0)
+    _machine(proc, busy=0)
+    return CpuWaitClock.start(7, 5, 100.0, proc=proc, cpus=frozenset(range(_CPUS)))
 
 
 @pytest.mark.parametrize(
-    ("running", "waiting", "expected"),
+    ("running", "waiting", "busy", "expected"),
     [
-        pytest.param(2, 8, 8, id="mostly waiting for a CPU"),
-        pytest.param(10, 0, 0, id="never waiting"),
-        pytest.param(0, 0, 0, id="sleeping or hung"),
-        pytest.param(80, 300, 0, id="waiting only for its own threads"),
+        pytest.param(2, 8, 80, 8, id="one thread mostly waiting for a CPU"),
+        pytest.param(20, 200, 80, 7.5, id="many threads sharing a crowded machine"),
+        pytest.param(10, 0, 80, 0, id="never waiting"),
+        pytest.param(0, 0, 80, 0, id="sleeping or hung"),
+        pytest.param(0.0002, 0.008, 80, 0.008, id="hung with a timer on a crowded machine"),
+        pytest.param(80, 300, 80, 0, id="using every CPU itself"),
+        pytest.param(8, 40, 8, 0, id="bursts of its own threads on a quiet machine"),
+        pytest.param(20, 60, 20, 0, id="held back by a CPU quota on a quiet machine"),
     ],
 )
 def test_only_time_lost_to_other_programs_is_counted(
-    tmp_path: Path, running: float, waiting: float, expected: float
+    tmp_path: Path, running: float, waiting: float, busy: float, expected: float
 ) -> None:
+    clock = _clock(tmp_path)
     _thread(tmp_path, 7, running=running, waiting=waiting)
+    _machine(tmp_path, busy=busy)
 
-    assert _clock(tmp_path).refresh(110.0) == pytest.approx(expected)
+    assert clock.refresh(110.0) == pytest.approx(expected, abs=0.02)
 
 
 def test_each_sample_counts_only_what_happened_since_the_last_one(tmp_path: Path) -> None:
     clock = _clock(tmp_path)
     _thread(tmp_path, 7, running=5, waiting=5)
+    _machine(tmp_path, busy=80)
     assert clock.refresh(110.0) == pytest.approx(5)
 
     assert clock.refresh(112.0) == pytest.approx(5)
@@ -65,14 +86,17 @@ def test_each_sample_counts_only_what_happened_since_the_last_one(tmp_path: Path
 
 
 def test_a_waiting_child_counts_while_its_parent_sleeps(tmp_path: Path) -> None:
+    clock = _clock(tmp_path)
     _thread(tmp_path, 7, running=0, waiting=0, children="8 9 ")
-    _thread(tmp_path, 8, running=1, waiting=9)
+    _thread(tmp_path, 8, running=1, waiting=6)
+    _machine(tmp_path, busy=80)
 
-    assert _clock(tmp_path).refresh(110.0) == pytest.approx(9)
+    assert clock.refresh(110.0) == pytest.approx(6)
 
 
 def test_a_system_without_scheduler_statistics_reports_no_waiting(tmp_path: Path) -> None:
-    assert _clock(tmp_path).refresh(110.0) == 0
+    clock = CpuWaitClock.start(7, 5, 100.0, proc=tmp_path, cpus=frozenset({0}))
+    assert clock.refresh(110.0) == 0
 
 
 def test_a_hung_process_is_stopped_at_its_normal_limit(tmp_path: Path) -> None:
@@ -93,7 +117,7 @@ def crowded_cpu() -> Iterator[None]:
         pytest.skip("needs Linux scheduler statistics and CPU affinity")
     allowed = os.sched_getaffinity(0)
     os.sched_setaffinity(0, {min(allowed)})
-    rivals = [subprocess.Popen((sys.executable, "-c", _BURN_FOREVER)) for _ in range(5)]
+    rivals = [subprocess.Popen((sys.executable, "-c", _BURN_FOREVER), start_new_session=True) for _ in range(5)]
     try:
         yield
     finally:
@@ -165,3 +189,30 @@ def test_projects_share_one_limit_that_excludes_waiting(
     assert report.issues == ()
     assert [request.timeout_seconds for request in requests] == pytest.approx([300, expected], abs=5)
     assert [request.max_wall_seconds for request in requests] == pytest.approx([900, 900], abs=5)
+
+
+def test_oxlint_coverage_discovery_keeps_the_full_allowance(
+    monkeypatch: pytest.MonkeyPatch, two_projects: list[str]
+) -> None:
+    allowances: list[float] = []
+
+    def run_oxlint(request: ProcessRequest) -> ProcessOutput:
+        allowances.append(request.timeout_seconds)
+        time.sleep(0.05)
+        return ProcessOutput(0, '{"diagnostics": [], "number_of_files": 0}', "")
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercepts analyzer dispatch
+        external.DEFAULT_EXECUTOR, "run", run_oxlint
+    )
+
+    source = Path(two_projects[0])
+    api.Standards(source.parent).analyze(
+        [str(source)],
+        external=True,
+        trust=TrustMode.TRUSTED,
+        mode=api.AnalysisMode.RAW,
+        rules=["oxlint:prefer-ecmascript-private-members"],
+    )
+
+    assert len(allowances) > 1
+    assert len(set(allowances)) == 1
