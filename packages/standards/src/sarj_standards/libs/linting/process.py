@@ -16,6 +16,7 @@ class ProcessOutput:
     returncode: int
     stdout: str
     stderr: str
+    cpu_wait_seconds: float = field(default=0.0, compare=False)
 
 
 class OutputLimitError(OSError):
@@ -66,6 +67,7 @@ class ProcessRequest:
     environment: Mapping[str, str] = field(repr=False)
     timeout_seconds: float = 900
     deadline: float | None = None
+    max_wall_seconds: float | None = field(default=None, kw_only=True)
     input_bytes: bytes | None = field(default=None, repr=False)
     max_input_bytes: int | None = None
     max_stdout_bytes: int = 16 * 1024 * 1024
@@ -83,6 +85,8 @@ class ProcessRequest:
         _validate_time(self.timeout_seconds, "timeout", nonnegative=True)
         if self.deadline is not None:
             _validate_time(self.deadline, "deadline", nonnegative=False)
+        if self.max_wall_seconds is not None:
+            _validate_time(self.max_wall_seconds, "wall limit", nonnegative=True)
         _validate_byte_limit(self.max_stdout_bytes, "stdout")
         _validate_byte_limit(self.max_stderr_bytes, "stderr")
         if self.max_input_bytes is not None:

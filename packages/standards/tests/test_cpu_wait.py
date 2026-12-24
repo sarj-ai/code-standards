@@ -1,0 +1,167 @@
+from __future__ import annotations
+
+from dataclasses import replace
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+from typing import TYPE_CHECKING
+
+import pytest
+
+from sarj_standards import api
+from sarj_standards.libs.diagnostics import TrustMode
+from sarj_standards.libs.linting import external
+from sarj_standards.libs.linting.cpu_wait import CpuWaitClock
+from sarj_standards.libs.linting.external import DEFAULT_EXECUTOR
+from sarj_standards.libs.linting.process import ProcessOutput, ProcessRequest
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+
+_SECOND = 1_000_000_000
+_BURN_ONE_CPU_SECOND = "import time\nwhile time.process_time() < 1: pass\nprint('finished')"
+_BURN_FOREVER = "while True: pass"
+
+
+def _thread(proc: Path, pid: int, *, running: float, waiting: float, children: str = "") -> None:
+    task = proc / str(pid) / "task" / str(pid)
+    task.mkdir(parents=True, exist_ok=True)
+    (task / "schedstat").write_text(f"{int(running * _SECOND)} {int(waiting * _SECOND)} 1\n", encoding="ascii")
+    (task / "children").write_text(children, encoding="ascii")
+
+
+def _clock(proc: Path) -> CpuWaitClock:
+    return CpuWaitClock(7, 5, proc, cpus=8, _sampled_at=100.0)
+
+
+@pytest.mark.parametrize(
+    ("running", "waiting", "expected"),
+    [
+        pytest.param(2, 8, 8, id="mostly waiting for a CPU"),
+        pytest.param(10, 0, 0, id="never waiting"),
+        pytest.param(0, 0, 0, id="sleeping or hung"),
+        pytest.param(80, 300, 0, id="waiting only for its own threads"),
+    ],
+)
+def test_only_time_lost_to_other_programs_is_counted(
+    tmp_path: Path, running: float, waiting: float, expected: float
+) -> None:
+    _thread(tmp_path, 7, running=running, waiting=waiting)
+
+    assert _clock(tmp_path).refresh(110.0) == pytest.approx(expected)
+
+
+def test_each_sample_counts_only_what_happened_since_the_last_one(tmp_path: Path) -> None:
+    clock = _clock(tmp_path)
+    _thread(tmp_path, 7, running=5, waiting=5)
+    assert clock.refresh(110.0) == pytest.approx(5)
+
+    assert clock.refresh(112.0) == pytest.approx(5)
+    assert clock.refresh(120.0) == pytest.approx(5)
+
+
+def test_a_waiting_child_counts_while_its_parent_sleeps(tmp_path: Path) -> None:
+    _thread(tmp_path, 7, running=0, waiting=0, children="8 9 ")
+    _thread(tmp_path, 8, running=1, waiting=9)
+
+    assert _clock(tmp_path).refresh(110.0) == pytest.approx(9)
+
+
+def test_a_system_without_scheduler_statistics_reports_no_waiting(tmp_path: Path) -> None:
+    assert _clock(tmp_path).refresh(110.0) == 0
+
+
+def test_a_hung_process_is_stopped_at_its_normal_limit(tmp_path: Path) -> None:
+    request = ProcessRequest(
+        (sys.executable, "-c", "import time; time.sleep(30)"), tmp_path, {}, timeout_seconds=0.5, max_wall_seconds=30
+    )
+    started = time.monotonic()
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        DEFAULT_EXECUTOR.run(request)
+
+    assert time.monotonic() - started < 10
+
+
+@pytest.fixture
+def crowded_cpu() -> Iterator[None]:
+    if sys.platform != "linux":
+        pytest.skip("needs Linux scheduler statistics and CPU affinity")
+    allowed = os.sched_getaffinity(0)
+    os.sched_setaffinity(0, {min(allowed)})
+    rivals = [subprocess.Popen((sys.executable, "-c", _BURN_FOREVER)) for _ in range(5)]
+    try:
+        yield
+    finally:
+        os.sched_setaffinity(0, allowed)
+        for rival in rivals:
+            rival.kill()
+            rival.wait()
+
+
+@pytest.mark.usefixtures("crowded_cpu")
+def test_a_starved_process_finishes_when_waiting_is_not_counted(tmp_path: Path) -> None:
+    starved = ProcessRequest((sys.executable, "-c", _BURN_ONE_CPU_SECOND), tmp_path, {}, timeout_seconds=2)
+    with pytest.raises(subprocess.TimeoutExpired):
+        DEFAULT_EXECUTOR.run(starved)
+
+    output = DEFAULT_EXECUTOR.run(replace(starved, max_wall_seconds=60))
+
+    assert output.stdout == "finished\n"
+    assert output.cpu_wait_seconds > 1
+
+
+@pytest.mark.usefixtures("crowded_cpu")
+def test_a_starved_endless_process_is_stopped_at_the_wall_limit(tmp_path: Path) -> None:
+    endless = ProcessRequest((sys.executable, "-c", _BURN_FOREVER), tmp_path, {}, timeout_seconds=2, max_wall_seconds=4)
+
+    with pytest.raises(subprocess.TimeoutExpired) as stopped:
+        DEFAULT_EXECUTOR.run(endless)
+
+    assert stopped.value.timeout == pytest.approx(4)
+
+
+@pytest.fixture
+def two_projects(tmp_path: Path) -> list[str]:
+    sources: list[str] = []
+    for name in ("one", "two"):
+        binaries = tmp_path / name / "node_modules" / ".bin"
+        binaries.mkdir(parents=True)
+        for tool in ("oxlint", "tsgolint"):
+            (binaries / tool).touch()
+        (tmp_path / name / "oxlint.config.mts").write_text("export default {};\n", encoding="utf-8")
+        source = tmp_path / name / "app.ts"
+        source.write_text("export const value = 1;\n", encoding="utf-8")
+        sources.append(str(source))
+    return sources
+
+
+@pytest.mark.parametrize(("waited", "expected"), [(0, 300), (400, 700), (5_000, 5_300)])
+def test_projects_share_one_limit_that_excludes_waiting(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, two_projects: list[str], waited: float, expected: float
+) -> None:
+    requests: list[ProcessRequest] = []
+
+    def run_oxlint(request: ProcessRequest) -> ProcessOutput:
+        requests.append(request)
+        return ProcessOutput(0, '{"diagnostics": [], "number_of_files": 1}', "", waited)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercepts analyzer dispatch
+        external.DEFAULT_EXECUTOR, "run", run_oxlint
+    )
+
+    report = api.Standards(tmp_path).analyze(
+        two_projects,
+        external=True,
+        trust=TrustMode.TRUSTED,
+        mode=api.AnalysisMode.RAW,
+        rules=["oxlint:prefer-ecmascript-private-members"],
+    )
+
+    assert report.issues == ()
+    assert [request.timeout_seconds for request in requests] == pytest.approx([300, expected], abs=5)
+    assert [request.max_wall_seconds for request in requests] == pytest.approx([900, 900], abs=5)

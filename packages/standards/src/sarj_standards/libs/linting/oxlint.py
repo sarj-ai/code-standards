@@ -488,7 +488,6 @@ def run_oxlint(
     runner: ProcessExecutor,
     environment: Mapping[str, str],
     request: OxlintRequest,
-    timeout_seconds: float = 900,
 ) -> ToolReport:
     repository = root.resolve()
     selected = command_files(command)
@@ -505,7 +504,6 @@ def run_oxlint(
                 with_options(configured.argv, "-f", "json", "--type-aware", *type_check),
                 command.cwd,
                 variables,
-                timeout_seconds=timeout_seconds,
             )
         )
         result = read_oxlint(output, root=repository, cwd=command.cwd, selected=request.rules is not None)
@@ -519,7 +517,6 @@ def run_oxlint(
                 root=repository,
                 runner=runner,
                 variables=variables,
-                timeout_seconds=timeout_seconds,
             )
             issues, excluded = coverage.issues, coverage.excluded
     diagnostics = (*result.diagnostics, *required_suppressions(command, root=repository))
@@ -563,7 +560,6 @@ def _coverage_exclusions(
     root: Path,
     runner: ProcessExecutor,
     variables: Mapping[str, str],
-    timeout_seconds: float,
 ) -> _CoverageExclusions:
     selected = command_files(command)
 
@@ -573,7 +569,6 @@ def _coverage_exclusions(
                 with_options(target.argv, "--debug=files", *options),
                 command.cwd,
                 variables,
-                timeout_seconds=timeout_seconds,
             )
         )
 
