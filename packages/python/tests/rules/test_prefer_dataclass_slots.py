@@ -55,14 +55,6 @@ def test_documented_examples() -> None:
             ),
         ),
         (
-            "from typing import Generic, TypeVar\n"
-            + _IMPORT
-            + "\nT = TypeVar('T')\n\n@dataclass(frozen=True)\nclass _Box(Generic[T]):\n    value: T\n",
-            "from typing import Generic, TypeVar\n"
-            + _IMPORT
-            + "\nT = TypeVar('T')\n\n@dataclass(frozen=True, slots=True)\nclass _Box(Generic[T]):\n    value: T\n",
-        ),
-        (
             _IMPORT + "\n@dataclass(frozen=True)\nclass _Idle:\n    pass\n",
             _IMPORT + "\n@dataclass(frozen=True, slots=True)\nclass _Idle:\n    pass\n",
         ),
@@ -108,6 +100,17 @@ def test_reports_dataclass_in_weakref_module_without_autofix(module: Path) -> No
     )
     (finding,) = analyze([_RULE], [module])
     assert "weakref_slot=True" in finding.message
+    assert finding.fixes == ()
+
+
+def test_reports_generic_dataclass_without_autofix(module: Path) -> None:
+    module.write_text(
+        "from typing import Generic, TypeVar\n"
+        + _IMPORT
+        + "\nT = TypeVar('T')\n\n@dataclass(frozen=True)\nclass _Box(Generic[T]):\n    value: T\n",
+        encoding="utf-8",
+    )
+    (finding,) = analyze([_RULE], [module])
     assert finding.fixes == ()
 
 

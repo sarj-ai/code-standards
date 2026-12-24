@@ -112,9 +112,13 @@ class PreferDataclassSlots(ProjectRule):
                 "`__orig_class__`/`super`, or may be subclassed in the project."
             ),
             (
-                "Safe autofixes are emitted for private (`_Name`) or `@final` dataclasses with single-line "
+                "Safe autofixes are emitted for non-generic private (`_Name`) or `@final` dataclasses with single-line "
                 "or comment-free multi-line decorators in modules without reflective attribute access "
                 "(`__dict__`, `__orig_class__`, `vars`, `setattr`, `delattr`) or `weakref`."
+            ),
+            (
+                "On Python 3.10, calling a frozen slotted generic through a subscript (`Box[int](1)`) raises "
+                "`TypeError`; construct it without the subscript."
             ),
             "Tests, test-support modules, and generated files are excluded.",
         ),
@@ -186,7 +190,7 @@ class PreferDataclassSlots(ProjectRule):
                 continue
             fixes = (
                 _build_fix(decorator, context)
-                if module_clean and (node.name.startswith("_") or parsed.is_final)
+                if module_clean and not node.bases and (node.name.startswith("_") or parsed.is_final)
                 else ()
             )
             findings.append(
