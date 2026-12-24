@@ -1177,7 +1177,7 @@ def _single_presence_match(node: ast.Match, context: PythonFileContext, evidence
             return False
 
 
-def _direct_optional_use(body: list[ast.stmt], value: ast.expr) -> bool:
+def _direct_optional_use(body: Sequence[ast.stmt], value: ast.expr) -> bool:
     match body:
         case [ast.Return(value=read) | ast.Assign(value=read) | ast.AnnAssign(value=read)]:
             pass

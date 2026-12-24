@@ -137,7 +137,7 @@ def _plain_command(statement: JsonValue) -> dict[str, JsonValue]:
             return {}
 
 
-def _arguments(command: dict[str, JsonValue]) -> tuple[str, ...]:
+def _arguments(command: Mapping[str, JsonValue]) -> tuple[str, ...]:
     match command:
         case {"Assigns": [_, *_]}:
             return ()

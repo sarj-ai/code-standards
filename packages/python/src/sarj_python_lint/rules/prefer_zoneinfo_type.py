@@ -18,6 +18,8 @@ from sarj_python_lint.rules._ast_index import walk as walk_ast
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._imports import ImportIndex
 
@@ -177,7 +179,7 @@ class PreferZoneinfoType(Rule):
 
 
 def _discarded_zoneinfo_call(
-    body: list[ast.stmt], imports: ImportIndex, function: ast.FunctionDef | ast.AsyncFunctionDef | None
+    body: Sequence[ast.stmt], imports: ImportIndex, function: ast.FunctionDef | ast.AsyncFunctionDef | None
 ) -> _DiscardedZoneInfo | None:
     match body:
         case [first]:

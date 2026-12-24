@@ -20,7 +20,7 @@ from sarj_python_lint.rules.prefer_walrus_awaited_none_guard import none_guard_c
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules.prefer_walrus_awaited_none_guard import NoneGuardCandidate
@@ -270,7 +270,7 @@ def _alternatives(pattern: ast.pattern) -> Iterator[ast.pattern]:
             yield pattern
 
 
-def _order_message(statement: ast.Match, cases: list[ast.match_case], proven: frozenset[ast.expr]) -> str | None:
+def _order_message(statement: ast.Match, cases: Sequence[ast.match_case], proven: frozenset[ast.expr]) -> str | None:
     absent, *following = cases
     if len(statement.cases) == _BINARY_CASES and (
         _catchall(following[0]) or _guards_presence(following[0], statement.subject, bind_on_present=True)

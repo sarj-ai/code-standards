@@ -8,7 +8,7 @@ from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, R
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Iterator, Mapping, Sequence
     from pathlib import Path
 
     from pydantic import JsonValue
@@ -186,7 +186,7 @@ def _read_names(node: dict[str, JsonValue]) -> Iterator[str]:
                 continue
 
 
-def _assigned_name(node: dict[str, JsonValue]) -> str | None:
+def _assigned_name(node: Mapping[str, JsonValue]) -> str | None:
     match node:
         case {"Name": {"Value": str(name)}, "Value": {"Parts": list()}}:
             return name

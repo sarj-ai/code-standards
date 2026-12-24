@@ -187,7 +187,7 @@ class PreferWalrusAwaitedNoneGuard(Rule):
         )
 
     def _context_diagnostic(
-        self, body: list[ast.stmt], index: int, context: PythonFileContext, comment_lines: frozenset[int]
+        self, body: Sequence[ast.stmt], index: int, context: PythonFileContext, comment_lines: frozenset[int]
     ) -> Diagnostic | None:
         statement, guard = body[index : index + 2]
         if (candidate := _context_guard(statement, guard, context.source, context.source_lines, comment_lines)) is None:

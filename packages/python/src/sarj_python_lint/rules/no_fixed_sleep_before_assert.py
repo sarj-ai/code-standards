@@ -19,7 +19,7 @@ from sarj_python_lint.rules._pytest import collected_tests
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -138,7 +138,7 @@ def _is_collected_test_module(path: Path) -> bool:
     return path.suffix == ".py" and (path.stem.startswith("test_") or path.stem.endswith("_test"))
 
 
-def _adjacent_statements(block: list[ast.stmt]) -> Iterator[tuple[ast.stmt, ast.stmt]]:
+def _adjacent_statements(block: Sequence[ast.stmt]) -> Iterator[tuple[ast.stmt, ast.stmt]]:
     yield from pairwise(block)
     for statement in block:
         for nested in _straight_line_blocks(statement):

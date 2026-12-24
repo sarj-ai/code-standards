@@ -427,6 +427,20 @@ class _ArgumentResolver(ClassResolver):
             positional = [*arguments.posonlyargs, *arguments.args]
             yield from _signature_slots(call, positional, arguments.kwonlyargs, _Owner(function.name, facts, function))
 
+    def receiver_slots(self, call: ast.Call) -> Iterator[_Argument]:
+        match call.func:
+            case ast.Attribute(value=receiver, attr=name) if (owner := self._declared_model(receiver)) is not None and (
+                method := _method(owner.node, name)
+            ) is not None:
+                if self._plain(method, owner):
+                    arguments = method.args
+                    positional = [*arguments.posonlyargs, *arguments.args][1:]
+                    yield from _signature_slots(
+                        call, positional, arguments.kwonlyargs, _Owner(method.name, owner.facts, method)
+                    )
+            case _:
+                pass
+
     def outside(self, argument: ast.expr, enum: ResolvedClass, depth: int = 0) -> bool:
         if depth >= MAX_DEPTH:
             return False

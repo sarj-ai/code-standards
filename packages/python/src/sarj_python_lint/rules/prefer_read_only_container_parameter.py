@@ -109,8 +109,35 @@ _READING_CALLS: Final = frozenset(
         "builtins.sum",
         "builtins.tuple",
         "builtins.zip",
+        "collections.Counter",
+        "itertools.chain.from_iterable",
+        "math.fsum",
+        "math.prod",
+        *(
+            f"itertools.{name}"
+            for name in (
+                "accumulate",
+                "batched",
+                "chain",
+                "combinations",
+                "combinations_with_replacement",
+                "cycle",
+                "dropwhile",
+                "filterfalse",
+                "groupby",
+                "islice",
+                "pairwise",
+                "permutations",
+                "product",
+                "starmap",
+                "takewhile",
+                "zip_longest",
+            )
+        ),
     }
 )
+_SEQUENCE_READING_CALLS: Final = frozenset({"builtins.reversed", "random.choice", "random.choices", "random.sample"})
+_COMPARING_CALLS: Final = frozenset({"builtins.max", "builtins.min"})
 _SET_READ_METHODS: Final = frozenset(
     {"difference", "intersection", "isdisjoint", "issubset", "issuperset", "symmetric_difference", "union"}
 )
@@ -134,6 +161,7 @@ _SIGNATURE_KEEPING_DECORATORS: Final = frozenset(
         "typing_extensions.override",
     }
 )
+_SLOT_KEEPING_DECORATORS: Final = _SIGNATURE_KEEPING_DECORATORS | {"abc.abstractmethod"}
 _PROTOCOLS: Final = frozenset({"typing.Protocol", "typing_extensions.Protocol"})
 _OPTIONAL: Final = frozenset({"typing.Optional", "typing_extensions.Optional"})
 _UNION: Final = frozenset({"typing.Union", "typing_extensions.Union"})
@@ -239,8 +267,12 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                 "membership or identity test, truthiness, `*`/`**` unpacking, a read-only method "
                 "(`get`/`items`/`keys`/`values`, "
                 "`index`/`count`), an argument to a reading builtin (`bool`, `len`, `sorted`, `any`, `tuple`, ...) or to "
-                "`str.join`, an argument to a read-only set method (`isdisjoint`, `issubset`, `issuperset`, `union`, "
-                "`intersection`, `difference`, `symmetric_difference`) called on a known set, or an argument to a "
+                "`str.join`, an argument to a reading standard-library call (`dict.fromkeys`, `collections.Counter`, "
+                "most `itertools` functions, `math.fsum`, `math.prod`, and for a `Sequence` `random.choice`, `random.choices` and "
+                "`random.sample`), tuple unpacking (`first, second = items`), the subject of a `match` whose cases are "
+                "sequence or mapping patterns followed by `case _`, an argument to a read-only set method "
+                "(`isdisjoint`, `issubset`, `issuperset`, `union`, `intersection`, `difference`, `symmetric_difference`) "
+                "called on a known set, or an argument to a "
                 "source-resolved first-party function whose matching parameter accepts the suggested interface or is "
                 "itself a parameter of the same container kind that this rule reports. That check is transitive, so "
                 "a whole forwarding chain is reported in one run, and recursion without writes counts as a read. A "
@@ -252,11 +284,14 @@ class PreferReadOnlyContainerParameter(ProjectRule):
             ),
             (
                 "Forwarding counts as a read only for an undecorated module-level function in the same module or "
-                "imported from first-party source, a class constructor with an undecorated `__init__`, or an "
-                "undecorated method called as `self.method(...)` inside its own class."
+                "imported from first-party source, a class constructor with an undecorated `__init__`, a method "
+                "called as `self.method(...)` inside its own class, or a method called on a receiver whose annotation or "
+                "constructor names a first-party class that defines it with a matching parameter that already accepts "
+                "the suggested interface. Only `@final`, `@override` and "
+                "`@abstractmethod` are allowed on such a method."
             ),
             (
-                "Any other use keeps the rule silent: passing it to any other function, returning or storing it, "
+                "Any other use keeps the rule silent: passing it to any other function, comparing it in a many-argument `max` or `min`, returning or storing it, "
                 "equality tests (a tuple never equals a list), formatting it, rebinding it, or an unused parameter. "
                 "Functions with other decorators (routes, validators, tool registrations that read annotations), "
                 "Protocol members, stubs, and parameters with a non-None default are skipped."
@@ -281,9 +316,10 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                 "The safe autofix replaces only the container head (`list` to `Sequence`, `dict` to `Mapping`, "
                 "`set` to `Collection`) when the target ABC is already imported at module level from "
                 "`collections.abc` or `typing` (or under `TYPE_CHECKING` when `from __future__ import annotations` "
-                "is present) and unshadowed in the function scope and PEP 695 type parameters. It applies only to "
-                "module-level functions, `@staticmethod` methods, private methods, or methods on `@final`, private, "
-                "or non-subclassed classes; it bails out when replacing an imported container would leave an unused "
+                "is present) and unshadowed in the function scope and PEP 695 type "
+                "parameters. It applies only to module-level functions, functions nested directly in a function and only called, "
+                "`@staticmethod` methods, private methods, or methods on `@final`, private, or non-subclassed "
+                "classes; it bails out when replacing an imported container would leave an unused "
                 "import, when `__annotations__`, `get_type_hints`, `get_annotations`, or `inspect.signature` is "
                 "referenced in the module, or when comments appear inside the container head span."
             ),
@@ -451,10 +487,12 @@ class _Reader:
 
     def forwarded(self, call: ast.Call, value: ast.expr, kind: _ReadOnlyType) -> bool:
         resolver = self._resolve()
-        return resolver is not None and any(
+        if resolver is None:
+            return False
+        return any(
             found.value is value and (_read_only_slot(found.slot, kind) or self._chain.forwarded(found.slot, kind))
             for found in resolver.slots(call)
-        )
+        ) or any(found.value is value and _read_only_slot(found.slot, kind) for found in resolver.receiver_slots(call))
 
     def set_valued(self, node: ast.expr, depth: int = 0) -> bool:
         if depth >= _MAX_REFERENCE:
@@ -648,7 +686,10 @@ class _Reader:
 
 def _read_only_slot(slot: _Slot, kind: _ReadOnlyType) -> bool:
     declaration = slot.declaration
-    if not isinstance(declaration, ast.FunctionDef | ast.AsyncFunctionDef) or declaration.decorator_list:
+    if not isinstance(declaration, ast.FunctionDef | ast.AsyncFunctionDef) or not all(
+        slot.facts.qualified(decorator, decorator) in _SLOT_KEEPING_DECORATORS
+        for decorator in declaration.decorator_list
+    ):
         return False
     annotation = _unwrap_slot_annotation(slot.annotation, slot.facts, slot.annotation)
     if annotation is None:
@@ -848,6 +889,10 @@ def _read(node: ast.expr, kind: _ReadOnlyType, reader: _Reader) -> bool:
             return _reading_call(parent, node, kind, reader)
         case ast.Starred() | ast.keyword(arg=None):
             return True
+        case ast.Assign(targets=targets):
+            return all(isinstance(target, ast.Tuple | ast.List) for target in targets)
+        case ast.Match(cases=cases):
+            return _destructures(cases)
         case ast.keyword():
             call = reader.parents.get(parent)
             return isinstance(call, ast.Call) and reader.forwarded(call, node, kind)
@@ -855,6 +900,22 @@ def _read(node: ast.expr, kind: _ReadOnlyType, reader: _Reader) -> bool:
             return any(key is None and value is node for key, value in zip(keys, values, strict=True))
         case _:
             return _truth_test(node, reader.parents)
+
+
+def _destructures(cases: Sequence[ast.match_case]) -> bool:
+    match cases:
+        case [*shapes, ast.match_case(pattern=ast.MatchAs(pattern=None, name=None), guard=None)]:
+            return all(_container_shape(case.pattern) for case in shapes)
+        case _:
+            return False
+
+
+def _container_shape(pattern: ast.pattern) -> bool:
+    match pattern:
+        case ast.MatchOr(patterns=alternatives):
+            return all(_container_shape(alternative) for alternative in alternatives)
+        case _:
+            return isinstance(pattern, ast.MatchSequence | ast.MatchMapping)
 
 
 def _read_method(attribute: ast.Attribute, kind: _ReadOnlyType, parents: Mapping[ast.AST, ast.AST]) -> bool:
@@ -883,9 +944,13 @@ def _reading_call(call: ast.Call, value: ast.expr, kind: _ReadOnlyType, reader: 
             return True
         case ast.Attribute(value=receiver, attr=method) if method in _SET_READ_METHODS and reader.set_valued(receiver):
             return True
+        case ast.Attribute(value=ast.Name(id="dict") as builtin_dict, attr="fromkeys") if names.builtin(builtin_dict):
+            return call.args[0] is value
         case _:
             qualified = names.qualified(callee)
-    if qualified == "builtins.reversed":
+    if qualified in _COMPARING_CALLS and len(call.args) > 1:
+        return False
+    if qualified in _SEQUENCE_READING_CALLS:
         return kind is _ReadOnlyType.SEQUENCE
     return qualified in _READING_CALLS or reader.forwarded(call, value, kind)
 
@@ -1072,6 +1137,8 @@ def _allows_autofix_owner(
     owner = context.parents.get(function)
     if owner is tree:
         return True
+    if isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef):
+        return _only_called(function.name, context)
     if not isinstance(owner, ast.ClassDef):
         return False
     if any(_is_staticmethod_decorator(decorator, names) for decorator in function.decorator_list) or _is_private_name(
@@ -1091,6 +1158,13 @@ def _allows_autofix_owner(
         project is not None
         and context.parents.get(owner) is tree
         and _project_class_not_subclassed(context, project, owner.name)
+    )
+
+
+def _only_called(name: str, context: PythonFileContext) -> bool:
+    return all(
+        isinstance(call := context.parents.get(read), ast.Call) and call.func is read
+        for read in context.binding_inventory.reads.get(name, ())
     )
 
 

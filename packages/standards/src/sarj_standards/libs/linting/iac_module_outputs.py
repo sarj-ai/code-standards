@@ -352,7 +352,7 @@ def _parse_tracked_record(record: str, *, staged: bool) -> _TrackedRecord:
 
 def _read_selected_blobs(
     root: Path,
-    paths: list[PurePosixPath],
+    paths: Sequence[PurePosixPath],
     tracked_oids: Mapping[str, str],
     *,
     environment: Mapping[str, str],
