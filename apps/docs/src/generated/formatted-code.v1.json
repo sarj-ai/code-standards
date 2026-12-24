@@ -3180,7 +3180,7 @@
       "optionsSchemaSource": null
     },
     "iac:prefer-write-only-secret": {
-      "sourceSha256": "61d5f4dd1a37b8d381d8bf23f78b816889e67b8157d65dbe931ea53d0b74c3c6",
+      "sourceSha256": "16f701324e00170f1f1af916b35506040159d71e2825ffa09889f6179a3971c2",
       "examples": [
         {
           "expectedCount": 2,

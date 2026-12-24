@@ -415,6 +415,7 @@ def _fingerprint_anchor(diagnostic: Diagnostic) -> str:
 
         if diagnostic.message.startswith(ITERATED_COMPUTED_PREFIX):
             return WRITE_ONLY_REMEDIATION
+        return diagnostic.message.partition(". An ephemeral value ")[0]
     if diagnostic.source == "sarj-python-lint" and diagnostic.rule_id == "no-create-verb-in-post-path":
         return _POST_CREATE_FINGERPRINT_ANCHOR
     if diagnostic.source == "sarj-python-lint" and diagnostic.rule_id == "prefer-exception-propagation":

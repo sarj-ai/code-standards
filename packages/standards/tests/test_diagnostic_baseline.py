@@ -527,6 +527,24 @@ def test_iterated_secret_guidance_preserves_the_published_fingerprint(git_root: 
     assert finding.fingerprint == diagnostic_fingerprint(finding, anchor=legacy_message)
 
 
+def test_generator_warning_keeps_its_former_fingerprint(git_root: Path) -> None:
+    path = git_root / "main.tf"
+    path.write_text('resource "random_password" "db" {\n  length = 32\n}\n', encoding="utf-8")
+
+    (finding,) = (
+        api.Standards(git_root)
+        .analyze([str(path)], mode=api.AnalysisMode.RAW, rules=["iac:prefer-write-only-secret"])
+        .diagnostics
+    )
+    former_message = (
+        'random_password.db saves its result in Terraform state; declare it as ephemeral "random_password" and pass the '
+        "result to a write-only argument such as secret_data_wo"
+    )
+
+    assert "to keep a secret in use" in finding.message
+    assert finding.fingerprint == diagnostic_fingerprint(finding, anchor=former_message)
+
+
 def test_mocked_terraform_test_can_be_ratcheted_without_hiding_new_files(tmp_path: Path) -> None:
     test_source = """override_module {
   target = module.fixture
