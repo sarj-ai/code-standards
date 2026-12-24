@@ -177,7 +177,7 @@ def test_lint_config_release_waits_for_typescript_and_preflights_registry() -> N
     assert "maintain release verify-publications" in lint_config_job
 
 
-def test_standards_publication_requires_a_consumer_lint_run_that_holds_no_credentials() -> None:
+def test_standards_publication_requires_a_consumer_lint_run_isolated_from_the_publisher() -> None:
     publication = _job("release.yml", "publish-standards")
     consumer = _job("release.yml", "consumer-config-standards")
 
@@ -188,6 +188,11 @@ def test_standards_publication_requires_a_consumer_lint_run_that_holds_no_creden
     assert "publish-typescript" in consumer["needs"]
     assert consumer["permissions"] == {"contents": "read"}
     assert "environment" not in consumer
+    python_setup = next(
+        step for step in _steps("release.yml", "consumer-config-standards") if "setup-uv" in str(step.get("uses"))
+    )
+    assert is_object_mapping(python_setup["with"])
+    assert python_setup["with"]["enable-cache"] is False
 
 
 @pytest.mark.parametrize("oxlint_status", [0, 1], ids=("config-loads", "published-plugin-lacks-a-rule"))
