@@ -18713,7 +18713,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:react-prefer-updater-function": {
-      "sourceSha256": "9832d87c0e1e06f5de982c56aa07dc220ba737041976bd703adeca43c7c8a571",
+      "sourceSha256": "c56c21658433e2eca0a96f2377bd48b617331bd8240fb0e87b10601c4766dc5d",
       "examples": [
         {
           "expectedCount": 1,

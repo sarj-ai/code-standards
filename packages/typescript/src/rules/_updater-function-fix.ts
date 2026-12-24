@@ -3,8 +3,9 @@
 import type { FixFn } from "@oxlint/plugins";
 
 import type { ESTree, Identifier, Node, SourceCode, TsVariable } from "../types.js";
-import { isErasedExpression, outerExpression, parentOf } from "../utils/ast.js";
+import { forEachOwnAstChild, isErasedExpression, outerExpression, parentOf } from "../utils/ast.js";
 import { enclosingFunction, stableConstInitializer, stableValueBinding, typeOnlyReference } from "../utils/stable-value-binding.js";
+import { stateForSetter } from "../utils/state-for-setter.js";
 import { findVariable } from "../utils/static-string.js";
 
 const PARAMETER = "previous";
@@ -31,9 +32,9 @@ export function updaterFunctionFix({ argument, state, setter }: StateWrite, sour
   if (isErasedExpression(argument)) return null;
   const handler = enclosingFunction(argument);
   if (handler === null || isCallArgument(handler) || writesBeside(argument, handler, setter) ||
-    !hasPlainInitialValue(state) || !isReadBeside(argument, state) || findVariable(source.getScope(argument), PARAMETER) !== null) return null;
+    !hasPlainInitialValue(state) || !isReadBeside(state, setter) || callsBefore(argument, handler, source) || findVariable(source.getScope(argument), PARAMETER) !== null) return null;
   const reads: Node[] = [];
-  if (!collectReads(argument, { state, source, reads }, false)) return null;
+  if (!collectReads(argument, { state, source, reads }, !isContainer(argument))) return null;
   const isObject = source.getText(argument).startsWith("{");
   return (fixer) => [
     fixer.insertTextBefore(argument, `(${PARAMETER}) => ${isObject ? "(" : ""}`),
@@ -62,16 +63,55 @@ function writesBeside(argument: Node, handler: Node, setter: TsVariable): boolea
     identifier.range[0] >= handler.range[0] && identifier.range[1] <= handler.range[1]).length !== 1;
 }
 
-/** Without another read, moving this one into the updater leaves the state unused. */
-function isReadBeside(argument: Node, state: TsVariable): boolean {
+/** Without a read outside every write, moving the reads into updaters leaves the state unused. */
+function isReadBeside(state: TsVariable, setter: TsVariable): boolean {
+  const writes = setter.references.map(({ identifier }) => directCall(identifier));
   return state.references.some((reference) => reference.isRead() && !typeOnlyReference(reference) &&
-    (reference.identifier.range[0] < argument.range[0] || reference.identifier.range[1] > argument.range[1]));
+    !writes.some((write) => write !== null && isInside(reference.identifier, write)));
+}
+
+function directCall(callee: Node): Node | null {
+  const parent = parentOf(outerExpression(callee));
+  return parent?.type === "CallExpression" && parent.callee === outerExpression(callee) ? parent : null;
+}
+
+function isInside(node: Node, container: Node): boolean {
+  return node.range[0] >= container.range[0] && node.range[1] <= container.range[1];
+}
+
+/** An earlier call may queue its own write, such as closing every menu before this one toggles. */
+function callsBefore(argument: Node, handler: Node, source: Readonly<SourceCode>): boolean {
+  const canWrite = (node: Node): boolean => {
+    if (node.range[0] >= argument.range[0]) return false;
+    const runsOtherCode = node.type === "NewExpression" || node.type === "TaggedTemplateExpression" ||
+      (node.type === "CallExpression" && !isInside(argument, node) && parentOf(node)?.type !== "AwaitExpression" &&
+        !isHarmlessCall(node.callee, handler, source));
+    return runsOtherCode || forEachOwnAstChild(node, canWrite);
+  };
+  return forEachOwnAstChild(handler, canWrite);
+}
+
+/** Another useState setter, or a method of the handler's own parameter such as `event.preventDefault()`. */
+function isHarmlessCall(callee: Node, handler: Node, source: Readonly<SourceCode>): boolean {
+  const target = callee.type === "MemberExpression" ? callee.object : callee;
+  if (target.type !== "Identifier") return false;
+  const variable = findVariable(source.getScope(target), target.name);
+  if (variable === null) return false;
+  return callee.type === "MemberExpression"
+    ? variable.defs[0]?.type === "Parameter" && variable.defs[0].node === handler
+    : stateForSetter(source, variable) !== null;
+}
+
+/** An array or object holds any value; elsewhere React would call a function that a parameter holds. */
+function isContainer(argument: Node): boolean {
+  return argument.type === "ArrayExpression" || argument.type === "ObjectExpression";
 }
 
 /** TypeScript cannot have narrowed a state whose type is one primitive, one array or one inferred literal. */
 function hasPlainInitialValue(state: TsVariable): boolean {
   const declaration = state.defs[0]?.node;
-  if (declaration?.type !== "VariableDeclarator" || declaration.init === null) return false;
+  if (declaration?.type !== "VariableDeclarator" || declaration.init === null ||
+    declaration.id.type !== "ArrayPattern" || declaration.id.typeAnnotation) return false;
   const call = declaration.init;
   if (call.type !== "CallExpression") return false;
   const type = call.typeArguments?.params[0];
