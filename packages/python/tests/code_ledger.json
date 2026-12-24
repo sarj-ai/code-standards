@@ -555,5 +555,6 @@
   "SARJ765": "no-import-retention-constant",
   "SARJ803": "no-app-import-per-test-case",
   "SARJ804": "pytest-large-table-as-cases",
-  "SARJ805": "no-asyncio-mark-in-auto-mode"
+  "SARJ805": "no-asyncio-mark-in-auto-mode",
+  "SARJ806": "no-match-for-early-return"
 }
