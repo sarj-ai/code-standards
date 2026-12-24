@@ -1,5 +1,6 @@
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
+from functools import lru_cache
 import json
 from pathlib import Path, PurePosixPath
 import posixpath
@@ -65,6 +66,7 @@ def relative_tf_path(value: str) -> str:
     return value
 
 
+@lru_cache(maxsize=128)
 def contracts_for_source(path: str, source: str) -> tuple[GuardContract, ...]:
     relative_tf_path(path)
     _complete_structure(path=path, source=source)
@@ -94,10 +96,20 @@ def verify_sources(entries: frozenset[GuardContract], sources: Mapping[str, str]
         raise ValueError(message)
 
 
+def contract_in_other_file(contract: GuardContract, module: Mapping[str, str]) -> GuardContract | None:
+    owner_type, *labels = contract.owner
+    candidates = {path: source for path, source in module.items() if all(label in source for label in labels)}
+    paths = [found.path for found in _blocks(candidates, owner_type) if found.block.labels == tuple(labels)]
+    if len(paths) != 1 or paths == [contract.path]:
+        return None
+    target = replace(contract, path=paths[0])
+    return target if target in contracts_for_source(target.path, module[target.path]) else None
+
+
 def relocated_contract(
     contract: GuardContract, before: ModuleSources, after: ModuleSources, evidence_directories: Iterable[str]
 ) -> GuardContract | None:
-    if (moved_to := _other_file_of_module(contract, before, after)) is not None:
+    if (moved_to := contract_in_other_file(contract, after(posixpath.dirname(contract.path)))) is not None:
         return moved_to
     if contract.owner[0] != "resource" or len(contract.owner) != _RESOURCE_OWNER_LENGTH:
         return None
@@ -118,20 +130,6 @@ def relocated_contract(
             if carried is not None and _same_inputs(carried.guard, source, target):
                 found.add(carried.contract)
     return found.pop() if len(found) == 1 else None
-
-
-def _other_file_of_module(contract: GuardContract, before: ModuleSources, after: ModuleSources) -> GuardContract | None:
-    directory = posixpath.dirname(contract.path)
-    declared = _paths_declaring(contract.owner, before(directory))
-    found = _paths_declaring(contract.owner, after(directory))
-    if declared != (contract.path,) or len(found) != 1 or found == declared:
-        return None
-    target = replace(contract, path=found[0])
-    return target if target in contracts_for_source(target.path, after(directory)[target.path]) else None
-
-
-def _paths_declaring(owner: tuple[str, ...], sources: Mapping[str, str]) -> tuple[str, ...]:
-    return tuple(found.path for found in _blocks(sources, owner[0]) if (found.block.type, *found.block.labels) == owner)
 
 
 @dataclass(frozen=True, slots=True)

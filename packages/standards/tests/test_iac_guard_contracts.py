@@ -1045,15 +1045,17 @@ def test_deleting_a_file_with_one_of_two_guards_left_fails_closed(tmp_path: Path
         CoreIAC(tmp_path).prepare()
 
 
-def test_a_guard_cannot_return_in_another_file_after_its_file_is_deleted(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("path", "refused"), [("other.tf", False), ("app/other.tf", True)])
+def test_a_retired_guard_may_return_only_in_its_own_module(tmp_path: Path, path: str, *, refused: bool) -> None:
     _adopted(tmp_path)
+    (tmp_path / "app").mkdir()
     (tmp_path / "main.tf").write_text("")
     _commit(tmp_path, "Retire the guard")
     (tmp_path / "main.tf").unlink()
-    (tmp_path / "other.tf").write_text(_ORIGINAL)
+    (tmp_path / path).write_text(_ORIGINAL)
     _commit(tmp_path, "Bring the guard back elsewhere")
 
-    assert "SARJ222" in _findings(tmp_path, "other.tf")
+    assert ("SARJ222" in _findings(tmp_path, path)) is refused
 
 
 _VALIDATED = """variable "replicas" {
@@ -1119,16 +1121,16 @@ def test_a_guard_that_did_not_only_change_its_file_is_new(tmp_path: Path, change
     assert _errors(tmp_path, path) == ["SARJ222"]
 
 
-@pytest.mark.parametrize("file_stays", [True, False])
-def test_a_moved_guard_can_be_retired_later(tmp_path: Path, *, file_stays: bool) -> None:
+@pytest.mark.parametrize("last_path", ["inputs.tf", "variables.tf"])
+def test_a_moved_guard_can_be_retired_later(tmp_path: Path, last_path: str) -> None:
     _adopted(tmp_path, _VALIDATED)
     (tmp_path / "main.tf").rename(tmp_path / "inputs.tf")
     _commit(tmp_path, "Move the block and delete the recorded file")
     (tmp_path / "inputs.tf").write_text(_INPUT)
     _commit(tmp_path, "Retire the guard")
-    if not file_stays:
-        (tmp_path / "inputs.tf").unlink()
-        _commit(tmp_path, "Delete the second file")
+    (tmp_path / "inputs.tf").rename(tmp_path / last_path)
+    _git(tmp_path, "add", "--all")
+    _git(tmp_path, "commit", "--quiet", "--allow-empty", "-m", "Rename the second file")
 
     assert CoreIAC(tmp_path).prepare() == GuardContracts(tmp_path, frozenset())
 

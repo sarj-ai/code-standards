@@ -2700,7 +2700,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-terraform-guard-blocks": {
-      "sourceSha256": "01fce68c5c63633fb6bebd0be55dafb1f17540851cb3815df8a9484e9a249eaa",
+      "sourceSha256": "b73ea2bbeafae9c2c8e569f37269f91d31aac560c99fc05a43be7c642baa8879",
       "examples": [
         {
           "expectedCount": 1,

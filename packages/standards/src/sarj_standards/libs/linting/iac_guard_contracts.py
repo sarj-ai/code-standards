@@ -328,7 +328,12 @@ class CoreIAC:
         return candidate.exists() or candidate.is_symlink()
 
     def _follow_relocations(self, entry: GuardContract) -> GuardContract | None:
+        from sarj_iac_lint.guard_contracts import contract_in_other_file  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
+
         try:
+            nearby = contract_in_other_file(entry, self._reader(_WORKTREE)(posixpath.dirname(entry.path)))
+            if nearby is not None and self._present(nearby):
+                return nearby
             return next((target for target in self._relocations(entry) if self._present(target)), None)
         except ValueError, TypeError, OSError, subprocess.SubprocessError, UnicodeDecodeError:
             return None
