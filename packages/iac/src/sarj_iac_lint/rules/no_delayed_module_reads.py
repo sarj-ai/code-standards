@@ -31,20 +31,22 @@ class NoDelayedModuleReads(Rule):
         summary="Find depends_on on a module that reads data sources.",
         rationale=(
             "depends_on on a module applies to every data source inside it. While anything in the list has a pending "
-            "change, Terraform reads those data sources during apply, not during plan. Every resource that uses them "
-            "then shows up as changed with values known only after apply, although nothing changes, and a provider may "
+            "change, Terraform reads those data sources during apply, not during plan. Resources "
+            "that use the values they return then show up as changed, although nothing changes, and a provider may "
             "reject the values it gets later. terraform validate accepts it."
         ),
         remediation=(
-            "Pass the module an attribute of the thing it needs, so only the resources that use it wait. If no "
-            "attribute says it, move the depends_on to the resources inside the module that need the order."
+            "Pass the module an attribute of the thing it needs, and use it in the resources that need the order: in an "
+            "argument, or in their own depends_on = [var.name]. Check first what the whole list orders today: an "
+            "attribute covers only the resource it comes from."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Uses the complete selected Git HEAD/index module graph. Modules called by registry or remote source are not read.",
             "Data sources of modules nested below the called module count, because they inherit its depends_on.",
-            "A data source that can only be read after the dependency exists needs the delay on the first apply. Give that data source its own depends_on, or suppress with a reason.",
+            "A data source that can only be read after the dependency exists needs the delay on the first apply. Give that data source its own depends_on on a module input, or suppress with a reason on the depends_on line.",
+            "Entries are not resolved, so a list whose entries can never have a pending change, such as a root variable or a resource with count = 0, is reported too. A list of data sources only is skipped.",
             "depends_on inside a data block, conditions on data sources and check blocks are not reported.",
         ),
         examples={
@@ -98,7 +100,7 @@ class NoDelayedModuleReads(Rule):
                 message=(
                     f"depends_on delays every data source in module {item.name!r} until apply while a dependency has a "
                     f"pending change ({len(item.data_sources)}, such as {item.data_sources[0]}); pass an attribute of "
-                    "the dependency, or put depends_on on the resources that need it"
+                    "the dependency, or order only the resources that need it"
                 ),
                 severity=DefaultLevel.WARNING,
             )

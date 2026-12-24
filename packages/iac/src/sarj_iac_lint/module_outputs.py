@@ -378,8 +378,10 @@ def _add_call(module: _Module, block: _hcl.Block, *, path: str, directory: str) 
 
 
 def _ordering_line(block: _hcl.Block) -> int | None:
-    ordering = block.attribute("depends_on")
-    return None if ordering is None or _hcl.tokens(ordering.value) == ("[", "]") else ordering.line
+    if (ordering := block.attribute("depends_on")) is None:
+        return None
+    entries = _hcl.comma_parts(_hcl.tokens(ordering.value)[1:-1])
+    return ordering.line if any(not entry[0].startswith("data.") for entry in entries if entry) else None
 
 
 def _sinks(block: _hcl.Block) -> tuple[str, ...]:

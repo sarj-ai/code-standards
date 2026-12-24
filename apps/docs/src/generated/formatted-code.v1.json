@@ -943,7 +943,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-delayed-module-reads": {
-      "sourceSha256": "fc0e166794b1df78333aac33a00bae909133ca4b1fe3c6e2bd672ea74785d8c7",
+      "sourceSha256": "99e8bc0a9d87fcbf015c4c8195087cf261e5784bfc5ebce548bd31bed9036b06",
       "examples": [
         {
           "expectedCount": 1,

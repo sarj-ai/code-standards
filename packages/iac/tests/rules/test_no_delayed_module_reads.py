@@ -35,6 +35,18 @@ def test_only_a_module_with_data_sources_and_an_order_is_reported(subtests: pyte
             False,
         ),
         ("empty-list", _CALLER.replace("[example_service.enabled]", "[]"), _READ, False),
+        (
+            "waits-for-data-sources-only",
+            _CALLER.replace("example_service.enabled", 'data.example_zone.main, data.example_zone.all["a"]'),
+            _READ,
+            False,
+        ),
+        (
+            "waits-for-a-resource-too",
+            _CALLER.replace("example_service.enabled", "data.example_zone.main, example_service.enabled"),
+            _READ,
+            True,
+        ),
         ("no-data-source", _CALLER, 'resource "example_account" "agent" {}\n', False),
         (
             "only-a-check-reads",
