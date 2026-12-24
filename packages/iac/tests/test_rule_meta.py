@@ -19,6 +19,7 @@ if TYPE_CHECKING:
 
 MIN_DESCRIPTION_LEN = 10
 MIXED_LEVEL_RULES = frozenset({"no-environment-conditional"})
+MODULE_GRAPH_RULES = frozenset({"no-unused-module-default", "no-unused-module-inputs", "no-unused-module-outputs"})
 
 
 @pytest.mark.parametrize("rule_id", sorted(REGISTRY))
@@ -87,7 +88,7 @@ def test_rule_example_files_reject_unsafe_paths(path: str) -> None:
         relative_path(path)
 
 
-@pytest.mark.parametrize("rule_id", sorted(set(REGISTRY) - MIXED_LEVEL_RULES))
+@pytest.mark.parametrize("rule_id", sorted(set(REGISTRY) - MIXED_LEVEL_RULES - MODULE_GRAPH_RULES))
 def test_rule_examples_report_the_documented_level(rule_id: RuleId, tmp_path: Path) -> None:
     spec = REGISTRY[rule_id].native_spec()
     assert spec is not None
@@ -99,4 +100,4 @@ def test_rule_examples_report_the_documented_level(rule_id: RuleId, tmp_path: Pa
             (tmp_path / name / path).parent.mkdir(parents=True, exist_ok=True)
             (tmp_path / name / path).write_text(source)
         severities.update(finding.severity for finding in analyze([rule_id], [tmp_path / name / example.focus_path]))
-    assert severities <= {spec.default_level}
+    assert severities == {spec.default_level}

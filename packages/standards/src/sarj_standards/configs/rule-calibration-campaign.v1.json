@@ -86,9 +86,9 @@
       "task": "rule-audit/iac/no-missing-data-without-duration",
       "family": "iac",
       "ruleId": "no-missing-data-without-duration",
-      "state": "pending",
-      "evidence": "Seeded from one consumer change that passed validation and planning, then failed at apply with \"Conditions setting evaluation_missing_data must have a non-zero duration\" and blocked every later apply of the root. SARJ268 reports that revision once and nothing else on three consumer heads (744 Terraform files, 16 conditions that set the attribute). Labeled near misses: a positive duration, a duration from a variable, null, and a conditional that yields null for a zero duration.",
-      "outcome": "Introduce at WARNING without autofix, as every new rule; the API rejects every reported policy, so promote to ERROR after one release. Removing the attribute or setting a duration is a choice a fixer cannot make."
+      "state": "complete",
+      "evidence": "Seeded from one consumer change that passed validation and planning, then failed at apply with \"Conditions setting evaluation_missing_data must have a non-zero duration\" and blocked every later apply of the root. SARJ268 reports that revision once and nothing else on three consumer heads (744 Terraform files, 16 conditions that set the attribute). Labeled near misses: a positive duration, a duration from a variable, null, and a conditional that yields null for a zero duration. After its first releases it still reports nothing on the three heads.",
+      "outcome": "Promoted to ERROR after one release as a warning, because the API rejects every reported policy (1/1 true positive, 0 false positives). An empty string counts as unset and is not reported. No autofix: removing the attribute or setting a duration is a choice a fixer cannot make."
     },
     {
       "task": "rule-audit/iac/require-log-metric-reference",
