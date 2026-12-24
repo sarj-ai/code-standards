@@ -69,11 +69,14 @@ def installation(tmp_path_factory: pytest.TempPathFactory) -> Path:
         "import childProcess from 'node:child_process';"
         "import {syncBuiltinESMExports} from 'node:module';"
         "import {relative,resolve} from 'node:path';"
-        "const spawn=childProcess.spawnSync;childProcess.spawnSync=(file,args,options)=>{"
-        "const result=spawn(file,args,options);if(args.includes('--format=json')){"
+        "import {promisify} from 'node:util';"
+        "const run=promisify(childProcess.execFile);const execFile=childProcess.execFile.bind(null);"
+        "execFile[promisify.custom]=async(file,args,options)=>{"
+        "const result=await run(file,args,options).catch(error=>error);if(args.includes('--format=json')){"
         "const report=JSON.parse(result.stdout);for(const finding of report.diagnostics)"
         "finding.filename=relative(options.cwd,resolve(options.cwd,finding.filename));"
-        "result.stdout=JSON.stringify(report);}return result;};syncBuiltinESMExports();"
+        "result.stdout=JSON.stringify(report);}return result;};"
+        "childProcess.execFile=execFile;syncBuiltinESMExports();"
     )
     return root
 
