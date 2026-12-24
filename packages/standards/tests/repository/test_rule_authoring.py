@@ -480,6 +480,20 @@ def test_allocator_preserves_live_codes_when_ledger_is_stale(tmp_path: Path) -> 
     assert second.code == "SARJ451"
 
 
+def test_allocator_reads_a_text_rule_code_kept_in_a_constant(tmp_path: Path) -> None:
+    first = rule_authoring.plan_new(
+        tmp_path, RuleSelector.parse("text:first-rule"), category="correctness", summary="First detector."
+    )
+    rule_authoring.apply(first, tmp_path)
+    path = first.files[0][0]
+    source = path.read_text()
+    path.write_text(f'_CODE = "SARJ350"\n{source}'.replace(f'code="{first.code}"', "code=_CODE"))
+    second = rule_authoring.plan_new(
+        tmp_path, RuleSelector.parse("text:second-rule"), category="correctness", summary="Second detector."
+    )
+    assert second.code == "SARJ351"
+
+
 def test_allocator_refuses_unresolved_live_rule_source(tmp_path: Path) -> None:
     first = rule_authoring.plan_new(
         tmp_path, RuleSelector.parse("python:first-rule"), category="correctness", summary="First detector."

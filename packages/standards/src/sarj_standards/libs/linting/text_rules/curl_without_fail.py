@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, final, override
 
-from sarj_standards.libs.linting.shell_ast import parse_shell
+from sarj_standards.libs.linting.shell_ast import may_carry_options, parse_shell, shell_nodes
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
 from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
 
@@ -81,9 +81,9 @@ class CurlWithoutFail(Rule):
     def check(self, path: Path, source: str) -> list[Finding]:
         if path.suffix.casefold() not in {".sh", ".bash"} or "curl" not in source:
             return []
-        nodes = list(_nodes(dict(parse_shell(source))))
+        nodes = list(shell_nodes(dict(parse_shell(source))))
         inspected = _inspected_names(nodes)
-        handled = {id(call) for node in nodes if _assigned_name(node) in inspected for call in _nodes(node)}
+        handled = {id(call) for node in nodes if _assigned_name(node) in inspected for call in shell_nodes(node)}
         return [
             Finding(
                 path,
@@ -95,20 +95,6 @@ class CurlWithoutFail(Rule):
             for node in nodes
             if id(node) not in handled and (line := _unchecked_curl_line(node)) is not None
         ]
-
-
-def _nodes(value: JsonValue) -> Iterator[dict[str, JsonValue]]:
-    match value:
-        case dict():
-            yield value
-            for key, child in value.items():
-                if key not in {"Pos", "End"}:
-                    yield from _nodes(child)
-        case list():
-            for child in value:
-                yield from _nodes(child)
-        case _:
-            return
 
 
 def _literal(word: JsonValue) -> str | None:
@@ -154,7 +140,7 @@ def _unchecked_curl_line(node: dict[str, JsonValue]) -> int | None:
         if expects_value:
             expects_value = False
         elif text is None:
-            if _may_carry_options(argument):
+            if may_carry_options(argument):
                 return None
         elif text == "--":
             break
@@ -178,22 +164,6 @@ def _short_options(letters: str) -> bool | None:
     return False
 
 
-def _may_carry_options(argument: JsonValue) -> bool:
-    match argument:
-        case {"Parts": [{"Type": "ParamExp" | "CmdSubst"}, *_]}:
-            return True
-        case _:
-            return any(_expands_list(node) for node in _nodes(argument))
-
-
-def _expands_list(node: dict[str, JsonValue]) -> bool:
-    match node:
-        case {"Type": "ParamExp", "Index": dict()} | {"Type": "ParamExp", "Param": {"Value": "@" | "*"}}:
-            return True
-        case _:
-            return False
-
-
 def _inspected_names(nodes: Sequence[dict[str, JsonValue]]) -> frozenset[str]:
     names: set[str] = set()
     for node in nodes:
@@ -208,7 +178,7 @@ def _inspected_names(nodes: Sequence[dict[str, JsonValue]]) -> frozenset[str]:
 
 
 def _read_names(node: dict[str, JsonValue]) -> Iterator[str]:
-    for child in _nodes(node):
+    for child in shell_nodes(node):
         match child:
             case {"Type": "ParamExp", "Param": {"Value": str(name)}}:
                 yield name

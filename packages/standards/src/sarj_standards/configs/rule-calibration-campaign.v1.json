@@ -4777,6 +4777,14 @@
       "outcome": "Ship SARJ327 at warning with no autofix, because adding --fail deliberately changes behaviour. Promotion to error is a separate change after a warning release."
     },
     {
+      "task": "rule-audit/text/gh-list-filter-without-limit",
+      "family": "text",
+      "ruleId": "gh-list-filter-without-limit",
+      "state": "pending",
+      "evidence": "On 2026-12-23 a platform sync pull request was replaced twice and stayed open, because the script that closes stale ones filters gh pr list output and the branch had about 300 open pull requests. Over 491 shell scripts in platform, banking, ai and code-standards the rule reports 5 calls, all in platform promotion scripts, and each one looks for a pull request that can be older than the newest 30. Calls with --limit, --head or --search, option arrays and unquoted expansions abstain.",
+      "outcome": "Ship SARJ333 at warning with no autofix, because the right bound depends on the caller. Promotion to error is a separate change after a warning release."
+    },
+    {
       "task": "rule-audit/sql/prefer-timestamp-range-predicate",
       "family": "sql",
       "ruleId": "prefer-timestamp-range-predicate",

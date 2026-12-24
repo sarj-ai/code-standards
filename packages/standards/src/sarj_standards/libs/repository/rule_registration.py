@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 import json
 from pathlib import Path
@@ -189,9 +189,11 @@ def live_codes(root: Path, engine: RuleEngine) -> frozenset[str]:
     codes: set[str] = _registered_codes(root, engine, registry) if registry.is_file() else set()
     legacy = root / "packages/standards/src/sarj_standards/libs/linting/textlint.py"
     if engine is RuleEngine.TEXT and legacy.is_file():
+        module = ast.parse(legacy.read_text(encoding="utf-8"))
+        constants = _text_constants(module)
         codes.update(
-            _literal_code(node)
-            for node in ast.walk(ast.parse(legacy.read_text(encoding="utf-8")))
+            _literal_code(node, constants)
+            for node in ast.walk(module)
             if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "RuleMeta"
         )
     return frozenset(codes)
@@ -233,10 +235,24 @@ def _import_code(root: Path, engine: RuleEngine, binding: _RegistryImport) -> st
     if declaration is None:
         msg = f"cannot resolve live rule declaration {binding.module}.{binding.name}"
         raise ValueError(msg)
-    return _class_code(declaration, engine)
+    return _class_code(declaration, engine, _text_constants(source))
 
 
-def _class_code(declaration: ast.ClassDef, engine: RuleEngine) -> str:
+def _text_constants(module: ast.Module) -> Mapping[str, str]:
+    constants: dict[str, str] = {}
+    for node in module.body:
+        match node:
+            case (
+                ast.Assign(targets=[ast.Name(id=name)], value=ast.Constant(value=str(text)))
+                | ast.AnnAssign(target=ast.Name(id=name), value=ast.Constant(value=str(text)))
+            ):
+                constants[name] = text
+            case _:
+                continue
+    return constants
+
+
+def _class_code(declaration: ast.ClassDef, engine: RuleEngine, constants: Mapping[str, str]) -> str:
     name = "documentation" if engine is RuleEngine.TEXT else "code"
     for node in declaration.body:
         target = (
@@ -249,16 +265,20 @@ def _class_code(declaration: ast.ClassDef, engine: RuleEngine) -> str:
         if not isinstance(target, ast.Name) or target.id != name or not isinstance(node, (ast.AnnAssign, ast.Assign)):
             continue
         if engine is RuleEngine.TEXT and isinstance(node.value, ast.Call):
-            return _literal_code(node.value)
+            return _literal_code(node.value, constants)
         if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
             return node.value.value
     msg = f"live rule {declaration.name} must declare a literal rule code"
     raise ValueError(msg)
 
 
-def _literal_code(call: ast.Call) -> str:
-    value = next((field.value for field in call.keywords if field.arg == "code"), None)
-    if isinstance(value, ast.Constant) and isinstance(value.value, str):
-        return value.value
+def _literal_code(call: ast.Call, constants: Mapping[str, str]) -> str:
+    match next((field.value for field in call.keywords if field.arg == "code"), None):
+        case ast.Constant(value=str(code)):
+            return code
+        case ast.Name(id=name) if name in constants:
+            return constants[name]
+        case _:
+            pass
     msg = "live text rule must declare a literal rule code"
     raise ValueError(msg)

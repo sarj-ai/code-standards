@@ -45430,6 +45430,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:gh-list-filter-without-limit": {
+      "sourceSha256": "23ec49d21af920da652bcf88f0238c8bc7da9d6ef0abd048449680e71bda4dd1",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "close-stale-sync.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nstale=$(gh pr list --state open --base dev --json number,headRefName \\\n  --jq '.[] | select(.headRefName | startswith(\"automation/sync-\")) | .number')\nfor number in $stale; do gh pr close \"$number\"; done\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "close-stale-sync.sh",
+          "id": "filters-newest-thirty",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A stale pull request older than the newest 30 stays open"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "close-stale-sync.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\nstale=$(gh pr list --state open --limit 1000 --base dev --json number,headRefName \\\n  --jq '.[] | select(.headRefName | startswith(\"automation/sync-\")) | .number')\nfor number in $stale; do gh pr close \"$number\"; done\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "close-stale-sync.sh",
+          "id": "limited-list",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The limit covers every open pull request"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:hidden-markdown-heading": {
       "sourceSha256": "65475073ec56291e0f1877da292771b38735c382984d23c8a4ae1782ab9e48b8",
       "examples": [
