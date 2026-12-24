@@ -4781,8 +4781,8 @@
       "family": "text",
       "ruleId": "curl-without-fail",
       "state": "pending",
-      "evidence": "Two merged fixes in 180 days added --fail to a silent curl: a GCE metadata read and a Cloudflare API read. Over 453 shell scripts in five consumer snapshots the rule reports 19 calls: 18 in platform (telephony VM startup metadata reads and release downloads) and 1 in banking. Two independent readers labelled all 19 as defects (agreed precision 100% per consumer). Option arrays, unquoted expansions, --config and responses whose body the script matches or passes to jq abstain.",
-      "outcome": "Ship SARJ327 at warning with no autofix, because adding --fail deliberately changes behaviour. Promotion to error is a separate change after a warning release."
+      "evidence": "Two merged fixes in 180 days added --fail to a silent curl: a GCE metadata read and a Cloudflare API read. Over 453 shell scripts in five consumer snapshots the rule reports 19 calls: 18 in platform (telephony VM startup metadata reads and release downloads) and 1 in banking. Two independent readers labelled all 19 as defects (agreed precision 100% per consumer). Option arrays, unquoted expansions, --config and responses whose body the script matches or passes to jq abstain. On 2026-12-24, 686 scripts in 16 repositories: accepting bodies read by grep or case removed 25 false reports in demo smoke scripts and kept all 16 reports in the platform revision before its telephony fix. 48 reports remain, without precision labels. Reading shell scripts inside heredocs found one more real defect, a VM startup script in banking that would run an error page.",
+      "outcome": "Ship SARJ327 at warning with no autofix, because adding --fail deliberately changes behaviour. Keep the warning: demo test scripts that check the body in Python or in a helper function are still reported, so an error would block correct code."
     },
     {
       "task": "rule-audit/text/gh-list-filter-without-limit",
