@@ -1048,10 +1048,17 @@ def test_reports_the_same_replacement_when_the_none_test_binds_the_lookup(operat
     assert _check(bound.replace("    return result", "    return result, candidate")) == []
 
 
-def test_walrus_guard_fix_keeps_the_comprehension_finding() -> None:
+@pytest.mark.parametrize(
+    ("test", "bound"),
+    [
+        ("candidate is None", "(candidate := parse(value)) is None"),
+        ("None is candidate", "None is (candidate := parse(value))"),
+    ],
+)
+def test_walrus_guard_fix_keeps_the_comprehension_finding(test: str, bound: str) -> None:
     path = Path("app/service.py")
-    source = "def build(values):\n    result = []\n    for value in values:\n        candidate = parse(value)\n        if candidate is None:\n            continue\n        result.append(candidate)\n    return result\n"
+    source = f"def build(values):\n    result = []\n    for value in values:\n        candidate = parse(value)\n        if {test}:\n            continue\n        result.append(candidate)\n    return result\n"
     fixed = fix_source(path, source, rule_ids=["prefer-walrus-awaited-none-guard"])
-    assert "if (candidate := parse(value)) is None:" in fixed
+    assert f"if {bound}:" in fixed
     assert _check(fixed) == _check(source)
     assert len(_check(fixed)) == 1

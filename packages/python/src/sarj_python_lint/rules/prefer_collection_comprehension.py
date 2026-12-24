@@ -1126,7 +1126,10 @@ def _computed_list_replacement(
         case [ast.Assign(targets=[ast.Name(id=candidate)], value=value), *tail]:
             filtered = _filtered_list_parts(tail, name)
         case [
-            ast.If(test=ast.Compare(left=ast.NamedExpr(target=ast.Name(id=candidate), value=value))),
+            ast.If(
+                test=ast.Compare(left=ast.NamedExpr(target=ast.Name(id=candidate), value=value))
+                | ast.Compare(comparators=[ast.NamedExpr(target=ast.Name(id=candidate), value=value)])
+            ),
             *_,
         ]:
             filtered = _filtered_list_parts(loop.body, name)
@@ -1180,7 +1183,11 @@ def _computed_condition_kind(test: ast.expr, candidate: str, *, inverted: bool) 
                 ops=[operator],
                 comparators=[ast.Constant(value=None)],
             )
-            | ast.Compare(left=ast.Constant(value=None), ops=[operator], comparators=[ast.Name(id=left)])
+            | ast.Compare(
+                left=ast.Constant(value=None),
+                ops=[operator],
+                comparators=[ast.Name(id=left) | ast.NamedExpr(target=ast.Name(id=left))],
+            )
         ) if left == candidate and (
             (not inverted and isinstance(operator, ast.IsNot)) or (inverted and isinstance(operator, ast.Is))
         ):
