@@ -70,8 +70,8 @@ class NoCallTimeCredentialCheck(Rule):
         limitations=(
             "Reports an `if` in a function of a non-test, non-generated module whose test is `not X`, `X is None` or `X == None` (a walrus counts), or an `or` of such tests, and whose body directly returns or raises. A zero-argument method call on X, such as `X.strip()` or `X.get_secret_value()`, is checked as X. X is an attribute chain with a segment before the last containing `settings` (any case) and a last attribute ending in `api_key`, `token`, `secret` or `speech_key`, or a local bound in the function to such a chain. Names alone decide; field types are not resolved.",
             "Pydantic validators and methods of classes that derive from pydantic BaseModel or pydantic-settings BaseSettings, directly or through a first-party base, are skipped.",
-            "Client factories are skipped: the secret, or a local derived from it, is passed to a call whose callee name starts with an uppercase letter (after any leading underscores) or is `cls`, and that call's result is returned, assigned to a returned local, or stored on an attribute or subscript.",
-            "Optional-feature builders are skipped: the guard returns `None` (without raising) and the function constructs and returns an object whose callee name starts with an uppercase letter (after any leading underscores) or is `cls`.",
+            "Client factories are skipped: the secret, or a local derived from it, is passed to a call whose callee name starts with an uppercase letter (after any leading underscores), is `cls` or ends in `_cls`, and that call's result is returned, assigned to a returned local, or stored on an attribute or subscript.",
+            "Optional-feature builders are skipped: the guard returns `None` (without raising) and the function constructs and returns an object whose callee name starts with an uppercase letter (after any leading underscores), is `cls` or ends in `_cls`.",
         ),
         examples={
             "call-time-check": RuleExample(
@@ -259,7 +259,7 @@ class _Scopes:
 
 def _constructor(call: ast.Call) -> bool:
     name = terminal_name(call.func)
-    return name is not None and (name == "cls" or name.lstrip("_")[:1].isupper())
+    return name is not None and (name == "cls" or name.endswith("_cls") or name.lstrip("_")[:1].isupper())
 
 
 def _uses(expression: ast.expr, chain: ast.expr, names: AbstractSet[str]) -> bool:

@@ -92,6 +92,11 @@ def test_reports_a_call_time_check(tmp_path: Path, check: str) -> None:
             "        return None\n"
             "    return ZohoVerifier(http_client=clients['zoho'])\n"
         ),
+        (
+            "def build(settings, http):\n    if settings.speech_api_key is None:\n        return None\n"
+            "    client_cls = load_client_class()\n"
+            "    client = client_cls(api_key=settings.speech_api_key.get_secret_value(), http=http)\n    return client\n"
+        ),
     ],
     ids=[
         "no-exit",
@@ -112,6 +117,7 @@ def test_reports_a_call_time_check(tmp_path: Path, check: str) -> None:
         "settings-class",
         "validator",
         "optional-feature-builder",
+        "loaded-class-builder",
     ],
 )
 def test_accepts(tmp_path: Path, source: str) -> None:
@@ -124,6 +130,14 @@ def test_reports_a_client_that_is_only_used(tmp_path: Path) -> None:
         "    client = AsyncElevenLabs(api_key=api_key.get_secret_value())\n    return await client.convert(text)\n"
     )
     assert _lines(tmp_path, source) == [3]
+
+
+def test_reports_a_loaded_class_client_that_is_only_used(tmp_path: Path) -> None:
+    source = (
+        "async def f(self, client_cls):\n    if not self._settings.speech_api_key:\n        raise ValueError\n"
+        "    client = client_cls(api_key=self._settings.speech_api_key)\n    return await client.convert()\n"
+    )
+    assert _lines(tmp_path, source) == [2]
 
 
 def test_reports_raising_builder_that_does_not_pass_secret(tmp_path: Path) -> None:
