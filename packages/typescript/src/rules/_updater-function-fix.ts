@@ -3,8 +3,8 @@
 import type { FixFn } from "@oxlint/plugins";
 
 import type { ESTree, Identifier, Node, SourceCode, TsVariable } from "../types.js";
-import { isErasedExpression, outerExpression, parentOf } from "../utils/ast.js";
-import { enclosingFunction, stableConstInitializer, stableValueBinding, typeOnlyReference } from "../utils/stable-value-binding.js";
+import { isErasedExpression, parentOf } from "../utils/ast.js";
+import { enclosingFunction, stableValueBinding, typeOnlyReference } from "../utils/stable-value-binding.js";
 import { findVariable } from "../utils/static-string.js";
 
 const PARAMETER = "previous";
@@ -23,16 +23,16 @@ interface SettledReads {
 }
 
 /**
- * React may run an updater during the next render, so everything besides the state must keep its value until
- * then: the argument holds only literals, operators, settled bindings and direct reads of the state.
+ * The updater must give today's result, so the call is the whole inline handler of a native element, which React
+ * runs once per event, and nothing else uses the setter. Any other handler may run or write twice in one event.
  */
 export function updaterFunctionFix({ argument, state, setter }: StateWrite, source: Readonly<SourceCode>): FixFn | null {
   // A cast can name the setter's whole parameter type, which the updater would no longer match.
   if (isErasedExpression(argument)) return null;
   const handler = enclosingFunction(argument);
-  if (handler === null || isCallArgument(handler) || isRepeated(argument, handler) || !isOnlyWrite(setter) ||
-    isReused(handler, source) ||
-    !hasPlainInitialValue(state) || !isReadOnlyOutside(state, argument, handler) || findVariable(source.getScope(argument), PARAMETER) !== null) return null;
+  if (handler === null || !isNativeEventHandler(handler) || !isWholeBody(argument, handler) || !isOnlyWrite(setter) ||
+    !hasPlainInitialValue(state) || !isReadOutside(state, handler) ||
+    findVariable(source.getScope(argument), PARAMETER) !== null) return null;
   const reads: Node[] = [];
   if (!collectReads(argument, { state, source, reads }, !isContainer(argument))) return null;
   const isObject = source.getText(argument).startsWith("{");
@@ -48,38 +48,29 @@ function isShorthand(read: Node): boolean {
   return parent?.type === "Property" && parent.shorthand;
 }
 
-/** An effect, timer, promise or array callback can depend on when or how often it runs. */
-function isCallArgument(handler: Node): boolean {
-  const parent = parentOf(outerExpression(handler));
-  return parent?.type === "CallExpression" || parent?.type === "NewExpression";
+function isNativeEventHandler(handler: Node): boolean {
+  const container = parentOf(handler);
+  const attribute = container?.type === "JSXExpressionContainer" ? parentOf(container) : null;
+  const element = attribute?.type === "JSXAttribute" ? parentOf(attribute) : null;
+  return attribute?.type === "JSXAttribute" && attribute.name.type === "JSXIdentifier" && /^on[A-Z]/u.test(attribute.name.name) &&
+    element?.type === "JSXOpeningElement" && element.name.type === "JSXIdentifier" && /^[a-z]/u.test(element.name.name);
 }
 
-function isRepeated(argument: Node, handler: Node): boolean {
-  for (let current = parentOf(argument); current !== null && current !== handler; current = parentOf(current)) {
-    if (/^(?:DoWhile|For|ForIn|ForOf|While)Statement$/u.test(current.type)) return true;
-  }
-  return false;
+function isWholeBody(argument: Node, handler: ESTree.Function | ESTree.ArrowFunctionExpression): boolean {
+  const { body } = handler;
+  const [only, ...others] = body?.type === "BlockStatement" ? body.body : [body];
+  const call = only?.type === "ExpressionStatement" ? only.expression : only;
+  return others.length === 0 && call !== undefined && call !== null && call === parentOf(argument);
 }
 
-/** Any other use may queue a write in the same event, from a nested element, a helper or a caller. */
 function isOnlyWrite(setter: TsVariable): boolean {
   return setter.references.filter((reference) => reference.init !== true).length === 1;
 }
 
-/** One event can reach a named handler twice, such as through a dialog and its trigger. */
-function isReused(handler: Node, source: Readonly<SourceCode>): boolean {
-  const parent = parentOf(outerExpression(handler));
-  const name = handler.type === "FunctionDeclaration" ? handler.id : parent?.type === "VariableDeclarator" ? parent.id : null;
-  if (name?.type !== "Identifier") return false;
-  const variable = findVariable(source.getScope(name), name.name);
-  return variable === null || variable.references.filter((reference) => reference.init !== true).length > 1;
-}
-
-/** A second read in the handler would keep the old value, and with no read outside it the state is unused. */
-function isReadOnlyOutside(state: TsVariable, argument: Node, handler: Node): boolean {
-  const others = state.references.filter((reference) =>
-    reference.isRead() && !typeOnlyReference(reference) && !isInside(reference.identifier, argument));
-  return others.length > 0 && !others.some((reference) => isInside(reference.identifier, handler));
+/** With no read outside the handler, the state would become unused. */
+function isReadOutside(state: TsVariable, handler: Node): boolean {
+  return state.references.some((reference) =>
+    reference.isRead() && !typeOnlyReference(reference) && !isInside(reference.identifier, handler));
 }
 
 function isInside(node: Node, container: Node): boolean {
@@ -131,13 +122,8 @@ function readsContents(node: Node): boolean {
     (node.type === "BinaryExpression" && node.operator !== "===" && node.operator !== "!==");
 }
 
-/** A never-reassigned parameter, or an awaited const that was not requested with the state. */
-function isSettled(node: Identifier, { state, source }: SettledReads, inContents: boolean): boolean {
-  const awaited = stableConstInitializer(source, node)?.value;
-  if (awaited !== undefined) {
-    return !inContents && awaited.type === "AwaitExpression" && !state.references.some(({ identifier }) =>
-      identifier.range[0] >= awaited.range[0] && identifier.range[1] <= awaited.range[1]);
-  }
+/** A never-reassigned parameter; one whose contents are read must hold a primitive. */
+function isSettled(node: Identifier, { source }: SettledReads, inContents: boolean): boolean {
   const variable = findVariable(source.getScope(node), node.name);
   const definition = variable?.defs[0];
   if (variable?.defs.length !== 1 || definition?.type !== "Parameter" || !stableValueBinding(variable)) return false;

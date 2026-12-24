@@ -7,6 +7,9 @@ const CART =
 
 const CART_END = " }; return <button type=\"button\" onClick={add}>{items.length}</button>; }";
 
+const disclosure = (next: string) =>
+  `import { useState } from 'react'; export function Disclosure() { const [open, setOpen] = useState(false); return <button type="button" onClick={() => setOpen(${next})}>{open ? 'Hide' : 'Show'}</button>; }`;
+
 const RENDER_PHASE =
   "import { useState } from 'react'; export function Panel({ request }: { request: boolean }) { const [dialog, setDialog] = useState({ open: request, request }); if (dialog.request !== request) { setDialog({ open: request || dialog.open, request }); } return <p>{String(dialog.open)}</p>; }";
 
@@ -20,9 +23,9 @@ export const REACT_PREFER_UPDATER_FUNCTION_DOCUMENTATION = {
   category: "correctness",
   autofix: "safe",
   limitations: [
-    "The fix applies only when the call is the setter's single use in the file, its handler is used at most once, and the state is read outside that handler but not a second time inside it. Otherwise one event could write the state twice, and the updater would build on the first write. The state needs a boolean, number, string or `T[]` type argument, or an initial value that is an object, boolean, number or string literal.",
-    "The fixed value may hold literals, operators and direct reads of the state. An array element or object field may also be a parameter, or a const bound to an awaited result that was not computed from the state. Everywhere else a parameter must be typed boolean, number or string, because other objects can change before React runs the updater.",
-    "Calls, member reads, casts of the whole value, loops and functions passed as call arguments need a manual change. Check a manual change for other writes to the same state in one event: two updaters that toggle cancel each other.",
+    "The fix covers one shape: an inline event handler on a native element whose whole body is the setter call, such as `<button onClick={() => setOpen(!open)}>`, when nothing else in the file uses the setter and the state is also read outside the handler. A named handler, a component prop or a second write may update the state twice in one event, and the updater would then build on the first update.",
+    "The fixed state needs a boolean, number, string or `T[]` type argument, or an initial value that is an object, boolean, number or string literal. The value may hold only literals, operators, direct reads of the state and parameters. A parameter outside an array element or object field must be typed boolean, number or string.",
+    "Check a manual change for other writes to the same state in one event: two updaters that toggle cancel each other.",
     "When an event updates the state only once, the snapshot is still current, so the rewrite keeps today's behavior and protects the handler against a later await or a second update.",
     "The rule pairs a setter with its state through one array destructure of a React useState call, including renamed, default and namespace React imports, and resolves every read by scope. It ignores setters reached through props, aliases or custom hooks that return state tuples. It also ignores object-destructured state, useReducer dispatch and reassigned bindings.",
     "The rule reports only state reads that the setter argument itself evaluates. It ignores reads inside nested functions or awaited expressions, type-only reads, a bare identity write and next values first stored in a local. It also ignores setter calls made directly in the function that declares the state, because they run during render, where the state belongs to the render in progress.",
@@ -40,7 +43,27 @@ export const REACT_PREFER_UPDATER_FUNCTION_DOCUMENTATION = {
       files: [{ path: "src/cart.tsx", source: `${CART}setItems([...items, item]);${CART_END}` }],
       focusPath: "src/cart.tsx",
       expectedCount: 1,
-      fixedFiles: [{ path: "src/cart.tsx", source: `${CART}setItems((previous) => [...previous, item]);${CART_END}` }],
+      public: true,
+    },
+    {
+      id: "toggle-in-handler",
+      scenarioId: "toggle",
+      title: "Toggle from the render snapshot",
+      outcome: "match",
+      files: [{ path: "src/disclosure.tsx", source: disclosure("!open") }],
+      focusPath: "src/disclosure.tsx",
+      expectedCount: 1,
+      fixedFiles: [{ path: "src/disclosure.tsx", source: disclosure("(previous) => !previous") }],
+      public: true,
+    },
+    {
+      id: "toggle-with-updater",
+      scenarioId: "toggle",
+      title: "Toggle from the latest state",
+      outcome: "no-match",
+      files: [{ path: "src/disclosure.tsx", source: disclosure("(previous) => !previous") }],
+      focusPath: "src/disclosure.tsx",
+      expectedCount: 0,
       public: true,
     },
     {

@@ -18713,7 +18713,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:react-prefer-updater-function": {
-      "sourceSha256": "82466933a0f6cb349abaa4407f802536a15257025bc6503beda4d1bc81b98cb4",
+      "sourceSha256": "2e2ee28aa683d3524c3d8672f195bdabcb9b5581f4561bd5f9059faa3fe2c136",
       "examples": [
         {
           "expectedCount": 1,
@@ -18723,17 +18723,47 @@
               "source": "import { useState } from \"react\";\nexport function Cart({ load }: { load: () => Promise<string> }) {\n  const [items, setItems] = useState<string[]>([]);\n  const add = async () => {\n    const item = await load();\n    setItems([...items, item]);\n  };\n  return (\n    <button type=\"button\" onClick={add}>\n      {items.length}\n    </button>\n  );\n}\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "src/cart.tsx",
-              "source": "import { useState } from \"react\";\nexport function Cart({ load }: { load: () => Promise<string> }) {\n  const [items, setItems] = useState<string[]>([]);\n  const add = async () => {\n    const item = await load();\n    setItems((previous) => [...previous, item]);\n  };\n  return (\n    <button type=\"button\" onClick={add}>\n      {items.length}\n    </button>\n  );\n}\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "src/cart.tsx",
           "id": "snapshot-after-await",
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Append to the render snapshot after an await"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/disclosure.tsx",
+              "source": "import { useState } from \"react\";\nexport function Disclosure() {\n  const [open, setOpen] = useState(false);\n  return (\n    <button type=\"button\" onClick={() => setOpen(!open)}>\n      {open ? \"Hide\" : \"Show\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/disclosure.tsx",
+              "source": "import { useState } from \"react\";\nexport function Disclosure() {\n  const [open, setOpen] = useState(false);\n  return (\n    <button type=\"button\" onClick={() => setOpen((previous) => !previous)}>\n      {open ? \"Hide\" : \"Show\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "focusPath": "src/disclosure.tsx",
+          "id": "toggle-in-handler",
+          "outcome": "reject",
+          "scenarioId": "toggle",
+          "title": "Toggle from the render snapshot"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/disclosure.tsx",
+              "source": "import { useState } from \"react\";\nexport function Disclosure() {\n  const [open, setOpen] = useState(false);\n  return (\n    <button type=\"button\" onClick={() => setOpen((previous) => !previous)}>\n      {open ? \"Hide\" : \"Show\"}\n    </button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/disclosure.tsx",
+          "id": "toggle-with-updater",
+          "outcome": "accept",
+          "scenarioId": "toggle",
+          "title": "Toggle from the latest state"
         },
         {
           "expectedCount": 0,
