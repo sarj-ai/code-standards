@@ -996,6 +996,38 @@ def test_staged_changed_lines_cannot_consume_baseline_allowance(git_root: Path) 
     assert baseline.touches_changed_lines(new, scope)
 
 
+def test_changed_scope_ignores_reported_paths_that_are_not_staged(git_root: Path) -> None:
+    for name in ("app.py", "other.py"):
+        (git_root / name).write_text("old\n", encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    subprocess.run(("git", "commit", "-qm", "base"), cwd=git_root, check=True)
+    (git_root / "app.py").write_text("old\nnew\n", encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+
+    assert baseline.changed_line_scope(git_root, staged=True, paths=("other.py",)) == baseline.KnownChangedLines(
+        frozenset(), {}
+    )
+    assert baseline.changed_line_scope(
+        git_root, staged=True, paths=("app.py", "other.py")
+    ) == baseline.KnownChangedLines(frozenset({"app.py"}), {"app.py": frozenset({2})})
+
+
+def test_changed_scope_is_unavailable_when_a_changed_source_object_is_missing(git_root: Path) -> None:
+    (git_root / "app.py").write_text("old\n", encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    subprocess.run(("git", "commit", "-qm", "base"), cwd=git_root, check=True)
+    blob = subprocess.run(
+        ("git", "rev-parse", "HEAD:app.py"), cwd=git_root, check=True, capture_output=True, text=True
+    ).stdout.strip()
+    (git_root / "app.py").write_text("new\n", encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    (git_root / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+
+    scope = baseline.changed_line_scope(git_root, staged=True, paths=("app.py",))
+
+    assert isinstance(scope, baseline.UnavailableChangedLines)
+
+
 @pytest.mark.parametrize("mode", list(api.AnalysisMode))
 def test_analysis_without_a_baseline_skips_changed_line_queries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mode: api.AnalysisMode

@@ -28,6 +28,10 @@ def git_environment() -> dict[str, str]:
     }
 
 
+def locks_index() -> bool:
+    return os.environ.get(_SOURCE_ENV) is not None  # ruff: ignore[banned-api] -- load() then runs write-tree, which takes Git's index lock.
+
+
 def load(root: Path, *, staged: bool) -> InitialImport | None:
     source = os.environ.get(_SOURCE_ENV)  # ruff: ignore[banned-api] -- explicit process-scoped native initial-import input, never inferred from repository settings.
     if source is None:

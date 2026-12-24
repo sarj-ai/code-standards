@@ -138,8 +138,11 @@ def test_staged_layout_does_not_trigger_unrelated_lint_autofixes(project: Path) 
     assert executed.stdout == "abcd"
 
 
+@pytest.mark.parametrize("staged_sources", [(), ("source.ts",)], ids=["late-proof", "early-proof"])
 @pytest.mark.parametrize("changed_code", [False, True])
-def test_baseline_guard_keeps_budgets_without_hiding_new_diagnostics(project: Path, *, changed_code: bool) -> None:
+def test_baseline_guard_keeps_budgets_without_hiding_new_diagnostics(
+    project: Path, *, changed_code: bool, staged_sources: tuple[str, ...]
+) -> None:
     value = "changed" if changed_code else "default"
     (project / "source.ts").write_text(f'export const fallback = (value: string) =>\n  value || "{value}";\n')
     _git(project, "add", "source.ts")
@@ -162,10 +165,35 @@ def test_baseline_guard_keeps_budgets_without_hiding_new_diagnostics(project: Pa
     report = report_from_tools(project, (ToolReport("oxlint", Completion.COMPLETE, diagnostics=(existing, new)),))
     budget = baseline.Budget({"a" * 64: 1}, None)
 
-    scope = api._analysis_changed_scope(project, report, budget, staged=True, trusted=True)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- exercise the real changed-line/budget seam with an installed formatter, without mocking analysis output.
+    sources = [str(project / name) for name in staged_sources]
+    scope = api._analysis_changed_scope(project, report, budget, staged=True, trusted=True, sources=sources)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- exercise the real changed-line/budget seam with an installed formatter, without mocking analysis output.
     filtered = api._without_baselined_diagnostics(report, budget.counts, changed_scope=scope)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- verify actual budget filtering after source classification.
 
     assert filtered.diagnostics == ((existing, new) if changed_code else (new,))
+
+
+def test_unprovable_type_change_keeps_the_layout_proof_of_other_sources(project: Path) -> None:
+    (project / "typed.ts").symlink_to("source.ts")
+    _git(project, "add", "typed.ts")
+    _git(project, "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "linked source")
+    (project / "typed.ts").unlink()
+    (project / "typed.ts").write_bytes(b"\xff\n")
+    (project / "source.ts").write_text('export const fallback = (value: string) =>\n  value || "default";\n')
+    _git(project, "add", "--all")
+    names = ("source.ts", "typed.ts")
+    findings = tuple(
+        Diagnostic("existing", "accepted", Severity.ERROR, "oxlint", Location(name), fingerprint="a" * 64)
+        for name in names
+    )
+    report = report_from_tools(project, (ToolReport("oxlint", Completion.COMPLETE, diagnostics=findings),))
+    sources = [str(project / name) for name in names]
+
+    scope = api._analysis_changed_scope(  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- the type change reaches only the early proof.
+        project, report, baseline.Budget({"a" * 64: 2}, None), staged=True, trusted=True, sources=sources
+    )
+
+    assert isinstance(scope, baseline.KnownChangedLines)
+    assert scope.paths == frozenset()
 
 
 def test_unreadable_or_oversized_sources_do_not_shift_later_reads(project: Path) -> None:
