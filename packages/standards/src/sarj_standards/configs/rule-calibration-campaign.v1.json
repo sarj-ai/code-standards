@@ -597,8 +597,8 @@
       "family": "python",
       "ruleId": "no-chained-logger-bind",
       "state": "complete",
-      "evidence": "Focused cases cover loguru bind chained into one call with scalar values, with accepted reused bound loggers, placeholder messages, structured values and other logger libraries. Consumer corpus of 3,291 Python files: 11 hits, 0 false positives after list, dict, comprehension and all-constant routing values were excluded. Third-party corpus: 0 hits. Follow-up consumer re-calibration confirmed exact warning-to-error parity and 0 dogfood findings in this repository.",
-      "outcome": "Promoted SARJ662 (no-chained-logger-bind) from warning to error without autofix."
+      "evidence": "Focused cases cover loguru bind chained into one call with scalar values, with accepted reused bound loggers, placeholder messages, structured values and other logger libraries. Consumer corpus of 3,291 Python files: 11 hits, 0 false positives after list, dict, comprehension and all-constant routing values were excluded. Third-party corpus: 0 hits. Follow-up consumer re-calibration confirmed exact warning-to-error parity and 0 dogfood findings in this repository. The suggested edit covered 28 of 28 live findings in two consumer repositories; a Loguru probe recorded the same level, extras and exception before and after.",
+      "outcome": "Promoted SARJ662 (no-chained-logger-bind) from warning to error with a suggested edit that is not applied automatically."
     },
     {
       "task": "rule-audit/python/no-task-spawn-in-constructor",

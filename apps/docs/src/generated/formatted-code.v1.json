@@ -22701,7 +22701,7 @@
       "optionsSchemaSource": null
     },
     "python:no-chained-logger-bind": {
-      "sourceSha256": "bf5109e4f5d3159075b25e5274aada329d82b0c4f6284206b135f952bd7c1740",
+      "sourceSha256": "e05035a08e67b0fb76300c11704142f992cbe4db75f05a526c8a96434d19e5b2",
       "examples": [
         {
           "expectedCount": 1,
