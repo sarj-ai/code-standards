@@ -418,6 +418,11 @@ jobs:
         if: needs.changes.outputs.typescript != 'false'
       - run: npm --prefix ../standards/src/sarj_standards/configs/action-parser ci --ignore-scripts --no-audit --no-fund
         if: needs.changes.outputs.typescript != 'false'
+      - name: Audit locked npm dependencies
+        if: needs.changes.outputs.typescript != 'false' && matrix.node == '24'
+        run: |
+          npm audit --audit-level=moderate
+          npm --prefix ../standards/src/sarj_standards/configs/action-parser audit --audit-level=moderate
       - run: npm run build
         if: needs.changes.outputs.typescript != 'false'
       # Static analysis uses the canonical development runtime. Build, tests,
