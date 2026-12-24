@@ -109,6 +109,10 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
         "This bare `<div>` has no attributes and wraps a single JSX element. Remove the redundant wrapper node or add "
         "the layout/semantic attributes it requires."
     ),
+    "oxlint:@sarj/no-silent-zod-recovery": (
+        "Rows that fail this safeParse vanish from the list, so a producer change hides real records. Parse with "
+        "`z.array(RowSchema)` and fail the page, or keep each failed row as an explicit unreadable entry."
+    ),
     "sarj-iac-lint:prefer-terraform-data": (
         "null_resource needs the hashicorp/null provider; use the built-in terraform_data with triggers_replace and a "
         "moved block"
@@ -132,6 +136,7 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
     ),
 }
 _ADDED_TEXT: Final[Mapping[str, str]] = {
+    "oxlint:@sarj/no-silent-zod-recovery": " Check deployed values first",
     "sarj-iac-lint:no-authoritative-iam": ". Destroying it ",
     "sarj-iac-lint:no-ignored-declared-attribute": ". Read the plan ",
     "sarj-python-lint:no-empty-string-absence-default": " and is checked for absence at ",
