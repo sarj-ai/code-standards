@@ -29,6 +29,39 @@ if TYPE_CHECKING:
     )
 
 
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _stub_native_analysis(monkeypatch: pytest.MonkeyPatch, root: Path) -> None:
+    def native(_paths: Sequence[str], **_kwargs: Unpack[NativeAnalyzeOptions]) -> api.AnalysisReport:
+        return api.AnalysisReport(root, api.Completion.COMPLETE, api.Conclusion.PASSED, ())
+
+    monkeypatch.setattr(api, "analyze_paths", native)  # sarj-noqa: SARJ445 -- intercepts API orchestration
+
+
+def _record_full_scans(monkeypatch: pytest.MonkeyPatch, root: Path) -> list[bool]:
+    full_scan: list[bool] = []
+
+    def external(_paths: Sequence[str], **kwargs: Unpack[ExternalAnalyzeOptions]) -> tuple[api.ToolReport, ...]:
+        assert "react_doctor_full_scan" in kwargs
+        full_scan.append(kwargs["react_doctor_full_scan"] is True)
+        return (api.ToolReport("eslint", api.Completion.COMPLETE),)
+
+    _stub_native_analysis(monkeypatch, root)
+    monkeypatch.setattr(api, "analyze_external", external)  # sarj-noqa: SARJ445 -- intercepts API orchestration
+    return full_scan
+
+
+def _provide_uvx(monkeypatch: pytest.MonkeyPatch) -> None:
+    def which(_name: str) -> str:
+        return "/usr/bin/uvx"
+
+    monkeypatch.setattr("sarj_standards.api.shutil.which", which)  # sarj-noqa: SARJ445 -- intercepts API orchestration
+
+
 def test_package_root_exposes_the_small_consumer_facade() -> None:
     assert sarj_standards.Standards is api.Standards
     assert sarj_standards.Result is api.Result
@@ -92,8 +125,7 @@ def test_canonical_analysis_routes_the_repository_only_once(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    source = tmp_path / "service.py"
-    source.write_text("value = 1\n", encoding="utf-8")
+    _write(tmp_path / "service.py", "value = 1\n")
     routed: list[GroupedPaths] = []
     original_group_paths = api.group_paths  # pyright: ignore[reportPrivateLocalImportUsage] -- capture the dispatcher's existing import binding so this test can verify path routing.
 
@@ -145,7 +177,7 @@ def test_native_python_analysis_respects_shared_worker_budget(
     cpus: int | None,
     expected: int,
 ) -> None:
-    (tmp_path / "service.py").write_text("value = 1\n", encoding="utf-8")
+    _write(tmp_path / "service.py", "value = 1\n")
     if budget is None:
         monkeypatch.delenv("SARJ_LOCAL_CHECK_WORKERS", raising=False)
     else:
@@ -174,16 +206,12 @@ def test_native_python_analysis_respects_shared_worker_budget(
 def test_external_router_can_intentionally_ignore_managed_eslint_config(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
 ) -> None:
-    managed_config = tmp_path / name
-    managed_config.write_text("export default [];\n", encoding="utf-8")
-
-    def native(_paths: Sequence[str], **_kwargs: Unpack[NativeAnalyzeOptions]) -> api.AnalysisReport:
-        return api.AnalysisReport(tmp_path, api.Completion.COMPLETE, api.Conclusion.PASSED, ())
+    _write(tmp_path / name, "export default [];\n")
 
     def external(_paths: Sequence[str], **_kwargs: Unpack[ExternalAnalyzeOptions]) -> tuple[api.ToolReport, ...]:
         return ()
 
-    monkeypatch.setattr(api, "analyze_paths", native)  # sarj-noqa: SARJ445 -- intercepts API orchestration
+    _stub_native_analysis(monkeypatch, tmp_path)
     monkeypatch.setattr(api, "analyze_external", external)  # sarj-noqa: SARJ445 -- intercepts API orchestration
 
     report = api.Standards(tmp_path).analyze([name], external=True)
@@ -195,12 +223,8 @@ def test_external_router_can_intentionally_ignore_managed_eslint_config(
 def test_explicit_typescript_ci_scope_still_includes_react_doctor(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    source = tmp_path / "component.tsx"
-    source.write_text("export const Component = () => <button />;\n", encoding="utf-8")
+    _write(tmp_path / "component.tsx", "export const Component = () => <button />;\n")
     included: list[tuple[bool, bool]] = []
-
-    def native(_paths: Sequence[str], **_kwargs: Unpack[NativeAnalyzeOptions]) -> api.AnalysisReport:
-        return api.AnalysisReport(tmp_path, api.Completion.COMPLETE, api.Conclusion.PASSED, ())
 
     def external(_paths: Sequence[str], **kwargs: Unpack[ExternalAnalyzeOptions]) -> tuple[api.ToolReport, ...]:
         assert "include_react_doctor" in kwargs
@@ -213,7 +237,7 @@ def test_explicit_typescript_ci_scope_still_includes_react_doctor(
         )
         return (api.ToolReport("eslint", api.Completion.COMPLETE),)
 
-    monkeypatch.setattr(api, "analyze_paths", native)  # sarj-noqa: SARJ445 -- intercepts API orchestration
+    _stub_native_analysis(monkeypatch, tmp_path)
     monkeypatch.setattr(api, "analyze_external", external)  # sarj-noqa: SARJ445 -- intercepts API orchestration
 
     api.Standards(tmp_path).analyze(["component.tsx"], external=True)
@@ -222,20 +246,8 @@ def test_explicit_typescript_ci_scope_still_includes_react_doctor(
 
 
 def test_repository_wide_analysis_uses_full_react_doctor_scope(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    source = tmp_path / "component.tsx"
-    source.write_text("export const Component = () => <button />;\n", encoding="utf-8")
-    full_scan: list[bool] = []
-
-    def native(_paths: Sequence[str], **_kwargs: Unpack[NativeAnalyzeOptions]) -> api.AnalysisReport:
-        return api.AnalysisReport(tmp_path, api.Completion.COMPLETE, api.Conclusion.PASSED, ())
-
-    def external(_paths: Sequence[str], **kwargs: Unpack[ExternalAnalyzeOptions]) -> tuple[api.ToolReport, ...]:
-        assert "react_doctor_full_scan" in kwargs
-        full_scan.append(kwargs["react_doctor_full_scan"] is True)
-        return (api.ToolReport("eslint", api.Completion.COMPLETE),)
-
-    monkeypatch.setattr(api, "analyze_paths", native)  # sarj-noqa: SARJ445 -- intercepts API orchestration
-    monkeypatch.setattr(api, "analyze_external", external)  # sarj-noqa: SARJ445 -- intercepts API orchestration
+    _write(tmp_path / "component.tsx", "export const Component = () => <button />;\n")
+    full_scan = _record_full_scans(monkeypatch, tmp_path)
 
     api.Standards(tmp_path).analyze(external=True)
 
@@ -245,29 +257,17 @@ def test_repository_wide_analysis_uses_full_react_doctor_scope(monkeypatch: pyte
 def test_default_analysis_without_verification_paths_uses_full_react_doctor_scope(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    source = tmp_path / "component.tsx"
-    source.write_text("export const Component = () => <button />;\n", encoding="utf-8")
-    (tmp_path / ".sarj-standards.toml").write_text(
+    _write(tmp_path / "component.tsx", "export const Component = () => <button />;\n")
+    _write(
+        tmp_path / ".sarj-standards.toml",
         Manifest(
             version=api.__version__,
             configs=("eslint",),
             python_dest=".",
             typescript_dest=".",
         ).render(),
-        encoding="utf-8",
     )
-    full_scan: list[bool] = []
-
-    def native(_paths: Sequence[str], **_kwargs: Unpack[NativeAnalyzeOptions]) -> api.AnalysisReport:
-        return api.AnalysisReport(tmp_path, api.Completion.COMPLETE, api.Conclusion.PASSED, ())
-
-    def external(_paths: Sequence[str], **kwargs: Unpack[ExternalAnalyzeOptions]) -> tuple[api.ToolReport, ...]:
-        assert "react_doctor_full_scan" in kwargs
-        full_scan.append(kwargs["react_doctor_full_scan"] is True)
-        return (api.ToolReport("eslint", api.Completion.COMPLETE),)
-
-    monkeypatch.setattr(api, "analyze_paths", native)  # sarj-noqa: SARJ445 -- intercepts API orchestration
-    monkeypatch.setattr(api, "analyze_external", external)  # sarj-noqa: SARJ445 -- intercepts API orchestration
+    full_scan = _record_full_scans(monkeypatch, tmp_path)
 
     api.Standards(tmp_path).analyze(external=True)
 
@@ -275,20 +275,8 @@ def test_default_analysis_without_verification_paths_uses_full_react_doctor_scop
 
 
 def test_explicit_repository_root_uses_full_react_doctor_scope(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    source = tmp_path / "component.tsx"
-    source.write_text("export const Component = () => <button />;\n", encoding="utf-8")
-    full_scan: list[bool] = []
-
-    def native(_paths: Sequence[str], **_kwargs: Unpack[NativeAnalyzeOptions]) -> api.AnalysisReport:
-        return api.AnalysisReport(tmp_path, api.Completion.COMPLETE, api.Conclusion.PASSED, ())
-
-    def external(_paths: Sequence[str], **kwargs: Unpack[ExternalAnalyzeOptions]) -> tuple[api.ToolReport, ...]:
-        assert "react_doctor_full_scan" in kwargs
-        full_scan.append(kwargs["react_doctor_full_scan"] is True)
-        return (api.ToolReport("eslint", api.Completion.COMPLETE),)
-
-    monkeypatch.setattr(api, "analyze_paths", native)  # sarj-noqa: SARJ445 -- intercepts API orchestration
-    monkeypatch.setattr(api, "analyze_external", external)  # sarj-noqa: SARJ445 -- intercepts API orchestration
+    _write(tmp_path / "component.tsx", "export const Component = () => <button />;\n")
+    full_scan = _record_full_scans(monkeypatch, tmp_path)
 
     api.Standards(tmp_path).analyze(["."], external=True)
 
@@ -296,10 +284,9 @@ def test_explicit_repository_root_uses_full_react_doctor_scope(monkeypatch: pyte
 
 
 def test_default_analysis_respects_scoped_verification_paths(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    source = tmp_path / "src" / "component.tsx"
-    source.parent.mkdir()
-    source.write_text("export const Component = () => <button />;\n", encoding="utf-8")
-    (tmp_path / ".sarj-standards.toml").write_text(
+    _write(tmp_path / "src" / "component.tsx", "export const Component = () => <button />;\n")
+    _write(
+        tmp_path / ".sarj-standards.toml",
         Manifest(
             version=api.__version__,
             configs=("eslint",),
@@ -307,20 +294,8 @@ def test_default_analysis_respects_scoped_verification_paths(monkeypatch: pytest
             typescript_dest=".",
             verify_paths=("src",),
         ).render(),
-        encoding="utf-8",
     )
-    full_scan: list[bool] = []
-
-    def native(_paths: Sequence[str], **_kwargs: Unpack[NativeAnalyzeOptions]) -> api.AnalysisReport:
-        return api.AnalysisReport(tmp_path, api.Completion.COMPLETE, api.Conclusion.PASSED, ())
-
-    def external(_paths: Sequence[str], **kwargs: Unpack[ExternalAnalyzeOptions]) -> tuple[api.ToolReport, ...]:
-        assert "react_doctor_full_scan" in kwargs
-        full_scan.append(kwargs["react_doctor_full_scan"] is True)
-        return (api.ToolReport("eslint", api.Completion.COMPLETE),)
-
-    monkeypatch.setattr(api, "analyze_paths", native)  # sarj-noqa: SARJ445 -- intercepts API orchestration
-    monkeypatch.setattr(api, "analyze_external", external)  # sarj-noqa: SARJ445 -- intercepts API orchestration
+    full_scan = _record_full_scans(monkeypatch, tmp_path)
 
     api.Standards(tmp_path).analyze(external=True)
 
@@ -367,21 +342,18 @@ def test_standards_facade_fix_uses_the_adopted_nested_typescript_destination(
 ) -> None:
     web = tmp_path / "apps" / "web"
     web.mkdir(parents=True)
-    (tmp_path / "package.json").write_text(
-        '{"name":"workspace","private":true,"packageManager":"pnpm@11.0.0"}\n',
-        encoding="utf-8",
-    )
-    (tmp_path / "pnpm-workspace.yaml").write_text('packages:\n  - "apps/*"\n', encoding="utf-8")
-    (web / "package.json").write_text('{"name":"web","private":true}\n', encoding="utf-8")
-    (web / "view.ts").write_text("export const value = 1;\n", encoding="utf-8")
-    (tmp_path / ".sarj-standards.toml").write_text(
+    _write(tmp_path / "package.json", '{"name":"workspace","private":true,"packageManager":"pnpm@11.0.0"}\n')
+    _write(tmp_path / "pnpm-workspace.yaml", 'packages:\n  - "apps/*"\n')
+    _write(web / "package.json", '{"name":"web","private":true}\n')
+    _write(web / "view.ts", "export const value = 1;\n")
+    _write(
+        tmp_path / ".sarj-standards.toml",
         Manifest(
             version=api.__version__,
             configs=("typescript",),
             python_dest=".",
             typescript_dest="apps/web",
         ).render(),
-        encoding="utf-8",
     )
     planned: list[Command] = []
 
@@ -402,7 +374,7 @@ def test_standards_facade_fix_uses_the_adopted_nested_typescript_destination(
 def test_standards_facade_reports_actual_native_changes_and_the_fixed_point(tmp_path: Path) -> None:
     source = tmp_path / "source.py"
     source.write_bytes(b"# ========\nvalue = 1\n")
-    (tmp_path / ".sarj-standards.toml").write_text(Manifest(api.__version__, (), ".", ".").render(), encoding="utf-8")
+    _write(tmp_path / ".sarj-standards.toml", Manifest(api.__version__, (), ".", ".").render())
     standards = api.Standards(tmp_path)
 
     first = standards.fix([source.name])
@@ -420,8 +392,7 @@ def test_standards_facade_reports_actual_native_changes_and_the_fixed_point(tmp_
 
 
 def test_standards_facade_rejects_selected_paths_outside_root(tmp_path: Path) -> None:
-    outside = tmp_path.parent / "outside.py"
-    outside.write_text("value = 1\n", encoding="utf-8")
+    outside = _write(tmp_path.parent / "outside.py", "value = 1\n")
 
     result = api.Standards(tmp_path).check([str(outside)])
 
@@ -431,8 +402,7 @@ def test_standards_facade_rejects_selected_paths_outside_root(tmp_path: Path) ->
 
 
 def test_standards_facade_rejects_selected_symlink(tmp_path: Path) -> None:
-    source = tmp_path / "source.py"
-    source.write_text("value = 1\n", encoding="utf-8")
+    source = _write(tmp_path / "source.py", "value = 1\n")
     link = tmp_path / "linked.py"
     link.symlink_to(source)
 
@@ -453,9 +423,8 @@ def test_standards_facade_enforces_selected_application_dependency_policy(
         typescript_dest=".",
         profile="application",
     )
-    (tmp_path / ".sarj-standards.toml").write_text(adopted.render(), encoding="utf-8")
-    package = tmp_path / "package.json"
-    package.write_text('{"dependencies":{"moment":"1"}}\n', encoding="utf-8")
+    _write(tmp_path / ".sarj-standards.toml", adopted.render())
+    _write(tmp_path / "package.json", '{"dependencies":{"moment":"1"}}\n')
 
     def clean_check(_paths: Sequence[str], **_kwargs: Unpack[CheckOptions]) -> int:
         return 0
@@ -472,8 +441,7 @@ def test_standards_facade_runs_oxlint_for_selected_typescript(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    source = tmp_path / "component.ts"
-    source.write_text("export const value = 1;\n", encoding="utf-8")
+    _write(tmp_path / "component.ts", "export const value = 1;\n")
     command = Command("Oxlint", ("true",), tmp_path)
 
     def clean_check(_paths: Sequence[str], **_kwargs: Unpack[CheckOptions]) -> int:
@@ -495,10 +463,7 @@ def test_standards_facade_runs_oxlint_for_selected_typescript(
 
 
 def test_standards_facade_init_dry_run_never_writes(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n',
-        encoding="utf-8",
-    )
+    _write(tmp_path / "pyproject.toml", '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n')
 
     result = api.Standards(tmp_path).setup(dry_run=True)
 
@@ -510,10 +475,8 @@ def test_standards_facade_init_dry_run_never_writes(tmp_path: Path) -> None:
 
 def test_standards_facade_init_exposes_project_roots_and_truthful_no_install_preview(tmp_path: Path) -> None:
     python_root = tmp_path / "python"
-    python_root.mkdir()
-    (python_root / "pyproject.toml").write_text(
-        '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n',
-        encoding="utf-8",
+    _write(
+        python_root / "pyproject.toml", '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n'
     )
 
     result = api.Standards(tmp_path).setup(
@@ -530,11 +493,9 @@ def test_standards_facade_init_exposes_project_roots_and_truthful_no_install_pre
 
 
 def test_standards_facade_init_dry_run_reports_invalid_plan(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n', encoding="utf-8"
-    )
-    (tmp_path / ".pre-commit-config.yaml").write_text("repos: []\n", encoding="utf-8")
-    (tmp_path / ".pre-commit-config.yml").write_text("repos: []\n", encoding="utf-8")
+    _write(tmp_path / "pyproject.toml", '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n')
+    _write(tmp_path / ".pre-commit-config.yaml", "repos: []\n")
+    _write(tmp_path / ".pre-commit-config.yml", "repos: []\n")
 
     result = api.Standards(tmp_path).setup(dry_run=True, install=False)
 
@@ -551,10 +512,7 @@ def test_standards_facade_update_targets_latest_by_default(tmp_path: Path, monke
         commands.append(command)
         return subprocess.CompletedProcess(command, 0, "upgraded", "")
 
-    def which(_name: str) -> str:
-        return "/usr/bin/uvx"
-
-    monkeypatch.setattr("sarj_standards.api.shutil.which", which)  # sarj-noqa: SARJ445 -- intercepts API orchestration
+    _provide_uvx(monkeypatch)
     monkeypatch.setattr("sarj_standards.api.subprocess.run", run)  # sarj-noqa: SARJ445 -- intercepts API orchestration
 
     result = api.Standards(tmp_path).update(install=False)
@@ -587,10 +545,7 @@ def test_standards_facade_update_exposes_exact_offline_target(tmp_path: Path, mo
         commands.append(command)
         return subprocess.CompletedProcess(command, 0, "upgraded", "")
 
-    def which(_name: str) -> str:
-        return "/usr/bin/uvx"
-
-    monkeypatch.setattr("sarj_standards.api.shutil.which", which)  # sarj-noqa: SARJ445 -- intercepts API orchestration
+    _provide_uvx(monkeypatch)
     monkeypatch.setattr("sarj_standards.api.subprocess.run", run)  # sarj-noqa: SARJ445 -- intercepts API orchestration
 
     result = api.Standards(tmp_path).update(version="5.14.1", offline=True, install=False)
@@ -604,10 +559,7 @@ def test_standards_facade_update_exposes_exact_offline_target(tmp_path: Path, mo
 def test_standards_facade_update_rejects_noncanonical_exact_target(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    def which(_name: str) -> str:
-        return "/usr/bin/uvx"
-
-    monkeypatch.setattr("sarj_standards.api.shutil.which", which)  # sarj-noqa: SARJ445 -- intercepts API orchestration
+    _provide_uvx(monkeypatch)
 
     result = api.Standards(tmp_path).update(version="latest")
 
@@ -643,10 +595,7 @@ def test_latest_update_preserves_operation_status_and_process_outcome(
         environments.append(env)
         return subprocess.CompletedProcess(command, exit_code, "", "postflight drift")
 
-    def which(_name: str) -> str:
-        return "/usr/bin/uvx"
-
-    monkeypatch.setattr("sarj_standards.api.shutil.which", which)  # sarj-noqa: SARJ445 -- intercepts API orchestration
+    _provide_uvx(monkeypatch)
     monkeypatch.setattr("sarj_standards.api.subprocess.run", run)  # sarj-noqa: SARJ445 -- intercepts API orchestration
 
     result = api.Standards(tmp_path).update(install=False, check_only=check_only)
@@ -659,9 +608,8 @@ def test_latest_update_preserves_operation_status_and_process_outcome(
 
 
 def test_standards_facade_init_rejects_invalid_existing_manifest(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\nversion = "0.0.0"\n', encoding="utf-8")
-    manifest = tmp_path / ".sarj-standards.toml"
-    manifest.write_text("bad = [\n", encoding="utf-8")
+    _write(tmp_path / "pyproject.toml", '[project]\nname = "fixture"\nversion = "0.0.0"\n')
+    manifest = _write(tmp_path / ".sarj-standards.toml", "bad = [\n")
 
     result = api.Standards(tmp_path).setup(install=False, dry_run=True)
 
@@ -695,8 +643,7 @@ def test_standards_facade_init_rejects_invalid_runtime_profile(tmp_path: Path) -
 def test_cognitive_complexity_severity_survives_policy_analysis(
     tmp_path: Path, score: int, expected: api.Severity | None
 ) -> None:
-    source = tmp_path / "sample.py"
-    source.write_text("def sample():\n" + "    if ready: work()\n" * score, encoding="utf-8")
+    _write(tmp_path / "sample.py", "def sample():\n" + "    if ready: work()\n" * score)
     report = api.Standards(tmp_path).analyze(["sample.py"], rules=["python:no-excessive-cognitive-complexity"])
     assert report.completion is api.Completion.COMPLETE
     assert [item.severity for item in report.diagnostics] == ([] if expected is None else [expected])

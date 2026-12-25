@@ -11,12 +11,12 @@ from sarj_standards._meta import CONFIGS_DIR
 from sarj_standards.api import Standards
 from sarj_standards.libs.adoption import configs, doctor, lifecycle, manifest, scaffold
 from sarj_standards.libs.adoption.service import plan_init
-from sarj_standards.libs.diagnostics import Completion, Severity, TrustMode
+from sarj_standards.libs.diagnostics import Completion, Severity, ToolReport, TrustMode
 from sarj_standards.libs.linting import external, security_tools
 from sarj_standards.libs.linting.external import ProcessOutput, analyze_external
 from sarj_standards.libs.linting.process import ProcessRequest, RequestExecutor
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
-from tests.process_fakes import FakeProcessExecutor
+from tests.process_fakes import FakeProcessExecutor, LegacyProcessFake
 
 
 if TYPE_CHECKING:
@@ -24,6 +24,12 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from pydantic import JsonValue
+
+
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
 
 
 def _mapping(value: object) -> dict[object, object]:
@@ -84,13 +90,22 @@ def _zizmor(path: Path) -> dict[str, JsonValue]:
     }
 
 
+def _analyze(root: Path, path: Path, run: LegacyProcessFake, *capabilities: str) -> tuple[ToolReport, ...]:
+    return analyze_external(
+        [str(path)],
+        root=root,
+        trust=TrustMode.SAFE,
+        runner=FakeProcessExecutor(run),
+        capabilities=frozenset(capabilities),
+    )
+
+
 @pytest.mark.parametrize(
     ("audit", "severity"),
     [("unpinned-uses", Severity.ERROR), ("artipacked", Severity.ERROR), ("template-injection", Severity.WARNING)],
 )
 def test_zizmor_blocks_only_calibrated_audits(tmp_path: Path, audit: str, severity: Severity) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text("on: push\n", encoding="utf-8")
+    path = _write(tmp_path / "workflow.yml", "on: push\n")
     payload = json.dumps(_zizmor(path)).replace("zizmor/template-injection", f"zizmor/{audit}")
 
     assert security_tools.parse_zizmor(payload, root=tmp_path)[0].severity is severity
@@ -108,8 +123,7 @@ def test_pinned_commands_are_isolated_and_checks_are_offline() -> None:
 
 
 def test_checkov_normalizes_upstream_id_without_source_snippets(tmp_path: Path) -> None:
-    path = tmp_path / "main.tf"
-    path.write_text('resource "google_project_iam_member" "app" {}\n', encoding="utf-8")
+    path = _write(tmp_path / "main.tf", 'resource "google_project_iam_member" "app" {}\n')
     findings = security_tools.parse_checkov(json.dumps(_checkov(path)), root=tmp_path)
     assert len(findings) == 1
     item = findings[0]
@@ -124,8 +138,7 @@ def test_checkov_normalizes_upstream_id_without_source_snippets(tmp_path: Path) 
 
 
 def test_zizmor_preserves_upstream_identity_and_decodes_local_uri(tmp_path: Path) -> None:
-    path = tmp_path / "workflow space.yml"
-    path.write_text("on: push\n", encoding="utf-8")
+    path = _write(tmp_path / "workflow space.yml", "on: push\n")
     item = security_tools.parse_zizmor(json.dumps(_zizmor(path)), root=tmp_path)[0]
     assert (item.source, item.code, item.severity, item.location.path) == (
         "zizmor",
@@ -137,8 +150,7 @@ def test_zizmor_preserves_upstream_identity_and_decodes_local_uri(tmp_path: Path
 
 @pytest.mark.parametrize("failure", ["parsing-errors", "version", "outside", "unsupported-check", "line", "unknown"])
 def test_checkov_rejects_incomplete_or_invalid_reports(tmp_path: Path, failure: str) -> None:
-    path = tmp_path / "main.tf"
-    path.write_text("resource {}\n", encoding="utf-8")
+    path = _write(tmp_path / "main.tf", "resource {}\n")
     report = _checkov(path)
     results = report["results"]
     assert isinstance(results, dict)
@@ -214,8 +226,7 @@ def test_checkov_bare_summary_requires_all_scan_counters(tmp_path: Path) -> None
 
 @pytest.mark.parametrize("failure", ["version", "incomplete", "remote-uri", "outside", "line", "unknown-audit"])
 def test_zizmor_rejects_incomplete_or_invalid_reports(tmp_path: Path, failure: str) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text("on: push\n", encoding="utf-8")
+    path = _write(tmp_path / "workflow.yml", "on: push\n")
     report = _zizmor(path)
     runs = report["runs"]
     assert isinstance(runs, list)
@@ -250,10 +261,9 @@ def test_zizmor_rejects_incomplete_or_invalid_reports(tmp_path: Path, failure: s
 
 @pytest.mark.parametrize("image", ['"${IMAGE}"', '"{{ IMAGE }}"'])
 def test_image_template_defer_is_informational_and_resource_scoped(tmp_path: Path, image: str) -> None:
-    path = tmp_path / "pod.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "pod.yml",
         f"apiVersion: v1\nkind: Pod\nmetadata:\n  name: app\nspec:\n  containers:\n    - image: {image}\n",
-        encoding="utf-8",
     )
     report = _checkov(path, code="CKV_K8S_43", resource="Pod.default.app")
     item = security_tools.parse_checkov(json.dumps(report), root=tmp_path)[0]
@@ -266,10 +276,9 @@ def test_image_template_defer_is_informational_and_resource_scoped(tmp_path: Pat
 
 
 def test_mixed_static_and_template_images_do_not_hide_static_digest_findings(tmp_path: Path) -> None:
-    path = tmp_path / "pod.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "pod.yml",
         'apiVersion: v1\nkind: Pod\nmetadata:\n  name: app\nspec:\n  containers:\n    - image: "${IMAGE}"\n    - image: app:latest\n',
-        encoding="utf-8",
     )
     report = _checkov(path, code="CKV_K8S_43", resource="Pod.default.app")
     assert security_tools.parse_checkov(json.dumps(report), root=tmp_path)[0].severity is Severity.WARNING
@@ -285,7 +294,7 @@ def test_terraform_kubernetes_digest_findings_never_use_yaml_template_classifica
         if suffix == ".tf"
         else '{"resource":{"kubernetes_deployment":{"app":{"image":"${var.image}"}}}}\n'
     )
-    path.write_text(source, encoding="utf-8")
+    _write(path, source)
     report = _checkov(path, code="CKV_K8S_43", resource="kubernetes_deployment.app")
     report["check_type"] = "terraform"
     findings = security_tools.parse_checkov(json.dumps(report), root=tmp_path)
@@ -295,13 +304,9 @@ def test_terraform_kubernetes_digest_findings_never_use_yaml_template_classifica
 
 
 def test_security_routing_uses_actual_selected_source_and_offline_managed_config(tmp_path: Path) -> None:
-    workflow = tmp_path / ".github" / "workflows" / "ci.yml"
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text("on: push\n", encoding="utf-8")
-    terraform = tmp_path / "main.tf"
-    terraform.write_text("resource {}\n", encoding="utf-8")
-    config = tmp_path / "settings.yml"
-    config.write_text("setting: true\n", encoding="utf-8")
+    workflow = _write(tmp_path / ".github" / "workflows" / "ci.yml", "on: push\n")
+    terraform = _write(tmp_path / "main.tf", "resource {}\n")
+    config = _write(tmp_path / "settings.yml", "setting: true\n")
     calls: list[tuple[str, ...]] = []
 
     def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
@@ -318,13 +323,7 @@ def test_security_routing_uses_actual_selected_source_and_offline_managed_config
         assert "--skip-download" in argv
         return ProcessOutput(1, json.dumps(_checkov(terraform)), "")
 
-    reports = analyze_external(
-        [str(tmp_path)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(run),
-        capabilities=frozenset({"zizmor", "checkov"}),
-    )
+    reports = _analyze(tmp_path, tmp_path, run, "zizmor", "checkov")
     assert [report.name for report in reports] == ["zizmor", "checkov"]
     assert all(report.completion is Completion.COMPLETE for report in reports)
     assert [report.version for report in reports] == ["1.33.1", "3.4.16"]
@@ -333,41 +332,27 @@ def test_security_routing_uses_actual_selected_source_and_offline_managed_config
 
 @pytest.mark.parametrize(("code", "payload"), [(0, "{}"), (1, "{}"), (2, "{}")])
 def test_process_and_protocol_failures_are_execution_issues(tmp_path: Path, code: int, payload: str) -> None:
-    path = tmp_path / "main.tf"
-    path.write_text("resource {}\n", encoding="utf-8")
+    path = _write(tmp_path / "main.tf", "resource {}\n")
 
     def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
         assert "checkov" in argv
         assert cwd == tmp_path
         return ProcessOutput(code, payload, "")
 
-    report = analyze_external(
-        [str(path)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(run),
-        capabilities=frozenset({"checkov"}),
-    )[0]
+    report = _analyze(tmp_path, path, run, "checkov")[0]
     assert report.completion is Completion.FAILED
     assert report.issues
 
 
 def test_zizmor_exit_one_is_audit_failure_even_with_findings(tmp_path: Path) -> None:
-    path = tmp_path / "action.yml"
-    path.write_text("name: fixture\n", encoding="utf-8")
+    path = _write(tmp_path / "action.yml", "name: fixture\n")
 
     def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
         assert "zizmor" in argv
         assert cwd == tmp_path
         return ProcessOutput(1, json.dumps(_zizmor(path)), "")
 
-    report = analyze_external(
-        [str(path)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(run),
-        capabilities=frozenset({"zizmor"}),
-    )[0]
+    report = _analyze(tmp_path, path, run, "zizmor")[0]
     assert report.completion is Completion.FAILED
 
 
@@ -431,8 +416,7 @@ def test_public_analysis_retains_only_the_selected_upstream_rule(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str
 ) -> None:
     if tool == "checkov":
-        path = tmp_path / "main.tf"
-        path.write_text('resource "google_project_iam_member" "app" {}\n', encoding="utf-8")
+        path = _write(tmp_path / "main.tf", 'resource "google_project_iam_member" "app" {}\n')
         payload = _checkov(path)
         results = _mapping(payload["results"])
         findings = results["failed_checks"]
@@ -440,9 +424,7 @@ def test_public_analysis_retains_only_the_selected_upstream_rule(
         findings.append({**_mapping(findings[0]), "check_id": "CKV_GCP_95"})
         rule = "CKV_GCP_41"
     else:
-        path = tmp_path / ".github" / "workflows" / "ci.yml"
-        path.parent.mkdir(parents=True)
-        path.write_text("on: push\n", encoding="utf-8")
+        path = _write(tmp_path / ".github" / "workflows" / "ci.yml", "on: push\n")
         payload = _zizmor(path)
         runs = payload["runs"]
         assert isinstance(runs, list)
@@ -454,12 +436,12 @@ def test_public_analysis_retains_only_the_selected_upstream_rule(
     binary_directory.mkdir()
     executable = binary_directory / "uvx"
     expected = ["--check", rule] if tool == "checkov" else ["--persona", "auditor"]
-    executable.write_text(
+    _write(
+        executable,
         "#!/usr/bin/env python3\nimport sys\n"
         f"expected = {expected!r}\n"
         "assert sys.argv[sys.argv.index(expected[0]) + 1] == expected[1]\n"
         f"print({json.dumps(payload)!r})\n",
-        encoding="utf-8",
     )
     executable.chmod(0o755)
     monkeypatch.setenv("PATH", str(binary_directory), prepend=":")
@@ -470,10 +452,8 @@ def test_public_analysis_retains_only_the_selected_upstream_rule(
 
 
 def test_security_adoption_detects_sources_and_prepares_tools_separately(tmp_path: Path) -> None:
-    action = tmp_path / "action.yml"
-    action.write_text("name: fixture\n", encoding="utf-8")
-    terraform = tmp_path / "main.tf"
-    terraform.write_text("resource {}\n", encoding="utf-8")
+    _write(tmp_path / "action.yml", "name: fixture\n")
+    _write(tmp_path / "main.tf", "resource {}\n")
     detected = scaffold.detect(tmp_path)
     assert detected.actions
     assert detected.infrastructure
@@ -500,12 +480,12 @@ def test_doctor_recognizes_and_verifies_adopted_security_configs(tmp_path: Path,
         typescript_dest=".",
         hook_manager="none",
     )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
     source, target = configs.CONFIG_NAMES[tool]
     if state == "current":
         (tmp_path / target).write_bytes((CONFIGS_DIR / source).read_bytes())
     elif state == "drift":
-        (tmp_path / target).write_text("different: true\n", encoding="utf-8")
+        _write(tmp_path / target, "different: true\n")
     findings = doctor.diagnose_adoption_health(tmp_path)
     assert not any(finding.id == "doctor.config.unknown" for finding in findings)
     assert any(finding.id == f"doctor.config.{state}" and finding.where == target for finding in findings)
@@ -520,10 +500,7 @@ def test_ci_prepares_pinned_tools_before_offline_analysis(tmp_path: Path) -> Non
 
 
 def test_old_manifest_does_not_implicitly_enable_new_security_capabilities(tmp_path: Path) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
-        'schema = 4\nbundle = "8.12.1"\n[capabilities]\ndisable = []\n',
-        encoding="utf-8",
-    )
+    _write(tmp_path / manifest.MANIFEST_NAME, 'schema = 4\nbundle = "8.12.1"\n[capabilities]\ndisable = []\n')
     adopted = manifest.load(tmp_path)
     assert adopted is not None
     assert "zizmor" not in adopted.enabled_capabilities
@@ -531,21 +508,14 @@ def test_old_manifest_does_not_implicitly_enable_new_security_capabilities(tmp_p
 
 
 def test_terraform_json_is_routed_to_checkov(tmp_path: Path) -> None:
-    path = tmp_path / "main.tf.json"
-    path.write_text('{"resource":{}}\n', encoding="utf-8")
+    path = _write(tmp_path / "main.tf.json", '{"resource":{}}\n')
 
     def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
         assert str(path) in argv
         assert cwd == tmp_path
         return ProcessOutput(1, json.dumps(_checkov(path)), "")
 
-    reports = analyze_external(
-        [str(path)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(run),
-        capabilities=frozenset({"checkov"}),
-    )
+    reports = _analyze(tmp_path, path, run, "checkov")
     assert len(reports) == 1
     assert reports[0].completion is Completion.COMPLETE
 
@@ -559,14 +529,12 @@ def test_terraform_json_is_routed_to_checkov(tmp_path: Path) -> None:
     ],
 )
 def test_kubernetes_discovery_parses_valid_yaml_ownership(tmp_path: Path, source: str) -> None:
-    path = tmp_path / "manifest.yml"
-    path.write_text(source, encoding="utf-8")
+    path = _write(tmp_path / "manifest.yml", source)
     assert security_tools.select_inputs([str(path)], root=tmp_path).kubernetes == (str(path),)
 
 
 def test_nested_metadata_does_not_own_generic_yaml(tmp_path: Path) -> None:
-    path = tmp_path / "dataset.yml"
-    path.write_text("fields:\n  apiVersion: text\n  kind: text\n", encoding="utf-8")
+    path = _write(tmp_path / "dataset.yml", "fields:\n  apiVersion: text\n  kind: text\n")
     assert security_tools.select_inputs([str(path)], root=tmp_path).kubernetes == ()
 
 
@@ -579,8 +547,7 @@ def test_nested_metadata_does_not_own_generic_yaml(tmp_path: Path) -> None:
     ],
 )
 def test_kubernetes_discovery_does_not_depend_on_block_key_spelling(tmp_path: Path, source: str) -> None:
-    path = tmp_path / "manifest.yml"
-    path.write_text(source, encoding="utf-8")
+    path = _write(tmp_path / "manifest.yml", source)
     assert security_tools.select_inputs([str(path)], root=tmp_path).kubernetes == (str(path),)
 
 
@@ -593,18 +560,16 @@ def test_kubernetes_discovery_does_not_depend_on_block_key_spelling(tmp_path: Pa
     ],
 )
 def test_nested_or_quoted_flow_keys_do_not_own_generic_yaml(tmp_path: Path, source: str) -> None:
-    path = tmp_path / "dataset.yml"
-    path.write_text(source, encoding="utf-8")
+    path = _write(tmp_path / "dataset.yml", source)
     assert security_tools.select_inputs([str(path)], root=tmp_path).kubernetes == ()
 
 
 def test_discovery_ignores_large_unrelated_dataset_but_limits_owned_sources(tmp_path: Path) -> None:
-    dataset = tmp_path / "dataset.yml"
-    dataset.write_text("rows:\n" + "  - value\n" * 250_000, encoding="utf-8")
+    dataset = _write(tmp_path / "dataset.yml", "rows:\n" + "  - value\n" * 250_000)
     assert not scaffold.detect(tmp_path).infrastructure
     # Explicit adoption of an unrelated capability must also complete discovery.
     assert plan_init(tmp_path, configs=("yamllint",), hook_manager="none").scaffold.configs == ("yamllint",)
-    dataset.write_text("apiVersion: v1\nkind: Pod\n" + "# padding\n" * 250_000, encoding="utf-8")
+    _write(dataset, "apiVersion: v1\nkind: Pod\n" + "# padding\n" * 250_000)
     with pytest.raises(ValueError, match="2 MiB size limit"):
         security_tools.select_inputs([str(dataset)], root=tmp_path)
 
@@ -651,19 +616,18 @@ def test_digest_deferral_uses_only_upstream_container_paths(
     if container_key != "containers":
         source += f"{indentation}{container_key}:\n"
     source += f"{indentation}  - image: {companion}\n"
-    path.write_text(source, encoding="utf-8")
+    _write(path, source)
     report = _checkov(path, code="CKV_K8S_43", resource=f"{kind}.default.app")
     assert security_tools.parse_checkov(json.dumps(report), root=tmp_path)[0].severity is severity
 
 
 def test_list_digest_deferral_is_scoped_to_the_upstream_resource(tmp_path: Path) -> None:
-    path = tmp_path / "pods.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "pods.yml",
         "apiVersion: v1\nkind: List\nitems:\n  - apiVersion: v1\n    kind: Pod\n"
         '    metadata: {name: app}\n    spec:\n      containers:\n        - image: "${IMAGE}"\n'
         "  - apiVersion: v1\n    kind: Pod\n    metadata: {name: other}\n"
         "    spec:\n      containers:\n        - image: app:latest\n",
-        encoding="utf-8",
     )
     for resource, severity in (("Pod.default.app", Severity.INFO), ("Pod.default.other", Severity.WARNING)):
         report = _checkov(path, code="CKV_K8S_43", resource=resource)
@@ -675,8 +639,7 @@ def test_list_digest_deferral_is_scoped_to_the_upstream_resource(tmp_path: Path)
 def test_explicit_zizmor_audit_enables_auditor_persona_without_relaxing_protocol(
     tmp_path: Path, selected: bool, payload: str
 ) -> None:
-    path = tmp_path / "action.yml"
-    path.write_text("name: fixture\n", encoding="utf-8")
+    path = _write(tmp_path / "action.yml", "name: fixture\n")
 
     def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
         assert cwd == tmp_path
@@ -711,10 +674,8 @@ def test_online_only_zizmor_selectors_fail_with_offline_diagnostic(tmp_path: Pat
 def test_explicit_checkov_selection_limits_checks_and_preserves_terraform_provider_coverage(
     tmp_path: Path, code: str
 ) -> None:
-    terraform = tmp_path / "main.tf"
-    terraform.write_text('locals { region = "local" }\n', encoding="utf-8")
-    pod = tmp_path / "pod.yml"
-    pod.write_text("apiVersion: v1\nkind: Pod\nspec:\n  containers: [\n", encoding="utf-8")
+    terraform = _write(tmp_path / "main.tf", 'locals { region = "local" }\n')
+    pod = _write(tmp_path / "pod.yml", "apiVersion: v1\nkind: Pod\nspec:\n  containers: [\n")
     calls: list[tuple[str, ...]] = []
 
     def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
@@ -743,9 +704,7 @@ def test_explicit_checkov_selection_limits_checks_and_preserves_terraform_provid
 def test_zizmor_uses_one_canonical_invocation_for_workflows_and_composite_actions(
     tmp_path: Path, filename: str
 ) -> None:
-    path = tmp_path / filename
-    path.parent.mkdir(parents=True)
-    path.write_text("name: fixture\n", encoding="utf-8")
+    path = _write(tmp_path / filename, "name: fixture\n")
     calls: list[tuple[str, ...]] = []
 
     def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
@@ -758,13 +717,7 @@ def test_zizmor_uses_one_canonical_invocation_for_workflows_and_composite_action
         assert argv[-1] == str(path)
         return ProcessOutput(0, json.dumps(_zizmor(path)), "")
 
-    reports = analyze_external(
-        [str(path)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(run),
-        capabilities=frozenset({"zizmor"}),
-    )
+    reports = _analyze(tmp_path, path, run, "zizmor")
     assert len(calls) == 1
     assert len(reports) == 1
     assert reports[0].name == "zizmor"
@@ -776,8 +729,7 @@ def test_zizmor_uses_one_canonical_invocation_for_workflows_and_composite_action
 def test_zizmor_grouped_locations_preserve_one_finding_and_validate_every_primary(
     tmp_path: Path, secondary: str
 ) -> None:
-    path = tmp_path / "action.yml"
-    path.write_text("name: fixture\n", encoding="utf-8")
+    path = _write(tmp_path / "action.yml", "name: fixture\n")
     payload = _zizmor(path)
     runs = payload["runs"]
     assert isinstance(runs, list)

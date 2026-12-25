@@ -34,6 +34,12 @@ _REVIEW_MANIFEST = _COMMIT_ONLY_MANIFEST + (
 )
 
 
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 def _baseline(version: int, *, fingerprints: tuple[str, ...] = ()) -> bytes:
     return (
         json.dumps(
@@ -50,6 +56,19 @@ def _baseline(version: int, *, fingerprints: tuple[str, ...] = ()) -> bytes:
         .replace("\n", "\r\n")
         .encode("utf-8")
     )
+
+
+def _choose_warnings(original: bytes, include_warnings: bool | None) -> bytes:
+    if include_warnings is None:
+        return original
+    choice = str(include_warnings).lower().encode("ascii")
+    return original.replace(b'"schema_version": 2', b'"schema_version": 2,\r\n\t"include_warnings": ' + choice)
+
+
+def _write_manifest(root: Path, contents: bytes) -> None:
+    manifest = root / ".repo-standards" / "repository.toml"
+    manifest.parent.mkdir()
+    manifest.write_bytes(contents)
 
 
 @pytest.mark.parametrize(
@@ -160,15 +179,25 @@ def test_policy27_retains_existing_debt_and_explicit_warning_choice(
     assert migrated == original.replace(f'"policy_version": {before}'.encode(), b'"policy_version": 27')
 
 
-@pytest.mark.parametrize(
-    ("before", "after"),
-    [(22, 26), (24, 26), (26, 25), (24, 27), (27, 26), (26, 28), (27, 28), (27, 29), (25, 29), (26, 29), (35, 36)],
-)
-def test_policy26_migration_does_not_allow_unreviewed_jumps_or_downgrades(before: int, after: int) -> None:
-    original = _baseline(before, fingerprints=("b" * 64,))
+def test_policy26_migration_does_not_allow_unreviewed_jumps_or_downgrades(subtests: pytest.Subtests) -> None:
+    for before, after in [
+        (22, 26),
+        (24, 26),
+        (26, 25),
+        (24, 27),
+        (27, 26),
+        (26, 28),
+        (27, 28),
+        (27, 29),
+        (25, 29),
+        (26, 29),
+        (35, 36),
+    ]:
+        with subtests.test(before=before, after=after):
+            original = _baseline(before, fingerprints=("b" * 64,))
 
-    with pytest.raises(ValueError, match="requires a separately reviewed compatibility decision"):
-        repository_baseline.migrate(original, _MANIFEST, target_policy_version=after)
+            with pytest.raises(ValueError, match="requires a separately reviewed compatibility decision"):
+                repository_baseline.migrate(original, _MANIFEST, target_policy_version=after)
 
 
 @pytest.mark.parametrize("include_warnings", [None, False, True])
@@ -198,11 +227,7 @@ def test_fingerprint_changing_policy_migrates_empty_baselines_without_changing_w
     include_warnings: bool | None,
 ) -> None:
     original = _baseline(before)
-    if include_warnings is not None:
-        original = original.replace(
-            b'"schema_version": 2',
-            b'"schema_version": 2,\r\n\t"include_warnings": ' + str(include_warnings).lower().encode("ascii"),
-        )
+    original = _choose_warnings(original, include_warnings)
 
     migrated = repository_baseline.migrate(original, _MANIFEST, target_policy_version=after)
 
@@ -241,14 +266,13 @@ class CommittedRepositoryFindings:
 
 @pytest.fixture
 def committed_repository_findings(tmp_path: Path) -> CommittedRepositoryFindings:
-    manifest = tmp_path / ".repo-standards" / "repository.toml"
-    manifest.parent.mkdir()
-    manifest.write_bytes(
+    _write_manifest(
+        tmp_path,
         b'enabled_rules = ["repository/artifacts/untyped-javascript", "repository/artifacts/local-residue"]\n'
-        + _MANIFEST
+        + _MANIFEST,
     )
-    (tmp_path / "tool.mjs").write_text("export default [];\n", encoding="utf-8")
-    (tmp_path / "fixture.log").write_text("tracked fixture\n", encoding="utf-8")
+    _write(tmp_path / "tool.mjs", "export default [];\n")
+    _write(tmp_path / "fixture.log", "tracked fixture\n")
     _commit(tmp_path)
     report = analyze_repository(RepositoryAnalysisRequest(root=tmp_path))
     assert report.completion == "complete"
@@ -303,10 +327,8 @@ def test_policy58_requires_evidence_for_the_planned_manifest(
 
 @pytest.fixture
 def recorded_verifier(tmp_path: Path) -> Diagnostic:
-    manifest = tmp_path / ".repo-standards" / "repository.toml"
-    manifest.parent.mkdir()
-    manifest.write_bytes(b'enabled_rules = ["repository/artifacts/bespoke-iac-verifiers"]\n' + _MANIFEST)
-    (tmp_path / "verify-release.sh").write_text("exit 0\n", encoding="utf-8")
+    _write_manifest(tmp_path, b'enabled_rules = ["repository/artifacts/bespoke-iac-verifiers"]\n' + _MANIFEST)
+    _write(tmp_path / "verify-release.sh", "exit 0\n")
     _commit(tmp_path)
     (finding,) = analyze_repository(RepositoryAnalysisRequest(root=tmp_path)).diagnostics
     return finding
@@ -346,9 +368,8 @@ def test_verifier_migration_rejects_an_unmatched_fingerprint(tmp_path: Path, rec
         )
 
 
-@pytest.mark.parametrize(
-    ("before", "after"),
-    [
+def test_empty_baselines_do_not_authorize_other_policy_transitions(subtests: pytest.Subtests) -> None:
+    for before, after in [
         (26, 28),
         (28, 27),
         (29, 28),
@@ -361,11 +382,12 @@ def test_verifier_migration_rejects_an_unmatched_fingerprint(tmp_path: Path, rec
         (25, 30),
         (26, 30),
         (53, 54),
-    ],
-)
-def test_empty_baselines_do_not_authorize_other_policy_transitions(before: int, after: int) -> None:
-    with pytest.raises(ValueError, match="requires a separately reviewed compatibility decision"):
-        repository_baseline.migrate(_baseline(before), _MANIFEST, target_policy_version=after)
+    ]:
+        with (
+            subtests.test(before=before, after=after),
+            pytest.raises(ValueError, match="requires a separately reviewed compatibility decision"),
+        ):
+            repository_baseline.migrate(_baseline(before), _MANIFEST, target_policy_version=after)
 
 
 @pytest.mark.parametrize("include_warnings", [False, True])
@@ -388,11 +410,7 @@ def test_policy28_preserves_existing_debt_and_warning_choice(
     include_warnings: bool | None, fingerprints: tuple[str, ...], target: int
 ) -> None:
     original = _baseline(28, fingerprints=fingerprints)
-    if include_warnings is not None:
-        original = original.replace(
-            b'"schema_version": 2',
-            b'"schema_version": 2,\r\n\t"include_warnings": ' + str(include_warnings).lower().encode("ascii"),
-        )
+    original = _choose_warnings(original, include_warnings)
 
     migrated = repository_baseline.migrate(original, _MANIFEST, target_policy_version=target)
 
@@ -402,11 +420,7 @@ def test_policy28_preserves_existing_debt_and_warning_choice(
 @pytest.mark.parametrize("include_warnings", [None, False, True])
 def test_empty_policy27_to29_equals_the_two_reviewed_steps(include_warnings: bool | None) -> None:
     original = _baseline(27)
-    if include_warnings is not None:
-        original = original.replace(
-            b'"schema_version": 2',
-            b'"schema_version": 2,\r\n\t"include_warnings": ' + str(include_warnings).lower().encode("ascii"),
-        )
+    original = _choose_warnings(original, include_warnings)
 
     intermediate = repository_baseline.migrate(original, _MANIFEST, target_policy_version=28)
     composed = repository_baseline.migrate(intermediate, _MANIFEST, target_policy_version=29)
@@ -421,11 +435,7 @@ def test_empty_policy30_migration_equals_the_explicit_reviewed_steps(
     before: int, include_warnings: bool | None
 ) -> None:
     original = _baseline(before)
-    if include_warnings is not None:
-        original = original.replace(
-            b'"schema_version": 2',
-            b'"schema_version": 2,\r\n\t"include_warnings": ' + str(include_warnings).lower().encode("ascii"),
-        )
+    original = _choose_warnings(original, include_warnings)
     composed = original
     for version in range(before + 1, 31):
         composed = repository_baseline.migrate(composed, _MANIFEST, target_policy_version=version)
@@ -438,11 +448,7 @@ def test_empty_policy30_migration_equals_the_explicit_reviewed_steps(
 @pytest.mark.parametrize("include_warnings", [None, False, True])
 def test_policy30_keeps_nonempty_policy27_debt_rejected(include_warnings: bool | None) -> None:
     original = _baseline(27, fingerprints=("b" * 64,))
-    if include_warnings is not None:
-        original = original.replace(
-            b'"schema_version": 2',
-            b'"schema_version": 2,\r\n\t"include_warnings": ' + str(include_warnings).lower().encode("ascii"),
-        )
+    original = _choose_warnings(original, include_warnings)
 
     with pytest.raises(ValueError, match="requires a separately reviewed compatibility decision"):
         repository_baseline.migrate(original, _MANIFEST, target_policy_version=30)
@@ -531,11 +537,7 @@ def test_image_policy_rejects_obsolete_nonempty_warning_debt(before: int, after:
 @pytest.mark.parametrize("include_warnings", [None, False, True], ids=["legacy-errors", "errors", "warnings"])
 def test_image_error_policy_composes_reviewed_empty_migrations(before: int, include_warnings: bool | None) -> None:
     original = _baseline(before)
-    if include_warnings is not None:
-        original = original.replace(
-            b'"schema_version": 2',
-            b'"schema_version": 2,\r\n\t"include_warnings": ' + str(include_warnings).lower().encode("ascii"),
-        )
+    original = _choose_warnings(original, include_warnings)
     composed = original
     for version in range(before + 1, 33):
         composed = repository_baseline.migrate(composed, _MANIFEST, target_policy_version=version)
@@ -549,11 +551,7 @@ def test_image_error_policy_composes_reviewed_empty_migrations(before: int, incl
 @pytest.mark.parametrize("include_warnings", [None, False, True], ids=["legacy", "errors", "warnings"])
 def test_policy33_composes_existing_policy32_migration(before: int, include_warnings: bool | None) -> None:
     original = _baseline(before)
-    if include_warnings is not None:
-        original = original.replace(
-            b'"schema_version": 2',
-            b'"schema_version": 2,\r\n\t"include_warnings": ' + str(include_warnings).lower().encode("ascii"),
-        )
+    original = _choose_warnings(original, include_warnings)
 
     through_32 = repository_baseline.migrate(original, _MANIFEST, target_policy_version=32)
     composed = repository_baseline.migrate(through_32, _MANIFEST, target_policy_version=33)
@@ -566,11 +564,7 @@ def test_policy33_composes_existing_policy32_migration(before: int, include_warn
 @pytest.mark.parametrize("include_warnings", [None, False, True], ids=["legacy", "errors", "warnings"])
 def test_policy33_retains_policy32_debt_guards(before: int, include_warnings: bool | None) -> None:
     original = _baseline(before, fingerprints=("b" * 64,))
-    if include_warnings is not None:
-        original = original.replace(
-            b'"schema_version": 2',
-            b'"schema_version": 2,\r\n\t"include_warnings": ' + str(include_warnings).lower().encode("ascii"),
-        )
+    original = _choose_warnings(original, include_warnings)
 
     try:
         expected = repository_baseline.migrate(original, _MANIFEST, target_policy_version=32)
@@ -604,9 +598,7 @@ def test_policy33_composes_compatible_nonempty_debt(before: int, include_warning
 
 @pytest.mark.parametrize("before", [27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38])
 def test_setup_plans_and_applies_the_current_compatible_baseline_migration(tmp_path: Path, before: int) -> None:
-    manifest = tmp_path / ".repo-standards" / "repository.toml"
-    manifest.parent.mkdir()
-    manifest.write_bytes(_MANIFEST)
+    _write_manifest(tmp_path, _MANIFEST)
     path = tmp_path / repository_baseline.PATH
     original = _baseline(before)
     path.write_bytes(original)
@@ -630,9 +622,7 @@ def test_setup_plans_and_applies_the_current_compatible_baseline_migration(tmp_p
 
 @pytest.mark.parametrize("mutation", ["warning-ratchet", "accepted-debt", "scope"])
 def test_rollout_accepts_the_empty_migration_and_rejects_other_baseline_changes(tmp_path: Path, mutation: str) -> None:
-    manifest = tmp_path / ".repo-standards" / "repository.toml"
-    manifest.parent.mkdir()
-    manifest.write_bytes(_MANIFEST)
+    _write_manifest(tmp_path, _MANIFEST)
     path = tmp_path / repository_baseline.PATH
     original = _baseline(28).replace(b'"schema_version": 2', b'"schema_version": 2,\r\n\t"include_warnings": true')
     migrated = repository_baseline.migrate(original, _MANIFEST, target_policy_version=SarjPolicy.policy_version)
@@ -698,9 +688,7 @@ def test_rescope_rejects_any_other_scope_change(previous: bytes, manifest: bytes
 
 
 def test_rollout_accepts_the_rescoped_baseline_of_a_dropped_artifact(tmp_path: Path) -> None:
-    manifest = tmp_path / ".repo-standards" / "repository.toml"
-    manifest.parent.mkdir()
-    manifest.write_bytes(_MANIFEST)
+    _write_manifest(tmp_path, _MANIFEST)
     previous = _MANIFEST + _ARTIFACT
     original = _baseline(SarjPolicy.policy_version).replace(
         scope_digest(parse_manifest_bytes(_MANIFEST)).encode(), scope_digest(parse_manifest_bytes(previous)).encode()
@@ -731,9 +719,7 @@ def test_rescope_drops_exactly_the_retired_fingerprints(retired: tuple[str, ...]
 
 
 def test_rollout_accepts_only_the_retired_fingerprint_removals(tmp_path: Path) -> None:
-    manifest = tmp_path / ".repo-standards" / "repository.toml"
-    manifest.parent.mkdir()
-    manifest.write_bytes(_MANIFEST)
+    _write_manifest(tmp_path, _MANIFEST)
     previous = _MANIFEST + _ARTIFACT
     rescoped = (
         scope_digest(parse_manifest_bytes(_MANIFEST)).encode(),
@@ -753,11 +739,9 @@ def test_rollout_accepts_only_the_retired_fingerprint_removals(tmp_path: Path) -
 
 
 def test_retired_fingerprints_name_the_committed_findings_on_deleted_files(tmp_path: Path) -> None:
-    manifest = tmp_path / ".repo-standards" / "repository.toml"
-    manifest.parent.mkdir()
-    manifest.write_bytes(b'enabled_rules = ["repository/artifacts/untyped-javascript"]\n' + _MANIFEST)
+    _write_manifest(tmp_path, b'enabled_rules = ["repository/artifacts/untyped-javascript"]\n' + _MANIFEST)
     for name in ("eslint.config.mjs", "tool.mjs"):
-        (tmp_path / name).write_text("export default [];\n", encoding="utf-8")
+        _write(tmp_path / name, "export default [];\n")
 
     baseline = tmp_path / repository_baseline.PATH
     baseline.write_bytes(_baseline(SarjPolicy.policy_version))
@@ -830,9 +814,7 @@ def test_unreviewed_or_mismatched_repository_baselines_cannot_migrate(before: in
 
 @pytest.mark.parametrize("version", [18, 19, 20, 25, 26, 27])
 def test_setup_rejects_unreviewed_policy_changes_without_mutating_baselines(tmp_path: Path, version: int) -> None:
-    manifest = tmp_path / ".repo-standards" / "repository.toml"
-    manifest.parent.mkdir()
-    manifest.write_bytes(_MANIFEST)
+    _write_manifest(tmp_path, _MANIFEST)
     path = tmp_path / repository_baseline.PATH
     original = _baseline(version, fingerprints=("b" * 64,))
     path.write_bytes(original)
@@ -849,9 +831,7 @@ def test_setup_rejects_unreviewed_policy_changes_without_mutating_baselines(tmp_
 
 
 def test_setup_preserves_current_policy_baselines_without_recapturing_findings(tmp_path: Path) -> None:
-    manifest = tmp_path / ".repo-standards" / "repository.toml"
-    manifest.parent.mkdir()
-    manifest.write_bytes(_MANIFEST)
+    _write_manifest(tmp_path, _MANIFEST)
     path = tmp_path / repository_baseline.PATH
     original = _baseline(SarjPolicy.policy_version, fingerprints=("b" * 64,))
     path.write_bytes(original)
@@ -868,9 +848,7 @@ def test_setup_preserves_current_policy_baselines_without_recapturing_findings(t
 
 
 def test_rollout_allows_only_the_exact_preserving_repository_baseline_delta(tmp_path: Path) -> None:
-    manifest = tmp_path / ".repo-standards" / "repository.toml"
-    manifest.parent.mkdir()
-    manifest.write_bytes(_MANIFEST)
+    _write_manifest(tmp_path, _MANIFEST)
     path = tmp_path / repository_baseline.PATH
     original = _baseline(18, fingerprints=("b" * 64,))
     migrated = repository_baseline.migrate(original, _MANIFEST, target_policy_version=19)
@@ -912,11 +890,7 @@ def test_template_policy_preserves_nonempty_debt_when_template_review_cannot_run
     before: int, target: int, include_warnings: bool | None, manifest: bytes
 ) -> None:
     original = _baseline(before, fingerprints=("a" * 64, "f" * 64))
-    if include_warnings is not None:
-        original = original.replace(
-            b'"schema_version": 2',
-            b'"schema_version": 2,\r\n\t"include_warnings": ' + str(include_warnings).lower().encode("ascii"),
-        )
+    original = _choose_warnings(original, include_warnings)
 
     migrated = repository_baseline.migrate(original, manifest, target_policy_version=target)
 
@@ -932,11 +906,7 @@ def test_template_policy_requires_separate_review_for_nonempty_template_scope_de
 ) -> None:
     manifest = _REVIEW_MANIFEST if required_sections else _REVIEW_MANIFEST.replace(b'["Test evidence"]', b"[]")
     original = _baseline(before, fingerprints=("b" * 64,))
-    if include_warnings is not None:
-        original = original.replace(
-            b'"schema_version": 2',
-            b'"schema_version": 2,\r\n\t"include_warnings": ' + str(include_warnings).lower().encode("ascii"),
-        )
+    original = _choose_warnings(original, include_warnings)
     assert scope_digest(parse_manifest_bytes(manifest)) == scope_digest(parse_manifest_bytes(_MANIFEST))
 
     with pytest.raises(ValueError, match="requires a separately reviewed compatibility decision"):
@@ -951,11 +921,7 @@ def test_template_policy_can_migrate_an_empty_scope_without_accepting_new_debt(
 ) -> None:
     manifest = _REVIEW_MANIFEST if required_sections else _REVIEW_MANIFEST.replace(b'["Test evidence"]', b"[]")
     original = _baseline(before)
-    if include_warnings is not None:
-        original = original.replace(
-            b'"schema_version": 2',
-            b'"schema_version": 2,\r\n\t"include_warnings": ' + str(include_warnings).lower().encode("ascii"),
-        )
+    original = _choose_warnings(original, include_warnings)
 
     migrated = repository_baseline.migrate(original, manifest, target_policy_version=target)
 

@@ -32,6 +32,12 @@ _INVENTORY = Path("packages/standards/src/sarj_standards/configs/rule-inventory.
 _CATALOG = Path("packages/standards/src/sarj_standards/schemas/rule-catalog.v1.json")
 
 
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 def _git(root: Path, *args: str) -> str:
     completed = subprocess.run(
         ("git", *args),
@@ -70,6 +76,32 @@ def _rule(rule_id: str, *, level: str = "warning", summary: str = "Summary") -> 
     }
 
 
+def _oxlint_rule(source_suffix: str, test_suffix: str) -> dict[str, JsonValue]:
+    entry = _rule("alpha")
+    entry.update(
+        key="oxlint:alpha",
+        engine="oxlint",
+        source=f"packages/typescript/src/alpha{source_suffix}",
+        test=f"packages/typescript/tests/alpha.test{test_suffix}",
+    )
+    return entry
+
+
+def _write_rule_files(repository: Path, entry: dict[str, JsonValue], text: str) -> None:
+    for field in ("source", "test"):
+        _write(repository / str(entry[field]), text)
+
+
+def _commit(repository: Path, path: str, message: str) -> str:
+    _git(repository, "add", path)
+    _git(repository, "commit", "-m", message)
+    return _git(repository, "rev-parse", "HEAD")
+
+
+def _observe(repository: Path, command: tuple[str, ...]) -> str:
+    return subprocess.run(command, cwd=repository, check=True, capture_output=True, text=True).stdout.strip()
+
+
 def _write_revision(root: Path, rules: list[dict[str, JsonValue]], message: str) -> str:
     inventory_rules = [
         {
@@ -84,15 +116,13 @@ def _write_revision(root: Path, rules: list[dict[str, JsonValue]], message: str)
     inventory = {"schemaVersion": 1, "rules": inventory_rules}
     catalog = {"schemaVersion": 1, "rules": rules}
     for path, payload in ((_INVENTORY, inventory), (_CATALOG, catalog)):
-        destination = root / path
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(json.dumps(payload, sort_keys=True) + "\n", encoding="utf-8")
+        _write(root / path, json.dumps(payload, sort_keys=True) + "\n")
     for rule in rules:
         for field in ("source", "test"):
             destination = root / str(rule[field])
             destination.parent.mkdir(parents=True, exist_ok=True)
             if not destination.exists():
-                destination.write_text(f"# {field} for {rule['id']}\n", encoding="utf-8")
+                _write(destination, f"# {field} for {rule['id']}\n")
     _git(root, "add", ".")
     _git(root, "commit", "-m", message)
     return _git(root, "rev-parse", "HEAD")
@@ -232,11 +262,8 @@ def test_changes_reads_eslint_era_catalog_keys_as_oxlint_selectors(repository: P
 
 def test_changes_detects_source_only_implementation_change(repository: Path) -> None:
     before = _write_revision(repository, [_rule("sample")], "base")
-    source = repository / "packages/python/src/rules/sample.py"
-    source.write_text("# changed implementation\n", encoding="utf-8")
-    _git(repository, "add", ".")
-    _git(repository, "commit", "-m", "change implementation")
-    after = _git(repository, "rev-parse", "HEAD")
+    _write(repository / "packages/python/src/rules/sample.py", "# changed implementation\n")
+    after = _commit(repository, ".", "change implementation")
 
     result = rule_changes.compare(repository, before=before, after=after)
 
@@ -246,11 +273,8 @@ def test_changes_detects_source_only_implementation_change(repository: Path) -> 
 def test_changes_fails_when_inventory_and_catalog_disagree(repository: Path) -> None:
     before = _write_revision(repository, [_rule("existing")], "base")
     after = _write_revision(repository, [_rule("existing"), _rule("new")], "candidate")
-    inventory = repository / _INVENTORY
-    inventory.write_text('{"schemaVersion":1,"rules":[]}\n', encoding="utf-8")
-    _git(repository, "add", ".")
-    _git(repository, "commit", "-m", "break inventory")
-    broken = _git(repository, "rev-parse", "HEAD")
+    _write(repository / _INVENTORY, '{"schemaVersion":1,"rules":[]}\n')
+    broken = _commit(repository, ".", "break inventory")
 
     with pytest.raises(ValueError, match="inventory/catalog disagreement"):
         rule_changes.compare(repository, before=before, after=broken)
@@ -263,8 +287,7 @@ def test_changes_rejects_non_integer_schema_versions_in_the_selected_tree(
     repository: Path, schema: bool | float
 ) -> None:
     before = _write_revision(repository, [], "base")
-    path = repository / _INVENTORY
-    path.write_text(json.dumps({"schemaVersion": schema, "rules": []}), encoding="utf-8")
+    _write(repository / _INVENTORY, json.dumps({"schemaVersion": schema, "rules": []}))
     _git(repository, "add", ".")
     _git(repository, "commit", "-m", "invalid schema tag")
 
@@ -274,8 +297,7 @@ def test_changes_rejects_non_integer_schema_versions_in_the_selected_tree(
 
 def test_changes_rejects_duplicate_keys_in_the_selected_tree(repository: Path) -> None:
     before = _write_revision(repository, [], "base")
-    path = repository / _INVENTORY
-    path.write_text('{"schemaVersion":1,"rules":[],"rules":[]}', encoding="utf-8")
+    _write(repository / _INVENTORY, '{"schemaVersion":1,"rules":[],"rules":[]}')
     _git(repository, "add", ".")
     _git(repository, "commit", "-m", "ambiguous inventory")
 
@@ -299,10 +321,8 @@ def test_changes_rejects_inventory_entries_outside_exact_schema(repository: Path
     else:
         first = {key: value for key, value in first.items() if key != "test"}
     inventory: dict[str, object] = {"schemaVersion": 1, "rules": [first]}
-    inventory_path.write_text(json.dumps(inventory, sort_keys=True) + "\n", encoding="utf-8")
-    _git(repository, "add", ".")
-    _git(repository, "commit", "-m", f"inventory {mutation} field")
-    broken = _git(repository, "rev-parse", "HEAD")
+    _write(inventory_path, json.dumps(inventory, sort_keys=True) + "\n")
+    broken = _commit(repository, ".", f"inventory {mutation} field")
 
     with pytest.raises(ValueError, match="inventory entry 1 has unexpected or missing fields"):
         rule_changes.compare(repository, before=before, after=broken)
@@ -597,12 +617,9 @@ def test_runtime_import_ownership(repository: Path, case: str) -> None:
     entry = _rule("alpha")
     entry["source"] = "packages/python/src/engine/alpha.py"
     package = repository / "packages/python/src/engine"
-    package.mkdir(parents=True)
-    initializer = package / "__init__.py"
-    initializer.write_text("FLAG=False\n", encoding="utf-8")
-    helper = package / "helper.py"
-    helper.write_text("def evaluate():\n return False\n", encoding="utf-8")
-    (package / "other.py").write_text("VALUE=False\n", encoding="utf-8")
+    initializer = _write(package / "__init__.py", "FLAG=False\n")
+    helper = _write(package / "helper.py", "def evaluate():\n return False\n")
+    _write(package / "other.py", "VALUE=False\n")
     sources = {
         "parent-init": "import engine.other\nfrom engine import FLAG\ndef check():\n return FLAG\n",
         "unrelated-init": "def check():\n return False\n",
@@ -620,27 +637,23 @@ def test_runtime_import_ownership(repository: Path, case: str) -> None:
     }
     (package / "alpha.py").write_text(sources[case], encoding="latin-1" if case == "latin1-module" else "utf-8")
     other = repository / "packages/python/src/unrelated"
-    other.mkdir()
-    (other / "__init__.py").write_text("FLAG=False\n", encoding="utf-8")
+    _write(other / "__init__.py", "FLAG=False\n")
     before = _write_revision(repository, [entry], "runtime baseline")
-    script = repository / "observe.py"
-    script.write_text(
+    script = _write(
+        repository / "observe.py",
         "import sys\nsys.path.insert(0,'packages/python/src')\nfrom engine.alpha import check\nprint(check())\n",
-        encoding="utf-8",
     )
     before_output = subprocess.run(
         (sys.executable, str(script)), cwd=repository, check=True, capture_output=True, text=True
     ).stdout
     match case:
         case "parent-init":
-            initializer.write_text("FLAG=True\n", encoding="utf-8")
+            _write(initializer, "FLAG=True\n")
         case "unrelated-init":
-            (other / "__init__.py").write_text("FLAG=True\n", encoding="utf-8")
+            _write(other / "__init__.py", "FLAG=True\n")
         case _:
-            helper.write_text("def evaluate():\n return True\n", encoding="utf-8")
-    _git(repository, "add", "packages")
-    _git(repository, "commit", "-m", "runtime candidate")
-    after = _git(repository, "rev-parse", "HEAD")
+            _write(helper, "def evaluate():\n return True\n")
+    after = _commit(repository, "packages", "runtime candidate")
     after_output = subprocess.run(
         (sys.executable, str(script)), cwd=repository, check=True, capture_output=True, text=True
     ).stdout
@@ -705,21 +718,15 @@ def test_functional_registry_keeps_called_rule_dependency(repository: Path) -> N
     alpha["source"] = "packages/python/src/engine/alpha.py"
     beta["source"] = "packages/python/src/engine/beta.py"
     package = repository / "packages/python/src/engine"
-    package.mkdir(parents=True)
-    (package / "__init__.py").write_text("", encoding="utf-8")
-    (package / "alpha.py").write_text(
-        "from .registry import OBSERVED\ndef check():\n return OBSERVED\n", encoding="utf-8"
-    )
+    _write(package / "__init__.py", "")
+    _write(package / "alpha.py", "from .registry import OBSERVED\ndef check():\n return OBSERVED\n")
     source = "class Beta:\n id='beta'\n @staticmethod\n def check():\n  return False\n"
-    (package / "beta.py").write_text(source, encoding="utf-8")
-    (package / "registry.py").write_text(
-        "from .beta import Beta\nREGISTRY={Beta.id:Beta}\nOBSERVED=Beta.check()\n", encoding="utf-8"
-    )
+    _write(package / "beta.py", source)
+    _write(package / "registry.py", "from .beta import Beta\nREGISTRY={Beta.id:Beta}\nOBSERVED=Beta.check()\n")
     before = _write_revision(repository, [alpha, beta], "functional registry baseline")
-    script = repository / "observe.py"
-    script.write_text(
+    script = _write(
+        repository / "observe.py",
         "import sys\nsys.path.insert(0,'packages/python/src')\nfrom engine.alpha import check\nprint(check())\n",
-        encoding="utf-8",
     )
     assert (
         subprocess.run(
@@ -727,10 +734,8 @@ def test_functional_registry_keeps_called_rule_dependency(repository: Path) -> N
         ).stdout.strip()
         == "False"
     )
-    (package / "beta.py").write_text(source.replace("False", "True"), encoding="utf-8")
-    _git(repository, "add", "packages")
-    _git(repository, "commit", "-m", "functional registry candidate")
-    after = _git(repository, "rev-parse", "HEAD")
+    _write(package / "beta.py", source.replace("False", "True"))
+    after = _commit(repository, "packages", "functional registry candidate")
     assert (
         subprocess.run(
             (sys.executable, str(script)), cwd=repository, capture_output=True, text=True, check=True
@@ -751,31 +756,22 @@ def test_parser_version_pair_rejects_fully_functional_wrong_compiler(repository:
     compiler.parent.mkdir(parents=True)
     pins = _rule_comparison_parser_fixture_pins(repository)
     runtime = "0.0.0" if case == "compiler-runtime" else pins.runtime
-    compiler.write_text(
+    _write(
+        compiler,
         "const compiler=require("
         + json.dumps(str(installed.resolve()))
         + ");module.exports={...compiler,version:"
         + json.dumps(runtime)
         + "};\n",
-        encoding="utf-8",
     )
-    (compiler.parent.parent / "package.json").write_text(
+    _write(
+        compiler.parent.parent / "package.json",
         json.dumps(
             {"name": "@typescript/typescript6", "version": "0.0.0" if case == "compiler-package" else pins.package}
         ),
-        encoding="utf-8",
     )
-    entry = _rule("alpha")
-    entry.update(
-        key="oxlint:alpha",
-        engine="oxlint",
-        source="packages/typescript/src/alpha.ts",
-        test="packages/typescript/tests/alpha.test.ts",
-    )
-    for field in ("source", "test"):
-        path = repository / str(entry[field])
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("export const valid=true;\n", encoding="utf-8")
+    entry = _oxlint_rule(".ts", ".ts")
+    _write_rule_files(repository, entry, "export const valid=true;\n")
     before = _write_revision(repository, [entry], "compiler-pair baseline")
     with pytest.raises(ValueError, match=r"preinstalled Node.*compiler"):
         rule_changes.compare(repository, before=before, after=before)
@@ -866,28 +862,17 @@ def installed_rule_comparison_compiler(repository: Path) -> None:
 )
 @pytest.mark.usefixtures("installed_rule_comparison_compiler")
 def test_commonjs_runtime_dependency_ownership(repository: Path, case: str, source: str, tracks_helper: bool) -> None:
-    entry = _rule("alpha")
-    entry.update(
-        key="oxlint:alpha",
-        engine="oxlint",
-        source="packages/typescript/src/alpha.cjs",
-        test="packages/typescript/tests/alpha.test.cjs",
-    )
+    entry = _oxlint_rule(".cjs", ".cjs")
     package = repository / "packages/typescript/src"
-    package.mkdir(parents=True)
-    (package / "alpha.cjs").write_text(source, encoding="utf-8")
-    (package / "helper.cjs").write_text("module.exports=false;", encoding="utf-8")
-    test = repository / str(entry["test"])
-    test.parent.mkdir(parents=True)
-    test.write_text("", encoding="utf-8")
+    _write(package / "alpha.cjs", source)
+    _write(package / "helper.cjs", "module.exports=false;")
+    _write(repository / str(entry["test"]), "")
     before = _write_revision(repository, [entry], f"CommonJS baseline {case}")
     observe = ("node", "--eval", "console.log(require('./packages/typescript/src/alpha.cjs'))")
-    before_output = subprocess.run(observe, cwd=repository, check=True, capture_output=True, text=True).stdout.strip()
-    (package / "helper.cjs").write_text("module.exports=true;", encoding="utf-8")
-    _git(repository, "add", "packages")
-    _git(repository, "commit", "-m", "CommonJS helper counterfactual")
-    after = _git(repository, "rev-parse", "HEAD")
-    after_output = subprocess.run(observe, cwd=repository, check=True, capture_output=True, text=True).stdout.strip()
+    before_output = _observe(repository, observe)
+    _write(package / "helper.cjs", "module.exports=true;")
+    after = _commit(repository, "packages", "CommonJS helper counterfactual")
+    after_output = _observe(repository, observe)
     runtime_changes = tracks_helper or case == "literal-computed-abstention"
     assert before_output == "false"
     assert after_output == ("true" if runtime_changes else "false")
@@ -899,19 +884,9 @@ def test_commonjs_runtime_dependency_ownership(repository: Path, case: str, sour
 @pytest.mark.parametrize("suffix", [".cjs", ".mjs"])
 @pytest.mark.usefixtures("installed_rule_comparison_compiler")
 def test_javascript_extensions_use_native_parser_kind(repository: Path, suffix: str) -> None:
-    entry = _rule("alpha")
-    entry.update(
-        key="oxlint:alpha",
-        engine="oxlint",
-        source=f"packages/typescript/src/alpha{suffix}",
-        test="packages/typescript/tests/alpha.test.cjs",
-    )
-    source = repository / str(entry["source"])
-    source.parent.mkdir(parents=True)
-    source.write_text("const value = <number>1;", encoding="utf-8")
-    test = repository / str(entry["test"])
-    test.parent.mkdir(parents=True)
-    test.write_text("", encoding="utf-8")
+    entry = _oxlint_rule(suffix, ".cjs")
+    source = _write(repository / str(entry["source"]), "const value = <number>1;")
+    _write(repository / str(entry["test"]), "")
     revision = _write_revision(repository, [entry], "invalid native JavaScript")
     native = subprocess.run(("node", str(source)), cwd=repository, check=False, capture_output=True, text=True)
     assert native.returncode != 0
@@ -934,19 +909,11 @@ def test_javascript_extensions_use_native_parser_kind(repository: Path, suffix: 
 def test_javascript_bytes_match_native_decoding(
     repository: Path, suffix: str, source_bytes: bytes, native_valid: bool
 ) -> None:
-    entry = _rule("alpha")
-    entry.update(
-        key="oxlint:alpha",
-        engine="oxlint",
-        source=f"packages/typescript/src/alpha{suffix}",
-        test="packages/typescript/tests/alpha.test.cjs",
-    )
+    entry = _oxlint_rule(suffix, ".cjs")
     source = repository / str(entry["source"])
     source.parent.mkdir(parents=True)
     source.write_bytes(source_bytes)
-    test = repository / str(entry["test"])
-    test.parent.mkdir(parents=True)
-    test.write_text("", encoding="utf-8")
+    _write(repository / str(entry["test"]), "")
     before = _write_revision(repository, [entry], "native JavaScript bytes")
     native = subprocess.run(("node", str(source)), cwd=repository, check=False, capture_output=True, text=True)
     assert (native.returncode == 0) is native_valid
@@ -960,9 +927,7 @@ def test_javascript_bytes_match_native_decoding(
     source.write_bytes(
         source_bytes.replace(b"\xff", b"\xfe") if b"\xff" in source_bytes else source_bytes + b"\n// source edit"
     )
-    _git(repository, "add", "packages")
-    _git(repository, "commit", "-m", "immutable JavaScript byte change")
-    after = _git(repository, "rev-parse", "HEAD")
+    after = _commit(repository, "packages", "immutable JavaScript byte change")
     result = rule_changes.compare(repository, before=before, after=after)
     assert result["changedSelectors"] == ["oxlint:alpha"]
     assert rule_changes.compare(repository, before=before, after=after) == result
@@ -971,32 +936,17 @@ def test_javascript_bytes_match_native_decoding(
 @pytest.mark.parametrize("owner", ["source", "test"])
 @pytest.mark.usefixtures("installed_rule_comparison_compiler")
 def test_commonjs_literal_closure_tracks_transitive_owner(repository: Path, owner: str) -> None:
-    entry = _rule("alpha")
-    entry.update(
-        key="oxlint:alpha",
-        engine="oxlint",
-        source="packages/typescript/src/alpha.cjs",
-        test="packages/typescript/tests/alpha.test.cjs",
-    )
-    for field in ("source", "test"):
-        path = repository / str(entry[field])
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("module.exports=false;", encoding="utf-8")
-    selected = repository / str(entry[owner])
-    selected.write_text("module.exports=require('../../shared/src/helper.cjs');", encoding="utf-8")
-    helper = repository / "packages/shared/src/helper.cjs"
-    helper.parent.mkdir(parents=True)
-    helper.write_text("module.exports=require('./leaf.cjs');", encoding="utf-8")
-    leaf = helper.with_name("leaf.cjs")
-    leaf.write_text("module.exports=false;", encoding="utf-8")
+    entry = _oxlint_rule(".cjs", ".cjs")
+    _write_rule_files(repository, entry, "module.exports=false;")
+    _write(repository / str(entry[owner]), "module.exports=require('../../shared/src/helper.cjs');")
+    helper = _write(repository / "packages/shared/src/helper.cjs", "module.exports=require('./leaf.cjs');")
+    leaf = _write(helper.with_name("leaf.cjs"), "module.exports=false;")
     before = _write_revision(repository, [entry], "transitive CommonJS baseline")
     observe = ("node", "--eval", f"console.log(require('./{entry[owner]}'))")
-    assert subprocess.run(observe, cwd=repository, check=True, capture_output=True, text=True).stdout.strip() == "false"
-    leaf.write_text("module.exports=true;", encoding="utf-8")
-    _git(repository, "add", "packages")
-    _git(repository, "commit", "-m", "transitive CommonJS helper change")
-    after = _git(repository, "rev-parse", "HEAD")
-    assert subprocess.run(observe, cwd=repository, check=True, capture_output=True, text=True).stdout.strip() == "true"
+    assert _observe(repository, observe) == "false"
+    _write(leaf, "module.exports=true;")
+    after = _commit(repository, "packages", "transitive CommonJS helper change")
+    assert _observe(repository, observe) == "true"
     result = rule_changes.compare(repository, before=before, after=after)
     assert result["changedSelectors"] == ["oxlint:alpha"]
     assert rule_changes.compare(repository, before=before, after=after) == result
@@ -1004,19 +954,9 @@ def test_commonjs_literal_closure_tracks_transitive_owner(repository: Path, owne
 
 @pytest.mark.usefixtures("installed_rule_comparison_compiler")
 def test_commonjs_missing_literal_dependency_fails_actual_gate(repository: Path) -> None:
-    entry = _rule("alpha")
-    entry.update(
-        key="oxlint:alpha",
-        engine="oxlint",
-        source="packages/typescript/src/alpha.cjs",
-        test="packages/typescript/tests/alpha.test.cjs",
-    )
-    for field in ("source", "test"):
-        path = repository / str(entry[field])
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("", encoding="utf-8")
-    source = repository / str(entry["source"])
-    source.write_text("module.exports=require('./missing.cjs');", encoding="utf-8")
+    entry = _oxlint_rule(".cjs", ".cjs")
+    _write_rule_files(repository, entry, "")
+    source = _write(repository / str(entry["source"]), "module.exports=require('./missing.cjs');")
     revision = _write_revision(repository, [entry], "missing literal CommonJS dependency")
     native = subprocess.run(("node", str(source)), cwd=repository, check=False, capture_output=True, text=True)
     assert native.returncode != 0
@@ -1030,33 +970,20 @@ def test_commonjs_missing_literal_dependency_fails_actual_gate(repository: Path)
 def test_commonjs_explicit_code_target_uses_runtime_file_not_typescript_substitution(
     repository: Path, changed_suffix: str
 ) -> None:
-    entry = _rule("alpha")
-    entry.update(
-        key="oxlint:alpha",
-        engine="oxlint",
-        source="packages/typescript/src/alpha.cjs",
-        test="packages/typescript/tests/alpha.test.cjs",
-    )
-    for field in ("source", "test"):
-        path = repository / str(entry[field])
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("", encoding="utf-8")
+    entry = _oxlint_rule(".cjs", ".cjs")
+    _write_rule_files(repository, entry, "")
     package = repository / "packages/typescript/src"
-    (package / "alpha.cjs").write_text("module.exports=require('./helper.js');", encoding="utf-8")
-    (package / "helper.js").write_text("module.exports=false;", encoding="utf-8")
-    (package / "helper.ts").write_text("export default false;", encoding="utf-8")
+    _write(package / "alpha.cjs", "module.exports=require('./helper.js');")
+    _write(package / "helper.js", "module.exports=false;")
+    _write(package / "helper.ts", "export default false;")
     before = _write_revision(repository, [entry], "explicit CommonJS runtime target")
     observe = ("node", "--eval", "console.log(require('./packages/typescript/src/alpha.cjs'))")
-    assert subprocess.run(observe, cwd=repository, check=True, capture_output=True, text=True).stdout.strip() == "false"
+    assert _observe(repository, observe) == "false"
     helper = package / f"helper{changed_suffix}"
-    helper.write_text(helper.read_text().replace("false", "true"), encoding="utf-8")
-    _git(repository, "add", "packages")
-    _git(repository, "commit", "-m", "runtime file versus unrelated type implementation")
-    after = _git(repository, "rev-parse", "HEAD")
+    _write(helper, helper.read_text().replace("false", "true"))
+    after = _commit(repository, "packages", "runtime file versus unrelated type implementation")
     positive = changed_suffix == ".js"
-    assert subprocess.run(observe, cwd=repository, check=True, capture_output=True, text=True).stdout.strip() == (
-        "true" if positive else "false"
-    )
+    assert _observe(repository, observe) == ("true" if positive else "false")
     result = rule_changes.compare(repository, before=before, after=after)
     assert result["changedSelectors"] == (["oxlint:alpha"] if positive else [])
     assert rule_changes.compare(repository, before=before, after=after) == result
@@ -1065,20 +992,12 @@ def test_commonjs_explicit_code_target_uses_runtime_file_not_typescript_substitu
 @pytest.mark.parametrize("suffix", [".js", ".mjs", ".cjs", ".ts"])
 @pytest.mark.usefixtures("installed_rule_comparison_compiler")
 def test_commonjs_supported_explicit_code_extensions_track_exact_native_target(repository: Path, suffix: str) -> None:
-    entry = _rule("alpha")
-    entry.update(
-        key="oxlint:alpha",
-        engine="oxlint",
-        source="packages/typescript/src/alpha.cjs",
-        test="packages/typescript/tests/alpha.test.cjs",
-    )
-    for field in ("source", "test"):
-        path = repository / str(entry[field])
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("", encoding="utf-8")
+    entry = _oxlint_rule(".cjs", ".cjs")
+    _write_rule_files(repository, entry, "")
     package = repository / "packages/typescript/src"
-    (package / "alpha.cjs").write_text(
-        f"module.exports=require('./helper{suffix}')" + (".default" if suffix == ".mjs" else "") + ";", encoding="utf-8"
+    _write(
+        package / "alpha.cjs",
+        f"module.exports=require('./helper{suffix}')" + (".default" if suffix == ".mjs" else "") + ";",
     )
     helper = package / f"helper{suffix}"
     helpers = {
@@ -1087,15 +1006,13 @@ def test_commonjs_supported_explicit_code_extensions_track_exact_native_target(r
         ".mjs": "export default false;",
         ".ts": "const value:boolean=false;module.exports=value;",
     }
-    helper.write_text(helpers[suffix], encoding="utf-8")
+    _write(helper, helpers[suffix])
     before = _write_revision(repository, [entry], "native code extension baseline")
     observe = ("node", "--eval", "console.log(require('./packages/typescript/src/alpha.cjs'))")
-    assert subprocess.run(observe, cwd=repository, check=True, capture_output=True, text=True).stdout.strip() == "false"
-    helper.write_text(helpers[suffix].replace("false", "true"), encoding="utf-8")
-    _git(repository, "add", "packages")
-    _git(repository, "commit", "-m", "native exact extension helper change")
-    after = _git(repository, "rev-parse", "HEAD")
-    assert subprocess.run(observe, cwd=repository, check=True, capture_output=True, text=True).stdout.strip() == "true"
+    assert _observe(repository, observe) == "false"
+    _write(helper, helpers[suffix].replace("false", "true"))
+    after = _commit(repository, "packages", "native exact extension helper change")
+    assert _observe(repository, observe) == "true"
     result = rule_changes.compare(repository, before=before, after=after)
     assert result["changedSelectors"] == ["oxlint:alpha"]
     assert rule_changes.compare(repository, before=before, after=after) == result
@@ -1107,34 +1024,22 @@ def test_commonjs_supported_explicit_code_extensions_track_exact_native_target(r
 def test_literal_runtime_json_dependency_tracks_immutable_leaf(
     repository: Path, suffix: str, owner: str, loader: str
 ) -> None:
-    entry = _rule("alpha")
-    entry.update(
-        key="oxlint:alpha",
-        engine="oxlint",
-        source=f"packages/typescript/src/alpha{suffix}",
-        test=f"packages/typescript/tests/alpha.test{suffix}",
-    )
-    for field in ("source", "test"):
-        path = repository / str(entry[field])
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("", encoding="utf-8")
+    entry = _oxlint_rule(suffix, suffix)
+    _write_rule_files(repository, entry, "")
     source = repository / str(entry[owner])
     loaders = {
         "require": "console.log(require('./helper.json'));",
         "static": "import value from './helper.json' with {type:'json'};console.log(value);",
         "dynamic": "console.log((await import('./helper.json',{with:{type:'json'}})).default);",
     }
-    source.write_text(loaders[loader], encoding="utf-8")
-    helper = source.with_name("helper.json")
-    helper.write_text("false", encoding="utf-8")
+    _write(source, loaders[loader])
+    helper = _write(source.with_name("helper.json"), "false")
     before = _write_revision(repository, [entry], "native JSON dependency baseline")
     observe = ("node", str(source))
-    assert subprocess.run(observe, cwd=repository, check=True, capture_output=True, text=True).stdout.strip() == "false"
-    helper.write_text("true", encoding="utf-8")
-    _git(repository, "add", "packages")
-    _git(repository, "commit", "-m", "native JSON dependency counterfactual")
-    after = _git(repository, "rev-parse", "HEAD")
-    assert subprocess.run(observe, cwd=repository, check=True, capture_output=True, text=True).stdout.strip() == "true"
+    assert _observe(repository, observe) == "false"
+    _write(helper, "true")
+    after = _commit(repository, "packages", "native JSON dependency counterfactual")
+    assert _observe(repository, observe) == "true"
     result = rule_changes.compare(repository, before=before, after=after)
     assert result["changedSelectors"] == ["oxlint:alpha"]
     assert rule_changes.compare(repository, before=before, after=after) == result
@@ -1143,39 +1048,23 @@ def test_literal_runtime_json_dependency_tracks_immutable_leaf(
 @pytest.mark.parametrize("leaf_count", [1, 8])
 @pytest.mark.usefixtures("installed_rule_comparison_compiler")
 def test_reachable_json_leaves_share_bounded_immutable_batches(repository: Path, leaf_count: int) -> None:
-    entry = _rule("alpha")
-    entry.update(
-        key="oxlint:alpha",
-        engine="oxlint",
-        source="packages/typescript/src/alpha.cjs",
-        test="packages/typescript/tests/alpha.test.cjs",
-    )
-    for field in ("source", "test"):
-        path = repository / str(entry[field])
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("", encoding="utf-8")
+    entry = _oxlint_rule(".cjs", ".cjs")
+    _write_rule_files(repository, entry, "")
     package = repository / "packages/typescript/src"
-    (package / "alpha.cjs").write_text(
+    _write(
+        package / "alpha.cjs",
         "module.exports=" + "+".join(f"require('./leaf{index}.json')" for index in range(leaf_count)) + ";",
-        encoding="utf-8",
     )
     for index in range(leaf_count):
-        (package / f"leaf{index}.json").write_text(str(index), encoding="utf-8")
-    unowned = package / "unowned.json"
-    unowned.write_text("not parsed or loaded as code", encoding="utf-8")
+        _write(package / f"leaf{index}.json", str(index))
+    _write(package / "unowned.json", "not parsed or loaded as code")
     before = _write_revision(repository, [entry], "bounded JSON leaf baseline")
     observe = ("node", "--eval", "console.log(require('./packages/typescript/src/alpha.cjs'))")
-    assert subprocess.run(observe, cwd=repository, check=True, capture_output=True, text=True).stdout.strip() == str(
-        sum(range(leaf_count))
-    )
+    assert _observe(repository, observe) == str(sum(range(leaf_count)))
     for index in range(leaf_count):
-        (package / f"leaf{index}.json").write_text(str(index + 10), encoding="utf-8")
-    _git(repository, "add", "packages")
-    _git(repository, "commit", "-m", "bounded JSON leaf counterfactual")
-    after = _git(repository, "rev-parse", "HEAD")
-    assert subprocess.run(observe, cwd=repository, check=True, capture_output=True, text=True).stdout.strip() == str(
-        sum(range(leaf_count)) + 10 * leaf_count
-    )
+        _write(package / f"leaf{index}.json", str(index + 10))
+    after = _commit(repository, "packages", "bounded JSON leaf counterfactual")
+    assert _observe(repository, observe) == str(sum(range(leaf_count)) + 10 * leaf_count)
     calls: list[tuple[tuple[str, ...], bytes]] = []
 
     def runner(argv: tuple[str, ...], *, cwd: Path, input_bytes: bytes = b"") -> ProcessBinaryResult:
@@ -1195,17 +1084,8 @@ def test_reachable_json_leaves_share_bounded_immutable_batches(repository: Path,
 @pytest.mark.parametrize("case", ["absent", "nonregular", "escaping", "oversized"])
 @pytest.mark.usefixtures("installed_rule_comparison_compiler")
 def test_exact_json_leaf_preserves_immutable_boundary_failures(repository: Path, case: str) -> None:
-    entry = _rule("alpha")
-    entry.update(
-        key="oxlint:alpha",
-        engine="oxlint",
-        source="packages/typescript/src/alpha.cjs",
-        test="packages/typescript/tests/alpha.test.cjs",
-    )
-    for field in ("source", "test"):
-        path = repository / str(entry[field])
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("", encoding="utf-8")
+    entry = _oxlint_rule(".cjs", ".cjs")
+    _write_rule_files(repository, entry, "")
     source = repository / str(entry["source"])
     helper = source.with_name("helper.json")
     reference = "./helper.json"
@@ -1217,17 +1097,16 @@ def test_exact_json_leaf_preserves_immutable_boundary_failures(repository: Path,
     }
     match case:
         case "nonregular":
-            helper.with_name("actual.json").write_text("false", encoding="utf-8")
+            _write(helper.with_name("actual.json"), "false")
             helper.symlink_to("actual.json")
         case "escaping":
-            external = repository.parent / f"outside_{repository.name}.json"
-            external.write_text("false", encoding="utf-8")
+            external = _write(repository.parent / f"outside_{repository.name}.json", "false")
             reference = f"../../../../{external.name}"
         case "oversized":
             helper.write_bytes(b'"' + b"a" * (8 * 1024 * 1024) + b'"')
         case _:
             pass
-    source.write_text(f"console.log(typeof require('{reference}'));", encoding="utf-8")
+    _write(source, f"console.log(typeof require('{reference}'));")
     revision = _write_revision(repository, [entry], "JSON leaf boundary fixture")
     native = subprocess.run(("node", str(source)), cwd=repository, check=False, capture_output=True, text=True)
     assert (native.returncode == 0) is (case != "absent")
@@ -1239,20 +1118,10 @@ def test_exact_json_leaf_preserves_immutable_boundary_failures(repository: Path,
 
 @pytest.mark.usefixtures("installed_rule_comparison_compiler")
 def test_json_leaf_requires_actual_immutable_byte_identity(repository: Path) -> None:
-    entry = _rule("alpha")
-    entry.update(
-        key="oxlint:alpha",
-        engine="oxlint",
-        source="packages/typescript/src/alpha.cjs",
-        test="packages/typescript/tests/alpha.test.cjs",
-    )
-    for field in ("source", "test"):
-        path = repository / str(entry[field])
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("", encoding="utf-8")
-    source = repository / str(entry["source"])
-    source.write_text("console.log(require('./helper.json'));", encoding="utf-8")
-    source.with_name("helper.json").write_text("false", encoding="utf-8")
+    entry = _oxlint_rule(".cjs", ".cjs")
+    _write_rule_files(repository, entry, "")
+    source = _write(repository / str(entry["source"]), "console.log(require('./helper.json'));")
+    _write(source.with_name("helper.json"), "false")
     revision = _write_revision(repository, [entry], "JSON leaf byte identity fixture")
     assert (
         subprocess.run(("node", str(source)), cwd=repository, check=True, capture_output=True, text=True).stdout.strip()
@@ -1277,9 +1146,8 @@ def test_missing_python_module_named_json_keeps_owned_import_failure(repository:
     entry = _rule("alpha")
     entry["source"] = "packages/python/src/engine/alpha.py"
     package = repository / "packages/python/src/engine"
-    package.mkdir(parents=True)
-    (package / "__init__.py").write_text("", encoding="utf-8")
-    (package / "alpha.py").write_text("import engine.json", encoding="utf-8")
+    _write(package / "__init__.py", "")
+    _write(package / "alpha.py", "import engine.json")
     revision = _write_revision(repository, [entry], "missing Python module named json")
     native = subprocess.run(
         (sys.executable, "-c", "import engine.alpha"), cwd=package.parent, check=False, capture_output=True, text=True
@@ -1307,9 +1175,7 @@ def test_python_byte_errors_follow_immutable_import_ownership(
     owned: bool,
 ) -> None:
     rule = _rule("owner")
-    source = repository / str(rule["source"])
-    source.parent.mkdir(parents=True, exist_ok=True)
-    source.write_text("from .helper import value\n" if owned else "value = 1\n", encoding="utf-8")
+    source = _write(repository / str(rule["source"]), "from .helper import value\n" if owned else "value = 1\n")
     helper = source.with_name("helper.py" if owned else "unowned.py")
     helper.write_bytes(b"value = 1\n")
     before = _write_revision(repository, [rule], "base")
@@ -1331,9 +1197,7 @@ def test_python_byte_errors_follow_immutable_import_ownership(
 
 def test_valid_python_encoded_dependency_changes_use_raw_blob_identity(repository: Path) -> None:
     rule = _rule("owner")
-    source = repository / str(rule["source"])
-    source.parent.mkdir(parents=True, exist_ok=True)
-    source.write_text("from .helper import value\n", encoding="utf-8")
+    source = _write(repository / str(rule["source"]), "from .helper import value\n")
     helper = source.with_name("helper.py")
     helper.write_bytes(b"# coding: latin-1\nvalue = 1\n")
     before = _write_revision(repository, [rule], "base")
@@ -1394,19 +1258,10 @@ def _rule_comparison_parser_fixture_pins(repository: Path) -> _ParserFixturePins
     ],
 )
 def test_rule_comparison_attests_the_declared_authoring_parser(repository: Path, case: str) -> None:
-    entry = _rule("alpha")
-    entry.update(
-        key="oxlint:alpha",
-        engine="oxlint",
-        source="packages/typescript/src/alpha.ts",
-        test="packages/typescript/tests/alpha.test.ts",
-    )
-    for field in ("source", "test"):
-        path = repository / str(entry[field])
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("export const value=false;\n", encoding="utf-8")
+    entry = _oxlint_rule(".ts", ".ts")
+    _write_rule_files(repository, entry, "export const value=false;\n")
     before = _write_revision(repository, [entry], "declared parser baseline")
-    (repository / str(entry["source"])).write_text("export const value=true;\n", encoding="utf-8")
+    _write(repository / str(entry["source"]), "export const value=true;\n")
     after = _write_revision(repository, [entry], "declared parser changed owner")
     _change_rule_comparison_parser_metadata(repository, case)
     if case == "matching":
@@ -1420,8 +1275,7 @@ def test_rule_comparison_attests_the_declared_authoring_parser(repository: Path,
 
 def test_python_only_comparison_does_not_require_authoring_parser_metadata(repository: Path) -> None:
     before = _write_revision(repository, [_rule("alpha")], "Python-only baseline without parser setup")
-    source = repository / "packages/python/src/rules/alpha.py"
-    source.write_text("VALUE = True\n")
+    _write(repository / "packages/python/src/rules/alpha.py", "VALUE = True\n")
     after = _write_revision(repository, [_rule("alpha")], "Python-only changed owner")
     assert not (repository / ".node-version").exists()
     assert not (repository / "packages/typescript/package-lock.json").exists()
@@ -1442,15 +1296,15 @@ def _change_rule_comparison_parser_metadata(repository: Path, case: str) -> None
         case "matching":
             return
         case "node":
-            node.write_text("0.0.0\n")
+            _write(node, "0.0.0\n")
         case "missing-node":
             node.unlink()
         case "missing-lock":
             lock.unlink()
         case "malformed-lock":
-            lock.write_text("{")
+            _write(lock, "{")
         case "duplicate-lock":
-            lock.write_text('{"packages":{},"packages":{}}')
+            _write(lock, '{"packages":{},"packages":{}}')
         case _:
             payload = parse_json(lock.read_text())
             assert isinstance(payload, dict)
@@ -1471,4 +1325,4 @@ def _change_rule_comparison_parser_metadata(repository: Path, case: str) -> None
                 package = packages[key]
                 assert isinstance(package, dict)
                 package[field] = value
-            lock.write_text(json.dumps(payload))
+            _write(lock, json.dumps(payload))

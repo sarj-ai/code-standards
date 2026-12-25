@@ -27,14 +27,16 @@ if TYPE_CHECKING:
     from sarj_standards.cli.main import _Args  # pyright: ignore[reportPrivateUsage]  # sarj-noqa: SARJ048 -- mirrors the private callback contract intercepted by this test.
 
 
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 @pytest.fixture
 def adopted_git_repo(tmp_path: Path) -> Path:
-    source = tmp_path / "source.py"
-    source.write_text("value = 1\n", encoding="utf-8")
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n',
-        encoding="utf-8",
-    )
+    _write(tmp_path / "source.py", "value = 1\n")
+    _write(tmp_path / "pyproject.toml", '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n')
     subprocess.run(("git", "init", "-q"), cwd=tmp_path, check=True, env={})
     assert cli.main(["--root", str(tmp_path), "setup", "--no-install"]) == 0
     subprocess.run(("git", "add", "--all"), cwd=tmp_path, check=True, env={})
@@ -56,6 +58,77 @@ def adopted_git_repo(tmp_path: Path) -> Path:
     return tmp_path
 
 
+def _use_pending_index(repository: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    pending_index = repository / ".git/pending-index"
+    monkeypatch.setenv("GIT_INDEX_FILE", str(pending_index))
+    subprocess.run(("git", "read-tree", "HEAD"), cwd=repository, check=True)
+    return pending_index
+
+
+def _index_bytes(repository: Path) -> list[bytes]:
+    return [(repository / ".git" / name).read_bytes() for name in ("index", "pending-index")]
+
+
+def _configure_clean_filter(repository: Path, name: str, program: str) -> None:
+    cleaner = _write(repository / f".git/{name}.py", program)
+    command = shlex.join((sys.executable, str(cleaner)))
+    subprocess.run(("git", "config", f"filter.{name}.clean", command), cwd=repository, check=True)
+    subprocess.run(("git", "config", f"filter.{name}.required", "true"), cwd=repository, check=True)
+
+
+def _record_staged_checks(monkeypatch: pytest.MonkeyPatch, repository: Path) -> list[tuple[str, ...]]:
+    routed: list[tuple[str, ...]] = []
+
+    def record_check(
+        root: Path,
+        paths: Sequence[str] | None,
+        *,
+        raw: bool = False,
+        trusted: bool = False,
+        staged: bool = False,
+        jobs: int = 1,
+        python_type_check: bool = True,
+        typescript: bool = True,
+    ) -> int:
+        assert jobs == 2
+        assert python_type_check
+        assert typescript
+        assert root == repository.resolve()
+        assert not raw
+        assert not trusted
+        assert staged
+        routed.append(tuple(paths or ()))
+        return 0
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- canonical staged routing interception is the behavior under test.
+        cli, "_run_canonical_check", record_check
+    )
+    return routed
+
+
+def _refuse_fix_planning(monkeypatch: pytest.MonkeyPatch, reason: str) -> None:
+    def unexpected_commands(
+        _root: Path,
+        _paths: Iterable[str],
+        *,
+        trusted: bool = True,  # ruff: ignore[unused-function-parameter] -- refusal callbacks retain the existing planner's keyword signature.
+        typescript: bool = True,  # ruff: ignore[unused-function-parameter] -- refusal callbacks retain the existing planner's keyword signature.
+    ) -> list[lifecycle.Command]:
+        pytest.fail(reason)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- a guard regression must not start native tools in this isolated Git fixture.
+        lifecycle, "selected_format_commands", unexpected_commands
+    )
+
+
+def _assert_numstat_reads(markers: Path, case: _NumstatCase) -> None:
+    binary_marker = markers / "binary"
+    observed = binary_marker.read_bytes() if binary_marker.exists() else b""
+    assert observed == b"x" * case.binary_calls
+    assert (markers / "numstat").exists()
+    assert (markers / "flags").exists() is case.flag_read
+
+
 @pytest.mark.parametrize("relative", [False, True])
 @pytest.mark.parametrize("invalid", [False, True])
 def test_staged_check_uses_only_the_pending_index(
@@ -67,16 +140,14 @@ def test_staged_check_uses_only_the_pending_index(
     invalid: bool,
 ) -> None:
     repository = adopted_git_repo
-    unrelated = repository / "requirements-unrelated.in"
-    unrelated.write_text("pytz==2026.1\n", encoding="utf-8")
+    unrelated = _write(repository / "requirements-unrelated.in", "pytz==2026.1\n")
     subprocess.run(("git", "add", unrelated.name), cwd=repository, check=True)
     ordinary_index = repository / ".git/index"
     ordinary_before = ordinary_index.read_bytes()
     pending_index = repository / ".git/pending-index"
     monkeypatch.setenv("GIT_INDEX_FILE", ".git/pending-index" if relative else str(pending_index))
     subprocess.run(("git", "read-tree", "HEAD"), cwd=repository, check=True)
-    selected = repository / "requirements-pending.in"
-    selected.write_text("pytz==2026.1\n" if invalid else "packaging==26.3\n", encoding="utf-8")
+    selected = _write(repository / "requirements-pending.in", "pytz==2026.1\n" if invalid else "packaging==26.3\n")
     subprocess.run(("git", "add", selected.name), cwd=repository, check=True)
     pending_before = pending_index.read_bytes()
     monkeypatch.setenv("GIT_OPTIONAL_LOCKS", "1")
@@ -145,21 +216,18 @@ def test_pending_index_refuses_unstaged_bytes_before_checking_or_fixing(
     repository = adopted_git_repo
     source = repository / "source.py"
     ordinary_before = (repository / ".git/index").read_bytes()
-    pending_index = repository / ".git/pending-index"
-    monkeypatch.setenv("GIT_INDEX_FILE", str(pending_index))
-    subprocess.run(("git", "read-tree", "HEAD"), cwd=repository, check=True)
+    pending_index = _use_pending_index(repository, monkeypatch)
     source.write_bytes(b"value = 2\n")
     subprocess.run(("git", "add", source.name), cwd=repository, check=True)
     pending_before = pending_index.read_bytes()
     source.write_bytes(b"value = 1\n")
     marker = repository / ".git/textconv-called"
     if textconv:
-        driver = repository / ".git/textconv.py"
-        driver.write_text(
+        driver = _write(
+            repository / ".git/textconv.py",
             f"from pathlib import Path\nPath({str(marker)!r}).write_bytes(b'called')\nprint('same rendered source')\n",
-            encoding="utf-8",
         )
-        (repository / ".git/info/attributes").write_text("source.py diff=fixture\n", encoding="utf-8")
+        _write(repository / ".git/info/attributes", "source.py diff=fixture\n")
         subprocess.run(
             ("git", "config", "diff.fixture.textconv", shlex.join((sys.executable, str(driver)))),
             cwd=repository,
@@ -184,31 +252,28 @@ def _configure_trusted_external_diff(
     executable = shutil.which("git")
     assert executable is not None
     binaries = repository / ".git/isolated-bin"
-    binaries.mkdir()
-    wrapper = binaries / "git"
-    wrapper.write_text(
+    wrapper = _write(
+        binaries / "git",
         f"#!{sys.executable}\n"
         "import os, sys\n"
         "environment = dict(os.environ)\n"
         "environment.update({'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_SYSTEM': '/dev/null', "
         "'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_ATTR_NOSYSTEM': '1', 'GIT_TERMINAL_PROMPT': '0'})\n"
         f"os.execve({executable!r}, [{executable!r}, *sys.argv[1:]], environment)\n",
-        encoding="utf-8",
     )
     wrapper.chmod(0o700)
     monkeypatch.setenv("PATH", str(binaries), prepend=os.pathsep)
     marker = repository / ".git/external-diff-called"
-    helper = repository / ".git/external-diff.py"
-    helper.write_text(
+    helper = _write(
+        repository / ".git/external-diff.py",
         f"from pathlib import Path\nPath({str(marker)!r}).write_bytes(b'called')\nraise SystemExit(0)\n",
-        encoding="utf-8",
     )
     command = shlex.join((sys.executable, str(helper)))
     if external_driver == "global":
         command_key, trust_key = "diff.external", "diff.trustExitCode"
     else:
         command_key, trust_key = "diff.fixture.command", "diff.fixture.trustExitCode"
-        (repository / ".git/info/attributes").write_text(f"{filename} diff=fixture\n", encoding="utf-8")
+        _write(repository / ".git/info/attributes", f"{filename} diff=fixture\n")
     subprocess.run(("git", "config", command_key, command), cwd=repository, check=True)
     subprocess.run(("git", "config", trust_key, "true"), cwd=repository, check=True)
     return marker
@@ -229,10 +294,7 @@ def test_staged_external_diff_cannot_hide_a_pending_contract(
     pending: bool,
 ) -> None:
     repository = adopted_git_repo
-    ordinary_index = repository / ".git/index"
-    pending_index = repository / ".git/pending-index"
-    monkeypatch.setenv("GIT_INDEX_FILE", str(pending_index))
-    subprocess.run(("git", "read-tree", "HEAD"), cwd=repository, check=True)
+    pending_index = _use_pending_index(repository, monkeypatch)
     if pending:
         monkeypatch.delenv("GIT_INDEX_FILE")
     unrelated = repository / "requirements-unrelated.in"
@@ -249,8 +311,7 @@ def test_staged_external_diff_cannot_hide_a_pending_contract(
     subprocess.run(("git", "add", selected.name), cwd=repository, check=True)
     working = b"packaging==26.3\n" if state.startswith("dirty") else staged
     selected.write_bytes(working)
-    ordinary_before = ordinary_index.read_bytes()
-    pending_before = pending_index.read_bytes()
+    indexes_before = _index_bytes(repository)
     capsys.readouterr()
 
     status = cli.main(["--root", str(repository), "check", "--staged", "--format", output_format])
@@ -265,8 +326,7 @@ def test_staged_external_diff_cannot_hide_a_pending_contract(
         assert json.loads(output.out)
         assert not output.err
     assert selected.read_bytes() == working
-    assert ordinary_index.read_bytes() == ordinary_before
-    assert pending_index.read_bytes() == pending_before
+    assert _index_bytes(repository) == indexes_before
 
 
 @pytest.mark.parametrize("external_driver", ["global", "attribute"])
@@ -283,10 +343,7 @@ def test_staged_external_diff_refuses_before_native_fixes(
 ) -> None:
     repository = adopted_git_repo
     source = repository / "source.py"
-    ordinary_index = repository / ".git/index"
-    pending_index = repository / ".git/pending-index"
-    monkeypatch.setenv("GIT_INDEX_FILE", str(pending_index))
-    subprocess.run(("git", "read-tree", "HEAD"), cwd=repository, check=True)
+    _use_pending_index(repository, monkeypatch)
     if not pending:
         monkeypatch.delenv("GIT_INDEX_FILE")
     marker = _configure_trusted_external_diff(repository, monkeypatch, source.name, external_driver)
@@ -294,8 +351,7 @@ def test_staged_external_diff_refuses_before_native_fixes(
     subprocess.run(("git", "add", source.name), cwd=repository, check=True)
     working = b"# ========\nvalue = 2\n"
     source.write_bytes(working)
-    ordinary_before = ordinary_index.read_bytes()
-    pending_before = pending_index.read_bytes()
+    indexes_before = _index_bytes(repository)
     arguments = ["--root", str(repository), command, "--staged"]
     if command == "check":
         arguments.append("--fix")
@@ -306,8 +362,7 @@ def test_staged_external_diff_refuses_before_native_fixes(
     assert "files with unstaged content" in capsys.readouterr().err
     assert not marker.exists()
     assert source.read_bytes() == working
-    assert ordinary_index.read_bytes() == ordinary_before
-    assert pending_index.read_bytes() == pending_before
+    assert _index_bytes(repository) == indexes_before
 
 
 @pytest.mark.parametrize("external_driver", ["global", "attribute"])
@@ -320,27 +375,18 @@ def test_staged_external_diff_preserves_git_canonicalization(
 ) -> None:
     repository = adopted_git_repo
     source = repository / "requirements-selected.in"
-    ordinary_index = repository / ".git/index"
-    pending_index = repository / ".git/pending-index"
-    monkeypatch.setenv("GIT_INDEX_FILE", str(pending_index))
-    subprocess.run(("git", "read-tree", "HEAD"), cwd=repository, check=True)
+    _use_pending_index(repository, monkeypatch)
     marker = _configure_trusted_external_diff(repository, monkeypatch, source.name, external_driver)
     attributes = repository / ".git/info/attributes"
     if canonical == "eol":
         subprocess.run(("git", "config", "core.autocrlf", "false"), cwd=repository, check=True)
         declaration = f"{source.name} text eol=crlf\n"
     else:
-        cleaner = repository / ".git/canonical-clean.py"
-        cleaner.write_text(
+        _configure_clean_filter(
+            repository,
+            "canonical",
             "import sys\nsys.stdout.buffer.write(sys.stdin.buffer.read().replace(b'# local annotation\\n', b''))\n",
-            encoding="utf-8",
         )
-        subprocess.run(
-            ("git", "config", "filter.canonical.clean", shlex.join((sys.executable, str(cleaner)))),
-            cwd=repository,
-            check=True,
-        )
-        subprocess.run(("git", "config", "filter.canonical.required", "true"), cwd=repository, check=True)
         declaration = f"{source.name} filter=canonical\n"
     with attributes.open("a", encoding="utf-8") as stream:
         stream.write(declaration)
@@ -348,15 +394,13 @@ def test_staged_external_diff_preserves_git_canonicalization(
     subprocess.run(("git", "add", source.name), cwd=repository, check=True)
     working = b"packaging==26.3\r\n" if canonical == "eol" else b"# local annotation\npackaging==26.3\n"
     source.write_bytes(working)
-    ordinary_before = ordinary_index.read_bytes()
-    pending_before = pending_index.read_bytes()
+    indexes_before = _index_bytes(repository)
 
     assert cli.main(["--root", str(repository), "check", "--staged"]) == 0
 
     assert not marker.exists()
     assert source.read_bytes() == working
-    assert ordinary_index.read_bytes() == ordinary_before
-    assert pending_index.read_bytes() == pending_before
+    assert _index_bytes(repository) == indexes_before
 
 
 @pytest.mark.parametrize("flag", ["--assume-unchanged", "--skip-worktree"])
@@ -364,9 +408,7 @@ def test_pending_index_flags_are_checked_instead_of_ordinary_flags(
     adopted_git_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], flag: str
 ) -> None:
     repository = adopted_git_repo
-    pending_index = repository / ".git/pending-index"
-    monkeypatch.setenv("GIT_INDEX_FILE", str(pending_index))
-    subprocess.run(("git", "read-tree", "HEAD"), cwd=repository, check=True)
+    pending_index = _use_pending_index(repository, monkeypatch)
     _stage_hidden_index_source(repository, "flagged.py", (flag,), dirty=False)
     pending_before = pending_index.read_bytes()
 
@@ -380,9 +422,7 @@ def test_pending_index_deletion_does_not_resurrect_worktree_content(
     adopted_git_repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     repository = adopted_git_repo
-    pending_index = repository / ".git/pending-index"
-    monkeypatch.setenv("GIT_INDEX_FILE", str(pending_index))
-    subprocess.run(("git", "read-tree", "HEAD"), cwd=repository, check=True)
+    pending_index = _use_pending_index(repository, monkeypatch)
     subprocess.run(("git", "rm", "--cached", "source.py"), cwd=repository, check=True, capture_output=True)
     (repository / "source.py").write_bytes(b"def invalid syntax\n")
     pending_before = pending_index.read_bytes()
@@ -418,9 +458,7 @@ def test_pending_safe_fixes_preserve_both_indexes_and_unselected_source(
     unrelated.write_bytes(original)
     subprocess.run(("git", "add", unrelated.name), cwd=repository, check=True)
     ordinary_before = (repository / ".git/index").read_bytes()
-    pending_index = repository / ".git/pending-index"
-    monkeypatch.setenv("GIT_INDEX_FILE", str(pending_index))
-    subprocess.run(("git", "read-tree", "HEAD"), cwd=repository, check=True)
+    pending_index = _use_pending_index(repository, monkeypatch)
     selected = repository / "cleanup.py"
     selected.write_bytes(original)
     subprocess.run(("git", "add", selected.name), cwd=repository, check=True)
@@ -478,8 +516,9 @@ def _plan_missing_formatter(monkeypatch: pytest.MonkeyPatch, receipt: Path, *, c
 def test_a_missing_fix_tool_still_fails_but_hides_no_finding(
     adopted_git_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, planted: bool
 ) -> None:
-    selected = adopted_git_repo / "requirements-pending.in"
-    selected.write_text("pytz==2026.1\n" if planted else "packaging==26.3\n", encoding="utf-8")
+    selected = _write(
+        adopted_git_repo / "requirements-pending.in", "pytz==2026.1\n" if planted else "packaging==26.3\n"
+    )
     subprocess.run(("git", "add", selected.name), cwd=adopted_git_repo, check=True)
     receipt = adopted_git_repo / ".git/later-ran"
     _plan_missing_formatter(monkeypatch, receipt)
@@ -503,8 +542,7 @@ def test_a_missing_fix_tool_still_fails_but_hides_no_finding(
 def test_a_missing_fix_tool_still_ends_machine_and_fix_runs_at_once(
     adopted_git_repo: Path, monkeypatch: pytest.MonkeyPatch, arguments: tuple[str, ...]
 ) -> None:
-    selected = adopted_git_repo / "requirements-pending.in"
-    selected.write_text("packaging==26.3\n", encoding="utf-8")
+    selected = _write(adopted_git_repo / "requirements-pending.in", "packaging==26.3\n")
     subprocess.run(("git", "add", selected.name), cwd=adopted_git_repo, check=True)
     receipt = adopted_git_repo / ".git/later-ran"
     _plan_missing_formatter(monkeypatch, receipt)
@@ -516,8 +554,7 @@ def test_a_missing_fix_tool_still_ends_machine_and_fix_runs_at_once(
 def test_a_missing_fix_tool_before_a_crash_keeps_the_crash_fatal(
     adopted_git_repo: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    selected = adopted_git_repo / "requirements-pending.in"
-    selected.write_text("pytz==2026.1\n", encoding="utf-8")
+    selected = _write(adopted_git_repo / "requirements-pending.in", "pytz==2026.1\n")
     subprocess.run(("git", "add", selected.name), cwd=adopted_git_repo, check=True)
     _plan_missing_formatter(monkeypatch, adopted_git_repo / ".git/later-ran", crash=True)
     capsys.readouterr()
@@ -576,17 +613,14 @@ def test_pull_request_scope_ignores_the_pending_index(adopted_git_repo: Path, mo
 
 def test_native_partial_commit_checks_only_its_pending_requirements(adopted_git_repo: Path) -> None:
     repository = adopted_git_repo
-    unrelated = repository / "requirements-unrelated.in"
-    unrelated.write_text("pytz==2026.1\n", encoding="utf-8")
-    selected = repository / "requirements-pending.in"
-    selected.write_text("packaging==26.3\n", encoding="utf-8")
+    unrelated = _write(repository / "requirements-unrelated.in", "pytz==2026.1\n")
+    selected = _write(repository / "requirements-pending.in", "packaging==26.3\n")
     subprocess.run(("git", "add", unrelated.name, selected.name), cwd=repository, check=True)
-    hook = repository / ".git/hooks/pre-commit"
-    hook.write_text(
+    hook = _write(
+        repository / ".git/hooks/pre-commit",
         f"#!{sys.executable}\n"
         "from sarj_standards.cli.main import main\n"
         f"raise SystemExit(main(['--root', {str(repository)!r}, 'check', '--staged']))\n",
-        encoding="utf-8",
     )
     hook.chmod(0o700)
 
@@ -622,37 +656,11 @@ def test_staged_check_routes_additions_renames_and_only_requested_files(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     repository = adopted_git_repo
-    added = repository / "added.py"
-    added.write_text("added = True\n", encoding="utf-8")
+    added = _write(repository / "added.py", "added = True\n")
     subprocess.run(("git", "mv", "source.py", "renamed.py"), cwd=repository, check=True)
     subprocess.run(("git", "add", "added.py"), cwd=repository, check=True)
-    (repository / "untracked.py").write_text("untracked = True\n", encoding="utf-8")
-    routed: list[tuple[str, ...]] = []
-
-    def record_check(
-        root: Path,
-        paths: Sequence[str] | None,
-        *,
-        raw: bool = False,
-        trusted: bool = False,
-        staged: bool = False,
-        jobs: int = 1,
-        python_type_check: bool = True,
-        typescript: bool = True,
-    ) -> int:
-        assert jobs == 2
-        assert python_type_check
-        assert typescript
-        assert root == repository.resolve()
-        assert not raw
-        assert not trusted
-        assert staged
-        routed.append(tuple(paths or ()))
-        return 0
-
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- canonical staged routing interception is the behavior under test.
-        cli, "_run_canonical_check", record_check
-    )
+    _write(repository / "untracked.py", "untracked = True\n")
+    routed = _record_staged_checks(monkeypatch, repository)
 
     assert cli.main(["--root", str(repository), "check", "--staged"]) == 0
     assert cli.main(["--root", str(repository), "check", "--staged", "--", "added.py"]) == 0
@@ -666,36 +674,9 @@ def test_staged_check_uses_repository_relative_hook_paths_from_a_nested_cwd(
 ) -> None:
     repository = adopted_git_repo
     nested = repository / "nested"
-    nested.mkdir()
-    source = nested / "child.py"
-    source.write_text("child = True\n", encoding="utf-8")
+    source = _write(nested / "child.py", "child = True\n")
     subprocess.run(("git", "add", "nested/child.py"), cwd=repository, check=True)
-    routed: list[tuple[str, ...]] = []
-
-    def record_check(
-        root: Path,
-        paths: Sequence[str] | None,
-        *,
-        raw: bool = False,
-        trusted: bool = False,
-        staged: bool = False,
-        jobs: int = 1,
-        python_type_check: bool = True,
-        typescript: bool = True,
-    ) -> int:
-        assert jobs == 2
-        assert python_type_check
-        assert typescript
-        assert root == repository.resolve()
-        assert not raw
-        assert not trusted
-        assert staged
-        routed.append(tuple(paths or ()))
-        return 0
-
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- canonical staged routing interception is the behavior under test.
-        cli, "_run_canonical_check", record_check
-    )
+    routed = _record_staged_checks(monkeypatch, repository)
     monkeypatch.chdir(nested)
 
     assert cli.main(["--root", str(repository), "check", "--staged", "--", "nested/child.py"]) == 0
@@ -710,11 +691,10 @@ def test_staged_check_refuses_a_worktree_version_that_differs_from_the_index(
     worktree_state: str,
     fix: bool,
 ) -> None:
-    source = adopted_git_repo / "source.py"
-    source.write_text("value = 2\n", encoding="utf-8")
+    source = _write(adopted_git_repo / "source.py", "value = 2\n")
     subprocess.run(("git", "add", "source.py"), cwd=adopted_git_repo, check=True)
     if worktree_state == "modified":
-        source.write_text("value = 3\n", encoding="utf-8")
+        _write(source, "value = 3\n")
     else:
         source.unlink()
 
@@ -753,21 +733,10 @@ def test_staged_routes_refuse_unverifiable_index_flags_before_fix_planning(
     def unexpected_health(_root: Path, _paths: Iterable[str], *, args: _Args) -> int:  # ruff: ignore[unused-function-parameter] -- match the public staged health callback keyword.
         pytest.fail("unverifiable staged sources must be refused before adoption health or fixes")
 
-    def unexpected_commands(
-        _root: Path,
-        _paths: Iterable[str],
-        *,
-        trusted: bool = True,  # ruff: ignore[unused-function-parameter] -- refusal callbacks retain the existing planner's keyword signature.
-        typescript: bool = True,  # ruff: ignore[unused-function-parameter] -- refusal callbacks retain the existing planner's keyword signature.
-    ) -> list[lifecycle.Command]:
-        pytest.fail("unverifiable staged sources must not reach external fix planning")
-
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- observe refusal before the existing staged health boundary.
         cli, "_check_staged_adoption_health", unexpected_health
     )
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- a guard regression must not start native tools in this isolated Git fixture.
-        lifecycle, "selected_format_commands", unexpected_commands
-    )
+    _refuse_fix_planning(monkeypatch, "unverifiable staged sources must not reach external fix planning")
     arguments = ["--root", str(adopted_git_repo), command, "--staged"]
     if command == "check":
         arguments.extend(["--fix", "--format", output_format])
@@ -799,18 +768,7 @@ def test_staged_index_flag_reads_keep_special_filenames_literal(
     original = source.read_bytes()
     index_before = _index_snapshot(adopted_git_repo)
 
-    def unexpected_commands(
-        _root: Path,
-        _paths: Iterable[str],
-        *,
-        trusted: bool = True,  # ruff: ignore[unused-function-parameter] -- refusal callbacks retain the existing planner's keyword signature.
-        typescript: bool = True,  # ruff: ignore[unused-function-parameter] -- refusal callbacks retain the existing planner's keyword signature.
-    ) -> list[lifecycle.Command]:
-        pytest.fail("literal flagged paths must be refused before external fix planning")
-
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- isolate external tools while proving real Git filename handling through the public CLI.
-        lifecycle, "selected_format_commands", unexpected_commands
-    )
+    _refuse_fix_planning(monkeypatch, "literal flagged paths must be refused before external fix planning")
     arguments = ["--root", str(adopted_git_repo), command, "--staged"]
     if command == "check":
         arguments.append("--fix")
@@ -898,10 +856,10 @@ def test_staged_index_read_failure_preserves_structured_input_errors(
         if failed_read == "content-diff"
         else '[ "$1" = "--literal-pathspecs" ] && [ "$2" = "ls-files" ]'
     )
-    wrapper.write_text(
+    _write(
+        wrapper,
         f'#!/bin/sh\nif {failure}; then\n  printf "failed\\n" > {shlex.quote(str(failure_marker))}\n'
         f'  exit 2\nfi\nexec {shlex.quote(executable)} "$@"\n',
-        encoding="utf-8",
     )
     wrapper.chmod(0o755)
     monkeypatch.setenv("PATH", str(binaries), prepend=os.pathsep)
@@ -1042,13 +1000,12 @@ def test_passing_staged_check_lists_advisories_only_for_staged_files(
         return report_from_tools(self.root, (tool,))
 
     monkeypatch.setattr(Standards, "analyze", analyze)  # sarj-noqa: SARJ445 -- supply findings on chosen paths.
-    removed = adopted_git_repo / "removed.py"
-    removed.write_text("value = 1\n", encoding="utf-8")
+    removed = _write(adopted_git_repo / "removed.py", "value = 1\n")
     subprocess.run(("git", "add", "--all"), cwd=adopted_git_repo, check=True, env={})
     commit = ("git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture")
     subprocess.run(commit, cwd=adopted_git_repo, check=True, env={})
     removed.unlink()
-    (adopted_git_repo / "source.py").write_text("value = 2\n", encoding="utf-8")
+    _write(adopted_git_repo / "source.py", "value = 2\n")
     subprocess.run(("git", "add", "--all"), cwd=adopted_git_repo, check=True, env={})
     capsys.readouterr()
 
@@ -1201,9 +1158,7 @@ def test_staged_check_discovers_mixed_supported_paths_without_a_hook_filter(
         "-leading.py",
     )
     for name in names:
-        path = adopted_git_repo / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("\n", encoding="utf-8")
+        _write(adopted_git_repo / name, "\n")
     subprocess.run(("git", "add", "--", *names), cwd=adopted_git_repo, check=True)
     routed: list[tuple[str, ...]] = []
 
@@ -1235,7 +1190,7 @@ def test_staged_check_includes_file_type_changes(adopted_git_repo: Path, monkeyp
         check=True,
     )
     source.unlink()
-    source.write_text("value: int\n", encoding="utf-8")
+    _write(source, "value: int\n")
     subprocess.run(("git", "add", "typed.pyi"), cwd=adopted_git_repo, check=True)
     routed: list[tuple[str, ...]] = []
 
@@ -1258,7 +1213,7 @@ def test_staged_fix_does_not_format_the_repository_when_no_sources_are_selected(
         subprocess.run(("git", "rm", "source.py"), cwd=adopted_git_repo, check=True, capture_output=True)
     unrelated = adopted_git_repo / "untracked.py"
     original = "unrelated=  (  3 )\n"
-    unrelated.write_text(original, encoding="utf-8")
+    _write(unrelated, original)
     assert cli.main(["--root", str(adopted_git_repo), "fix", "--staged"]) == 0
     assert (
         unrelated.read_text(encoding="utf-8") == original
@@ -1402,11 +1357,10 @@ def test_deleted_staged_metadata_still_triggers_repository_policy(
 
 
 def test_staged_fix_refuses_partial_staging_before_modifying_content(adopted_git_repo: Path) -> None:
-    source = adopted_git_repo / "source.py"
-    source.write_text("value=  ( 2 )\n", encoding="utf-8")
+    source = _write(adopted_git_repo / "source.py", "value=  ( 2 )\n")
     subprocess.run(("git", "add", "source.py"), cwd=adopted_git_repo, check=True)
     original = "value=  ( 3 )\n"
-    source.write_text(original, encoding="utf-8")
+    _write(source, original)
     assert cli.main(["--root", str(adopted_git_repo), "fix", "--staged"]) == 2
     assert (
         source.read_text(encoding="utf-8") == original
@@ -1434,16 +1388,13 @@ def test_staged_fix_handles_option_like_paths_and_converges(adopted_git_repo: Pa
     )  # sarj-noqa: SARJ402 -- the unselected file must remain byte-identical.
     subprocess.run(("git", "add", "--", source.name), cwd=adopted_git_repo, check=True)
     assert cli.main(["--root", str(adopted_git_repo), "fix", "--staged"]) == 0
-    assert (
-        source.read_text(encoding="utf-8") == "value: int\n"
-    )  # sarj-noqa: SARJ402 -- exact formatter output and convergence are the contract.
+    assert source.read_text(encoding="utf-8") == "value: int\n"
 
 
 def test_staged_requirement_manifest_runs_the_library_policy(
     adopted_git_repo: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    requirement = adopted_git_repo / "requirements-dev.in"
-    requirement.write_text("pytz==2026.1\n", encoding="utf-8")
+    requirement = _write(adopted_git_repo / "requirements-dev.in", "pytz==2026.1\n")
     subprocess.run(("git", "add", requirement.name), cwd=adopted_git_repo, check=True)
     capsys.readouterr()
     assert cli.main(["--root", str(adopted_git_repo), "check", "--staged"]) == 1
@@ -1458,7 +1409,7 @@ def test_empty_staged_json_remains_structured_and_does_not_scan_unrelated_source
 ) -> None:
     if state == "deleted":
         subprocess.run(("git", "rm", "source.py"), cwd=adopted_git_repo, check=True, capture_output=True)
-    (adopted_git_repo / "untracked.py").write_text("def invalid syntax\n", encoding="utf-8")
+    _write(adopted_git_repo / "untracked.py", "def invalid syntax\n")
     capsys.readouterr()
     assert cli.main(["--root", str(adopted_git_repo), "check", "--staged", "--format", "json"]) == 0
     output = capsys.readouterr().out
@@ -1491,8 +1442,8 @@ def _configure_numstat_protocol_git(repository: Path, monkeypatch: pytest.Monkey
     binaries.mkdir()
     markers = repository / ".git/protocol-markers"
     markers.mkdir()
-    script = binaries / "git-protocol.py"
-    script.write_text(
+    script = _write(
+        binaries / "git-protocol.py",
         "import os, sys\nfrom pathlib import Path\n"
         f"markers = Path({str(markers)!r})\n"
         "arguments = sys.argv[1:]\n"
@@ -1513,13 +1464,11 @@ def _configure_numstat_protocol_git(repository: Path, monkeypatch: pytest.Monkey
         "environment.update({'GIT_CONFIG_NOSYSTEM': '1', 'GIT_CONFIG_SYSTEM': '/dev/null', "
         "'GIT_CONFIG_GLOBAL': '/dev/null', 'GIT_ATTR_NOSYSTEM': '1', 'GIT_TERMINAL_PROMPT': '0'})\n"
         f"os.execve({executable!r}, [{executable!r}, *arguments], environment)\n",
-        encoding="utf-8",
     )
     if os.name == "nt":
-        (binaries / "git.cmd").write_text(f'@"{sys.executable}" "{script}" %*\r\n', encoding="utf-8")
+        _write(binaries / "git.cmd", f'@"{sys.executable}" "{script}" %*\r\n')
     else:
-        wrapper = binaries / "git"
-        wrapper.write_text(f"#!{sys.executable}\n" + script.read_text(encoding="utf-8"), encoding="utf-8")
+        wrapper = _write(binaries / "git", f"#!{sys.executable}\n" + script.read_text(encoding="utf-8"))
         wrapper.chmod(0o700)
     monkeypatch.setenv("PATH", str(binaries), prepend=os.pathsep)
     return markers
@@ -1664,12 +1613,9 @@ def test_staged_numstat_protocol_preserves_paths_and_read_errors(
     selected = repository / "requirements-selected.in"
     selected.write_bytes(b"packaging==26.3\n")
     subprocess.run(("git", "add", selected.name), cwd=repository, check=True)
-    ordinary_index = repository / ".git/index"
-    pending_index = repository / ".git/pending-index"
-    pending_index.write_bytes(ordinary_index.read_bytes())
+    shutil.copyfile(repository / ".git/index", repository / ".git/pending-index")
     markers = _configure_numstat_protocol_git(repository, monkeypatch, case.reply)
-    ordinary_before = ordinary_index.read_bytes()
-    pending_before = pending_index.read_bytes()
+    indexes_before = _index_bytes(repository)
     working_before = selected.read_bytes()
     capsys.readouterr()
 
@@ -1681,14 +1627,9 @@ def test_staged_numstat_protocol_preserves_paths_and_read_errors(
         assert output.err.count(selected.name) <= 1
     else:
         assert not output.err
-    binary_marker = markers / "binary"
-    observed = binary_marker.read_bytes() if binary_marker.exists() else b""
-    assert observed == b"x" * case.binary_calls
-    assert (markers / "numstat").exists()
-    assert (markers / "flags").exists() is case.flag_read
+    _assert_numstat_reads(markers, case)
     assert selected.read_bytes() == working_before
-    assert ordinary_index.read_bytes() == ordinary_before
-    assert pending_index.read_bytes() == pending_before
+    assert _index_bytes(repository) == indexes_before
 
 
 @pytest.mark.parametrize(
@@ -1751,12 +1692,9 @@ def test_staged_native_input_errors_keep_error_contract_before_fixes(
     source = repository / "source.py"
     source.write_bytes(b"# ========\nvalue= ( 1 )\n")
     subprocess.run(("git", "add", source.name), cwd=repository, check=True)
-    ordinary_index = repository / ".git/index"
-    pending_index = repository / ".git/pending-index"
-    pending_index.write_bytes(ordinary_index.read_bytes())
+    shutil.copyfile(repository / ".git/index", repository / ".git/pending-index")
     markers = _configure_numstat_protocol_git(repository, monkeypatch, case.reply)
-    ordinary_before = ordinary_index.read_bytes()
-    pending_before = pending_index.read_bytes()
+    indexes_before = _index_bytes(repository)
     working_before = source.read_bytes()
     options = [*arguments, "--staged"]
     if output_format != "text":
@@ -1771,10 +1709,7 @@ def test_staged_native_input_errors_keep_error_contract_before_fixes(
     if output_format != "text":
         assert json.loads(output.out)
         assert not output.err
-    binary_marker = markers / "binary"
-    observed = binary_marker.read_bytes() if binary_marker.exists() else b""
-    assert observed == b"x" * case.binary_calls
-    assert (markers / "numstat").exists()
+    _assert_numstat_reads(markers, case)
     assert not (markers / "flags").exists()
     if case.reply.status not in {0, 1} or (case.reply.binary_status not in {0, 1} and case.binary_calls):
         assert "exit status 128" in output.out + output.err
@@ -1782,8 +1717,7 @@ def test_staged_native_input_errors_keep_error_contract_before_fixes(
     else:
         assert "malformed numstat output" in output.out + output.err
     assert source.read_bytes() == working_before
-    assert ordinary_index.read_bytes() == ordinary_before
-    assert pending_index.read_bytes() == pending_before
+    assert _index_bytes(repository) == indexes_before
 
 
 @pytest.mark.parametrize("pending", [False, True], ids=["ordinary-index", "pending-index"])
@@ -1810,10 +1744,7 @@ def test_staged_binary_git_comparison_respects_content_mode_and_literal_selectio
     repository = adopted_git_repo
     source = repository / "binary[1].bin"
     neighbor = repository / "binary1.bin"
-    ordinary_index = repository / ".git/index"
-    pending_index = repository / ".git/pending-index"
-    monkeypatch.setenv("GIT_INDEX_FILE", str(pending_index))
-    subprocess.run(("git", "read-tree", "HEAD"), cwd=repository, check=True)
+    _use_pending_index(repository, monkeypatch)
     if not pending:
         monkeypatch.delenv("GIT_INDEX_FILE")
     for key, value in (("core.autocrlf", "false"), ("core.filemode", "true")):
@@ -1822,10 +1753,9 @@ def test_staged_binary_git_comparison_respects_content_mode_and_literal_selectio
     empty_attributes.write_bytes(b"")
     subprocess.run(("git", "config", "core.attributesFile", str(empty_attributes)), cwd=repository, check=True)
     external_marker = repository / ".git/binary-external-called"
-    external = repository / ".git/binary-external.py"
-    external.write_text(
+    external = _write(
+        repository / ".git/binary-external.py",
         f"from pathlib import Path\nPath({str(external_marker)!r}).write_bytes(b'called')\nraise SystemExit(0)\n",
-        encoding="utf-8",
     )
     subprocess.run(
         ("git", "config", "diff.external", shlex.join((sys.executable, str(external)))), cwd=repository, check=True
@@ -1833,17 +1763,11 @@ def test_staged_binary_git_comparison_respects_content_mode_and_literal_selectio
     subprocess.run(("git", "config", "diff.trustExitCode", "true"), cwd=repository, check=True)
     canonical = b"\0base\n" if representation == "natural-binary" else b"base\n"
     if representation == "forced-binary-filter":
-        cleaner = repository / ".git/binary-clean.py"
-        cleaner.write_text(
+        _configure_clean_filter(
+            repository,
+            "binary_fixture",
             "import sys\nsys.stdout.buffer.write(sys.stdin.buffer.read().replace(b'# local annotation\\n', b''))\n",
-            encoding="utf-8",
         )
-        subprocess.run(
-            ("git", "config", "filter.binary_fixture.clean", shlex.join((sys.executable, str(cleaner)))),
-            cwd=repository,
-            check=True,
-        )
-        subprocess.run(("git", "config", "filter.binary_fixture.required", "true"), cwd=repository, check=True)
         with (repository / ".git/info/attributes").open("a", encoding="utf-8") as stream:
             stream.write("*.bin -diff filter=binary_fixture\n")
     source.write_bytes(canonical)
@@ -1861,8 +1785,7 @@ def test_staged_binary_git_comparison_respects_content_mode_and_literal_selectio
     metadata = source.stat()
     os.utime(source, ns=(metadata.st_atime_ns, metadata.st_mtime_ns + 17_000_000_000))
     monkeypatch.setenv("GIT_OPTIONAL_LOCKS", "1")
-    ordinary_before = ordinary_index.read_bytes()
-    pending_before = pending_index.read_bytes()
+    indexes_before = _index_bytes(repository)
     source_before = source.read_bytes()
     neighbor_before = neighbor.read_bytes()
 
@@ -1875,8 +1798,7 @@ def test_staged_binary_git_comparison_respects_content_mode_and_literal_selectio
     assert not external_marker.exists()
     assert source.read_bytes() == source_before
     assert neighbor.read_bytes() == neighbor_before
-    assert ordinary_index.read_bytes() == ordinary_before
-    assert pending_index.read_bytes() == pending_before
+    assert _index_bytes(repository) == indexes_before
 
 
 @pytest.mark.parametrize(
@@ -1902,24 +1824,15 @@ def test_staged_primary_git_comparison_limits_literal_selected_scope(adopted_git
     if state == "dirty-selected-path":
         source.write_bytes(b"value = 2\n")
     marker = repository / ".git/scope-filter-called"
-    cleaner = repository / ".git/scope-filter.py"
-    cleaner.write_text(
+    _configure_clean_filter(
+        repository,
+        "scope_fixture",
         f"from pathlib import Path\nPath({str(marker)!r}).write_bytes(b'called')\nraise SystemExit(17)\n",
-        encoding="utf-8",
     )
-    subprocess.run(
-        ("git", "config", "filter.scope_fixture.clean", shlex.join((sys.executable, str(cleaner)))),
-        cwd=repository,
-        check=True,
-    )
-    subprocess.run(("git", "config", "filter.scope_fixture.required", "true"), cwd=repository, check=True)
     with (repository / ".git/info/attributes").open("a", encoding="utf-8") as stream:
         stream.write("selected1.py filter=scope_fixture\n")
-    ordinary_index = repository / ".git/index"
-    pending_index = repository / ".git/pending-index"
-    pending_index.write_bytes(ordinary_index.read_bytes())
-    ordinary_before = ordinary_index.read_bytes()
-    pending_before = pending_index.read_bytes()
+    shutil.copyfile(repository / ".git/index", repository / ".git/pending-index")
+    indexes_before = _index_bytes(repository)
     source_before = source.read_bytes()
     neighbor_before = neighbor.read_bytes()
 
@@ -1941,5 +1854,4 @@ def test_staged_primary_git_comparison_limits_literal_selected_scope(adopted_git
 
     assert source.read_bytes() == source_before
     assert neighbor.read_bytes() == neighbor_before
-    assert ordinary_index.read_bytes() == ordinary_before
-    assert pending_index.read_bytes() == pending_before
+    assert _index_bytes(repository) == indexes_before

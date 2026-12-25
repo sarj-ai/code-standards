@@ -24,8 +24,31 @@ if TYPE_CHECKING:
     from tests.call_contracts import SubprocessOptions
 
 
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 def _unexpected_directive_command(command: lifecycle.Command) -> subprocess.CompletedProcess[str]:
     pytest.fail(f"directive platform eligibility must be checked before native execution: {command.label}")
+
+
+def _provide_capturing_uvx(binaries: Path, monkeypatch: pytest.MonkeyPatch) -> str:
+    binaries.mkdir()
+    uvx = _write(binaries / "uvx", '#!/bin/sh\nprintf "%s\\n" "$@" > "$CAPTURE"\n')
+    uvx.chmod(0o755)
+    original_which = shutil.which
+
+    def select_binary(name: str, mode: int = os.F_OK | os.X_OK, path: str | None = None) -> str | None:
+        return str(uvx) if name == "uvx" else original_which(name, mode=mode, path=path)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercepts installation process routing
+        "sarj_standards.libs.adoption.lifecycle.shutil.which", select_binary
+    )
+    bash = original_which("bash")
+    assert bash is not None
+    return bash
 
 
 def test_empty_directive_plan_needs_no_platform_or_repository_access(tmp_path: Path) -> None:
@@ -47,15 +70,14 @@ def test_directive_planner_checks_the_actual_host_platform_before_repository_acc
 
 def _project(root: Path, name: str) -> Path:
     project = root / name
-    project.mkdir(parents=True)
-    (project / "pyproject.toml").write_text("[project]\nname='fixture'\nversion='0.0.0'\n", encoding="utf-8")
-    (project / "pyrightconfig.json").write_text(json.dumps({"include": ["src"]}), encoding="utf-8")
+    _write(project / "pyproject.toml", "[project]\nname='fixture'\nversion='0.0.0'\n")
+    _write(project / "pyrightconfig.json", json.dumps({"include": ["src"]}))
     return project
 
 
 def test_verification_uses_isolated_tool_binaries_in_each_python_project(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text("[project]\nname='umbrella'\nversion='0.0.0'\n", encoding="utf-8")
-    (tmp_path / "pyrightconfig.json").write_text(json.dumps({"extends": ".pyright-strict.json"}), encoding="utf-8")
+    _write(tmp_path / "pyproject.toml", "[project]\nname='umbrella'\nversion='0.0.0'\n")
+    _write(tmp_path / "pyrightconfig.json", json.dumps({"extends": ".pyright-strict.json"}))
     first = _project(tmp_path, "packages/first")
     second = _project(tmp_path, "packages/second")
     ecosystems = scaffold.Ecosystems(True, False, python_root=tmp_path)
@@ -68,8 +90,8 @@ def test_verification_uses_isolated_tool_binaries_in_each_python_project(tmp_pat
 
 
 def test_scoped_root_pyright_config_keeps_the_root_project(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text("[project]\nname='root'\nversion='0.0.0'\n", encoding="utf-8")
-    (tmp_path / "pyrightconfig.json").write_text(json.dumps({"include": ["src"]}), encoding="utf-8")
+    _write(tmp_path / "pyproject.toml", "[project]\nname='root'\nversion='0.0.0'\n")
+    _write(tmp_path / "pyrightconfig.json", json.dumps({"include": ["src"]}))
     _project(tmp_path, "packages/child")
     ecosystems = scaffold.Ecosystems(True, False, python_root=tmp_path)
 
@@ -79,7 +101,7 @@ def test_scoped_root_pyright_config_keeps_the_root_project(tmp_path: Path) -> No
 
 
 def test_verification_type_checks_with_the_local_tsgolint(tmp_path: Path) -> None:
-    (tmp_path / "package.json").write_text('{"name":"fixture"}\n', encoding="utf-8")
+    _write(tmp_path / "package.json", '{"name":"fixture"}\n')
     tsgolint = tmp_path / "node_modules" / ".bin" / ("tsgolint.cmd" if os.name == "nt" else "tsgolint")
     tsgolint.parent.mkdir(parents=True)
     tsgolint.touch()
@@ -92,10 +114,7 @@ def test_verification_type_checks_with_the_local_tsgolint(tmp_path: Path) -> Non
 
 
 def test_fix_uses_the_isolated_ruff_without_requiring_a_consumer_lockfile(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "fixture"\nversion = "0.0.0"\n',
-        encoding="utf-8",
-    )
+    _write(tmp_path / "pyproject.toml", '[project]\nname = "fixture"\nversion = "0.0.0"\n')
     ecosystems = scaffold.Ecosystems(True, False, python_root=tmp_path)
 
     commands = lifecycle.format_commands(ecosystems)
@@ -113,21 +132,18 @@ def test_fix_routes_to_the_adopted_nested_typescript_destination(
 ) -> None:
     web = tmp_path / "apps" / "web"
     web.mkdir(parents=True)
-    (tmp_path / "package.json").write_text(
-        '{"name":"workspace","private":true,"packageManager":"pnpm@11.0.0"}\n',
-        encoding="utf-8",
-    )
-    (tmp_path / "pnpm-workspace.yaml").write_text('packages:\n  - "apps/*"\n', encoding="utf-8")
-    (web / "package.json").write_text('{"name":"web","private":true}\n', encoding="utf-8")
-    (web / "view.ts").write_text("export const value = 1;\n", encoding="utf-8")
-    (tmp_path / ".sarj-standards.toml").write_text(
+    _write(tmp_path / "package.json", '{"name":"workspace","private":true,"packageManager":"pnpm@11.0.0"}\n')
+    _write(tmp_path / "pnpm-workspace.yaml", 'packages:\n  - "apps/*"\n')
+    _write(web / "package.json", '{"name":"web","private":true}\n')
+    _write(web / "view.ts", "export const value = 1;\n")
+    _write(
+        tmp_path / ".sarj-standards.toml",
         manifest.Manifest(
             version=distribution_version("code-standards"),
             configs=("typescript",),
             python_dest=".",
             typescript_dest="apps/web",
         ).render(),
-        encoding="utf-8",
     )
     planned: list[lifecycle.Command] = []
 
@@ -151,11 +167,9 @@ def test_fix_routes_to_the_adopted_nested_typescript_destination(
 
 
 def test_selected_fix_routes_only_the_requested_python_and_typescript_files(tmp_path: Path) -> None:
-    python_file = tmp_path / "service.py"
-    python_file.write_text("value=1\n", encoding="utf-8")
-    (tmp_path / "package.json").write_text('{"name":"web"}\n', encoding="utf-8")
-    typescript_file = tmp_path / "view.ts"
-    typescript_file.write_text("export const value = 1;\n", encoding="utf-8")
+    python_file = _write(tmp_path / "service.py", "value=1\n")
+    _write(tmp_path / "package.json", '{"name":"web"}\n')
+    typescript_file = _write(tmp_path / "view.ts", "export const value = 1;\n")
 
     commands = lifecycle.selected_format_commands(tmp_path, (str(python_file), str(typescript_file)))
 
@@ -167,14 +181,13 @@ def test_selected_fix_routes_only_the_requested_python_and_typescript_files(tmp_
 
 def _ruff_fallback_project(root: Path, *, overrides: tuple[manifest.ExclusionOverride, ...] = ()) -> Path:
     project = root / "python"
-    project.mkdir()
-    config = project / "pyproject.toml"
-    config.write_text(
+    config = _write(
+        project / "pyproject.toml",
         '[tool.ruff]\nextend = ".ruff-strict.toml"\n[tool.ruff.lint.extend-per-file-ignores]\n"api.py" = ["F401"]\n',
-        encoding="utf-8",
     )
-    (project / ".ruff-strict.toml").write_text('line-length = 120\n[lint]\nselect = ["F401"]\n', encoding="utf-8")
-    (root / manifest.MANIFEST_NAME).write_text(
+    _write(project / ".ruff-strict.toml", 'line-length = 120\n[lint]\nselect = ["F401"]\n')
+    _write(
+        root / manifest.MANIFEST_NAME,
         manifest.Manifest(
             version=distribution_version("code-standards"),
             configs=("ruff",),
@@ -182,15 +195,13 @@ def _ruff_fallback_project(root: Path, *, overrides: tuple[manifest.ExclusionOve
             typescript_dest=".",
             exclusion_overrides=overrides,
         ).render(),
-        encoding="utf-8",
     )
     return config
 
 
 def test_selected_ruff_fixes_share_checking_fallback_authority(tmp_path: Path) -> None:
     config = _ruff_fallback_project(tmp_path)
-    source = tmp_path / "api.py"
-    source.write_text("import os\n", encoding="utf-8")
+    source = _write(tmp_path / "api.py", "import os\n")
     [(project, checked_config, checked_paths)] = external.ruff_project_groups([str(source)], tmp_path)
     commands = lifecycle.selected_format_commands(tmp_path, [str(source)])
     assert checked_config == config
@@ -207,12 +218,10 @@ def test_selected_ruff_fixes_keep_project_and_exclusion_groups(tmp_path: Path) -
     overrides = (manifest.ExclusionOverride(paths=("excluded.py",), rules=("ruff:F401",), reason="fixture exclusion"),)
     fallback = _ruff_fallback_project(tmp_path, overrides=overrides)
     nested = tmp_path / "nested"
-    nested.mkdir()
-    nested_config = nested / "ruff.toml"
-    nested_config.write_text("line-length = 100\n", encoding="utf-8")
+    nested_config = _write(nested / "ruff.toml", "line-length = 100\n")
     paths = [tmp_path / "api.py", tmp_path / "excluded.py", nested / "source.py"]
     for path in paths:
-        path.write_text("import os\n", encoding="utf-8")
+        _write(path, "import os\n")
     commands = lifecycle.selected_format_commands(tmp_path, [str(path) for path in paths])
     fixes = [command for command in commands if command.label == "Ruff fixes"]
     formats = [command for command in commands if command.label == "Ruff format"]
@@ -235,8 +244,7 @@ def test_selected_ruff_fixes_keep_project_and_exclusion_groups(tmp_path: Path) -
 
 def test_selected_ruff_fixes_resolve_relative_inputs_against_root(tmp_path: Path) -> None:
     _ruff_fallback_project(tmp_path)
-    source = tmp_path / "api.py"
-    source.write_text("import os\n", encoding="utf-8")
+    source = _write(tmp_path / "api.py", "import os\n")
     absolute = lifecycle.selected_format_commands(tmp_path, [str(source)])
     relative = lifecycle.selected_format_commands(tmp_path, ["api.py"])
     assert relative == absolute
@@ -247,7 +255,7 @@ def test_selected_ruff_fixes_execute_with_fallback_per_file_ignores(tmp_path: Pa
     _ruff_fallback_project(tmp_path)
     source = tmp_path / "api.py"
     original = "import os\n"
-    source.write_text(original, encoding="utf-8")
+    _write(source, original)
     commands = lifecycle.selected_format_commands(tmp_path, [str(source)])
     binary = commands[0].argv[0]
     default_check = subprocess.run(
@@ -269,7 +277,7 @@ def test_selected_ruff_formatter_executes_with_fallback_line_length(tmp_path: Pa
     _ruff_fallback_project(tmp_path)
     source = tmp_path / "values.py"
     original = 'values = ["' + "a" * 40 + '", "' + "b" * 40 + '"]\n'
-    source.write_text(original, encoding="utf-8")
+    _write(source, original)
     commands = lifecycle.selected_format_commands(tmp_path, [str(source)])
     formatter = next(command for command in commands if command.label == "Ruff format")
     default_check = subprocess.run(
@@ -288,8 +296,8 @@ def test_selected_ruff_formatter_executes_with_fallback_line_length(tmp_path: Pa
 
 def _adopted_ruff_sources(root: Path) -> tuple[Path, ...]:
     project = root / "python"
-    project.mkdir()
-    (project / "pyproject.toml").write_text(
+    _write(
+        project / "pyproject.toml",
         '[tool.ruff]\ntarget-version = "py314"\n'
         '[tool.ruff.per-file-target-version]\n"tools/legacy/**" = "py311"\n'
         '[tool.ruff.lint]\npreview = true\nselect = ["UP035", "TC002", "S404", "S603", "TRY301"]\n'
@@ -297,16 +305,15 @@ def _adopted_ruff_sources(root: Path) -> tuple[Path, ...]:
         '"feature/**/tests/**" = ["TC002"]\n'
         '"scripts/test_command.py" = ["S404", "S603"]\n'
         '"worker/**/tests/**" = ["TRY301"]\n',
-        encoding="utf-8",
     )
-    (root / manifest.MANIFEST_NAME).write_text(
+    _write(
+        root / manifest.MANIFEST_NAME,
         manifest.Manifest(
             version=distribution_version("code-standards"),
             configs=("ruff",),
             python_dest="python",
             typescript_dest=".",
         ).render(),
-        encoding="utf-8",
     )
     cases = (
         (
@@ -342,12 +349,12 @@ def _adopted_ruff_sources(root: Path) -> tuple[Path, ...]:
     )
     sources: list[Path] = []
     for name, text in cases:
-        source = root / name
-        source.parent.mkdir(parents=True, exist_ok=True)
-        source.write_text(text, encoding="utf-8")
+        source = _write(root / name, text)
         sources.append(source)
-    legacy = root / "tools/legacy/pyproject.toml"
-    legacy.write_text('[project]\nname = "legacy"\nversion = "0.0.0"\nrequires-python = ">=3.11"\n', encoding="utf-8")
+    _write(
+        root / "tools/legacy/pyproject.toml",
+        '[project]\nname = "legacy"\nversion = "0.0.0"\nrequires-python = ">=3.11"\n',
+    )
     return tuple(sources)
 
 
@@ -391,11 +398,10 @@ def test_ruff_fix_and_format_preserve_adopted_compatibility_and_ignores(tmp_path
 def test_ruff_preserves_distinct_package_config_context(tmp_path: Path) -> None:
     legacy, _, command_source, _ = _adopted_ruff_sources(tmp_path)
     project = tmp_path / "plugins/native"
-    project.mkdir(parents=True)
-    (project / "ruff.toml").write_text(
+    _write(
+        project / "ruff.toml",
         'target-version = "py311"\n[lint]\npreview = true\nselect = ["UP035", "S404", "S603"]\n'
         '[lint.per-file-ignores]\n"tests/test_command.py" = ["S404", "S603"]\n',
-        encoding="utf-8",
     )
     sources = (project / "settings.py", project / "tests/test_command.py")
     sources[1].parent.mkdir()
@@ -419,10 +425,10 @@ def test_ruff_preserves_distinct_package_config_context(tmp_path: Path) -> None:
 
 
 def test_setup_never_mutates_the_consumer_dependency_environment(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text(
+    _write(
+        tmp_path / "pyproject.toml",
         '[project]\nname = "old-python-app"\nrequires-python = ">=3.10"\n'
         '\n[dependency-groups]\ndev = ["sarj-standards==1.2.3"]\n',
-        encoding="utf-8",
     )
     ecosystems = scaffold.Ecosystems(True, False, python_root=tmp_path)
 
@@ -430,9 +436,7 @@ def test_setup_never_mutates_the_consumer_dependency_environment(tmp_path: Path)
 
 
 def test_setup_does_not_install_standards_into_a_consumer_project(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "old-python-app"\nrequires-python = ">=3.10"\n', encoding="utf-8"
-    )
+    _write(tmp_path / "pyproject.toml", '[project]\nname = "old-python-app"\nrequires-python = ">=3.10"\n')
     ecosystems = scaffold.Ecosystems(True, False, python_root=tmp_path)
 
     assert lifecycle.install_commands(tmp_path, ecosystems, hook_manager="none") == []
@@ -461,9 +465,8 @@ def test_lefthook_install_uses_the_managed_durable_installer(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     (tmp_path / ".git").mkdir()
-    (tmp_path / "lefthook.yml").write_text("pre-commit:\n  commands: {}\n", encoding="utf-8")
-    executable = tmp_path / "code-standards"
-    executable.write_text("", encoding="utf-8")
+    _write(tmp_path / "lefthook.yml", "pre-commit:\n  commands: {}\n")
+    executable = _write(tmp_path / "code-standards", "")
 
     def environment_binary(_name: str) -> str:
         return str(executable)
@@ -509,11 +512,11 @@ def test_failed_install_restores_lfs_post_hooks(
     original_hook_mode = None
     original_backup_mode = None
     if existing:
-        hook.write_text("original\n", encoding="utf-8")
+        _write(hook, "original\n")
         hook.chmod(0o744)
         original_hook_mode = stat.S_IMODE(hook.stat().st_mode)
     if backup_exists:
-        backup.write_text("original backup\n", encoding="utf-8")
+        _write(backup, "original backup\n")
         backup.chmod(0o640)
         original_backup_mode = stat.S_IMODE(backup.stat().st_mode)
 
@@ -522,9 +525,9 @@ def test_failed_install_restores_lfs_post_hooks(
             return subprocess.CompletedProcess(argv, 0, stdout=f".git/{argv[-1]}\n")
         if argv[1:2] == ["dump"]:
             return subprocess.CompletedProcess(argv, 0, stdout=json.dumps({hook_type: {}}))
-        hook.write_text("partial install\n", encoding="utf-8")
+        _write(hook, "partial install\n")
         hook.chmod(0o777)
-        backup.write_text("partial backup\n", encoding="utf-8")
+        _write(backup, "partial backup\n")
         backup.chmod(0o777)
         return subprocess.CompletedProcess(argv, 7)
 
@@ -573,9 +576,8 @@ def test_precommit_hook_uses_pinned_uvx_after_its_install_cache_is_removed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     hooks = tmp_path / ".git" / "hooks"
-    hooks.mkdir(parents=True)
-    hook = hooks / "pre-commit"
-    hook.write_text(
+    hook = _write(
+        hooks / "pre-commit",
         "#!/usr/bin/env bash\n"
         "INSTALL_PYTHON=/removed/uv-cache/archive/bin/python\n"
         "ARGS=(hook-impl --config=.pre-commit-config.yaml --hook-type=pre-commit)\n"
@@ -586,7 +588,6 @@ def test_precommit_hook_uses_pinned_uvx_after_its_install_cache_is_removed(
         "else\n"
         "    exit 1\n"
         "fi\n",
-        encoding="utf-8",
     )
     hook.chmod(0o755)
 
@@ -598,22 +599,8 @@ def test_precommit_hook_uses_pinned_uvx_after_its_install_cache_is_removed(
         "sarj_standards.libs.adoption.lifecycle._precommit_hook_path", installed_hook
     )
     binaries = tmp_path / "bin"
-    binaries.mkdir()
     capture = tmp_path / "uvx-args"
-    uvx = binaries / "uvx"
-    uvx.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$CAPTURE"\n', encoding="utf-8")
-    uvx.chmod(0o755)
-    original_which = shutil.which
-
-    def select_binary(name: str, mode: int = os.F_OK | os.X_OK, path: str | None = None) -> str | None:
-        return str(uvx) if name == "uvx" else original_which(name, mode=mode, path=path)
-
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercepts installation process routing
-        "sarj_standards.libs.adoption.lifecycle.shutil.which", select_binary
-    )
-    bash = original_which("bash")
-    assert bash is not None
-
+    bash = _provide_capturing_uvx(binaries, monkeypatch)
     lifecycle.harden_precommit_hook(tmp_path)
     completed = subprocess.run(
         (bash, str(hook)),
@@ -646,7 +633,7 @@ def test_precommit_installer_hardens_the_generated_hook(
 
 
 def test_precommit_install_includes_linked_worktree_gitfile(tmp_path: Path) -> None:
-    (tmp_path / ".git").write_text("gitdir: ../.git/worktrees/fixture\n", encoding="utf-8")
+    _write(tmp_path / ".git", "gitdir: ../.git/worktrees/fixture\n")
     ecosystems = scaffold.Ecosystems(True, False, python_root=tmp_path)
 
     [command] = lifecycle.install_commands(tmp_path, ecosystems)
@@ -664,7 +651,7 @@ def test_linked_worktree_hook_survives_its_install_cache_deletion(
     subprocess.run(("git", "init", "-q", "-b", "main"), cwd=primary, check=True)
     subprocess.run(("git", "config", "user.name", "Test"), cwd=primary, check=True)
     subprocess.run(("git", "config", "user.email", "test@example.invalid"), cwd=primary, check=True)
-    (primary / ".pre-commit-config.yaml").write_text("repos: []\n", encoding="utf-8")
+    _write(primary / ".pre-commit-config.yaml", "repos: []\n")
     subprocess.run(("git", "add", "."), cwd=primary, check=True)
     subprocess.run(("git", "commit", "-qm", "fixture"), cwd=primary, check=True)
     subprocess.run(("git", "worktree", "add", "-q", "-b", "linked", str(linked)), cwd=primary, check=True)
@@ -683,14 +670,12 @@ def test_linked_worktree_hook_survives_its_install_cache_deletion(
         ).stdout.strip()
     )
     original_mode = hook.stat().st_mode
-    cache_python = tmp_path / "deleted cache" / "bin" / "python"
-    cache_python.parent.mkdir(parents=True)
-    cache_python.write_text("temporary", encoding="utf-8")
+    cache_python = _write(tmp_path / "deleted cache" / "bin" / "python", "temporary")
     lines = hook.read_text(encoding="utf-8").splitlines()
-    hook.write_text(
+    _write(
+        hook,
         "\n".join(f"INSTALL_PYTHON={cache_python}" if line.startswith("INSTALL_PYTHON=") else line for line in lines)
         + "\n",
-        encoding="utf-8",
     )
     hook.chmod(original_mode)
     cache_python.unlink()
@@ -698,23 +683,9 @@ def test_linked_worktree_hook_survives_its_install_cache_deletion(
     cache_python.parent.parent.rmdir()
 
     binaries = tmp_path / "bin"
-    binaries.mkdir()
     capture = tmp_path / "uvx-args"
-    uvx = binaries / "uvx"
-    uvx.write_text('#!/bin/sh\nprintf "%s\\n" "$@" > "$CAPTURE"\n', encoding="utf-8")
-    uvx.chmod(0o755)
-    original_which = shutil.which
-
-    def select_binary(name: str, mode: int = os.F_OK | os.X_OK, path: str | None = None) -> str | None:
-        return str(uvx) if name == "uvx" else original_which(name, mode=mode, path=path)
-
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercepts installation process routing
-        "sarj_standards.libs.adoption.lifecycle.shutil.which", select_binary
-    )
+    bash = _provide_capturing_uvx(binaries, monkeypatch)
     lifecycle.harden_precommit_hook(linked)
-
-    bash = original_which("bash")
-    assert bash is not None
     completed = subprocess.run(
         (bash, str(hook)),
         cwd=linked,
@@ -778,7 +749,7 @@ def test_directive_worker_cli_reads_literal_paths_from_prepared_transport(tmp_pa
     if os.name != "nt":
         paths += ("new\nline.ts",)
     for name in paths:
-        (tmp_path / name).write_text("export {};\n")
+        _write(tmp_path / name, "export {};\n")
     command = lifecycle._unused_directive_command(tmp_path, paths)  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- Exercise the real prepared worker CLI.
     expected = 0 if oxlint_directives.SUPPORTS_DIRECTIVE_REWRITES else 2
     assert lifecycle.execute((command,)) == expected

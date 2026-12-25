@@ -7,11 +7,14 @@ import pytest
 from sarj_standards.libs.release.changes import RecentPublication, changed_release_targets, pending_release_targets
 from sarj_standards.libs.release.process import ProcessFailureError, ProcessResult
 from sarj_standards.libs.release.tags import RELEASE_TARGETS
+from tests.release.fakes import process_runner
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Mapping
     from pathlib import Path
 
+    from sarj_standards.libs.release.process import ProcessRunner
     from sarj_standards.libs.release.registry import RegistryRequirement
     from tests.call_contracts import TagVerifierOptions
 
@@ -27,22 +30,35 @@ def _manifests(root: Path) -> None:
     compatibility.write_text('version = "1.0.0"\n', encoding="utf-8")
 
 
-def _unchanged(
-    argv: tuple[str, ...],  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    *,
-    cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-) -> ProcessResult:
+@process_runner
+def _unchanged(_argv: tuple[str, ...]) -> ProcessResult:
     return ProcessResult(0, "")
 
 
+def _pending(
+    root: Path,
+    *,
+    runner: ProcessRunner = _unchanged,
+    checker: Callable[[RegistryRequirement], bool] = lambda _requirement: True,
+    tag_verifier: Callable[..., tuple[str, ...]] = lambda *_args, **_kwargs: (),
+    sleeper: Callable[[float], None] = lambda _seconds: None,
+    recent: tuple[RecentPublication, ...] = (),
+) -> Mapping[str, bool]:
+    return pending_release_targets(
+        root,
+        before="before",
+        after="after",
+        runner=runner,
+        checker=checker,
+        tag_verifier=tag_verifier,
+        sleeper=sleeper,
+        recent=recent,
+    )
+
+
 def test_changed_release_targets_detects_only_manifest_version_lines(tmp_path: Path) -> None:
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         manifest = argv[-1]
         match manifest:
             case "packages/typescript/package.json":
@@ -62,12 +78,8 @@ def test_changed_release_targets_detects_only_manifest_version_lines(tmp_path: P
 
 
 def test_changed_release_targets_fails_closed_when_git_diff_fails(tmp_path: Path) -> None:
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         raise ProcessFailureError(argv, 128)
 
     with pytest.raises(ProcessFailureError) as raised:
@@ -80,12 +92,8 @@ def test_pending_release_targets_publish_only_current_versions_missing_from_regi
     _manifests(tmp_path)
     checked: list[str] = []
 
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         output = '+version = "2.0.0"\n' if argv[-1] == "packages/standards/pyproject.toml" else ""
         return ProcessResult(0, output)
 
@@ -94,14 +102,7 @@ def test_pending_release_targets_publish_only_current_versions_missing_from_regi
         checked.append(name)
         return name != "sarj-python-lint"
 
-    pending = pending_release_targets(
-        tmp_path,
-        before="before",
-        after="after",
-        runner=runner,
-        checker=published,
-        tag_verifier=lambda *_args, **_kwargs: (),
-    )
+    pending = _pending(tmp_path, runner=runner, checker=published)
 
     assert pending["standards"] is False
     assert pending["python"] is True
@@ -112,22 +113,7 @@ def test_pending_release_targets_publish_only_current_versions_missing_from_regi
 def test_pending_standards_release_recovers_when_only_compatibility_project_is_missing(tmp_path: Path) -> None:
     _manifests(tmp_path)
 
-    def unchanged(
-        argv: tuple[str, ...],  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
-        return ProcessResult(0, "")
-
-    pending = pending_release_targets(
-        tmp_path,
-        before="before",
-        after="after",
-        runner=unchanged,
-        checker=lambda requirement: requirement.name != "sarj-standards",
-        tag_verifier=lambda *_args, **_kwargs: (),
-    )
+    pending = _pending(tmp_path, checker=lambda requirement: requirement.name != "sarj-standards")
 
     assert pending["standards"] is True
 
@@ -135,23 +121,12 @@ def test_pending_standards_release_recovers_when_only_compatibility_project_is_m
 def test_pending_release_target_changed_but_already_public_is_a_noop(tmp_path: Path) -> None:
     _manifests(tmp_path)
 
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         output = '+version = "2.0.0"\n' if argv[-1] == "packages/python/pyproject.toml" else ""
         return ProcessResult(0, output)
 
-    pending = pending_release_targets(
-        tmp_path,
-        before="before",
-        after="after",
-        runner=runner,
-        checker=lambda _requirement: True,
-        tag_verifier=lambda *_args, **_kwargs: (),
-    )
+    pending = _pending(tmp_path, runner=runner)
 
     assert not any(pending.values())
 
@@ -159,41 +134,18 @@ def test_pending_release_target_changed_but_already_public_is_a_noop(tmp_path: P
 def test_pending_release_targets_fails_closed_when_registry_lookup_fails(tmp_path: Path) -> None:
     _manifests(tmp_path)
 
-    def runner(
-        argv: tuple[str, ...],  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
-        return ProcessResult(0, "")
-
     def unavailable(_requirement: RegistryRequirement) -> bool:
         message = "registry unavailable"
         raise OSError(message)
 
     with pytest.raises(OSError, match="registry unavailable"):
-        pending_release_targets(
-            tmp_path,
-            before="before",
-            after="after",
-            runner=runner,
-            checker=unavailable,
-            tag_verifier=lambda *_args, **_kwargs: (),
-        )
+        _pending(tmp_path, checker=unavailable)
 
 
 def test_registry_visible_target_without_verification_tag_remains_pending(tmp_path: Path) -> None:
     _manifests(tmp_path)
 
-    pending = pending_release_targets(
-        tmp_path,
-        before="before",
-        after="after",
-        runner=_unchanged,
-        checker=lambda _requirement: True,
-        tag_verifier=lambda *_args, **_kwargs: ("typescript-v1.0.0",),
-        sleeper=lambda _seconds: None,
-    )
+    pending = _pending(tmp_path, tag_verifier=lambda *_args, **_kwargs: ("typescript-v1.0.0",))
 
     assert pending["typescript"] is True
     assert all(not value for name, value in pending.items() if name != "typescript")
@@ -204,15 +156,7 @@ def test_published_version_is_not_published_again_while_its_tag_is_being_created
     missing_tags = iter([("python-v1.0.0",), ("python-v1.0.0",), ()])
     waits: list[float] = []
 
-    pending = pending_release_targets(
-        tmp_path,
-        before="before",
-        after="after",
-        runner=_unchanged,
-        checker=lambda _requirement: True,
-        tag_verifier=lambda *_args, **_kwargs: next(missing_tags),
-        sleeper=waits.append,
-    )
+    pending = _pending(tmp_path, tag_verifier=lambda *_args, **_kwargs: next(missing_tags), sleeper=waits.append)
 
     assert not any(pending.values())
     assert len(waits) == 2
@@ -223,11 +167,8 @@ def test_version_that_the_index_lists_late_is_not_published_again(tmp_path: Path
     missing_tags = iter([("python-v1.0.0", "standards-v1.0.0"), ()])
     waits: list[float] = []
 
-    pending = pending_release_targets(
+    pending = _pending(
         tmp_path,
-        before="before",
-        after="after",
-        runner=_unchanged,
         checker=lambda requirement: requirement.name != "code-standards" or bool(waits),
         tag_verifier=lambda *_args, **_kwargs: next(missing_tags),
         sleeper=waits.append,
@@ -243,19 +184,13 @@ def test_version_that_the_last_release_published_is_not_built_again_while_the_in
     _manifests(tmp_path)
     waits: list[float] = []
 
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         stamped = stamped_since and "published" in argv and argv[-1] == "packages/standards/pyproject.toml"
         return ProcessResult(0, '+version = "1.0.0"\n' if stamped else "")
 
-    pending = pending_release_targets(
+    pending = _pending(
         tmp_path,
-        before="before",
-        after="after",
         runner=runner,
         checker=lambda requirement: requirement.name != "code-standards",
         tag_verifier=lambda *_args, **_kwargs: () if len(waits) == 2 else ("standards-v1.0.0",),
@@ -271,11 +206,8 @@ def test_unpublished_version_is_released_without_waiting_for_its_tag(tmp_path: P
     _manifests(tmp_path)
     waits: list[float] = []
 
-    pending = pending_release_targets(
+    pending = _pending(
         tmp_path,
-        before="before",
-        after="after",
-        runner=_unchanged,
         checker=lambda requirement: requirement.name != "sarj-python-lint",
         tag_verifier=lambda *_args, **_kwargs: ("python-v1.0.0",),
         sleeper=waits.append,
@@ -288,14 +220,7 @@ def test_unpublished_version_is_released_without_waiting_for_its_tag(tmp_path: P
 def test_registry_visible_target_with_verified_tag_is_complete(tmp_path: Path) -> None:
     _manifests(tmp_path)
 
-    pending = pending_release_targets(
-        tmp_path,
-        before="before",
-        after="after",
-        runner=_unchanged,
-        checker=lambda _requirement: True,
-        tag_verifier=lambda *_args, **_kwargs: (),
-    )
+    pending = _pending(tmp_path)
 
     assert not any(pending.values())
 
@@ -308,14 +233,7 @@ def test_wrong_commit_verification_tag_fails_closed(tmp_path: Path) -> None:
         raise ValueError(message)
 
     with pytest.raises(ValueError, match="points to wrong-commit"):
-        pending_release_targets(
-            tmp_path,
-            before="before",
-            after="after",
-            runner=_unchanged,
-            checker=lambda _requirement: True,
-            tag_verifier=reject_wrong_commit,
-        )
+        _pending(tmp_path, tag_verifier=reject_wrong_commit)
 
 
 @pytest.mark.parametrize("changed", [True, False])
@@ -325,25 +243,14 @@ def test_tagged_version_that_the_index_lists_late_is_not_rebuilt_from_changed_fi
     _manifests(tmp_path)
     calls: list[tuple[str, ...]] = []
 
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         calls.append(argv)
         if argv[1] == "diff" and changed:
             raise ProcessFailureError(argv, 1)
         return ProcessResult(0, "")
 
-    pending = pending_release_targets(
-        tmp_path,
-        before="before",
-        after="after",
-        runner=runner,
-        checker=lambda requirement: requirement.name != "code-standards",
-        tag_verifier=lambda *_args, **_kwargs: (),
-    )
+    pending = _pending(tmp_path, runner=runner, checker=lambda requirement: requirement.name != "code-standards")
 
     reference = "refs/tags/standards-v1.0.0"
     assert pending["standards"] is not changed
@@ -357,20 +264,9 @@ def test_tagged_version_that_the_index_lists_late_is_not_rebuilt_from_changed_fi
 def test_unreadable_tag_comparison_fails_closed(tmp_path: Path) -> None:
     _manifests(tmp_path)
 
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         raise ProcessFailureError(argv, 128)
 
     with pytest.raises(ProcessFailureError):
-        pending_release_targets(
-            tmp_path,
-            before="before",
-            after="after",
-            runner=runner,
-            checker=lambda _requirement: False,
-            tag_verifier=lambda *_args, **_kwargs: (),
-        )
+        _pending(tmp_path, runner=runner, checker=lambda _requirement: False)

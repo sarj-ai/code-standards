@@ -16,6 +16,12 @@ import pytest
 from sarj_standards.libs.release.process import run_process
 
 
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 @runtime_checkable
 class PublisherLane(Protocol):
     LEGACY_COMMIT: str
@@ -100,6 +106,15 @@ def _load_lane(path: Path, name: str, monkeypatch: pytest.MonkeyPatch) -> Publis
     return module
 
 
+def _maintenance_lane(candidate: Candidate, lane: PublisherLane, commit: str) -> str:
+    return lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
+
+
+def _assert_maintenance_rejected(candidate: Candidate, lane: PublisherLane, commit: str, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        _maintenance_lane(candidate, lane, commit)
+
+
 @pytest.fixture
 def lane(monkeypatch: pytest.MonkeyPatch) -> PublisherLane:
     path = Path(__file__).resolve().parents[4] / ".github/scripts/release_lane.py"
@@ -130,9 +145,7 @@ def candidate(tmp_path: Path, lane: PublisherLane, monkeypatch: pytest.MonkeyPat
         "packages/standards/src/sarj_standards/schemas/rule-catalog.v1.json": '{"rules":["retained"]}\n',
     }
     for relative, content in files.items():
-        path = tmp_path / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content)
+        path = _write(tmp_path / relative, content)
     approved_lock = files["packages/standards/uv.lock"].replace('version = "21.14.7"', 'version = "21.14.12"')
     approved_gitleaks = files[".gitleaks.toml"] + "# reviewed public digest fixture\n"
     anchor = _commit(tmp_path)
@@ -144,13 +157,10 @@ def candidate(tmp_path: Path, lane: PublisherLane, monkeypatch: pytest.MonkeyPat
         path.write_text(path.read_text().replace("8.101.1", "8.101.2"))
     lock = tmp_path / "packages/standards/uv.lock"
     lock.write_text(lock.read_text().replace('version = "21.14.7"', 'version = "21.14.12"'))
-    (tmp_path / ".gitleaks.toml").write_text(approved_gitleaks)
+    _write(tmp_path / ".gitleaks.toml", approved_gitleaks)
     cli_digest = hashlib.sha256((tmp_path / lane.CLI_REFERENCE).read_bytes()).hexdigest()
-    (tmp_path / lane.DOC_EXAMPLES).write_text(
-        json.dumps({"catalogSha256": "legacy", "cliSha256": cli_digest, "rules": []})
-    )
-    adapter = tmp_path / "packages/standards/src/sarj_standards/libs/linting/external.py"
-    adapter.write_text("VALUE = 2\n")
+    _write(tmp_path / lane.DOC_EXAMPLES, json.dumps({"catalogSha256": "legacy", "cliSha256": cli_digest, "rules": []}))
+    adapter = _write(tmp_path / "packages/standards/src/sarj_standards/libs/linting/external.py", "VALUE = 2\n")
     for name, payload in (
         ("APPROVED_ADAPTER_SHA256", adapter.read_bytes()),
         ("APPROVED_SCOPED_ADAPTER_SHA256", b"VALUE = 3\n"),
@@ -173,14 +183,9 @@ def test_main_keeps_existing_release_scope(candidate: Candidate, lane: Publisher
 
 
 def test_maintenance_accepts_reviewed_release_creation_owner(candidate: Candidate, lane: PublisherLane) -> None:
-    path = candidate.root / ".github/scripts/release-github-release.sh"
-    path.parent.mkdir(parents=True)
-    path.write_text("#!/bin/sh\nexit 0\n")
+    _write(candidate.root / ".github/scripts/release-github-release.sh", "#!/bin/sh\nexit 0\n")
     commit = _commit(candidate.root)
-    assert (
-        lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
-        == "standards-maintenance"
-    )
+    assert _maintenance_lane(candidate, lane, commit) == "standards-maintenance"
 
 
 def test_maintenance_accepts_only_the_named_legacy_policy_lane(candidate: Candidate, lane: PublisherLane) -> None:
@@ -227,12 +232,8 @@ def test_publication_requires_the_exact_checkout(candidate: Candidate, lane: Pub
 def test_maintenance_rejects_policy_and_component_drift(
     candidate: Candidate, lane: PublisherLane, relative: str
 ) -> None:
-    path = candidate.root / relative
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("changed policy\n")
-    commit = _commit(candidate.root)
-    with pytest.raises(ValueError, match="legacy policy or an unapproved path"):
-        lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
+    _write(candidate.root / relative, "changed policy\n")
+    _assert_maintenance_rejected(candidate, lane, _commit(candidate.root), "legacy policy or an unapproved path")
 
 
 @pytest.mark.parametrize(
@@ -259,24 +260,18 @@ def test_version_projection_allowlist_does_not_hide_semantic_changes(
 ) -> None:
     path = candidate.root / relative
     path.write_text(path.read_text().replace(before, after))
-    commit = _commit(candidate.root)
-    with pytest.raises(ValueError, match="only the legacy version projection"):
-        lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
+    _assert_maintenance_rejected(candidate, lane, _commit(candidate.root), "only the legacy version projection")
 
 
 def test_generated_documentation_cannot_hide_catalog_drift(candidate: Candidate, lane: PublisherLane) -> None:
     path = candidate.root / lane.DOC_EXAMPLES
     path.write_text(path.read_text().replace("legacy", "modified"))
-    commit = _commit(candidate.root)
-    with pytest.raises(ValueError, match="retain the legacy catalog"):
-        lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
+    _assert_maintenance_rejected(candidate, lane, _commit(candidate.root), "retain the legacy catalog")
 
 
 def test_allowed_adapter_path_cannot_hide_unreviewed_source(candidate: Candidate, lane: PublisherLane) -> None:
-    (candidate.root / "packages/standards/src/sarj_standards/libs/linting/external.py").write_text("VALUE = 3\n")
-    commit = _commit(candidate.root)
-    with pytest.raises(ValueError, match="adapter bytes do not match"):
-        lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
+    _write(candidate.root / "packages/standards/src/sarj_standards/libs/linting/external.py", "VALUE = 3\n")
+    _assert_maintenance_rejected(candidate, lane, _commit(candidate.root), "adapter bytes do not match")
 
 
 @pytest.mark.parametrize("stage", [False, True], ids=["unstaged", "staged"])
@@ -284,7 +279,7 @@ def test_committed_adapter_approval_cannot_hide_dirty_build_inputs(
     candidate: Candidate, lane: PublisherLane, *, stage: bool
 ) -> None:
     path = "packages/standards/src/sarj_standards/libs/linting/external.py"
-    (candidate.root / path).write_text("VALUE = 3\n")
+    _write(candidate.root / path, "VALUE = 3\n")
     if stage:
         _git(candidate.root, "add", path)
     with pytest.raises(ValueError, match="clean working tree"):
@@ -292,7 +287,7 @@ def test_committed_adapter_approval_cannot_hide_dirty_build_inputs(
 
 
 def test_untracked_source_cannot_enter_a_maintenance_build(candidate: Candidate, lane: PublisherLane) -> None:
-    (candidate.root / "packages/standards/src/sarj_standards/injected.py").write_text("VALUE = 3\n")
+    _write(candidate.root / "packages/standards/src/sarj_standards/injected.py", "VALUE = 3\n")
     with pytest.raises(ValueError, match="clean working tree"):
         lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=candidate.commit)
 
@@ -356,9 +351,9 @@ def test_exact_push_safety_gate_rejects_other_run_identities(
     script = Path(__file__).resolve().parents[4] / ".github/scripts/release-require-checks.sh"
     binaries = tmp_path / "bin"
     binaries.mkdir()
-    fixture = tmp_path / "responses.json"
-    fixture.write_text(json.dumps({"scenario": scenario, "sha": "a" * 40, "branch": branch}))
-    (binaries / "gh").write_text(
+    fixture = _write(tmp_path / "responses.json", json.dumps({"scenario": scenario, "sha": "a" * 40, "branch": branch}))
+    _write(
+        binaries / "gh",
         "#!/usr/bin/env python3\n"
         "import json, os, sys\n"
         "from pathlib import Path\n"
@@ -382,10 +377,10 @@ def test_exact_push_safety_gate_rejects_other_run_identities(
         "        'conclusion': None, 'head_repository': {'full_name': 'sarj-ai/code-standards'}}))\n"
         "else:\n"
         "    name = 'other' if scenario == 'missing-terminal' else 'CI complete'\n"
-        "    print(json.dumps({'total_count': 1, 'jobs': [{'name': name, 'status': 'completed', 'conclusion': 'success'}]}))\n"
+        "    print(json.dumps({'total_count': 1, 'jobs': [{'name': name, 'status': 'completed', 'conclusion': 'success'}]}))\n",
     )
     (binaries / "gh").chmod(0o755)
-    (binaries / "sleep").write_text("#!/bin/sh\nexit 86\n")
+    _write(binaries / "sleep", "#!/bin/sh\nexit 86\n")
     (binaries / "sleep").chmod(0o755)
     monkeypatch.setenv("PATH", str(binaries), prepend=os.pathsep)
     monkeypatch.setenv("RELEASE_GATE_FIXTURE", str(fixture))
@@ -406,10 +401,8 @@ def test_exact_push_safety_gate_rejects_other_run_identities(
 def test_maintenance_scanner_path_requires_exact_approved_bytes(
     candidate: Candidate, lane: PublisherLane, content: str
 ) -> None:
-    (candidate.root / ".gitleaks.toml").write_text(content)
-    commit = _commit(candidate.root)
-    with pytest.raises(ValueError, match="scanner configuration must match"):
-        lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
+    _write(candidate.root / ".gitleaks.toml", content)
+    _assert_maintenance_rejected(candidate, lane, _commit(candidate.root), "scanner configuration must match")
 
 
 @pytest.mark.parametrize(
@@ -437,27 +430,23 @@ def test_reviewed_lock_projection_requires_version_specific_security_fix(
         lock = candidate.root / "packages/standards/uv.lock"
         lock.write_text(lock.read_text().replace('version = "21.14.12"', 'version = "21.14.13"'))
     if version == "8.101.10":
-        (candidate.root / "packages/standards/src/sarj_standards/libs/linting/external.py").write_text("VALUE = 3\n")
-        (candidate.root / _REACT_SCOPE_TESTS).write_text("SCOPE_TEST = 2\n")
-    document = candidate.root / lane.DOC_EXAMPLES
-    document.write_text(
+        _write(candidate.root / "packages/standards/src/sarj_standards/libs/linting/external.py", "VALUE = 3\n")
+        _write(candidate.root / _REACT_SCOPE_TESTS, "SCOPE_TEST = 2\n")
+    _write(
+        candidate.root / lane.DOC_EXAMPLES,
         json.dumps(
             {
                 "catalogSha256": "legacy",
                 "cliSha256": hashlib.sha256((candidate.root / lane.CLI_REFERENCE).read_bytes()).hexdigest(),
                 "rules": [],
             }
-        )
+        ),
     )
     commit = _commit(candidate.root)
     if not accepted:
-        with pytest.raises(ValueError, match="only the legacy version projection"):
-            lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
+        _assert_maintenance_rejected(candidate, lane, commit, "only the legacy version projection")
         return
-    assert (
-        lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
-        == "standards-maintenance"
-    )
+    assert _maintenance_lane(candidate, lane, commit) == "standards-maintenance"
 
 
 @pytest.mark.parametrize(
@@ -495,9 +484,9 @@ def test_scoped_react_backport_requires_exact_versioned_pair(
     elif cohort == "adapter-drift":
         adapter.write_text("VALUE = 4\n")
     if cohort in {"paired", "tests-only", "adapter-drift"}:
-        (candidate.root / _REACT_SCOPE_TESTS).write_text("SCOPE_TEST = 2\n")
+        _write(candidate.root / _REACT_SCOPE_TESTS, "SCOPE_TEST = 2\n")
     elif cohort == "tests-drift":
-        (candidate.root / _REACT_SCOPE_TESTS).write_text("SCOPE_TEST = 3\n")
+        _write(candidate.root / _REACT_SCOPE_TESTS, "SCOPE_TEST = 3\n")
     commit = _commit(candidate.root)
     if accepted:
         assert (
@@ -505,8 +494,7 @@ def test_scoped_react_backport_requires_exact_versioned_pair(
             == "standards-maintenance"
         )
     else:
-        with pytest.raises(ValueError, match=r"adapter bytes do not match|scope tests do not match"):
-            lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
+        _assert_maintenance_rejected(candidate, lane, commit, r"adapter bytes do not match|scope tests do not match")
 
 
 def _project_maintenance_version(checkout: Path, version: str = "8.101.3") -> None:
@@ -550,8 +538,7 @@ def _reviewed_history_candidate(
         cwd=repository,
         capture_output=True,
     ).stdout
-    patch_path = tmp_path / "reviewed-backport.patch"
-    patch_path.write_text(patch)
+    patch_path = _write(tmp_path / "reviewed-backport.patch", patch)
     _git(checkout, "apply", str(patch_path))
     assert hashlib.sha256((checkout / adapter).read_bytes()).hexdigest() == reviewed_digest
     _project_maintenance_version(checkout)
@@ -575,7 +562,7 @@ def _reviewed_history_candidate(
         with (checkout / adapter).open("a") as stream:
             stream.write("\n")
     if projection == "path-drift":
-        (checkout / "packages/standards/src/sarj_standards/libs/linting/another.py").write_text("VALUE = 3\n")
+        _write(checkout / "packages/standards/src/sarj_standards/libs/linting/another.py", "VALUE = 3\n")
     return Candidate(checkout, prefix, _commit(checkout))
 
 
@@ -610,8 +597,7 @@ def test_single_adapter_approval_transition_uses_actual_history(
         assert hashlib.sha256(original.encode()).hexdigest() == (
             "180f43dd4fdff8bdce49301bef48676712cab2a091f701d7a67a7b37f331ae43"
         )
-        path = tmp_path / "trusted-original-controller.py"
-        path.write_text(original)
+        path = _write(tmp_path / "trusted-original-controller.py", original)
         lane = _load_lane(path, "release_lane_original_fixture", monkeypatch)
     if message is None:
         assert (
@@ -641,8 +627,7 @@ def _commit_policy_history_candidate(tmp_path: Path, *, apply_backport: bool) ->
         cwd=repository,
         capture_output=True,
     ).stdout
-    patch_path = tmp_path / "reviewed-commit-policy.patch"
-    patch_path.write_text(patch)
+    patch_path = _write(tmp_path / "reviewed-commit-policy.patch", patch)
     _git(checkout, "apply", str(patch_path))
     return Candidate(checkout, prefix, _commit(checkout))
 
@@ -652,10 +637,7 @@ def test_commit_policy_approval_preserves_legacy_and_accepts_exact_history(
     lane: PublisherLane, tmp_path: Path, *, apply_backport: bool
 ) -> None:
     candidate = _commit_policy_history_candidate(tmp_path, apply_backport=apply_backport)
-    assert (
-        lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=candidate.commit)
-        == "standards-maintenance"
-    )
+    assert _maintenance_lane(candidate, lane, candidate.commit) == "standards-maintenance"
 
 
 @pytest.mark.parametrize("relative", _COMMIT_POLICY_BACKPORT_PATHS)
@@ -664,9 +646,7 @@ def test_commit_policy_approval_rejects_each_partial_history(
 ) -> None:
     candidate = _commit_policy_history_candidate(tmp_path, apply_backport=True)
     _git(candidate.root, "restore", "--source", candidate.anchor, "--", relative)
-    commit = _commit(candidate.root)
-    with pytest.raises(ValueError, match="requires all three approved files"):
-        lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
+    _assert_maintenance_rejected(candidate, lane, _commit(candidate.root), "requires all three approved files")
 
 
 @pytest.mark.parametrize("relative", _COMMIT_POLICY_BACKPORT_PATHS)
@@ -676,17 +656,13 @@ def test_commit_policy_approval_rejects_each_tampered_history(
     candidate = _commit_policy_history_candidate(tmp_path, apply_backport=True)
     with (candidate.root / relative).open("a") as stream:
         stream.write("\n")
-    commit = _commit(candidate.root)
-    with pytest.raises(ValueError, match="must match the exact approved bytes"):
-        lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
+    _assert_maintenance_rejected(candidate, lane, _commit(candidate.root), "must match the exact approved bytes")
 
 
 def test_commit_policy_approval_keeps_neighboring_policy_closed(lane: PublisherLane, tmp_path: Path) -> None:
     candidate = _commit_policy_history_candidate(tmp_path, apply_backport=True)
-    (candidate.root / "packages/standards/src/sarj_standards/libs/adoption/scaffold_extra.py").write_text("VALUE = 3\n")
-    commit = _commit(candidate.root)
-    with pytest.raises(ValueError, match="legacy policy or an unapproved path"):
-        lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
+    _write(candidate.root / "packages/standards/src/sarj_standards/libs/adoption/scaffold_extra.py", "VALUE = 3\n")
+    _assert_maintenance_rejected(candidate, lane, _commit(candidate.root), "legacy policy or an unapproved path")
 
 
 def _apply_reviewed_docs_dependencies(root: Path, paths: tuple[str, ...] = _DEPENDENCY_PATHS) -> None:
@@ -764,8 +740,8 @@ def test_docs_dependencies_require_the_exact_version_specific_pair(
         _apply_reviewed_action_cohort(candidate.root, lane)
     _project_maintenance_version(candidate.root, version)
     if version == "8.101.10":
-        (candidate.root / "packages/standards/src/sarj_standards/libs/linting/external.py").write_text("VALUE = 3\n")
-        (candidate.root / _REACT_SCOPE_TESTS).write_text("SCOPE_TEST = 2\n")
+        _write(candidate.root / "packages/standards/src/sarj_standards/libs/linting/external.py", "VALUE = 3\n")
+        _write(candidate.root / _REACT_SCOPE_TESTS, "SCOPE_TEST = 2\n")
     historical = version in {"8.101.2", "8.101.3"}
     if not historical:
         lock = candidate.root / "packages/standards/uv.lock"
@@ -775,13 +751,11 @@ def test_docs_dependencies_require_the_exact_version_specific_pair(
     _apply_reviewed_docs_dependencies(candidate.root, paths)
     commit = _commit(candidate.root) if _git(candidate.root, "status", "--porcelain") else candidate.commit
     if not accepted:
-        with pytest.raises(ValueError, match="docs dependencies must match the exact reviewed version-specific bytes"):
-            lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
+        _assert_maintenance_rejected(
+            candidate, lane, commit, "docs dependencies must match the exact reviewed version-specific bytes"
+        )
         return
-    assert (
-        lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
-        == "standards-maintenance"
-    )
+    assert _maintenance_lane(candidate, lane, commit) == "standards-maintenance"
 
 
 @pytest.mark.parametrize("relative", _DEPENDENCY_PATHS)
@@ -794,9 +768,12 @@ def test_docs_dependency_projection_rejects_each_tampered_member(
     _apply_reviewed_docs_dependencies(candidate.root)
     with (candidate.root / relative).open("a") as stream:
         stream.write("\n")
-    commit = _commit(candidate.root)
-    with pytest.raises(ValueError, match="docs dependencies must match the exact reviewed version-specific bytes"):
-        lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
+    _assert_maintenance_rejected(
+        candidate,
+        lane,
+        _commit(candidate.root),
+        "docs dependencies must match the exact reviewed version-specific bytes",
+    )
 
 
 _ACTION_DEFAULT_PATHS = (
@@ -845,8 +822,8 @@ def _prepare_action_context(candidate: Candidate, lane: PublisherLane, version: 
     lock = candidate.root / "packages/standards/uv.lock"
     lock.write_text(lock.read_text().replace('version = "21.14.12"', 'version = "21.14.13"'))
     _apply_reviewed_docs_dependencies(candidate.root)
-    (candidate.root / "packages/standards/src/sarj_standards/libs/linting/external.py").write_text("VALUE = 3\n")
-    (candidate.root / _REACT_SCOPE_TESTS).write_text("SCOPE_TEST = 2\n")
+    _write(candidate.root / "packages/standards/src/sarj_standards/libs/linting/external.py", "VALUE = 3\n")
+    _write(candidate.root / _REACT_SCOPE_TESTS, "SCOPE_TEST = 2\n")
     if actions:
         _apply_reviewed_action_cohort(candidate.root, lane)
 
@@ -867,13 +844,11 @@ def test_action_floor_preserves_legacy_and_complete_older_candidates(
     _prepare_action_context(candidate, lane, version, actions=actions)
     commit = _commit(candidate.root)
     if not accepted:
-        with pytest.raises(ValueError, match="maintenance RepoStandards actions must match the exact approved bytes"):
-            lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
+        _assert_maintenance_rejected(
+            candidate, lane, commit, "maintenance RepoStandards actions must match the exact approved bytes"
+        )
         return
-    assert (
-        lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
-        == "standards-maintenance"
-    )
+    assert _maintenance_lane(candidate, lane, commit) == "standards-maintenance"
 
 
 def test_partial_actions_do_not_opt_older_candidates_out_of_the_complete_cohort(
@@ -881,10 +856,10 @@ def test_partial_actions_do_not_opt_older_candidates_out_of_the_complete_cohort(
 ) -> None:
     _prepare_action_context(candidate, lane, "8.101.5")
     relative = _ACTION_DEFAULT_PATHS[1]
-    (candidate.root / relative).write_text(_git(candidate.root, "show", f"{candidate.anchor}:{relative}") + "\n")
-    commit = _commit(candidate.root)
-    with pytest.raises(ValueError, match=f"exact approved bytes in {re.escape(relative)}"):
-        lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
+    _write(candidate.root / relative, _git(candidate.root, "show", f"{candidate.anchor}:{relative}") + "\n")
+    _assert_maintenance_rejected(
+        candidate, lane, _commit(candidate.root), f"exact approved bytes in {re.escape(relative)}"
+    )
 
 
 def test_inactive_action_approval_rejects_introduced_defaults(
@@ -894,9 +869,9 @@ def test_inactive_action_approval_rejects_introduced_defaults(
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- exercise the fail-closed approval boundary without replacing validation.
         lane, "REPO_STANDARDS_ACTION_FIRST_PATCH", None
     )
-    commit = _commit(candidate.root)
-    with pytest.raises(ValueError, match="maintenance changes legacy policy or an unapproved path"):
-        lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
+    _assert_maintenance_rejected(
+        candidate, lane, _commit(candidate.root), "maintenance changes legacy policy or an unapproved path"
+    )
 
 
 @pytest.mark.parametrize(
@@ -952,9 +927,7 @@ def test_action_approval_does_not_relax_legacy_package_or_patched_lock(
     source = path.read_text()
     assert source.count(before) == 1
     path.write_text(source.replace(before, after))
-    commit = _commit(candidate.root)
-    with pytest.raises(ValueError, match="only the legacy version projection"):
-        lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
+    _assert_maintenance_rejected(candidate, lane, _commit(candidate.root), "only the legacy version projection")
 
 
 @pytest.mark.parametrize("relative", _COMMIT_POLICY_PATHS)
@@ -980,8 +953,7 @@ def test_action_backport_retains_the_complete_commit_policy_cohort(
         if missing
         else f"maintenance {'RepoStandards actions' if relative in _ACTION_PATHS else 'commit-policy backport'} must match the exact approved bytes in {re.escape(relative)}"
     )
-    with pytest.raises(ValueError, match=message):
-        lane.validate_lane(candidate.root, source_ref="refs/heads/maintenance/standards-8.101", commit=commit)
+    _assert_maintenance_rejected(candidate, lane, commit, message)
 
 
 _STANDARDS_8129_REF = "refs/heads/maintenance/standards-8.129"
@@ -1249,9 +1221,7 @@ def advice_candidate(tmp_path: Path, lane: PublisherLane, monkeypatch: pytest.Mo
         advice_path: "ADVICE = False\n",
     }
     for relative, content in files.items():
-        path = tmp_path / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content)
+        path = _write(tmp_path / relative, content)
     anchor = _commit(tmp_path)
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- exercise immutable-anchor lookup with real private Git objects; injection bypasses that boundary.
         lane, "STANDARDS_8208_ANCHOR", anchor
@@ -1264,14 +1234,15 @@ def advice_candidate(tmp_path: Path, lane: PublisherLane, monkeypatch: pytest.Mo
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- exercise the publisher's actual digest allowlist against private Git objects; injection bypasses this check.
         lane, "STANDARDS_8208_APPROVED_SHA256", {advice_path: hashlib.sha256(reviewed).hexdigest()}
     )
-    (tmp_path / lane.DOC_EXAMPLES).write_text(
+    _write(
+        tmp_path / lane.DOC_EXAMPLES,
         json.dumps(
             {
                 "catalogSha256": "retained",
                 "cliSha256": hashlib.sha256((tmp_path / lane.CLI_REFERENCE).read_bytes()).hexdigest(),
                 "rules": [],
             }
-        )
+        ),
     )
     return Candidate(tmp_path, anchor, _commit(tmp_path))
 
@@ -1326,8 +1297,7 @@ def test_advice_maintenance_refuses_policy_or_unreviewed_source_changes(
     lane: PublisherLane, advice_candidate: Candidate, *, path: str, before: str, after: str, failure: str
 ) -> None:
     target = advice_candidate.root / path
-    target.parent.mkdir(parents=True, exist_ok=True)
-    target.write_text(target.read_text().replace(before, after) if target.exists() else after)
+    _write(target, target.read_text().replace(before, after) if target.exists() else after)
     commit = _commit(advice_candidate.root)
     with pytest.raises(ValueError, match=failure):
         lane.validate_lane(advice_candidate.root, source_ref="refs/heads/maintenance/standards-8.208", commit=commit)

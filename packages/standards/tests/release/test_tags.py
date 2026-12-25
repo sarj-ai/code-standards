@@ -3,6 +3,8 @@ from __future__ import annotations
 from datetime import timedelta
 from pathlib import Path
 import subprocess
+import time
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -17,6 +19,17 @@ from sarj_standards.libs.release import (
     validate_release_tag,
     verify_remote_release_tags,
 )
+from tests.release.fakes import process_runner
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from pydantic import PositiveInt
+
+    from sarj_standards.libs.release.process import ProcessRunner
+    from sarj_standards.libs.release.registry import RegistryRequirement
+    from sarj_standards.libs.release.tags import TagSyncResult
 
 
 def test_release_target_ids_are_the_authoritative_manifest_keys() -> None:
@@ -93,15 +106,16 @@ def _git(root: Path, *args: str) -> str:
     ).stdout.strip()
 
 
+def _commit(root: Path, message: str) -> None:
+    identity = ("-c", "user.email=release-test@example.com", "-c", "user.name=Release Test")
+    _git(root, *identity, "commit", "-m", message)
+
+
 def test_missing_remote_release_tags_derives_names_from_manifests(tmp_path: Path) -> None:
     _write_release_manifests(tmp_path)
 
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         if argv[-1] == "refs/tags/python-v1.2.3":
             return ProcessResult(0)
         raise ProcessFailureError(argv, 2)
@@ -119,12 +133,8 @@ def test_verify_remote_release_tags_accepts_exact_and_unchanged_existing_tags(tm
     exact = "a" * 40
     older = "b" * 40
 
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         if argv[:3] == ("git", "rev-parse", "--verify"):
             revision = argv[-1]
             resolved = older if revision == f"{older}^{{commit}}" else exact
@@ -151,12 +161,8 @@ def test_verify_remote_release_tags_leaves_changed_ancestor_tags_awaiting_the_st
     exact = "a" * 40
     wrong = "b" * 40
 
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         if argv[:3] == ("git", "rev-parse", "--verify"):
             revision = argv[-1]
             resolved = wrong if revision == f"{wrong}^{{commit}}" else exact
@@ -178,12 +184,8 @@ def test_verify_remote_release_tags_rejects_tag_that_does_not_peel_to_a_commit(t
     exact = "a" * 40
     tree = "b" * 40
 
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         if argv[:3] == ("git", "rev-parse", "--verify"):
             if argv[-1] == f"{tree}^{{commit}}":
                 raise ProcessFailureError(argv, 128)
@@ -199,16 +201,33 @@ def test_verify_remote_release_tags_rejects_tag_that_does_not_peel_to_a_commit(t
         verify_remote_release_tags(tmp_path, commit="publish-sha", runner=runner)
 
 
+def _create(
+    root: Path,
+    runner: ProcessRunner,
+    *targets: str,
+    publication_checker: Callable[[RegistryRequirement], bool] = lambda _requirement: True,
+    attempts: PositiveInt = 1,
+    delay: timedelta = timedelta(0),
+    sleeper: Callable[[float], None] = time.sleep,
+) -> TagSyncResult:
+    return create_release_tags(
+        root,
+        targets,
+        commit="publish-sha",
+        runner=runner,
+        publication_checker=publication_checker,
+        attempts=attempts,
+        delay=delay,
+        sleeper=sleeper,
+    )
+
+
 def test_create_release_tags_is_idempotent_and_pushes_exact_ref(tmp_path: Path) -> None:
     _write_release_manifests(tmp_path)
     calls: list[tuple[str, ...]] = []
 
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         calls.append(argv)
         if argv[:2] == ("git", "ls-remote"):
             raise ProcessFailureError(argv, 2)
@@ -216,13 +235,7 @@ def test_create_release_tags_is_idempotent_and_pushes_exact_ref(tmp_path: Path) 
             raise ProcessFailureError(argv, 1)
         return ProcessResult(0)
 
-    result = create_release_tags(
-        tmp_path,
-        ("python", "python"),
-        commit="publish-sha",
-        runner=runner,
-        publication_checker=lambda _requirement: True,
-    )
+    result = _create(tmp_path, runner, "python", "python")
 
     assert result.created == ("python-v1.2.3",)
     assert (
@@ -256,16 +269,7 @@ def test_create_release_tags_handles_real_git_missing_tag_exit_code(
     _write_release_manifests(repository)
     _git(repository, "init")
     _git(repository, "add", ".")
-    _git(
-        repository,
-        "-c",
-        "user.email=release-test@example.com",
-        "-c",
-        "user.name=Release Test",
-        "commit",
-        "-m",
-        "release",
-    )
+    _commit(repository, "release")
     _git(tmp_path, "init", "--bare", str(remote))
     _git(repository, "remote", "add", "origin", str(remote))
     commit = _git(repository, "rev-parse", "HEAD")
@@ -282,16 +286,7 @@ def test_create_release_tags_handles_real_git_missing_tag_exit_code(
 
     (repository / "README.md").write_text("unrelated change\n", encoding="utf-8")
     _git(repository, "add", "README.md")
-    _git(
-        repository,
-        "-c",
-        "user.email=release-test@example.com",
-        "-c",
-        "user.name=Release Test",
-        "commit",
-        "-m",
-        "unrelated",
-    )
+    _commit(repository, "unrelated")
     newer_commit = _git(repository, "rev-parse", "HEAD")
 
     retry = create_release_tags(
@@ -309,26 +304,15 @@ def test_create_release_tags_rejects_an_unpublished_manifest_version(tmp_path: P
     _write_release_manifests(tmp_path)
     calls: list[tuple[str, ...]] = []
 
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         calls.append(argv)
         if argv[:3] == ("git", "rev-parse", "--verify"):
             return ProcessResult(0)
         raise ProcessFailureError(argv, 2)
 
     with pytest.raises(ValueError, match=r"pypi publication is unavailable: sarj-python-lint@1\.2\.3"):
-        create_release_tags(
-            tmp_path,
-            ("python",),
-            commit="publish-sha",
-            runner=runner,
-            publication_checker=lambda _requirement: False,
-            attempts=1,
-        )
+        _create(tmp_path, runner, "python", publication_checker=lambda _requirement: False, attempts=1)
 
     assert calls == [
         ("git", "rev-parse", "--verify", "publish-sha^{commit}"),
@@ -339,23 +323,15 @@ def test_create_release_tags_rejects_an_unpublished_manifest_version(tmp_path: P
 def test_create_standards_tag_requires_both_registry_projects(tmp_path: Path) -> None:
     _write_release_manifests(tmp_path)
 
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         if argv[:3] == ("git", "rev-parse", "--verify"):
             return ProcessResult(0)
         raise ProcessFailureError(argv, 2)
 
     with pytest.raises(ValueError, match=r"sarj-standards@1\.2\.3"):
-        create_release_tags(
-            tmp_path,
-            ("standards",),
-            commit="publish-sha",
-            runner=runner,
-            publication_checker=lambda requirement: requirement.name == "code-standards",
+        _create(
+            tmp_path, runner, "standards", publication_checker=lambda requirement: requirement.name == "code-standards"
         )
 
 
@@ -365,12 +341,8 @@ def test_create_release_tags_retries_registry_propagation(tmp_path: Path) -> Non
     checks = iter((False, False, True))
     sleeps: list[float] = []
 
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         calls.append(argv)
         if argv[:3] == ("git", "rev-parse", "--verify") and argv[-1] == "publish-sha^{commit}":
             return ProcessResult(0, "published-commit\n")
@@ -380,11 +352,10 @@ def test_create_release_tags_retries_registry_propagation(tmp_path: Path) -> Non
             raise ProcessFailureError(argv, 2)
         return ProcessResult(0, "")
 
-    result = create_release_tags(
+    result = _create(
         tmp_path,
-        ("python",),
-        commit="publish-sha",
-        runner=runner,
+        runner,
+        "python",
         publication_checker=lambda _requirement: next(checks),
         attempts=3,
         delay=timedelta(seconds=2),
@@ -398,12 +369,8 @@ def test_create_release_tags_retries_registry_propagation(tmp_path: Path) -> Non
 def test_create_release_tags_keeps_a_changed_ancestor_tag_without_retagging(tmp_path: Path) -> None:
     _write_release_manifests(tmp_path)
 
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         if argv[:3] == ("git", "rev-parse", "--verify"):
             resolved = "different-commit" if argv[-1] == "different-commit^{commit}" else "published-commit"
             return ProcessResult(0, f"{resolved}\n")
@@ -420,13 +387,7 @@ def test_create_release_tags_keeps_a_changed_ancestor_tag_without_retagging(tmp_
             raise ProcessFailureError(argv, 1)
         raise AssertionError(argv)
 
-    result = create_release_tags(
-        tmp_path,
-        ("python",),
-        commit="publish-sha",
-        runner=runner,
-        publication_checker=lambda _requirement: True,
-    )
+    result = _create(tmp_path, runner, "python")
     assert result.created == ()
     assert result.existing == ("python-v1.2.3",)
 
@@ -434,12 +395,8 @@ def test_create_release_tags_keeps_a_changed_ancestor_tag_without_retagging(tmp_
 def test_create_release_tags_accepts_unchanged_target_tagged_on_older_commit(tmp_path: Path) -> None:
     _write_release_manifests(tmp_path)
 
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         if argv[:3] == ("git", "rev-parse", "--verify"):
             resolved = "older-commit" if argv[-1] == "older-commit^{commit}" else "published-commit"
             return ProcessResult(0, f"{resolved}\n")
@@ -466,13 +423,7 @@ def test_create_release_tags_accepts_unchanged_target_tagged_on_older_commit(tmp
             return ProcessResult(0)
         raise AssertionError(argv)
 
-    result = create_release_tags(
-        tmp_path,
-        ("python",),
-        commit="publish-sha",
-        runner=runner,
-        publication_checker=lambda _requirement: True,
-    )
+    result = _create(tmp_path, runner, "python")
 
     assert result.created == ()
     assert result.existing == ("python-v1.2.3",)
@@ -481,12 +432,8 @@ def test_create_release_tags_accepts_unchanged_target_tagged_on_older_commit(tmp
 def test_create_release_tags_rejects_non_ancestor_with_unchanged_target_tree(tmp_path: Path) -> None:
     _write_release_manifests(tmp_path)
 
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         if argv[:3] == ("git", "rev-parse", "--verify"):
             resolved = "future-commit" if argv[-1] == "future-commit^{commit}" else "published-commit"
             return ProcessResult(0, f"{resolved}\n")
@@ -502,24 +449,14 @@ def test_create_release_tags_rejects_non_ancestor_with_unchanged_target_tree(tmp
         raise AssertionError(argv)
 
     with pytest.raises(ValueError, match="not an ancestor of publishing commit"):
-        create_release_tags(
-            tmp_path,
-            ("python",),
-            commit="publish-sha",
-            runner=runner,
-            publication_checker=lambda _requirement: True,
-        )
+        _create(tmp_path, runner, "python")
 
 
 def test_create_release_tags_rejects_a_local_tag_on_another_commit(tmp_path: Path) -> None:
     _write_release_manifests(tmp_path)
 
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         if argv[-1] == "publish-sha^{commit}":
             return ProcessResult(0, "published-commit\n")
         if argv[:2] == ("git", "ls-remote"):
@@ -529,24 +466,14 @@ def test_create_release_tags_rejects_a_local_tag_on_another_commit(tmp_path: Pat
         raise AssertionError(argv)
 
     with pytest.raises(ValueError, match=r"existing local tag .* not publishing commit published-commit"):
-        create_release_tags(
-            tmp_path,
-            ("python",),
-            commit="publish-sha",
-            runner=runner,
-            publication_checker=lambda _requirement: True,
-        )
+        _create(tmp_path, runner, "python")
 
 
 def test_remote_tag_network_failure_is_not_misreported_as_missing(tmp_path: Path) -> None:
     _write_release_manifests(tmp_path)
 
-    def runner(
-        argv: tuple[str, ...],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessResult:
+    @process_runner
+    def runner(argv: tuple[str, ...]) -> ProcessResult:
         raise ProcessFailureError(argv, 128)
 
     with pytest.raises(ProcessFailureError):

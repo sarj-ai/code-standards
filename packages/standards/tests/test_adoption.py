@@ -48,6 +48,12 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 BOOTSTRAP_COMMAND = "uvx --no-config --isolated --python 3.14 --from sarj-standards-bootstrap code-standards"
 
 
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 @dataclass(slots=True)
 class _CallbackState:
     calls: int = 0
@@ -66,14 +72,26 @@ def _cli(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str
     )
 
 
+def _setup(root: Path, *options: str) -> subprocess.CompletedProcess[str]:
+    proc = _cli("--root", str(root), "setup", *options, "--no-install")
+    assert proc.returncode == 0, proc.stderr
+    return proc
+
+
+def _load_manifest(root: Path) -> manifest.Manifest:
+    adopted = manifest.load(root)
+    assert adopted is not None
+    return adopted
+
+
 def _python_repo(root: Path) -> Path:
     (root / "src").mkdir(parents=True, exist_ok=True)
-    (root / "pyproject.toml").write_text('[project]\nname = "app"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n')
+    _write(root / "pyproject.toml", '[project]\nname = "app"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n')
     return root
 
 
 def _typescript_repo(root: Path) -> Path:
-    (root / "package.json").write_text('{"name": "web", "private": true}\n')
+    _write(root / "package.json", '{"name": "web", "private": true}\n')
     return root
 
 
@@ -86,7 +104,7 @@ def _add_python_bundle_pins(root: Path) -> None:
 def test_doctor_leaves_maintainer_repository_policy_to_maintain_check(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    (tmp_path / ".sarj-standards.toml").write_text("[repository]\n")
+    _write(tmp_path / ".sarj-standards.toml", "[repository]\n")
 
     def clean(_args: _Args) -> int:
         return 0
@@ -272,31 +290,29 @@ def test_manifest_round_trips(tmp_path: Path) -> None:
         ci_bootstrap=("yarn generate",),
         knip_application=True,
     )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(written.render())
+    _write(tmp_path / manifest.MANIFEST_NAME, written.render())
     assert manifest.load(tmp_path) == written
 
 
 @pytest.mark.parametrize("declared", ["not a version", "1.2.3 nope", "v"])
 def test_manifest_rejects_non_pep440_versions(tmp_path: Path, declared: str) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text(f'schema = 4\nbundle = "{declared}"\n')
+    _write(tmp_path / manifest.MANIFEST_NAME, f'schema = 4\nbundle = "{declared}"\n')
 
     with pytest.raises(ValueError, match="valid PEP 440 version"):
         manifest.load(tmp_path)
 
 
 def test_manifest_defaults_to_standard_profile(tmp_path: Path) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text('schema = 4\nbundle = "1.2.3"\n')
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    _write(tmp_path / manifest.MANIFEST_NAME, 'schema = 4\nbundle = "1.2.3"\n')
+    adopted = _load_manifest(tmp_path)
     assert adopted.profile == "standard"
     assert adopted.verify_paths == (".",)
 
 
 @pytest.mark.parametrize("legacy_profile", ["standard", "application"])
 def test_legacy_profile_is_readable_but_not_written(tmp_path: Path, legacy_profile: str) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text(f'schema = 4\nbundle = "1.2.3"\nprofile = "{legacy_profile}"\n')
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    _write(tmp_path / manifest.MANIFEST_NAME, f'schema = 4\nbundle = "1.2.3"\nprofile = "{legacy_profile}"\n')
+    adopted = _load_manifest(tmp_path)
     assert adopted.profile == legacy_profile
     rendered = tomllib.loads(adopted.render())
     assert "profile" not in rendered
@@ -305,10 +321,7 @@ def test_legacy_profile_is_readable_but_not_written(tmp_path: Path, legacy_profi
 
 @pytest.mark.parametrize("section", ["capabilities", "dest", "hooks", "exclude", "ci", "knip"])
 def test_manifest_rejects_wrong_typed_optional_tables(tmp_path: Path, section: str) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
-        f'schema = 4\nbundle = "1.2.3"\n{section} = "not-a-table"\n',
-        encoding="utf-8",
-    )
+    _write(tmp_path / manifest.MANIFEST_NAME, f'schema = 4\nbundle = "1.2.3"\n{section} = "not-a-table"\n')
 
     with pytest.raises(TypeError, match=rf"manifest \[{section}\] must be a table"):
         manifest.load(tmp_path)
@@ -326,8 +339,7 @@ def test_manifest_rejects_unsupported_application_declarations(
     tmp_path: Path, declaration: str, error: type[Exception], message: str
 ) -> None:
     _python_repo(tmp_path)
-    path = tmp_path / manifest.MANIFEST_NAME
-    path.write_text(f'schema = 4\nbundle = "8.47.0"\n[knip]\n{declaration}\n', encoding="utf-8")
+    path = _write(tmp_path / manifest.MANIFEST_NAME, f'schema = 4\nbundle = "8.47.0"\n[knip]\n{declaration}\n')
     original = path.read_bytes()
 
     with pytest.raises(error, match=message):
@@ -339,9 +351,7 @@ def test_manifest_rejects_unsupported_application_declarations(
 
 
 def test_manifest_loads_contained_custom_verification_paths(tmp_path: Path) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
-        'schema = 4\nbundle = "1.2.3"\n[verify]\npaths = ["src", "README.md"]\n'
-    )
+    _write(tmp_path / manifest.MANIFEST_NAME, 'schema = 4\nbundle = "1.2.3"\n[verify]\npaths = ["src", "README.md"]\n')
 
     adopted = manifest.load(tmp_path)
 
@@ -352,10 +362,7 @@ def test_manifest_loads_contained_custom_verification_paths(tmp_path: Path) -> N
 @pytest.mark.parametrize("command", [" yarn generate", "yarn generate ", "yarn generate\nnext"])
 def test_manifest_rejects_unsafe_ci_bootstrap_shape(tmp_path: Path, command: str) -> None:
     rendered = json.dumps(command)
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
-        f'schema = 4\nbundle = "1.2.3"\n[ci]\nbootstrap = [{rendered}]\n',
-        encoding="utf-8",
-    )
+    _write(tmp_path / manifest.MANIFEST_NAME, f'schema = 4\nbundle = "1.2.3"\n[ci]\nbootstrap = [{rendered}]\n')
 
     with pytest.raises(ValueError, match="trimmed single-line"):
         manifest.load(tmp_path)
@@ -370,25 +377,22 @@ def test_manifest_round_trips_ci_runner_beside_bootstrap(tmp_path: Path) -> None
         ci_bootstrap=("yarn generate",),
         ci_runner="blacksmith-2vcpu-ubuntu-2404",
     )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(written.render())
+    _write(tmp_path / manifest.MANIFEST_NAME, written.render())
     assert manifest.load(tmp_path) == written
 
 
 @pytest.mark.parametrize("label", ["", "two labels", "-leading", "runner\nnext", "a" * 101])
 def test_manifest_rejects_malformed_ci_runner(tmp_path: Path, label: str) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
-        f'schema = 4\nbundle = "1.2.3"\n[ci]\nrunner = {json.dumps(label)}\n',
-        encoding="utf-8",
-    )
+    _write(tmp_path / manifest.MANIFEST_NAME, f'schema = 4\nbundle = "1.2.3"\n[ci]\nrunner = {json.dumps(label)}\n')
 
     with pytest.raises(ValueError, match="one GitHub Actions runner label"):
         manifest.load(tmp_path)
 
 
 def test_manifest_rejects_non_string_ci_runner(tmp_path: Path) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
+    _write(
+        tmp_path / manifest.MANIFEST_NAME,
         'schema = 4\nbundle = "1.2.3"\n[ci]\nrunner = ["blacksmith-2vcpu-ubuntu-2404"]\n',
-        encoding="utf-8",
     )
 
     with pytest.raises(TypeError, match=r"\[ci\]\.runner must be a string"):
@@ -397,11 +401,10 @@ def test_manifest_rejects_non_string_ci_runner(tmp_path: Path) -> None:
 
 def test_setup_renders_managed_workflows_on_the_configured_runner(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     manifest_file = tmp_path / manifest.MANIFEST_NAME
-    manifest_file.write_text(
-        manifest_file.read_text(encoding="utf-8") + '\n[ci]\nrunner = "blacksmith-2vcpu-ubuntu-2404"\n',
-        encoding="utf-8",
+    _write(
+        manifest_file, manifest_file.read_text(encoding="utf-8") + '\n[ci]\nrunner = "blacksmith-2vcpu-ubuntu-2404"\n'
     )
 
     rerun = _cli("--root", str(tmp_path), "setup", "--no-install")
@@ -417,13 +420,12 @@ def test_setup_renders_managed_workflows_on_the_configured_runner(tmp_path: Path
 def test_doctor_reports_commit_policy_drift_after_a_runner_change(tmp_path: Path) -> None:
     subprocess.run(("git", "init", "-q"), cwd=tmp_path, check=True, env={})
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     stale = "the canonical exact-base commit-policy workflow is missing or stale"
     assert stale not in _cli("--root", str(tmp_path), "doctor", "--no-install").stdout
     manifest_file = tmp_path / manifest.MANIFEST_NAME
-    manifest_file.write_text(
-        manifest_file.read_text(encoding="utf-8") + '\n[ci]\nrunner = "blacksmith-2vcpu-ubuntu-2404"\n',
-        encoding="utf-8",
+    _write(
+        manifest_file, manifest_file.read_text(encoding="utf-8") + '\n[ci]\nrunner = "blacksmith-2vcpu-ubuntu-2404"\n'
     )
 
     assert stale in _cli("--root", str(tmp_path), "doctor", "--no-install").stdout
@@ -472,9 +474,7 @@ def test_generated_workflow_reuses_results_written_only_by_default_branch_pushes
 def test_generated_workflows_on_blacksmith_start_at_checkout(tmp_path: Path) -> None:
     _python_repo(tmp_path)
     runner = "blacksmith-2vcpu-ubuntu-2404"
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
-        f'schema = 4\nbundle = "1.2.3"\n[ci]\nrunner = "{runner}"\n', encoding="utf-8"
-    )
+    _write(tmp_path / manifest.MANIFEST_NAME, f'schema = 4\nbundle = "1.2.3"\n[ci]\nrunner = "{runner}"\n')
 
     standards = scaffold.github_ci_workflow(tmp_path)
     commit_policy = scaffold.commit_policy_github_workflow(runner)
@@ -535,9 +535,9 @@ def test_commit_policy_metadata_edits_run_the_real_required_check() -> None:
 
 
 def _embedded_commit_policy_repo(root: Path) -> None:
-    (root / manifest.MANIFEST_NAME).write_text(
+    _write(
+        root / manifest.MANIFEST_NAME,
         'schema = 4\nbundle = "1.2.3"\n[ci]\ncommit_policy = "embedded"\nrunner = "blacksmith-2vcpu-ubuntu-2404"\n',
-        encoding="utf-8",
     )
 
 
@@ -552,9 +552,7 @@ def test_embedded_commit_policy_manifest_round_trips(tmp_path: Path) -> None:
 
 
 def test_manifest_rejects_unknown_commit_policy_mode(tmp_path: Path) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
-        'schema = 4\nbundle = "1.2.3"\n[ci]\ncommit_policy = "off"\n', encoding="utf-8"
-    )
+    _write(tmp_path / manifest.MANIFEST_NAME, 'schema = 4\nbundle = "1.2.3"\n[ci]\ncommit_policy = "off"\n')
 
     with pytest.raises(ValueError, match=r"\[ci\]\.commit_policy must be one of: workflow, embedded"):
         manifest.load(tmp_path)
@@ -576,23 +574,20 @@ def test_embedded_commit_policy_workflow_only_answers_merge_groups(tmp_path: Pat
 
 def test_doctor_requires_an_embedded_commit_policy_status_step(tmp_path: Path) -> None:
     _embedded_commit_policy_repo(tmp_path)
-    (tmp_path / ".repo-standards").mkdir()
-    (tmp_path / ".repo-standards" / "repository.toml").write_text(
-        'repository_id = "example"\ncomponents = []\n[commit_message]\nenforcement = "strict"\n', encoding="utf-8"
+    _write(
+        tmp_path / ".repo-standards" / "repository.toml",
+        'repository_id = "example"\ncomponents = []\n[commit_message]\nenforcement = "strict"\n',
     )
     workflows = tmp_path / ".github" / "workflows"
-    workflows.mkdir(parents=True)
-    (workflows / "commit-policy.yml").write_text(scaffold.managed_commit_policy_workflow(tmp_path), encoding="utf-8")
+    _write(workflows / "commit-policy.yml", scaffold.managed_commit_policy_workflow(tmp_path))
     action = f"sarj-ai/repo-standards/pull-request-commits@{manifest.REPO_STANDARDS_REVISION}"
     step = f"on: pull_request\njobs:\n  check:\n    steps:\n      - uses: {action}\n"
-    policy = workflows / "pr-policy.yml"
-
-    policy.write_text(step, encoding="utf-8")
+    policy = _write(workflows / "pr-policy.yml", step)
     missing = _embedded_findings(tmp_path)
     reporting = step + "        with:\n          status-context: commit-policy-v1\n"
-    policy.write_text(reporting + "        if: github.actor != 'renovate[bot]'\n", encoding="utf-8")
+    _write(policy, reporting + "        if: github.actor != 'renovate[bot]'\n")
     conditional = _embedded_findings(tmp_path)
-    policy.write_text(reporting, encoding="utf-8")
+    _write(policy, reporting)
     present = _embedded_findings(tmp_path)
 
     assert {(finding.id, finding.level) for finding in missing} == {
@@ -638,7 +633,7 @@ def _first_step(workflow: str) -> str:
 
 
 def test_manifest_rejects_custom_verification_path_escape(tmp_path: Path) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text('schema = 4\nbundle = "1.2.3"\n[verify]\npaths = ["../outside"]\n')
+    _write(tmp_path / manifest.MANIFEST_NAME, 'schema = 4\nbundle = "1.2.3"\n[verify]\npaths = ["../outside"]\n')
 
     with pytest.raises(ValueError, match="escapes repository root"):
         manifest.load(tmp_path)
@@ -648,9 +643,8 @@ def test_manifest_rejects_custom_verification_path_escape(tmp_path: Path) -> Non
 @pytest.mark.parametrize("kind", ["swift", "kotlin"])
 def test_manifest_rejects_mobile_destination_escape(tmp_path: Path, kind: str, escape: str) -> None:
     destination = "../outside" if escape == "parent" else str(tmp_path.parent)
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
-        f'schema = 4\nbundle = "1.2.3"\n[dest]\n{kind} = {json.dumps(destination)}\n',
-        encoding="utf-8",
+    _write(
+        tmp_path / manifest.MANIFEST_NAME, f'schema = 4\nbundle = "1.2.3"\n[dest]\n{kind} = {json.dumps(destination)}\n'
     )
 
     with pytest.raises(ValueError, match=rf"\[dest\]\.{kind}.*repository root"):
@@ -662,17 +656,14 @@ def test_manifest_rejects_mobile_destination_symlink_escape(tmp_path: Path, kind
     outside = tmp_path.parent / f"{tmp_path.name}-outside"
     outside.mkdir()
     (tmp_path / "mobile").symlink_to(outside, target_is_directory=True)
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
-        f'schema = 4\nbundle = "1.2.3"\n[dest]\n{kind} = "mobile"\n',
-        encoding="utf-8",
-    )
+    _write(tmp_path / manifest.MANIFEST_NAME, f'schema = 4\nbundle = "1.2.3"\n[dest]\n{kind} = "mobile"\n')
 
     with pytest.raises(ValueError, match=rf"\[dest\]\.{kind} escapes the repository root"):
         manifest.load(tmp_path)
 
 
 def test_manifest_rejects_unknown_profile(tmp_path: Path) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text('schema = 4\nbundle = "1.2.3"\nprofile = "library"\n')
+    _write(tmp_path / manifest.MANIFEST_NAME, 'schema = 4\nbundle = "1.2.3"\nprofile = "library"\n')
     with pytest.raises(ValueError, match=r"profile.*standard, application"):
         manifest.load(tmp_path)
 
@@ -731,7 +722,7 @@ def test_manifest_renders_formatter_stable_owned_fields(tmp_path: Path) -> None:
         '[[exclude.overrides]]\npaths = ["tests/**"]\nreason = "legacy fixture"\nrules = ["python:SARJ012"]\n'
     )
     assert rendered == expected
-    (tmp_path / manifest.MANIFEST_NAME).write_text(rendered, encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, rendered)
     reloaded = manifest.load(tmp_path)
     assert reloaded is not None
     assert reloaded == adopted
@@ -744,14 +735,11 @@ def test_manifest_setup_and_update_preserve_extensions_and_formatting(tmp_path: 
 
 
 def _exercise_manifest_formatting(tmp_path: Path, operation: str) -> None:
-    assert _cli("--root", str(tmp_path), "setup", "--config", "taplo", "--no-install").returncode == 0
+    _setup(tmp_path, "--config", "taplo")
     path = tmp_path / manifest.MANIFEST_NAME
     extension = '\n# Consumer-maintained values stay byte-for-byte intact.\n[repository]\ncustom = "fixture"\n'
     original = path.read_text(encoding="utf-8")
-    path.write_text(
-        original.replace(manifest.adopted_version(), "0.0.1") + "\n[knip]\napplication = true\n" + extension,
-        encoding="utf-8",
-    )
+    _write(path, original.replace(manifest.adopted_version(), "0.0.1") + "\n[knip]\napplication = true\n" + extension)
     options = ("--config", "taplo") if operation == "setup" else ("--offline",)
 
     first = _cli("--root", str(tmp_path), operation, *options, "--no-install")
@@ -759,8 +747,7 @@ def _exercise_manifest_formatting(tmp_path: Path, operation: str) -> None:
     assert first.returncode == 0, first.stderr
     updated = path.read_text(encoding="utf-8")
     assert updated.endswith(extension)
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    adopted = _load_manifest(tmp_path)
     assert adopted.knip_application
     assert updated == adopted.render() + extension
     repeated = _cli("--root", str(tmp_path), operation, *options, "--no-install")
@@ -791,7 +778,7 @@ def test_manifest_array_wrap_boundary(tmp_path: Path, length: int) -> None:
     rendered = adopted.render()
     multiline = length == 67
     assert ("durable = [\n" in rendered) is multiline
-    (tmp_path / manifest.MANIFEST_NAME).write_text(rendered, encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, rendered)
     assert manifest.load(tmp_path) == adopted
 
 
@@ -809,7 +796,7 @@ def test_manifest_string_literals_round_trip_without_reformatting_extensions(tmp
     assert "café/😀" in rendered
     assert r"\u007f" in rendered
     assert r"\"quoted\"" in rendered
-    (tmp_path / manifest.MANIFEST_NAME).write_text(rendered, encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, rendered)
     assert manifest.load(tmp_path) == adopted
 
 
@@ -830,7 +817,7 @@ def test_manifest_literals_pass_real_taplo(tmp_path: Path, values: tuple[str, ..
     if taplo is None:
         pytest.skip("requires the Taplo formatter")
     adopted = manifest.Manifest("8.1.4", ("taplo",), ".", ".", durable_artifacts=values)
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
     (tmp_path / ".taplo.toml").write_bytes((CONFIGS_DIR / "taplo.strict.toml").read_bytes())
 
     formatted = subprocess.run(
@@ -841,7 +828,7 @@ def test_manifest_literals_pass_real_taplo(tmp_path: Path, values: tuple[str, ..
 
 
 def test_malformed_manifest_is_reported_not_ignored(tmp_path: Path) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text("configs = 3\n")
+    _write(tmp_path / manifest.MANIFEST_NAME, "configs = 3\n")
     with pytest.raises(ValueError, match=r"schema.*equal 4"):
         manifest.load(tmp_path)
 
@@ -856,7 +843,7 @@ def test_malformed_manifest_is_reported_not_ignored(tmp_path: Path) -> None:
     ],
 )
 def test_manifest_rejects_every_obsolete_schema(tmp_path: Path, text: str) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text(text)
+    _write(tmp_path / manifest.MANIFEST_NAME, text)
 
     with pytest.raises(ValueError, match=r"schema.*equal 4"):
         manifest.load(tmp_path)
@@ -864,28 +851,25 @@ def test_manifest_rejects_every_obsolete_schema(tmp_path: Path, text: str) -> No
 
 def test_setup_one_way_migrates_the_final_schema_less_manifest(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
+    _write(
+        tmp_path / manifest.MANIFEST_NAME,
         'version = "0.42.0"\nconfigs = ["ruff"]\n\n[dest]\npython = "."\ntypescript = "."\n',
-        encoding="utf-8",
     )
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    _setup(tmp_path)
+    adopted = _load_manifest(tmp_path)
     assert adopted.version == manifest.adopted_version()
     assert adopted.configs == ("ruff",)
     assert "schema = 4" in (tmp_path / manifest.MANIFEST_NAME).read_text(encoding="utf-8")
 
 
 def test_schema_three_manifest_is_available_to_setup_without_enabling_mobile_tools(tmp_path: Path) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
+    _write(
+        tmp_path / manifest.MANIFEST_NAME,
         'schema = 3\nbundle = "1.2.3"\nprofile = "application"\n'
         '[capabilities]\ndisable = ["ruff"]\n'
         '[dest]\npython = "backend"\ntypescript = "web"\n'
         "[knip]\napplication = true\n",
-        encoding="utf-8",
     )
 
     adopted = manifest.load_for_setup(tmp_path)
@@ -916,22 +900,20 @@ def test_setup_discards_removed_rule_exclusions(
     _python_repo(tmp_path)
     manifest_path = tmp_path / manifest.MANIFEST_NAME
     mobile = ', "swiftformat", "swiftlint", "ktlint", "detekt", "mobile-security"' if schema == 4 else ""
-    manifest_path.write_text(
+    _write(
+        manifest_path,
         f'schema = {schema}\nbundle = "{bundle}"\n'
         f'[capabilities]\ndisable = ["pyright", "typescript", "markdownlint", "shellcheck", "taplo", "yamllint"{mobile}]\n'
         f'[exclude]\npaths = ["generated/**"]\nrules = ["{active}", "{retired}"]\n'
         f'[[exclude.overrides]]\npaths = ["tests/old/**"]\nrules = ["{retired}"]\nreason = "retired"\n'
         f'[[exclude.overrides]]\npaths = ["tests/**"]\nrules = ["{active}", "{retired}"]\n'
         'reason = "mixed"\n',
-        encoding="utf-8",
     )
     if schema == manifest.MANIFEST_SCHEMA:
         with pytest.raises(ValueError, match=f"unknown Standards rule exclusion: {retired}"):
             manifest.load(tmp_path)
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    proc = _setup(tmp_path)
     assert "migrated the manifest to the current schema and rule catalog" in proc.stdout
     migrated = manifest.load(tmp_path)
     assert migrated is not None
@@ -979,7 +961,7 @@ def test_setup_rejects_invalid_exclusions_alongside_removed_rules(
 ) -> None:
     path = tmp_path / manifest.MANIFEST_NAME
     source = f'schema = 4\nbundle = "8.0.0"\n[exclude]\n{exclusions}\n'
-    path.write_text(source, encoding="utf-8")
+    _write(path, source)
 
     with pytest.raises((TypeError, ValueError), match=message):
         manifest.load_for_setup(tmp_path)
@@ -990,7 +972,7 @@ def test_setup_rejects_invalid_exclusions_alongside_removed_rules(
 def test_setup_snapshot_discards_removed_exclusions_without_weakening_strict_load(tmp_path: Path) -> None:
     manifest_path = tmp_path / manifest.MANIFEST_NAME
     original = 'schema = 4\nbundle = "7.32.14"\n[exclude]\nrules = ["python:SARJ449"]\n'
-    manifest_path.write_text(original, encoding="utf-8")
+    _write(manifest_path, original)
 
     migrated = manifest.load_for_setup(tmp_path)
 
@@ -1006,7 +988,7 @@ def test_setup_rejects_unknown_exclusions_without_rewriting_manifest(tmp_path: P
     _python_repo(tmp_path)
     manifest_path = tmp_path / manifest.MANIFEST_NAME
     original = f'schema = {schema}\nbundle = "7.7.0"\n[exclude]\nrules = ["python:SARJ999999"]\n'
-    manifest_path.write_text(original, encoding="utf-8")
+    _write(manifest_path, original)
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -1017,10 +999,9 @@ def test_setup_rejects_unknown_exclusions_without_rewriting_manifest(tmp_path: P
 
 def test_setup_losslessly_rerenders_schema_three_as_schema_four(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    baseline = tmp_path / "diagnostics.json"
-    baseline.write_text("{}\n", encoding="utf-8")
-    manifest_path = tmp_path / manifest.MANIFEST_NAME
-    manifest_path.write_text(
+    _write(tmp_path / "diagnostics.json", "{}\n")
+    manifest_path = _write(
+        tmp_path / manifest.MANIFEST_NAME,
         'schema = 3\nbundle = "1.2.3"\nprofile = "application"\nrule_profile = "all"\n'
         '[capabilities]\ndisable = ["pyright", "typescript", "markdownlint", "shellcheck", "taplo", "yamllint"]\n'
         '[dest]\npython = "."\ntypescript = "."\n'
@@ -1034,12 +1015,9 @@ def test_setup_losslessly_rerenders_schema_three_as_schema_four(tmp_path: Path) 
         "# Consumer repository policy must survive the owned schema migration.\n"
         '[repository]\ncanonical_config_dir = "policy"\n'
         '[[repository.filename_rules]]\nglob = "src/**"\npattern = "^[a-z]+$"\n',
-        encoding="utf-8",
     )
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    proc = _setup(tmp_path)
     migrated = manifest.load(tmp_path)
     assert migrated is not None
     assert "profile" not in tomllib.loads(manifest_path.read_text())
@@ -1062,11 +1040,10 @@ def test_setup_losslessly_rerenders_schema_three_as_schema_four(tmp_path: Path) 
 
 def test_setup_fails_closed_on_unowned_top_level_manifest_scalars(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    path = tmp_path / manifest.MANIFEST_NAME
-    path.write_text(
+    path = _write(
+        tmp_path / manifest.MANIFEST_NAME,
         'schema = 3\nbundle = "1.2.3"\nconsumer_mode = "strict"\n'
         '[capabilities]\ndisable = ["pyright", "typescript", "markdownlint", "shellcheck", "taplo", "yamllint"]\n',
-        encoding="utf-8",
     )
     before = path.read_bytes()
 
@@ -1100,8 +1077,8 @@ def test_swift_defaults_are_language_wide_while_other_mobile_tools_require_mobil
 
 def test_setup_preserves_compatible_policy_from_the_schema_less_manifest(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    manifest_path = tmp_path / manifest.MANIFEST_NAME
-    manifest_path.write_text(
+    manifest_path = _write(
+        tmp_path / manifest.MANIFEST_NAME,
         'version = "0.42.0"\nconfigs = [\n  "ruff",\n]\nprofile = "application"\n\n'
         '[dest]\npython = "."\ntypescript = "."\n\n'
         '[verify]\npaths = ["src"]\n\n'
@@ -1110,14 +1087,10 @@ def test_setup_preserves_compatible_policy_from_the_schema_less_manifest(tmp_pat
         '[[exclude.overrides]]\npaths = ["tests/**"]\nrules = ["python:SARJ012"]\nreason = "legacy fixtures"\n\n'
         "[knip]\napplication = true\n\n"
         '# Keep consumer documentation intact.\n[consumer]\nkeep = true\nnotes = """\nprofile = "application"\n"""\n',
-        encoding="utf-8",
     )
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    _setup(tmp_path)
+    adopted = _load_manifest(tmp_path)
     assert "profile" not in tomllib.loads(manifest_path.read_text())
     consumer = manifest.table_field(manifest.as_table(tomllib.loads(manifest_path.read_text())), "consumer")
     assert consumer["notes"] == 'profile = "application"\n'
@@ -1136,14 +1109,12 @@ def test_setup_preserves_compatible_policy_from_the_schema_less_manifest(tmp_pat
 
 def test_setup_refuses_to_discard_a_schema_less_python_baseline(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    baseline = tmp_path / "python-baseline.json"
-    baseline.write_text('{"src/app.py":{"SARJ012":1}}\n', encoding="utf-8")
-    manifest_path = tmp_path / manifest.MANIFEST_NAME
-    manifest_path.write_text(
+    baseline = _write(tmp_path / "python-baseline.json", '{"src/app.py":{"SARJ012":1}}\n')
+    manifest_path = _write(
+        tmp_path / manifest.MANIFEST_NAME,
         'version = "0.42.0"\nconfigs = ["ruff"]\n\n'
         '[dest]\npython = "."\ntypescript = "."\n\n'
         '[gradual]\npython_baseline = "python-baseline.json"\n',
-        encoding="utf-8",
     )
     before = manifest_path.read_bytes()
 
@@ -1157,16 +1128,15 @@ def test_setup_refuses_to_discard_a_schema_less_python_baseline(tmp_path: Path) 
 
 def test_doctor_repair_uses_the_same_one_way_manifest_migration(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
+    _write(
+        tmp_path / manifest.MANIFEST_NAME,
         'version = "0.42.0"\nconfigs = ["eslint"]\n\n[dest]\npython = "."\ntypescript = "."\n',
-        encoding="utf-8",
     )
 
     proc = _cli("doctor", "--root", str(tmp_path), "--repair", "--no-install")
 
     assert proc.returncode == 0, proc.stderr
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    adopted = _load_manifest(tmp_path)
     assert adopted.version == manifest.adopted_version()
 
 
@@ -1181,7 +1151,7 @@ def test_fix_rejects_an_unadopted_repository_with_setup_guidance(tmp_path: Path)
 
 
 def test_check_preserves_invalid_configuration_exit_status(tmp_path: Path) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text("schema = [", encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, "schema = [")
 
     proc = _cli("--root", str(tmp_path), "check")
 
@@ -1190,7 +1160,7 @@ def test_check_preserves_invalid_configuration_exit_status(tmp_path: Path) -> No
 
 
 def test_doctor_repair_does_not_repeat_the_same_manifest_parse_error(tmp_path: Path) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text("schema = [", encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, "schema = [")
 
     proc = _cli("--root", str(tmp_path), "doctor", "--repair", "--no-install")
 
@@ -1201,7 +1171,7 @@ def test_doctor_repair_does_not_repeat_the_same_manifest_parse_error(tmp_path: P
 def test_setup_does_not_reinterpret_a_versioned_obsolete_schema(tmp_path: Path) -> None:
     _python_repo(tmp_path)
     original = 'schema = 1\nversion = "0.42.0"\nconfigs = ["ruff"]\n'
-    (tmp_path / manifest.MANIFEST_NAME).write_text(original, encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, original)
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -1212,7 +1182,7 @@ def test_setup_does_not_reinterpret_a_versioned_obsolete_schema(tmp_path: Path) 
 @pytest.mark.parametrize("field", ["version", "configs", "gradual"])
 def test_schema_three_rejects_removed_fields(tmp_path: Path, field: str) -> None:
     suffix = '[gradual]\npython_baseline = "baseline.json"\n' if field == "gradual" else f'{field} = "removed"\n'
-    (tmp_path / manifest.MANIFEST_NAME).write_text(f'schema = 3\nbundle = "1.2.3"\n{suffix}')
+    _write(tmp_path / manifest.MANIFEST_NAME, f'schema = 3\nbundle = "1.2.3"\n{suffix}')
 
     with pytest.raises(ValueError, match=f"removed manifest fields: {field}"):
         manifest.load_for_setup(tmp_path)
@@ -1234,7 +1204,7 @@ def test_config_set_follows_the_detected_ecosystems(
 
 def test_doctor_respects_the_manifests_config_set(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     assert not (tmp_path / "eslint.strict.mjs").exists()
 
     proc = _cli("--root", str(tmp_path), "doctor")
@@ -1244,7 +1214,7 @@ def test_doctor_respects_the_manifests_config_set(tmp_path: Path) -> None:
 
 def test_doctor_fails_when_a_synced_config_is_edited(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     with (tmp_path / ".ruff-strict.toml").open("a") as handle:
         handle.write("\n# local edit\n")
 
@@ -1255,7 +1225,7 @@ def test_doctor_fails_when_a_synced_config_is_edited(tmp_path: Path) -> None:
 
 def test_doctor_fails_when_the_basedpyright_companion_is_edited(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     with (tmp_path / ".basedpyright-strict.json").open("a") as handle:
         handle.write("\n// local edit\n")
 
@@ -1267,8 +1237,8 @@ def test_doctor_fails_when_the_basedpyright_companion_is_edited(tmp_path: Path) 
 
 def test_doctor_fails_when_the_syncpack_companion_is_edited(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
-    (tmp_path / "syncpack.strict.mts").write_text("export default {};\n")
+    _setup(tmp_path)
+    _write(tmp_path / "syncpack.strict.mts", "export default {};\n")
 
     proc = _cli("--root", str(tmp_path), "doctor")
     assert proc.returncode == 1
@@ -1290,8 +1260,7 @@ def test_setup_accepts_several_configs(tmp_path: Path) -> None:
 
 def test_init_writes_the_whole_python_wiring(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
 
     assert (tmp_path / ".ruff-strict.toml").is_file()
     assert (tmp_path / ".pyright-strict.json").is_file()
@@ -1306,11 +1275,9 @@ def test_init_writes_the_whole_python_wiring(tmp_path: Path) -> None:
 
 def test_init_wires_an_empty_pyright_config(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    (tmp_path / "pyrightconfig.json").write_text("{}\n", encoding="utf-8")
+    _write(tmp_path / "pyrightconfig.json", "{}\n")
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
     assert json.loads((tmp_path / "pyrightconfig.json").read_text()) == {
         "extends": ".basedpyright-strict.json",
         "pythonVersion": "3.14",
@@ -1321,10 +1288,7 @@ def test_init_wires_an_empty_pyright_config(tmp_path: Path) -> None:
 def test_init_refuses_a_pyproject_pyright_authority_that_cannot_extend_json(tmp_path: Path, table: str) -> None:
     _python_repo(tmp_path)
     pyproject = tmp_path / "pyproject.toml"
-    pyproject.write_text(
-        f'{pyproject.read_text(encoding="utf-8")}\n[tool.{table}]\nextends = ".pyright-strict.json"\n',
-        encoding="utf-8",
-    )
+    _write(pyproject, f'{pyproject.read_text(encoding="utf-8")}\n[tool.{table}]\nextends = ".pyright-strict.json"\n')
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -1337,7 +1301,7 @@ def test_init_refuses_to_replace_an_existing_pyright_parent(tmp_path: Path) -> N
     _python_repo(tmp_path)
     config = tmp_path / "pyrightconfig.json"
     original = '{"extends": "./company-pyright.json"}\n'
-    config.write_text(original, encoding="utf-8")
+    _write(config, original)
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -1351,7 +1315,7 @@ def test_init_refuses_to_create_a_competing_config_beside_pyright_jsonc(tmp_path
     _python_repo(tmp_path)
     config = tmp_path / "pyrightconfig.jsonc"
     original = '{ /* keep this comment */ "typeCheckingMode": "strict" }\n'
-    config.write_text(original, encoding="utf-8")
+    _write(config, original)
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -1368,11 +1332,11 @@ def test_init_refuses_to_create_a_competing_config_beside_pyright_jsonc(tmp_path
 def test_init_rejects_a_consumer_outside_the_python314_policy_floor(tmp_path: Path, requires_python: str) -> None:
     _python_repo(tmp_path)
     pyproject = tmp_path / "pyproject.toml"
-    pyproject.write_text(
+    _write(
+        pyproject,
         pyproject.read_text(encoding="utf-8").replace(
             'requires-python = ">=3.14"', f'requires-python = "{requires_python}"'
         ),
-        encoding="utf-8",
     )
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
@@ -1390,10 +1354,8 @@ def test_setup_adopts_python315_without_changing_the_shared_314_floor(tmp_path: 
     text = pyproject.read_text(encoding="utf-8").replace('">=3.14"', '">=3.15,<3.16"')
     if existing:
         text += '\n[tool.ruff]\nextend = ".ruff-strict.toml"\ntarget-version = "py314"\n'
-        (tmp_path / "pyrightconfig.json").write_text(
-            '{"extends": ".basedpyright-strict.json", "pythonVersion": "3.14"}\n', encoding="utf-8"
-        )
-    pyproject.write_text(text, encoding="utf-8")
+        _write(tmp_path / "pyrightconfig.json", '{"extends": ".basedpyright-strict.json", "pythonVersion": "3.14"}\n')
+    _write(pyproject, text)
 
     result = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -1411,10 +1373,7 @@ def test_setup_adopts_python315_without_changing_the_shared_314_floor(tmp_path: 
 def test_init_rejects_a_python_project_without_requires_python(tmp_path: Path) -> None:
     _python_repo(tmp_path)
     pyproject = tmp_path / "pyproject.toml"
-    pyproject.write_text(
-        pyproject.read_text(encoding="utf-8").replace('requires-python = ">=3.14"\n', ""),
-        encoding="utf-8",
-    )
+    _write(pyproject, pyproject.read_text(encoding="utf-8").replace('requires-python = ">=3.14"\n', ""))
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -1424,8 +1383,7 @@ def test_init_rejects_a_python_project_without_requires_python(tmp_path: Path) -
 
 def test_init_migrates_the_legacy_pyright_parent_idempotently(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    config = tmp_path / "pyrightconfig.json"
-    config.write_text('{"extends": ".pyright-strict.json", "include": ["src"]}\n', encoding="utf-8")
+    config = _write(tmp_path / "pyrightconfig.json", '{"extends": ".pyright-strict.json", "include": ["src"]}\n')
 
     first = _cli("--root", str(tmp_path), "setup", "--no-install")
     second = _cli("--root", str(tmp_path), "setup", "--no-install")
@@ -1441,11 +1399,9 @@ def test_init_migrates_the_legacy_pyright_parent_idempotently(tmp_path: Path) ->
 
 def test_legacy_setup_profile_selects_canonical_artifacts(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    proc = _cli("--root", str(tmp_path), "setup", "--profile", "application", "--no-install")
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path, "--profile", "application")
 
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    _load_manifest(tmp_path)
     assert "profile" not in tomllib.loads((tmp_path / manifest.MANIFEST_NAME).read_text())
     expected = CONFIGS_DIR / "ruff.strict.toml"
     assert (
@@ -1462,8 +1418,7 @@ def test_setup_explicit_configs_update_manifest_without_losing_exclusions(tmp_pa
     second = _cli("--root", str(tmp_path), "setup", "--config", "typescript", "--no-install")
 
     assert second.returncode == 0, second.stderr
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    adopted = _load_manifest(tmp_path)
     assert adopted.configs == ("typescript",)
     assert adopted.excluded_paths == ("generated/**",)
     assert (tmp_path / "oxlint.strict.mts").is_file()
@@ -1474,8 +1429,7 @@ def test_setup_preserves_every_supported_manifest_policy_section(tmp_path: Path)
     first = _cli("--root", str(tmp_path), "setup", "--config", "markdownlint", "--no-install")
     assert first.returncode == 0, first.stderr
     path = tmp_path / manifest.MANIFEST_NAME
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    adopted = _load_manifest(tmp_path)
     current = replace(
         adopted,
         durable_artifacts=("evidence/**",),
@@ -1483,18 +1437,17 @@ def test_setup_preserves_every_supported_manifest_policy_section(tmp_path: Path)
         terraform_guard_contracts=".sarj-terraform-guards.json",
         terraform_module_summaries=True,
     ).render()
-    path.write_text(
+    _write(
+        path,
         f'{current}\n[text]\nexclude = ["templates/**"]\n\n[doctor]\nexclude = ["tests/fixtures/**"]\n'
         '\n[baseline]\ndiagnostics = "quality/diagnostics.json"\n'
         '\n[ci]\nbootstrap = ["yarn generate"]\n',
-        encoding="utf-8",
     )
 
     second = _cli("--root", str(tmp_path), "setup", "--config", "typescript", "--no-install")
 
     assert second.returncode == 0, second.stderr
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    adopted = _load_manifest(tmp_path)
     assert adopted.durable_artifacts == ("evidence/**",)
     assert adopted.text_excluded_paths == ("templates/**",)
     assert adopted.doctor_excluded_paths == ("tests/fixtures/**",)
@@ -1507,7 +1460,7 @@ def test_setup_preserves_every_supported_manifest_policy_section(tmp_path: Path)
 
 def test_sync_uses_canonical_config_with_legacy_profile(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--profile", "application", "--no-install").returncode == 0
+    _setup(tmp_path, "--profile", "application")
     assert (
         (tmp_path / "oxlint.strict.mts").read_bytes() == OXLINT_STRICT.read_bytes()
     )  # sarj-noqa: SARJ402 -- generated config bytes are the adoption contract
@@ -1518,9 +1471,8 @@ def test_sync_uses_canonical_config_with_legacy_profile(tmp_path: Path) -> None:
 def test_all_adopted_ruff_configs_reject_preferred_stack_import(tmp_path: Path, profile: str) -> None:
     pytest.importorskip("ruff", reason="ruff not installed in this env")
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--profile", profile, "--no-install").returncode == 0
-    probe = tmp_path / "probe.py"
-    probe.write_text("import argparse\n")
+    _setup(tmp_path, "--profile", profile)
+    probe = _write(tmp_path / "probe.py", "import argparse\n")
 
     proc = subprocess.run(
         [sys.executable, "-m", "ruff", "check", "--no-cache", str(probe)],
@@ -1542,13 +1494,13 @@ def test_adopted_ruff_uses_the_python314_target_for_str_enum_modernization(
 ) -> None:
     pytest.importorskip("ruff", reason="ruff not installed in this env")
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--profile", profile, "--no-install").returncode == 0
+    _setup(tmp_path, "--profile", profile)
     package = tmp_path / "src" / "app"
     package.mkdir()
     (package / "__init__.py").touch()
-    (package / "status.py").write_text(
+    _write(
+        package / "status.py",
         'from enum import Enum\n\n\nclass Status(str, Enum):\n    ACTIVE = "active"\n    INACTIVE = "inactive"\n',
-        encoding="utf-8",
     )
 
     proc = subprocess.run(
@@ -1581,9 +1533,7 @@ def test_init_no_install_prints_every_skipped_setup_command(tmp_path: Path) -> N
     _python_repo(tmp_path)
     (tmp_path / ".git").mkdir()
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    proc = _setup(tmp_path)
     assert "dependency and hook installation was skipped" in proc.stdout
     assert "uv add --dev" not in proc.stdout
     assert "pre-commit install" in proc.stdout
@@ -1593,7 +1543,7 @@ def test_init_no_install_prints_every_skipped_setup_command(tmp_path: Path) -> N
 
 def test_inspect_reports_detected_adoption(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
 
     parsed: object = json.loads(lifecycle.inspection_json(tmp_path))  # pyright: ignore[reportAny] -- untyped stdlib boundary
     inspected = manifest.as_table(parsed)
@@ -1605,8 +1555,7 @@ def test_inspect_reports_detected_adoption(tmp_path: Path) -> None:
 
 def test_init_writes_a_typescript_entrypoint_with_an_override_seam(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
 
     entrypoint = (tmp_path / "oxlint.config.mts").read_text()
     assert 'import { createConfig, ignorePatterns } from "./oxlint.strict.mts"' in entrypoint
@@ -1633,21 +1582,22 @@ def test_init_writes_a_typescript_entrypoint_with_an_override_seam(tmp_path: Pat
     assert "repository/artifacts/untyped-javascript" not in repository.get("enabled_rules", [])
     assert "javascript" not in repository
     before = (tmp_path / "oxlint.config.mts").read_bytes()
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     assert (tmp_path / "oxlint.config.mts").read_bytes() == before
     assert not list(tmp_path.glob("eslint.*"))
 
 
 def test_syncpack_preset_drift_is_detected_and_repaired_without_replacing_local_groups(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
-    consumer = tmp_path / ".syncpackrc.ts"
-    consumer.write_text('import strict from "./syncpack.strict.mts";\nexport default strict;\n')
+    consumer = _write(
+        tmp_path / ".syncpackrc.ts", 'import strict from "./syncpack.strict.mts";\nexport default strict;\n'
+    )
     original = consumer.read_bytes()
     plan = service.plan_sync(tmp_path, configs=("typescript",))
     assert service.apply_sync(plan, force=True).status == 0
     shared = tmp_path / "syncpack.strict.mts"
     assert shared.read_bytes() == (CONFIGS_DIR / "syncpack.strict.mts").read_bytes()
-    shared.write_text("export default {};\n")
+    _write(shared, "export default {};\n")
     assert service.apply_sync(plan, check=True).status == 1
     assert service.apply_sync(plan, force=True).status == 0
     assert service.apply_sync(plan, check=True).status == 0
@@ -1667,7 +1617,8 @@ def test_syncpack_preset_drift_is_detected_and_repaired_without_replacing_local_
 def test_syncpack_native_policy_preserves_boundaries_and_rejects_version_drift(
     tmp_path: Path, root_fields: dict[str, JsonValue], workspace_fields: dict[str, JsonValue], status: int
 ) -> None:
-    (tmp_path / "package.json").write_text(
+    _write(
+        tmp_path / "package.json",
         json.dumps(
             {
                 "name": "root",
@@ -1677,13 +1628,12 @@ def test_syncpack_native_policy_preserves_boundaries_and_rejects_version_drift(
                 "workspaces": ["packages/*"],
                 **root_fields,
             }
-        )
+        ),
     )
     workspace = tmp_path / "packages/example"
-    workspace.mkdir(parents=True)
-    (workspace / "package.json").write_text(json.dumps({"name": "workspace", "version": "1.0.0", **workspace_fields}))
+    _write(workspace / "package.json", json.dumps({"name": "workspace", "version": "1.0.0", **workspace_fields}))
     shutil.copyfile(CONFIGS_DIR / "syncpack.strict.mts", tmp_path / "syncpack.strict.mts")
-    (tmp_path / ".syncpackrc.ts").write_text('import strict from "./syncpack.strict.mts";\nexport default strict;\n')
+    _write(tmp_path / ".syncpackrc.ts", 'import strict from "./syncpack.strict.mts";\nexport default strict;\n')
     command = REPO_ROOT / "packages/typescript/node_modules/.bin/syncpack"
     result = subprocess.run(
         [str(command), "lint", "--no-ansi"], cwd=tmp_path, check=False, capture_output=True, text=True, timeout=30
@@ -1698,7 +1648,7 @@ def test_generated_typescript_entrypoint_is_compiler_checked(tmp_path: Path) -> 
         pytest.skip("requires the repository's locked tsrs and Oxlint")
     _typescript_repo(tmp_path)
     (tmp_path / "node_modules").symlink_to(modules, target_is_directory=True)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     assert (tmp_path / "oxlint.strict.mts").read_bytes() == OXLINT_STRICT.read_bytes()
     entrypoint = tmp_path / "oxlint.config.mts"
     before = entrypoint.read_text(encoding="utf-8")
@@ -1727,7 +1677,7 @@ def test_generated_typescript_entrypoint_is_compiler_checked(tmp_path: Path) -> 
         before.replace("createConfig()", 'createConfig({ testFrameworks: ["jest"] })'),
     ):
         assert rejected != before
-        entrypoint.write_text(rejected, encoding="utf-8")
+        _write(entrypoint, rejected)
         invalid = subprocess.run(command, cwd=tmp_path, capture_output=True, text=True, check=False, timeout=60)
         assert invalid.returncode != 0, "the entrypoint and the preset factory options must keep their types"
 
@@ -1746,8 +1696,8 @@ def test_init_gives_a_typescript_repo_everything_npm_needs(tmp_path: Path) -> No
 def test_setup_converges_peers_duplicated_across_dependency_sections(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
     peers = manifest.typescript_peers()
-    package_path = tmp_path / "package.json"
-    package_path.write_text(
+    package_path = _write(
+        tmp_path / "package.json",
         json.dumps(
             {
                 "name": "web",
@@ -1759,12 +1709,9 @@ def test_setup_converges_peers_duplicated_across_dependency_sections(tmp_path: P
                 "devDependencies": {"@sarj/eslint-plugin": "8.0.0", "oxlint": "8.0.0", "test-only": "1.0.0"},
             }
         ),
-        encoding="utf-8",
     )
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
     parsed: object = json.loads(package_path.read_text(encoding="utf-8"))  # pyright: ignore[reportAny] -- inspect the stdlib decoder's untyped JSON payload before asserting the serialized contract.
     package = manifest.as_table(parsed)
     runtime = manifest.table_field(package, "dependencies")
@@ -1775,7 +1722,7 @@ def test_setup_converges_peers_duplicated_across_dependency_sections(tmp_path: P
     assert "@sarj/eslint-plugin" not in development
     assert "oxlint" not in development
     assert development["test-only"] == "1.0.0"
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -1816,7 +1763,7 @@ def test_setup_refuses_to_major_bump_lint_tooling_in_runtime_dependencies(tmp_pa
             "dependencies": {"oxlint": "^0.0.0", "runtime": "1.0.0"},
         }
     )
-    package_path.write_text(original, encoding="utf-8")
+    _write(package_path, original)
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -1833,38 +1780,30 @@ def test_setup_conservatively_excludes_detected_generated_python_clients(tmp_pat
 
     platform = python / "platform_client"
     package = platform / "platform_client"
-    package.mkdir(parents=True)
-    (package / "client.py").write_text("CLIENT = object()\n", encoding="utf-8")
-    (platform / "codegen.config.yml").write_text("package_name_override: platform_client\n", encoding="utf-8")
-    (platform / "generate.py").write_text("# invokes openapi-python-client\n", encoding="utf-8")
-    (platform / "pyproject.toml").write_text(
+    _write(package / "client.py", "CLIENT = object()\n")
+    _write(platform / "codegen.config.yml", "package_name_override: platform_client\n")
+    _write(platform / "generate.py", "# invokes openapi-python-client\n")
+    _write(
+        platform / "pyproject.toml",
         '[project]\nname = "platform-client"\ndescription = "Generated API client"\n'
         '[tool.hatch.build.targets.wheel]\npackages = ["platform_client"]\n',
-        encoding="utf-8",
     )
 
     sdk = python / "sdk"
-    generated_source = sdk / "src" / "sdk" / "client.py"
-    generated_source.parent.mkdir(parents=True)
-    generated_source.write_text(
-        '"""Code generated by Speakeasy (https://speakeasy.com). DO NOT EDIT."""\n', encoding="utf-8"
+    _write(
+        sdk / "src" / "sdk" / "client.py", '"""Code generated by Speakeasy (https://speakeasy.com). DO NOT EDIT."""\n'
     )
-    (sdk / ".speakeasy").mkdir()
-    (sdk / ".speakeasy" / "gen.yaml").write_text("configVersion: 2.0.0\n", encoding="utf-8")
-    (sdk / "pyproject.toml").write_text('[project]\nname = "sdk"\n', encoding="utf-8")
+    _write(sdk / ".speakeasy" / "gen.yaml", "configVersion: 2.0.0\n")
+    _write(sdk / "pyproject.toml", '[project]\nname = "sdk"\n')
 
     manual = python / "manual_sdk"
     (manual / "src" / "manual_sdk").mkdir(parents=True)
-    (manual / ".speakeasy").mkdir()
-    (manual / ".speakeasy" / "gen.yaml").write_text("configVersion: 2.0.0\n", encoding="utf-8")
-    (manual / "src" / "manual_sdk" / "client.py").write_text("# maintained by hand\n", encoding="utf-8")
-    (manual / "pyproject.toml").write_text('[project]\nname = "manual-sdk"\n', encoding="utf-8")
+    _write(manual / ".speakeasy" / "gen.yaml", "configVersion: 2.0.0\n")
+    _write(manual / "src" / "manual_sdk" / "client.py", "# maintained by hand\n")
+    _write(manual / "pyproject.toml", '[project]\nname = "manual-sdk"\n')
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    _setup(tmp_path)
+    adopted = _load_manifest(tmp_path)
     assert adopted.excluded_paths == (
         "python/platform_client/platform_client/**",
         "python/sdk/**",
@@ -1895,9 +1834,7 @@ def test_ci_snippet_for_a_typescript_repo_does_not_require_a_python_project(
 
 def test_generated_ci_base_expression_passes_native_actionlint(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    workflow = tmp_path / ".github" / "workflows" / "standards.yml"
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text(scaffold.github_ci_workflow(tmp_path), encoding="utf-8")
+    workflow = _write(tmp_path / ".github" / "workflows" / "standards.yml", scaffold.github_ci_workflow(tmp_path))
     actionlint = shutil.which("actionlint")
     assert actionlint is not None, "native actionlint is required for generated workflow validation"
     completed = subprocess.run(
@@ -1930,21 +1867,21 @@ def test_generated_ci_initial_push_keeps_native_baseline_boundaries(
     expected_baselined: int,
 ) -> None:
     _python_repo(tmp_path)
-    (tmp_path / "app.py").write_text("logger.info('inherited', token=token)\n", encoding="utf-8")
+    _write(tmp_path / "app.py", "logger.info('inherited', token=token)\n")
     adopted = manifest.Manifest(
         __version__, (), ".", ".", hook_manager="none", diagnostic_baseline="diagnostic-baseline.json"
     )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
     report = api.Standards(tmp_path).analyze(["app.py"], mode=api.AnalysisMode.RAW, rules=["python:no-secret-in-log"])
     assert len(report.diagnostics) == 1
-    (tmp_path / "diagnostic-baseline.json").write_text(
+    _write(
+        tmp_path / "diagnostic-baseline.json",
         baseline.render(
             report.diagnostics,
             bundle_version=__version__,
             consumer_base_sha="0" * 40,
             catalog_digest=baseline.bundled_catalog_digest(),
         ),
-        encoding="utf-8",
     )
     for arguments in (
         ("init", "-q"),
@@ -1982,8 +1919,8 @@ def test_generated_ci_initial_push_keeps_native_baseline_boundaries(
     environment = credential_free_environment()
     environment["GITHUB_EVENT_NAME"] = event
     selected = {"zero": "0" * 40, "head": head, "malformed": "not-a-commit", "missing": None}[base_kind]
-    event_file = tmp_path / "github-event.json"
-    event_file.write_text(
+    event_file = _write(
+        tmp_path / "github-event.json",
         json.dumps(
             {
                 "push": {"created": created == "true", "before": selected},
@@ -1992,7 +1929,6 @@ def test_generated_ci_initial_push_keeps_native_baseline_boundaries(
                 "workflow_dispatch": {},
             }[event]
         ),
-        encoding="utf-8",
     )
     environment["GITHUB_EVENT_PATH"] = str(event_file)
     # GitHub resolves the declarative expression before launching the native command.
@@ -2017,15 +1953,13 @@ def test_generated_ci_initial_push_keeps_native_baseline_boundaries(
 
 
 def test_setup_repairs_an_outdated_managed_yarn_workflow(tmp_path: Path) -> None:
-    package = _typescript_repo(tmp_path) / "package.json"
-    package.write_text('{"name":"web","private":true,"packageManager":"yarn@4.15.0"}\n', encoding="utf-8")
-    (tmp_path / "yarn.lock").write_text("__metadata:\n  version: 8\n", encoding="utf-8")
+    _write(
+        _typescript_repo(tmp_path) / "package.json", '{"name":"web","private":true,"packageManager":"yarn@4.15.0"}\n'
+    )
+    _write(tmp_path / "yarn.lock", "__metadata:\n  version: 8\n")
     first = _cli("--root", str(tmp_path), "setup", "--no-install")
     workflow = tmp_path / ".github" / "workflows" / "standards.yml"
-    workflow.write_text(
-        workflow.read_text(encoding="utf-8").replace("--mode=skip-build", "--mode=skip-builds"),
-        encoding="utf-8",
-    )
+    _write(workflow, workflow.read_text(encoding="utf-8").replace("--mode=skip-build", "--mode=skip-builds"))
 
     second = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -2052,7 +1986,7 @@ def test_nested_python_project_uses_the_same_isolated_launcher(tmp_path: Path) -
 
 def test_init_is_idempotent(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     before = (tmp_path / "pyproject.toml").read_text()
 
     second = _cli("--root", str(tmp_path), "setup", "--no-install")
@@ -2063,16 +1997,14 @@ def test_init_is_idempotent(tmp_path: Path) -> None:
 
 def test_init_dry_run_writes_nothing(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    proc = _cli("--root", str(tmp_path), "setup", "--dry-run", "--no-install")
-    assert proc.returncode == 0
+    proc = _setup(tmp_path, "--dry-run")
     assert "would write" in proc.stdout
     assert not (tmp_path / ".ruff-strict.toml").exists()
     assert not (tmp_path / manifest.MANIFEST_NAME).exists()
 
 
 def test_init_on_an_empty_directory_adopts_repository_wide_policy(tmp_path: Path) -> None:
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-    assert proc.returncode == 0, proc.stderr
+    proc = _setup(tmp_path)
     assert "adopting repository-wide policy" in proc.stdout
     assert (tmp_path / ".repo-standards" / "repository.toml").is_file()
     assert (tmp_path / ".pre-commit-config.yaml").is_file()
@@ -2085,16 +2017,14 @@ def test_init_on_an_empty_directory_adopts_repository_wide_policy(tmp_path: Path
 
 
 def test_commit_policy_only_preserves_existing_language_tooling_and_lefthook_jobs(tmp_path: Path) -> None:
-    pyproject = tmp_path / "pyproject.toml"
-    pyproject.write_text("[tool.pyright]\nextends = 'custom.json'\n", encoding="utf-8")
-    package = tmp_path / "package.json"
-    package.write_text('{"devDependencies":{"eslint":"1.0.0"}}\n', encoding="utf-8")
+    pyproject = _write(tmp_path / "pyproject.toml", "[tool.pyright]\nextends = 'custom.json'\n")
+    package = _write(tmp_path / "package.json", '{"devDependencies":{"eslint":"1.0.0"}}\n')
     lefthook = tmp_path / "lefthook.yml"
     original_lefthook = (
         "pre-commit:\n  commands:\n    consumer:\n      run: custom-check\n"
         "pre-push:\n  commands:\n    consumer:\n      run: custom-push\n"
     )
-    lefthook.write_text(original_lefthook, encoding="utf-8")
+    _write(lefthook, original_lefthook)
 
     first = _cli(
         "--root",
@@ -2177,8 +2107,7 @@ def test_init_adopts_shared_configs_without_an_ecosystem(tmp_path: Path) -> None
     )
 
     assert proc.returncode == 0, proc.stderr
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    adopted = _load_manifest(tmp_path)
     assert adopted.configs == ("markdownlint", "taplo", "yamllint")
     assert (tmp_path / ".markdownlint.yaml").is_file()
     assert (tmp_path / ".taplo.toml").is_file()
@@ -2210,7 +2139,7 @@ def test_init_rejects_mobile_config_in_an_unrelated_python_project(tmp_path: Pat
 
 def test_generated_precommit_block_carries_no_rev(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     generated = (tmp_path / ".pre-commit-config.yaml").read_text()
     assert "rev:" not in generated
     assert "repo: local" in generated
@@ -2229,9 +2158,10 @@ def test_generated_precommit_block_carries_no_rev(tmp_path: Path) -> None:
 def test_setup_migrates_a_repository_manifest_without_explicit_commit_message_config(
     tmp_path: Path,
 ) -> None:
-    path = tmp_path / ".repo-standards" / "repository.toml"
-    path.parent.mkdir()
-    path.write_text('schema_version = 5\nrepository_id = "example"\ncomponents = []\n')
+    path = _write(
+        tmp_path / ".repo-standards" / "repository.toml",
+        'schema_version = 5\nrepository_id = "example"\ncomponents = []\n',
+    )
 
     result = _cli("--root", str(tmp_path), "setup", "--commit-policy-only", "--no-install")
 
@@ -2240,12 +2170,10 @@ def test_setup_migrates_a_repository_manifest_without_explicit_commit_message_co
 
 
 def test_setup_migrates_a_versioned_repository_manifest(tmp_path: Path) -> None:
-    path = tmp_path / ".repo-standards" / "repository.toml"
-    path.parent.mkdir()
-    path.write_text(
+    path = _write(
+        tmp_path / ".repo-standards" / "repository.toml",
         'schema_version = 6 # retired\nrepository_id = "example"\ncomponents = []\n'
         '[commit_message]\nenforcement = "strict"\n',
-        encoding="utf-8",
     )
 
     first = _cli("--root", str(tmp_path), "setup", "--commit-policy-only", "--no-install")
@@ -2260,16 +2188,16 @@ def test_setup_migrates_a_versioned_repository_manifest(tmp_path: Path) -> None:
 
 def test_doctor_reports_a_duplicate_direct_repo_standards_hook(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(
+    _write(
+        config,
         config.read_text(encoding="utf-8")
         + "\n  - repo: https://github.com/sarj-ai/repo-standards\n"
         + "    rev: 0123456789abcdef0123456789abcdef01234567\n"
         + "    hooks:\n"
         + "      - id: repo-standards-check\n"
         + "        entry: repo-standards check . --staged\n",
-        encoding="utf-8",
     )
 
     result = _cli("--root", str(tmp_path), "doctor")
@@ -2280,7 +2208,7 @@ def test_doctor_reports_a_duplicate_direct_repo_standards_hook(tmp_path: Path) -
 
 def test_doctor_requires_the_managed_repository_manifest(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     (tmp_path / ".repo-standards" / "repository.toml").unlink()
 
     result = _cli("--root", str(tmp_path), "doctor")
@@ -2290,17 +2218,16 @@ def test_doctor_requires_the_managed_repository_manifest(tmp_path: Path) -> None
 
 
 def test_duplicate_repository_check_detection_uses_command_semantics(tmp_path: Path) -> None:
-    (tmp_path / "lefthook.yml").write_text(
-        "pre-commit:\n  commands:\n    repository:\n      run: make check-repo-standards\n",
-        encoding="utf-8",
+    _write(
+        tmp_path / "lefthook.yml", "pre-commit:\n  commands:\n    repository:\n      run: make check-repo-standards\n"
     )
 
     assert adoption_hooks.runs_direct_repo_standards_check(tmp_path)
 
     (tmp_path / "lefthook.yml").unlink()
-    (tmp_path / ".pre-commit-config.yaml").write_text(
+    _write(
+        tmp_path / ".pre-commit-config.yaml",
         "repos:\n  - repo: local\n    hooks:\n      - id: repo-standards-check\n        entry: unrelated-command\n",
-        encoding="utf-8",
     )
 
     assert not adoption_hooks.runs_direct_repo_standards_check(tmp_path)
@@ -2308,14 +2235,13 @@ def test_duplicate_repository_check_detection_uses_command_semantics(tmp_path: P
 
 def test_setup_replaces_the_canonical_direct_repo_standards_hook(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(
+    config = _write(
+        tmp_path / ".pre-commit-config.yaml",
         "repos:\n"
         "  - repo: https://github.com/sarj-ai/repo-standards\n"
         "    rev: 0123456789abcdef0123456789abcdef01234567\n"
         "    hooks:\n"
         "      - id: repo-standards-check\n",
-        encoding="utf-8",
     )
 
     result = _cli("--root", str(tmp_path), "setup", "--no-install")
@@ -2330,12 +2256,9 @@ def test_setup_replaces_the_canonical_direct_repo_standards_hook(tmp_path: Path)
 @pytest.mark.parametrize("heading", ["repos: []\n", "repos: [] # keep this comment\n"])
 def test_init_opens_an_inline_empty_precommit_repo_list(tmp_path: Path, heading: str) -> None:
     _python_repo(tmp_path)
-    config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(heading, encoding="utf-8")
+    config = _write(tmp_path / ".pre-commit-config.yaml", heading)
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
     updated = config.read_text(encoding="utf-8")
     assert "repos: []" not in updated
     assert "id: sarj-standards-check" in updated
@@ -2345,16 +2268,14 @@ def test_init_opens_an_inline_empty_precommit_repo_list(tmp_path: Path, heading:
 
 def test_init_preserves_an_existing_lefthook_manager(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    (tmp_path / "lefthook.yml").write_text(
-        "pre-commit:\n  commands:\n    standards:\n      run: sarj-standards check --staged\n", encoding="utf-8"
+    _write(
+        tmp_path / "lefthook.yml",
+        "pre-commit:\n  commands:\n    standards:\n      run: sarj-standards check --staged\n",
     )
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
     assert not (tmp_path / ".pre-commit-config.yaml").exists()
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    adopted = _load_manifest(tmp_path)
     assert adopted.hook_manager == "lefthook"
     assert adoption_hooks.lefthook_runs_commit_message_check(tmp_path)
 
@@ -2367,14 +2288,11 @@ def test_init_preserves_existing_lefthook_commit_message_commands(tmp_path: Path
         if layout == "commands"
         else "  jobs:\n    - name: consumer\n      run: consumer-lint {1}\n"
     )
-    (tmp_path / "lefthook.yml").write_text(
-        "pre-commit:\n  commands:\n    consumer:\n      run: true\ncommit-msg:\n" + existing,
-        encoding="utf-8",
+    _write(
+        tmp_path / "lefthook.yml", "pre-commit:\n  commands:\n    consumer:\n      run: true\ncommit-msg:\n" + existing
     )
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
     updated = (tmp_path / "lefthook.yml").read_text(encoding="utf-8")
     assert "consumer-lint {1}" in updated
     assert updated.count('code-standards commit-message "{1}"') == 1
@@ -2383,10 +2301,11 @@ def test_init_preserves_existing_lefthook_commit_message_commands(tmp_path: Path
 
 def test_switching_to_lefthook_retires_only_the_generated_precommit_hook(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     config = tmp_path / ".pre-commit-config.yaml"
     original = config.read_text(encoding="utf-8")
-    config.write_text(
+    _write(
+        config,
         original.replace(
             "      - id: sarj-standards-check\n",
             "      - id: keep-consumer-hook\n"
@@ -2395,16 +2314,10 @@ def test_switching_to_lefthook_retires_only_the_generated_precommit_hook(tmp_pat
             "        language: system\n"
             "      - id: sarj-standards-check\n",
         ),
-        encoding="utf-8",
     )
-    (tmp_path / "lefthook.yml").write_text(
-        "pre-commit:\n  jobs:\n    - name: consumer\n      run: true\n",
-        encoding="utf-8",
-    )
+    _write(tmp_path / "lefthook.yml", "pre-commit:\n  jobs:\n    - name: consumer\n      run: true\n")
 
-    proc = _cli("--root", str(tmp_path), "setup", "--hooks", "lefthook", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path, "--hooks", "lefthook")
     updated = config.read_text(encoding="utf-8")
     assert "id: keep-consumer-hook" in updated
     assert "id: sarj-standards-check" not in updated
@@ -2412,27 +2325,23 @@ def test_switching_to_lefthook_retires_only_the_generated_precommit_hook(tmp_pat
     assert "id: repo-standards-commit-message" not in updated
     assert adoption_hooks.lefthook_runs_staged_check(tmp_path)
     assert adoption_hooks.lefthook_runs_commit_message_check(tmp_path)
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    adopted = _load_manifest(tmp_path)
     assert adopted.hook_manager == "lefthook"
     assert not [finding for finding in doctor.diagnose(tmp_path) if finding.id == "doctor.hooks.manager-conflict"]
 
 
 def test_switching_to_lefthook_refuses_a_customized_generated_precommit_hook(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(
+    _write(
+        config,
         config.read_text(encoding="utf-8").replace(
             "        stages: [pre-commit]\n",
             "        stages: [pre-commit]\n        args: [--consumer-scope]\n",
         ),
-        encoding="utf-8",
     )
-    (tmp_path / "lefthook.yml").write_text(
-        "pre-commit:\n  jobs:\n    - name: consumer\n      run: true\n",
-        encoding="utf-8",
-    )
+    _write(tmp_path / "lefthook.yml", "pre-commit:\n  jobs:\n    - name: consumer\n      run: true\n")
 
     proc = _cli("--root", str(tmp_path), "setup", "--hooks", "lefthook", "--no-install")
 
@@ -2443,15 +2352,13 @@ def test_switching_to_lefthook_refuses_a_customized_generated_precommit_hook(tmp
 
 def test_init_accepts_a_runner_wrapped_lefthook_command(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    (tmp_path / "lefthook.yml").write_text(
+    _write(
+        tmp_path / "lefthook.yml",
         "pre-commit:\n  commands:\n    standards:\n"
         "      run: uv run --frozen sarj-standards check --staged -- {staged_files}\n",
-        encoding="utf-8",
     )
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -2464,28 +2371,18 @@ def test_init_accepts_a_runner_wrapped_lefthook_command(tmp_path: Path) -> None:
 )
 def test_init_repairs_inert_or_compound_lefthook_commands(tmp_path: Path, run: str) -> None:
     _python_repo(tmp_path)
-    (tmp_path / "lefthook.yml").write_text(
-        f"pre-commit:\n  commands:\n    standards:\n      run: {run}\n",
-        encoding="utf-8",
-    )
+    _write(tmp_path / "lefthook.yml", f"pre-commit:\n  commands:\n    standards:\n      run: {run}\n")
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
     updated = (tmp_path / "lefthook.yml").read_text(encoding="utf-8")
     assert f"{BOOTSTRAP_COMMAND} check --staged --fix --trust-repository-code" in updated
 
 
 def test_init_repairs_a_commented_out_lefthook_command(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    (tmp_path / "lefthook.yml").write_text(
-        "pre-commit:\n  commands: {}\n# sarj-standards check --staged\n",
-        encoding="utf-8",
-    )
+    _write(tmp_path / "lefthook.yml", "pre-commit:\n  commands: {}\n# sarj-standards check --staged\n")
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
     updated = (tmp_path / "lefthook.yml").read_text(encoding="utf-8")
     assert "# sarj-standards check --staged" in updated
     assert f"{BOOTSTRAP_COMMAND} check --staged --fix --trust-repository-code" in updated
@@ -2493,10 +2390,7 @@ def test_init_repairs_a_commented_out_lefthook_command(tmp_path: Path) -> None:
 
 def test_init_rejects_malformed_lefthook_yaml(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    (tmp_path / "lefthook.yml").write_text(
-        "pre-commit:\n  commands: [\n    # sarj-standards check --staged\n",
-        encoding="utf-8",
-    )
+    _write(tmp_path / "lefthook.yml", "pre-commit:\n  commands: [\n    # sarj-standards check --staged\n")
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -2507,12 +2401,9 @@ def test_init_rejects_malformed_lefthook_yaml(tmp_path: Path) -> None:
 def test_init_can_explicitly_disable_hook_management(tmp_path: Path) -> None:
     _python_repo(tmp_path)
 
-    proc = _cli("--root", str(tmp_path), "setup", "--hooks", "none", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path, "--hooks", "none")
     assert not (tmp_path / ".pre-commit-config.yaml").exists()
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    adopted = _load_manifest(tmp_path)
     assert adopted.hook_manager == "none"
 
 
@@ -2522,7 +2413,7 @@ def test_init_repairs_unwired_but_rejects_missing_lefthook_management(tmp_path: 
     assert missing.returncode == 2
     assert "requires lefthook" in missing.stderr
 
-    (tmp_path / "lefthook.yml").write_text("pre-commit:\n  commands: {}\n", encoding="utf-8")
+    _write(tmp_path / "lefthook.yml", "pre-commit:\n  commands: {}\n")
     unwired = _cli("--root", str(tmp_path), "setup", "--hooks", "lefthook", "--no-install")
     assert unwired.returncode == 0, unwired.stderr
     assert f"{BOOTSTRAP_COMMAND} check --staged --fix --trust-repository-code" in (tmp_path / "lefthook.yml").read_text(
@@ -2532,12 +2423,9 @@ def test_init_repairs_unwired_but_rejects_missing_lefthook_management(tmp_path: 
 
 def test_init_repairs_final_lefthook_commands_key_without_a_newline(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    config = tmp_path / "lefthook.yml"
-    config.write_text("pre-commit:\n  commands:", encoding="utf-8")
+    _write(tmp_path / "lefthook.yml", "pre-commit:\n  commands:")
 
-    proc = _cli("--root", str(tmp_path), "setup", "--hooks", "lefthook", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path, "--hooks", "lefthook")
     assert adoption_hooks.lefthook_runs_staged_check(tmp_path)
 
 
@@ -2545,11 +2433,9 @@ def test_init_preserves_and_extends_lefthook_v2_jobs(tmp_path: Path) -> None:
     _python_repo(tmp_path)
     config = tmp_path / "lefthook.yml"
     original_job = "    - name: existing\n      run: make lint\n"
-    config.write_text(f"pre-commit:\n  jobs:\n{original_job}\npre-push:\n  commands: {{}}\n", encoding="utf-8")
+    _write(config, f"pre-commit:\n  jobs:\n{original_job}\npre-push:\n  commands: {{}}\n")
 
-    proc = _cli("--root", str(tmp_path), "setup", "--hooks", "lefthook", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path, "--hooks", "lefthook")
     updated = config.read_text(encoding="utf-8")
     assert original_job in updated
     assert f"- name: sarj-standards\n      run: {BOOTSTRAP_COMMAND}" in updated
@@ -2565,20 +2451,18 @@ def test_nested_lefthook_v2_job_can_already_run_staged_check(tmp_path: Path) -> 
         "pre-commit:\n  jobs:\n    - name: checks\n      group:\n        jobs:\n"
         "          - name: standards\n            run: sarj-standards check --staged\n"
     )
-    config.write_text(original, encoding="utf-8")
+    _write(config, original)
 
-    proc = _cli("--root", str(tmp_path), "setup", "--hooks", "lefthook", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path, "--hooks", "lefthook")
     updated = config.read_text(encoding="utf-8")
     assert updated != original
     assert f"{BOOTSTRAP_COMMAND} check --staged --fix --trust-repository-code" in updated
 
 
 def test_lefthook_cycle_fails_closed_without_recursing(tmp_path: Path) -> None:
-    (tmp_path / "lefthook.yml").write_text(
+    _write(
+        tmp_path / "lefthook.yml",
         "pre-commit:\n  jobs: &jobs\n    - name: recursive\n      group:\n        jobs: *jobs\n",
-        encoding="utf-8",
     )
 
     assert not adoption_hooks.lefthook_runs_staged_check(tmp_path)
@@ -2586,7 +2470,7 @@ def test_lefthook_cycle_fails_closed_without_recursing(tmp_path: Path) -> None:
 
 def test_generated_precommit_block_discovers_its_own_index(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
 
     generated = (tmp_path / ".pre-commit-config.yaml").read_text()
     assert "files:" not in generated
@@ -2596,8 +2480,7 @@ def test_generated_precommit_block_discovers_its_own_index(tmp_path: Path) -> No
 
 def test_init_writes_the_npm_overrides_into_package_json(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
 
     parsed: object = json.loads((tmp_path / "package.json").read_text(encoding="utf-8"))  # pyright: ignore[reportAny] — untyped stdlib boundary
     written = manifest.as_table(parsed)
@@ -2608,13 +2491,10 @@ def test_init_writes_the_npm_overrides_into_package_json(tmp_path: Path) -> None
 
 
 def test_init_preserves_tab_indented_package_json(tmp_path: Path) -> None:
-    package = tmp_path / "package.json"
-    package.write_text('{\n\t"name": "web",\n\t"private": true\n}\n', encoding="utf-8")
-    (tmp_path / "package-lock.json").write_text('{"lockfileVersion":3}\n', encoding="utf-8")
+    package = _write(tmp_path / "package.json", '{\n\t"name": "web",\n\t"private": true\n}\n')
+    _write(tmp_path / "package-lock.json", '{"lockfileVersion":3}\n')
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
     updated = package.read_text(encoding="utf-8")
     assert '\n\t"devDependencies": {' in updated
     assert '\n\t\t"@sarj/eslint-plugin":' in updated
@@ -2627,8 +2507,8 @@ def test_pull_request_change_scope_selects_only_files_changed_from_the_exact_bas
     subprocess.run(("git", "config", "user.name", "Test"), cwd=tmp_path, check=True)
     changed = tmp_path / "changed.py"
     unchanged = tmp_path / "unchanged.py"
-    changed.write_text("before\n", encoding="utf-8")
-    unchanged.write_text("same\n", encoding="utf-8")
+    _write(changed, "before\n")
+    _write(unchanged, "same\n")
     former_link = tmp_path / "former_link.py"
     former_link.symlink_to("unchanged.py")
     subprocess.run(("git", "add", "."), cwd=tmp_path, check=True)
@@ -2640,9 +2520,9 @@ def test_pull_request_change_scope_selects_only_files_changed_from_the_exact_bas
         capture_output=True,
         text=True,
     ).stdout.strip()
-    changed.write_text("after\n", encoding="utf-8")
+    _write(changed, "after\n")
     former_link.unlink()
-    former_link.write_text("own content\n", encoding="utf-8")
+    _write(former_link, "own content\n")
     subprocess.run(("git", "add", "."), cwd=tmp_path, check=True)
     subprocess.run(("git", "commit", "-qm", "change"), cwd=tmp_path, check=True)
 
@@ -2656,10 +2536,8 @@ def test_pull_request_change_scope_selects_only_files_changed_from_the_exact_bas
 
 
 def test_init_does_not_clobber_a_consumers_existing_overrides(tmp_path: Path) -> None:
-    (tmp_path / "package.json").write_text(
-        json.dumps({"name": "web", "overrides": {"left-pad": "1.3.0"}}, indent=2) + "\n"
-    )
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _write(tmp_path / "package.json", json.dumps({"name": "web", "overrides": {"left-pad": "1.3.0"}}, indent=2) + "\n")
+    _setup(tmp_path)
 
     parsed: object = json.loads((tmp_path / "package.json").read_text(encoding="utf-8"))  # pyright: ignore[reportAny] — untyped stdlib boundary
     overrides = manifest.table_field(manifest.as_table(parsed), "overrides")
@@ -2671,7 +2549,7 @@ def test_init_leaves_a_package_json_that_already_has_the_overrides_alone(
     tmp_path: Path,
 ) -> None:
     _typescript_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     before = (tmp_path / "package.json").read_text(encoding="utf-8")
 
     second = _cli("--root", str(tmp_path), "setup", "--no-install")
@@ -2681,11 +2559,9 @@ def test_init_leaves_a_package_json_that_already_has_the_overrides_alone(
 
 
 def test_init_wires_the_subproject_that_actually_installs_the_typescript_tools(tmp_path: Path) -> None:
-    (tmp_path / "web").mkdir()
-    (tmp_path / "web" / "package.json").write_text('{"name": "web"}\n')
-    (tmp_path / "web" / "package-lock.json").write_text("{}\n")
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-    assert proc.returncode == 0, proc.stderr
+    _write(tmp_path / "web" / "package.json", '{"name": "web"}\n')
+    _write(tmp_path / "web" / "package-lock.json", "{}\n")
+    _setup(tmp_path)
 
     assert (tmp_path / "web" / "oxlint.config.mts").is_file()
     assert (tmp_path / "web" / "oxlint.strict.mts").is_file()
@@ -2698,10 +2574,9 @@ def test_init_wires_the_subproject_that_actually_installs_the_typescript_tools(t
 def test_doctor_reads_the_subproject_destinations_back_out_of_the_manifest(
     tmp_path: Path,
 ) -> None:
-    (tmp_path / "web").mkdir()
-    (tmp_path / "web" / "package.json").write_text('{"name": "web"}\n')
-    (tmp_path / "web" / "pnpm-lock.yaml").write_text("lockfileVersion: '9.0'\n")
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _write(tmp_path / "web" / "package.json", '{"name": "web"}\n')
+    _write(tmp_path / "web" / "pnpm-lock.yaml", "lockfileVersion: '9.0'\n")
+    _setup(tmp_path)
 
     proc = _cli("--root", str(tmp_path), "doctor")
     assert proc.returncode == 0, proc.stdout
@@ -2712,9 +2587,8 @@ def test_doctor_keeps_shared_configs_at_repo_root_after_subproject_adoption(
     tmp_path: Path,
 ) -> None:
     project = tmp_path / "python" / "api"
-    project.mkdir(parents=True)
-    (project / "pyproject.toml").write_text('[project]\nname = "api"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n')
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _write(project / "pyproject.toml", '[project]\nname = "api"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n')
+    _setup(tmp_path)
 
     second = _cli("--root", str(tmp_path), "doctor")
 
@@ -2742,8 +2616,8 @@ def _precommit_entries(config: str) -> list[_PrecommitEntry]:
 
 def test_the_generated_precommit_hook_actually_runs(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    (tmp_path / "src" / "app.py").write_text("VALUE: int = 1\n")
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _write(tmp_path / "src" / "app.py", "VALUE: int = 1\n")
+    _setup(tmp_path)
     environment = {
         name: value
         for name, value in os.environ.items()  # ruff: ignore[banned-api] -- isolate fixture Git from enclosing hooks.
@@ -2751,8 +2625,7 @@ def test_the_generated_precommit_hook_actually_runs(tmp_path: Path) -> None:
     }
     subprocess.run(("git", "init", "-q"), cwd=tmp_path, check=True, env=environment)
     subprocess.run(("git", "add", "."), cwd=tmp_path, check=True, env=environment)
-    message = tmp_path / "COMMIT_EDITMSG"
-    message.write_text("feat: add typed value\n", encoding="utf-8")
+    message = _write(tmp_path / "COMMIT_EDITMSG", "feat: add typed value\n")
 
     entries = _precommit_entries((tmp_path / ".pre-commit-config.yaml").read_text())
     assert len(entries) == 2, "one hook per Git stage avoids duplicate work within either stage"
@@ -2771,7 +2644,7 @@ def test_the_generated_precommit_hook_actually_runs(tmp_path: Path) -> None:
 def test_generated_check_hook_shows_passing_warnings(tmp_path: Path) -> None:
     _python_repo(tmp_path)
 
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
 
     config = (tmp_path / ".pre-commit-config.yaml").read_text(encoding="utf-8")
     check_block = config.split("id: sarj-standards-check", 1)[1]
@@ -2780,13 +2653,13 @@ def test_generated_check_hook_shows_passing_warnings(tmp_path: Path) -> None:
 
 def test_doctor_detects_a_disabled_generated_precommit_hook(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(
+    _write(
+        config,
         config.read_text(encoding="utf-8").replace(
             "check --staged --fix --trust-repository-code", "echo standards-disabled"
         ),
-        encoding="utf-8",
     )
 
     findings = doctor.diagnose(tmp_path)
@@ -2796,11 +2669,11 @@ def test_doctor_detects_a_disabled_generated_precommit_hook(tmp_path: Path) -> N
 
 def test_doctor_detects_competing_canonical_hook_managers(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
-    (tmp_path / "lefthook.yml").write_text(
+    _setup(tmp_path)
+    _write(
+        tmp_path / "lefthook.yml",
         "pre-commit:\n  jobs:\n    - name: standards\n"
         f"      run: {BOOTSTRAP_COMMAND} check --staged --fix --trust-repository-code\n",
-        encoding="utf-8",
     )
 
     conflicts = [finding for finding in doctor.diagnose(tmp_path) if finding.id == "doctor.hooks.manager-conflict"]
@@ -2813,10 +2686,10 @@ def test_doctor_detects_competing_canonical_hook_managers(tmp_path: Path) -> Non
 def test_lefthook_replaces_one_semantic_staged_command_with_a_stale_bootstrap_pin(tmp_path: Path) -> None:
     config = tmp_path / "lefthook.yml"
     stale = BOOTSTRAP_COMMAND.replace("==2.0.3", "==1.9.0")
-    config.write_text(
+    _write(
+        config,
         "pre-commit:\n  jobs:\n    - name: standards\n"
         f"      run: {stale} check --staged --fix --trust-repository-code -- {{staged_files}}\n",
-        encoding="utf-8",
     )
 
     write = adoption_hooks.wire_lefthook_staged_check(tmp_path)
@@ -2831,11 +2704,11 @@ def test_lefthook_refuses_duplicate_semantic_staged_commands_even_with_stale_pin
     config = tmp_path / "lefthook.yml"
     first = BOOTSTRAP_COMMAND.replace("==2.0.3", "==1.8.0")
     second = BOOTSTRAP_COMMAND.replace("==2.0.3", "==1.9.0")
-    config.write_text(
+    _write(
+        config,
         "pre-commit:\n  jobs:\n"
         f"    - name: first\n      run: {first} check --staged --fix --trust-repository-code -- {{staged_files}}\n"
         f"    - name: second\n      run: {second} check --staged --fix --trust-repository-code -- {{staged_files}}\n",
-        encoding="utf-8",
     )
 
     with pytest.raises(ValueError, match="multiple staged Standards commands"):
@@ -2847,18 +2720,13 @@ def test_doctor_detects_a_precommit_migration_chain_with_legacy_lefthook(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     subprocess.run(("git", "init", "-q"), cwd=tmp_path, check=True, env={})
-    hook = tmp_path / ".git" / "hooks" / "pre-commit"
-    hook.write_text("#!/bin/sh\n# pre_commit hook-type=pre-commit\n", encoding="utf-8")
+    hook = _write(tmp_path / ".git" / "hooks" / "pre-commit", "#!/bin/sh\n# pre_commit hook-type=pre-commit\n")
     hook.chmod(0o755)
-    hook.with_name("pre-commit.legacy").write_text(
-        "#!/bin/sh\nexport LEFTHOOK_BIN=.git/hooks/.sarj-lefthook\n",
-        encoding="utf-8",
-    )
+    _write(hook.with_name("pre-commit.legacy"), "#!/bin/sh\nexport LEFTHOOK_BIN=.git/hooks/.sarj-lefthook\n")
     hook.with_name("pre-commit.legacy").chmod(0o755)
-    durable = tmp_path / ".git" / "hooks" / ".sarj-lefthook"
-    durable.write_text("#!/bin/sh\n", encoding="utf-8")
+    durable = _write(tmp_path / ".git" / "hooks" / ".sarj-lefthook", "#!/bin/sh\n")
     durable.chmod(0o755)
 
     def durable_environment(path: Path) -> bool:
@@ -2880,11 +2748,8 @@ def test_doctor_detects_a_precommit_migration_chain_with_legacy_lefthook(
 def test_doctor_warns_when_selected_lefthook_is_not_installed(tmp_path: Path) -> None:
     _python_repo(tmp_path)
     subprocess.run(("git", "init", "-q"), cwd=tmp_path, check=True, env={})
-    (tmp_path / "lefthook.yml").write_text(
-        "pre-commit:\n  jobs:\n    - name: consumer\n      run: true\n",
-        encoding="utf-8",
-    )
-    assert _cli("--root", str(tmp_path), "setup", "--hooks", "lefthook", "--no-install").returncode == 0
+    _write(tmp_path / "lefthook.yml", "pre-commit:\n  jobs:\n    - name: consumer\n      run: true\n")
+    _setup(tmp_path, "--hooks", "lefthook")
 
     warnings = [finding for finding in doctor.diagnose(tmp_path) if finding.id == "doctor.hooks.lefthook-install"]
 
@@ -2896,13 +2761,9 @@ def test_doctor_warns_when_selected_lefthook_is_not_installed(tmp_path: Path) ->
 def test_doctor_rejects_a_nondurable_lefthook_launcher(tmp_path: Path) -> None:
     _python_repo(tmp_path)
     subprocess.run(("git", "init", "-q"), cwd=tmp_path, check=True, env={})
-    (tmp_path / "lefthook.yml").write_text(
-        "pre-commit:\n  jobs:\n    - name: consumer\n      run: true\n",
-        encoding="utf-8",
-    )
-    assert _cli("--root", str(tmp_path), "setup", "--hooks", "lefthook", "--no-install").returncode == 0
-    hook = tmp_path / ".git" / "hooks" / "pre-commit"
-    hook.write_text("#!/bin/sh\nexec lefthook run pre-commit\n", encoding="utf-8")
+    _write(tmp_path / "lefthook.yml", "pre-commit:\n  jobs:\n    - name: consumer\n      run: true\n")
+    _setup(tmp_path, "--hooks", "lefthook")
+    _write(tmp_path / ".git" / "hooks" / "pre-commit", "#!/bin/sh\nexec lefthook run pre-commit\n")
 
     warnings = [finding for finding in doctor.diagnose(tmp_path) if finding.id == "doctor.hooks.lefthook-install"]
 
@@ -2921,11 +2782,11 @@ def test_doctor_rejects_a_nondurable_lefthook_launcher(tmp_path: Path) -> None:
 )
 def test_doctor_rejects_inert_or_semantically_changed_precommit_hook(tmp_path: Path, old: str, new: str) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     config = tmp_path / ".pre-commit-config.yaml"
     contents = config.read_text(encoding="utf-8")
     assert old in contents
-    config.write_text(contents.replace(old, new), encoding="utf-8")
+    _write(config, contents.replace(old, new))
 
     findings = doctor.diagnose(tmp_path)
 
@@ -2940,7 +2801,7 @@ def test_doctor_warns_when_the_checkout_hook_is_not_installed(monkeypatch: pytes
     subprocess.run(("git", "init", "-q"), cwd=outer, check=True, env={})
     monkeypatch.setenv("GIT_DIR", str(outer / ".git"))
     monkeypatch.setenv("GIT_WORK_TREE", str(outer))
-    assert _cli("--root", str(consumer), "setup", "--no-install").returncode == 0
+    _setup(consumer)
 
     findings = doctor.diagnose(consumer)
 
@@ -2962,15 +2823,13 @@ def test_doctor_warns_when_the_checkout_hook_is_not_installed(monkeypatch: pytes
         hook = consumer / hook
     hook.parent.mkdir(parents=True, exist_ok=True)
     uvx_directory = consumer / "managed-bin"
-    uvx_directory.mkdir()
-    uvx = uvx_directory / "uvx"
-    uvx.write_text("#!/bin/sh\n", encoding="utf-8")
+    uvx = _write(uvx_directory / "uvx", "#!/bin/sh\n")
     uvx.chmod(0o755)
-    hook.write_text(
+    _write(
+        hook,
         "#!/bin/sh\n"
         f'export PATH={uvx_directory.as_posix()}:"$PATH" # sarj-standards: uvx-path\n'
         "# pre_commit hook-type=pre-commit\n",
-        encoding="utf-8",
     )
     hook.chmod(0o755)
     assert not [finding for finding in doctor.diagnose(consumer) if finding.id == "doctor.hooks.precommit-install"]
@@ -2982,21 +2841,19 @@ def test_doctor_repair_installs_missing_precommit_and_commit_message_hooks(
 ) -> None:
     consumer = _python_repo(tmp_path / "consumer")
     subprocess.run(("git", "init", "-q"), cwd=consumer, check=True, env={})
-    assert _cli("--root", str(consumer), "setup", "--no-install").returncode == 0
+    _setup(consumer)
 
     def install(_commands: Iterable[lifecycle.Command]) -> int:
         hooks_dir = consumer / ".git" / "hooks"
         uvx_directory = consumer / "managed-bin"
-        uvx_directory.mkdir()
-        uvx = uvx_directory / "uvx"
-        uvx.write_text("#!/bin/sh\n", encoding="utf-8")
+        uvx = _write(uvx_directory / "uvx", "#!/bin/sh\n")
         uvx.chmod(0o755)
         for hook_type in ("pre-commit", "commit-msg"):
-            (hooks_dir / hook_type).write_text(
+            _write(
+                hooks_dir / hook_type,
                 "#!/bin/sh\n"
                 f'export PATH={uvx_directory.as_posix()}:"$PATH" # sarj-standards: uvx-path\n'
                 f"# pre_commit hook-type={hook_type}\n",
-                encoding="utf-8",
             )
             (hooks_dir / hook_type).chmod(0o755)
         return 0
@@ -3021,10 +2878,10 @@ def test_lefthook_setup_update_and_doctor_converge_installed_hooks(
     operation: str,
 ) -> None:
     subprocess.run(("git", "init", "-q"), cwd=tmp_path, check=True, env={})
-    (tmp_path / "lefthook.yml").write_text(
+    _write(
+        tmp_path / "lefthook.yml",
         "pre-commit:\n  commands:\n    consumer:\n      run: true\n"
         "pre-push:\n  commands:\n    consumer:\n      run: true\n",
-        encoding="utf-8",
     )
     if operation != "setup":
         assert main(["--root", str(tmp_path), "setup", "--hooks", "lefthook", "--no-install"]) == 0
@@ -3032,26 +2889,23 @@ def test_lefthook_setup_update_and_doctor_converge_installed_hooks(
     hooks_dir = tmp_path / ".git" / "hooks"
     durable = hooks_dir / ".sarj-lefthook"
     uvx_directory = tmp_path / "managed-bin"
-    uvx_directory.mkdir()
-    uvx = uvx_directory / "uvx"
-    uvx.write_text("#!/bin/sh\n", encoding="utf-8")
+    uvx = _write(uvx_directory / "uvx", "#!/bin/sh\n")
     uvx.chmod(0o755)
 
     def install(commands: Iterable[lifecycle.Command]) -> int:
         planned = tuple(commands)
         assert [command.label for command in planned] == ["Pinned native DevOps tools", "Lefthook repository hooks"]
         callback_state.calls += 1
-        durable.write_text("pinned lefthook", encoding="utf-8")
+        _write(durable, "pinned lefthook")
         durable.chmod(0o755)
         for hook_type in ("pre-commit", "commit-msg", "pre-push"):
-            hook = hooks_dir / hook_type
-            hook.write_text(
+            hook = _write(
+                hooks_dir / hook_type,
                 f"#!/bin/sh\nexport LEFTHOOK_BIN={durable.as_posix()}\n"
                 f'export PATH={uvx_directory.as_posix()}:"$PATH" # sarj-standards: uvx-path\n'
                 + (repository_hooks.empty_index_gate(tmp_path) if hook_type == "pre-commit" else "")
                 + repository_hooks.managed_hook_call(hook_type)
                 + "\n",
-                encoding="utf-8",
             )
             hook.chmod(0o755)
         return 0
@@ -3088,12 +2942,9 @@ def test_lefthook_setup_update_and_doctor_converge_installed_hooks(
 
 def test_doctor_repair_converges_configuration_without_installing(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(
-        config.read_text(encoding="utf-8").replace("stages: [pre-commit]", "stages: [pre-push]"),
-        encoding="utf-8",
-    )
+    _write(config, config.read_text(encoding="utf-8").replace("stages: [pre-commit]", "stages: [pre-push]"))
 
     repaired = _cli("--root", str(tmp_path), "doctor", "--repair", "--no-install")
 
@@ -3103,11 +2954,11 @@ def test_doctor_repair_converges_configuration_without_installing(tmp_path: Path
 
 def test_doctor_repair_restores_owned_config_while_reporting_manual_retired_rule_debt(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     config = tmp_path / ".ruff-strict.toml"
     config.unlink()
     retired = "@sarj/no-" + "unsafe-cast"
-    (tmp_path / "legacy-eslint.config.mjs").write_text(f'export default [{{ rules: {{ "{retired}": "off" }} }}];\n')
+    _write(tmp_path / "legacy-eslint.config.mjs", f'export default [{{ rules: {{ "{retired}": "off" }} }}];\n')
 
     repaired = _cli("--root", str(tmp_path), "doctor", "--repair", "--no-install")
 
@@ -3118,8 +2969,8 @@ def test_doctor_repair_restores_owned_config_while_reporting_manual_retired_rule
 
 def test_init_migrates_existing_generated_hooks_to_one_staged_hook(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(
+    config = _write(
+        tmp_path / ".pre-commit-config.yaml",
         "repos:\n"
         "  - repo: local\n"
         "    hooks:\n"
@@ -3127,10 +2978,9 @@ def test_init_migrates_existing_generated_hooks_to_one_staged_hook(tmp_path: Pat
         "        entry: sarj-standards doctor\n"
         "      - id: sarj-standards-check\n"
         "        entry: sarj-standards check\n",
-        encoding="utf-8",
     )
 
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
 
     updated = config.read_text(encoding="utf-8")
     document = manifest.as_table(parse_yaml(updated))
@@ -3149,18 +2999,17 @@ def test_init_migrates_existing_generated_hooks_to_one_staged_hook(tmp_path: Pat
 
 def test_setup_migrates_plain_official_per_rule_hooks_to_umbrella(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(
+    config = _write(
+        tmp_path / ".pre-commit-config.yaml",
         "repos:\n"
         "  - repo: https://github.com/sarj-ai/standards\n"
         "    rev: python-v0.51.0\n"
         "    hooks:\n"
         "      - id: sarj-no-comment-cruft\n"
         "      - id: sarj-no-sequential-await\n",
-        encoding="utf-8",
     )
 
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
 
     updated = config.read_text(encoding="utf-8")
     assert "github.com/sarj-ai/standards" not in updated
@@ -3171,8 +3020,8 @@ def test_setup_migrates_plain_official_per_rule_hooks_to_umbrella(tmp_path: Path
 
 def test_init_consolidates_owned_hooks_across_local_repository_blocks(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(
+    config = _write(
+        tmp_path / ".pre-commit-config.yaml",
         "repos:\n"
         "  - repo: local\n"
         "    hooks:\n"
@@ -3186,10 +3035,9 @@ def test_init_consolidates_owned_hooks_across_local_repository_blocks(tmp_path: 
         "        entry: sarj-standards check\n"
         "      - id: keep-second\n"
         "        entry: true\n",
-        encoding="utf-8",
     )
 
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     first = config.read_text(encoding="utf-8")
     assert first.count("id: sarj-standards-check") == 1
     assert "id: sarj-standards-drift" not in first
@@ -3207,15 +3055,14 @@ def test_init_consolidates_owned_hooks_across_local_repository_blocks(tmp_path: 
 
 def test_init_refuses_to_discard_custom_local_hook_scope(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(
+    config = _write(
+        tmp_path / ".pre-commit-config.yaml",
         "repos:\n"
         "  - repo: local\n"
         "    hooks:\n"
         "      - id: sarj-standards-check\n"
         "        entry: sarj-standards check --staged --\n"
         "        exclude: ^generated/\n",
-        encoding="utf-8",
     )
     before = config.read_bytes()
 
@@ -3239,7 +3086,7 @@ def test_init_preserves_custom_legacy_hook_and_adds_commit_message_policy(tmp_pa
         "        exclude: ^generated/\n"
         "default_stages: [pre-commit]\n"
     )
-    config.write_text(legacy, encoding="utf-8")
+    _write(config, legacy)
 
     first = _cli("--root", str(tmp_path), "setup", "--no-install")
     updated = config.read_text(encoding="utf-8")
@@ -3277,8 +3124,7 @@ def test_init_rejects_ambiguous_precommit_yaml_without_partial_adoption(
     contents: str,
 ) -> None:
     _python_repo(tmp_path)
-    config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(contents, encoding="utf-8")
+    config = _write(tmp_path / ".pre-commit-config.yaml", contents)
 
     result = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -3325,7 +3171,7 @@ def test_init_never_treats_managed_hook_text_inside_a_block_scalar_as_owned(
         "          first line\n"
         "          - id: sarj-standards-drift\n"
     )
-    config.write_text(consumer_scalar, encoding="utf-8")
+    _write(config, consumer_scalar)
 
     result = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -3338,14 +3184,13 @@ def test_init_never_treats_managed_hook_text_inside_a_block_scalar_as_owned(
 
 def test_init_preserves_zero_indented_precommit_repository_style(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(
+    config = _write(
+        tmp_path / ".pre-commit-config.yaml",
         "default_language_version:\n  python: python3\nrepos:\n- repo: local\n  hooks:\n"
         "  - id: existing\n    name: existing\n    entry: true\n    language: system\n",
-        encoding="utf-8",
     )
 
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
 
     parsed: object = yaml.safe_load(config.read_text(encoding="utf-8"))  # pyright: ignore[reportAny] -- narrowed below.
     repositories = manifest.list_field(manifest.as_table(parsed), "repos")
@@ -3357,10 +3202,7 @@ def test_init_refuses_to_create_duplicate_ruff_additive_keys(tmp_path: Path) -> 
     _python_repo(tmp_path)
     pyproject = tmp_path / "pyproject.toml"
     current = pyproject.read_text(encoding="utf-8")
-    pyproject.write_text(
-        f'{current}\n[tool.ruff.lint]\nselect = ["E4"]\nextend-select = ["ASYNC"]\n',
-        encoding="utf-8",
-    )
+    _write(pyproject, f'{current}\n[tool.ruff.lint]\nselect = ["E4"]\nextend-select = ["ASYNC"]\n')
     before = pyproject.read_bytes()
 
     result = _cli("--root", str(tmp_path), "setup", "--no-install")
@@ -3374,10 +3216,7 @@ def test_init_deduplicates_redundant_select_all_before_extending_ruff(tmp_path: 
     _python_repo(tmp_path)
     pyproject = tmp_path / "pyproject.toml"
     current = pyproject.read_text(encoding="utf-8")
-    pyproject.write_text(
-        f'{current}\n[tool.ruff.lint]\nselect = ["ALL"]\nextend-select = ["ASYNC"]\n',
-        encoding="utf-8",
-    )
+    _write(pyproject, f'{current}\n[tool.ruff.lint]\nselect = ["ALL"]\nextend-select = ["ASYNC"]\n')
 
     result = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -3390,7 +3229,7 @@ def test_init_deduplicates_redundant_select_all_before_extending_ruff(tmp_path: 
 
 def test_a_typescript_only_precommit_hook_does_not_invoke_uv_run(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
 
     generated = (tmp_path / ".pre-commit-config.yaml").read_text()
     assert "uv run --frozen" not in generated
@@ -3406,7 +3245,7 @@ def test_show_ci_renders_a_complete_versioned_workflow(tmp_path: Path, ecosystem
         _python_repo(tmp_path)
     else:
         _typescript_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
 
     rendered = _cli("--root", str(tmp_path), "show", "ci")
 
@@ -3443,12 +3282,10 @@ def test_show_ci_renders_a_complete_versioned_workflow(tmp_path: Path, ecosystem
 
 def test_show_ci_syncs_every_uv_workspace_package_and_runs_configured_bootstrap(tmp_path: Path) -> None:
     python = tmp_path / "python"
-    python.mkdir()
-    (python / "pyproject.toml").write_text(
-        "[project]\nname='root'\nversion='0'\n[tool.uv.workspace]\nmembers=['packages/*']\n",
-        encoding="utf-8",
+    _write(
+        python / "pyproject.toml", "[project]\nname='root'\nversion='0'\n[tool.uv.workspace]\nmembers=['packages/*']\n"
     )
-    (python / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+    _write(python / "uv.lock", "version = 1\n")
     adopted = manifest.Manifest(
         __version__,
         manifest.default_configs(has_python=True, has_typescript=False),
@@ -3456,7 +3293,7 @@ def test_show_ci_syncs_every_uv_workspace_package_and_runs_configured_bootstrap(
         ".",
         ci_bootstrap=("uv run --project python generate-api", "yarn generate"),
     )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
 
     rendered = _cli("--root", str(tmp_path), "show", "ci")
 
@@ -3475,7 +3312,7 @@ def test_show_ci_preserves_github_expressions_in_bootstrap_shell_commands(tmp_pa
         ".",
         ci_bootstrap=(command,),
     )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
 
     rendered = _cli("--root", str(tmp_path), "show", "ci")
 
@@ -3486,7 +3323,7 @@ def test_show_ci_preserves_github_expressions_in_bootstrap_shell_commands(tmp_pa
 
 def test_generated_ci_is_recognized_as_an_executable_standards_gate(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
 
     assert scaffold.standards_check_workflows(tmp_path) == (tmp_path / ".github" / "workflows" / "standards.yml",)
 
@@ -3504,19 +3341,14 @@ def test_generated_ci_is_recognized_as_an_executable_standards_gate(tmp_path: Pa
 )
 def test_ci_detection_rejects_inert_standards_text(tmp_path: Path, command: str) -> None:
     workflows = tmp_path / ".github" / "workflows"
-    workflows.mkdir(parents=True)
-    (workflows / "inert.yml").write_text(
-        f"jobs:\n  lint:\n    steps:\n      - run: |\n          {command}\n",
-        encoding="utf-8",
-    )
+    _write(workflows / "inert.yml", f"jobs:\n  lint:\n    steps:\n      - run: |\n          {command}\n")
 
     assert scaffold.standards_check_workflows(tmp_path) == ()
 
 
 def test_detection_finds_a_package_json_in_a_subproject(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    (tmp_path / "services" / "web").mkdir(parents=True)
-    (tmp_path / "services" / "web" / "package.json").write_text("{}\n")
+    _write(tmp_path / "services" / "web" / "package.json", "{}\n")
     found = scaffold.detect(tmp_path)
     assert (found.python, found.typescript) == (True, True)
     assert found.python_root == tmp_path
@@ -3529,10 +3361,9 @@ def test_detection_finds_explicit_swift_project_markers(marker: str, tmp_path: P
     project.mkdir(parents=True)
     target = project / marker
     if marker == "Package.swift":
-        target.write_text("let package = Package(platforms: [.iOS(.v16)])\n", encoding="utf-8")
+        _write(target, "let package = Package(platforms: [.iOS(.v16)])\n")
     else:
-        target.mkdir()
-        (target / "project.pbxproj").write_text("IPHONEOS_DEPLOYMENT_TARGET = 16.0;\n", encoding="utf-8")
+        _write(target / "project.pbxproj", "IPHONEOS_DEPLOYMENT_TARGET = 16.0;\n")
 
     found = scaffold.detect(tmp_path)
 
@@ -3546,11 +3377,7 @@ def test_detection_finds_workspace_with_mobile_xcode_project(tmp_path: Path) -> 
     project.mkdir(parents=True)
     (project / "Bank.xcworkspace").mkdir()
     xcode_project = project / "Bank.xcodeproj"
-    xcode_project.mkdir()
-    (xcode_project / "project.pbxproj").write_text(
-        'SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";\n',
-        encoding="utf-8",
-    )
+    _write(xcode_project / "project.pbxproj", 'SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";\n')
 
     found = scaffold.detect(tmp_path)
 
@@ -3572,8 +3399,7 @@ def test_detection_rejects_non_mobile_xcode_projects(project_source: str, tmp_pa
     project.mkdir()
     (project / "Desktop.xcworkspace").mkdir()
     xcode_project = project / "Desktop.xcodeproj"
-    xcode_project.mkdir()
-    (xcode_project / "project.pbxproj").write_text(project_source, encoding="utf-8")
+    _write(xcode_project / "project.pbxproj", project_source)
 
     found = scaffold.detect(tmp_path)
 
@@ -3584,20 +3410,13 @@ def test_detection_rejects_non_mobile_xcode_projects(project_source: str, tmp_pa
 
 def test_detection_accepts_large_mobile_xcode_projects(tmp_path: Path) -> None:
     project = tmp_path / "mobile" / "Bank.xcodeproj"
-    project.mkdir(parents=True)
-    (project / "project.pbxproj").write_text(
-        "IPHONEOS_DEPLOYMENT_TARGET = 16.0;\n" + ("A" * (1024 * 1024)),
-        encoding="utf-8",
-    )
+    _write(project / "project.pbxproj", "IPHONEOS_DEPLOYMENT_TARGET = 16.0;\n" + ("A" * (1024 * 1024)))
 
     assert scaffold.detect(tmp_path).swift
 
 
 def test_detection_keeps_server_swift_packages_off(tmp_path: Path) -> None:
-    (tmp_path / "Package.swift").write_text(
-        '// swift-tools-version: 6.2\nlet package = Package(name: "Service")\n',
-        encoding="utf-8",
-    )
+    _write(tmp_path / "Package.swift", '// swift-tools-version: 6.2\nlet package = Package(name: "Service")\n')
     (tmp_path / "Sources").mkdir()
     (tmp_path / "Sources/Service.swift").touch()
 
@@ -3613,7 +3432,7 @@ def test_detection_keeps_server_swift_packages_off(tmp_path: Path) -> None:
     [" // someday: .iOS(.v16)", '\nlet documentation = ".iOS(.v16)"'],
 )
 def test_detection_ignores_swift_mobile_markers_in_comments_and_strings(suffix: str, tmp_path: Path) -> None:
-    (tmp_path / "Package.swift").write_text(f'let package = Package(name: "Service"){suffix}\n', encoding="utf-8")
+    _write(tmp_path / "Package.swift", f'let package = Package(name: "Service"){suffix}\n')
 
     assert not scaffold.detect(tmp_path).swift
 
@@ -3631,7 +3450,7 @@ def test_detection_finds_android_gradle_plugins(plugin: str, tmp_path: Path) -> 
     project = tmp_path / "mobile"
     project.mkdir()
     (project / "settings.gradle.kts").touch()
-    (project / "build.gradle.kts").write_text(f"plugins {{ {plugin} }}\n", encoding="utf-8")
+    _write(project / "build.gradle.kts", f"plugins {{ {plugin} }}\n")
 
     found = scaffold.detect(tmp_path)
 
@@ -3642,12 +3461,10 @@ def test_detection_finds_android_gradle_plugins(plugin: str, tmp_path: Path) -> 
 
 def test_detection_does_not_treat_unused_version_catalog_plugins_as_mobile(tmp_path: Path) -> None:
     project = tmp_path / "android"
-    catalog = project / "gradle" / "libs.versions.toml"
-    catalog.parent.mkdir(parents=True)
-    catalog.write_text(
+    _write(
+        project / "gradle" / "libs.versions.toml",
         "# Centralized plugin aliases.\n[plugins]\n"
         'android-application = { id = "com.android.application", version = "8.8.0" }\n',
-        encoding="utf-8",
     )
     (project / "settings.gradle.kts").touch()
 
@@ -3660,10 +3477,8 @@ def test_detection_does_not_treat_unused_version_catalog_plugins_as_mobile(tmp_p
 @pytest.mark.parametrize("target", ["androidTarget()", "iosArm64()", "iosSimulatorArm64()"])
 def test_detection_finds_kmp_mobile_target(target: str, tmp_path: Path) -> None:
     project = tmp_path / "shared"
-    project.mkdir()
-    (project / "build.gradle.kts").write_text(
-        f'plugins {{ id("org.jetbrains.kotlin.multiplatform") }}\nkotlin {{ {target} }}\n',
-        encoding="utf-8",
+    _write(
+        project / "build.gradle.kts", f'plugins {{ id("org.jetbrains.kotlin.multiplatform") }}\nkotlin {{ {target} }}\n'
     )
 
     found = scaffold.detect(tmp_path)
@@ -3673,10 +3488,10 @@ def test_detection_finds_kmp_mobile_target(target: str, tmp_path: Path) -> None:
 
 
 def test_detection_finds_modern_android_kmp_plugin(tmp_path: Path) -> None:
-    (tmp_path / "build.gradle.kts").write_text(
+    _write(
+        tmp_path / "build.gradle.kts",
         'plugins { id("org.jetbrains.kotlin.multiplatform"); '
         'id("com.android.kotlin.multiplatform.library") }\nkotlin { android { } }\n',
-        encoding="utf-8",
     )
 
     assert scaffold.detect(tmp_path).kotlin
@@ -3694,7 +3509,7 @@ def test_detection_finds_modern_android_kmp_plugin(tmp_path: Path) -> None:
     ],
 )
 def test_detection_keeps_generic_kotlin_projects_off(gradle: str, tmp_path: Path) -> None:
-    (tmp_path / "build.gradle.kts").write_text(gradle, encoding="utf-8")
+    _write(tmp_path / "build.gradle.kts", gradle)
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "Service.kt").touch()
 
@@ -3706,31 +3521,26 @@ def test_detection_keeps_generic_kotlin_projects_off(gradle: str, tmp_path: Path
 
 
 def test_detection_finds_kotlin_android_shorthand(tmp_path: Path) -> None:
-    (tmp_path / "build.gradle.kts").write_text('plugins { kotlin("android") }\n', encoding="utf-8")
+    _write(tmp_path / "build.gradle.kts", 'plugins { kotlin("android") }\n')
 
     assert scaffold.detect(tmp_path).kotlin
 
 
 def test_detection_collapses_android_modules_to_their_gradle_build_root(tmp_path: Path) -> None:
-    (tmp_path / "settings.gradle.kts").write_text('include(":app", ":core")\n', encoding="utf-8")
+    _write(tmp_path / "settings.gradle.kts", 'include(":app", ":core")\n')
     for module, plugin in (("app", "com.android.application"), ("core", "com.android.library")):
         path = tmp_path / module
-        path.mkdir()
-        (path / "build.gradle.kts").write_text(f'plugins {{ id("{plugin}") }}\n', encoding="utf-8")
+        _write(path / "build.gradle.kts", f'plugins {{ id("{plugin}") }}\n')
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    _setup(tmp_path)
+    adopted = _load_manifest(tmp_path)
     assert adopted.kotlin_dest == "."
 
 
 def test_setup_fails_closed_for_multiple_mobile_projects_without_an_explicit_root(tmp_path: Path) -> None:
     for name in ("consumer", "merchant"):
         project = tmp_path / name
-        project.mkdir()
-        (project / "Package.swift").write_text("let package = Package(platforms: [.iOS(.v16)])\n", encoding="utf-8")
+        _write(project / "Package.swift", "let package = Package(platforms: [.iOS(.v16)])\n")
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -3742,30 +3552,19 @@ def test_setup_fails_closed_for_multiple_mobile_projects_without_an_explicit_roo
 def test_setup_accepts_one_explicit_mobile_root_in_an_ambiguous_monorepo(tmp_path: Path) -> None:
     for name in ("consumer", "merchant"):
         project = tmp_path / name
-        project.mkdir()
-        (project / "Package.swift").write_text("let package = Package(platforms: [.iOS(.v16)])\n", encoding="utf-8")
+        _write(project / "Package.swift", "let package = Package(platforms: [.iOS(.v16)])\n")
 
-    proc = _cli("--root", str(tmp_path), "setup", "--swift-dest", "consumer", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    _setup(tmp_path, "--swift-dest", "consumer")
+    adopted = _load_manifest(tmp_path)
     assert adopted.swift_dest == "consumer"
 
 
 def test_setup_accepts_an_explicit_macos_swift_package_without_mobile_security(tmp_path: Path) -> None:
     project = tmp_path / "macos" / "Monitor"
-    project.mkdir(parents=True)
-    (project / "Package.swift").write_text(
-        "let package = Package(platforms: [.macOS(.v15)])\n",
-        encoding="utf-8",
-    )
+    _write(project / "Package.swift", "let package = Package(platforms: [.macOS(.v15)])\n")
 
-    proc = _cli("--root", str(tmp_path), "setup", "--swift-dest", "macos/Monitor", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    _setup(tmp_path, "--swift-dest", "macos/Monitor")
+    adopted = _load_manifest(tmp_path)
     assert adopted.swift_dest == "macos/Monitor"
     assert "swiftformat" in adopted.configs
     assert "swiftlint" in adopted.configs
@@ -3779,8 +3578,7 @@ def test_setup_accepts_an_explicit_macos_swift_package_without_mobile_security(t
 
 def test_adopted_manifest_reloads_an_explicit_macos_swift_package(tmp_path: Path) -> None:
     project = tmp_path / "desktop"
-    project.mkdir()
-    (project / "Package.swift").write_text("let package = Package(platforms: [.macOS(.v15)])\n", encoding="utf-8")
+    _write(project / "Package.swift", "let package = Package(platforms: [.macOS(.v15)])\n")
     adopted = manifest.Manifest(
         version=manifest.adopted_version(),
         configs=("swiftformat", "swiftlint"),
@@ -3799,17 +3597,10 @@ def test_adopted_manifest_reloads_an_explicit_macos_swift_package(tmp_path: Path
 def test_setup_accepts_an_explicit_macos_xcode_project(tmp_path: Path) -> None:
     project = tmp_path / "desktop"
     xcode = project / "Monitor.xcodeproj"
-    xcode.mkdir(parents=True)
-    (xcode / "project.pbxproj").write_text(
-        "SDKROOT = macosx;\nMACOSX_DEPLOYMENT_TARGET = 15.0;\n",
-        encoding="utf-8",
-    )
+    _write(xcode / "project.pbxproj", "SDKROOT = macosx;\nMACOSX_DEPLOYMENT_TARGET = 15.0;\n")
 
-    proc = _cli("--root", str(tmp_path), "setup", "--swift-dest", "desktop", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    _setup(tmp_path, "--swift-dest", "desktop")
+    adopted = _load_manifest(tmp_path)
     assert adopted.swift_dest == "desktop"
     assert "swiftformat" in adopted.configs
     assert "swiftlint" in adopted.configs
@@ -3818,8 +3609,7 @@ def test_setup_accepts_an_explicit_macos_xcode_project(tmp_path: Path) -> None:
 
 def test_setup_rejects_an_ancestor_as_an_explicit_mobile_root(tmp_path: Path) -> None:
     project = tmp_path / "apps" / "consumer"
-    project.mkdir(parents=True)
-    (project / "Package.swift").write_text("let package = Package(platforms: [.iOS(.v16)])\n", encoding="utf-8")
+    _write(project / "Package.swift", "let package = Package(platforms: [.iOS(.v16)])\n")
 
     proc = _cli("--root", str(tmp_path), "setup", "--swift-dest", "apps", "--no-install")
 
@@ -3828,13 +3618,11 @@ def test_setup_rejects_an_ancestor_as_an_explicit_mobile_root(tmp_path: Path) ->
 
 
 def test_setup_rejects_an_incompatible_unowned_mobile_ci_gate(tmp_path: Path) -> None:
-    (tmp_path / "Package.swift").write_text("let package = Package(platforms: [.iOS(.v16)])\n", encoding="utf-8")
-    workflow = tmp_path / ".github/workflows/custom.yml"
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text(
+    _write(tmp_path / "Package.swift", "let package = Package(platforms: [.iOS(.v16)])\n")
+    _write(
+        tmp_path / ".github/workflows/custom.yml",
         "name: custom\non: [push]\njobs:\n  standards:\n    runs-on: ubuntu-latest\n"
         f"    steps:\n      - run: {BOOTSTRAP_COMMAND} check --trust-repository-code\n",
-        encoding="utf-8",
     )
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
@@ -3844,10 +3632,9 @@ def test_setup_rejects_an_incompatible_unowned_mobile_ci_gate(tmp_path: Path) ->
 
 
 def test_setup_does_not_borrow_mobile_prerequisites_from_unrelated_workflow_jobs(tmp_path: Path) -> None:
-    (tmp_path / "Package.swift").write_text("let package = Package(platforms: [.iOS(.v16)])\n", encoding="utf-8")
-    workflow = tmp_path / ".github/workflows/custom.yml"
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text(
+    _write(tmp_path / "Package.swift", "let package = Package(platforms: [.iOS(.v16)])\n")
+    _write(
+        tmp_path / ".github/workflows/custom.yml",
         f"""name: custom
 on: [push]
 jobs:
@@ -3864,7 +3651,6 @@ jobs:
           java-version: '21'
       - run: echo unrelated
 """,
-        encoding="utf-8",
     )
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
@@ -3875,8 +3661,7 @@ jobs:
 
 def test_detection_ignores_vendored_mobile_markers(tmp_path: Path) -> None:
     package = tmp_path / "Pods" / "SDK"
-    package.mkdir(parents=True)
-    (package / "Package.swift").write_text("let package = Package(platforms: [.iOS(.v16)])\n", encoding="utf-8")
+    _write(package / "Package.swift", "let package = Package(platforms: [.iOS(.v16)])\n")
 
     assert not scaffold.detect(tmp_path).swift
 
@@ -3899,14 +3684,11 @@ def test_setup_adopts_mobile_configs_and_staged_hook_only_for_configured_project
         if project_file == "build.gradle.kts"
         else "// swift-tools-version: 6.2\nlet package = Package(platforms: [.iOS(.v16)])\n"
     )
-    (tmp_path / project_file).write_text(contents, encoding="utf-8")
+    _write(tmp_path / project_file, contents)
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    proc = _setup(tmp_path)
     assert f"detected: {detected}" in proc.stdout
-    adopted = manifest.load(tmp_path)
-    assert adopted is not None
+    adopted = _load_manifest(tmp_path)
     assert set(expected_configs + manifest.MOBILE_CONFIGS).issubset(adopted.configs)
     hook = (tmp_path / ".pre-commit-config.yaml").read_text(encoding="utf-8")
     assert "files:" not in hook
@@ -3923,16 +3705,11 @@ def test_setup_adopts_mobile_configs_and_staged_hook_only_for_configured_project
 
 
 def test_setup_adopts_repository_policy_without_treating_generic_kotlin_as_mobile(tmp_path: Path) -> None:
-    (tmp_path / "build.gradle.kts").write_text(
-        'plugins { id("org.jetbrains.kotlin.jvm") }\n',
-        encoding="utf-8",
-    )
+    _write(tmp_path / "build.gradle.kts", 'plugins { id("org.jetbrains.kotlin.jvm") }\n')
     (tmp_path / "src").mkdir()
     (tmp_path / "src" / "Service.kt").touch()
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0
+    proc = _setup(tmp_path)
     assert "detected: nothing" in proc.stdout
     assert (tmp_path / manifest.MANIFEST_NAME).is_file()
     assert (tmp_path / ".repo-standards" / "repository.toml").is_file()
@@ -3959,16 +3736,13 @@ def test_explicit_project_root_resolves_independent_root_ambiguity(tmp_path: Pat
         project.mkdir()
         _python_repo(project)
 
-    proc = _cli("--root", str(tmp_path), "setup", "--python-dest", "api", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path, "--python-dest", "api")
     assert (tmp_path / "api" / ".ruff-strict.toml").is_file()
     assert not (tmp_path / "worker" / ".ruff-strict.toml").exists()
 
 
 def test_detection_ignores_node_modules(tmp_path: Path) -> None:
-    (tmp_path / "node_modules" / "left-pad").mkdir(parents=True)
-    (tmp_path / "node_modules" / "left-pad" / "package.json").write_text("{}\n")
+    _write(tmp_path / "node_modules" / "left-pad" / "package.json", "{}\n")
     assert scaffold.detect(tmp_path).typescript is False
 
 
@@ -3976,7 +3750,7 @@ def test_detection_ignores_xcode_source_package_checkouts(tmp_path: Path) -> Non
     checkout = tmp_path / "SourcePackages" / "checkouts" / "dependency"
     checkout.mkdir(parents=True)
     (checkout / "Package.swift").touch()
-    (checkout / "package.json").write_text("{}\n", encoding="utf-8")
+    _write(checkout / "package.json", "{}\n")
 
     found = scaffold.detect(tmp_path)
 
@@ -3986,7 +3760,7 @@ def test_detection_ignores_xcode_source_package_checkouts(tmp_path: Path) -> Non
 
 def test_doctor_accepts_isolated_python_adoption_without_consumer_bundle(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     proc = _cli("--root", str(tmp_path), "doctor")
     assert proc.returncode == 0, proc.stdout
     assert "doctor.python.legacy-in-project-tool" not in proc.stdout
@@ -3994,10 +3768,9 @@ def test_doctor_accepts_isolated_python_adoption_without_consumer_bundle(tmp_pat
 
 def test_doctor_explains_source_controlled_config_drift(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     target = tmp_path / ".ruff-strict.toml"
-    source = tmp_path / "canonical-ruff.toml"
-    source.write_text("stale\n", encoding="utf-8")
+    source = _write(tmp_path / "canonical-ruff.toml", "stale\n")
     target.unlink()
     target.symlink_to(source.name)
 
@@ -4010,7 +3783,7 @@ def test_doctor_explains_source_controlled_config_drift(tmp_path: Path) -> None:
 
 def test_doctor_migrates_the_exact_in_project_bundle(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     _add_python_bundle_pins(tmp_path)
 
     proc = _cli("--root", str(tmp_path), "doctor")
@@ -4024,18 +3797,14 @@ def test_doctor_accepts_exact_local_bundle_projects_for_source_workspace(tmp_pat
     versions = manifest.installed_versions()
     first_name, first_version = next(iter(versions.items()))
     (tmp_path / "src").mkdir()
-    (tmp_path / "pyproject.toml").write_text(
+    _write(
+        tmp_path / "pyproject.toml",
         f'[project]\nname = "{first_name}"\nversion = "{first_version}"\nrequires-python = ">=3.14"\n',
-        encoding="utf-8",
     )
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     for name, package_version in tuple(versions.items())[1:]:
         project = tmp_path / "packages" / name
-        project.mkdir(parents=True, exist_ok=True)
-        (project / "pyproject.toml").write_text(
-            f'[project]\nname = "{name}"\nversion = "{package_version}"\n',
-            encoding="utf-8",
-        )
+        _write(project / "pyproject.toml", f'[project]\nname = "{name}"\nversion = "{package_version}"\n')
 
     proc = _cli("--root", str(tmp_path), "doctor")
 
@@ -4046,8 +3815,8 @@ def test_doctor_accepts_exact_local_bundle_projects_for_source_workspace(tmp_pat
 @pytest.mark.parametrize("contents", ["{\n", "[]\n"], ids=["malformed", "non-object"])
 def test_doctor_rejects_an_invalid_adopted_typescript_package_json(tmp_path: Path, contents: str) -> None:
     _typescript_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
-    (tmp_path / "package.json").write_text(contents, encoding="utf-8")
+    _setup(tmp_path)
+    _write(tmp_path / "package.json", contents)
 
     proc = _cli("--root", str(tmp_path), "doctor")
 
@@ -4058,7 +3827,7 @@ def test_doctor_rejects_an_invalid_adopted_typescript_package_json(tmp_path: Pat
 
 def test_doctor_rejects_non_exact_python_bundle_range(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     versions = manifest.installed_versions()
     bundle = ", ".join(f'"{name}{">=" if name == "code-standards" else "=="}{pin}"' for name, pin in versions.items())
     with (tmp_path / "pyproject.toml").open("a", encoding="utf-8") as handle:
@@ -4073,7 +3842,7 @@ def test_doctor_rejects_non_exact_python_bundle_range(tmp_path: Path) -> None:
 
 def test_doctor_catches_a_stale_pyproject_pin(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    (tmp_path / "requirements.txt").write_text("sarj-python-lint==0.25.0\n")
+    _write(tmp_path / "requirements.txt", "sarj-python-lint==0.25.0\n")
     proc = _cli("--root", str(tmp_path), "doctor")
     assert proc.returncode == 1
     assert "sarj-python-lint==0.25.0" in proc.stdout
@@ -4082,9 +3851,9 @@ def test_doctor_catches_a_stale_pyproject_pin(tmp_path: Path) -> None:
 def test_doctor_catches_a_ci_pin_that_differs_from_the_pyproject_pin(tmp_path: Path) -> None:
     _python_repo(tmp_path)
     workflows = tmp_path / ".github" / "workflows"
-    workflows.mkdir(parents=True)
-    (workflows / "ci.yml").write_text(
-        "jobs:\n  lint:\n    steps:\n      - run: uvx --from sarj-python-lint==0.12.2 sarj-python-lint check .\n"
+    _write(
+        workflows / "ci.yml",
+        "jobs:\n  lint:\n    steps:\n      - run: uvx --from sarj-python-lint==0.12.2 sarj-python-lint check .\n",
     )
     proc = _cli("--root", str(tmp_path), "doctor")
     assert proc.returncode == 1
@@ -4094,8 +3863,9 @@ def test_doctor_catches_a_ci_pin_that_differs_from_the_pyproject_pin(tmp_path: P
 
 def test_doctor_catches_a_stale_package_script_pin(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
-    (tmp_path / "package.json").write_text(
-        '{"scripts":{"lint:sarj":"uvx --from sarj-standards==0.1.0 sarj-standards check ."}}\n'
+    _write(
+        tmp_path / "package.json",
+        '{"scripts":{"lint:sarj":"uvx --from sarj-standards==0.1.0 sarj-standards check ."}}\n',
     )
 
     proc = _cli("--root", str(tmp_path), "doctor")
@@ -4113,9 +3883,9 @@ def test_doctor_catches_a_stale_package_script_pin(tmp_path: Path) -> None:
 )
 def test_doctor_does_not_claim_lookalike_precommit_repositories(tmp_path: Path, repository: str) -> None:
     _python_repo(tmp_path)
-    (tmp_path / ".pre-commit-config.yaml").write_text(
+    _write(
+        tmp_path / ".pre-commit-config.yaml",
         f"repos:\n  - repo: {repository}\n    rev: stale\n    hooks:\n      - id: sarj-standards\n",
-        encoding="utf-8",
     )
 
     proc = _cli("--root", str(tmp_path), "doctor")
@@ -4133,9 +3903,9 @@ def test_init_does_not_rewrite_a_remote_hook_with_a_generated_id(tmp_path: Path)
         "      - id: sarj-standards-check\n"
         "        args: [--custom]\n"
     )
-    config.write_text(f"repos:\n{remote}", encoding="utf-8")
+    _write(config, f"repos:\n{remote}")
 
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
 
     generated = config.read_text(encoding="utf-8")
     assert remote in generated
@@ -4145,18 +3915,17 @@ def test_init_does_not_rewrite_a_remote_hook_with_a_generated_id(tmp_path: Path)
 
 def test_init_recognizes_a_quoted_commented_local_generated_hook(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(
+    config = _write(
+        tmp_path / ".pre-commit-config.yaml",
         "repos:\n"
         "  - repo: local\n"
         "    hooks:\n"
         "      - id: 'sarj-standards-check' # generated\n"
         "        entry: stale\n"
         "        language: system\n",
-        encoding="utf-8",
     )
 
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
 
     generated = config.read_text(encoding="utf-8")
     assert generated.count("id: sarj-standards-check") == 1
@@ -4165,9 +3934,7 @@ def test_init_recognizes_a_quoted_commented_local_generated_hook(tmp_path: Path)
 
 def test_doctor_catches_a_stale_eslint_plugin_pin(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
-    (tmp_path / "package.json").write_text(
-        json.dumps({"name": "web", "devDependencies": {"@sarj/eslint-plugin": "2.16.0"}})
-    )
+    _write(tmp_path / "package.json", json.dumps({"name": "web", "devDependencies": {"@sarj/eslint-plugin": "2.16.0"}}))
     proc = _cli("--root", str(tmp_path), "doctor")
     assert proc.returncode == 1
     assert "2.16.0" in proc.stdout
@@ -4181,8 +3948,9 @@ def test_doctor_catches_a_stale_eslint_plugin_pin(tmp_path: Path) -> None:
 def test_doctor_accepts_only_exact_spellings_of_the_tested_floor(tmp_path: Path, operator: str) -> None:
     floor = manifest.typescript_peers()["@sarj/eslint-plugin"]
     _typescript_repo(tmp_path)
-    (tmp_path / "package.json").write_text(
-        json.dumps({"name": "web", "devDependencies": {"@sarj/eslint-plugin": f"{operator}{floor}"}})
+    _write(
+        tmp_path / "package.json",
+        json.dumps({"name": "web", "devDependencies": {"@sarj/eslint-plugin": f"{operator}{floor}"}}),
     )
     proc = _cli("--root", str(tmp_path), "doctor")
     assert "matches the tested peer set" in proc.stdout, proc.stdout
@@ -4193,8 +3961,9 @@ def test_doctor_accepts_only_exact_spellings_of_the_tested_floor(tmp_path: Path,
 def test_doctor_rejects_ranges_even_when_they_name_the_tested_floor(tmp_path: Path, operator: str) -> None:
     floor = manifest.typescript_peers()["@sarj/eslint-plugin"]
     _typescript_repo(tmp_path)
-    (tmp_path / "package.json").write_text(
-        json.dumps({"name": "web", "devDependencies": {"@sarj/eslint-plugin": f"{operator}{floor}"}})
+    _write(
+        tmp_path / "package.json",
+        json.dumps({"name": "web", "devDependencies": {"@sarj/eslint-plugin": f"{operator}{floor}"}}),
     )
 
     proc = _cli("--root", str(tmp_path), "doctor")
@@ -4206,8 +3975,8 @@ def test_doctor_rejects_ranges_even_when_they_name_the_tested_floor(tmp_path: Pa
 def test_doctor_still_reports_a_range_that_is_not_the_floor(tmp_path: Path) -> None:
     floor = manifest.typescript_peers()["@sarj/eslint-plugin"]
     _typescript_repo(tmp_path)
-    (tmp_path / "package.json").write_text(
-        json.dumps({"name": "web", "devDependencies": {"@sarj/eslint-plugin": f"^~{floor}"}})
+    _write(
+        tmp_path / "package.json", json.dumps({"name": "web", "devDependencies": {"@sarj/eslint-plugin": f"^~{floor}"}})
     )
     proc = _cli("--root", str(tmp_path), "doctor")
     assert proc.returncode == 1
@@ -4216,8 +3985,8 @@ def test_doctor_still_reports_a_range_that_is_not_the_floor(tmp_path: Path) -> N
 
 @pytest.mark.parametrize("specifier", ["file:../plugin", "link:../plugin", "workspace:*"])
 def test_doctor_warns_that_a_local_eslint_plugin_checkout_is_unverified(tmp_path: Path, specifier: str) -> None:
-    (tmp_path / "package.json").write_text(
-        json.dumps({"name": "web", "devDependencies": {"@sarj/eslint-plugin": specifier}})
+    _write(
+        tmp_path / "package.json", json.dumps({"name": "web", "devDependencies": {"@sarj/eslint-plugin": specifier}})
     )
     proc = _cli("--root", str(tmp_path), "doctor")
     assert proc.returncode == 1
@@ -4227,21 +3996,16 @@ def test_doctor_warns_that_a_local_eslint_plugin_checkout_is_unverified(tmp_path
 def test_doctor_verifies_an_in_repository_file_plugin_at_the_tested_version(tmp_path: Path) -> None:
     floor = manifest.typescript_peers()["@sarj/eslint-plugin"]
     plugin = tmp_path / "packages" / "typescript"
-    plugin.mkdir(parents=True)
-    (plugin / "package.json").write_text(
-        json.dumps({"name": "@sarj/eslint-plugin", "version": floor}),
-        encoding="utf-8",
-    )
+    _write(plugin / "package.json", json.dumps({"name": "@sarj/eslint-plugin", "version": floor}))
     app = tmp_path / "apps" / "docs"
-    app.mkdir(parents=True)
-    (app / "package.json").write_text(
+    _write(
+        app / "package.json",
         json.dumps(
             {
                 "name": "docs",
                 "devDependencies": {"@sarj/eslint-plugin": "file:../../packages/typescript"},
             }
         ),
-        encoding="utf-8",
     )
 
     findings = doctor.diagnose(tmp_path)
@@ -4256,16 +4020,14 @@ def test_adopted_workspace_checks_the_install_root_not_nested_plugin_ranges(tmp_
     web = tmp_path / "web"
     package = web / "packages" / "legacy"
     package.mkdir(parents=True)
-    (web / "package.json").write_text(
-        json.dumps({"name": "web", "packageManager": "yarn@4.8.1", "workspaces": ["packages/*"]}),
-        encoding="utf-8",
+    _write(
+        web / "package.json", json.dumps({"name": "web", "packageManager": "yarn@4.8.1", "workspaces": ["packages/*"]})
     )
-    (web / "yarn.lock").write_text("", encoding="utf-8")
-    (package / "package.json").write_text(
-        json.dumps({"name": "legacy", "devDependencies": {"@sarj/eslint-plugin": "^0.2.0"}}),
-        encoding="utf-8",
+    _write(web / "yarn.lock", "")
+    _write(
+        package / "package.json", json.dumps({"name": "legacy", "devDependencies": {"@sarj/eslint-plugin": "^0.2.0"}})
     )
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
 
     findings = doctor.diagnose(tmp_path)
 
@@ -4281,8 +4043,7 @@ def test_adopted_workspace_checks_the_install_root_not_nested_plugin_ranges(tmp_
 def test_doctor_skips_vendored_trees(tmp_path: Path) -> None:
     _python_repo(tmp_path)
     buried = tmp_path / "node_modules" / "junk"
-    buried.mkdir(parents=True)
-    (buried / "pyproject.toml").write_text('deps = ["sarj-python-lint==0.1.0"]\n')
+    _write(buried / "pyproject.toml", 'deps = ["sarj-python-lint==0.1.0"]\n')
     proc = _cli("--root", str(tmp_path), "doctor")
     assert "0.1.0" not in proc.stdout
 
@@ -4295,9 +4056,9 @@ def test_doctor_git_walk_isolates_hook_environment_and_prunes_generated_paths(
     generated = tmp_path / ".playwright-mcp" / "page.yml"
     skipped.parent.mkdir(parents=True)
     generated.parent.mkdir()
-    kept.write_text('[project]\nname = "app"\nversion = "0.1.0"\n', encoding="utf-8")
-    skipped.write_text('deps = ["sarj-python-lint==0.1.0"]\n', encoding="utf-8")
-    generated.write_text('entry: "@sarj/no-implicit-attribute-access"\n', encoding="utf-8")
+    _write(kept, '[project]\nname = "app"\nversion = "0.1.0"\n')
+    _write(skipped, 'deps = ["sarj-python-lint==0.1.0"]\n')
+    _write(generated, 'entry: "@sarj/no-implicit-attribute-access"\n')
     monkeypatch.setenv("GIT_DIR", "/wrong/repository/.git")
     monkeypatch.setenv("GIT_WORK_TREE", "/wrong/repository")
     monkeypatch.setenv("GIT_PREFIX", "nested/")
@@ -4341,8 +4102,9 @@ def test_doctor_warns_when_no_manifest_exists(tmp_path: Path) -> None:
 
 def test_doctor_reports_manifest_version_drift(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
-        manifest.Manifest(version="0.0.1", configs=("ruff",), python_dest=".", typescript_dest=".").render()
+    _write(
+        tmp_path / manifest.MANIFEST_NAME,
+        manifest.Manifest(version="0.0.1", configs=("ruff",), python_dest=".", typescript_dest=".").render(),
     )
     proc = _cli("--root", str(tmp_path), "doctor")
     assert proc.returncode == 1
@@ -4370,7 +4132,7 @@ def test_doctor_json_has_a_stable_schema_and_actionable_ids(tmp_path: Path) -> N
 
 
 def test_doctor_reports_a_malformed_manifest_without_a_traceback(tmp_path: Path) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text("configs = 3\n", encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, "configs = 3\n")
 
     proc = _cli("--root", str(tmp_path), "doctor")
 
@@ -4386,7 +4148,7 @@ def test_doctor_rejects_manifest_destinations_that_escape_the_repo(tmp_path: Pat
         python_dest="..",
         typescript_dest=".",
     )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
 
     proc = _cli("--root", str(tmp_path), "doctor")
 
@@ -4488,11 +4250,11 @@ def test_doctor_treats_a_repository_that_was_never_setup_as_drift(tmp_path: Path
 
 def test_doctor_rejects_zero_warning_budget_for_an_adopted_typescript_consumer(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--config", "typescript", "--no-install").returncode == 0
+    _setup(tmp_path, "--config", "typescript")
     package = tmp_path / "package.json"
     parsed = manifest.as_table(json.loads(package.read_text(encoding="utf-8")))  # pyright: ignore[reportAny] -- inspect the stdlib decoder's untyped JSON payload before asserting the serialized contract.
     parsed["scripts"] = {"lint": "oxlint --max-warnings 0"}
-    package.write_text(json.dumps(parsed), encoding="utf-8")
+    _write(package, json.dumps(parsed))
 
     findings = doctor.diagnose_adoption_health(tmp_path)
 
@@ -4501,14 +4263,14 @@ def test_doctor_rejects_zero_warning_budget_for_an_adopted_typescript_consumer(t
 
 def test_doctor_allows_oxlint_warnings_to_remain_nonblocking(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--config", "typescript", "--no-install").returncode == 0
+    _setup(tmp_path, "--config", "typescript")
     package = tmp_path / "package.json"
     parsed = manifest.as_table(json.loads(package.read_text(encoding="utf-8")))  # pyright: ignore[reportAny] -- inspect the stdlib decoder's untyped JSON payload before asserting the serialized contract.
     parsed["scripts"] = {
         "lint": "oxlint",
         "unrelated": "echo oxlint-config && other-tool --max-warnings 0",
     }
-    package.write_text(json.dumps(parsed), encoding="utf-8")
+    _write(package, json.dumps(parsed))
 
     findings = doctor.diagnose_adoption_health(tmp_path)
 
@@ -4517,7 +4279,7 @@ def test_doctor_allows_oxlint_warnings_to_remain_nonblocking(tmp_path: Path) -> 
 
 def test_doctor_reports_drift_after_a_synced_config_is_deleted(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    assert _cli("--root", str(tmp_path), "setup", "--no-install").returncode == 0
+    _setup(tmp_path)
     (tmp_path / ".ruff-strict.toml").unlink()
 
     proc = _cli("--root", str(tmp_path), "doctor")
@@ -4541,8 +4303,7 @@ def test_doctor_rejects_an_oxlint_import_whose_strict_target_is_missing(tmp_path
 
 def test_init_refuses_to_replace_unadopted_configs_without_force(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    strict = tmp_path / ".ruff-strict.toml"
-    strict.write_text("stale\n", encoding="utf-8")
+    strict = _write(tmp_path / ".ruff-strict.toml", "stale\n")
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -4554,12 +4315,9 @@ def test_init_refuses_to_replace_unadopted_configs_without_force(tmp_path: Path)
 
 def test_init_force_replaces_reviewed_unadopted_config(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    strict = tmp_path / ".ruff-strict.toml"
-    strict.write_text("stale\n", encoding="utf-8")
+    strict = _write(tmp_path / ".ruff-strict.toml", "stale\n")
 
-    proc = _cli("--root", str(tmp_path), "setup", "--force", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path, "--force")
     assert strict.read_text(encoding="utf-8") != "stale\n"
     assert (tmp_path / manifest.MANIFEST_NAME).is_file()
 
@@ -4581,15 +4339,14 @@ def _repo_with_hand_edited_files(root: Path) -> Path:
     _python_repo(root)
     _typescript_repo(root)
     for name, body in _SCAFFOLDED_FILES.items():
-        (root / name).write_text(body)
+        _write(root / name, body)
     return root
 
 
 def test_init_preserves_an_existing_manifest_without_force(tmp_path: Path) -> None:
     _repo_with_hand_edited_files(tmp_path)
     (tmp_path / "eslint.config.mjs").unlink()
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-    assert proc.returncode == 0, proc.stderr
+    proc = _setup(tmp_path)
     path = tmp_path / manifest.MANIFEST_NAME
     assert path.read_text() == _SCAFFOLDED_FILES[manifest.MANIFEST_NAME]
     assert f"skip:  {path}" in proc.stdout
@@ -4611,8 +4368,7 @@ def test_init_blocks_unmanaged_lint_before_wiring_other_configs(tmp_path: Path) 
 @pytest.mark.parametrize("suffix", ["js", "cjs", "mjs", "ts", "mts", "cts"])
 def test_setup_refuses_unmanaged_eslint_without_changing_files(tmp_path: Path, suffix: str) -> None:
     _typescript_repo(tmp_path)
-    entrypoint = tmp_path / f"eslint.config.{suffix}"
-    entrypoint.write_text("export default [];\n", encoding="utf-8")
+    entrypoint = _write(tmp_path / f"eslint.config.{suffix}", "export default [];\n")
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -4625,17 +4381,14 @@ def test_setup_refuses_unmanaged_eslint_without_changing_files(tmp_path: Path, s
 
 def test_setup_translates_a_standards_eslint_config_into_the_oxlint_entrypoint(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
-    (tmp_path / "eslint.strict.ts").write_text("export default [];\n", encoding="utf-8")
-    entrypoint = tmp_path / "eslint.config.js"
-    entrypoint.write_text(
+    _write(tmp_path / "eslint.strict.ts", "export default [];\n")
+    entrypoint = _write(
+        tmp_path / "eslint.config.js",
         'import { defineConfig } from "eslint/config";\nimport strict from "./eslint.strict.ts";\n'
         'export default defineConfig([\n  ...strict,\n  { files: ["src/**"], rules: { "no-console": "off" } },\n]);\n',
-        encoding="utf-8",
     )
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    proc = _setup(tmp_path)
     assert not entrypoint.exists()
     assert not (tmp_path / "eslint.strict.ts").exists()
     translated = (tmp_path / "oxlint.config.mts").read_text(encoding="utf-8")
@@ -4648,20 +4401,14 @@ def test_init_accepts_an_oxlint_entrypoint_that_reexports_a_wired_local_config(t
     _typescript_repo(tmp_path)
     packages = tmp_path / "packages"
     packages.mkdir()
-    (tmp_path / "oxlint.config.mts").write_text(
-        'export { default } from "./packages/oxlint.config.base.mts";\n',
-        encoding="utf-8",
-    )
-    base = packages / "oxlint.config.base.mts"
-    base.write_text(
+    _write(tmp_path / "oxlint.config.mts", 'export { default } from "./packages/oxlint.config.base.mts";\n')
+    _write(
+        packages / "oxlint.config.base.mts",
         'import { defineConfig } from "oxlint";\nimport { createConfig } from "../oxlint.strict.mts";\n'
         "export default defineConfig({ extends: [createConfig()] });\n",
-        encoding="utf-8",
     )
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    proc = _setup(tmp_path)
     assert "already extends oxlint.strict.mts" in proc.stdout
     assert (tmp_path / "oxlint.config.mts").read_text(encoding="utf-8") == (
         'export { default } from "./packages/oxlint.config.base.mts";\n'
@@ -4670,7 +4417,7 @@ def test_init_accepts_an_oxlint_entrypoint_that_reexports_a_wired_local_config(t
 
 def test_setup_rejects_an_oxlint_entrypoint_that_does_not_extend_the_preset(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
-    (tmp_path / ".oxlintrc.json").write_text('{"rules": {}}\n', encoding="utf-8")
+    _write(tmp_path / ".oxlintrc.json", '{"rules": {}}\n')
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -4681,16 +4428,11 @@ def test_setup_rejects_an_oxlint_entrypoint_that_does_not_extend_the_preset(tmp_
 
 def test_setup_accepts_nested_eslint_configs_that_reexport_repository_policy(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
-    (tmp_path / "eslint.config.mjs").write_text(
-        'import strict from "./eslint.strict.mjs";\nexport default [...strict];\n', encoding="utf-8"
-    )
+    _write(tmp_path / "eslint.config.mjs", 'import strict from "./eslint.strict.mjs";\nexport default [...strict];\n')
     nested = tmp_path / "apps" / "web"
-    nested.mkdir(parents=True)
-    (nested / "eslint.config.mjs").write_text('export { default } from "../../eslint.config.mjs";\n', encoding="utf-8")
+    _write(nested / "eslint.config.mjs", 'export { default } from "../../eslint.config.mjs";\n')
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
     assert not (nested / "eslint.config.mjs").exists()
     assert not (tmp_path / "eslint.config.mjs").exists()
     assert (tmp_path / "oxlint.config.mts").is_file()
@@ -4699,9 +4441,7 @@ def test_setup_accepts_nested_eslint_configs_that_reexport_repository_policy(tmp
 def test_setup_rejects_a_nested_oxlint_config_that_would_shadow_the_policy(tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
     nested = tmp_path / "apps" / "legacy"
-    nested.mkdir(parents=True)
-    config = nested / ".oxlintrc.json"
-    config.write_text('{"rules": {}}\n', encoding="utf-8")
+    config = _write(nested / ".oxlintrc.json", '{"rules": {}}\n')
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -4712,14 +4452,12 @@ def test_setup_rejects_a_nested_oxlint_config_that_would_shadow_the_policy(tmp_p
 
 def test_setup_with_an_explicit_typescript_destination_preserves_independent_eslint_roots(tmp_path: Path) -> None:
     selected = tmp_path / "apps" / "dashboard"
-    selected.mkdir(parents=True)
-    (selected / "package.json").write_text('{"name":"dashboard"}\n', encoding="utf-8")
+    _write(selected / "package.json", '{"name":"dashboard"}\n')
     independent = tmp_path / "apps" / "independent"
-    independent.mkdir(parents=True)
-    (independent / "package.json").write_text('{"name":"independent"}\n', encoding="utf-8")
+    _write(independent / "package.json", '{"name":"independent"}\n')
     config = independent / "eslint.config.mjs"
     original = "export default makeIndependentPolicy();\n"
-    config.write_text(original, encoding="utf-8")
+    _write(config, original)
 
     proc = _cli(
         "--root",
@@ -4744,7 +4482,7 @@ def test_setup_blocks_untranslated_nested_eslint_configs(tmp_path: Path) -> None
     nested.mkdir(parents=True)
     config = nested / "eslint.config.mjs"
     original = "const eslintConfig = { rules: {} };\nexport default eslintConfig;\n"
-    config.write_text(original, encoding="utf-8")
+    _write(config, original)
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -4761,11 +4499,9 @@ def test_setup_ignores_nested_eslint_when_the_capability_is_not_selected(tmp_pat
     nested.mkdir(parents=True)
     config = nested / "eslint.config.mjs"
     original = "export default { rules: {} };\n"
-    config.write_text(original, encoding="utf-8")
+    _write(config, original)
 
-    proc = _cli("--root", str(tmp_path), "setup", "--config", "markdownlint", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path, "--config", "markdownlint")
     assert config.read_text(encoding="utf-8") == original
     assert not (tmp_path / "eslint.strict.mjs").exists()
 
@@ -4782,7 +4518,7 @@ def test_init_rejects_ambiguous_lint_entrypoints_without_changes(
 ) -> None:
     _typescript_repo(tmp_path)
     for name in names:
-        (tmp_path / name).write_text("{}\n" if name.endswith(".json") else "export default [];\n", encoding="utf-8")
+        _write(tmp_path / name, "{}\n" if name.endswith(".json") else "export default [];\n")
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -4800,11 +4536,9 @@ def test_an_existing_precommit_config_is_extended_without_losing_hooks(tmp_path:
         "    hooks:\n"
         "      - id: ruff\n"
     )
-    config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(existing)
+    config = _write(tmp_path / ".pre-commit-config.yaml", existing)
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
     updated = config.read_text()
     assert "id: ruff" in updated
     assert "id: sarj-standards-check" in updated
@@ -4813,12 +4547,9 @@ def test_an_existing_precommit_config_is_extended_without_losing_hooks(tmp_path:
 
 def test_init_extends_the_existing_precommit_yml_spelling(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    config = tmp_path / ".pre-commit-config.yml"
-    config.write_text("repos:\n", encoding="utf-8")
+    config = _write(tmp_path / ".pre-commit-config.yml", "repos:\n")
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
     assert "check --staged" in config.read_text(encoding="utf-8")
     assert not (tmp_path / ".pre-commit-config.yaml").exists()
 
@@ -4827,8 +4558,8 @@ def test_init_rejects_ambiguous_precommit_config_spellings_without_changes(tmp_p
     _python_repo(tmp_path)
     first = tmp_path / ".pre-commit-config.yaml"
     second = tmp_path / ".pre-commit-config.yml"
-    first.write_text("repos:\n", encoding="utf-8")
-    second.write_text("repos:\n", encoding="utf-8")
+    _write(first, "repos:\n")
+    _write(second, "repos:\n")
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -4840,19 +4571,16 @@ def test_init_rejects_ambiguous_precommit_config_spellings_without_changes(tmp_p
 
 def test_init_preserves_an_existing_baselined_sarj_hook_without_adding_a_bypass(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(
+    config = _write(
+        tmp_path / ".pre-commit-config.yaml",
         "repos:\n"
         "  - repo: local\n"
         "    hooks:\n"
         "      - id: sarj-standards\n"
         "        entry: python/check_sarj_standards.py --baseline python/baseline.json\n",
-        encoding="utf-8",
     )
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
     updated = config.read_text(encoding="utf-8")
     assert "--baseline python/baseline.json" in updated
     assert "id: sarj-standards-check" not in updated
@@ -4861,13 +4589,12 @@ def test_init_preserves_an_existing_baselined_sarj_hook_without_adding_a_bypass(
 
 def test_a_repo_with_its_own_ruff_table_is_wired_without_losing_settings(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    pyproject = tmp_path / "pyproject.toml"
-    pyproject.write_text(
-        '[project]\nname = "app"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n\n[tool.ruff]\nline-length = 100\n'
+    pyproject = _write(
+        tmp_path / "pyproject.toml",
+        '[project]\nname = "app"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n\n[tool.ruff]\nline-length = 100\n',
     )
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
     text = pyproject.read_text()
     assert text.count("[tool.ruff]") == 1
     assert tomllib.loads(text)["tool"]["ruff"]["line-length"] == 100
@@ -4880,7 +4607,7 @@ def test_init_fails_closed_when_ruff_already_extends_another_config(tmp_path: Pa
     original = (
         '[project]\nname = "app"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n\n[tool.ruff]\nextend = "team.toml"\n'
     )
-    pyproject.write_text(original, encoding="utf-8")
+    _write(pyproject, original)
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
 
@@ -4891,20 +4618,17 @@ def test_init_fails_closed_when_ruff_already_extends_another_config(tmp_path: Pa
 
 def test_init_makes_existing_ruff_policy_additive_and_immediately_doctor_clean(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    pyproject = tmp_path / "pyproject.toml"
-    pyproject.write_text(
+    pyproject = _write(
+        tmp_path / "pyproject.toml",
         '[project]\nname = "app"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n\n'
         "[tool.ruff]\nline-length = 88\n\n"
         "[tool.ruff.lint]\n"
         'select = [\n    "ALL",  # keep this comment\n]\n'
         'ignore = ["D"]\n\n'
         '[tool.ruff.lint.isort]\nknown-first-party = ["app"]\n',
-        encoding="utf-8",
     )
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
     text = pyproject.read_text(encoding="utf-8")
     parsed = tomllib.loads(text)
     assert parsed["tool"]["ruff"]["lint"]["extend-select"] == ["ALL"]
@@ -4915,8 +4639,7 @@ def test_init_makes_existing_ruff_policy_additive_and_immediately_doctor_clean(t
 
 
 def test_init_rejects_a_symlinked_mutation_target(tmp_path: Path) -> None:
-    outside = tmp_path.parent / f"{tmp_path.name}-outside.toml"
-    outside.write_text('[project]\nname = "outside"\n', encoding="utf-8")
+    outside = _write(tmp_path.parent / f"{tmp_path.name}-outside.toml", '[project]\nname = "outside"\n')
     (tmp_path / "pyproject.toml").symlink_to(outside)
 
     proc = _cli("--root", str(tmp_path), "setup", "--no-install")
@@ -4929,8 +4652,7 @@ def test_init_rejects_a_symlinked_mutation_target(tmp_path: Path) -> None:
 
 def test_init_rejects_a_symlinked_parent_of_a_mutation_target(tmp_path: Path) -> None:
     real = tmp_path / "real"
-    real.mkdir()
-    (real / "pyproject.toml").write_text('[project]\nname = "app"\nversion = "0.1.0"\n', encoding="utf-8")
+    _write(real / "pyproject.toml", '[project]\nname = "app"\nversion = "0.1.0"\n')
     (tmp_path / "python").symlink_to(real, target_is_directory=True)
 
     proc = _cli("--root", str(tmp_path), "setup", "--python-dest", "python", "--no-install")
@@ -4947,9 +4669,7 @@ def test_failed_typescript_install_cleans_new_node_modules_and_normalizes_status
     plan = service.plan_init(tmp_path, configs=("typescript",), hook_manager="none", force=True)
 
     def failed_install(_commands: Iterable[lifecycle.Command]) -> int:
-        partial = tmp_path / "node_modules" / "partial-install"
-        partial.parent.mkdir()
-        partial.write_text("partial\n", encoding="utf-8")
+        _write(tmp_path / "node_modules" / "partial-install", "partial\n")
         return 1
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercepts setup command dispatch
@@ -4967,9 +4687,7 @@ def test_failed_typescript_install_cleans_new_node_modules_and_normalizes_status
 
 def test_failed_install_preserves_preexisting_node_modules(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     _typescript_repo(tmp_path)
-    existing = tmp_path / "node_modules" / "keep.txt"
-    existing.parent.mkdir()
-    existing.write_text("keep\n", encoding="utf-8")
+    existing = _write(tmp_path / "node_modules" / "keep.txt", "keep\n")
     plan = service.plan_init(tmp_path, configs=("typescript",), hook_manager="none", force=True)
 
     def fail_install(_commands: Iterable[lifecycle.Command]) -> int:
@@ -4987,35 +4705,28 @@ def test_failed_install_preserves_preexisting_node_modules(monkeypatch: pytest.M
 
 def test_init_does_not_accept_comment_only_ruff_wiring(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    pyproject = tmp_path / "pyproject.toml"
-    pyproject.write_text(
-        '[project]\nname = "app"\nversion = "0.1.0"\n# extend = ".ruff-strict.toml"\n',
-        encoding="utf-8",
+    pyproject = _write(
+        tmp_path / "pyproject.toml", '[project]\nname = "app"\nversion = "0.1.0"\n# extend = ".ruff-strict.toml"\n'
     )
-    pyproject.write_text(
+    _write(
+        pyproject,
         pyproject.read_text(encoding="utf-8").replace(
             'version = "0.1.0"\n', 'version = "0.1.0"\nrequires-python = ">=3.14"\n'
         ),
-        encoding="utf-8",
     )
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
     assert tomllib.loads(pyproject.read_text(encoding="utf-8"))["tool"]["ruff"]["extend"] == ".ruff-strict.toml"
 
 
 def test_init_replaces_a_partially_adopted_hook(tmp_path: Path) -> None:
     _python_repo(tmp_path)
-    config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(
+    config = _write(
+        tmp_path / ".pre-commit-config.yaml",
         "repos:\n  - repo: local\n    hooks:\n      - id: sarj-standards-drift\n        entry: old doctor\n",
-        encoding="utf-8",
     )
 
-    proc = _cli("--root", str(tmp_path), "setup", "--no-install")
-
-    assert proc.returncode == 0, proc.stderr
+    _setup(tmp_path)
     updated = config.read_text(encoding="utf-8")
     assert "id: sarj-standards-drift" not in updated
     assert updated.count("id: sarj-standards-check") == 1
@@ -5027,22 +4738,18 @@ def test_init_replaces_a_partially_adopted_hook(tmp_path: Path) -> None:
 )
 @pytest.mark.parametrize("value", ['"ruff"', "42", "false", "{ enabled = true }"])
 def test_manifest_rejects_present_non_array_string_lists(tmp_path: Path, section: str, field: str, value: str) -> None:
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
-        f'schema = 4\nbundle = "1.2.3"\n[{section}]\n{field} = {value}\n',
-        encoding="utf-8",
-    )
+    _write(tmp_path / manifest.MANIFEST_NAME, f'schema = 4\nbundle = "1.2.3"\n[{section}]\n{field} = {value}\n')
 
     with pytest.raises(TypeError, match="must be a list of non-empty strings"):
         manifest.load(tmp_path)
 
 
 def test_manifest_distinguishes_missing_arrays_from_explicit_empty_arrays(tmp_path: Path) -> None:
-    path = tmp_path / manifest.MANIFEST_NAME
-    path.write_text('schema = 4\nbundle = "1.2.3"\n', encoding="utf-8")
+    path = _write(tmp_path / manifest.MANIFEST_NAME, 'schema = 4\nbundle = "1.2.3"\n')
     missing = manifest.load(tmp_path)
     assert missing is not None
     assert missing.durable_artifacts == manifest.DEFAULT_DURABLE_ARTIFACTS
-    path.write_text('schema = 4\nbundle = "1.2.3"\n[artifacts]\ndurable = []\n', encoding="utf-8")
+    _write(path, 'schema = 4\nbundle = "1.2.3"\n[artifacts]\ndurable = []\n')
     explicit = manifest.load(tmp_path)
     assert explicit is not None
     assert explicit.durable_artifacts == ()

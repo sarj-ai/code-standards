@@ -42,6 +42,12 @@ if TYPE_CHECKING:
 BOOTSTRAP_COMMAND = "uvx --no-config --isolated --python 3.14 --from sarj-standards-bootstrap code-standards"
 
 
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 class _LaterWriteError(OSError):
     pass
 
@@ -64,12 +70,12 @@ def _main(arguments: list[str]) -> int:
 
 
 def _outdated_python_repo(root: Path) -> Path:
-    (root / "pyproject.toml").write_text(
+    _write(
+        root / "pyproject.toml",
         '[project]\nname = "app"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n\n'
         '[tool.ruff]\nextend = ".ruff-strict.toml"\n',
-        encoding="utf-8",
     )
-    (root / "pyrightconfig.json").write_text('{"extends": ".pyright-strict.json"}\n', encoding="utf-8")
+    _write(root / "pyrightconfig.json", '{"extends": ".pyright-strict.json"}\n')
     adopted = manifest.Manifest(
         version="0.0.1",
         configs=("ruff", "pyright", "markdownlint", "taplo", "yamllint"),
@@ -77,16 +83,16 @@ def _outdated_python_repo(root: Path) -> Path:
         typescript_dest=".",
     )
     text = f"{adopted.render()}\n[consumer]\nkeep = true\n"
-    (root / manifest.MANIFEST_NAME).write_text(text, encoding="utf-8")
+    _write(root / manifest.MANIFEST_NAME, text)
     for name in (".ruff-strict.toml", ".pyright-strict.json", ".markdownlint.yaml", ".taplo.toml", ".yamllint.yaml"):
-        (root / name).write_text("stale\n", encoding="utf-8")
+        _write(root / name, "stale\n")
     return root
 
 
 def _add_legacy_in_project_tool(root: Path) -> None:
     pyproject = root / "pyproject.toml"
     current = pyproject.read_text(encoding="utf-8")
-    pyproject.write_text(f'{current}\n[dependency-groups]\ndev = ["sarj-standards==0.1.0"]\n', encoding="utf-8")
+    _write(pyproject, f'{current}\n[dependency-groups]\ndev = ["sarj-standards==0.1.0"]\n')
 
 
 def test_upgrade_preview_is_read_only_and_names_every_change(tmp_path: Path) -> None:
@@ -161,11 +167,8 @@ def _diagnostic_baseline(bundle: str, entries: Sequence[Mapping[str, int | str]]
 def _adopt_diagnostic_baseline(root: Path, entries: Sequence[Mapping[str, int | str]]) -> Path:
     adopted = manifest.load(root)
     assert adopted is not None
-    (root / manifest.MANIFEST_NAME).write_text(
-        replace(adopted, diagnostic_baseline="diagnostic-baseline.json").render()
-    )
-    path = root / "diagnostic-baseline.json"
-    path.write_text(_diagnostic_baseline("0.0.1", entries))
+    _write(root / manifest.MANIFEST_NAME, replace(adopted, diagnostic_baseline="diagnostic-baseline.json").render())
+    path = _write(root / "diagnostic-baseline.json", _diagnostic_baseline("0.0.1", entries))
     path.chmod(0o640)
     return path
 
@@ -186,7 +189,8 @@ def _adopt_repository_baseline(root: Path) -> Path:
     path = root / repository_baseline.PATH
     path.parent.mkdir(exist_ok=True)
     (path.parent / "repository.toml").write_bytes(configured)
-    path.write_text(
+    _write(
+        path,
         json.dumps(
             {
                 "schema_version": 2,
@@ -198,7 +202,7 @@ def _adopt_repository_baseline(root: Path) -> Path:
                 "fingerprints": [],
             }
         )
-        + "\n"
+        + "\n",
     )
     path.chmod(0o640)
     return path
@@ -289,16 +293,13 @@ def test_preserved_update_accepts_a_current_plan_without_debt_migrations(tmp_pat
 def test_upgrade_preserves_old_bundle_security_opt_out_without_unplanned_installs(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    (tmp_path / "main.tf").write_text('resource "terraform_data" "example" {}\n', encoding="utf-8")
-    workflow = tmp_path / ".github/workflows/ci.yml"
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text("name: CI\non: push\njobs: {}\n", encoding="utf-8")
+    _write(tmp_path / "main.tf", 'resource "terraform_data" "example" {}\n')
+    _write(tmp_path / ".github/workflows/ci.yml", "name: CI\non: push\njobs: {}\n")
     disabled = [name for name in manifest.ALL_CAPABILITIES if name not in {"yamllint", "zizmor", "checkov"}]
-    path = tmp_path / manifest.MANIFEST_NAME
-    path.write_text(
+    path = _write(
+        tmp_path / manifest.MANIFEST_NAME,
         'schema = 4\nbundle = "8.12.1"\n[capabilities]\n'
         f'disable = {json.dumps(disabled)}\n[hooks]\nmanager = "none"\n[consumer]\nkeep = true\n',
-        encoding="utf-8",
     )
     before = manifest.load(tmp_path)
     assert before is not None
@@ -334,15 +335,13 @@ def test_upgrade_preserves_old_bundle_security_opt_out_without_unplanned_install
 def test_upgrade_repairs_adopted_security_config_and_prepares_only_that_tool(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tool: str, target: str, source: str
 ) -> None:
-    (tmp_path / "main.tf").write_text('resource "terraform_data" "example" {}\n', encoding="utf-8")
-    workflow = tmp_path / ".github/workflows/ci.yml"
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text("name: CI\non: push\njobs: {}\n", encoding="utf-8")
+    _write(tmp_path / "main.tf", 'resource "terraform_data" "example" {}\n')
+    _write(tmp_path / ".github/workflows/ci.yml", "name: CI\non: push\njobs: {}\n")
     adopted = manifest.Manifest(
         version=manifest.adopted_version(), configs=(tool,), python_dest=".", typescript_dest=".", hook_manager="none"
     )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
-    (tmp_path / target).write_text("stale: true\n", encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
+    _write(tmp_path / target, "stale: true\n")
     prepared: list[lifecycle.Command] = []
 
     def capture(commands: Iterable[lifecycle.Command]) -> int:
@@ -372,7 +371,7 @@ def test_upgrade_migrates_baseline_provenance_without_increasing_approved_debt(
     adopted = manifest.load(tmp_path)
     assert adopted is not None
     adopted = replace(adopted, diagnostic_baseline="diagnostic-baseline.json")
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
     baseline_path = tmp_path / "diagnostic-baseline.json"
     retained = {
         "fingerprint": "2" * 64,
@@ -393,7 +392,8 @@ def test_upgrade_migrates_baseline_provenance_without_increasing_approved_debt(
                 "count": 4,
             },
         )
-    baseline_path.write_text(
+    _write(
+        baseline_path,
         json.dumps(
             {
                 "schemaVersion": 2,
@@ -407,7 +407,6 @@ def test_upgrade_migrates_baseline_provenance_without_increasing_approved_debt(
             indent=2,
         )
         + "\n",
-        encoding="utf-8",
     )
 
     plan = upgrade.build_plan(tmp_path)
@@ -441,16 +440,15 @@ def test_upgrade_rejects_a_concurrently_edited_diagnostic_baseline(tmp_path: Pat
     adopted = manifest.load(tmp_path)
     assert adopted is not None
     adopted = replace(adopted, diagnostic_baseline="diagnostic-baseline.json")
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
-    baseline_path = tmp_path / "diagnostic-baseline.json"
-    baseline_path.write_text(
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
+    baseline_path = _write(
+        tmp_path / "diagnostic-baseline.json",
         baseline.render(
             (),
             bundle_version="0.0.1",
             consumer_base_sha="0" * 40,
             catalog_digest="1" * 64,
         ),
-        encoding="utf-8",
     )
     # Add a retired entry so the baseline becomes part of the transaction.
     payload: dict[str, object] = json.loads(  # pyright: ignore[reportAny] -- test JSON fixture is controlled here.
@@ -465,29 +463,25 @@ def test_upgrade_rejects_a_concurrently_edited_diagnostic_baseline(tmp_path: Pat
             "count": 1,
         }
     ]
-    baseline_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+    _write(baseline_path, json.dumps(payload, indent=2) + "\n")
     plan = upgrade.build_plan(tmp_path)
     late_edit = baseline_path.read_text(encoding="utf-8") + "\n"
-    baseline_path.write_text(late_edit, encoding="utf-8")
+    _write(baseline_path, late_edit)
 
     assert upgrade.apply(plan, install=False) == 2
     assert baseline_path.read_text(encoding="utf-8") == late_edit
 
 
 def test_upgrade_blocks_untranslated_nested_eslint_projects(tmp_path: Path) -> None:
-    (tmp_path / "package.json").write_text('{"name":"workspace","private":true}\n', encoding="utf-8")
-    (tmp_path / "package-lock.json").write_text('{"lockfileVersion":3}\n', encoding="utf-8")
-    (tmp_path / "eslint.config.mjs").write_text(
-        'import strict from "./eslint.strict.mjs";\nexport default strict;\n', encoding="utf-8"
-    )
-    (tmp_path / "eslint.strict.mjs").write_text("export default [];\n", encoding="utf-8")
+    _write(tmp_path / "package.json", '{"name":"workspace","private":true}\n')
+    _write(tmp_path / "package-lock.json", '{"lockfileVersion":3}\n')
+    _write(tmp_path / "eslint.config.mjs", 'import strict from "./eslint.strict.mjs";\nexport default strict;\n')
+    _write(tmp_path / "eslint.strict.mjs", "export default [];\n")
     nested = tmp_path / "packages" / "legacy"
-    nested.mkdir(parents=True)
-    (nested / "package.json").write_text('{"name":"legacy"}\n', encoding="utf-8")
-    consumer_config = nested / "eslint.config.mjs"
-    consumer_config.write_text("export default [];\n", encoding="utf-8")
+    _write(nested / "package.json", '{"name":"legacy"}\n')
+    consumer_config = _write(nested / "eslint.config.mjs", "export default [];\n")
     adopted = manifest.Manifest("0.0.1", ("typescript",), ".", ".", hook_manager="none")
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
 
     with pytest.raises(ValueError, match="port its overrides"):
         upgrade.build_plan(tmp_path)
@@ -502,29 +496,28 @@ def test_upgrade_blocks_untranslated_nested_eslint_projects(tmp_path: Path) -> N
 def test_upgrade_drops_the_repo_standards_artifact_entry_of_the_deleted_eslint_preset(
     tmp_path: Path, *, committed: bool
 ) -> None:
-    (tmp_path / "package.json").write_text('{"name":"workspace","private":true}\n', encoding="utf-8")
-    (tmp_path / "package-lock.json").write_text('{"lockfileVersion":3}\n', encoding="utf-8")
-    (tmp_path / "eslint.config.mjs").write_text(
-        'import strict from "./eslint.strict.mjs";\nexport default strict;\n', encoding="utf-8"
-    )
-    (tmp_path / "eslint.strict.mjs").write_text("export default [];\n", encoding="utf-8")
-    (tmp_path / "tool.mjs").write_text("export {};\n", encoding="utf-8")
-    (tmp_path / "tool.ts").write_text("export {};\n", encoding="utf-8")
+    _write(tmp_path / "package.json", '{"name":"workspace","private":true}\n')
+    _write(tmp_path / "package-lock.json", '{"lockfileVersion":3}\n')
+    _write(tmp_path / "eslint.config.mjs", 'import strict from "./eslint.strict.mjs";\nexport default strict;\n')
+    _write(tmp_path / "eslint.strict.mjs", "export default [];\n")
+    _write(tmp_path / "tool.mjs", "export {};\n")
+    _write(tmp_path / "tool.ts", "export {};\n")
     repository_manifest = tmp_path / ".repo-standards" / "repository.toml"
     repository_manifest.parent.mkdir()
     tool_artifact = '[[javascript.artifacts]]\npath = "tool.mjs"\nkind = "generated"\nsource = "tool.ts"\nreason = "Reviewed tool"\n'
     header = (
         'enabled_rules = ["repository/artifacts/untyped-javascript"]\nrepository_id = "workspace"\ncomponents = []\n\n'
     )
-    repository_manifest.write_text(
+    _write(
+        repository_manifest,
         f"{header}{tool_artifact}\n"
         '[[javascript.artifacts]]\npath = "eslint.strict.mjs"\nkind = "generated"\n'
         'source = ".sarj-standards.toml"\nreason = "Canonical ESLint runtime policy."\n',
-        encoding="utf-8",
     )
     baseline = tmp_path / repository_baseline.PATH
     scope = scope_digest(parse_manifest_bytes(repository_manifest.read_bytes()))
-    baseline.write_text(
+    _write(
+        baseline,
         json.dumps(
             {
                 "fingerprints": ["f" * 64],
@@ -537,16 +530,15 @@ def test_upgrade_drops_the_repo_standards_artifact_entry_of_the_deleted_eslint_p
             indent=2,
         )
         + "\n",
-        encoding="utf-8",
     )
     adopted = manifest.Manifest("0.0.1", ("typescript",), ".", ".", hook_manager="none")
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
     accepted = baseline.read_text(encoding="utf-8")
     if committed:
         _commit(tmp_path)
         report = analyze_repository(RepositoryAnalysisRequest(root=tmp_path))
         (retired,) = (item.fingerprint for item in report.diagnostics if item.path == "eslint.config.mjs")
-        baseline.write_text(accepted.replace('"' + "f" * 64 + '"', f'"{retired}",\n    "' + "f" * 64 + '"'))
+        _write(baseline, accepted.replace('"' + "f" * 64 + '"', f'"{retired}",\n    "' + "f" * 64 + '"'))
 
     plan = upgrade.build_plan(tmp_path)
 
@@ -570,11 +562,11 @@ def test_upgrade_synchronizes_identical_generated_config_mirrors(tmp_path: Path,
         (project / "oxlint.strict.mts").write_bytes(
             (CONFIGS_DIR / "oxlint.strict.mts").read_bytes() if current else b"export default {};\n"
         )
-    (tmp_path / "package.json").write_text('{"name":"workspace","private":true}\n', encoding="utf-8")
-    (primary / "package.json").write_text('{"name":"dashboard"}\n', encoding="utf-8")
-    (tmp_path / "package-lock.json").write_text('{"lockfileVersion":3}\n', encoding="utf-8")
+    _write(tmp_path / "package.json", '{"name":"workspace","private":true}\n')
+    _write(primary / "package.json", '{"name":"dashboard"}\n')
+    _write(tmp_path / "package-lock.json", '{"lockfileVersion":3}\n')
     adopted = manifest.Manifest("0.0.1", ("typescript",), ".", "apps/dashboard", hook_manager="none")
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
 
     plan = upgrade.build_plan(tmp_path)
     targets = {target for _source, target in plan.config_writes}
@@ -591,14 +583,13 @@ def test_upgrade_does_not_touch_a_divergent_config_with_the_same_name(tmp_path: 
     custom = tmp_path / "apps" / "banking"
     for project in (primary, custom):
         project.mkdir(parents=True)
-    (primary / "eslint.strict.mjs").write_text("export default [];\n", encoding="utf-8")
-    custom_config = custom / "eslint.strict.mjs"
-    custom_config.write_text("export default [{ custom: true }];\n", encoding="utf-8")
-    (tmp_path / "package.json").write_text('{"name":"workspace","private":true}\n', encoding="utf-8")
-    (primary / "package.json").write_text('{"name":"dashboard"}\n', encoding="utf-8")
-    (tmp_path / "package-lock.json").write_text('{"lockfileVersion":3}\n', encoding="utf-8")
+    _write(primary / "eslint.strict.mjs", "export default [];\n")
+    custom_config = _write(custom / "eslint.strict.mjs", "export default [{ custom: true }];\n")
+    _write(tmp_path / "package.json", '{"name":"workspace","private":true}\n')
+    _write(primary / "package.json", '{"name":"dashboard"}\n')
+    _write(tmp_path / "package-lock.json", '{"lockfileVersion":3}\n')
     adopted = manifest.Manifest("0.0.1", ("typescript",), ".", "apps/dashboard", hook_manager="none")
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
 
     targets = {target for _source, target in upgrade.build_plan(tmp_path).config_writes}
 
@@ -669,29 +660,27 @@ def test_upgrade_migrates_legacy_generated_ci_hooks_and_scripts_to_one_launcher(
     workflows = tmp_path / ".github" / "workflows"
     workflows.mkdir(parents=True)
     legacy = "uvx --no-config --isolated --python 3.14 --from sarj-standards==0.0.1 sarj-standards"
-    (workflows / "standards.yml").write_text(
+    _write(
+        workflows / "standards.yml",
         "# Managed by sarj-standards 0.0.1; regenerate with "
         "`sarj-standards show ci --output .github/workflows/standards.yml`.\n"
         f"jobs:\n  standards:\n    steps:\n      - run: {legacy} check --trust-repository-code\n",
-        encoding="utf-8",
     )
-    (tmp_path / "lefthook.yml").write_text(
+    _write(
+        tmp_path / "lefthook.yml",
         "pre-commit:\n  commands:\n    sarj-standards-staged:\n"
         f"      run: {legacy} check --staged --trust-repository-code -- {{staged_files}}\n",
-        encoding="utf-8",
     )
-    package = tmp_path / "package.json"
-    package.write_text(
-        '{"scripts":{"standards":"' + legacy + ' --root . check --trust-repository-code"}}\n',
-        encoding="utf-8",
+    package = _write(
+        tmp_path / "package.json", '{"scripts":{"standards":"' + legacy + ' --root . check --trust-repository-code"}}\n'
     )
     manifest_path = tmp_path / manifest.MANIFEST_NAME
-    manifest_path.write_text(
+    _write(
+        manifest_path,
         manifest_path.read_text(encoding="utf-8").replace(
             'manager = "pre-commit"',
             'manager = "lefthook"',
         ),
-        encoding="utf-8",
     )
 
     plan = upgrade.build_plan(tmp_path)
@@ -713,7 +702,7 @@ def test_generated_ci_uses_the_nested_python_projects_uv_version_file(tmp_path: 
     python = tmp_path / "backend"
     python.mkdir()
     _outdated_python_repo(python)
-    (python / "uv.toml").write_text('required-version = "==0.11.32"\n', encoding="utf-8")
+    _write(python / "uv.toml", 'required-version = "==0.11.32"\n')
     adopted = manifest.Manifest(
         version="0.0.1",
         configs=("ruff", "pyright"),
@@ -721,7 +710,7 @@ def test_generated_ci_uses_the_nested_python_projects_uv_version_file(tmp_path: 
         typescript_dest=".",
         hook_manager="none",
     )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
 
     workflow = scaffold.github_ci_workflow(tmp_path)
 
@@ -734,21 +723,20 @@ def test_upgrade_refreshes_the_python_lockfile_with_the_consumers_uv_version(
 ) -> None:
     _outdated_python_repo(tmp_path)
     pyproject = tmp_path / "pyproject.toml"
-    pyproject.write_text(
+    _write(
+        pyproject,
         pyproject.read_text(encoding="utf-8").replace(
             'version = "0.1.0"',
             'version = "0.1.0"\ndependencies = ["sarj-python-lint==0.1.0"]',
         ),
-        encoding="utf-8",
     )
-    lockfile = tmp_path / "uv.lock"
-    lockfile.write_text("stale lock\n", encoding="utf-8")
-    (tmp_path / "uv.toml").write_text('required-version = "==0.11.32"\n', encoding="utf-8")
+    lockfile = _write(tmp_path / "uv.lock", "stale lock\n")
+    _write(tmp_path / "uv.toml", 'required-version = "==0.11.32"\n')
     commands: list[lifecycle.Command] = []
 
     def execute(planned: Iterable[lifecycle.Command]) -> int:
         commands.extend(planned)
-        lockfile.write_text("fresh lock\n", encoding="utf-8")
+        _write(lockfile, "fresh lock\n")
         return 0
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- upgrade orchestration and failure interception is the behavior under test.
@@ -777,15 +765,13 @@ def test_upgrade_refreshes_the_python_lockfile_with_the_consumers_uv_version(
 def test_upgrade_scans_make_and_lefthook_pin_sites(tmp_path: Path, filename: str) -> None:
     _outdated_python_repo(tmp_path)
     legacy = "uvx --no-config --isolated --python 3.14 --from sarj-standards==0.0.1 sarj-standards"
-    makefile = tmp_path / filename
-    makefile.write_text(f"standards-check:\n\t{legacy} check --trust-repository-code\n", encoding="utf-8")
-    lefthook = tmp_path / "lefthook.yml"
-    lefthook.write_text(
+    _write(tmp_path / filename, f"standards-check:\n\t{legacy} check --trust-repository-code\n")
+    _write(
+        tmp_path / "lefthook.yml",
         "pre-commit:\n"
         "  jobs:\n"
         "    - name: sarj-standards\n"
         f"      run: {legacy} check --staged --trust-repository-code -- {{staged_files}}\n",
-        encoding="utf-8",
     )
 
     updates = doctor.plan_version_pin_updates(tmp_path, {"sarj-standards": "5.16.1"})
@@ -798,15 +784,13 @@ def test_upgrade_scans_make_and_lefthook_pin_sites(tmp_path: Path, filename: str
 
 
 def test_upgrade_gives_a_custom_standards_workflow_full_history_for_change_scoping(tmp_path: Path) -> None:
-    workflow = tmp_path / ".github" / "workflows" / "standards.yml"
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text(
+    workflow = _write(
+        tmp_path / ".github" / "workflows" / "standards.yml",
         "steps:\n"
         "  - uses: actions/checkout@0123456789abcdef\n"
         "    with:\n"
         "      persist-credentials: false\n"
         f"  - run: {BOOTSTRAP_COMMAND} check --format github\n",
-        encoding="utf-8",
     )
 
     updates = doctor.plan_version_pin_updates(tmp_path, {"sarj-standards": "6.1.3"})
@@ -819,13 +803,11 @@ def test_upgrade_gives_a_custom_standards_workflow_full_history_for_change_scopi
 def test_upgrade_rewrites_a_pinned_bootstrap_launcher_in_a_managed_workflow(
     tmp_path: Path, bootstrap_version: str
 ) -> None:
-    workflow = tmp_path / ".github" / "workflows" / "standards.yml"
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text(
+    workflow = _write(
+        tmp_path / ".github" / "workflows" / "standards.yml",
         "steps:\n"
         "  - run: uvx --no-config --isolated --python 3.14 "
         f"--from sarj-standards-bootstrap=={bootstrap_version} code-standards check --format github\n",
-        encoding="utf-8",
     )
 
     updates = doctor.plan_version_pin_updates(tmp_path, {"code-standards": "7.9.8"})
@@ -856,12 +838,7 @@ def test_upgrade_advances_an_existing_package_age_preapproval_for_the_tested_plu
     relative: str,
     heading: str,
 ) -> None:
-    policy = tmp_path / relative
-    policy.parent.mkdir(parents=True, exist_ok=True)
-    policy.write_text(
-        f'{heading}:\n  - "@sarj/eslint-plugin@15.9.0" # internal\n',
-        encoding="utf-8",
-    )
+    policy = _write(tmp_path / relative, f'{heading}:\n  - "@sarj/eslint-plugin@15.9.0" # internal\n')
 
     updates = doctor.plan_version_pin_updates(tmp_path, {"@sarj/eslint-plugin": "15.10.0"})
 
@@ -875,10 +852,9 @@ def test_upgrade_advances_an_existing_package_age_preapproval_for_the_tested_plu
 
 
 def test_upgrade_converges_npm_age_gate_package_exclusions_without_weakening_the_gate(tmp_path: Path) -> None:
-    policy = tmp_path / ".npmrc"
-    policy.write_text(
+    _write(
+        tmp_path / ".npmrc",
         "min-release-age=20160\nmin-release-age-exclude=unrelated,@sarj/eslint-plugin,@typescript-eslint/parser\n",
-        encoding="utf-8",
     )
 
     [update] = doctor.plan_version_pin_updates(tmp_path, {"@sarj/eslint-plugin": "15.17.1"})
@@ -892,11 +868,10 @@ def test_upgrade_converges_npm_age_gate_package_exclusions_without_weakening_the
 
 
 def test_upgrade_preserves_unrelated_yaml_preapprovals_and_is_idempotent(tmp_path: Path) -> None:
-    policy = tmp_path / "pnpm-workspace.yaml"
-    policy.write_text(
+    _write(
+        tmp_path / "pnpm-workspace.yaml",
         "minimumReleaseAge: 20160\nminimumReleaseAgeStrict: true\nminimumReleaseAgeExclude:\n"
         '  - "unrelated@1.2.3" # retained\n  - "@sarj/eslint-plugin@15.10.0"\n',
-        encoding="utf-8",
     )
 
     [update] = doctor.plan_version_pin_updates(tmp_path, {"@sarj/eslint-plugin": "15.17.1"})
@@ -908,15 +883,14 @@ def test_upgrade_preserves_unrelated_yaml_preapprovals_and_is_idempotent(tmp_pat
 
 
 def test_upgrade_keeps_a_root_comment_after_yaml_preapprovals(tmp_path: Path) -> None:
-    policy = tmp_path / "pnpm-workspace.yaml"
-    policy.write_text(
+    _write(
+        tmp_path / "pnpm-workspace.yaml",
         "minimumReleaseAgeExclude:\n"
         '  - "@typescript-eslint/utils@8.67.0"\n'
         "\n"
         "# The next policy is independent of the age gate.\n"
         "peerDependencyRules:\n"
         "  allowedVersions: {}\n",
-        encoding="utf-8",
     )
 
     [update] = doctor.plan_version_pin_updates(tmp_path, {"@sarj/eslint-plugin": "15.17.1"})
@@ -936,14 +910,14 @@ def test_upgrade_retains_authored_exact_alias_approvals(
 ) -> None:
     package = tmp_path / "package.json"
     original_package = json.dumps({field: {"retained-plugin": "npm:@sarj/eslint-plugin@18.3.1"}})
-    package.write_text(original_package, encoding="utf-8")
+    _write(package, original_package)
     policy = tmp_path / filename
     retained = "  - '@sarj/eslint-plugin@18.3.1' # declaration owner\n"
     original = (
         f"minimumReleaseAge: 20160\n{heading}:\n{retained}"
         '  - "@sarj/eslint-plugin@17.1.0"\n  - "unrelated@1.2.3" # unchanged\n'
     )
-    policy.write_text(original, encoding="utf-8")
+    _write(policy, original)
     installed = {"@sarj/eslint-plugin": "19.2.0"}
 
     rewritten = doctor.rewrite_file_version_pins(tmp_path, policy, original, installed)
@@ -973,11 +947,10 @@ def test_upgrade_retains_authored_exact_alias_approvals(
     ],
 )
 def test_upgrade_abstains_when_alias_approval_requirements_are_ambiguous(tmp_path: Path, package_source: str) -> None:
-    package = tmp_path / "package.json"
-    package.write_text(package_source, encoding="utf-8")
+    package = _write(tmp_path / "package.json", package_source)
     policy = tmp_path / "pnpm-workspace.yaml"
     original = 'minimumReleaseAgeExclude:\n  - "@sarj/eslint-plugin@18.3.1" # retained\n'
-    policy.write_text(original, encoding="utf-8")
+    _write(policy, original)
 
     rewritten = doctor.rewrite_file_version_pins(tmp_path, policy, original, {"@sarj/eslint-plugin": "19.2.0"})
 
@@ -988,8 +961,9 @@ def test_upgrade_abstains_when_alias_approval_requirements_are_ambiguous(tmp_pat
 
 
 def test_upgrade_does_not_read_a_linked_alias_manifest(tmp_path: Path) -> None:
-    target = tmp_path / "private-package.json"
-    target.write_text('{"dependencies": {"retained": "npm:@sarj/eslint-plugin@18.3.1"}}', encoding="utf-8")
+    target = _write(
+        tmp_path / "private-package.json", '{"dependencies": {"retained": "npm:@sarj/eslint-plugin@18.3.1"}}'
+    )
     package = tmp_path / "package.json"
     package.symlink_to(target)
     policy = tmp_path / "pnpm-workspace.yaml"
@@ -1005,9 +979,7 @@ def test_upgrade_does_not_read_a_linked_alias_manifest(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("alias", ["retained", "@sarj/eslint-plugin"])
 def test_upgrade_does_not_create_an_alias_approval(tmp_path: Path, alias: str) -> None:
-    (tmp_path / "package.json").write_text(
-        json.dumps({"devDependencies": {alias: "npm:@sarj/eslint-plugin@18.3.1"}}), encoding="utf-8"
-    )
+    _write(tmp_path / "package.json", json.dumps({"devDependencies": {alias: "npm:@sarj/eslint-plugin@18.3.1"}}))
     policy = tmp_path / "pnpm-workspace.yaml"
     original = 'minimumReleaseAgeExclude:\n  - "unrelated@1.2.3"\n'
 
@@ -1033,15 +1005,15 @@ def test_upgrade_preserves_formatter_quotes_and_comments_for_current_approvals(n
 
 
 def test_upgrade_plan_keeps_alias_policy_and_primary_dependency_consistent(tmp_path: Path) -> None:
-    package = tmp_path / "package.json"
-    package.write_text(
+    package = _write(
+        tmp_path / "package.json",
         json.dumps(
             {"devDependencies": {"@sarj/eslint-plugin": "18.3.1", "retained": "npm:@sarj/eslint-plugin@18.3.1"}}
         ),
-        encoding="utf-8",
     )
-    policy = tmp_path / "pnpm-workspace.yaml"
-    policy.write_text('minimumReleaseAgeExclude:\n  - "@sarj/eslint-plugin@18.3.1" # retained\n', encoding="utf-8")
+    policy = _write(
+        tmp_path / "pnpm-workspace.yaml", 'minimumReleaseAgeExclude:\n  - "@sarj/eslint-plugin@18.3.1" # retained\n'
+    )
     current = manifest.typescript_peers()["@sarj/eslint-plugin"]
 
     updates = {update.path: update.contents for update in doctor.plan_version_pin_updates(tmp_path)}
@@ -1056,8 +1028,7 @@ def test_upgrade_ignores_unselected_ambiguous_mobile_roots(tmp_path: Path) -> No
     _outdated_python_repo(tmp_path)
     for relative in ("mobile/first", "mobile/second"):
         project = tmp_path / relative
-        project.mkdir(parents=True)
-        (project / "Package.swift").write_text("// swift-tools-version: 6.2\n", encoding="utf-8")
+        _write(project / "Package.swift", "// swift-tools-version: 6.2\n")
 
     plan = upgrade.build_plan(tmp_path)
 
@@ -1069,27 +1040,17 @@ def test_upgrade_ignores_unselected_ambiguous_mobile_roots(tmp_path: Path) -> No
 def test_upgrade_does_not_require_mobile_runners_for_disabled_capabilities(tmp_path: Path) -> None:
     _outdated_python_repo(tmp_path)
     swift = tmp_path / "mobile/ios"
-    swift.mkdir(parents=True)
-    (swift / "Package.swift").write_text(
-        "// swift-tools-version: 6.2\nlet package = Package(platforms: [.iOS(.v16)])\n",
-        encoding="utf-8",
-    )
+    _write(swift / "Package.swift", "// swift-tools-version: 6.2\nlet package = Package(platforms: [.iOS(.v16)])\n")
     kotlin = tmp_path / "mobile/android"
-    kotlin.mkdir(parents=True)
-    (kotlin / "build.gradle.kts").write_text(
-        'plugins { id("com.android.application") }\n',
-        encoding="utf-8",
-    )
+    _write(kotlin / "build.gradle.kts", 'plugins { id("com.android.application") }\n')
     adopted = manifest.load(tmp_path)
     assert adopted is not None
     adopted = replace(adopted, swift_dest="mobile/ios", kotlin_dest="mobile/android")
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
-    workflow = tmp_path / ".github/workflows/custom.yml"
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text(
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
+    _write(
+        tmp_path / ".github/workflows/custom.yml",
         "name: custom\non: [push]\njobs:\n  standards:\n    runs-on: ubuntu-latest\n"
         f"    steps:\n      - run: {BOOTSTRAP_COMMAND} check --trust-repository-code\n",
-        encoding="utf-8",
     )
 
     plan = upgrade.build_plan(tmp_path)
@@ -1106,7 +1067,7 @@ def test_upgrade_does_not_require_mobile_runners_for_disabled_capabilities(tmp_p
 def test_upgrade_does_not_rewrite_the_plugin_outside_an_age_preapproval_section(tmp_path: Path) -> None:
     policy = tmp_path / ".yarnrc.yml"
     original = 'otherPackages:\n  - "@sarj/eslint-plugin@15.9.0"\n'
-    policy.write_text(original, encoding="utf-8")
+    _write(policy, original)
 
     updates = doctor.plan_version_pin_updates(tmp_path, {"@sarj/eslint-plugin": "15.10.0"})
 
@@ -1115,9 +1076,8 @@ def test_upgrade_does_not_rewrite_the_plugin_outside_an_age_preapproval_section(
 
 
 def test_upgrade_advances_exact_plugin_pins_in_nested_workspace_manifests(tmp_path: Path) -> None:
-    package = tmp_path / "typescript" / "packages" / "client" / "package.json"
-    package.parent.mkdir(parents=True)
-    package.write_text(
+    package = _write(
+        tmp_path / "typescript" / "packages" / "client" / "package.json",
         "{\n"
         '  "name": "client",\n'
         '  "dependencies": {"@sarj/eslint-plugin": "15.9.0"},\n'
@@ -1126,7 +1086,6 @@ def test_upgrade_advances_exact_plugin_pins_in_nested_workspace_manifests(tmp_pa
         '    "other": "1.0.0"\n'
         "  }\n"
         "}\n",
-        encoding="utf-8",
     )
 
     updates = doctor.plan_version_pin_updates(tmp_path, {"@sarj/eslint-plugin": "15.10.1"})
@@ -1140,7 +1099,7 @@ def test_upgrade_preserves_workspace_plugin_ranges(tmp_path: Path) -> None:
     package = tmp_path / "typescript" / "packages" / "legacy" / "package.json"
     package.parent.mkdir(parents=True)
     original = '{"devDependencies":{"@sarj/eslint-plugin":"^15.9.0"}}\n'
-    package.write_text(original, encoding="utf-8")
+    _write(package, original)
 
     updates = doctor.plan_version_pin_updates(tmp_path, {"@sarj/eslint-plugin": "15.10.1"})
 
@@ -1150,11 +1109,12 @@ def test_upgrade_preserves_workspace_plugin_ranges(tmp_path: Path) -> None:
 
 def test_upgrade_composes_package_pins_with_peer_scaffolding(tmp_path: Path) -> None:
     adopted = manifest.Manifest("0.0.1", ("typescript",), ".", ".", hook_manager="none")
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
     package = tmp_path / "package.json"
     current = manifest.typescript_peers()["@sarj/eslint-plugin"]
     old = f"{current.split('.')[0]}.0.0"
-    package.write_text(
+    _write(
+        package,
         json.dumps(
             {
                 "name": "consumer",
@@ -1163,7 +1123,6 @@ def test_upgrade_composes_package_pins_with_peer_scaffolding(tmp_path: Path) -> 
                 "scripts": {"custom": "keep this"},
             }
         ),
-        encoding="utf-8",
     )
 
     plan = upgrade.build_plan(tmp_path)
@@ -1192,18 +1151,13 @@ def test_upgrade_refreshes_a_secondary_javascript_lock_after_rewriting_its_pin(
 ) -> None:
     _outdated_python_repo(tmp_path)
     secondary = tmp_path / "secondary-app"
-    secondary.mkdir()
-    (secondary / "package.json").write_text(
-        '{"devDependencies":{"@sarj/eslint-plugin":"0.0.1"}}\n',
-        encoding="utf-8",
-    )
-    lockfile = secondary / "package-lock.json"
-    lockfile.write_text('{"lockfileVersion":3}\n', encoding="utf-8")
+    _write(secondary / "package.json", '{"devDependencies":{"@sarj/eslint-plugin":"0.0.1"}}\n')
+    lockfile = _write(secondary / "package-lock.json", '{"lockfileVersion":3}\n')
     commands: list[lifecycle.Command] = []
 
     def execute(planned: Iterable[lifecycle.Command]) -> int:
         commands.extend(planned)
-        lockfile.write_text('{"lockfileVersion":3,"fresh":true}\n', encoding="utf-8")
+        _write(lockfile, '{"lockfileVersion":3,"fresh":true}\n')
         return 0
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- upgrade orchestration and failure interception is the behavior under test.
@@ -1235,7 +1189,7 @@ def test_upgrade_migrates_make_variable_launcher_to_the_repository_launcher(tmp_
         "print-standards-version:\n"
         "\t@printf '%s\\n' '$(STANDARDS_VERSION)'\n"
     )
-    makefile.write_text(original, encoding="utf-8")
+    _write(makefile, original)
 
     updates = doctor.plan_version_pin_updates(tmp_path, {"sarj-standards": "5.16.4"})
 
@@ -1261,7 +1215,7 @@ def test_upgrade_preserves_dynamic_make_version_consumers(tmp_path: Path) -> Non
         "custom:\n"
         "\t@echo $(STANDARDS_VERSION)\n"
     )
-    makefile.write_text(original, encoding="utf-8")
+    _write(makefile, original)
 
     updates = doctor.plan_version_pin_updates(tmp_path, {"sarj-standards": "5.16.4"})
 
@@ -1275,9 +1229,8 @@ def test_upgrade_preserves_dynamic_make_version_consumers(tmp_path: Path) -> Non
 
 def test_upgrade_migrates_python_argv_launcher_in_scripts(tmp_path: Path) -> None:
     _outdated_python_repo(tmp_path)
-    script = tmp_path / "scripts" / "check-files.py"
-    script.parent.mkdir()
-    script.write_text(
+    script = _write(
+        tmp_path / "scripts" / "check-files.py",
         "COMMAND = (\n"
         '    "uvx",\n'
         '    "--isolated",\n'
@@ -1290,7 +1243,6 @@ def test_upgrade_migrates_python_argv_launcher_in_scripts(tmp_path: Path) -> Non
         '    ".",\n'
         '    "check",\n'
         ")\n",
-        encoding="utf-8",
     )
 
     updates = doctor.plan_version_pin_updates(tmp_path, {"sarj-standards": "5.16.4"})
@@ -1306,15 +1258,14 @@ def test_upgrade_migrates_python_argv_launcher_in_scripts(tmp_path: Path) -> Non
 
 def test_upgrade_migrates_quoted_package_script_and_removes_duplicate_update_target(tmp_path: Path) -> None:
     _outdated_python_repo(tmp_path)
-    package = tmp_path / "package.json"
-    package.write_text(
+    package = _write(
+        tmp_path / "package.json",
         '{"scripts":{'
         '"lint:sarj":"uvx --isolated --python 3.14 --from \'sarj-standards==5.14.1\' '
         'sarj-standards --root . check --trust-repository-code",'
         '"standards:sync":"uvx --isolated --python 3.14 --from \'sarj-standards==5.14.1\' '
         'sarj-standards --root . update --to 5.8.4 --offline --no-install"'
         "}}\n",
-        encoding="utf-8",
     )
 
     updates = doctor.plan_version_pin_updates(tmp_path, {"sarj-standards": "5.16.4"})
@@ -1329,15 +1280,14 @@ def test_upgrade_migrates_quoted_package_script_and_removes_duplicate_update_tar
 
 def test_upgrade_keeps_knip_unchanged_when_bootstrap_also_uses_uvx(tmp_path: Path) -> None:
     _outdated_python_repo(tmp_path)
-    package = tmp_path / "package.json"
-    package.write_text(
+    _write(
+        tmp_path / "package.json",
         '{"scripts":{"lint:sarj":"uvx --isolated --python 3.14 --from '
         "'sarj-standards==5.14.1' sarj-standards check" + '"}}\n',
-        encoding="utf-8",
     )
     knip = tmp_path / "knip.json"
     original = '{\n  "ignoreBinaries": ["uvx"]\n}\n'
-    knip.write_text(original, encoding="utf-8")
+    _write(knip, original)
 
     updates = doctor.plan_version_pin_updates(tmp_path, {"sarj-standards": "5.16.5"})
 
@@ -1349,7 +1299,7 @@ def test_upgrade_does_not_touch_knip_without_a_repository_launcher_migration(tmp
     _outdated_python_repo(tmp_path)
     knip = tmp_path / "knip.json"
     original = '{\n  "ignoreBinaries": ["uvx"]\n}\n'
-    knip.write_text(original, encoding="utf-8")
+    _write(knip, original)
 
     updates = doctor.plan_version_pin_updates(tmp_path, {"sarj-standards": "5.16.5"})
 
@@ -1359,15 +1309,14 @@ def test_upgrade_does_not_touch_knip_without_a_repository_launcher_migration(tmp
 
 def test_upgrade_does_not_duplicate_existing_knip_uv_ignore(tmp_path: Path) -> None:
     _outdated_python_repo(tmp_path)
-    package = tmp_path / "package.json"
-    package.write_text(
+    _write(
+        tmp_path / "package.json",
         '{"scripts":{"lint:sarj":"uvx --isolated --python 3.14 --from '
         "'sarj-standards==5.14.1' sarj-standards check" + '"}}\n',
-        encoding="utf-8",
     )
     knip = tmp_path / "knip.json"
     original = '{\n  "ignoreBinaries": ["uv", "uvx", "node"]\n}\n'
-    knip.write_text(original, encoding="utf-8")
+    _write(knip, original)
 
     updates = doctor.plan_version_pin_updates(tmp_path, {"sarj-standards": "5.16.5"})
 
@@ -1378,7 +1327,7 @@ def test_upgrade_does_not_duplicate_existing_knip_uv_ignore(tmp_path: Path) -> N
 def test_upgrade_rejects_a_manifest_newer_than_the_executing_bundle_without_writes(tmp_path: Path) -> None:
     _outdated_python_repo(tmp_path)
     path = tmp_path / manifest.MANIFEST_NAME
-    path.write_text(path.read_text().replace('bundle = "0.0.1"', 'bundle = "9999.0"'))
+    _write(path, path.read_text().replace('bundle = "0.0.1"', 'bundle = "9999.0"'))
     before = {candidate: candidate.read_bytes() for candidate in tmp_path.iterdir() if candidate.is_file()}
 
     with pytest.raises(ValueError, match=r"newer standards 9999\.0"):
@@ -1397,16 +1346,16 @@ def test_upgrade_apply_rejects_a_forged_newer_plan_without_writes(tmp_path: Path
 
 
 def test_upgrade_installs_only_ecosystems_adopted_by_the_manifest(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text('[project]\nname = "app"\nversion = "0.1.0"\n')
-    (tmp_path / "package.json").write_text('{"name":"web","private":true}\n')
+    _write(tmp_path / "pyproject.toml", '[project]\nname = "app"\nversion = "0.1.0"\n')
+    _write(tmp_path / "package.json", '{"name":"web","private":true}\n')
     adopted = manifest.Manifest(
         version="0.0.1",
         configs=("markdownlint",),
         python_dest=".",
         typescript_dest=".",
     )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render())
-    (tmp_path / ".markdownlint.yaml").write_text("stale\n")
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
+    _write(tmp_path / ".markdownlint.yaml", "stale\n")
 
     plan = upgrade.build_plan(tmp_path)
 
@@ -1428,8 +1377,7 @@ class _IndependentJavaScriptProjects:
 def _independent_javascript_projects(root: Path) -> _IndependentJavaScriptProjects:
     projects = _IndependentJavaScriptProjects(root / ".github/deploy", root / "apps/docs")
     for project in (projects.deploy, projects.docs):
-        project.mkdir(parents=True)
-        (project / "package.json").write_text('{"name":"fixture","private":true}\n')
+        _write(project / "package.json", '{"name":"fixture","private":true}\n')
     return projects
 
 
@@ -1443,7 +1391,7 @@ def test_update_preserves_disabled_typescript_with_independent_projects(tmp_path
     adopted = manifest.Manifest(
         version="0.0.1", configs=("ruff",), python_dest=".", typescript_dest="apps/docs", hook_manager="none"
     )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render())
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
 
     assert _main(["update", "--offline", "--no-install", str(tmp_path)]) == 0
     assert _main(["update", "--check", "--offline", "--no-install", str(tmp_path)]) == 0
@@ -1465,7 +1413,7 @@ def test_update_uses_enabled_explicit_typescript_destination_with_independent_pr
     adopted = manifest.Manifest(
         version="0.0.1", configs=("typescript",), python_dest=".", typescript_dest="apps/docs", hook_manager="none"
     )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render())
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
 
     plan = upgrade.build_plan(tmp_path)
 
@@ -1480,12 +1428,13 @@ def test_disabled_typescript_upgrade_still_refreshes_existing_owned_package_pins
     _outdated_python_repo(tmp_path)
     projects = _independent_javascript_projects(tmp_path)
     original_deploy = parse_json((projects.deploy / "package.json").read_text())
-    package = projects.docs / "package.json"
-    package.write_text('{"name":"docs","devDependencies":{"@sarj/eslint-plugin":"15.17.0"}}\n')
+    package = _write(
+        projects.docs / "package.json", '{"name":"docs","devDependencies":{"@sarj/eslint-plugin":"15.17.0"}}\n'
+    )
     adopted = manifest.Manifest(
         version="0.0.1", configs=("ruff",), python_dest=".", typescript_dest="apps/docs", hook_manager="none"
     )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render())
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
 
     plan = upgrade.build_plan(tmp_path)
 
@@ -1525,9 +1474,10 @@ def test_legacy_upgrade_detects_and_persists_lefthook_manager(tmp_path: Path) ->
     manifest_path = tmp_path / manifest.MANIFEST_NAME
     text = manifest_path.read_text(encoding="utf-8")
     text = text.replace('\n[hooks]\nmanager = "pre-commit"\n', "\n")
-    manifest_path.write_text(text, encoding="utf-8")
-    (tmp_path / "lefthook.yml").write_text(
-        "pre-commit:\n  commands:\n    standards:\n      run: sarj-standards check --staged\n", encoding="utf-8"
+    _write(manifest_path, text)
+    _write(
+        tmp_path / "lefthook.yml",
+        "pre-commit:\n  commands:\n    standards:\n      run: sarj-standards check --staged\n",
     )
 
     plan = upgrade.build_plan(tmp_path)
@@ -1538,12 +1488,11 @@ def test_legacy_upgrade_detects_and_persists_lefthook_manager(tmp_path: Path) ->
 
 def test_upgrade_repairs_preexisting_replacement_ruff_policy(tmp_path: Path) -> None:
     _outdated_python_repo(tmp_path)
-    pyproject = tmp_path / "pyproject.toml"
-    pyproject.write_text(
+    pyproject = _write(
+        tmp_path / "pyproject.toml",
         '[project]\nname = "app"\nversion = "0.1.0"\nrequires-python = ">=3.14"\n\n'
         '[tool.ruff]\nextend = ".ruff-strict.toml"\n\n'
         '[tool.ruff.lint]\nselect = ["ALL"]\nignore = ["D"]\n',
-        encoding="utf-8",
     )
 
     plan = upgrade.build_plan(tmp_path)
@@ -1560,7 +1509,7 @@ def test_upgrade_rejects_a_stale_plan_without_clobbering_late_user_edits(tmp_pat
     plan = upgrade.build_plan(tmp_path)
     path = tmp_path / manifest.MANIFEST_NAME
     late = f"{path.read_text(encoding='utf-8')}\n[late_user_edit]\nkeep = true\n"
-    path.write_text(late, encoding="utf-8")
+    _write(path, late)
 
     assert upgrade.apply(plan, install=False) == 2
     assert path.read_text(encoding="utf-8") == late
@@ -1598,18 +1547,14 @@ def test_upgrade_no_install_keeps_valid_config_with_pending_dependency_drift(tmp
 
 
 def test_update_migrates_a_legacy_manifest_before_applying(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n',
-        encoding="utf-8",
-    )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
+    _write(tmp_path / "pyproject.toml", '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n')
+    _write(
+        tmp_path / manifest.MANIFEST_NAME,
         'version = "0.42.0"\nconfigs = ["ruff"]\n\n[dest]\npython = "."\ntypescript = "."\n',
-        encoding="utf-8",
     )
-    source = tmp_path / "service.ts"
-    source.write_text(
+    source = _write(
+        tmp_path / "service.ts",
         "// eslint-disable-next-line @sarj/prefer-string-literal-union\nexport const value = 1;\n",
-        encoding="utf-8",
     )
 
     status = _main(["update", "--offline", "--no-install", str(tmp_path)])
@@ -1648,16 +1593,15 @@ def test_update_migrates_legacy_wiring_before_the_single_dependency_install(
     initial_policy: str,
     versioned: bool,
 ) -> None:
-    (tmp_path / "package.json").write_text(
+    _write(
+        tmp_path / "package.json",
         '{"name":"fixture","private":true,"devDependencies":{"@sarj/eslint-plugin":"15.9.0"}}\n',
-        encoding="utf-8",
     )
-    (tmp_path / "package-lock.json").write_text('{"lockfileVersion":3}\n', encoding="utf-8")
-    policy = tmp_path / relative
-    policy.write_text(initial_policy, encoding="utf-8")
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
+    _write(tmp_path / "package-lock.json", '{"lockfileVersion":3}\n')
+    policy = _write(tmp_path / relative, initial_policy)
+    _write(
+        tmp_path / manifest.MANIFEST_NAME,
         'version = "0.42.0"\nconfigs = ["eslint"]\n\n[dest]\npython = "."\ntypescript = "."\n',
-        encoding="utf-8",
     )
     observed_policies: list[str] = []
 
@@ -1687,15 +1631,14 @@ def test_update_installs_once_after_a_no_drift_legacy_migration(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    package = tmp_path / "package.json"
-    package.write_text(
+    package = _write(
+        tmp_path / "package.json",
         '{"name":"fixture","private":true,"devDependencies":{"@sarj/eslint-plugin":"15.9.0"}}\n',
-        encoding="utf-8",
     )
-    (tmp_path / "package-lock.json").write_text('{"lockfileVersion":3}\n', encoding="utf-8")
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
+    _write(tmp_path / "package-lock.json", '{"lockfileVersion":3}\n')
+    _write(
+        tmp_path / manifest.MANIFEST_NAME,
         'version = "0.42.0"\nconfigs = ["eslint"]\n\n[dest]\npython = "."\ntypescript = "."\n',
-        encoding="utf-8",
     )
     observed_packages: list[str] = []
 
@@ -1717,25 +1660,20 @@ def test_update_installs_once_after_a_no_drift_legacy_migration(
 
 def test_update_blocks_untranslated_nested_eslint_during_schema_migration(tmp_path: Path) -> None:
     selected = tmp_path / "apps" / "dashboard"
-    selected.mkdir(parents=True)
-    (selected / "package.json").write_text('{"name":"dashboard"}\n', encoding="utf-8")
-    (selected / "eslint.config.mjs").write_text(
-        'import strict from "./eslint.strict.mjs";\nexport default strict;\n',
-        encoding="utf-8",
-    )
+    _write(selected / "package.json", '{"name":"dashboard"}\n')
+    _write(selected / "eslint.config.mjs", 'import strict from "./eslint.strict.mjs";\nexport default strict;\n')
     nested = selected / "packages" / "legacy"
-    nested.mkdir(parents=True)
-    (nested / "package.json").write_text('{"name":"independent"}\n', encoding="utf-8")
+    _write(nested / "package.json", '{"name":"independent"}\n')
     nested_config = nested / "eslint.config.mjs"
     original_nested = "export default makeIndependentPolicy();\n"
-    nested_config.write_text(original_nested, encoding="utf-8")
-    (tmp_path / "package.json").write_text('{"name":"workspace","private":true}\n', encoding="utf-8")
-    (tmp_path / "package-lock.json").write_text('{"lockfileVersion":3}\n', encoding="utf-8")
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
+    _write(nested_config, original_nested)
+    _write(tmp_path / "package.json", '{"name":"workspace","private":true}\n')
+    _write(tmp_path / "package-lock.json", '{"lockfileVersion":3}\n')
+    _write(
+        tmp_path / manifest.MANIFEST_NAME,
         'bundle = "7.5.4"\nprofile = "standard"\nrule_profile = "all"\nschema = 3\n\n'
         "[capabilities]\ndisable = []\n\n[artifacts]\ndurable = []\n\n"
         '[dest]\npython = "."\ntypescript = "apps/dashboard"\n\n[hooks]\nmanager = "none"\n',
-        encoding="utf-8",
     )
 
     before = (tmp_path / manifest.MANIFEST_NAME).read_bytes()
@@ -1750,18 +1688,13 @@ def test_update_refuses_to_discard_a_legacy_python_baseline(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "fixture"\nversion = "0.0.0"\n',
-        encoding="utf-8",
-    )
-    baseline = tmp_path / "python-baseline.json"
-    baseline.write_text('{"service.py":{"SARJ012":1}}\n', encoding="utf-8")
-    manifest_path = tmp_path / manifest.MANIFEST_NAME
-    manifest_path.write_text(
+    _write(tmp_path / "pyproject.toml", '[project]\nname = "fixture"\nversion = "0.0.0"\n')
+    baseline = _write(tmp_path / "python-baseline.json", '{"service.py":{"SARJ012":1}}\n')
+    manifest_path = _write(
+        tmp_path / manifest.MANIFEST_NAME,
         'version = "0.42.0"\nconfigs = ["ruff"]\n\n'
         '[dest]\npython = "."\ntypescript = "."\n\n'
         '[gradual]\npython_baseline = "python-baseline.json"\n',
-        encoding="utf-8",
     )
     before = manifest_path.read_bytes()
 
@@ -1777,13 +1710,10 @@ def test_update_refuses_to_discard_a_legacy_python_baseline(
 def test_update_check_explains_the_safe_legacy_migration(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], mode: str
 ) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "fixture"\nversion = "0.0.0"\n',
-        encoding="utf-8",
-    )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
+    _write(tmp_path / "pyproject.toml", '[project]\nname = "fixture"\nversion = "0.0.0"\n')
+    _write(
+        tmp_path / manifest.MANIFEST_NAME,
         'version = "0.42.0"\nconfigs = ["ruff"]\n\n[dest]\npython = "."\ntypescript = "."\n',
-        encoding="utf-8",
     )
 
     before = {path: path.read_bytes() for path in tmp_path.iterdir() if path.is_file()}
@@ -1802,7 +1732,7 @@ def test_update_rejects_invalid_repository_configuration(
     check: bool,
 ) -> None:
     _outdated_python_repo(tmp_path)
-    (tmp_path / "package.json").write_text("", encoding="utf-8")
+    _write(tmp_path / "package.json", "")
     arguments = ["update", "--offline", "--no-install", str(tmp_path)]
     if check:
         arguments.insert(2, "--check")
@@ -1820,7 +1750,7 @@ def test_update_preview_reuses_the_plans_diagnosis_and_preserves_invalid_blocker
 ) -> None:
     _outdated_python_repo(tmp_path)
     if invalid:
-        (tmp_path / "package.json").write_text("", encoding="utf-8")
+        _write(tmp_path / "package.json", "")
     original = doctor.diagnose
     observed: list[Path] = []
 
@@ -1891,7 +1821,7 @@ def test_upgrade_no_install_explains_incomplete_setup_and_next_command(
 def test_update_no_install_prints_a_clean_typescript_lock_command(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (tmp_path / "package.json").write_text('{"name":"web"}\n', encoding="utf-8")
+    _write(tmp_path / "package.json", '{"name":"web"}\n')
     assert _main(["init", "--dest", str(tmp_path), "--no-install"]) == 0
     capsys.readouterr()
 
@@ -1908,7 +1838,7 @@ def test_offline_update_never_executes_install_commands(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    (tmp_path / "package.json").write_text('{"name":"web"}\n', encoding="utf-8")
+    _write(tmp_path / "package.json", '{"name":"web"}\n')
     assert _main(["setup", "--dest", str(tmp_path), "--no-install"]) == 0
     capsys.readouterr()
 
@@ -2063,10 +1993,10 @@ def test_ratchet_migration_preserves_source_and_budget_on_failure(
     _outdated_python_repo(tmp_path)
     source = tmp_path / "service.py"
     original_source = "import logging  # sarj-noqa: SARJ052 -- SDK log bridge\n"
-    source.write_text(original_source, encoding="utf-8")
+    _write(source, original_source)
     budget = tmp_path / "suppression-baseline.json"
     original_budget = '{"schema_version": 1, "codes": {"sarj-noqa:SARJ052": 1}}\n'
-    budget.write_text(original_budget, encoding="utf-8")
+    _write(budget, original_budget)
     plan = upgrade.build_plan(tmp_path)
 
     def drift(_root: Path) -> list[doctor.Finding]:
@@ -2074,7 +2004,7 @@ def test_ratchet_migration_preserves_source_and_budget_on_failure(
 
     if failure == "concurrent-edit":
         original_budget += "\n"
-        budget.write_text(original_budget, encoding="utf-8")
+        _write(budget, original_budget)
         expected_status = 2
     else:
         monkeypatch.setattr(  # sarj-noqa: SARJ445 -- upgrade orchestration and failure interception is the behavior under test.
@@ -2089,11 +2019,10 @@ def test_ratchet_migration_preserves_source_and_budget_on_failure(
 
 def test_upgrade_transactionally_migrates_retired_source_suppressions(tmp_path: Path) -> None:
     _outdated_python_repo(tmp_path)
-    source = tmp_path / "service.ts"
-    source.write_text(
+    source = _write(
+        tmp_path / "service.ts",
         "// eslint-disable-next-line unicorn/no-null, @sarj/prefer-string-literal-union -- legacy\n"
         "export const value = null;\n",
-        encoding="utf-8",
     )
 
     plan = upgrade.build_plan(tmp_path)
@@ -2114,11 +2043,9 @@ def test_upgrade_transactionally_migrates_retired_source_suppressions(tmp_path: 
 
 def test_upgrade_transactionally_migrates_the_known_renamed_eslint_config_key(tmp_path: Path) -> None:
     _outdated_python_repo(tmp_path)
-    config = tmp_path / "apps" / "web" / "eslint.config.js"
-    config.parent.mkdir(parents=True)
-    config.write_text(
+    config = _write(
+        tmp_path / "apps" / "web" / "eslint.config.js",
         "export default [{ rules: { '@sarj/zod-naming-convention': 'error' } }];\n",
-        encoding="utf-8",
     )
 
     plan = upgrade.build_plan(tmp_path)
@@ -2136,14 +2063,12 @@ def test_upgrade_transactionally_migrates_the_known_renamed_eslint_config_key(tm
 
 def test_upgrade_rejects_a_stale_config_migration_without_clobbering_it(tmp_path: Path) -> None:
     _outdated_python_repo(tmp_path)
-    config = tmp_path / "eslint.config.mjs"
-    config.write_text(
-        "export default [{ rules: { '@sarj/zod-naming-convention': 'error' } }];\n",
-        encoding="utf-8",
+    config = _write(
+        tmp_path / "eslint.config.mjs", "export default [{ rules: { '@sarj/zod-naming-convention': 'error' } }];\n"
     )
     plan = upgrade.build_plan(tmp_path)
     concurrent = "export default [{ rules: {} }]; // user edit\n"
-    config.write_text(concurrent, encoding="utf-8")
+    _write(config, concurrent)
 
     assert upgrade.apply(plan, install=False) == 2
     assert config.read_text(encoding="utf-8") == concurrent
@@ -2163,7 +2088,7 @@ def test_upgrade_does_not_overwrite_a_concurrent_edit_after_writing_a_pin(
 
     def fail_after_concurrent_pin_edit(root: Path, path: Path, contents: str) -> None:
         if path == suppression:
-            pin.write_text("consumer concurrent edit\n", encoding="utf-8")
+            _write(pin, "consumer concurrent edit\n")
             raise _LaterWriteError
         original_write(root, path, contents)
 
@@ -2235,7 +2160,7 @@ def test_upgrade_rejects_a_manifest_destination_outside_the_repo(tmp_path: Path)
         python_dest="../outside",
         typescript_dest=".",
     )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
 
     with pytest.raises(ValueError, match="escapes repository root"):
         upgrade.build_plan(tmp_path)
@@ -2259,9 +2184,9 @@ def test_upgrade_respects_explicit_doctor_fixture_exclusions(tmp_path: Path) -> 
     fixture.parent.mkdir()
     fixture.write_text("# sarj-noqa: SARJ061\n", encoding="utf-8")
     manifest_path = tmp_path / manifest.MANIFEST_NAME
-    manifest_path.write_text(
+    _write(
+        manifest_path,
         f'{manifest_path.read_text(encoding="utf-8")}\n[doctor]\nexclude = ["tests/retired_fixture.py"]\n',
-        encoding="utf-8",
     )
 
     assert upgrade.unsafe_retired_findings(upgrade.build_plan(tmp_path)) == []
@@ -2285,7 +2210,7 @@ def test_upgrade_rolls_back_new_lockfile_and_interrupt(tmp_path: Path, monkeypat
     _outdated_python_repo(tmp_path)
 
     def interrupted(_commands: Iterable[lifecycle.Command]) -> int:
-        (tmp_path / "uv.lock").write_text("partial\n", encoding="utf-8")
+        _write(tmp_path / "uv.lock", "partial\n")
         raise KeyboardInterrupt
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- upgrade orchestration and failure interception is the behavior under test.
@@ -2300,14 +2225,15 @@ def test_upgrade_refreshes_every_doctor_owned_pin_site_without_thrashing(tmp_pat
     _outdated_python_repo(tmp_path)
     python_lint = manifest.installed_versions()["sarj-python-lint"]
     pyproject = tmp_path / "pyproject.toml"
-    pyproject.write_text(
+    _write(
+        pyproject,
         pyproject.read_text(encoding="utf-8").replace(
             '[project]\nname = "app"\nversion = "0.1.0"',
             '[project]\nname = "app"\nversion = "0.1.0"\ndependencies = ["sarj-python-lint==0.1.0"]',
         ),
-        encoding="utf-8",
     )
-    (tmp_path / ".pre-commit-config.yaml").write_text(
+    _write(
+        tmp_path / ".pre-commit-config.yaml",
         "repos:\n"
         "  - repo: local\n"
         "    hooks:\n"
@@ -2318,18 +2244,15 @@ def test_upgrade_refreshes_every_doctor_owned_pin_site_without_thrashing(tmp_pat
         "      - id: sarj-standards-check\n"
         "        entry: uvx --from sarj-standards==0.1.0 sarj-standards check\n"
         "        language: system\n",
-        encoding="utf-8",
     )
     workflows = tmp_path / ".github" / "workflows"
-    workflows.mkdir(parents=True)
-    (workflows / "standards.yml").write_text(
+    _write(
+        workflows / "standards.yml",
         "jobs:\n  lint:\n    steps:\n      - run: uvx --from sarj-standards==0.1.0 sarj-standards check\n",
-        encoding="utf-8",
     )
-    (tmp_path / "requirements-dev.txt").write_text("sarj-python-lint>=0.1.0\n", encoding="utf-8")
-    (tmp_path / "package.json").write_text(
-        '{"scripts":{"lint":"uvx --from sarj-standards==0.1.0 sarj-standards check ."}}\n',
-        encoding="utf-8",
+    _write(tmp_path / "requirements-dev.txt", "sarj-python-lint>=0.1.0\n")
+    _write(
+        tmp_path / "package.json", '{"scripts":{"lint":"uvx --from sarj-standards==0.1.0 sarj-standards check ."}}\n'
     )
 
     plan = upgrade.build_plan(tmp_path)
@@ -2355,8 +2278,8 @@ def test_upgrade_refreshes_every_doctor_owned_pin_site_without_thrashing(tmp_pat
 
 def test_upgrade_migrates_plain_official_remote_umbrella_hook(tmp_path: Path) -> None:
     _outdated_python_repo(tmp_path)
-    config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(
+    config = _write(
+        tmp_path / ".pre-commit-config.yaml",
         "repos:\n"
         "  - repo: https://github.com/pre-commit/pre-commit-hooks\n"
         "    rev: v5.0.0\n"
@@ -2371,7 +2294,6 @@ def test_upgrade_migrates_plain_official_remote_umbrella_hook(tmp_path: Path) ->
         "default_stages: [pre-commit, pre-push]\n"
         "ci:\n"
         "  autofix_prs: false\n",
-        encoding="utf-8",
     )
 
     assert upgrade.apply(upgrade.build_plan(tmp_path), install=False) == 0
@@ -2391,15 +2313,14 @@ def test_upgrade_migrates_plain_official_remote_umbrella_hook(tmp_path: Path) ->
 
 def test_upgrade_consolidates_plain_official_per_rule_hooks(tmp_path: Path) -> None:
     _outdated_python_repo(tmp_path)
-    config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(
+    config = _write(
+        tmp_path / ".pre-commit-config.yaml",
         "repos:\n"
         "  - repo: https://github.com/sarj-ai/standards\n"
         "    rev: python-v0.51.0\n"
         "    hooks:\n"
         "      - id: sarj-no-comment-cruft\n"
         "      - id: sarj-no-sequential-await\n",
-        encoding="utf-8",
     )
 
     assert upgrade.apply(upgrade.build_plan(tmp_path), install=False) == 0
@@ -2419,13 +2340,13 @@ def test_upgrade_preserves_existing_precommit_repo_indentation(tmp_path: Path, i
     item = " " * item_indent
     field = " " * (item_indent + 2)
     hook = " " * (item_indent + 4)
-    config.write_text(
+    _write(
+        config,
         "repos:\n"
         f"{item}- repo: https://github.com/sarj-ai/standards\n"
         f"{field}rev: standards-v0.1.0\n"
         f"{field}hooks:\n"
         f"{hook}- id: sarj-standards\n",
-        encoding="utf-8",
     )
 
     assert upgrade.apply(upgrade.build_plan(tmp_path), install=False) == 0
@@ -2439,15 +2360,14 @@ def test_upgrade_preserves_existing_precommit_repo_indentation(tmp_path: Path, i
 
 def test_upgrade_refuses_to_expand_custom_remote_hook_scope(tmp_path: Path) -> None:
     _outdated_python_repo(tmp_path)
-    config = tmp_path / ".pre-commit-config.yaml"
-    config.write_text(
+    config = _write(
+        tmp_path / ".pre-commit-config.yaml",
         "repos:\n"
         "  - repo: https://github.com/sarj-ai/standards\n"
         "    rev: python-v0.1.0\n"
         "    hooks:\n"
         "      - id: sarj-no-comment-cruft\n"
         "        exclude: ^generated/\n",
-        encoding="utf-8",
     )
     before = config.read_bytes()
 
@@ -2461,11 +2381,9 @@ def test_upgrade_rolls_back_a_migrated_workflow_pin_on_postflight_failure(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     _outdated_python_repo(tmp_path)
-    workflow = tmp_path / ".github" / "workflows" / "standards.yml"
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text(
+    workflow = _write(
+        tmp_path / ".github" / "workflows" / "standards.yml",
         "jobs:\n  lint:\n    steps:\n      - run: uvx --from sarj-standards==0.1.0 sarj-standards verify\n",
-        encoding="utf-8",
     )
     before = workflow.read_bytes()
     plan = upgrade.build_plan(tmp_path)

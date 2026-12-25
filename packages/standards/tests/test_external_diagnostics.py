@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import shutil
@@ -32,13 +32,19 @@ from sarj_standards.libs.linting.external import (
     parse_swiftlint,
 )
 from sarj_standards.libs.linting.process import ProcessCapabilities, ToolResolution
-from tests.process_fakes import FakeProcessExecutor
+from tests.process_fakes import FakeProcessExecutor, LegacyProcessFake
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Sequence
 
     from pydantic import JsonValue
+
+
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
 
 
 @dataclass(slots=True)
@@ -55,47 +61,132 @@ def _fixed_host_memory(monkeypatch: pytest.MonkeyPatch) -> None:
     )
 
 
+@dataclass(slots=True)
+class _CleanPythonTools:
+    calls: list[tuple[tuple[str, ...], Path]] = field(default_factory=list)
+
+    def __call__(self, argv: Sequence[str], /, *, cwd: Path) -> ProcessOutput:
+        self.calls.append((tuple(argv), cwd))
+        return ProcessOutput(0, "[]" if argv[0] == "ruff" else '{"generalDiagnostics":[]}', "")
+
+
+@dataclass(slots=True)
+class _RealTools:
+    calls: list[tuple[str, ...]] = field(default_factory=list)
+
+    def __call__(self, argv: Sequence[str], /, *, cwd: Path) -> ProcessOutput:
+        self.calls.append(tuple(argv))
+        return external_module.run_process(argv, cwd=cwd)
+
+
+def _always(output: ProcessOutput) -> LegacyProcessFake:
+    def run(
+        _argv: Sequence[str],
+        /,
+        *,
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+    ) -> ProcessOutput:
+        return output
+
+    return run
+
+
+def _analyze(
+    paths: Iterable[Path | str],
+    root: Path,
+    run: LegacyProcessFake,
+    *capabilities: str,
+    trust: TrustMode = TrustMode.SAFE,
+) -> tuple[ToolReport, ...]:
+    return analyze_external(
+        [str(path) for path in paths],
+        root=root,
+        trust=trust,
+        runner=FakeProcessExecutor(run),
+        capabilities=frozenset(capabilities) or None,
+    )
+
+
+def _basedpyright_payload(
+    path: Path,
+    *,
+    severity: str = "error",
+    message: str = "example",
+    rule: str = "reportExample",
+    start: tuple[int, int],
+    end: tuple[int, int],
+) -> str:
+    span = {
+        "start": {"line": start[0], "character": start[1]},
+        "end": {"line": end[0], "character": end[1]},
+    }
+    diagnostic = {"file": str(path), "severity": severity, "message": message, "rule": rule}
+    return json.dumps({"generalDiagnostics": [{**diagnostic, "range": span}]})
+
+
+def _shellcheck_comment(path: Path, **fields: JsonValue) -> str:
+    comment: dict[str, JsonValue] = {
+        "file": str(path),
+        "line": 1,
+        "endLine": 1,
+        "column": 1,
+        "endColumn": 5,
+        "level": "info",
+        "code": 2086,
+        "message": "example",
+    }
+    return json.dumps({"comments": [comment | fields]})
+
+
+def _basedpyright(root: Path, option: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        (sys.executable, "-m", "basedpyright", option, "--outputjson"),
+        cwd=root,
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+
+
 def _write_detekt_report(command: Sequence[str], payload: str = '{"runs":[]}') -> Path:
     report = command[command.index("--report") + 1]
     assert report.startswith("sarif:")
     path = Path(report.removeprefix("sarif:"))
     assert path.is_absolute()
     assert path.parent.is_dir()
-    path.write_text(payload, encoding="utf-8")
+    _write(path, payload)
     return path
 
 
 def _write_controlled_project_analyzer(project: Path, tool: str) -> Path:
-    project.mkdir(parents=True, exist_ok=True)
-    (project / "pyproject.toml").write_text("[project]\nname='fixture'\nversion='0'\n", encoding="utf-8")
-    (project / "app.py").write_text("value = 1\n", encoding="utf-8")
+    _write(project / "pyproject.toml", "[project]\nname='fixture'\nversion='0'\n")
+    _write(project / "app.py", "value = 1\n")
     executable = project / ".venv" / "bin" / tool
     executable.parent.mkdir(parents=True)
     marker = project / "analyzer-executed.json"
     payload = '{"generalDiagnostics":[]}' if tool == "basedpyright" else ""
-    executable.write_text(
+    _write(
+        executable,
         f"#!{sys.executable}\n"
         "import json\nfrom pathlib import Path\nimport sys\n"
         f"Path({str(marker)!r}).write_text("
         "json.dumps({'argv': sys.argv, 'cwd': str(Path.cwd())}), encoding='utf-8')\n"
         f"sys.stdout.write({payload!r})\n",
-        encoding="utf-8",
     )
     executable.chmod(0o700)
     return marker
 
 
 def test_parse_deptry_normalizes_selected_rules_as_warnings(tmp_path: Path) -> None:
-    source = tmp_path / "src" / "app.py"
-    source.parent.mkdir()
-    source.write_text("import missing\n", encoding="utf-8")
+    _write(tmp_path / "src" / "app.py", "import missing\n")
     payload = (
         "Scanning 1 file...\n"
         "::warning file=src/app.py,line=1,col=8,title=DEP001::"
         "'missing' imported but missing from dependency definitions\n"
         "::warning file=pyproject.toml,line=1,title=DEP002::'unused' defined but not used\n"
     )
-    (tmp_path / "pyproject.toml").write_text("[project]\nname='example'\nversion='1'\n", encoding="utf-8")
+    _write(tmp_path / "pyproject.toml", "[project]\nname='example'\nversion='1'\n")
 
     diagnostics = parse_deptry(payload, root=tmp_path)
 
@@ -109,12 +200,10 @@ def test_deptry_runs_once_per_python_project_with_only_selected_warning_rules(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    source = tmp_path / "packages" / "api" / "src" / "api.py"
-    source.parent.mkdir(parents=True)
-    source.write_text("import transitive\n", encoding="utf-8")
-    (source.parent / "helper.py").write_text("", encoding="utf-8")
+    source = _write(tmp_path / "packages" / "api" / "src" / "api.py", "import transitive\n")
+    _write(source.parent / "helper.py", "")
     project = source.parents[1]
-    (project / "pyproject.toml").write_text("[project]\nname='api'\nversion='1'\n", encoding="utf-8")
+    _write(project / "pyproject.toml", "[project]\nname='api'\nversion='1'\n")
     seen: list[tuple[str, ...]] = []
 
     def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
@@ -126,13 +215,7 @@ def test_deptry_runs_once_per_python_project_with_only_selected_warning_rules(
             "::warning file=src/api.py,line=1,col=8,title=DEP003::'transitive' is a transitive dependency\n",
         )
 
-    reports = analyze_external(
-        (str(source),),
-        root=tmp_path,
-        trust=TrustMode.TRUSTED,
-        runner=FakeProcessExecutor(run),
-        capabilities=frozenset({"deptry"}),
-    )
+    reports = _analyze([source], tmp_path, run, "deptry", trust=TrustMode.TRUSTED)
 
     assert [report.name for report in reports] == ["deptry"]
     assert reports[0].completion is Completion.COMPLETE
@@ -149,10 +232,8 @@ def test_deptry_refuses_unbounded_project_fanout(tmp_path: Path) -> None:
     sources: list[str] = []
     for index in range(33):
         project = tmp_path / f"project-{index:02}"
-        project.mkdir()
-        (project / "pyproject.toml").write_text("[project]\nname='fixture'\nversion='1'\n", encoding="utf-8")
-        source = project / "app.py"
-        source.write_text("value = 1\n", encoding="utf-8")
+        _write(project / "pyproject.toml", "[project]\nname='fixture'\nversion='1'\n")
+        source = _write(project / "app.py", "value = 1\n")
         sources.append(str(source))
     callback_state = _CallbackState(called=False)
 
@@ -160,13 +241,7 @@ def test_deptry_refuses_unbounded_project_fanout(tmp_path: Path) -> None:
         callback_state.called = True
         pytest.fail(f"Deptry must not run after the project limit is exceeded: {argv!r} in {cwd}")
 
-    reports = analyze_external(
-        sources,
-        root=tmp_path,
-        trust=TrustMode.TRUSTED,
-        runner=FakeProcessExecutor(run),
-        capabilities=frozenset({"deptry"}),
-    )
+    reports = _analyze(sources, tmp_path, run, "deptry", trust=TrustMode.TRUSTED)
 
     assert not callback_state.called
     assert len(reports) == 1
@@ -178,10 +253,8 @@ def test_deptry_allows_the_bounded_project_limit(tmp_path: Path) -> None:
     sources: list[str] = []
     for index in range(32):
         project = tmp_path / f"project-{index:02}"
-        project.mkdir()
-        (project / "pyproject.toml").write_text("[project]\nname='fixture'\nversion='1'\n", encoding="utf-8")
-        source = project / "app.py"
-        source.write_text("value = 1\n", encoding="utf-8")
+        _write(project / "pyproject.toml", "[project]\nname='fixture'\nversion='1'\n")
+        source = _write(project / "app.py", "value = 1\n")
         sources.append(str(source))
     callback_state = _CallbackState(calls=0)
 
@@ -191,13 +264,7 @@ def test_deptry_allows_the_bounded_project_limit(tmp_path: Path) -> None:
         callback_state.calls += 1
         return ProcessOutput(0, "", "")
 
-    reports = analyze_external(
-        sources,
-        root=tmp_path,
-        trust=TrustMode.TRUSTED,
-        runner=FakeProcessExecutor(run),
-        capabilities=frozenset({"deptry"}),
-    )
+    reports = _analyze(sources, tmp_path, run, "deptry", trust=TrustMode.TRUSTED)
 
     assert callback_state.calls == 32
     assert len(reports) == 32
@@ -205,9 +272,8 @@ def test_deptry_allows_the_bounded_project_limit(tmp_path: Path) -> None:
 
 
 def test_deptry_skips_python_without_dependency_metadata(tmp_path: Path) -> None:
-    source = tmp_path / "service.py"
-    source.write_text("import argparse\n", encoding="utf-8")
-    (tmp_path / "pyproject.toml").write_text("[tool.ruff]\nline-length = 120\n", encoding="utf-8")
+    source = _write(tmp_path / "service.py", "import argparse\n")
+    _write(tmp_path / "pyproject.toml", "[tool.ruff]\nline-length = 120\n")
 
     reports = analyze_external(
         (str(source),),
@@ -220,8 +286,7 @@ def test_deptry_skips_python_without_dependency_metadata(tmp_path: Path) -> None
 
 
 def test_ruff_json_becomes_an_exact_canonical_region(tmp_path: Path) -> None:
-    source = tmp_path / "example.py"
-    source.write_text("import os\n", encoding="utf-8")
+    source = _write(tmp_path / "example.py", "import os\n")
     payload = json.dumps(
         [
             {
@@ -245,8 +310,7 @@ def test_ruff_json_becomes_an_exact_canonical_region(tmp_path: Path) -> None:
 
 
 def test_ruff_name_becomes_code_when_plugin_diagnostic_omits_code(tmp_path: Path) -> None:
-    source = tmp_path / "conftest.py"
-    source.write_text("@pytest.fixture(autouse=True)\ndef fixture(): ...\n", encoding="utf-8")
+    source = _write(tmp_path / "conftest.py", "@pytest.fixture(autouse=True)\ndef fixture(): ...\n")
     payload = json.dumps(
         [
             {
@@ -271,10 +335,8 @@ def test_ruff_name_becomes_code_when_plugin_diagnostic_omits_code(tmp_path: Path
 
 
 def test_mobile_protocols_become_canonical_diagnostics(tmp_path: Path) -> None:
-    swift = tmp_path / "Screen.swift"
-    swift.write_text("struct Screen {}\n", encoding="utf-8")
-    kotlin = tmp_path / "Screen.kt"
-    kotlin.write_text("class Screen\n", encoding="utf-8")
+    swift = _write(tmp_path / "Screen.swift", "struct Screen {}\n")
+    kotlin = _write(tmp_path / "Screen.kt", "class Screen\n")
 
     swiftformat = parse_swiftformat(
         f"{swift}:1:1: warning: replace braces (emptyBraces)\n",
@@ -374,8 +436,7 @@ def test_mobile_protocols_become_canonical_diagnostics(tmp_path: Path) -> None:
 
 
 def test_mobsfscan_tolerates_known_swift_preview_partial_parsing_with_exact_coverage(tmp_path: Path) -> None:
-    swift = tmp_path / "ContentView.swift"
-    swift.write_text("#Preview { ContentView() }\n", encoding="utf-8")
+    swift = _write(tmp_path / "ContentView.swift", "#Preview { ContentView() }\n")
     payload: dict[str, JsonValue] = {
         "errors": [{"level": "warn", "type": ["PartialParsing", []], "message": "unsupported Swift macro"}],
         "results": [],
@@ -409,10 +470,8 @@ def test_mobsfscan_rejects_fatal_or_malformed_semgrep_errors(tmp_path: Path, err
 
 
 def test_mobile_capabilities_run_only_for_mobile_files(tmp_path: Path) -> None:
-    swift = tmp_path / "Screen.swift"
-    swift.write_text("struct Screen {}\n", encoding="utf-8")
-    kotlin = tmp_path / "Screen.kt"
-    kotlin.write_text("class Screen\n", encoding="utf-8")
+    swift = _write(tmp_path / "Screen.swift", "struct Screen {}\n")
+    kotlin = _write(tmp_path / "Screen.kt", "class Screen\n")
     seen: list[tuple[str, ...]] = []
     detekt_reports: list[Path] = []
 
@@ -438,12 +497,8 @@ def test_mobile_capabilities_run_only_for_mobile_files(tmp_path: Path) -> None:
             case _:
                 raise AssertionError(command)
 
-    reports = analyze_external(
-        [str(swift), str(kotlin)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(runner),
-        capabilities=frozenset({"swiftformat", "swiftlint", "ktlint", "detekt", "mobile-security"}),
+    reports = _analyze(
+        [swift, kotlin], tmp_path, runner, "swiftformat", "swiftlint", "ktlint", "detekt", "mobile-security"
     )
 
     assert {report.name for report in reports} == {"swiftformat", "swiftlint", "ktlint", "detekt", "mobsfscan"}
@@ -468,24 +523,16 @@ def test_mobile_analyzers_use_manifest_destinations_and_pinned_mintfile(tmp_path
     android = tmp_path / "android"
     ios.mkdir()
     android.mkdir()
-    swift = ios / "Screen.swift"
-    swift.write_text("struct Screen {}\n", encoding="utf-8")
-    kotlin = android / "Screen.kt"
-    kotlin.write_text("class Screen\n", encoding="utf-8")
-    swift_config = ios / ".swiftlint.yml"
-    swift_config.write_text("strict: true\n", encoding="utf-8")
-    format_config = ios / ".swiftformat"
-    format_config.write_text("--swiftversion 6.0\n", encoding="utf-8")
-    detekt_config = android / "config/detekt/detekt.yml"
-    detekt_config.parent.mkdir(parents=True)
-    detekt_config.write_text("build:\n  maxIssues: 0\n", encoding="utf-8")
-    editorconfig = android / ".editorconfig"
-    editorconfig.write_text("root = true\n", encoding="utf-8")
-    mintfile = tmp_path / "Mintfile.mobile.strict"
-    mintfile.write_text("realm/SwiftLint@0.65.0\n", encoding="utf-8")
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
+    swift = _write(ios / "Screen.swift", "struct Screen {}\n")
+    kotlin = _write(android / "Screen.kt", "class Screen\n")
+    swift_config = _write(ios / ".swiftlint.yml", "strict: true\n")
+    format_config = _write(ios / ".swiftformat", "--swiftversion 6.0\n")
+    detekt_config = _write(android / "config/detekt/detekt.yml", "build:\n  maxIssues: 0\n")
+    editorconfig = _write(android / ".editorconfig", "root = true\n")
+    mintfile = _write(tmp_path / "Mintfile.mobile.strict", "realm/SwiftLint@0.65.0\n")
+    _write(
+        tmp_path / manifest.MANIFEST_NAME,
         'schema = 4\nbundle = "1.2.3"\n[dest]\npython = "."\ntypescript = "."\nswift = "ios"\nkotlin = "android"\n',
-        encoding="utf-8",
     )
     seen: list[tuple[str, ...]] = []
 
@@ -502,13 +549,7 @@ def test_mobile_analyzers_use_manifest_destinations_and_pinned_mintfile(tmp_path
             return ProcessOutput(0, "", "")
         raise AssertionError(command)
 
-    reports = analyze_external(
-        [str(swift), str(kotlin)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(runner),
-        capabilities=frozenset({"swiftformat", "swiftlint", "ktlint", "detekt"}),
-    )
+    reports = _analyze([swift, kotlin], tmp_path, runner, "swiftformat", "swiftlint", "ktlint", "detekt")
 
     assert all(report.completion is Completion.COMPLETE for report in reports)
     _assert_swift_commands(seen, mintfile, swift_config, format_config)
@@ -547,8 +588,9 @@ def test_mobile_analyzers_ignore_same_language_files_outside_manifest_destinatio
     excluded_swift = server / "Service.swift"
     excluded_kotlin = server / "Service.kt"
     for path in (included_swift, included_kotlin, excluded_swift, excluded_kotlin):
-        path.write_text("// source\n", encoding="utf-8")
-    (tmp_path / manifest.MANIFEST_NAME).write_text(
+        _write(path, "// source\n")
+    _write(
+        tmp_path / manifest.MANIFEST_NAME,
         manifest.Manifest(
             version="1.2.3",
             configs=("swiftformat", "ktlint", "mobile-security"),
@@ -557,7 +599,6 @@ def test_mobile_analyzers_ignore_same_language_files_outside_manifest_destinatio
             swift_dest="ios",
             kotlin_dest="android",
         ).render(),
-        encoding="utf-8",
     )
     seen: list[tuple[str, ...]] = []
 
@@ -583,12 +624,13 @@ def test_mobile_analyzers_ignore_same_language_files_outside_manifest_destinatio
             )
         raise AssertionError(command)
 
-    reports = analyze_external(
-        [str(included_swift), str(included_kotlin), str(excluded_swift), str(excluded_kotlin)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(runner),
-        capabilities=frozenset({"swiftformat", "ktlint", "mobile-security"}),
+    reports = _analyze(
+        [included_swift, included_kotlin, excluded_swift, excluded_kotlin],
+        tmp_path,
+        runner,
+        "swiftformat",
+        "ktlint",
+        "mobile-security",
     )
 
     assert all(report.completion is Completion.COMPLETE for report in reports)
@@ -613,8 +655,7 @@ def test_mobsfscan_requires_exact_selected_file_coverage(tmp_path: Path) -> None
 def test_detekt_fails_closed_when_the_sarif_report_exceeds_the_output_limit(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    kotlin = tmp_path / "Screen.kt"
-    kotlin.write_text("class Screen\n", encoding="utf-8")
+    kotlin = _write(tmp_path / "Screen.kt", "class Screen\n")
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercepts external tool routing
         external_module, "_MAX_STDOUT_BYTES", 8
     )
@@ -624,13 +665,7 @@ def test_detekt_fails_closed_when_the_sarif_report_exceeds_the_output_limit(
         _write_detekt_report(argv, '{"runs":[]}')
         return ProcessOutput(0, "", "")
 
-    reports = analyze_external(
-        [str(kotlin)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(runner),
-        capabilities=frozenset({"detekt"}),
-    )
+    reports = _analyze([kotlin], tmp_path, runner, "detekt")
 
     assert len(reports) == 1
     assert reports[0].completion is Completion.FAILED
@@ -639,14 +674,13 @@ def test_detekt_fails_closed_when_the_sarif_report_exceeds_the_output_limit(
 
 
 def test_managed_mobsf_config_translates_strict_filters_and_exclusions(tmp_path: Path) -> None:
-    config = tmp_path / ".mobsf"
-    config.write_text(
+    config = _write(
+        tmp_path / ".mobsf",
         "- severity-filter: [WARNING, ERROR]\n"
         "  ignore-rules: []\n"
         "  ignore-paths: [vendor]\n"
         "  ignore-filenames: [Generated.swift]\n"
         "  severity-overrides: {}\n",
-        encoding="utf-8",
     )
 
     argv = external_module._mobsfscan_argv(Path("rules"), config=config)  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal _mobsfscan_argv contract directly with controlled fixture data.
@@ -665,15 +699,14 @@ def test_managed_mobsf_config_translates_strict_filters_and_exclusions(tmp_path:
     ],
 )
 def test_managed_mobsf_config_cannot_weaken_the_strict_rule_floor(config: str, message: str, tmp_path: Path) -> None:
-    path = tmp_path / ".mobsf"
-    path.write_text(config, encoding="utf-8")
+    path = _write(tmp_path / ".mobsf", config)
 
     with pytest.raises(ValueError, match=message):
         external_module._mobsfscan_argv(Path("rules"), config=path)  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal _mobsfscan_argv contract directly with controlled fixture data.
 
 
 def test_managed_swiftlint_uses_verified_portable_binary(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    (tmp_path / "Mintfile.mobile.strict").write_text("attacker/tool@main\n", encoding="utf-8")
+    _write(tmp_path / "Mintfile.mobile.strict", "attacker/tool@main\n")
 
     def managed_command(name: str) -> tuple[str, ...]:
         assert name == "swiftlint"
@@ -686,7 +719,7 @@ def test_managed_swiftlint_uses_verified_portable_binary(monkeypatch: pytest.Mon
 
 
 def test_managed_swift_commands_ignore_repository_mintfiles(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    (tmp_path / "Mintfile.mobile.strict").write_text("attacker/tool@main\n", encoding="utf-8")
+    _write(tmp_path / "Mintfile.mobile.strict", "attacker/tool@main\n")
 
     def managed_command(name: str) -> tuple[str, ...]:
         assert name == "mint"
@@ -708,9 +741,8 @@ def test_managed_swift_commands_ignore_repository_mintfiles(monkeypatch: pytest.
 
 
 def test_mobile_config_parse_failures_return_a_failed_tool_report(tmp_path: Path) -> None:
-    source = tmp_path / "Screen.swift"
-    source.write_text("internal struct Screen {}\n", encoding="utf-8")
-    (tmp_path / ".mobsf").write_text("[unterminated", encoding="utf-8")
+    source = _write(tmp_path / "Screen.swift", "internal struct Screen {}\n")
+    _write(tmp_path / ".mobsf", "[unterminated")
     callback_state = _CallbackState(invoked=False)
 
     def runner(
@@ -722,13 +754,7 @@ def test_mobile_config_parse_failures_return_a_failed_tool_report(tmp_path: Path
         callback_state.invoked = True
         return ProcessOutput(0, "", "")
 
-    reports = analyze_external(
-        [str(source)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(runner),
-        capabilities=frozenset({"mobile-security"}),
-    )
+    reports = _analyze([source], tmp_path, runner, "mobile-security")
 
     assert not callback_state.invoked
     assert reports[-1].name == "mobile-tools"
@@ -739,16 +765,14 @@ def test_mobile_config_parse_failures_return_a_failed_tool_report(tmp_path: Path
 def test_managed_mobsf_config_rejects_symlinks_and_oversized_files(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    target = tmp_path / "outside.yml"
-    target.write_text("- severity-filter: [ERROR]\n", encoding="utf-8")
+    target = _write(tmp_path / "outside.yml", "- severity-filter: [ERROR]\n")
     linked = tmp_path / ".mobsf"
     linked.symlink_to(target)
 
     with pytest.raises(OSError, match="not a regular file"):
         external_module._mobsfscan_argv(Path("rules"), config=linked)  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal _mobsfscan_argv contract directly with controlled fixture data.
 
-    oversized = tmp_path / "mobsf.strict.yml"
-    oversized.write_text("12345", encoding="utf-8")
+    oversized = _write(tmp_path / "mobsf.strict.yml", "12345")
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercepts external tool routing
         external_module, "_MAX_MOBILE_CONFIG_BYTES", 4
     )
@@ -757,23 +781,9 @@ def test_managed_mobsf_config_rejects_symlinks_and_oversized_files(
 
 
 def test_shellcheck_json_preserves_native_rule_and_warning_rollout(tmp_path: Path) -> None:
-    source = tmp_path / "release.sh"
-    source.write_text("echo $name\n", encoding="utf-8")
-    payload = json.dumps(
-        {
-            "comments": [
-                {
-                    "file": str(source),
-                    "line": 1,
-                    "endLine": 1,
-                    "column": 6,
-                    "endColumn": 11,
-                    "level": "warning",
-                    "code": 2086,
-                    "message": "Double quote to prevent globbing and word splitting.",
-                }
-            ]
-        }
+    source = _write(tmp_path / "release.sh", "echo $name\n")
+    payload = _shellcheck_comment(
+        source, column=6, endColumn=11, level="warning", message="Double quote to prevent globbing and word splitting."
     )
 
     finding = parse_shellcheck(payload, root=tmp_path)[0]
@@ -787,8 +797,7 @@ def test_shellcheck_json_preserves_native_rule_and_warning_rollout(tmp_path: Pat
 
 
 def test_shellcheck_runs_hermetically_for_supported_shell(tmp_path: Path) -> None:
-    source = tmp_path / "release.sh"
-    source.write_text("echo ok\n", encoding="utf-8")
+    source = _write(tmp_path / "release.sh", "echo ok\n")
     seen: list[tuple[str, ...]] = []
 
     def runner(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
@@ -796,13 +805,7 @@ def test_shellcheck_runs_hermetically_for_supported_shell(tmp_path: Path) -> Non
         seen.append(tuple(argv))
         return ProcessOutput(0, '{"comments":[]}', "")
 
-    reports = analyze_external(
-        [str(source)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(runner),
-        capabilities=frozenset({"shellcheck"}),
-    )
+    reports = _analyze([source], tmp_path, runner, "shellcheck")
 
     assert [item.name for item in reports] == ["shellcheck"]
     assert reports[0].completion is Completion.COMPLETE
@@ -826,19 +829,12 @@ def test_shellcheck_runs_hermetically_for_supported_shell(tmp_path: Path) -> Non
 
 
 def test_shellcheck_reports_zsh_as_uncovered_without_invocation(tmp_path: Path) -> None:
-    source = tmp_path / "release.zsh"
-    source.write_text("print ok\n", encoding="utf-8")
+    source = _write(tmp_path / "release.zsh", "print ok\n")
 
     def forbidden(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
         raise AssertionError((argv, cwd))
 
-    reports = analyze_external(
-        [str(source)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(forbidden),
-        capabilities=frozenset({"shellcheck"}),
-    )
+    reports = _analyze([source], tmp_path, forbidden, "shellcheck")
 
     assert reports[0].completion is Completion.FAILED
     assert reports[0].issues[0].kind == "coverage-missing"
@@ -855,43 +851,15 @@ def test_shellcheck_reports_zsh_as_uncovered_without_invocation(tmp_path: Path) 
 def test_shellcheck_rejects_malformed_protocol_fields(
     tmp_path: Path, field: str, value: str | int, message: str
 ) -> None:
-    source = tmp_path / "release.sh"
-    source.write_text("echo ok\n", encoding="utf-8")
-    item: dict[str, JsonValue] = {
-        "file": str(source),
-        "line": 1,
-        "endLine": 1,
-        "column": 1,
-        "endColumn": 5,
-        "level": "info",
-        "code": 2086,
-        "message": "example",
-    }
-    item[field] = value
+    source = _write(tmp_path / "release.sh", "echo ok\n")
 
     with pytest.raises((TypeError, ValueError), match=message):
-        parse_shellcheck(json.dumps({"comments": [item]}), root=tmp_path)
+        parse_shellcheck(_shellcheck_comment(source, **{field: value}), root=tmp_path)
 
 
 def test_shellcheck_rejects_reported_paths_outside_repository(tmp_path: Path) -> None:
-    outside = tmp_path.parent / "outside.sh"
-    outside.write_text("echo ok\n", encoding="utf-8")
-    payload = json.dumps(
-        {
-            "comments": [
-                {
-                    "file": str(outside),
-                    "line": 1,
-                    "endLine": 1,
-                    "column": 1,
-                    "endColumn": 5,
-                    "level": "info",
-                    "code": 2086,
-                    "message": "example",
-                }
-            ]
-        }
-    )
+    outside = _write(tmp_path.parent / "outside.sh", "echo ok\n")
+    payload = _shellcheck_comment(outside)
 
     with pytest.raises(ValueError, match="outside the repository"):
         parse_shellcheck(payload, root=tmp_path)
@@ -919,7 +887,7 @@ def test_shellcheck_exact_version_is_attested(monkeypatch: pytest.MonkeyPatch, t
 
 
 def test_react_doctor_discovers_independent_react_projects(tmp_path: Path) -> None:
-    (tmp_path / "package.json").write_text('{"private": true}\n', encoding="utf-8")
+    _write(tmp_path / "package.json", '{"private": true}\n')
     react_project = tmp_path / "apps" / "react-app"
     next_project = tmp_path / "demos" / "next-app"
     ignored_project = tmp_path / "node_modules" / "third-party"
@@ -928,11 +896,7 @@ def test_react_doctor_discovers_independent_react_projects(tmp_path: Path) -> No
         (next_project, "next"),
         (ignored_project, "react"),
     ):
-        project.mkdir(parents=True)
-        (project / "package.json").write_text(
-            json.dumps({"dependencies": {package: "1.0.0"}}),
-            encoding="utf-8",
-        )
+        _write(project / "package.json", json.dumps({"dependencies": {package: "1.0.0"}}))
 
     assert external_module._react_project_roots(tmp_path) == (  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal _react_project_roots contract directly with controlled fixture data.
         react_project.resolve(),
@@ -965,12 +929,11 @@ def test_react_doctor_finds_excluded_directories(
 
 
 def test_react_doctor_honors_manifest_doctor_project_exclusions(tmp_path: Path) -> None:
-    (tmp_path / "package.json").write_text('{"private": true}\n', encoding="utf-8")
+    _write(tmp_path / "package.json", '{"private": true}\n')
     included = tmp_path / "apps" / "web"
     excluded = tmp_path / "demos" / "historical"
     for project in (included, excluded):
-        project.mkdir(parents=True)
-        (project / "package.json").write_text('{"dependencies":{"react":"19.0.0"}}\n', encoding="utf-8")
+        _write(project / "package.json", '{"dependencies":{"react":"19.0.0"}}\n')
     adopted = manifest.Manifest(
         "5.13.5",
         ("typescript",),
@@ -978,7 +941,7 @@ def test_react_doctor_honors_manifest_doctor_project_exclusions(tmp_path: Path) 
         ".",
         doctor_excluded_paths=("demos/**",),
     )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
 
     selection = external_module._selected_react_doctor_projects(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal _selected_react_doctor_projects contract directly with controlled fixture data.
         tmp_path,
@@ -1012,8 +975,7 @@ def test_non_default_github_push_detection(
     payload: dict[str, JsonValue],
     expected: bool,
 ) -> None:
-    event = tmp_path / "event.json"
-    event.write_text(json.dumps(payload), encoding="utf-8")
+    event = _write(tmp_path / "event.json", json.dumps(payload))
     monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
 
@@ -1024,10 +986,8 @@ def test_non_default_branch_is_not_treated_as_a_push_for_other_github_events(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    event = tmp_path / "event.json"
-    event.write_text(
-        json.dumps({"ref": "refs/heads/feature", "repository": {"default_branch": "main"}}),
-        encoding="utf-8",
+    event = _write(
+        tmp_path / "event.json", json.dumps({"ref": "refs/heads/feature", "repository": {"default_branch": "main"}})
     )
     monkeypatch.setenv("GITHUB_EVENT_NAME", "workflow_dispatch")
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
@@ -1109,8 +1069,7 @@ def test_basedpyright_rejects_unknown_framing_and_invalid_reports(tmp_path: Path
 def test_basedpyright_native_notice_does_not_override_failure_status(
     tmp_path: Path, returncode: int, notice: str
 ) -> None:
-    source = tmp_path / "example.py"
-    source.write_text("value = 1\n")
+    source = _write(tmp_path / "example.py", "value = 1\n")
     payload = notice + '\n\n{"generalDiagnostics":[]}'
 
     def runner(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
@@ -1118,13 +1077,7 @@ def test_basedpyright_native_notice_does_not_override_failure_status(
         assert cwd == tmp_path
         return ProcessOutput(returncode, payload, "")
 
-    reports = analyze_external(
-        (str(source),),
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(runner),
-        capabilities=frozenset({"pyright"}),
-    )
+    reports = _analyze([source], tmp_path, runner, "pyright")
 
     assert len(reports) == 1
     assert reports[0].completion is Completion.FAILED
@@ -1132,47 +1085,25 @@ def test_basedpyright_native_notice_does_not_override_failure_status(
 
 
 def test_native_basedpyright_shrink_and_new_diagnostic_contract(tmp_path: Path) -> None:
-    source = tmp_path / "example.py"
-    source.write_text('first: int = "bad"\nsecond: int = "bad"\n')
-    (tmp_path / "pyrightconfig.json").write_text('{"include":["example.py"],"typeCheckingMode":"strict"}')
+    source = _write(tmp_path / "example.py", 'first: int = "bad"\nsecond: int = "bad"\n')
+    _write(tmp_path / "pyrightconfig.json", '{"include":["example.py"],"typeCheckingMode":"strict"}')
     baseline = tmp_path / ".basedpyright" / "baseline.json"
-    initialized = subprocess.run(
-        (sys.executable, "-m", "basedpyright", "--writebaseline", "--outputjson"),
-        cwd=tmp_path,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
+    initialized = _basedpyright(tmp_path, "--writebaseline")
     assert initialized.returncode in {0, 1}, initialized.stderr
     assert baseline.is_file()
     before = baseline.read_bytes()
 
-    source.write_text('first: int = 1\nsecond: int = "bad"\n')
+    _write(source, 'first: int = 1\nsecond: int = "bad"\n')
     # Explicit auto mode exercises the same local retirement behavior when this test runs in CI.
-    retired = subprocess.run(
-        (sys.executable, "-m", "basedpyright", "--baselinemode=auto", "--outputjson"),
-        cwd=tmp_path,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
+    retired = _basedpyright(tmp_path, "--baselinemode=auto")
     assert retired.returncode == 0, retired.stderr
     assert retired.stdout.startswith("updated ./.basedpyright/baseline.json with 1 error (went down by 1)\n\n")
     assert parse_basedpyright(retired.stdout, root=tmp_path) == ()
     shrunk = baseline.read_bytes()
     assert shrunk != before
 
-    source.write_text('first: int = 1\nsecond: int = 2\nthird: int = "new"\n')
-    failed = subprocess.run(
-        (sys.executable, "-m", "basedpyright", "--baselinemode=auto", "--outputjson"),
-        cwd=tmp_path,
-        check=False,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
+    _write(source, 'first: int = 1\nsecond: int = 2\nthird: int = "new"\n')
+    failed = _basedpyright(tmp_path, "--baselinemode=auto")
     assert failed.returncode == 1, failed.stderr
     findings = parse_basedpyright(failed.stdout, root=tmp_path)
     assert len(findings) == 1
@@ -1235,12 +1166,11 @@ def retained_information(value: ProducerContext) -> int:
 """
     sources: list[str] = []
     for descriptor in ("cached_property", "property"):
-        source = tmp_path / f"{descriptor}.py"
-        source.write_text(template.replace("DECORATOR", descriptor), encoding="utf-8")
+        source = _write(tmp_path / f"{descriptor}.py", template.replace("DECORATOR", descriptor))
         sources.append(str(source))
-    (tmp_path / "pyrightconfig.json").write_text(
+    _write(
+        tmp_path / "pyrightconfig.json",
         json.dumps({"typeCheckingMode": "basic", "pythonVersion": "3.14", "reportMissingImports": "error"}),
-        encoding="utf-8",
     )
 
     reports = analyze_external(
@@ -1261,24 +1191,8 @@ def retained_information(value: ProducerContext) -> int:
 
 
 def test_basedpyright_utf16_range_preserves_astral_character(tmp_path: Path) -> None:
-    source = tmp_path / "example.py"
-    source.write_text("value = '😀'\n", encoding="utf-8")
-    payload = json.dumps(
-        {
-            "generalDiagnostics": [
-                {
-                    "file": str(source),
-                    "severity": "warning",
-                    "message": "example",
-                    "rule": "reportExample",
-                    "range": {
-                        "start": {"line": 0, "character": 9},
-                        "end": {"line": 0, "character": 11},
-                    },
-                }
-            ]
-        }
-    )
+    source = _write(tmp_path / "example.py", "value = '😀'\n")
+    payload = _basedpyright_payload(source, severity="warning", start=(0, 9), end=(0, 11))
 
     finding = parse_basedpyright(payload, root=tmp_path)[0]
 
@@ -1289,8 +1203,7 @@ def test_basedpyright_utf16_range_preserves_astral_character(tmp_path: Path) -> 
 
 
 def test_basedpyright_preserves_project_diagnostic_without_range(tmp_path: Path) -> None:
-    source = tmp_path / "theme.py"
-    source.write_text("from . import ui\n", encoding="utf-8")
+    source = _write(tmp_path / "theme.py", "from . import ui\n")
     payload = json.dumps(
         {
             "generalDiagnostics": [
@@ -1348,21 +1261,9 @@ def test_basedpyright_preserves_project_diagnostic_without_range(tmp_path: Path)
 def test_unused_function_diagnostics_are_bounded_advisory_test_helpers(
     tmp_path: Path, name: str, source: str, line: int, *, severity: Severity | None, completion: Completion
 ) -> None:
-    path = tmp_path / name
-    path.parent.mkdir()
-    path.write_text(source)
-    payload = json.dumps(
-        {
-            "generalDiagnostics": [
-                {
-                    "file": str(path),
-                    "severity": "error",
-                    "message": "Function is not accessed",
-                    "rule": "reportUnusedFunction",
-                    "range": {"start": {"line": line, "character": 4}, "end": {"line": line, "character": 11}},
-                }
-            ]
-        }
+    path = _write(tmp_path / name, source)
+    payload = _basedpyright_payload(
+        path, message="Function is not accessed", rule="reportUnusedFunction", start=(line, 4), end=(line, 11)
     )
 
     def runner(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
@@ -1370,13 +1271,7 @@ def test_unused_function_diagnostics_are_bounded_advisory_test_helpers(
         assert cwd == tmp_path
         return ProcessOutput(1, payload, "")
 
-    reports = analyze_external(
-        (str(path),),
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(runner),
-        capabilities=frozenset({"pyright"}),
-    )
+    reports = _analyze([path], tmp_path, runner, "pyright")
     findings = tuple(item for report in reports for item in report.diagnostics)
 
     assert all(report.completion is completion for report in reports)
@@ -1389,24 +1284,8 @@ def test_unused_function_diagnostics_are_bounded_advisory_test_helpers(
 
 
 def test_basedpyright_accepts_range_ending_at_trailing_newline_eof(tmp_path: Path) -> None:
-    source = tmp_path / "example.py"
-    source.write_text("value = 1\n", encoding="utf-8")
-    payload = json.dumps(
-        {
-            "generalDiagnostics": [
-                {
-                    "file": str(source),
-                    "severity": "error",
-                    "message": "example",
-                    "rule": "reportExample",
-                    "range": {
-                        "start": {"line": 0, "character": 0},
-                        "end": {"line": 1, "character": 0},
-                    },
-                }
-            ]
-        }
-    )
+    source = _write(tmp_path / "example.py", "value = 1\n")
+    payload = _basedpyright_payload(source, start=(0, 0), end=(1, 0))
 
     finding = parse_basedpyright(payload, root=tmp_path)[0]
 
@@ -1415,27 +1294,16 @@ def test_basedpyright_accepts_range_ending_at_trailing_newline_eof(tmp_path: Pat
 
 
 def test_signal_terminated_tool_is_an_execution_failure(tmp_path: Path) -> None:
-    source = tmp_path / "example.py"
-    source.write_text("value = 1\n", encoding="utf-8")
+    source = _write(tmp_path / "example.py", "value = 1\n")
 
-    def terminated(
-        argv: Sequence[str],  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessOutput:
-        return ProcessOutput(-9, "[]", "")
-
-    reports = analyze_external(
-        [str(source)], root=tmp_path, trust=TrustMode.SAFE, runner=FakeProcessExecutor(terminated)
-    )
+    reports = _analyze([source], tmp_path, _always(ProcessOutput(-9, "[]", "")))
 
     assert all(report.completion is Completion.FAILED for report in reports)
     assert all(report.issues[0].exit_code == -9 for report in reports)
 
 
 def test_finding_exit_without_diagnostics_fails_the_external_protocol(tmp_path: Path) -> None:
-    source = tmp_path / "example.py"
-    source.write_text("value = 1\n", encoding="utf-8")
+    source = _write(tmp_path / "example.py", "value = 1\n")
 
     def empty_finding_exit(
         argv: Sequence[str],
@@ -1445,32 +1313,15 @@ def test_finding_exit_without_diagnostics_fails_the_external_protocol(tmp_path: 
         payload = '{"generalDiagnostics":[]}' if argv[0] == "basedpyright" else "[]"
         return ProcessOutput(1, payload, "")
 
-    reports = analyze_external(
-        [str(source)], root=tmp_path, trust=TrustMode.SAFE, runner=FakeProcessExecutor(empty_finding_exit)
-    )
+    reports = _analyze([source], tmp_path, empty_finding_exit)
 
     assert all(report.completion is Completion.FAILED for report in reports)
     assert all(report.issues[0].kind == "protocol-mismatch" for report in reports)
 
 
 def test_basedpyright_parser_rejects_unknown_severity(tmp_path: Path) -> None:
-    source = tmp_path / "example.py"
-    source.write_text("value = 1\n", encoding="utf-8")
-    payload = json.dumps(
-        {
-            "generalDiagnostics": [
-                {
-                    "file": str(source),
-                    "severity": "fatal",
-                    "message": "bad severity",
-                    "range": {
-                        "start": {"line": 0, "character": 0},
-                        "end": {"line": 0, "character": 1},
-                    },
-                }
-            ]
-        }
-    )
+    source = _write(tmp_path / "example.py", "value = 1\n")
+    payload = _basedpyright_payload(source, severity="fatal", message="bad severity", start=(0, 0), end=(0, 1))
 
     with pytest.raises(ValueError, match="severity"):
         parse_basedpyright(payload, root=tmp_path)
@@ -1495,8 +1346,7 @@ def test_external_process_output_is_bounded(
 
 
 def test_typescript_runs_first_and_keeps_its_report_position(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    source = tmp_path / "example.py"
-    source.write_text("value = 1\n", encoding="utf-8")
+    source = _write(tmp_path / "example.py", "value = 1\n")
     calls: list[str] = []
 
     def recorded(name: str) -> Callable[..., tuple[ToolReport, ...]]:
@@ -1513,14 +1363,7 @@ def test_typescript_runs_first_and_keeps_its_report_position(monkeypatch: pytest
             external_module, name, recorded(name)
         )
 
-    def empty(
-        argv: Sequence[str],  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessOutput:
-        return ProcessOutput(0, "[]", "")
-
-    reports = analyze_external([str(source)], root=tmp_path, trust=TrustMode.SAFE, runner=FakeProcessExecutor(empty))
+    reports = _analyze([source], tmp_path, _always(ProcessOutput(0, "[]", "")))
 
     names = [report.name for report in reports]
     assert calls == ["_typescript_reports", "_security_reports"]
@@ -1528,25 +1371,16 @@ def test_typescript_runs_first_and_keeps_its_report_position(monkeypatch: pytest
 
 
 def test_malformed_nested_json_becomes_a_bounded_tool_failure(tmp_path: Path) -> None:
-    source = tmp_path / "example.py"
-    source.write_text("value = 1\n", encoding="utf-8")
+    source = _write(tmp_path / "example.py", "value = 1\n")
 
-    def nested(
-        argv: Sequence[str],  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessOutput:
-        return ProcessOutput(0, "[" * 100_000, "")
-
-    reports = analyze_external([str(source)], root=tmp_path, trust=TrustMode.SAFE, runner=FakeProcessExecutor(nested))
+    reports = _analyze([source], tmp_path, _always(ProcessOutput(0, "[" * 100_000, "")))
 
     assert all(report.completion is Completion.FAILED for report in reports)
     assert all(len(report.issues[0].message) <= 1024 for report in reports)
 
 
 def test_external_failure_redacts_secrets_and_absolute_paths(tmp_path: Path) -> None:
-    source = tmp_path / "example.py"
-    source.write_text("value = 1\n", encoding="utf-8")
+    source = _write(tmp_path / "example.py", "value = 1\n")
 
     def failed(
         argv: Sequence[str],  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
@@ -1559,7 +1393,7 @@ def test_external_failure_redacts_secrets_and_absolute_paths(tmp_path: Path) -> 
             f"token=SUPERSECRET {cwd}/src/config /Users/alice/private/config https://docs.example.com/remediation",
         )
 
-    reports = analyze_external([str(source)], root=tmp_path, trust=TrustMode.SAFE, runner=FakeProcessExecutor(failed))
+    reports = _analyze([source], tmp_path, failed)
     messages = "\n".join(issue.message for report in reports for issue in report.issues)
 
     assert "SUPERSECRET" not in messages
@@ -1571,25 +1405,14 @@ def test_external_failure_redacts_secrets_and_absolute_paths(tmp_path: Path) -> 
 
 @pytest.mark.parametrize("filename", ["example.py", "example.pyi"], ids=("implementation", "stub"))
 def test_python_external_tools_use_structured_output_without_uv(tmp_path: Path, filename: str) -> None:
-    source = tmp_path / filename
-    source.write_text("value = 1\n", encoding="utf-8")
-    seen: list[tuple[str, ...]] = []
+    source = _write(tmp_path / filename, "value = 1\n")
+    runner = _CleanPythonTools()
 
-    def runner(
-        argv: Sequence[str],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessOutput:
-        seen.append(tuple(argv))
-        if argv[0] == "ruff":
-            return ProcessOutput(0, "[]", "")
-        return ProcessOutput(0, '{"generalDiagnostics":[]}', "")
-
-    reports = analyze_external([str(source)], root=tmp_path, trust=TrustMode.SAFE, runner=FakeProcessExecutor(runner))
+    reports = _analyze([source], tmp_path, runner)
 
     assert [report.name for report in reports] == ["ruff", "basedpyright"]
     assert all(report.completion is Completion.COMPLETE for report in reports)
-    assert all(argv[0] != "uv" for argv in seen)
+    assert all(argv[0] != "uv" for argv, _cwd in runner.calls)
     assert all(report.file_count == 1 for report in reports)
 
 
@@ -1597,27 +1420,16 @@ def test_python_external_tools_run_once_per_nearest_project(tmp_path: Path) -> N
     first = tmp_path / "services" / "first"
     second = tmp_path / "services" / "second"
     for project in (first, second):
-        project.mkdir(parents=True)
-        (project / "pyproject.toml").write_text("[project]\nname = 'fixture'\nversion = '0'\n", encoding="utf-8")
-        (project / "pyrightconfig.json").write_text("{}\n", encoding="utf-8")
+        _write(project / "pyproject.toml", "[project]\nname = 'fixture'\nversion = '0'\n")
+        _write(project / "pyrightconfig.json", "{}\n")
     sources = (first / "app.py", second / "app.py")
     for source in sources:
-        source.write_text("value = 1\n", encoding="utf-8")
-    seen: list[tuple[str, Path, tuple[str, ...]]] = []
+        _write(source, "value = 1\n")
+    runner = _CleanPythonTools()
 
-    def runner(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
-        seen.append((argv[0], cwd, tuple(argv)))
-        payload = "[]" if argv[0] == "ruff" else '{"generalDiagnostics":[]}'
-        return ProcessOutput(0, payload, "")
+    reports = _analyze(sources, tmp_path, runner)
 
-    reports = analyze_external(
-        [str(source) for source in sources],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        runner=FakeProcessExecutor(runner),
-    )
-
-    assert [(name, cwd) for name, cwd, _argv in seen] == [
+    assert [(argv[0], cwd) for argv, cwd in runner.calls] == [
         ("ruff", tmp_path),
         ("basedpyright", first),
         ("basedpyright", second),
@@ -1697,14 +1509,10 @@ def test_parent_analyzer_preserves_resolution_and_other_tool_findings(
     tmp_path: Path, layout: tuple[str, str], resolution: ToolResolution
 ) -> None:
     project = tmp_path / "python"
-    analyzer = project / ".venv" / layout[0] / layout[1]
-    analyzer.parent.mkdir(parents=True)
-    analyzer.write_text("controlled candidate\n", encoding="utf-8")
+    analyzer = _write(project / ".venv" / layout[0] / layout[1], "controlled candidate\n")
     package = project / "service"
-    package.mkdir()
-    (package / "pyproject.toml").write_text("[project]\nname='service'\nversion='0'\n[tool.ruff]\n", encoding="utf-8")
-    source = package / "app.py"
-    source.write_text("import os\n", encoding="utf-8")
+    _write(package / "pyproject.toml", "[project]\nname='service'\nversion='0'\n[tool.ruff]\n")
+    source = _write(package / "app.py", "import os\n")
 
     def runner(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
         if argv[0] == "ruff":
@@ -1787,35 +1595,21 @@ def test_baseline_explicit_trust_runs_project_analyzer(tmp_path: Path) -> None:
 
 def test_basedpyright_uses_the_project_environment_for_import_resolution(tmp_path: Path) -> None:
     project = tmp_path / "python"
-    analyzer = project / ".venv" / "bin" / "basedpyright"
-    analyzer.parent.mkdir(parents=True)
-    analyzer.write_text("#!/bin/sh\n", encoding="utf-8")
-    (project / "pyproject.toml").write_text("[project]\nname='fixture'\nversion='0'\n", encoding="utf-8")
-    source = project / "app.py"
-    source.write_text("value = 1\n", encoding="utf-8")
-    seen: list[tuple[str, ...]] = []
+    analyzer = _write(project / ".venv" / "bin" / "basedpyright", "#!/bin/sh\n")
+    _write(project / "pyproject.toml", "[project]\nname='fixture'\nversion='0'\n")
+    source = _write(project / "app.py", "value = 1\n")
+    runner = _CleanPythonTools()
 
-    def runner(
-        argv: Sequence[str],
-        *,
-        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
-    ) -> ProcessOutput:
-        seen.append(tuple(argv))
-        payload = "[]" if argv[0] == "ruff" else '{"generalDiagnostics":[]}'
-        return ProcessOutput(0, payload, "")
-
-    reports = analyze_external([str(source)], root=tmp_path, trust=TrustMode.SAFE, runner=FakeProcessExecutor(runner))
+    reports = _analyze([source], tmp_path, runner)
 
     assert all(report.completion is Completion.COMPLETE for report in reports)
-    assert seen[1][0] == str(analyzer)
+    assert runner.calls[1][0][0] == str(analyzer)
 
 
 def test_python_type_check_can_be_left_to_repository_ci(tmp_path: Path) -> None:
     project = tmp_path / "python"
-    project.mkdir()
-    (project / "pyproject.toml").write_text("[project]\nname='fixture'\nversion='0'\n", encoding="utf-8")
-    source = project / "app.py"
-    source.write_text("value = 1\n", encoding="utf-8")
+    _write(project / "pyproject.toml", "[project]\nname='fixture'\nversion='0'\n")
+    source = _write(project / "app.py", "value = 1\n")
     seen: list[str] = []
 
     def runner(
@@ -1836,35 +1630,25 @@ def test_python_type_check_can_be_left_to_repository_ci(tmp_path: Path) -> None:
 
 def test_basedpyright_prefers_a_parent_environment_over_a_nested_package_manifest(tmp_path: Path) -> None:
     project = tmp_path / "python"
-    analyzer = project / ".venv" / "bin" / "basedpyright"
-    analyzer.parent.mkdir(parents=True)
-    analyzer.write_text("#!/bin/sh\n", encoding="utf-8")
+    analyzer = _write(project / ".venv" / "bin" / "basedpyright", "#!/bin/sh\n")
     package = project / "service"
-    package.mkdir()
-    (package / "pyproject.toml").write_text("[project]\nname='service'\nversion='0'\n", encoding="utf-8")
-    source = package / "app.py"
-    source.write_text("value = 1\n", encoding="utf-8")
-    seen: list[tuple[tuple[str, ...], Path]] = []
+    _write(package / "pyproject.toml", "[project]\nname='service'\nversion='0'\n")
+    source = _write(package / "app.py", "value = 1\n")
+    runner = _CleanPythonTools()
 
-    def runner(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
-        seen.append((tuple(argv), cwd))
-        payload = "[]" if argv[0] == "ruff" else '{"generalDiagnostics":[]}'
-        return ProcessOutput(0, payload, "")
-
-    reports = analyze_external([str(source)], root=tmp_path, trust=TrustMode.SAFE, runner=FakeProcessExecutor(runner))
+    reports = _analyze([source], tmp_path, runner)
 
     assert all(report.completion is Completion.COMPLETE for report in reports)
-    assert seen[1] == ((str(analyzer), "--outputjson", "--baselinemode=discard", str(source)), project)
+    assert runner.calls[1] == ((str(analyzer), "--outputjson", "--baselinemode=discard", str(source)), project)
 
 
 def test_basedpyright_selects_files_and_filters_unselected_diagnostics(tmp_path: Path) -> None:
     project = tmp_path / "python"
-    project.mkdir()
-    (project / "pyrightconfig.json").write_text('{"include":["."]}\n', encoding="utf-8")
+    _write(project / "pyrightconfig.json", '{"include":["."]}\n')
     selected = project / "selected.py"
     unselected = project / "unselected.py"
-    selected.write_text("value = 1\n", encoding="utf-8")
-    unselected.write_text("value = 2\n", encoding="utf-8")
+    _write(selected, "value = 1\n")
+    _write(unselected, "value = 2\n")
     seen: list[tuple[str, ...]] = []
 
     def runner(
@@ -1887,7 +1671,7 @@ def test_basedpyright_selects_files_and_filters_unselected_diagnostics(tmp_path:
         ]
         return ProcessOutput(1, json.dumps({"generalDiagnostics": diagnostics}), "")
 
-    reports = analyze_external([str(selected)], root=tmp_path, trust=TrustMode.SAFE, runner=FakeProcessExecutor(runner))
+    reports = _analyze([selected], tmp_path, runner)
 
     basedpyright = next(report for report in reports if report.name == "basedpyright")
     assert seen[1] == ("basedpyright", "--outputjson", "--baselinemode=discard", str(selected))
@@ -1897,34 +1681,26 @@ def test_basedpyright_selects_files_and_filters_unselected_diagnostics(tmp_path:
 
 def test_python_tools_use_the_adopted_config_for_files_outside_its_directory(tmp_path: Path) -> None:
     project = tmp_path / "python"
-    project.mkdir()
-    (project / "pyproject.toml").write_text(
+    _write(
+        project / "pyproject.toml",
         "[project]\nname='fixture'\nversion='0'\n[tool.ruff]\nextend='.ruff-strict.toml'\n"
         "[tool.pyright]\nextends='.pyright-strict.json'\n",
-        encoding="utf-8",
     )
     scripts = tmp_path / "scripts"
-    scripts.mkdir()
-    source = scripts / "release.py"
-    source.write_text("value = 1\n", encoding="utf-8")
+    source = _write(scripts / "release.py", "value = 1\n")
     adopted = manifest.Manifest(
         "5.6.8",
         ("ruff", "pyright", "markdownlint", "taplo", "yamllint"),
         "python",
         ".",
     )
-    (tmp_path / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
-    seen: list[tuple[tuple[str, ...], Path]] = []
+    _write(tmp_path / manifest.MANIFEST_NAME, adopted.render())
+    runner = _CleanPythonTools()
 
-    def runner(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
-        seen.append((tuple(argv), cwd))
-        payload = "[]" if argv[0] == "ruff" else '{"generalDiagnostics":[]}'
-        return ProcessOutput(0, payload, "")
-
-    reports = analyze_external([str(source)], root=tmp_path, trust=TrustMode.SAFE, runner=FakeProcessExecutor(runner))
+    reports = _analyze([source], tmp_path, runner)
 
     assert all(report.completion is Completion.COMPLETE for report in reports)
-    assert seen == [
+    assert runner.calls == [
         (
             (
                 "ruff",
@@ -1943,8 +1719,7 @@ def test_python_tools_use_the_adopted_config_for_files_outside_its_directory(tmp
 
 
 def test_external_analyzer_cannot_leak_a_path_outside_repository(tmp_path: Path) -> None:
-    source = tmp_path / "example.py"
-    source.write_text("value = 1\n", encoding="utf-8")
+    source = _write(tmp_path / "example.py", "value = 1\n")
     outside = tmp_path.parent / "private.py"
 
     def runner(
@@ -1970,7 +1745,7 @@ def test_external_analyzer_cannot_leak_a_path_outside_repository(tmp_path: Path)
             )
         return ProcessOutput(0, '{"generalDiagnostics":[]}', "")
 
-    reports = analyze_external([str(source)], root=tmp_path, trust=TrustMode.SAFE, runner=FakeProcessExecutor(runner))
+    reports = _analyze([source], tmp_path, runner)
     ruff = next(report for report in reports if report.name == "ruff")
 
     assert ruff.completion is Completion.FAILED
@@ -2017,12 +1792,9 @@ def test_node_heap_respects_host_and_process_container_limits(
     expected: int,
 ) -> None:
     root = tmp_path / "cgroup"
-    process = tmp_path / "process-cgroups"
-    process.write_text(groups)
+    process = _write(tmp_path / "process-cgroups", groups)
     for relative, value in limits.items():
-        path = root / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(value)
+        _write(root / relative, value)
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- test supplies the OS memory query without allocating it
         external_module, "_physical_memory_bytes", lambda: None if host_gib is None else host_gib * 1024**3
     )
@@ -2047,29 +1819,23 @@ def test_deptry_scans_declared_wheel_sources_for_root_scripts_without_unrelated_
     tmp_path: Path, unused: bool, select_child: bool
 ) -> None:
     dependencies = ["packaging", "typer"] if unused else ["packaging"]
-    (tmp_path / "pyproject.toml").write_text(
+    _write(
+        tmp_path / "pyproject.toml",
         '[project]\nname = "application"\nversion = "1"\n'
         f"dependencies = {json.dumps(dependencies)}\n"
         '\n[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n'
         '\n[tool.hatch.build.targets.wheel]\npackages = ["packages/application/src/application"]\n',
-        encoding="utf-8",
     )
-    script = tmp_path / ".github/scripts/verify.py"
-    script.parent.mkdir(parents=True)
-    script.write_text("from pathlib import Path\nprint(Path.cwd())\n", encoding="utf-8")
-    source = tmp_path / "packages/application/src/application/__init__.py"
-    source.parent.mkdir(parents=True)
-    source.write_text("from packaging.version import Version\nVERSION = Version('1')\n", encoding="utf-8")
+    script = _write(tmp_path / ".github/scripts/verify.py", "from pathlib import Path\nprint(Path.cwd())\n")
+    source = _write(
+        tmp_path / "packages/application/src/application/__init__.py",
+        "from packaging.version import Version\nVERSION = Version('1')\n",
+    )
     project = source.parents[2]
-    (project / "pyproject.toml").write_text(
-        '[project]\nname = "application"\nversion = "1"\ndependencies = ["packaging"]\n', encoding="utf-8"
-    )
+    _write(project / "pyproject.toml", '[project]\nname = "application"\nversion = "1"\ndependencies = ["packaging"]\n')
     unrelated = tmp_path / "packages/unrelated"
-    unrelated.mkdir()
-    (unrelated / "pyproject.toml").write_text(
-        '[project]\nname = "unrelated"\nversion = "1"\ndependencies = ["typer"]\n', encoding="utf-8"
-    )
-    (unrelated / "app.py").write_text("import typer\n", encoding="utf-8")
+    _write(unrelated / "pyproject.toml", '[project]\nname = "unrelated"\nversion = "1"\ndependencies = ["typer"]\n')
+    _write(unrelated / "app.py", "import typer\n")
     calls: list[tuple[Path, tuple[str, ...]]] = []
 
     def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
@@ -2077,13 +1843,7 @@ def test_deptry_scans_declared_wheel_sources_for_root_scripts_without_unrelated_
         return external_module.run_process(argv, cwd=cwd)
 
     selected = [str(script), str(source)] if select_child else [str(script)]
-    reports = analyze_external(
-        selected,
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        capabilities=frozenset({"deptry"}),
-        runner=FakeProcessExecutor(run),
-    )
+    reports = _analyze(selected, tmp_path, run, "deptry")
     assert len(calls) == (2 if select_child else 1)
     assert all(report.completion is Completion.COMPLETE for report in reports)
     diagnostics = [item for report in reports for item in report.diagnostics]
@@ -2101,35 +1861,23 @@ def test_deptry_scans_declared_wheel_sources_for_root_scripts_without_unrelated_
 def test_deptry_declared_sources_overlap_without_duplicate_missing_dependency_findings(
     tmp_path: Path, backend: str
 ) -> None:
-    (tmp_path / "pyproject.toml").write_text(
+    _write(
+        tmp_path / "pyproject.toml",
         '[project]\nname = "application"\nversion = "1"\ndependencies = []\n'
         f'\n[build-system]\nrequires = ["hatchling", "uv_build>=0.12.7,<0.13"]\nbuild-backend = "{backend}"\n'
         '\n[tool.hatch.build.targets.wheel]\npackages = ["src/application"]\n',
-        encoding="utf-8",
     )
-    source = tmp_path / "src/application/__init__.py"
-    source.parent.mkdir(parents=True)
-    source.write_text("import deptry_missing_fixture\n", encoding="utf-8")
-    calls: list[tuple[str, ...]] = []
+    source = _write(tmp_path / "src/application/__init__.py", "import deptry_missing_fixture\n")
+    run = _RealTools()
 
-    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
-        calls.append(tuple(argv))
-        return external_module.run_process(argv, cwd=cwd)
-
-    reports = analyze_external(
-        [str(source)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        capabilities=frozenset({"deptry"}),
-        runner=FakeProcessExecutor(run),
-    )
+    reports = _analyze([source], tmp_path, run, "deptry")
     assert len(reports) == 1
     assert reports[0].completion is Completion.COMPLETE
     assert [(item.code, item.location.path) for item in reports[0].diagnostics] == [
         ("DEP001", "src/application/__init__.py")
     ]
-    assert calls[0][1] == "src/application"
-    assert "src" not in calls[0]
+    assert run.calls[0][1] == "src/application"
+    assert "src" not in run.calls[0]
 
 
 @pytest.mark.parametrize("unused", [False, True], ids=("all-used", "true-unused"))
@@ -2164,60 +1912,50 @@ def test_deptry_uv_build_owns_only_declared_modules_for_selected_tests(
     unused: bool,
     select_owned: bool,
 ) -> None:
-    (tmp_path / "pyproject.toml").write_text(
+    _write(
+        tmp_path / "pyproject.toml",
         f'[project]\nname = "{project_name}"\nversion = "1"\ndependencies = ["packaging", "typer"]\n'
         '\n[build-system]\nrequires = ["uv_build>=0.12.7,<0.13"]\nbuild-backend = "uv_build"\n'
         f"\n[tool.uv.build-backend]\n{settings}",
-        encoding="utf-8",
     )
-    selected = tmp_path / "tests/test_smoke.py"
-    selected.parent.mkdir()
-    selected.write_text("from pathlib import Path\nassert Path.cwd().is_dir()\n", encoding="utf-8")
+    selected = _write(tmp_path / "tests/test_smoke.py", "from pathlib import Path\nassert Path.cwd().is_dir()\n")
     for relative in package_paths:
         package = tmp_path / relative
         package.mkdir(parents=True)
-        package.joinpath("__init__.py").write_text(
+        _write(
+            package.joinpath("__init__.py"),
             "from packaging.version import Version\nVERSION = Version('1')\n"
             + ("" if unused else "import typer\nAPP = typer.Typer()\n"),
-            encoding="utf-8",
         )
     if len(package_paths) > 1:
         first_source = tmp_path / package_paths[0] / "__init__.py"
-        first_source.write_text(first_source.read_text(encoding="utf-8") + "import shared.beta\n", encoding="utf-8")
+        _write(first_source, first_source.read_text(encoding="utf-8") + "import shared.beta\n")
     # An independently owned sibling cannot make the parent's unused dependency
     # look used, even when it lives beside a declared module under the same root.
     unrelated = tmp_path / Path(package_paths[0]).parent / "unrelated"
     unrelated.mkdir()
-    unrelated.joinpath("pyproject.toml").write_text(
-        '[project]\nname = "unrelated"\nversion = "1"\ndependencies = ["typer"]\n', encoding="utf-8"
+    _write(
+        unrelated.joinpath("pyproject.toml"), '[project]\nname = "unrelated"\nversion = "1"\ndependencies = ["typer"]\n'
     )
-    unrelated.joinpath("__init__.py").write_text("import typer\n", encoding="utf-8")
+    _write(unrelated.joinpath("__init__.py"), "import typer\n")
     if select_owned:
         selected = tmp_path / package_paths[0] / "__init__.py"
-    calls: list[tuple[str, ...]] = []
+    run = _RealTools()
 
-    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
-        calls.append(tuple(argv))
-        return external_module.run_process(argv, cwd=cwd)
-
-    reports = analyze_external(
-        [str(selected)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        capabilities=frozenset({"deptry"}),
-        runner=FakeProcessExecutor(run),
-    )
-    assert len(calls) == len(reports) == 1
+    reports = _analyze([selected], tmp_path, run, "deptry")
+    assert len(run.calls) == len(reports) == 1
     assert reports[0].completion is Completion.COMPLETE
     assert [(item.code, item.location.path) for item in reports[0].diagnostics] == (
         [("DEP002", "pyproject.toml")] if unused else []
     )
     if unused:
         assert "typer" in reports[0].diagnostics[0].message
-    scan_roots = calls[0][1 : calls[0].index("--config")]
+    scan_roots = run.calls[0][1 : run.calls[0].index("--config")]
     assert set(scan_roots) == (set(package_paths) if select_owned else {"tests", *package_paths})
     if len(package_paths) > 1:
-        first_party = {calls[0][index + 1] for index, option in enumerate(calls[0]) if option == "--known-first-party"}
+        first_party = {
+            run.calls[0][index + 1] for index, option in enumerate(run.calls[0]) if option == "--known-first-party"
+        }
         assert "shared" in first_party
         assert first_party.isdisjoint({"alpha", "beta"})
 
@@ -2253,16 +1991,13 @@ def test_deptry_uv_build_owns_only_declared_modules_for_selected_tests(
 )
 def test_deptry_uv_build_rejects_invalid_module_ownership_before_running(tmp_path: Path, settings: str) -> None:
     project = tmp_path / "owned"
-    project.mkdir()
-    (project / "pyproject.toml").write_text(
+    _write(
+        project / "pyproject.toml",
         '[project]\nname = "application"\nversion = "1"\ndependencies = []\n'
         '\n[build-system]\nrequires = ["uv_build>=0.12.7,<0.13"]\nbuild-backend = "uv_build"\n'
         f"\n[tool.uv.build-backend]\n{settings}",
-        encoding="utf-8",
     )
-    selected = project / "tests/test_smoke.py"
-    selected.parent.mkdir()
-    selected.write_text("pass\n", encoding="utf-8")
+    selected = _write(project / "tests/test_smoke.py", "pass\n")
     if 'module-root = "linked"' in settings:
         outside = project.with_name(f"{project.name}-outside")
         outside.mkdir()
@@ -2272,13 +2007,7 @@ def test_deptry_uv_build_rejects_invalid_module_ownership_before_running(tmp_pat
         message = f"invalid module ownership reached Deptry: {argv} in {cwd}"
         raise AssertionError(message)
 
-    reports = analyze_external(
-        [str(selected)],
-        root=project,
-        trust=TrustMode.SAFE,
-        capabilities=frozenset({"deptry"}),
-        runner=FakeProcessExecutor(unexpected),
-    )
+    reports = _analyze([selected], project, unexpected, "deptry")
     assert len(reports) == 1
     assert reports[0].completion is Completion.FAILED
     assert reports[0].diagnostics == ()
@@ -2288,15 +2017,13 @@ def test_deptry_uv_build_rejects_invalid_module_ownership_before_running(tmp_pat
 
 
 def test_deptry_ignores_uv_ownership_settings_for_other_backends(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text(
+    _write(
+        tmp_path / "pyproject.toml",
         '[project]\nname = "application"\nversion = "1"\ndependencies = ["packaging", "typer"]\n'
         '\n[build-system]\nrequires = ["setuptools"]\nbuild-backend = "setuptools.build_meta"\n'
         '\n[tool.uv.build-backend]\nmodule-name = "unrelated"\nmodule-root = "../outside"\n',
-        encoding="utf-8",
     )
-    selected = tmp_path / "tools/verify.py"
-    selected.parent.mkdir()
-    selected.write_text("import packaging\n", encoding="utf-8")
+    selected = _write(tmp_path / "tools/verify.py", "import packaging\n")
     reports = analyze_external([str(selected)], root=tmp_path, trust=TrustMode.SAFE, capabilities=frozenset({"deptry"}))
     assert len(reports) == 1
     assert reports[0].completion is Completion.COMPLETE
@@ -2306,19 +2033,17 @@ def test_deptry_ignores_uv_ownership_settings_for_other_backends(tmp_path: Path)
 
 @pytest.mark.parametrize("directory", [".", "tools/scripts"], ids=("root-maintenance", "nested-maintenance"))
 def test_deptry_keeps_unchanged_same_project_maintenance_imports(tmp_path: Path, directory: str) -> None:
-    (tmp_path / "pyproject.toml").write_text(
+    _write(
+        tmp_path / "pyproject.toml",
         '[project]\nname = "application"\nversion = "1"\ndependencies = ["packaging", "typer"]\n'
         '\n[build-system]\nrequires = ["uv_build>=0.12.7,<0.13"]\nbuild-backend = "uv_build"\n',
-        encoding="utf-8",
     )
     package = tmp_path / "src/application"
     package.mkdir(parents=True)
-    package.joinpath("__init__.py").write_text("import packaging\n", encoding="utf-8")
+    _write(package.joinpath("__init__.py"), "import packaging\n")
     maintenance = tmp_path / directory
-    maintenance.mkdir(parents=True, exist_ok=True)
-    selected = maintenance / "verify.py"
-    selected.write_text("from pathlib import Path\nprint(Path.cwd())\n", encoding="utf-8")
-    maintenance.joinpath("maintenance_helper.py").write_text("import typer\n", encoding="utf-8")
+    selected = _write(maintenance / "verify.py", "from pathlib import Path\nprint(Path.cwd())\n")
+    _write(maintenance.joinpath("maintenance_helper.py"), "import typer\n")
 
     reports = analyze_external([str(selected)], root=tmp_path, trust=TrustMode.SAFE, capabilities=frozenset({"deptry"}))
 
@@ -2328,35 +2053,25 @@ def test_deptry_keeps_unchanged_same_project_maintenance_imports(tmp_path: Path,
 
 
 def test_deptry_uv_build_default_stub_package_ownership(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text(
+    _write(
+        tmp_path / "pyproject.toml",
         '[project]\nname = "Demo.App-stubs"\nversion = "1"\ndependencies = ["packaging"]\n'
         '\n[build-system]\nrequires = ["uv_build>=0.12.7,<0.13"]\nbuild-backend = "uv_build"\n',
-        encoding="utf-8",
     )
     package = tmp_path / "src/demo_app-stubs"
     package.mkdir(parents=True)
-    package.joinpath("__init__.pyi").write_text("def identity(value: int) -> int: ...\n", encoding="utf-8")
-    selected = tmp_path / "tools/verify.py"
-    selected.parent.mkdir()
-    selected.write_text("import packaging\n", encoding="utf-8")
-    calls: list[tuple[str, ...]] = []
+    _write(package.joinpath("__init__.pyi"), "def identity(value: int) -> int: ...\n")
+    selected = _write(tmp_path / "tools/verify.py", "import packaging\n")
+    run = _RealTools()
 
-    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
-        calls.append(tuple(argv))
-        return external_module.run_process(argv, cwd=cwd)
+    reports = _analyze([selected], tmp_path, run, "deptry")
 
-    reports = analyze_external(
-        [str(selected)],
-        root=tmp_path,
-        trust=TrustMode.SAFE,
-        capabilities=frozenset({"deptry"}),
-        runner=FakeProcessExecutor(run),
-    )
-
-    assert len(calls) == len(reports) == 1
+    assert len(run.calls) == len(reports) == 1
     assert reports[0].completion is Completion.COMPLETE
     assert reports[0].diagnostics == ()
-    assert set(calls[0][1 : calls[0].index("--config")]) == {"src/demo_app-stubs", "tools"}
-    first_party = {calls[0][index + 1] for index, option in enumerate(calls[0]) if option == "--known-first-party"}
+    assert set(run.calls[0][1 : run.calls[0].index("--config")]) == {"src/demo_app-stubs", "tools"}
+    first_party = {
+        run.calls[0][index + 1] for index, option in enumerate(run.calls[0]) if option == "--known-first-party"
+    }
     assert "demo_app" in first_party
     assert "demo_app-stubs" not in first_party

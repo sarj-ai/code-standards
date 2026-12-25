@@ -18,18 +18,23 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
 
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 class _LoadedTool(NamedTuple):
     checker: Callable[[list[str]], int]
     registry: Mapping[str, type[object]]
 
 
 def test_directories_expand_by_suffix_and_skip_generated_trees(tmp_path: Path) -> None:
-    (tmp_path / "app.py").write_text('"""Application."""\n')
-    (tmp_path / "migration.sql").write_text("SELECT 1;\n")
-    (tmp_path / "main.tf").write_text("terraform {}\n")
+    _write(tmp_path / "app.py", '"""Application."""\n')
+    _write(tmp_path / "migration.sql", "SELECT 1;\n")
+    _write(tmp_path / "main.tf", "terraform {}\n")
     cache = tmp_path / ".uv-cache" / "archive"
-    cache.mkdir(parents=True)
-    (cache / "bundled.py").write_text("raise RuntimeError\n")
+    _write(cache / "bundled.py", "raise RuntimeError\n")
     venv_bin = tmp_path / ".venv" / "bin"
     venv_bin.mkdir(parents=True)
     (venv_bin / "python3").symlink_to(sys.executable)
@@ -45,27 +50,23 @@ def test_directories_expand_by_suffix_and_skip_generated_trees(tmp_path: Path) -
 
 @pytest.mark.parametrize("name", ["routing.tftest.hcl", "routing.tftest.json"])
 def test_terraform_test_files_route_to_iac(name: str, tmp_path: Path) -> None:
-    source = tmp_path / name
-    source.write_text("{}\n", encoding="utf-8")
+    source = _write(tmp_path / name, "{}\n")
 
     assert runner.group_paths([str(tmp_path)]).iac == [str(source)]
 
 
 def test_package_manager_lockfiles_do_not_route_to_iac(tmp_path: Path) -> None:
-    values = tmp_path / "values.yaml"
-    values.write_text("key: value\n", encoding="utf-8")
+    values = _write(tmp_path / "values.yaml", "key: value\n")
     for name in ("pnpm-lock.yaml", "package-lock.json", "yarn.lock", "bun.lock", "bun.lockb", "npm-shrinkwrap.json"):
-        (tmp_path / name).write_text("lockfileVersion: '9.0'\n", encoding="utf-8")
+        _write(tmp_path / name, "lockfileVersion: '9.0'\n")
 
     assert runner.group_paths([str(tmp_path)]).iac == [str(values)]
     assert runner.group_paths([str(tmp_path / "pnpm-lock.yaml")]).iac == []
 
 
 def test_json_variable_files_route_to_iac_without_routing_other_json(tmp_path: Path) -> None:
-    variables = tmp_path / "dev.tfvars.json"
-    variables.write_text('{"enabled": true}\n', encoding="utf-8")
-    unrelated = tmp_path / "settings.json"
-    unrelated.write_text('{"enabled": true}\n', encoding="utf-8")
+    variables = _write(tmp_path / "dev.tfvars.json", '{"enabled": true}\n')
+    _write(tmp_path / "settings.json", '{"enabled": true}\n')
 
     assert runner.group_paths([str(variables)]).iac == [str(variables)]
     assert runner.group_paths([str(tmp_path)]).iac == [str(variables)]
@@ -121,7 +122,7 @@ def test_pnpm_lookalikes_and_genuine_workflows_retain_iac_limits(tmp_path: Path,
 def test_malformed_pnpm_data_remains_visible_to_text_and_hook_checks(tmp_path: Path) -> None:
     source = tmp_path / "pnpm-lock.yaml"
     contents = "# sarj-noqa: SARJ000 -- retained consumer annotation\nlockfileVersion: [\n"
-    source.write_text(contents, encoding="utf-8")
+    _write(source, contents)
 
     assert runner.group_paths([str(source)]).text == [str(source)]
     assert runner.accepts_hook_path(source, root=tmp_path)
@@ -130,8 +131,7 @@ def test_malformed_pnpm_data_remains_visible_to_text_and_hook_checks(tmp_path: P
 
 @pytest.mark.parametrize("name", ["cloudbuild.json", "release.cloudbuild.json", "cloudbuild.custom.json"])
 def test_cloudbuild_json_is_checked_from_direct_directory_and_staged_inputs(tmp_path: Path, name: str) -> None:
-    source = tmp_path / name
-    source.write_text('{"steps": [{"name": "builder", "waitFor": ["missing"]}]}\n', encoding="utf-8")
+    source = _write(tmp_path / name, '{"steps": [{"name": "builder", "waitFor": ["missing"]}]}\n')
 
     assert runner.accepts_hook_path(source, root=tmp_path)
     for paths in ([name], ["."]):
@@ -142,10 +142,8 @@ def test_cloudbuild_json_is_checked_from_direct_directory_and_staged_inputs(tmp_
 
 
 def test_shell_files_route_to_shellcheck_and_text(tmp_path: Path) -> None:
-    shell = tmp_path / "release"
-    shell.write_text("#!/usr/bin/env bash\necho ok\n", encoding="utf-8")
-    zsh = tmp_path / "interactive.zsh"
-    zsh.write_text("#!/bin/zsh\nprint ok\n", encoding="utf-8")
+    shell = _write(tmp_path / "release", "#!/usr/bin/env bash\necho ok\n")
+    zsh = _write(tmp_path / "interactive.zsh", "#!/bin/zsh\nprint ok\n")
 
     grouped = runner.group_paths([str(tmp_path)])
 
@@ -156,8 +154,7 @@ def test_shell_files_route_to_shellcheck_and_text(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("filename", ["service.py", "service.pyi"], ids=("implementation", "stub"))
 def test_python_sources_route_from_explicit_directory_and_staged_inputs(tmp_path: Path, filename: str) -> None:
-    source = tmp_path / filename
-    source.write_text("def parse(value: str) -> int: ...\n", encoding="utf-8")
+    source = _write(tmp_path / filename, "def parse(value: str) -> int: ...\n")
 
     assert runner.group_paths([str(source)]).python == [str(source)]
     assert runner.group_paths([str(tmp_path)]).python == [str(source)]
@@ -166,17 +163,14 @@ def test_python_sources_route_from_explicit_directory_and_staged_inputs(tmp_path
 
 @pytest.mark.parametrize("directory", ["vendor", ".venv", ".agents/skills/tool"], ids=("vendor", "venv", "skill"))
 def test_stub_discovery_and_staged_routing_preserve_excluded_trees(tmp_path: Path, directory: str) -> None:
-    source = tmp_path / directory / "service.pyi"
-    source.parent.mkdir(parents=True)
-    source.write_text("def parse(value: str) -> int: ...\n", encoding="utf-8")
+    source = _write(tmp_path / directory / "service.pyi", "def parse(value: str) -> int: ...\n")
 
     assert not runner.group_paths([str(tmp_path)]).python
     assert not runner.accepts_hook_path(source, root=tmp_path)
 
 
 def test_generated_stub_is_not_explicitly_routed_or_staged(tmp_path: Path) -> None:
-    source = tmp_path / "service.pyi"
-    source.write_text("# AUTO-GENERATED; DO NOT EDIT\ndef parse(value: str) -> int: ...\n", encoding="utf-8")
+    source = _write(tmp_path / "service.pyi", "# AUTO-GENERATED; DO NOT EDIT\ndef parse(value: str) -> int: ...\n")
 
     assert not runner.group_paths([str(source)]).python
     assert not runner.accepts_hook_path(source, root=tmp_path)
@@ -184,10 +178,8 @@ def test_generated_stub_is_not_explicitly_routed_or_staged(tmp_path: Path) -> No
 
 @pytest.mark.parametrize("suffix", [".py", ".pyi", ".ts", ".toml", ".yaml", ".tf"])
 def test_generated_header_discovery_matches_explicit_and_staged_routing(tmp_path: Path, suffix: str) -> None:
-    generated = tmp_path / f"generated-source{suffix}"
-    generated.write_text("# AUTO-GENERATED; DO NOT EDIT\nvalue = 1\n", encoding="utf-8")
-    authored = tmp_path / f"authored-source{suffix}"
-    authored.write_text('value = "AUTO-GENERATED; DO NOT EDIT"\n', encoding="utf-8")
+    generated = _write(tmp_path / f"generated-source{suffix}", "# AUTO-GENERATED; DO NOT EDIT\nvalue = 1\n")
+    authored = _write(tmp_path / f"authored-source{suffix}", 'value = "AUTO-GENERATED; DO NOT EDIT"\n')
 
     assert runner.group_paths([str(generated)]) == runner.GroupedPaths()
     assert runner.group_paths([str(tmp_path)]) == runner.group_paths([str(authored)])
@@ -197,8 +189,7 @@ def test_generated_header_discovery_matches_explicit_and_staged_routing(tmp_path
 
 
 def test_stub_selects_native_python_checker(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    source = tmp_path / "service.pyi"
-    source.write_text("def parse(value: str) -> int: ...\n", encoding="utf-8")
+    source = _write(tmp_path / "service.pyi", "def parse(value: str) -> int: ...\n")
     seen: list[tuple[str, list[str]]] = []
 
     def load_tool(package: str) -> _LoadedTool:
@@ -217,8 +208,7 @@ def test_stub_selects_native_python_checker(monkeypatch: pytest.MonkeyPatch, tmp
 
 
 def test_valid_stub_keeps_native_rule_stub_exceptions(tmp_path: Path) -> None:
-    source = tmp_path / "service.pyi"
-    source.write_text('__all__ = ["parse"]\n\ndef parse(value: str) -> int: ...\n', encoding="utf-8")
+    source = _write(tmp_path / "service.pyi", '__all__ = ["parse"]\n\ndef parse(value: str) -> int: ...\n')
 
     assert runner.run([str(source)]) == 0
 
@@ -252,12 +242,8 @@ def test_directory_walk_prunes_ignored_directories(
 
 @pytest.mark.parametrize("agent_root", [".agents", ".claude"])
 def test_skill_payloads_are_excluded_but_agent_tools_remain_owned(tmp_path: Path, agent_root: str) -> None:
-    skill = tmp_path / agent_root / "skills" / "sarj-build" / "shared" / "helper.py"
-    skill.parent.mkdir(parents=True)
-    skill.write_text("raise RuntimeError\n", encoding="utf-8")
-    tool = tmp_path / agent_root / "tools" / "render.py"
-    tool.parent.mkdir(parents=True)
-    tool.write_text("VALUE = 1\n", encoding="utf-8")
+    skill = _write(tmp_path / agent_root / "skills" / "sarj-build" / "shared" / "helper.py", "raise RuntimeError\n")
+    tool = _write(tmp_path / agent_root / "tools" / "render.py", "VALUE = 1\n")
 
     assert runner.group_paths([str(tmp_path)]).python == [str(tool)]
     assert runner.group_paths([str(tmp_path / agent_root)]).python == [str(tool)]
@@ -272,9 +258,8 @@ def test_only_authored_skill_instructions_route_to_skill_text_rules(tmp_path: Pa
     reference = authored.parent / "references" / "notes.md"
     vendored = tmp_path / ".agents" / "skills" / "merge-risk" / "SKILL.md"
     for path in (authored, reference, vendored):
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("<!-- hidden -->\n" + "word\n" * 1_001, encoding="utf-8")
-    (vendored.parent / "source.json").write_text("{}\n", encoding="utf-8")
+        _write(path, "<!-- hidden -->\n" + "word\n" * 1_001)
+    _write(vendored.parent / "source.json", "{}\n")
 
     assert runner.group_paths([str(tmp_path)]) == runner.GroupedPaths(skills=[str(authored)])
     [report] = [tool for tool in analyze([str(tmp_path)], root=tmp_path).tools if tool.name == "sarj-text-lint"]
@@ -298,20 +283,15 @@ def test_directory_walk_rejects_oversized_discovered_files_truthfully(tmp_path: 
 def test_directory_walk_skips_verified_generated_large_source(tmp_path: Path) -> None:
     generated = tmp_path / "landbank.ts"
     generated.write_bytes(b"// AUTO-GENERATED by tools/seed.py; do not hand-edit.\n" + b"x" * (2 * 1024 * 1024))
-    source = tmp_path / "app.ts"
-    source.write_text("export const value = 1;\n", encoding="utf-8")
+    source = _write(tmp_path / "app.ts", "export const value = 1;\n")
 
     assert runner.group_paths([str(tmp_path)]).typescript == [str(source)]
 
 
 def test_directory_walk_skips_generated_names_and_backup_trees(tmp_path: Path) -> None:
-    generated = tmp_path / "routeTree.gen.ts"
-    generated.write_text("export const generated = true;\n", encoding="utf-8")
-    backup = tmp_path / "_backups" / "restore.sql"
-    backup.parent.mkdir()
-    backup.write_text("SELECT 1;\n", encoding="utf-8")
-    source = tmp_path / "app.ts"
-    source.write_text("export const value = 1;\n", encoding="utf-8")
+    _write(tmp_path / "routeTree.gen.ts", "export const generated = true;\n")
+    _write(tmp_path / "_backups" / "restore.sql", "SELECT 1;\n")
+    source = _write(tmp_path / "app.ts", "export const value = 1;\n")
 
     grouped = runner.group_paths([str(tmp_path)])
 
@@ -337,20 +317,15 @@ def test_directory_walk_preserves_oversized_markdown_for_artifact_rule(tmp_path:
 
 
 def test_directory_walk_prunes_playwright_mcp_artifacts(tmp_path: Path) -> None:
-    generated = tmp_path / ".playwright-mcp" / "page-2026-08-04.yml"
-    generated.parent.mkdir()
-    generated.write_text("generated: true\n")
-    source = tmp_path / "config.yml"
-    source.write_text("maintained: true\n")
+    _write(tmp_path / ".playwright-mcp" / "page-2026-08-04.yml", "generated: true\n")
+    source = _write(tmp_path / "config.yml", "maintained: true\n")
 
     assert runner.group_paths([str(tmp_path)]).iac == [str(source)]
 
 
 def test_directory_walk_skips_secret_env_files_but_explicit_inputs_remain_checkable(tmp_path: Path) -> None:
-    secret = tmp_path / ".env.mcp"
-    secret.write_text("TOKEN=secret\n", encoding="utf-8")
-    example = tmp_path / ".env.example"
-    example.write_text("TOKEN=\n", encoding="utf-8")
+    secret = _write(tmp_path / ".env.mcp", "TOKEN=secret\n")
+    example = _write(tmp_path / ".env.example", "TOKEN=\n")
 
     assert runner.group_paths([str(tmp_path)]).text == [str(example)]
     assert runner.group_paths([str(secret)]).text == [str(secret)]
@@ -460,9 +435,7 @@ def test_generated_mobile_sources_are_not_routed_or_hooked(name: str, tmp_path: 
 
 @pytest.mark.parametrize("relative", ["build/generated/Model.kt", "Pods/SDK/Model.swift", "vendor/Model.kt"])
 def test_mobile_sources_in_ignored_directories_are_explicit_only_and_not_hooked(relative: str, tmp_path: Path) -> None:
-    source = tmp_path / relative
-    source.parent.mkdir(parents=True)
-    source.write_text("// generated or vendored\n", encoding="utf-8")
+    source = _write(tmp_path / relative, "// generated or vendored\n")
     grouped = runner.group_paths([str(source)])
     selected = grouped.kotlin if source.suffix == ".kt" else grouped.swift
     assert selected == [str(source)]
@@ -470,8 +443,7 @@ def test_mobile_sources_in_ignored_directories_are_explicit_only_and_not_hooked(
 
 
 def test_symlink_input_is_rejected(tmp_path: Path) -> None:
-    target = tmp_path / "target.py"
-    target.write_text('"""Target."""\n')
+    target = _write(tmp_path / "target.py", '"""Target."""\n')
     link = tmp_path / "link.py"
     link.symlink_to(target)
 
@@ -480,8 +452,7 @@ def test_symlink_input_is_rejected(tmp_path: Path) -> None:
 
 
 def test_symlinks_inside_a_requested_tree_are_skipped(tmp_path: Path) -> None:
-    target = tmp_path / "target.py"
-    target.write_text('"""Target."""\n')
+    target = _write(tmp_path / "target.py", '"""Target."""\n')
     (tmp_path / "linked.py").symlink_to(target)
 
     assert runner.group_paths([str(tmp_path)]).python == [str(target)]
@@ -762,7 +733,7 @@ def test_noise_only_selects_comment_and_docstring_rules(monkeypatch: pytest.Monk
 
 
 def test_fresh_repo_runs_clean_file(tmp_path: Path) -> None:
-    (tmp_path / "example.py").write_text("VALUE = 1\n")
+    _write(tmp_path / "example.py", "VALUE = 1\n")
     environment = dict(os.environ)  # ruff: ignore[banned-api] -- make analyzer discovery match the test interpreter.
     environment["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{environment.get('PATH', '')}"
     proc = subprocess.run(
@@ -777,7 +748,7 @@ def test_fresh_repo_runs_clean_file(tmp_path: Path) -> None:
 
 
 def test_directory_argument_cannot_false_green(tmp_path: Path) -> None:
-    (tmp_path / "test_example.py").write_text("def test_truth() -> None:\n    assert True\n")
+    _write(tmp_path / "test_example.py", "def test_truth() -> None:\n    assert True\n")
     venv_bin = tmp_path / ".venv" / "bin"
     venv_bin.mkdir(parents=True)
     (venv_bin / "python3").symlink_to(sys.executable)
@@ -796,7 +767,7 @@ def test_native_path_routing_reads_shell_dialect_once(
     filename: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     path = tmp_path / filename
-    path.write_text("value = 1\n" if path.suffix == ".py" else "SELECT 1;\n", encoding="utf-8")
+    _write(path, "value = 1\n" if path.suffix == ".py" else "SELECT 1;\n")
     original = runner.text_paths.shell_dialect
     calls: list[Path] = []
 
@@ -828,8 +799,7 @@ def test_native_path_routing_reads_shell_dialect_once(
 def test_single_dialect_classification_preserves_shell_and_text_routing(
     filename: str, source: str, zsh: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    path = tmp_path / filename
-    path.write_text(source, encoding="utf-8")
+    path = _write(tmp_path / filename, source)
     original = runner.text_paths.shell_dialect
     calls: list[Path] = []
 

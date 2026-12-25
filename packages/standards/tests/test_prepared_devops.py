@@ -15,18 +15,24 @@ from pydantic import JsonValue
 import pytest
 
 from sarj_standards.libs.adoption.manifest import Manifest, PreparedTarget, load
-from sarj_standards.libs.diagnostics import Completion
+from sarj_standards.libs.diagnostics import Completion, ToolReport
 from sarj_standards.libs.json_boundary import parse_json
-from sarj_standards.libs.linting.external import ProcessOutput
+from sarj_standards.libs.linting.external import DEFAULT_EXECUTOR, ProcessOutput
 from sarj_standards.libs.linting.prepared_devops import analyze_prepared
 from sarj_standards.libs.linting.prepared_kubernetes import NATIVE_CHECKS, OMISSION_CHECK
 from sarj_standards.libs.typed_containers import is_object_mapping
 from sarj_standards.libs.yaml_boundary import parse_yaml_documents
-from tests.process_fakes import FakeProcessExecutor
+from tests.process_fakes import FakeProcessExecutor, LegacyProcessFake
 
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
 
 
 @dataclass(frozen=True)
@@ -36,15 +42,10 @@ class _ReceiptFixture:
 
 
 def _receipt(root: Path, *, kind: str = "kubernetes") -> _ReceiptFixture:
-    (root / "deploy.yaml").write_text("authored source\n", encoding="utf-8")
+    _write(root / "deploy.yaml", "authored source\n")
     directory = root / "prepared"
-    directory.mkdir()
-    (directory / "resource.yaml").write_text(
-        "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: example\n", encoding="utf-8"
-    )
-    (directory / "schema.json").write_text(
-        '{"type":"object","required":["apiVersion","kind","metadata"]}', encoding="utf-8"
-    )
+    _write(directory / "resource.yaml", "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: example\n")
+    _write(directory / "schema.json", '{"type":"object","required":["apiVersion","kind","metadata"]}')
     target: dict[str, JsonValue] = {
         "id": "example",
         "source": "deploy.yaml",
@@ -63,7 +64,19 @@ def _receipt(root: Path, *, kind: str = "kubernetes") -> _ReceiptFixture:
 
 
 def _write_receipt(path: Path, target: dict[str, JsonValue]) -> None:
-    path.write_text(json.dumps({"version": 1, "targets": [target]}), encoding="utf-8")
+    _write(path, json.dumps({"version": 1, "targets": [target]}))
+
+
+def _refresh_artifacts(fixture: _ReceiptFixture) -> None:
+    fixture.target["artifacts"] = {
+        name: sha256((fixture.path.parent / name).read_bytes()).hexdigest() for name in ("resource.yaml", "schema.json")
+    }
+    _write_receipt(fixture.path, fixture.target)
+
+
+def _analyze(root: Path, receipt: Path, native: LegacyProcessFake | None = None) -> tuple[ToolReport, ...]:
+    runner = DEFAULT_EXECUTOR if native is None else FakeProcessExecutor(native)
+    return analyze_prepared((receipt,), root=root, declared=(PreparedTarget("example", "deploy.yaml"),), runner=runner)
 
 
 def _native(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
@@ -113,12 +126,7 @@ def _native(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
 
 def test_native_null_clean_report_is_complete(tmp_path: Path) -> None:
     path = _receipt(tmp_path).path
-    reports = analyze_prepared(
-        (path,),
-        root=tmp_path,
-        declared=(PreparedTarget("example", "deploy.yaml"),),
-        runner=FakeProcessExecutor(_native),
-    )
+    reports = _analyze(tmp_path, path, _native)
     assert reports[0].completion is Completion.COMPLETE
     assert not reports[0].diagnostics
 
@@ -176,12 +184,7 @@ def test_receipt_growth_after_stat_cannot_bypass_byte_bound(tmp_path: Path, monk
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- real stat/read race; reader injection skips this boundary.
         os, "stat", stat_then_grow
     )
-    [report] = analyze_prepared(
-        (path,),
-        root=tmp_path,
-        declared=(PreparedTarget("example", "deploy.yaml"),),
-        runner=FakeProcessExecutor(_native),
-    )
+    [report] = _analyze(tmp_path, path, _native)
     assert report.completion is Completion.FAILED
     assert "bounded regular file" in report.issues[0].message
 
@@ -189,7 +192,7 @@ def test_receipt_growth_after_stat_cannot_bypass_byte_bound(tmp_path: Path, monk
 @pytest.mark.parametrize("stage", ["install", "upgrade"], ids=("install-hook", "upgrade-hook"))
 def test_real_helm_stages_keep_ordinary_hooks_in_security_validation(tmp_path: Path, stage: str) -> None:
     fixture = _helm_receipt(tmp_path, stage)
-    reports = analyze_prepared((fixture.path,), root=tmp_path, declared=(PreparedTarget("example", "deploy.yaml"),))
+    reports = _analyze(tmp_path, fixture.path)
     assert reports[0].completion is Completion.COMPLETE
     assert [item.rule_id for item in reports[0].diagnostics] == [OMISSION_CHECK]
 
@@ -199,7 +202,7 @@ def _helm_receipt(root: Path, stage: str) -> _ReceiptFixture:
     directory = fixture.path.parent
     archive = directory / "chart.tgz"
     _write_hook_chart(archive)
-    (directory / "resource.yaml").write_text(_hook_resource(f"pre-{stage}"), encoding="utf-8")
+    _write(directory / "resource.yaml", _hook_resource(f"pre-{stage}"))
     fixture.target.update(
         {
             "helm_version": "4.3.3",
@@ -252,12 +255,7 @@ def test_rejects_unknown_identity_and_stale_source(tmp_path: Path, key: str, val
     fixture = _receipt(tmp_path)
     fixture.target[key] = value
     _write_receipt(fixture.path, fixture.target)
-    reports = analyze_prepared(
-        (fixture.path,),
-        root=tmp_path,
-        declared=(PreparedTarget("example", "deploy.yaml"),),
-        runner=FakeProcessExecutor(_native),
-    )
+    reports = _analyze(tmp_path, fixture.path, _native)
     assert reports[0].completion is Completion.FAILED
     assert reports[0].issues
     assert not reports[0].diagnostics
@@ -290,89 +288,47 @@ def test_artifacts_cannot_escape_receipt_directory(tmp_path: Path, name: str) ->
         "schema.json": sha256((fixture.path.parent / "schema.json").read_bytes()).hexdigest(),
     }
     _write_receipt(fixture.path, fixture.target)
-    reports = analyze_prepared(
-        (fixture.path,),
-        root=tmp_path,
-        declared=(PreparedTarget("example", "deploy.yaml"),),
-        runner=FakeProcessExecutor(_native),
-    )
+    reports = _analyze(tmp_path, fixture.path, _native)
     assert reports[0].issues
 
 
 def test_hashes_cover_values_and_manifests(tmp_path: Path) -> None:
     path = _receipt(tmp_path).path
-    (path.parent / "resource.yaml").write_text("changed\n", encoding="utf-8")
-    assert analyze_prepared(
-        (path,),
-        root=tmp_path,
-        declared=(PreparedTarget("example", "deploy.yaml"),),
-        runner=FakeProcessExecutor(_native),
-    )[0].issues
+    _write(path.parent / "resource.yaml", "changed\n")
+    assert _analyze(tmp_path, path, _native)[0].issues
 
 
 def test_authored_input_changes_invalidate_receipts(tmp_path: Path) -> None:
     fixture = _receipt(tmp_path)
-    catalog = tmp_path / "applications.json"
-    catalog.write_text("{}", encoding="utf-8")
+    catalog = _write(tmp_path / "applications.json", "{}")
     fixture.target["source_inputs"] = {
         "deploy.yaml": fixture.target["source_sha256"],
         "applications.json": sha256(catalog.read_bytes()).hexdigest(),
     }
     _write_receipt(fixture.path, fixture.target)
-    declared = (PreparedTarget("example", "deploy.yaml"),)
-    assert (
-        analyze_prepared((fixture.path,), root=tmp_path, declared=declared, runner=FakeProcessExecutor(_native))[
-            0
-        ].completion
-        is Completion.COMPLETE
-    )
-    catalog.write_text('{"changed":true}', encoding="utf-8")
-    assert analyze_prepared((fixture.path,), root=tmp_path, declared=declared, runner=FakeProcessExecutor(_native))[
-        0
-    ].issues
+    assert _analyze(tmp_path, fixture.path, _native)[0].completion is Completion.COMPLETE
+    _write(catalog, '{"changed":true}')
+    assert _analyze(tmp_path, fixture.path, _native)[0].issues
 
 
 def test_list_resources_are_checked_individually_and_duplicates_rejected(tmp_path: Path) -> None:
     fixture = _receipt(tmp_path)
-    resource = fixture.path.parent / "resource.yaml"
-    resource.write_text(
+    resource = _write(
+        fixture.path.parent / "resource.yaml",
         "apiVersion: v1\nkind: List\nitems:\n- apiVersion: v1\n  kind: ConfigMap\n  metadata:\n    name: example\n",
-        encoding="utf-8",
     )
-    fixture.target["artifacts"] = {
-        name: sha256((fixture.path.parent / name).read_bytes()).hexdigest() for name in ("resource.yaml", "schema.json")
-    }
-    _write_receipt(fixture.path, fixture.target)
-    declared = (PreparedTarget("example", "deploy.yaml"),)
-    assert (
-        analyze_prepared((fixture.path,), root=tmp_path, declared=declared, runner=FakeProcessExecutor(_native))[
-            0
-        ].completion
-        is Completion.COMPLETE
-    )
-    resource.write_text("apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: example\n---\n" * 2, encoding="utf-8")
-    fixture.target["artifacts"] = {
-        name: sha256((fixture.path.parent / name).read_bytes()).hexdigest() for name in ("resource.yaml", "schema.json")
-    }
-    _write_receipt(fixture.path, fixture.target)
-    assert analyze_prepared((fixture.path,), root=tmp_path, declared=declared, runner=FakeProcessExecutor(_native))[
-        0
-    ].issues
+    _refresh_artifacts(fixture)
+    assert _analyze(tmp_path, fixture.path, _native)[0].completion is Completion.COMPLETE
+    _write(resource, "apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: example\n---\n" * 2)
+    _refresh_artifacts(fixture)
+    assert _analyze(tmp_path, fixture.path, _native)[0].issues
 
 
 def test_local_schema_closure_cannot_fetch_http(tmp_path: Path) -> None:
     fixture = _receipt(tmp_path)
-    (fixture.path.parent / "schema.json").write_text('{"$ref":"https://example.invalid/schema.json"}', encoding="utf-8")
-    fixture.target["artifacts"] = {
-        name: sha256((fixture.path.parent / name).read_bytes()).hexdigest() for name in ("resource.yaml", "schema.json")
-    }
-    _write_receipt(fixture.path, fixture.target)
-    assert analyze_prepared(
-        (fixture.path,),
-        root=tmp_path,
-        declared=(PreparedTarget("example", "deploy.yaml"),),
-        runner=FakeProcessExecutor(_native),
-    )[0].issues
+    _write(fixture.path.parent / "schema.json", '{"$ref":"https://example.invalid/schema.json"}')
+    _refresh_artifacts(fixture)
+    assert _analyze(tmp_path, fixture.path, _native)[0].issues
 
 
 @pytest.mark.parametrize("explicit_first", [False, True], ids=("omitted-first", "explicit-first"))
@@ -381,19 +337,11 @@ def test_target_namespace_cannot_hide_duplicate_workload_identity(tmp_path: Path
     fixture.target["namespace"] = "work"
     body = "apiVersion: v1\nkind: Pod\nmetadata:\n  name: example\n"
     explicit = f"{body}  namespace: work\n"
-    (fixture.path.parent / "resource.yaml").write_text(
-        f"{explicit}---\n{body}" if explicit_first else f"{body}---\n{explicit}"
+    _write(
+        fixture.path.parent / "resource.yaml", f"{explicit}---\n{body}" if explicit_first else f"{body}---\n{explicit}"
     )
-    fixture.target["artifacts"] = {
-        name: sha256((fixture.path.parent / name).read_bytes()).hexdigest() for name in ("resource.yaml", "schema.json")
-    }
-    _write_receipt(fixture.path, fixture.target)
-    [report] = analyze_prepared(
-        (fixture.path,),
-        root=tmp_path,
-        declared=(PreparedTarget("example", "deploy.yaml"),),
-        runner=FakeProcessExecutor(_native),
-    )
+    _refresh_artifacts(fixture)
+    [report] = _analyze(tmp_path, fixture.path, _native)
     assert report.completion is Completion.FAILED
     assert report.issues
     assert "duplicate Kubernetes object identities" in report.issues[0].message
@@ -408,16 +356,14 @@ def test_native_missing_schema_and_skipped_resources_never_pass(tmp_path: Path, 
             return ProcessOutput(0, json.dumps({"resources": [{"status": status}]}), "")
         return _native(argv, cwd=cwd)
 
-    reports = analyze_prepared(
-        (path,), root=tmp_path, declared=(PreparedTarget("example", "deploy.yaml"),), runner=FakeProcessExecutor(runner)
-    )
+    reports = _analyze(tmp_path, path, runner)
     assert reports[0].issues
     assert not reports[0].diagnostics
 
 
 def test_manifest_prepared_declarations_round_trip(tmp_path: Path) -> None:
     manifest = Manifest("8.2.0", (), ".", ".", prepared_targets=(PreparedTarget("example", "deploy.yaml"),))
-    (tmp_path / ".sarj-standards.toml").write_text(manifest.render(), encoding="utf-8")
+    _write(tmp_path / ".sarj-standards.toml", manifest.render())
     assert load(tmp_path) == manifest
 
 
@@ -429,7 +375,7 @@ def test_duplicate_declarations_fail(tmp_path: Path) -> None:
         ".",
         prepared_targets=(PreparedTarget("example", "deploy.yaml"), PreparedTarget("example", "deploy.yaml")),
     )
-    (tmp_path / ".sarj-standards.toml").write_text(manifest.render(), encoding="utf-8")
+    _write(tmp_path / ".sarj-standards.toml", manifest.render())
     with pytest.raises(ValueError, match="duplicate prepared target"):
         load(tmp_path)
 
@@ -458,9 +404,7 @@ def test_native_schema_result_must_identify_submitted_resource(field: str, *, mi
         ]
         return ProcessOutput(0, json.dumps(parsed), "")
 
-    [report] = analyze_prepared(
-        (path,), root=tmp_path, declared=(PreparedTarget("example", "deploy.yaml"),), runner=FakeProcessExecutor(runner)
-    )
+    [report] = _analyze(tmp_path, path, runner)
     assert report.completion is Completion.FAILED
     assert not report.diagnostics
     assert "resource identity" in report.issues[0].message
@@ -493,9 +437,7 @@ def test_wrong_schema_resource_identity_supersedes_schema_violation(tmp_path: Pa
             "",
         )
 
-    [report] = analyze_prepared(
-        (path,), root=tmp_path, declared=(PreparedTarget("example", "deploy.yaml"),), runner=FakeProcessExecutor(runner)
-    )
+    [report] = _analyze(tmp_path, path, runner)
     assert report.completion is Completion.FAILED
     assert not report.diagnostics
     assert "resource identity" in report.issues[0].message
@@ -525,7 +467,7 @@ def _scalar_receipt(
             ]
         },
     }
-    (directory / "resource.yaml").write_text(json.dumps(resource), encoding="utf-8")
+    _write(directory / "resource.yaml", json.dumps(resource))
     schema = {
         "type": "object",
         "properties": {
@@ -551,12 +493,9 @@ def _scalar_receipt(
             }
         },
     }
-    (directory / "schema.json").write_text(json.dumps(schema), encoding="utf-8")
+    _write(directory / "schema.json", json.dumps(schema))
     fixture.target["schema_bindings"] = {"v1/Pod": "schema.json"}
-    fixture.target["artifacts"] = {
-        name: sha256((directory / name).read_bytes()).hexdigest() for name in ("resource.yaml", "schema.json")
-    }
-    _write_receipt(fixture.path, fixture.target)
+    _refresh_artifacts(fixture)
     return fixture
 
 
@@ -564,7 +503,7 @@ def _scalar_receipt(
 def test_native_prepared_resources_preserve_string_scalar_types(tmp_path: Path, value: str) -> None:
     fixture = _scalar_receipt(tmp_path, name="Y", value=value)
     original = (fixture.path.parent / "resource.yaml").read_bytes()
-    reports = analyze_prepared((fixture.path,), root=tmp_path, declared=(PreparedTarget("example", "deploy.yaml"),))
+    reports = _analyze(tmp_path, fixture.path)
     assert reports[0].completion is Completion.COMPLETE
     assert not reports[0].diagnostics
     assert not reports[0].issues
@@ -573,7 +512,7 @@ def test_native_prepared_resources_preserve_string_scalar_types(tmp_path: Path, 
 
 def test_quoted_scalar_security_findings_keep_upstream_ownership(tmp_path: Path) -> None:
     fixture = _scalar_receipt(tmp_path, name="N", value="Y", privileged=True)
-    reports = analyze_prepared((fixture.path,), root=tmp_path, declared=(PreparedTarget("example", "deploy.yaml"),))
+    reports = _analyze(tmp_path, fixture.path)
     assert reports[0].completion is Completion.COMPLETE
     findings = reports[0].diagnostics
     assert {finding.code for finding in findings} == {"privileged-container", "privilege-escalation-container"}
@@ -587,31 +526,27 @@ def test_prepared_serialization_cannot_turn_invalid_scalar_types_into_strings(
     tmp_path: Path, name: str | bool, value: str | int
 ) -> None:
     fixture = _scalar_receipt(tmp_path, name=name, value=value)
-    reports = analyze_prepared((fixture.path,), root=tmp_path, declared=(PreparedTarget("example", "deploy.yaml"),))
+    reports = _analyze(tmp_path, fixture.path)
     assert reports[0].completion is Completion.FAILED
     assert reports[0].issues
 
 
 def test_prepared_null_value_retains_native_schema_diagnostic(tmp_path: Path) -> None:
     fixture = _scalar_receipt(tmp_path, name="APP", value=None)
-    reports = analyze_prepared((fixture.path,), root=tmp_path, declared=(PreparedTarget("example", "deploy.yaml"),))
+    reports = _analyze(tmp_path, fixture.path)
     assert reports[0].completion is Completion.COMPLETE
     assert [finding.code for finding in reports[0].diagnostics] == ["schema"]
 
 
 def test_prepared_yaml_date_scalar_retains_native_supported_behavior(tmp_path: Path) -> None:
     fixture = _scalar_receipt(tmp_path, name="APP", value="value")
-    resource = fixture.path.parent / "resource.yaml"
-    resource.write_text(
+    _write(
+        fixture.path.parent / "resource.yaml",
         "apiVersion: v1\nkind: Pod\nmetadata:\n  name: public-pod\nspec:\n  containers:\n  - name: app\n"
         "    image: public-example:1\n    securityContext:\n      allowPrivilegeEscalation: false\n"
         "      runAsNonRoot: true\n    env:\n    - name: APP\n      value: 2026-10-09\n",
-        encoding="utf-8",
     )
-    fixture.target["artifacts"] = {
-        name: sha256((fixture.path.parent / name).read_bytes()).hexdigest() for name in ("resource.yaml", "schema.json")
-    }
-    _write_receipt(fixture.path, fixture.target)
-    reports = analyze_prepared((fixture.path,), root=tmp_path, declared=(PreparedTarget("example", "deploy.yaml"),))
+    _refresh_artifacts(fixture)
+    reports = _analyze(tmp_path, fixture.path)
     assert reports[0].completion is Completion.COMPLETE
     assert not reports[0].diagnostics
