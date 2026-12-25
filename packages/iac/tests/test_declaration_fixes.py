@@ -169,6 +169,10 @@ def test_source_observation_functions_prevent_movement(subtests: pytest.Subtests
         'file("main.tf/x/..")',
         'file("MAIN.TF")',
         'file("a.txt" == "" ? "a.txt" : "main.tf")',
+        'file("${path.module}/lists/../${var.name}")',
+        'file("${path.module}/lists/${var.group}/../../${var.name}")',
+        'file("${path.root}/${var.group}/${var.name}")',
+        'templatefile("${path.module}/lists/${var.name}", {})',
     ]:
         with subtests.test(value=value):
             sources = _sources() | {Path("locals.tf"): f"locals {{ observed = {value} }}\n"}
@@ -189,11 +193,32 @@ def test_string_data_that_mentions_a_file_function_does_not_block_a_fix(value: s
         'file("${path.module}/${var.name}.yaml")',
         'file("${path.module}/image-tag")',
         'filesha256("${path.module}/charts/server-1.9.0.tgz")',
+        '[for name in fileset("lists", "*") : file("${path.module}/../lists/${name}")]',
     ],
 )
 def test_reading_another_kind_of_file_does_not_block_a_fix(value: str) -> None:
     sources = _sources() | {Path("locals.tf"): f"locals {{ observed = {value} }}\n"}
     assert consolidate_declarations(sources, selected=tuple(sources))
+
+
+@pytest.mark.parametrize(
+    ("folder", "moves"),
+    [
+        ("${path.root}/../deploy/${var.environment}", True),
+        ("${path.module}/../module", False),
+        ("${path.module}", False),
+        ("${var.folder}", False),
+    ],
+)
+def test_a_folder_named_by_a_local_blocks_a_fix_only_if_it_may_hold_the_module(
+    tmp_path: Path, folder: str, *, moves: bool
+) -> None:
+    module = tmp_path / "module"
+    sources = {module / name: source for name, source in _sources().items()} | {
+        module
+        / "locals.tf": f'locals {{\n  folder = "{folder}"\n  text = file("${{local.folder}}/${{var.name}}")\n}}\n'
+    }
+    assert bool(consolidate_declarations(sources, selected=tuple(sources))) is moves
 
 
 @pytest.mark.parametrize(
@@ -232,17 +257,15 @@ def test_an_archive_of_files_prevents_movement(attribute: str) -> None:
     assert consolidate_declarations(sources, selected=tuple(sources)) == {}
 
 
-@pytest.mark.parametrize("keep_guards", [False, True])
-def test_guards_move_unchanged_unless_a_guard_list_names_files(*, keep_guards: bool) -> None:
+def test_guards_move_unchanged() -> None:
     region = 'variable "region" {\n type = string\n validation {\n condition = var.region != ""\n error_message = "An existing safeguard."\n }\n}\n'
     guarded = 'output "guarded" {\n value = var.region\n precondition {\n condition = var.region != ""\n error_message = "Preserve output safety."\n }\n}\n'
     sources = {Path("main.tf"): region + guarded + _ZONE, Path("variables.tf"): "", Path("outputs.tf"): ""}
-    fixed = consolidate_declarations(sources, selected=tuple(sources), keep_guards=keep_guards)
-    assert fixed == (
-        {Path("main.tf"): region + guarded, Path("variables.tf"): _ZONE}
-        if keep_guards
-        else {Path("main.tf"): "", Path("variables.tf"): f"{region}\n{_ZONE}", Path("outputs.tf"): guarded}
-    )
+    assert consolidate_declarations(sources, selected=tuple(sources)) == {
+        Path("main.tf"): "",
+        Path("variables.tf"): f"{region}\n{_ZONE}",
+        Path("outputs.tf"): guarded,
+    }
 
 
 def test_shared_physical_lines_json_and_tfvars_remain_reviewed() -> None:
@@ -302,10 +325,9 @@ def test_line_endings_matter_only_between_the_files_of_one_move() -> None:
 
 
 def test_a_permanent_reason_comes_before_one_the_author_can_fix() -> None:
-    guarded = 'variable "g" {\n  validation {\n    condition = true\n    error_message = "x"\n  }\n}\n'
-    sources = {Path("main.tf"): guarded, Path("variables.tf"): _PROJECT.replace("\n", "\r\n")}
-    plan = plan_consolidation(sources, selected=tuple(sources), keep_guards=True)
-    assert [kept.reason for kept in plan.kept] == [KeepReason.GUARDED]
+    sources = {Path("main.tf"): _REGION, Path("variables.tf"): _PROJECT.replace("\n", "\r\n")}
+    plan = plan_consolidation(sources, selected=tuple(sources), held={Path("main.tf"): {1}})
+    assert [kept.reason for kept in plan.kept] == [KeepReason.OTHER_FINDING]
 
 
 def test_a_canonical_file_with_comments_says_why_it_gives_nothing() -> None:
