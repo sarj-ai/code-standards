@@ -21,7 +21,7 @@ from sarj_sql_lint.rules.require_fk_index import up_statements
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Callable, Iterator, Sequence
     from pathlib import Path
 
     from sarj_sql_lint.rules._constraint_analysis import Token
@@ -30,6 +30,8 @@ if TYPE_CHECKING:
 
 _ALTER = re.compile(r"\bALTER\s+TABLE\b", re.IGNORECASE)
 _DROP = re.compile(r"\bDROP\s+TABLE\b", re.IGNORECASE)
+_OTHER_DOWN_SECTION = re.compile(r"^[ \t]*--[ \t]*\+(?:goose|migrate)\s+down\b", re.IGNORECASE | re.MULTILINE)
+_DOWN_FILE = re.compile(r"(?:^|\.)down\.sql$", re.IGNORECASE)
 _MAX_LATER_FILES = 2_000
 _MAX_FILE_BYTES = 1_000_000
 
@@ -39,10 +41,16 @@ class _TableStatement(NamedTuple):
     tokens: Sequence[Token]
 
 
+class _AddedCheck(NamedTuple):
+    name: str
+    condition: Sequence[Token]
+
+
 @dataclass(slots=True)
 class _ColumnHistory:
     table: str
-    column: str
+    columns: tuple[str, ...]
+    accepts: Callable[[Sequence[Token], tuple[str, ...]], bool]
     checks: set[str] = field(default_factory=set)
     dropped: bool = False
     retyped: bool = False
@@ -63,26 +71,43 @@ class _ColumnHistory:
     def _apply_action(self, action: Sequence[Token]) -> None:
         if (constraint := _dropped_constraint(action)) is not None:
             self.checks.discard(constraint)
-        elif (constraint := _added_value_check(action, self.column)) is not None:
-            self.checks.add(constraint or f"{self.table.rpartition('.')[2]}_{self.column}_check")
-        elif _drops_column(action, self.column):
+        elif (added := _added_check(action)) is not None:
+            if self.accepts(added.condition, self.columns):
+                self.checks.add(added.name or self._default_check_name())
+        elif any(_drops_column(action, column) for column in self.columns):
             self.dropped = True
-        elif _changes_type(action, self.column):
+        elif any(_changes_type(action, column) for column in self.columns):
             self.retyped = True
+
+    def _default_check_name(self) -> str:
+        table = self.table.rpartition(".")[2]
+        return f"{table}_{self.columns[0]}_check" if len(self.columns) == 1 else f"{table}_check"
 
 
 def is_checked_or_dropped_later(path: Path, source: str, declaration: TableDef | AddedColumn, column: str) -> bool:
-    history = _later_history(path, source, declaration, column)
+    history = _later_history(path, source, declaration, (column,))
+    return history.dropped or bool(history.checks)
+
+
+def is_ordered_or_dropped_later(path: Path, source: str, declaration: TableDef, low: str, high: str) -> bool:
+    history = _later_history(path, source, declaration, (low, high), accepts=_orders_pair)
     return history.dropped or bool(history.checks)
 
 
 def is_retyped_or_dropped_later(path: Path, source: str, declaration: TableDef | AddedColumn, column: str) -> bool:
-    history = _later_history(path, source, declaration, column)
+    history = _later_history(path, source, declaration, (column,))
     return history.dropped or history.retyped
 
 
-def _later_history(path: Path, source: str, declaration: TableDef | AddedColumn, column: str) -> _ColumnHistory:
-    history = _ColumnHistory(relation_key(declaration.table_key), column)
+def _later_history(
+    path: Path,
+    source: str,
+    declaration: TableDef | AddedColumn,
+    columns: tuple[str, ...],
+    *,
+    accepts: Callable[[Sequence[Token], tuple[str, ...]], bool] | None = None,
+) -> _ColumnHistory:
+    history = _ColumnHistory(relation_key(declaration.table_key), columns, accepts or _lists_values)
     following = [statement for statement in _table_statements(source) if statement.start >= declaration.offset]
     if isinstance(declaration, AddedColumn) and following:
         history.apply(following.pop(0).tokens)
@@ -99,6 +124,8 @@ def _later_history(path: Path, source: str, declaration: TableDef | AddedColumn,
 
 @lru_cache(maxsize=_MAX_LATER_FILES)
 def _table_statements(source: str) -> tuple[_TableStatement, ...]:
+    if (down := _OTHER_DOWN_SECTION.search(source)) is not None:
+        source = source[: down.start()]
     statements = [
         _TableStatement(start, tokens if table_actions(tokens) is not None else embedded_alter_tokens(tokens))
         for start, tokens in up_statements(source, _ALTER, mask_dollar_literals=False)
@@ -115,7 +142,7 @@ def _later_sources(path: Path) -> Iterator[str]:
         (order, candidate)
         for candidate in root.rglob("*.sql")
         if (order := natural_order(candidate.relative_to(root).as_posix())) > position
-        and not candidate.name.casefold().endswith(".down.sql")
+        and _DOWN_FILE.search(candidate.name) is None
     )
     for _, candidate in later[:_MAX_LATER_FILES]:
         try:
@@ -155,7 +182,7 @@ def _dropped_constraint(action: Sequence[Token]) -> str | None:
     return None if name is None else name[0][0]
 
 
-def _added_value_check(action: Sequence[Token], column: str) -> str | None:
+def _added_check(action: Sequence[Token]) -> _AddedCheck | None:
     if not consume(action, 0, "ADD"):
         return None
     name, cursor = "", 1
@@ -163,21 +190,47 @@ def _added_value_check(action: Sequence[Token], column: str) -> str | None:
         if (parsed := identifier(action, 2)) is None:
             return None
         name, cursor = parsed[0][0], parsed[1]
-    if (
-        not consume(action, cursor, "CHECK")
-        or (closing := matching_paren(action, cursor + 1)) is None
-        or any(
-            consume(action, index, "NOT") and (action[index + 1].text == "(" or _names(action, index + 1, column))
-            for index in range(cursor + 2, closing)
-        )
-    ):
+    if not consume(action, cursor, "CHECK") or (closing := matching_paren(action, cursor + 1)) is None:
         return None
-    lists_values = any(
-        _names(action, index, column)
-        and (consume(action, index + 1, "IN") or (action[index + 1].text == "=" and consume(action, index + 2, "ANY")))
-        for index in range(cursor + 2, closing - 1)
+    return _AddedCheck(name, action[cursor + 2 : closing])
+
+
+def _lists_values(condition: Sequence[Token], columns: tuple[str, ...]) -> bool:
+    return not _negates(condition, columns) and any(
+        _names(condition, index, column)
+        and (
+            consume(condition, index + 1, "IN")
+            or (_symbol(condition, index + 1, "=") and consume(condition, index + 2, "ANY"))
+        )
+        for index in range(len(condition))
+        for column in columns
     )
-    return name if lists_values else None
+
+
+def _orders_pair(condition: Sequence[Token], columns: tuple[str, ...]) -> bool:
+    low, high = columns
+    return not _negates(condition, columns) and any(
+        _compares(condition, index, low, "<", high) or _compares(condition, index, high, ">", low)
+        for index in range(len(condition))
+    )
+
+
+def _compares(tokens: Sequence[Token], cursor: int, left: str, operator: str, right: str) -> bool:
+    if not _names(tokens, cursor, left) or not _symbol(tokens, cursor + 1, operator):
+        return False
+    return _names(tokens, cursor + (3 if _symbol(tokens, cursor + 2, "=") else 2), right)
+
+
+def _negates(condition: Sequence[Token], columns: tuple[str, ...]) -> bool:
+    return any(
+        consume(condition, index, "NOT")
+        and (_symbol(condition, index + 1, "(") or any(_names(condition, index + 1, column) for column in columns))
+        for index in range(len(condition))
+    )
+
+
+def _symbol(tokens: Sequence[Token], cursor: int, text: str) -> bool:
+    return cursor < len(tokens) and tokens[cursor].text == text
 
 
 def _names(tokens: Sequence[Token], cursor: int, column: str) -> bool:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from enum import StrEnum
@@ -1095,7 +1095,6 @@ def _without_baselined_diagnostics(
 ) -> AnalysisReport:
     if not counts:
         return report
-    remaining = dict(counts)
     compatibility = ComplexityBaselineResolver(report.root, provenance) if provenance is not None else None
     existing = (
         _base_findings(report, counts, changed_scope, base_analysis)
@@ -1103,26 +1102,24 @@ def _without_baselined_diagnostics(
         else Counter[str]()
     )
 
+    findings = _acceptable_findings(report, changed_scope)
+    earlier = _positions_at_base(findings, existing)
+
+    def own_rows(diagnostic: Diagnostic) -> Iterator[str]:
+        if diagnostic.fingerprint is not None:
+            yield diagnostic.fingerprint
+        if compatibility is not None and (row := compatibility.resolve(diagnostic)) is not None:
+            yield row
+
+    accepted = earlier | diagnostic_baseline.accepted_positions(
+        findings, counts, earlier=earlier, own_rows=own_rows, alternates=baseline_alternates
+    )
+    hidden = Counter(id(findings[position]) for position in accepted)
+
     def active(diagnostic: Diagnostic) -> bool:
-        if not diagnostic_baseline.is_baselineable(diagnostic):
+        if hidden[id(diagnostic)] < 1:
             return True
-        if diagnostic_baseline.touches_changed_lines(diagnostic, changed_scope):
-            return True
-        fingerprint = diagnostic.fingerprint
-        at_base = fingerprint is not None and existing[fingerprint] > 0
-        if fingerprint is not None and at_base:
-            existing[fingerprint] -= 1
-        budget = 0 if fingerprint is None else remaining.get(fingerprint, 0)
-        if budget < 1:
-            alternate = next((value for value in baseline_alternates(diagnostic) if remaining.get(value, 0) > 0), None)
-            if alternate is not None:
-                fingerprint, budget = alternate, remaining[alternate]
-        if budget < 1 and compatibility is not None:
-            fingerprint = compatibility.resolve(diagnostic)
-            budget = 0 if fingerprint is None else remaining.get(fingerprint, 0)
-        if budget < 1 or fingerprint is None:
-            return not at_base
-        remaining[fingerprint] = budget - 1
+        hidden[id(diagnostic)] -= 1
         return False
 
     def filter_tool(item: ToolReport) -> ToolReport:
@@ -1139,6 +1136,29 @@ def _without_baselined_diagnostics(
     if compatibility is not None and compatibility.issues:
         tools = (*tools, ToolReport("sarj-standards", Completion.FAILED, issues=tuple(compatibility.issues)))
     return report_from_tools(report.root, tools, coverage=report.coverage)
+
+
+def _acceptable_findings(
+    report: AnalysisReport, changed_scope: diagnostic_baseline.ChangedLineScope | None
+) -> tuple[Diagnostic, ...]:
+    return tuple(
+        item
+        for tool in report.tools
+        if not tool.policy_failed
+        for item in tool.diagnostics
+        if diagnostic_baseline.is_baselineable(item)
+        and not diagnostic_baseline.touches_changed_lines(item, changed_scope)
+    )
+
+
+def _positions_at_base(findings: Sequence[Diagnostic], existing: Counter[str]) -> frozenset[int]:
+    unmatched = existing.copy()
+    positions: set[int] = set()
+    for position, item in enumerate(findings):
+        if item.fingerprint is not None and unmatched[item.fingerprint] > 0:
+            unmatched[item.fingerprint] -= 1
+            positions.add(position)
+    return frozenset(positions)
 
 
 def _base_findings(
