@@ -1012,13 +1012,33 @@ def test_catalog_digest_tracks_shipped_policy_changes(shipped_configs: Path) -> 
     assert baseline.catalog_digest(shipped_configs) != shipped
 
 
-@pytest.mark.parametrize("document", ["cli-reference.v1.json", "rule-calibration-campaign.v1.json"])
+@pytest.mark.parametrize(
+    "document", ["cli-reference.v1.json", "rule-calibration-campaign.v1.json", "rule-inventory.v1.json"]
+)
 def test_catalog_digest_ignores_documents_that_no_check_reads(shipped_configs: Path, document: str) -> None:
     assert (CONFIGS_DIR / document).is_file()
     shipped = baseline.catalog_digest(shipped_configs)
     (shipped_configs / document).write_text("{}\n", encoding="utf-8")
 
     assert baseline.catalog_digest(shipped_configs) == shipped
+
+
+def test_catalog_digest_covers_retired_rules_but_not_the_list_of_live_ones(shipped_configs: Path) -> None:
+    ledger = shipped_configs / "rule-ledger.json"
+    live: dict[str, JsonValue] = {"rules": {"python": ["first"]}, "codes": {"python": ["SARJ001"]}, "retired": []}
+    ledger.write_text(json.dumps(live), encoding="utf-8")
+    shipped = baseline.catalog_digest(shipped_configs)
+
+    added: dict[str, JsonValue] = {
+        "rules": {"python": ["first", "second"]},
+        "codes": {"python": ["SARJ001", "SARJ002"]},
+        "retired": [],
+    }
+    ledger.write_text(json.dumps(added), encoding="utf-8")
+    assert baseline.catalog_digest(shipped_configs) == shipped
+
+    ledger.write_text(json.dumps({**live, "retired": [{"id": "first"}]}), encoding="utf-8")
+    assert baseline.catalog_digest(shipped_configs) != shipped
 
 
 def test_v2_baseline_records_and_validates_provenance(tmp_path: Path) -> None:
