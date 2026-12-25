@@ -24,7 +24,7 @@ if TYPE_CHECKING:
 _CUTS = frozenset({"replace", "trimprefix"})
 _SCHEME = re.compile(r'"[a-z][a-z0-9+.-]*://')
 _PATH = re.compile(r'"(?=.*\w).*/"')
-_REFERENCE = re.compile(r"(?:one\()?(?:each|local|module|var)\.[^()]*\)?")
+_REFERENCE = re.compile(r"(?:one\()?(?:each|local|module|var)\.[^()?]*\)?")
 _MODULE = ("module.", "one(module.")
 _CUT_AWAY = ('""', '"/')
 _OPENING = frozenset("([{")
@@ -57,7 +57,7 @@ class NoSilentPrefixRemoval(Rule):
             "Only variables, locals, each and module outputs: providers may return an attribute with or without a scheme.",
             "replace() counts only when it removes the text or puts a path there, not when it swaps one address for another.",
             "A call is allowed when the file tests the same value and prefix with startswith(). Other tests are not seen.",
-            "A cut inside another cut is not reported, because it may accept several prefixes.",
+            "A cut whose result is cut again is not reported, because it may accept several prefixes.",
             "Calls inside a string or a heredoc, prefixes in variables or locals, and .tf.json files are not read.",
         ),
         examples={

@@ -49,6 +49,7 @@ def test_reports_a_prefix_that_may_be_missing(tmp_path: Path, expression: str) -
         'replace(module.logs.dataset, "projects/p/", "")',
         'trimprefix(trimprefix(var.url, "https://"), "http://")',
         'trimprefix(module.api.path, "/")',
+        'replace(var.own ? provider_issuer.this[0].url : var.url, "https://", "")',
         '"${trimprefix(var.url, "https://")}."',
         'replace(var.host, ".", "https://")',
         'replace(var.url, "/^https:\\\\/\\\\//", "")',
