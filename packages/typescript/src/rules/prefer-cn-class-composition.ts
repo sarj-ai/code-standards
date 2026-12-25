@@ -6,6 +6,7 @@ import { defineRule, type ESTree, type Node } from "../types.js";
 import { unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { classCompositionFix, type ClassPart } from "./_class-composition-fix.js";
 
 const NAME = "prefer-cn-class-composition";
 const CLASS_MERGE_CALLEES: ReadonlySet<string> = new Set([
@@ -30,26 +31,32 @@ function staticString(node: Node): string | null {
   return null;
 }
 
-/** Each interpolation is a whole class token: the text around it is empty or ends/starts with whitespace. */
-function joinsWholeTokens(template: ESTree.TemplateLiteral): boolean {
-  return template.expressions.every((_, index) => {
-    const before = template.quasis[index]?.value.cooked ?? "";
-    const after = template.quasis[index + 1]?.value.cooked ?? "";
-    return (before === "" || /\s$/u.test(before)) && (after === "" || /^\s/u.test(after));
+/**
+ * Split a template literal or string concatenation into static class text and dynamic parts. Null when nothing is dynamic
+ * or whitespace does not separate a dynamic part from its neighbours: such a part may be half of a class name.
+ */
+function wholeClassParts(node: ESTree.BinaryExpression | ESTree.TemplateLiteral): readonly ClassPart[] | null {
+  const parts: ClassPart[] = [];
+  for (const part of node.type === "TemplateLiteral" ? templateParts(node) : concatOperands(node)) {
+    const value = typeof part === "string" ? part : staticString(part) ?? part;
+    const previous = parts.at(-1);
+    if (typeof value === "string" && typeof previous === "string") parts[parts.length - 1] = previous + value;
+    else if (value !== "") parts.push(value);
+  }
+  const separated = parts.every((part, index) => {
+    if (typeof part === "string") return true;
+    const before = parts[index - 1];
+    const after = parts[index + 1];
+    return (before === undefined || (typeof before === "string" && /\s$/u.test(before))) &&
+      (after === undefined || (typeof after === "string" && /^\s/u.test(after)));
   });
+  return separated && parts.some((part) => typeof part !== "string") ? parts : null;
 }
 
-/** A string concatenation whose literal parts separate the dynamic parts with whitespace. */
-function isWholeTokenConcat(node: Node): boolean {
-  const operands = concatOperands(node);
-  if (operands.length < 2) return false;
-  const literals = operands.map(staticString);
-  if (literals.every((value) => value === null) || literals.every((value) => value !== null)) return false;
-  return literals.every((current, index) => {
-    if (current === null) return true;
-    const previousDynamic = index > 0 && literals[index - 1] === null;
-    const nextDynamic = index < operands.length - 1 && literals[index + 1] === null;
-    return (!previousDynamic || current === "" || /^\s/u.test(current)) && (!nextDynamic || current === "" || /\s$/u.test(current));
+function templateParts(template: ESTree.TemplateLiteral): readonly ClassPart[] {
+  return template.quasis.flatMap((quasi, index) => {
+    const expression = template.expressions[index];
+    return expression === undefined ? [quasi.value.cooked ?? ""] : [quasi.value.cooked ?? "", expression];
   });
 }
 
@@ -61,7 +68,12 @@ function concatOperands(node: Node): Node[] {
   return [unwrapped];
 }
 
-function arrayJoinElements(node: ESTree.CallExpression): readonly Node[] | null {
+interface JoinedArray {
+  readonly elements: readonly Node[];
+  readonly hasSpread: boolean;
+}
+
+function arrayJoinElements(node: ESTree.CallExpression): JoinedArray | null {
   const callee = unwrapExpression(node.callee);
   if (
     callee.type !== "MemberExpression" ||
@@ -80,7 +92,7 @@ function arrayJoinElements(node: ESTree.CallExpression): readonly Node[] | null 
   for (const element of target.elements) {
     if (element !== null && element.type !== "SpreadElement") items.push(element);
   }
-  return items;
+  return { elements: items, hasSpread: target.elements.some((element) => element?.type === "SpreadElement") };
 }
 
 function unwrapFilterBooleanCall(node: Node): Node {
@@ -119,6 +131,8 @@ function classTokens(value: string): string {
 export default defineRule({
   meta: {
     type: "suggestion",
+    fixable: "code",
+    hasSuggestions: true,
     docs: {
       description: "Compose JSX class names with cn() instead of template literals or string concatenation.",
       url: docsUrl(NAME),
@@ -131,6 +145,7 @@ export default defineRule({
         "Compose `{{attribute}}` with `cn(...)` instead of string concatenation; pass each class group or condition as its own argument.",
       identicalClassTernary:
         "Both branches of this class ternary yield the same classes; drop the condition and keep the classes once.",
+      composeWithCn: "Pass each part to `cn(...)`; a later Tailwind class then replaces an earlier one that conflicts with it.",
     },
   },
   createOnce(context) {
@@ -178,27 +193,44 @@ export default defineRule({
         inspectClassValue(expression.right, attribute);
         return;
       }
-      const data = { attribute };
       if (expression.type === "TemplateLiteral") {
-        if (expression.expressions.length > 0 && joinsWholeTokens(expression)) {
-          context.report({ node: expression, messageId: "templateClassName", data });
-        }
+        const parts = wholeClassParts(expression);
+        if (parts !== null) reportComposition(expression, "templateClassName", attribute, parts);
         reportDeadTernaries(expression.expressions);
         return;
       }
-      if (expression.type === "BinaryExpression" && isWholeTokenConcat(expression)) {
-        context.report({ node: expression, messageId: "concatClassName", data });
-        return;
+      if (expression.type === "BinaryExpression" && expression.operator === "+") {
+        const parts = wholeClassParts(expression);
+        if (parts !== null) {
+          reportComposition(expression, "concatClassName", attribute, parts);
+          return;
+        }
       }
       if (expression.type === "CallExpression") {
-        const joinedElements = arrayJoinElements(expression);
-        if (joinedElements !== null) {
-          context.report({ node: expression, messageId: "concatClassName", data });
-          reportDeadTernaries(joinedElements);
+        const joined = arrayJoinElements(expression);
+        if (joined !== null) {
+          reportComposition(expression, "concatClassName", attribute, joined.hasSpread ? null : joined.elements);
+          reportDeadTernaries(joined.elements);
           return;
         }
       }
       reportDeadTernaries([expression]);
+    }
+
+    function reportComposition(
+      node: Node,
+      messageId: "concatClassName" | "templateClassName",
+      attribute: string,
+      parts: readonly ClassPart[] | null,
+    ): void {
+      const composition = parts === null ? null : classCompositionFix(context.sourceCode, node, parts);
+      context.report({
+        node,
+        messageId,
+        data: { attribute },
+        ...(composition?.keepsClasses === true && { fix: composition.fix }),
+        ...(composition?.keepsClasses === false && { suggest: [{ messageId: "composeWithCn", fix: composition.fix }] }),
+      });
     }
 
     return {
