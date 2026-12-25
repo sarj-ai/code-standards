@@ -345,9 +345,12 @@ def test_preservation_accepts_a_baseline_created_from_the_reviewed_next_one(tmp_
     path.rename(tmp_path / repository_baseline.NEXT_PATH)
     consumer = rollout.Consumer("Example", "example/consumer", "main", ("make", "check"))
     preserved = rollout.snapshot_consumer_baselines(tmp_path, consumer)
-    path.write_bytes((tmp_path / repository_baseline.NEXT_PATH).read_bytes())
+    reviewed = (tmp_path / repository_baseline.NEXT_PATH).read_bytes()
+    path.write_bytes(reviewed)
 
-    refreshed = rollout.refresh_preserved_provenance(tmp_path, preserved)
+    with pytest.raises(rollout.RolloutError, match="controller-owned"):
+        rollout.refresh_preserved_provenance(tmp_path, preserved)
+    refreshed = rollout.refresh_preserved_provenance(tmp_path, preserved, reviewed_next=reviewed)
 
     assert refreshed.refreshed == frozenset({repository_baseline.PATH})
     rollout.assert_preserved_baselines(tmp_path, refreshed.snapshots)

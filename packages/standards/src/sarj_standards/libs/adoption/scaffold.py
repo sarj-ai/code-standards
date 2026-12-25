@@ -894,8 +894,21 @@ def _plan_repository_baseline(
     path = root / repository_baseline.PATH
     try:
         recorded = repository_baseline.read_optional(root)
-        if (contents := repository_baseline.upgrade_source(root, recorded)) is None:
-            return
+        reviewed = repository_baseline.read_next(root)
+        contents = repository_baseline.upgrade_source(
+            recorded, reviewed, target_policy_version=SarjPolicy.policy_version
+        )
+    except (OSError, TypeError, ValueError) as exc:
+        plan.errors.append(f"cannot read {repository_baseline.PATH} or {repository_baseline.NEXT_PATH}: {exc}")
+        return
+    if reviewed is not None and contents != reviewed:
+        plan.notes.append(
+            f"ignored {repository_baseline.NEXT_PATH}: it applies only when its policy_version is above the "
+            f"recorded one and at most {SarjPolicy.policy_version}, with the same include_warnings"
+        )
+    if contents is None:
+        return
+    try:
         rescoped = (
             contents if previous is None else repository_baseline.rescope(contents, previous, configured, retired)
         )

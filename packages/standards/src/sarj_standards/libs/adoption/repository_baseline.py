@@ -63,10 +63,16 @@ def read_optional(root: Path) -> bytes | None:
     return _read_regular(root / PATH)
 
 
-def upgrade_source(root: Path, recorded: bytes | None) -> bytes | None:
-    if (reviewed := _read_regular(root / NEXT_PATH)) is None:
+def read_next(root: Path) -> bytes | None:
+    return _read_regular(root / NEXT_PATH)
+
+
+def upgrade_source(recorded: bytes | None, reviewed: bytes | None, *, target_policy_version: int) -> bytes | None:
+    if reviewed is None:
         return recorded
     upcoming = parse_baseline_bytes(reviewed)
+    if upcoming.policy_version > target_policy_version:
+        return recorded
     if recorded is None:
         return reviewed
     current = parse_baseline_bytes(recorded)
@@ -83,11 +89,11 @@ def _read_regular(path: Path) -> bytes | None:
     return path.read_bytes()
 
 
-def compatible_policy_change(root: Path, before: bytes | None, after: bytes) -> bool:
+def compatible_policy_change(root: Path, before: bytes | None, after: bytes, *, reviewed: bytes | None = None) -> bool:
     try:
         configured = (root / ".repo-standards/repository.toml").read_bytes()
         target = parse_baseline_bytes(after).policy_version
-        source = upgrade_source(root, before)
+        source = upgrade_source(before, reviewed, target_policy_version=target)
         return source is not None and after == migrate(source, configured, target_policy_version=target, root=root)
     except OSError, TypeError, ValueError:
         return False
