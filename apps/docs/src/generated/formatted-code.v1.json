@@ -3942,8 +3942,38 @@
       "optionsSchemaSource": null
     },
     "iac:require-namespace-pod-security-level": {
-      "sourceSha256": "37ed4d2353f1de97688fe0ad91ed828bc61f85d02eac13bf1b91ca662064f79f",
+      "sourceSha256": "90dd6d2d7398bf1f1bbbc383b0ab6f824eadd05b5e73c7f04a311863bc57d59c",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"helm_release\" \"operator\" {\n  name             = \"operator\"\n  chart            = \"operator\"\n  namespace        = \"operator\"\n  create_namespace = true\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "helm-created-namespace",
+          "outcome": "reject",
+          "scenarioId": "helm-release",
+          "title": "A Helm release creates a namespace that gets no enforce label"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"helm_release\" \"operator\" {\n  name             = \"operator\"\n  chart            = \"operator\"\n  namespace        = \"operator\"\n  create_namespace = true\n}\nresource \"kubernetes_labels\" \"operator_namespace\" {\n  api_version = \"v1\"\n  kind        = \"Namespace\"\n  metadata {\n    name = helm_release.operator.namespace\n  }\n  labels = {\n    \"pod-security.kubernetes.io/enforce\" = \"restricted\"\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "helm-created-namespace-labelled",
+          "outcome": "accept",
+          "scenarioId": "helm-release",
+          "title": "A kubernetes_labels resource gives the release's namespace its level"
+        },
         {
           "expectedCount": 0,
           "files": [
