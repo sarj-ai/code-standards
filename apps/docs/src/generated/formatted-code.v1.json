@@ -31045,6 +31045,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-single-class-wildcard-match": {
+      "sourceSha256": "d2d1a73a229662564c8ffc050cee4f2fd3bb6f47e581cb06bac314864ef36876",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "dispatcher.py",
+              "source": "from app.adapters import FallbackAdapter\n\n\ndef describe(adapter: object) -> str:\n    if isinstance(adapter, FallbackAdapter):\n        return adapter.name\n    return \"default\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "dispatcher.py",
+          "id": "plain-isinstance-guard",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A direct `isinstance` guard followed by the fallback"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "dispatcher.py",
+              "source": "from app.adapters import FallbackAdapter\n\n\ndef describe(adapter: object) -> str:\n    match adapter:\n        case FallbackAdapter():\n            return adapter.name\n        case _:\n            return \"default\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "dispatcher.py",
+          "id": "single-class-wildcard-match",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A terminating single-class arm with a wildcard fallback"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-singleton-store-call-in-loop": {
       "sourceSha256": "47bae2078a9d4d6a0df8c94cab1e14bae2aba41a9baf48c46a2b5e4970eb7f66",
       "examples": [

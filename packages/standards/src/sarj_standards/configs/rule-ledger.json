@@ -231,6 +231,7 @@
       "no-shallow-record-type-guard",
       "no-shared-mutable-default",
       "no-single-arm-class-match",
+      "no-single-class-wildcard-match",
       "no-singleton-store-call-in-loop",
       "no-slash-collection-root-under-prefix",
       "no-sql-absence-sentinel",
@@ -1291,7 +1292,8 @@
       "SARJ805",
       "SARJ806",
       "SARJ807",
-      "SARJ808"
+      "SARJ808",
+      "SARJ809"
     ],
     "sql": [
       "SARJ101",

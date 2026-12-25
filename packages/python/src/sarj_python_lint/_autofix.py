@@ -730,11 +730,9 @@ def _one_line_operand(source: _Source, value: ast.expr, margin: str, width: int)
 
 def _guard_operand(source: _Source, test: ast.expr) -> str:
     text = source.segment(test)
-    match test:
-        case ast.BoolOp() | ast.NamedExpr() | ast.IfExp() | ast.Lambda() | ast.Yield() | ast.YieldFrom():
-            return f"({text})"
-        case _:
-            return text
+    if isinstance(test, ast.BoolOp | ast.NamedExpr | ast.IfExp | ast.Lambda | ast.Yield | ast.YieldFrom):
+        return f"({text})"
+    return text
 
 
 def _stream_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:

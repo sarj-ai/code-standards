@@ -128,6 +128,7 @@ from sarj_python_lint.rules.no_select_star import NoSelectStar
 from sarj_python_lint.rules.no_service_behavior_in_settings import NoServiceBehaviorInSettings
 from sarj_python_lint.rules.no_shallow_container_type_guard import NoShallowContainerTypeGuard
 from sarj_python_lint.rules.no_single_arm_class_match import NoSingleArmClassMatch
+from sarj_python_lint.rules.no_single_class_wildcard_match import NoSingleClassWildcardMatch
 from sarj_python_lint.rules.no_sql_absence_sentinel import NoSqlAbsenceSentinel
 from sarj_python_lint.rules.no_string_concat_in_loop import NoStringConcatInLoop
 from sarj_python_lint.rules.no_stringified_nominal_id import NoStringifiedNominalId
@@ -485,6 +486,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoMatchForEarlyReturn.id: NoMatchForEarlyReturn,
         NoUnusedPrivateDefault.id: NoUnusedPrivateDefault,
         NoSingleArmClassMatch.id: NoSingleArmClassMatch,
+        NoSingleClassWildcardMatch.id: NoSingleClassWildcardMatch,
         PytestLargeTableAsCases.id: PytestLargeTableAsCases,
         NoAppImportPerTestCase.id: NoAppImportPerTestCase,
         PreferContextvarTokenWith.id: PreferContextvarTokenWith,

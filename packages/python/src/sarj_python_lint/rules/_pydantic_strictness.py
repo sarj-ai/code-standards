@@ -678,15 +678,13 @@ def _receiver_binding(receiver: ast.Name, context: PythonFileContext) -> ast.AST
         if receiver.id in provenance.bindings.get(scope, {}):
             return None
         scope = provenance.scope(scope)
-    match scope:
-        case ast.ClassDef():
-            return None
+    if isinstance(scope, ast.ClassDef):
+        return None
+    match context.runtime_bindings.lookup(scope, receiver.id):
+        case (binding,):
+            return binding
         case _:
-            match context.runtime_bindings.lookup(scope, receiver.id):
-                case (binding,):
-                    return binding
-                case _:
-                    return None
+            return None
 
 
 def _native_model_validator(
