@@ -4924,9 +4924,9 @@
       "task": "rule-audit/iac/require-helm-chart-version",
       "family": "iac",
       "ruleId": "require-helm-chart-version",
-      "state": "pending",
-      "evidence": "Labeled cases cover missing and null versions, variable repositories and versions, archive URLs, local charts and null repositories. Consumer corpus: 1 finding (banking) among 18 helm_release resources, two independent readers labeled it a true positive. No incident was traced to it. Private sources and identifying provenance remain local.",
-      "outcome": "Introduce SARJ234 at WARNING without autofix as a preventive check."
+      "state": "complete",
+      "evidence": "Labeled cases cover missing and null versions, variable repositories and versions, archive URLs, local charts and null repositories. Consumer corpus: 1 finding among 18 helm_release resources, two independent readers labeled it a true positive. No incident was traced to it. Read again on 2026-12-25 over three consumer heads: 17 helm_release resources, the same single finding, no false one; releases from an archive URL or a vendored chart pass. Private sources and identifying provenance remain local.",
+      "outcome": "Promoted to ERROR without autofix: the rule reads two literal attributes of one block, and the one finding left becomes a baseline row in its repository."
     },
     {
       "task": "rule-audit/python/stable-retry-idempotency-key",
