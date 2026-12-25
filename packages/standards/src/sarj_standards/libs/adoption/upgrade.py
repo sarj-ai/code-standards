@@ -494,11 +494,7 @@ def baseline_and_suppression_changes(plan: UpgradePlan) -> tuple[Path, ...]:
         for path, contents in writes
         if (before := plan.preconditions.get(path)) != (after := contents.encode("utf-8"))
         and not (path == diagnostic and before is not None and baseline.provenance_only_change(before, after))
-        and not (
-            path == repository
-            and before is not None
-            and repository_baseline.compatible_policy_change(plan.root, before, after)
-        )
+        and not (path == repository and repository_baseline.compatible_policy_change(plan.root, before, after))
     }
     changed.update(
         target

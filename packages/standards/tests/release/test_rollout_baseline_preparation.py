@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from repo_standards.core.canonical import scope_digest
+from repo_standards.policy_sarj import SarjPolicy
 from repo_standards.repository import parse_manifest_bytes
 
 from sarj_standards.libs.adoption import repository_baseline
@@ -336,6 +337,20 @@ def test_preservation_refuses_repository_debt_or_metadata_changes(tmp_path: Path
 
     with pytest.raises(rollout.RolloutError, match="controller-owned"):
         rollout.refresh_preserved_provenance(tmp_path, preserved)
+
+
+def test_preservation_accepts_a_baseline_created_from_the_reviewed_next_one(tmp_path: Path) -> None:
+    _preserved_repository_baseline(tmp_path, SarjPolicy.policy_version, ("a" * 64,))
+    path = tmp_path / repository_baseline.PATH
+    path.rename(tmp_path / repository_baseline.NEXT_PATH)
+    consumer = rollout.Consumer("Example", "example/consumer", "main", ("make", "check"))
+    preserved = rollout.snapshot_consumer_baselines(tmp_path, consumer)
+    path.write_bytes((tmp_path / repository_baseline.NEXT_PATH).read_bytes())
+
+    refreshed = rollout.refresh_preserved_provenance(tmp_path, preserved)
+
+    assert refreshed.refreshed == frozenset({repository_baseline.PATH})
+    rollout.assert_preserved_baselines(tmp_path, refreshed.snapshots)
 
 
 @pytest.mark.parametrize("mutation", ["added-entry", "removed-entry", "changed-count", "chmod", "other-baseline"])

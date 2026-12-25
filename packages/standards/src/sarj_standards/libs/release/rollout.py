@@ -2017,11 +2017,14 @@ def refresh_preserved_provenance(
     for path, before in expected.items():
         after = current[path]
         if after != before and not (
-            before.contents is not None
-            and after.contents is not None
-            and (before.mode, before.group) == (after.mode, after.group)
+            after.contents is not None
+            and (before.contents is None or (before.mode, before.group) == (after.mode, after.group))
             and (
-                (path == diagnostic and diagnostic_baseline.provenance_only_change(before.contents, after.contents))
+                (
+                    path == diagnostic
+                    and before.contents is not None
+                    and diagnostic_baseline.provenance_only_change(before.contents, after.contents)
+                )
                 or (
                     path == repo / repository_baseline.PATH
                     and repository_baseline.compatible_policy_change(repo, before.contents, after.contents)
@@ -2068,6 +2071,11 @@ def repository_baseline_migration(
             msg = "rollout removed the repository baseline"
             raise RolloutError(msg)
         return {}
+    try:
+        before = repository_baseline.upgrade_source(repo, before)
+    except (OSError, TypeError, ValueError) as exc:
+        msg = f"invalid {repository_baseline.NEXT_PATH}: {exc}"
+        raise RolloutError(msg) from exc
     if before is None:
         msg = "rollout may not create a repository baseline"
         raise RolloutError(msg)
