@@ -41,7 +41,7 @@ TYPESCRIPT_CAPABILITY: Final = manifest.TYPESCRIPT_CONFIGS[0]
 
 _PROJECT_SKIP_DIRS = frozenset({".git", ".venv", "build", "dist", "node_modules", "target", "vendor"})
 _COMMAND_TIMEOUT = timedelta(minutes=10)
-_MISE_RETRIES_OVER_ONE_MINUTE: Final = "8"
+MISE_RETRIES_OVER_ONE_MINUTE: Final = "8"
 _GIT_DISCOVERY_TIMEOUT = timedelta(seconds=5)
 _GIT_SAFE_ENV = frozenset(
     {"HOME", "LANG", "LC_ALL", "LC_CTYPE", "PATH", "SYSTEMDRIVE", "SYSTEMROOT", "TMPDIR", "XDG_CONFIG_HOME"}
@@ -609,7 +609,7 @@ def _git_environment() -> dict[str, str]:
 def _command_environment() -> dict[str, str]:
     environment = os.environ.copy()  # ruff: ignore[banned-api] -- tools must not mistake the isolated runner for the consumer environment.
     environment.pop("VIRTUAL_ENV", None)
-    environment.setdefault("MISE_HTTP_RETRIES", _MISE_RETRIES_OVER_ONE_MINUTE)
+    environment.setdefault("MISE_HTTP_RETRIES", MISE_RETRIES_OVER_ONE_MINUTE)
     return environment
 
 
