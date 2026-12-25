@@ -28712,14 +28712,14 @@
       "optionsSchemaSource": null
     },
     "python:no-nonempty-only-assertion": {
-      "sourceSha256": "79c58002c22f8b03493d3ae1027788bedebe8ccd2df04dbd234399ca5f662a3a",
+      "sourceSha256": "f8dcdb964ae20789adcb1e6c8cd69bf331ce409e0d27cdd0bd594dd6890119fd",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "tests/test_search.py",
-              "source": "from app.search import search\n\n\ndef test_search_finds_the_matching_title() -> None:\n\n    assert search(\"tea\", titles=[\"Green tea\", \"Coffee\"]) == [\"Green tea\"]\n"
+              "source": "from app.search import search\n\n\ndef test_search_finds_the_matching_title() -> None:\n    assert search(\"tea\", titles=[\"Green tea\", \"Coffee\"]) == [\"Green tea\"]\n"
             }
           ],
           "fixedFiles": [],
