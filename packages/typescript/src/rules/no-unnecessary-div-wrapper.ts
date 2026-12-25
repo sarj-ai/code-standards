@@ -12,10 +12,10 @@ const NAME = "no-unnecessary-div-wrapper";
 const JSX_INDENTATION = /^[ \t]*[\r\n][ \t\r\n]*$/u;
 const LAYOUT_CONTAINER = /^(?:inline-)?(?:flex|grid)$/u;
 const NON_STRETCH_ALIGNMENT = /^(?:place-)?items-(?!stretch$)/u;
-const INLINE_DISPLAY = /(?:^|:)!?(?:inline(?:-|$)|contents$)/u;
+const INLINE_DISPLAY = /(?:^|:)!?(?:inline(?:-|!?$)|contents!?$)/u;
 const BLOCK_ELEMENTS: ReadonlySet<string> = new Set([
-  "address", "article", "aside", "blockquote", "div", "dl", "fieldset", "figure", "footer", "form",
-  "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "main", "nav", "ol", "p", "pre", "section", "ul",
+  "address", "article", "aside", "blockquote", "details", "div", "dl", "fieldset", "figure", "footer", "form",
+  "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "main", "nav", "ol", "p", "pre", "section", "table", "ul",
 ]);
 const TRANSPARENT_PARENT_TYPES: ReadonlySet<string> = new Set([
   "ConditionalExpression",
@@ -35,6 +35,23 @@ const EMPTY_CLASS_COMPOSITOR_NAMES: ReadonlySet<string> = new Set([
 interface RemovableWrapper {
   readonly node: ESTree.JSXElement;
   readonly child: ESTree.JSXElement;
+}
+
+/** The only child of a div without meaningful attributes. */
+function wrappedChild(
+  { openingElement, children }: ESTree.JSXElement,
+  sourceCode: SourceCode,
+): ESTree.JSXElement | null {
+  if (
+    openingElement.selfClosing ||
+    openingElement.name.type !== "JSXIdentifier" ||
+    openingElement.name.name !== "div" ||
+    !hasOnlyNoOpAttributes(openingElement.attributes)
+  ) {
+    return null;
+  }
+  const [child, ...rest] = meaningfulChildren(children, sourceCode);
+  return rest.length === 0 && child?.type === "JSXElement" ? child : null;
 }
 
 function hasOnlyNoOpAttributes(
@@ -112,7 +129,10 @@ function meaningfulChildren(
 function affectsLayout({ node, child }: RemovableWrapper, sourceCode: SourceCode): boolean {
   let hasSiblings = false;
   let parent: Node | null = node.parent;
-  while (parent !== null && TRANSPARENT_PARENT_TYPES.has(parent.type)) {
+  while (
+    parent !== null &&
+    (TRANSPARENT_PARENT_TYPES.has(parent.type) || isRemovableWrapper(parent, sourceCode))
+  ) {
     if (parent.type === "JSXFragment") hasSiblings ||= meaningfulChildren(parent.children, sourceCode).length > 1;
     parent = parentOf(parent);
   }
@@ -124,6 +144,13 @@ function affectsLayout({ node, child }: RemovableWrapper, sourceCode: SourceCode
     hasSiblings ||= meaningfulChildren(parent.children, sourceCode).length > 1;
   }
   return hasSiblings && !isBlockElement(child);
+}
+
+/** Enclosing wrappers are removed together, so a reported one gives its child no row. */
+function isRemovableWrapper(node: Node, sourceCode: SourceCode): boolean {
+  if (node.type !== "JSXElement") return false;
+  const child = wrappedChild(node, sourceCode);
+  return child !== null && !affectsLayout({ node, child }, sourceCode);
 }
 
 function isBlockElement({ openingElement }: ESTree.JSXElement): boolean {
@@ -184,18 +211,9 @@ export default defineRule({
       },
       JSXElement(node: ESTree.JSXElement) {
         const { openingElement, closingElement, parent } = node;
-        if (
-          openingElement.selfClosing ||
-          openingElement.name.type !== "JSXIdentifier" ||
-          openingElement.name.name !== "div" ||
-          !hasOnlyNoOpAttributes(openingElement.attributes)
-        ) {
-          return;
-        }
         const source = context.sourceCode;
-        const children = meaningfulChildren(node.children, source);
-        const child = children[0];
-        if (children.length !== 1 || child?.type !== "JSXElement" || affectsLayout({ node, child }, source)) return;
+        const child = wrappedChild(node, source);
+        if (child === null || affectsLayout({ node, child }, source)) return;
 
         // Keep the child in JSX parsing context rather than exposing a generic arrow ambiguity.
         const canUnwrap =

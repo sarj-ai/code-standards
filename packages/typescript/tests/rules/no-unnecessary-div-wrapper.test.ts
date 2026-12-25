@@ -54,6 +54,8 @@ ruleTester().run("no-unnecessary-div-wrapper", rule, {
       "<div className='flex flex-col' {...props}><div><Card /></div></div>",
       "<div className='flex flex-col'><Panel action={<div><Button /></div>} /></div>",
       "<main><Header /><div><p className='text-sm'>Note</p></div></main>",
+      "<main><Header /><div><table /></div></main>",
+      "<div className='flex flex-col'><div><div><Button /></div></div><Footer /></div>",
       "<main>{/* Only child */}<div><Button /></div></main>",
     ].map((element) => ({
       filename: "src/panel.tsx",
@@ -111,6 +113,18 @@ ruleTester().run("no-unnecessary-div-wrapper", rule, {
           suggestions: [{ messageId: "unwrapDiv", output: unwrappedSiblings }],
         },
         { messageId: "unnecessaryDiv", suggestions: [] },
+      ],
+    },
+    {
+      filename: "src/panel.tsx",
+      code: "const el = <main><Header /><div><div><Button /></div></div></main>;",
+      errors: [
+        {
+          messageId: "unnecessaryDiv",
+          suggestions: [
+            { messageId: "unwrapDiv", output: "const el = <main><Header /><div><Button /></div></main>;" },
+          ],
+        },
       ],
     },
     {

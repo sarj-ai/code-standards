@@ -11,7 +11,7 @@ export const NO_UNNECESSARY_DIV_WRAPPER_DOCUMENTATION = {
   autofix: "suggestion",
   limitations: [
     "Reports `<div>` elements with no attributes or recognized empty `className` and `style` values. The sole meaningful child must be a JSX element.",
-    "Skips wrappers that stop a flex or grid parent from stretching the child. Beside siblings, it also skips a child that is a component or an inline element, because the wrapper may give that child its own row.",
+    "Skips wrappers that stop a flex or grid parent from stretching the child. Beside siblings in any other parent, it also skips a child that is a component or an inline element, because the wrapper may give that child its own row.",
     "Ignores multiline JSX indentation and JSX comments when counting children. Rendered text, including inline spaces and whitespace entities, counts as a child.",
     "Suggestions are available in files without inline lint disable or enable directives. This preserves directive targets and keeps grouped suggestions from editing suppressed wrappers.",
     "Review the suggestion in context. An unstyled wrapper can still participate in layout or be targeted by selectors.",
