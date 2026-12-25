@@ -19,6 +19,7 @@ from sarj_python_lint.rule_base import (
     TextEdit,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_position import AstPosition, edit_between, node_end, node_start
 from sarj_python_lint.rules._comments import comment_line_numbers
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._sql import sql_string_value
@@ -284,7 +285,7 @@ def _build_fix(statement: ast.With | ast.AsyncWith, lock: ast.Call, context: Pyt
             and "autocommit" not in context.source
             and _follows_as(bound, context)
             and not _reads_result_column_named_after_function(context)
-            and comment_line_numbers(context.source).isdisjoint(range(guarded.lineno, _end(guarded).line + 1))
+            and comment_line_numbers(context.source).isdisjoint(range(guarded.lineno, node_end(guarded).line + 1))
             and (renamed := _transaction_lock_name(lock.args[0], context)) is not None
         ):
             return (
@@ -293,10 +294,10 @@ def _build_fix(statement: ast.With | ast.AsyncWith, lock: ast.Call, context: Pyt
                     AutofixPolicy.SAFE,
                     python_source_hash(context.source),
                     (
-                        _edit(_end(bound), _end(bound), f", {connection}.transaction()"),
+                        edit_between(node_end(bound), node_end(bound), f", {connection}.transaction()"),
                         renamed,
-                        _edit(_start(guarded), _start(yielded), ""),
-                        _edit(_end(yielded), _end(guarded), ""),
+                        edit_between(node_start(guarded), node_start(yielded), ""),
+                        edit_between(node_end(yielded), node_end(guarded), ""),
                     ),
                 ),
             )
@@ -367,22 +368,4 @@ def _transaction_lock_name(query: ast.expr, context: PythonFileContext) -> TextE
         return None
     start = query.col_offset + len(literal[: names[0].start()].encode())
     end = start + len(names[0][0])
-    return _edit(_Position(query.lineno, start), _Position(query.lineno, end), "pg_try_advisory_xact_lock")
-
-
-@dataclass(frozen=True, slots=True)
-class _Position:
-    line: int
-    column: int
-
-
-def _start(node: ast.stmt | ast.expr) -> _Position:
-    return _Position(node.lineno, node.col_offset)
-
-
-def _end(node: ast.stmt | ast.expr) -> _Position:
-    return _Position(node.end_lineno or node.lineno, node.end_col_offset or node.col_offset)
-
-
-def _edit(start: _Position, end: _Position, replacement: str) -> TextEdit:
-    return TextEdit(start.line, start.column + 1, end.line, end.column + 1, replacement)
+    return edit_between(AstPosition(query.lineno, start), AstPosition(query.lineno, end), "pg_try_advisory_xact_lock")

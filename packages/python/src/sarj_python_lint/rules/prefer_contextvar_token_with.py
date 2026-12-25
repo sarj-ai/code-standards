@@ -14,9 +14,9 @@ from sarj_python_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
     Severity,
-    TextEdit,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_position import AstPosition, edit_between, node_end, node_start
 from sarj_python_lint.rules._py314_projects import Py314Projects
 from sarj_python_lint.rules._suite_flow import previous_statements
 
@@ -213,13 +213,13 @@ def _token_is_used_elsewhere(
 def _build_fix(found: _TokenReset, context: PythonFileContext) -> tuple[Fix, ...]:
     first, last = found.guarded.body[0], found.guarded.body[-1]
     lines = [line.encode() for line in StringIO(context.source, newline="").readlines()]
-    reset_end = _end(found.reset)
+    reset_end = node_end(found.reset)
     removed = (
-        (_Position(found.assignment.lineno, 0), _start(found.assignment), ""),
-        (_end(found.assignment.targets[0]), _start(found.value), "="),
-        (_end(found.value), _start(first), "try:"),
-        (_end(last), _start(found.reset), "finally:"),
-        (reset_end, _Position(reset_end.line, len(lines[reset_end.line - 1])), ""),
+        (AstPosition(found.assignment.lineno, 0), node_start(found.assignment), ""),
+        (node_end(found.assignment.targets[0]), node_start(found.value), "="),
+        (node_end(found.value), node_start(first), "try:"),
+        (node_end(last), node_start(found.reset), "finally:"),
+        (reset_end, AstPosition(reset_end.line, len(lines[reset_end.line - 1])), ""),
     )
     if (
         found.guarded.handlers
@@ -227,41 +227,23 @@ def _build_fix(found: _TokenReset, context: PythonFileContext) -> tuple[Fix, ...
         or any(_between(lines, start, end).strip() != expected for start, end, expected in removed)
     ):
         return ()
-    body = _Position(found.guarded.lineno, found.guarded.col_offset + len("try:"))
+    body = AstPosition(found.guarded.lineno, found.guarded.col_offset + len("try:"))
     return (
         Fix(
             "Use the token as a context manager",
             AutofixPolicy.SAFE,
             python_source_hash(context.source),
             (
-                _edit(_start(found.assignment), _start(found.value), "with "),
-                _edit(_end(found.value), body, ":"),
-                _edit(_end(last), reset_end, ""),
+                edit_between(node_start(found.assignment), node_start(found.value), "with "),
+                edit_between(node_end(found.value), body, ":"),
+                edit_between(node_end(last), reset_end, ""),
             ),
         ),
     )
 
 
-@dataclass(frozen=True, slots=True)
-class _Position:
-    line: int
-    column: int
-
-
-def _start(node: ast.stmt | ast.expr) -> _Position:
-    return _Position(node.lineno, node.col_offset)
-
-
-def _end(node: ast.stmt | ast.expr) -> _Position:
-    return _Position(node.end_lineno or node.lineno, node.end_col_offset or node.col_offset)
-
-
-def _between(lines: Sequence[bytes], start: _Position, end: _Position) -> str:
+def _between(lines: Sequence[bytes], start: AstPosition, end: AstPosition) -> str:
     covered = list(lines[start.line - 1 : end.line])
     covered[-1] = covered[-1][: end.column]
     covered[0] = covered[0][start.column :]
     return b"".join(covered).decode()
-
-
-def _edit(start: _Position, end: _Position, replacement: str) -> TextEdit:
-    return TextEdit(start.line, start.column + 1, end.line, end.column + 1, replacement)
