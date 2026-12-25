@@ -7,6 +7,7 @@ import platform as platform_module
 import re
 import secrets
 import shutil
+import signal
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- Windows cannot replace the current process; cold cache provisioning runs fixed uv argv.
 import sys
 import time
@@ -28,6 +29,10 @@ _PYTHON_DOWNLOADS: Final = "https://raw.githubusercontent.com/astral-sh/uv/5fa93
 _VERSION: Final = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
 _QUEUE_FULL_EXIT: Final = 75
 _MISSING_TOOLS_EXIT: Final = 69
+_SIGNAL_EXIT_BASE: Final = 128
+_OWN_INTERRUPT_SECONDS: Final = 5
+_INTERRUPT_POLL_SECONDS: Final = 0.5
+_KILLED_EXITS: Final = frozenset({134, 137, 139, 143})
 _TOOLS_ONLY: Final = "--tools-only"
 _TOOL_CHECK_STOP_SECONDS: Final = 2
 _CACHE_SCHEMA: Final = 1
@@ -189,6 +194,69 @@ def execute(exact_command: Sequence[str], environment: Mapping[str, str], *, pla
     )
 
 
+class _SignalRelay:
+    def __init__(self) -> None:
+        self._process: subprocess.Popen[bytes] | None = None
+        self._waiting: list[int] = []
+        self._interrupt_at: float | None = None
+        self.sent: set[int] = set()
+
+    def __call__(self, number: int, _frame: object) -> None:
+        if self._process is None:
+            self._waiting.append(number)
+            return
+        self.sent.add(number)
+        if number == signal.SIGINT:
+            if self._interrupt_at is None:
+                self._interrupt_at = time.monotonic() + _OWN_INTERRUPT_SECONDS
+            return
+        self._process.send_signal(number)
+
+    def attach(self, process: subprocess.Popen[bytes]) -> None:
+        self._process = process
+        for number in self._waiting:
+            self(number, None)
+
+    def wait(self, process: subprocess.Popen[bytes]) -> int:
+        while True:
+            try:
+                return process.wait(timeout=_INTERRUPT_POLL_SECONDS)
+            except subprocess.TimeoutExpired:
+                if self._interrupt_at is not None and time.monotonic() >= self._interrupt_at:
+                    self._interrupt_at = None
+                    process.send_signal(signal.SIGINT)
+
+
+def supervise(exact_command: Sequence[str], environment: Mapping[str, str]) -> NoReturn:
+    if os.name != "posix":
+        execute(exact_command, environment)
+    relay = _SignalRelay()
+    for number in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGALRM):
+        if signal.getsignal(number) is not signal.SIG_IGN:
+            signal.signal(number, relay)
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    process = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed argv; no consumer shell.
+        tuple(exact_command), env=environment, close_fds=False, restore_signals=False
+    )
+    relay.attach(process)
+    status = relay.wait(process)
+    if status >= 0 and status not in _KILLED_EXITS:
+        raise SystemExit(status)
+    ended_by = -status if status < 0 else status - _SIGNAL_EXIT_BASE
+    if ended_by not in relay.sent:
+        cause = "Often the machine ran out of memory. " if ended_by in {signal.SIGKILL, signal.SIGTERM} else ""
+        sys.stderr.write(
+            f"Not checked: the check was killed by {signal.Signals(ended_by).name} before it finished, so your code was "
+            f"not judged and the output above is incomplete. {cause}Run the same command again.\n"
+        )
+        raise SystemExit(_SIGNAL_EXIT_BASE + ended_by)
+    if status >= 0:
+        raise SystemExit(status)
+    signal.signal(ended_by, signal.SIG_DFL)
+    os.kill(os.getpid(), ended_by)
+    raise SystemExit(_SIGNAL_EXIT_BASE + ended_by)
+
+
 def run(arguments: Sequence[str], *, cwd: Path) -> NoReturn:
     parsed = explicit_root(arguments, cwd=cwd)
     explicit = parsed.root
@@ -219,7 +287,7 @@ def run(arguments: Sequence[str], *, cwd: Path) -> NoReturn:
                 check_slot(environment, while_waiting=tool_check),
             ):
                 tool_check.stop()
-                execute(exact_command, environment)
+                supervise(exact_command, environment)
         execute(exact_command, environment)
     except QueueFullError, MissingToolsError:
         raise
