@@ -68,7 +68,7 @@ class RequireExplicitServiceContract(ProjectRule):
             "Executor dispatch requires a directly acquired or uniquely assigned asyncio event loop, or asyncio.to_thread, and an explicit callback argument. Wrapper dispatchers and ambiguous starred arguments are not inferred.",
             "HTTP client construction and request calls require stable native imports and an unescaped local client binding. An awaited typed callback invoked with a locally constructed first-party wrapper also qualifies when its active constructor or entered lifecycle reaches a source-proven native HTTP client factory. This establishes a resource dispatch boundary; the callback's network behavior is not inferred.",
             "First-party wrapper source may be generated, but must belong to the owning distribution or a declared workspace dependency. Unknown third-party wrappers, conditional or decorated lifecycle/helper dispatch, mere construction or cleanup without callback dispatch, mutated or escaped clients, and non-HTTP values abstain.",
-            "A class retaining a psycopg connection, cursor or pool (dataclass field or stored constructor parameter) and calling it from a public operation is a PostgreSQL I/O boundary whatever its name, directory or dataclass decorator; it is reported at warning unless an inherited ABC or Protocol covers those operations. Router, middleware and script modules are excluded.",
+            "A class retaining a psycopg connection, cursor or pool (dataclass field or stored constructor parameter) and calling it, or passing it to an awaited call or a context manager, from a public operation is a PostgreSQL I/O boundary whatever its name, directory or dataclass decorator; it is reported at warning unless an inherited ABC or Protocol covers those operations. Router, middleware and script modules are excluded.",
             "Method signatures are checked by the type checker. This explicit-contract policy has no automatic rewrite; preserve required framework boundaries with a reasoned exact-code exception.",
         ),
         examples={
@@ -273,7 +273,7 @@ def _psycopg_operations(node: ast.ClassDef, context: PythonFileContext) -> froze
         )
     ):
         return frozenset()
-    return operations_for_fields(node, handles, context.imports, context=context)
+    return operations_for_fields(node, handles, context.imports, handed_off=handles, context=context)
 
 
 def psycopg_handle_fields(node: ast.ClassDef, imports: ImportIndex) -> frozenset[str]:
@@ -527,6 +527,7 @@ def operations_for_fields(
     *,
     typed_fields: frozenset[str] | None = None,
     boundary_only: bool = False,
+    handed_off: frozenset[str] = frozenset(),
     context: PythonFileContext | None = None,
 ) -> frozenset[str]:
     if not fields and (context is None or not any(marker in context.source for marker in ("httpx", "Callable"))):
@@ -540,6 +541,7 @@ def operations_for_fields(
             imports,
             typed_fields=fields if typed_fields is None else typed_fields,
             boundary_only=boundary_only,
+            handed_off=handed_off,
             context=context,
         )
         visitor.visit_statements(method.body)
@@ -576,12 +578,14 @@ class _CollaboratorCalls(ast.NodeVisitor):
         *,
         typed_fields: frozenset[str],
         boundary_only: bool,
+        handed_off: frozenset[str],
         context: PythonFileContext | None,
     ) -> None:
         self.fields = fields
         self.typed_fields = typed_fields
         self.imports = imports
         self.boundary_only = boundary_only
+        self.handed_off = handed_off
         self.context = context
         self.found = False
         self.invalidated = False
@@ -644,6 +648,19 @@ class _CollaboratorCalls(ast.NodeVisitor):
             return field in self.typed_fields
         return True
 
+    def _hands_off_field(self, node: ast.expr) -> bool:
+        return isinstance(node, ast.Call) and any(
+            isinstance(argument, ast.Attribute)
+            and isinstance(argument.value, ast.Name)
+            and argument.value.id == "self"
+            and argument.attr in self.handed_off
+            for argument in (*node.args, *(keyword.value for keyword in node.keywords))
+        )
+
+    def visit_Await(self, node: ast.Await) -> None:
+        self.found |= self._hands_off_field(node.value)
+        self.generic_visit(node)
+
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         pass
 
@@ -664,6 +681,7 @@ class _CollaboratorCalls(ast.NodeVisitor):
 
     def visit_With(self, node: ast.With | ast.AsyncWith) -> None:
         for item in node.items:
+            self.found |= self._hands_off_field(item.context_expr)
             self.visit(item.context_expr)
             if item.optional_vars is not None:
                 self.visit(item.optional_vars)

@@ -40803,7 +40803,7 @@
       "optionsSchemaSource": null
     },
     "python:require-explicit-service-contract": {
-      "sourceSha256": "dbf46d30f29021d1d02b17e24a86dca4bbae5a7bc5e714a6d679f63c6d537778",
+      "sourceSha256": "e26bfc75edef3b83d05991925cdc542710bc95e05d23a3823925d93d067e47e9",
       "examples": [
         {
           "expectedCount": 0,
