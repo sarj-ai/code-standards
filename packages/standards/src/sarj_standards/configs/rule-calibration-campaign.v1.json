@@ -4858,9 +4858,9 @@
       "task": "rule-audit/typescript/no-form-get-values-in-render",
       "family": "typescript",
       "ruleId": "no-form-get-values-in-render",
-      "state": "pending",
+      "state": "complete",
       "evidence": "babel-plugin-react-compiler 1.0.0 caches a render-time getValues() of react-hook-form 7.93 on the identity of getValues or the form object, which never changes; a hand-compiled example shows the cached read. One consumer web app has 45 getValues() calls outside tests: 42 in handlers, effects and callbacks stay silent, one sits in a hook that opts out with \"use no memo\", and the remaining 2 are reported, both in one compiled form component. With the compiler on, 7 of that form's 24 existing tests fail on the old file and all pass once the read goes through a hook the compiler skips. Two earlier incidents in the same app had the same cause. Four other consumer repositories and this repository have 0 findings.",
-      "outcome": "Introduce at WARNING without autofix, as every new rule does. Promotion to error follows in a separate change: both findings were true stale reads that tests without the compiler cannot see, no false positive was found, and the consumer is removing both. Forms typed through an alias in a file without a react-hook-form import and helpers called during render remain known false negatives."
+      "outcome": "Promoted from warning to error, without autofix: both findings were true stale reads that tests without the compiler cannot see, no false positive was found, and a warning does not fail a check. The consumer removed both, so a later scan of five consumer repositories and this repository has 0 findings. Forms typed through an alias in a file without a react-hook-form import and helpers called during render remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/no-frontend-comments",
