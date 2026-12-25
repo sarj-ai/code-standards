@@ -35401,7 +35401,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-match-type-dispatch": {
-      "sourceSha256": "7500c167afc330040f772cb4d40e2ff6d533705613c7506477a87c8fb87ff66a",
+      "sourceSha256": "ea41be49b1e709fbe576ce35cf2fffdaee9369f345975184b933ebe332b7ce49",
       "examples": [
         {
           "expectedCount": 0,
@@ -35707,7 +35707,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-match-value-dispatch": {
-      "sourceSha256": "96280955e5a7d66cd6df68093dbfe8d3335a7403c076cfaa37eeaa97e7cd6654",
+      "sourceSha256": "4cb86726f79f57cec91c88a839ff2fd960de53058ffb7b3fd583ce4984d93af6",
       "examples": [
         {
           "expectedCount": 0,

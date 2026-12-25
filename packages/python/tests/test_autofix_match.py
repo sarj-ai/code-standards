@@ -196,6 +196,40 @@ def test_ladders_that_cannot_be_moved_safely_are_left_alone(old: str, new: str) 
     assert _fix(source) == source
 
 
+@pytest.mark.parametrize("first", ["flag", "value is None", "value in seen"])
+@pytest.mark.parametrize("ending", ["", "    else:\n        out = 'other'\n"], ids=["no-else", "else"])
+@pytest.mark.parametrize("rule", [_VALUE, _TYPE])
+def test_a_ladder_that_starts_at_an_elif_stays_in_its_chain(first: str, ending: str, rule: str) -> None:
+    tests = (
+        ("isinstance(value, str)", "isinstance(value, bytes)", "isinstance(value, int)")
+        if rule == _TYPE
+        else ("value == 'a'", "value == 'b'", "value == 'c'")
+    )
+    branches = "".join(f"    elif {test}:\n        out = {index}\n" for index, test in enumerate(tests))
+    source = f"def label(value, flag, seen):\n    out = None\n    if {first}:\n        out = 'first'\n{branches}{ending}    return out\n"
+    assert _fix(source, rule) == source
+
+
+def test_a_suppression_above_a_later_branch_is_left_alone() -> None:
+    source = _LADDER.replace("    elif", "    # noqa: PLR2004\n    elif")
+    assert _fix(source) == source
+
+
+def test_a_generator_and_a_public_function_are_rewritten() -> None:
+    source = dedent("""\
+        def label(value):
+            if isinstance(value, str):
+                yield value
+                return
+            if isinstance(value, bytes):
+                return
+            yield "rest"
+        """)
+    fixed = _fix(source, _TYPE)
+    assert "    match value:\n        case str():\n            yield value\n            return\n" in fixed
+    assert fixed.endswith('        case _:\n            pass\n    yield "rest"\n')
+
+
 def test_tabs_are_left_alone() -> None:
     source = _LADDER.replace("    ", "\t")
     assert _fix(source) == source

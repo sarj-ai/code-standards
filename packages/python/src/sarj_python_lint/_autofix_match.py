@@ -231,10 +231,11 @@ class MatchFixes:
     def _movable(self, ladder: _Ladder, headers: Sequence[_Header], lines: range) -> bool:
         root = ladder.root
         header_lines = {header.line for header in headers}
-        above = self._comments.get(root.lineno - 1)
+        above = [comment for line in header_lines if (comment := self._comments.get(line - 1)) is not None]
         return (
             not self._lines[root.lineno - 1][: root.col_offset].strip(" ")
-            and (above is None or _PRAGMA.search(above.string) is None)
+            and not self._lines[root.lineno - 1].startswith("elif", root.col_offset)
+            and not any(_PRAGMA.search(comment.string) for comment in above)
             and all(
                 block[0].lineno in header_lines or block[0].col_offset == root.col_offset + _STEP
                 for block in ladder.blocks
