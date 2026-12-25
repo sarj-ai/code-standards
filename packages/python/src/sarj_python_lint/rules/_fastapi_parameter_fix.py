@@ -165,10 +165,10 @@ class ParameterFixes:
         module, _, name = qualified.rpartition(".")
         if module not in _MARKER_MODULES or name not in _FIELDS | _DEPENDENCIES:
             return None
-        return _Marker(name, node) if name == "Path" or not self._in_a_path(parameter) else None
+        return _Marker(name, node) if name == "Path" or not self._in_a_path(parameter.arg) else None
 
-    def _in_a_path(self, parameter: ast.arg) -> bool:
-        return any(route.path is not None and parameter.arg in path_parameters(route.path) for route in self._routes)
+    def _in_a_path(self, name: str) -> bool:
+        return any(route.path is not None and name in path_parameters(route.path) for route in self._routes)
 
     def _split(self, parameter: ast.arg, marker: _Marker, annotation: ast.expr) -> _Split | None:
         call = marker.call
@@ -192,12 +192,15 @@ class ParameterFixes:
         if marker.name in _BODY_FIELDS and any(route.method in _BODYLESS_METHODS for route in self._routes):
             return False
         if marker.name != "Path":
-            return True
+            return all(self._separate_alias(item.value) for item in marker.call.keywords if item.arg == "alias")
         return (
             self._in_every_path(parameter)
             and not _accepts(annotation, None)
             and not any(keyword.arg in {"alias", "validation_alias"} for keyword in marker.call.keywords)
         )
+
+    def _separate_alias(self, alias: ast.expr) -> bool:
+        return isinstance(alias, ast.Constant) and isinstance(alias.value, str) and not self._in_a_path(alias.value)
 
     def _metadata(
         self, call: ast.Call, args: Sequence[ast.expr], keywords: Sequence[ast.keyword], default: ast.expr | None

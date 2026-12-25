@@ -46,6 +46,11 @@ def test_markers_move_into_annotated(subtests: pytest.Subtests) -> None:
             'a: Annotated[str, Query(description="ü")] = "é", b: Annotated[str, Query()] = "ö"',
         ),
         (
+            "literal-alias",
+            'a: str | None = Header(None, alias="X-Trace")',
+            'a: Annotated[str | None, Header(alias="X-Trace")] = None',
+        ),
+        (
             "several-lines",
             "\n    a: str | None = Header(\n        None,\n        max_length=LIMIT,\n    ),\n",
             "\n    a: Annotated[str | None, Header(max_length=LIMIT)] = None,\n",
@@ -90,6 +95,8 @@ def test_unproven_parameters_stay(subtests: pytest.Subtests) -> None:
         ("parenthesized-default", "a: int = (Query(1))"),
         ("parenthesized-type", "a: (int) = Query(1)"),
         ("dependency-on-a-path-name", "call_id: UUID = Depends(get_service)"),
+        ("alias-from-a-constant", "a: str | None = Header(None, alias=LIMIT)"),
+        ("alias-of-a-path-name", "a: str | None = Header(None, alias='call_id')"),
         ("nullable-path", "call_id: str | None"),
         ("path-marker-outside-the-route", "a: str = Path(...)"),
         ("schema-erasing-type", "a: dict[str, str] = Body(...)"),
