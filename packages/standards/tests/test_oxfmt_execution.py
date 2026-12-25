@@ -278,6 +278,29 @@ def test_files_that_the_repository_config_includes_still_need_the_formatter(tmp_
     assert [issue.kind for report in reports for issue in report.issues] == ["missing-dependency"]
 
 
+def test_changed_formatter_settings_still_need_the_formatter(tmp_path: Path) -> None:
+    _policy_project(tmp_path, ["**/*"])
+    settings = (tmp_path / "oxfmt.config.mts", tmp_path / "oxfmt.strict.mts")
+
+    assert oxfmt.formattable([*settings, tmp_path / "docs.yml"], tmp_path) == settings
+
+
+def test_settings_that_are_not_utf8_still_need_the_formatter(tmp_path: Path) -> None:
+    _policy_project(tmp_path, ["**/*"])
+    config = tmp_path / "oxfmt.config.mts"
+    config.write_bytes(config.read_bytes() + b"// \xe9\n")
+
+    assert oxfmt.formattable([tmp_path / "docs.yml"], tmp_path) == (tmp_path / "docs.yml",)
+
+
+def test_a_path_through_an_ignored_folder_is_still_formatted(tmp_path: Path) -> None:
+    _policy_project(tmp_path, ["**/*", "!src/**"])
+
+    [command] = lifecycle.oxfmt_write_commands(tmp_path, ["docs/../src/a.ts"])
+
+    assert command.argv[-1] == "src/a.ts"
+
+
 @pytest.mark.parametrize(
     ("entrypoint", "policy_suffix"),
     [
@@ -286,6 +309,7 @@ def test_files_that_the_repository_config_includes_still_need_the_formatter(tmp_
         ('export default createConfig({ ignorePatterns: ["**/*", ...more] });', ""),
         ("export default createConfig({ ignorePatterns: [\"**/*\", '!d\\\\ocs.yml'] });", ""),
         ('export default createConfig({ ignorePatterns: ["docs/**"] });', ""),
+        ('export default createConfig({ ignorePatterns: ["**/*", 1] });', ""),
         ("export default createConfig();", ""),
     ],
 )

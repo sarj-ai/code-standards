@@ -440,7 +440,7 @@ def oxfmt_write_commands(root: Path, paths: Sequence[str]) -> list[Command]:
     for path in paths:
         project = oxfmt.project_for(Path(path), root)
         if project is not None:
-            projects.setdefault(project, []).append(root.resolve() / path)
+            projects.setdefault(project, []).append(Path(os.path.normpath(root.resolve() / path)))
     return [
         oxfmt.write_command([str(path) for path in scoped], project=project, root=root)
         for project, candidates in sorted(projects.items())

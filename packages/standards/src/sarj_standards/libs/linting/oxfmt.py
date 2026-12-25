@@ -241,14 +241,15 @@ def _reincluded_patterns(project: Path) -> tuple[str, ...] | None:
     entrypoint = project / OXFMT_ENTRYPOINT
     if config_path(project) != entrypoint or not _uses_the_shipped_policy(project):
         return None
-    literal = _entrypoint_literal(entrypoint)
-    if literal is None or "\\" in literal:
-        return None
     try:
-        options = _static_options(literal)
+        literal = _entrypoint_literal(entrypoint)
+        options = None if literal is None or "\\" in literal else _static_options(literal)
     except SyntaxError, ValueError:
         return None
-    patterns = _strings(options.get("ignorePatterns")) if isinstance(options, dict) else []
+    declared = options.get("ignorePatterns") if isinstance(options, dict) else None
+    patterns = _strings(declared)
+    if not isinstance(declared, list) or len(patterns) != len(declared):
+        return None
     ignoring_everything = [index for index, pattern in enumerate(patterns) if pattern in _IGNORES_EVERY_FILE]
     if not ignoring_everything:
         return None
@@ -267,7 +268,7 @@ def _uses_the_shipped_policy(project: Path) -> bool:
 
 
 def _may_be_reincluded(path: Path, project: Path, patterns: Sequence[str]) -> bool:
-    if not path.is_relative_to(project):
+    if not path.is_relative_to(project) or path in {project / OXFMT_ENTRYPOINT, project / _POLICY_NAME}:
         return True
     parts = tuple(part.casefold() for part in path.relative_to(project).parts)
     return any(_may_match(parts, pattern.casefold()) for pattern in patterns)
