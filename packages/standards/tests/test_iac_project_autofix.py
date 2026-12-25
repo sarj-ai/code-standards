@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 
 import pytest
+from sarj_iac_lint.terraform import terraform_blocks
 
 from sarj_standards.cli.main import main
 from sarj_standards.libs.adoption import manifest, transaction
@@ -187,7 +188,10 @@ def test_a_contracted_validation_moves_and_keeps_its_contract(tmp_path: Path, *,
     assert not guarded.read_text()
     assert fixture.target.read_text().endswith(f"\n\n{guard}")
     _git(tmp_path, "add", ".")
-    assert CoreIAC(tmp_path, staged=staged).prepare() is not None
+    contracts = CoreIAC(tmp_path, staged=staged).prepare()
+    moved = terraform_blocks(fixture.target, fixture.target.read_text())[-1]
+    assert contracts is not None
+    assert contracts.accepts(fixture.target, moved, moved.blocks[0])
     assert autofix.fix_paths(tmp_path, files, staged=staged) == ()
 
 

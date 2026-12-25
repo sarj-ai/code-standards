@@ -173,6 +173,10 @@ def test_source_observation_functions_prevent_movement(subtests: pytest.Subtests
         'file("${path.module}/lists/${var.group}/../../${var.name}")',
         'file("${path.root}/${var.group}/${var.name}")',
         'templatefile("${path.module}/lists/${var.name}", {})',
+        '[for name in ["app.py", "../main.tf"] : filemd5("${path.module}/lists/${name}")]',
+        '[for name in fileset("${path.module}/lists", "../*.tf") : filemd5("${path.module}/lists/${name}")]',
+        'file("${path.module}/lists/${var.own ? "../main.tf" : "a.txt"}")',
+        '{ up = "../main.tf", text = file("${path.module}/lists/${local.nested}") }',
     ]:
         with subtests.test(value=value):
             sources = _sources() | {Path("locals.tf"): f"locals {{ observed = {value} }}\n"}

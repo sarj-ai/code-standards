@@ -1,6 +1,7 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import partial
 from itertools import takewhile
 import re
 from types import MappingProxyType
@@ -47,6 +48,8 @@ _SOURCE_READS = frozenset(
 _TARGETS: Final[Mapping[str, str]] = {"variable": "variables.tf", "output": "outputs.tf"}
 _NOTHING_HELD: Final[Mapping[Path, Collection[int]]] = MappingProxyType({})
 _MODULE_FOLDERS = frozenset({"${path.module}", "${path.root}"})
+_CLIMB = re.compile(r"(?<![\w.])\.\.(?![\w.])")
+_FOLDER_CLIMB = re.compile(r"\$\{path\.(?:module|root)\}(?:/\.\.)+(?=/)")
 _SECTION_LINE = re.compile(r"([^\w\s])\1{2,}|[\u2500-\u257f]{2,}|^\W*[-=~*_]{2,}\W*$", re.MULTILINE)
 _TEMPLATE_READ = re.compile(rf"\b(?:{'|'.join(sorted(_SOURCE_READS))}|provider)\b")
 
@@ -383,7 +386,7 @@ def _append_blocks(content: str, bodies: Sequence[str], newline: str) -> str:
 
 
 def observes_source(parsed: Mapping[Path, tuple[Block, ...]]) -> bool:
-    return _observes(parsed, _may_read_terraform)
+    return _observes(parsed, partial(_may_read_terraform, climbs=_climbs(parsed)))
 
 
 def reads_files(parsed: Mapping[Path, tuple[Block, ...]]) -> bool:
@@ -400,6 +403,20 @@ def _observes(parsed: Mapping[Path, tuple[Block, ...]], matters: Callable[[_File
             matters(_with_local_texts(read, texts), module)
             for attribute in block.attributes
             for read in _file_reads(attribute.value)
+        ):
+            return True
+    return False
+
+
+def _climbs(parsed: Mapping[Path, tuple[Block, ...]]) -> bool:
+    pending = [block for blocks in parsed.values() for block in blocks]
+    while pending:
+        block = pending.pop()
+        pending.extend(block.blocks)
+        if any(
+            _CLIMB.search(_FOLDER_CLIMB.sub("", attribute.value))
+            for attribute in block.attributes
+            if (block.type, attribute.name) != ("module", "source")
         ):
             return True
     return False
@@ -445,11 +462,11 @@ def _file_reads(value: str) -> Iterator[_FileRead]:
                 yield _FileRead(part, parts[index + 2] if literal else None)
 
 
-def _may_read_terraform(read: _FileRead, module: Path) -> bool:
+def _may_read_terraform(read: _FileRead, module: Path, *, climbs: bool) -> bool:
     if (
         read.argument is None
         or _links_to_terraform(module)
-        or (not _names_other_file(read.argument) and not _names_other_folder(read.argument, module))
+        or (not _names_other_file(read.argument) and (climbs or not _names_other_folder(read.argument, module)))
     ):
         return True
     location = _module_file(read.argument, module)
