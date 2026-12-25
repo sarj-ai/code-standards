@@ -12747,7 +12747,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-silent-zod-recovery": {
-      "sourceSha256": "2f1e92200939d993d71f2fd10965e2866b2c6ab4ab645bbd1d1573dcb87ca185",
+      "sourceSha256": "b4599363957f677d0d2b16231d6fccf0c3cc1748a09452e48f372fa4d2c24c2c",
       "examples": [
         {
           "expectedCount": 1,

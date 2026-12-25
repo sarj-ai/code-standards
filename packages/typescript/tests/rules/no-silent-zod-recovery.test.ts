@@ -3,7 +3,7 @@ import { NO_SILENT_ZOD_RECOVERY_DOCUMENTATION as DOCS } from "../../src/docs/no-
 import rule from "../../src/rules/no-silent-zod-recovery.js";
 import { ruleTester } from "./_tester.js";
 
-const [typedRows, droppedRows, configCatch] = DOCS.examples;
+const [typedRows, droppedRows, emptiedList, configCatch] = DOCS.examples;
 
 ruleTester().run("no-silent-zod-recovery", rule, {
   valid: [
@@ -13,6 +13,13 @@ ruleTester().run("no-silent-zod-recovery", rule, {
     "import { z } from 'zod'; const Rows = z.array(Row).transform((rows) => rows.flatMap((row) => (Row.safeParse(row).success ? [row] : [])));",
     "import { z } from 'zod'; const Rows = z.array(Row).transform((rows) => rows.filter((row) => Row.safeParse(row).success));",
     { filename: "src/settings.ts", code: "export const load = () => fetch(url).catch(() => null);" },
+    { filename: "src/routes/list.tsx", code: "import { z } from 'zod'; export const Search = z.object({ tags: z.array(z.string()).catch([]) });" },
+    "import { z } from 'zod'; const Rows = z.array(z.object({ id: z.string() })).catch((context) => { report(context.issues); return []; });",
+    "import { z } from 'zod'; import { Row } from './row'; const Rows = z.array(Row).catch([]);",
+    "import { z } from 'zod'; const Rows = z.array(z.object({ id: z.string() })).default([]);",
+    "import { z } from 'zod'; const Rows = z.array(z.object({ id: z.string() }).keyof()).catch([]);",
+    "import { z } from 'zod'; const { element } = z.object({ id: z.string() }); const Rows = z.array(element).catch([]);",
+    "import { z } from 'zod'; const Row = z.object({ id: z.string() }); const loaded = load(Row).catch([]);",
     { filename: "src/batches.test.ts", code: droppedRows.files[0].source },
     "import { z } from 'zod'; const Rows = z.array(z.unknown()).transform((rows) => rows.flatMap((row) => { const p = Row.safeParse(row); if (p.success) return [p.data]; report('skipped invalid row', { issues: p.error.issues }); return []; }));",
     { filename: "src/client.ts", code: "import { z } from 'zod'; const ApiError = z.object({ error: z.string() }).catch({ error: '' }); export const read = (body) => ApiError.parse(body); export const url = process.env.API_URL;" },
@@ -22,6 +29,16 @@ ruleTester().run("no-silent-zod-recovery", rule, {
   ],
   invalid: [
     { code: droppedRows.files[0].source, errors: [{ messageId: "droppedRows" }] },
+    { code: emptiedList.files[0].source, errors: [{ messageId: "droppedList" }] },
+    {
+      code: "import { z } from 'zod'; const Rows = z.array(z.looseObject({ id: z.string() })).nullish().catch(() => []);",
+      errors: [{ messageId: "droppedList" }],
+    },
+    {
+      filename: "src/settings.ts",
+      code: "import { z } from 'zod'; const Row = z.strictObject({ id: z.string() }); const Rows = z.array(Row).catch([]);",
+      errors: [{ messageId: "droppedList" }],
+    },
     { filename: "src/settings.ts", code: configCatch.files[0].source, errors: [{ messageId: "configCatch" }] },
     {
       code: "import { z } from 'zod'; const Flags = z.array(z.unknown()).catch([]).transform((entries) => entries.flatMap((entry) => { const parsed = Flag.safeParse(entry); if (parsed.success) return [parsed.data]; return []; }));",

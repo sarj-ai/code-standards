@@ -2,19 +2,22 @@
  * @fileoverview no-silent-zod-recovery — a schema must not hide a parse failure behind a legal value.
  *
  * `z.array(z.unknown())` whose rows are `flatMap`ped through `X.safeParse` with failures mapped to `[]`
- * drops rows the producer sent, and `.catch(value)` on a configuration schema turns a mistyped
- * environment value into the fallback. A callback that reads the parse error is not silent.
+ * drops rows the producer sent, `.catch([])` on a list of object rows empties the list for one invalid
+ * row, and `.catch(value)` on a configuration schema turns a mistyped environment value into the
+ * fallback. A callback that reads the parse error is not silent.
  */
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { ZOD_PARSE_METHODS, ZOD_STANDALONE_PARSE_FUNCTIONS, zodFactory, zodSchemaChain } from "./_zod-schema.js";
 
 const NAME = "no-silent-zod-recovery";
 const CONFIG_FILE = /(?:^|[/\\_.-])(?:env|config)\.[cm]?[jt]sx?$/u;
+const OBJECT_ROW_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
 const UNTYPED_ROW_FACTORIES: ReadonlySet<string> = new Set(["unknown", "any", "json"]);
 
 function findNode(root: Node, predicate: (node: Node) => boolean): Node | null {
@@ -106,6 +109,24 @@ function isStaticFallback(argument: ESTree.Expression | ESTree.SpreadElement | u
   return fallback.type !== "ArrowFunctionExpression" && fallback.type !== "FunctionExpression";
 }
 
+/** `z.array(z.object({…})).catch([])`: the first invalid row replaces every valid one with nothing. */
+function catchesObjectRowList(callee: ESTree.MemberExpression, fallback: Node | undefined, source: Readonly<SourceCode>): boolean {
+  if (getPropertyName(callee) !== "catch" || !returnsEmptyArray(fallback)) return false;
+  const list = zodSchemaChain(callee.object, source);
+  if (list?.factory !== "array") return false;
+  const [element] = list.base.arguments;
+  if (element === undefined || element.type === "SpreadElement") return false;
+  const schema = unwrapExpression(element);
+  const row = zodSchemaChain(schema.type === "Identifier" ? stableConstInitializer(source, schema)?.value ?? schema : schema, source);
+  return row !== null && OBJECT_ROW_FACTORIES.has(row.factory) && !row.methods.some(({ name }) => name === "keyof" || name === "catch");
+}
+
+function returnsEmptyArray(fallback: Node | undefined): boolean {
+  if (fallback === undefined) return false;
+  const value = unwrapExpression(fallback);
+  return isEmptyArray(value.type === "ArrowFunctionExpression" ? value.body : value);
+}
+
 function isTopLevelStaticCatch(node: ESTree.CallExpression, source: Readonly<SourceCode>): boolean {
   const [schemaArg, fallbackArg] = node.arguments;
   return (
@@ -154,6 +175,7 @@ export default defineRule({
     schema: [],
     messages: {
       droppedRows: "Rows that fail this safeParse vanish from the list, so a producer change hides real records. Log the id and issues of each dropped row, or parse with `z.array(RowSchema)` if one bad row should fail the whole list.",
+      droppedList: "One invalid row makes this `.catch([])` replace the whole list with an empty one, so real records look absent. Log the issues in a `.catch` callback, or remove the catch if one bad row should fail the parse; keep `.default([])` if the field can be missing.",
       configCatch: "`.catch(…)` turns a mistyped configuration value into the fallback. Remove the catch so the settings parse fails on an invalid value. Check deployed values first, including empty ones, or log the issues in a `.catch` callback.",
     },
   },
@@ -187,6 +209,10 @@ export default defineRule({
           const schema = transformedSchema(node, context.sourceCode);
           const rows = schema === null ? null : findNode(schema, (child) => isUnknownArray(child, context.sourceCode));
           if (rows !== null) context.report({ node: rows, messageId: "droppedRows" });
+          return;
+        }
+        if (catchesObjectRowList(callee, argument, context.sourceCode)) {
+          context.report({ node: callee.property, messageId: "droppedList" });
           return;
         }
         if (
