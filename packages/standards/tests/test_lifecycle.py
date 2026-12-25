@@ -273,6 +273,21 @@ def test_selected_ruff_fixes_execute_with_fallback_per_file_ignores(tmp_path: Pa
     assert source.read_text(encoding="utf-8") == original
 
 
+@pytest.mark.parametrize(("configured", "expected"), [({}, "8"), ({"MISE_HTTP_RETRIES": "0"}, "0")])
+def test_tool_installs_outlast_a_short_download_outage_unless_configured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: dict[str, str], expected: str
+) -> None:
+    mise = _write(tmp_path / "bin/mise", '#!/bin/sh\nprintf "%s" "$MISE_HTTP_RETRIES" > retries\n')
+    mise.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{mise.parent}:/usr/bin:/bin")
+    monkeypatch.delenv("MISE_HTTP_RETRIES", raising=False)
+    for name, value in configured.items():
+        monkeypatch.setenv(name, value)
+
+    assert lifecycle.execute((lifecycle.Command("Pinned native DevOps tools", ("mise", "install"), tmp_path),)) == 0
+    assert (tmp_path / "retries").read_text(encoding="utf-8") == expected
+
+
 def test_selected_ruff_formatter_executes_with_fallback_line_length(tmp_path: Path) -> None:
     _ruff_fallback_project(tmp_path)
     source = tmp_path / "values.py"
