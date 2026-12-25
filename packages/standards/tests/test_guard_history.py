@@ -8,7 +8,7 @@ import pytest
 from sarj_standards.api import Standards
 from sarj_standards.libs.adoption.manifest import Manifest, load
 from sarj_standards.libs.diagnostics.unfinished import unfinished_steps_text
-from sarj_standards.libs.linting import needed_tools
+from sarj_standards.libs.linting import autofix, needed_tools
 from sarj_standards.libs.linting.guard_history import UndownloadedHistory, undownloaded_history
 from sarj_standards.libs.linting.iac_guard_contracts import CONTRACT_PATH, CoreIAC
 
@@ -124,6 +124,21 @@ def test_a_check_keeps_its_findings_and_names_the_download(tmp_path: Path) -> No
     repaired = Standards(clone).analyze(["bad.py"], staged=True)
     assert "guard-contract-failure" not in {issue.kind for issue in repaired.issues}
     assert "Terraform guards" not in unfinished_steps_text(repaired)
+
+
+def test_a_terraform_commit_names_the_download_instead_of_failing_its_fixes(tmp_path: Path) -> None:
+    clone = _grown_partial_clone(tmp_path)
+    before = (clone / "main.tf").read_bytes()
+
+    with pytest.raises(ValueError, match="Terraform guards were not judged") as stopped:
+        autofix.run(clone, [str(clone / "main.tf")], trusted=False, typescript=False)
+
+    assert (clone / "main.tf").read_bytes() == before
+    subprocess.run(("sh", "-c", str(stopped.value).splitlines()[-1]), cwd=clone, check=True)
+    assert autofix.run(clone, [str(clone / "main.tf")], trusted=False, typescript=False).status == 0
+    (clone / "main.tf").write_text(_GUARDED.replace("var.approved", "true") + _GREW)
+    with pytest.raises(ValueError, match="new or changed Terraform guard contract"):
+        autofix.run(clone, [str(clone / "main.tf")], trusted=False, typescript=False)
 
 
 def test_a_waiting_check_lists_the_download(tmp_path: Path) -> None:

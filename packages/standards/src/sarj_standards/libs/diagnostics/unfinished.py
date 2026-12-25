@@ -47,11 +47,7 @@ def _undownloaded_history_text(report: AnalysisReport) -> str:
         return ""
     if (history := undownloaded_history(report.root, adopted, staged=False)) is None:
         return ""
-    return (
-        f"code-standards: the Terraform guards were not judged: this partial clone lacks at least {history.count} older "
-        "file version(s) they are compared with. Download all older .tf versions once, then run the same command again:\n"
-        f"  {history.download}\n"
-    )
+    return f"code-standards: {history.explanation}\n"
 
 
 def _cause(issue: ExecutionIssue) -> str:

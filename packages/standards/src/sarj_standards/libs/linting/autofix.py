@@ -653,7 +653,14 @@ def _selected_rules(policy: Policy, engine: _Engine, path: Path, *, guarded: boo
 def _guarded_repository(root: Path, *, staged: bool) -> bool:
     from .iac_guard_contracts import CoreIAC  # ruff: ignore[import-outside-top-level] -- validate existing safeguard provenance before selecting any guard-removal fix.
 
-    return CoreIAC(root, staged=staged).prepare() is not None
+    try:
+        return CoreIAC(root, staged=staged).prepare() is not None
+    except ValueError as exc:
+        from .guard_history import undownloaded_history  # ruff: ignore[import-outside-top-level] -- only a failed guard proof asks what this clone lacks.
+
+        if (history := undownloaded_history(root, manifest.load(root), staged=staged)) is None:
+            raise
+        raise ValueError(history.explanation) from exc
 
 
 def _declaration_inputs(
