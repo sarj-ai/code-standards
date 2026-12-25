@@ -18,6 +18,9 @@ ruleTester({ lang: "tsx" }).run(RULE_NAME, rule, {
     { name: "accepts getBy when an attribute of the found element is absent", code: test('expect(screen.getByText("Case").getAttribute("dir")).toBeNull();') },
     { name: "accepts getBy when the read goes through a type assertion", code: test('expect((screen.getByText("Case") as HTMLElement).closest("a")).toBeNull();') },
     { name: "accepts getBy when the read goes through a non-null assertion", code: test('expect(screen.getByText("Case")!.closest("a")).toBeNull();') },
+    { name: "accepts getAllBy when the assertion reads from one found element", code: test('expect(screen.getAllByRole("row")[0]!.closest("a")).toBeNull();') },
+    { name: "accepts getAllBy when the element is picked with at()", code: test('expect(screen.getAllByRole("row").at(0)?.closest("a")).toBeNull();') },
+    { name: "accepts getBy when the member is read by its string name", code: test('expect(screen.getByText("Case")["ariaLabel"]).toBeNull();') },
     { name: "accepts queryBy for an absent element", code: test('expect(screen.queryByRole("button")).toBeNull();') },
     { name: "accepts getBy for a present element", code: test('expect(screen.getByRole("button")).toBeTruthy();') },
   ],
@@ -32,6 +35,18 @@ ruleTester({ lang: "tsx" }).run(RULE_NAME, rule, {
       name: "reports getAllBy when an indexed element must be absent",
       code: test('expect(screen.getAllByRole("button")[0]).toBeNull();'),
       output: test('expect(screen.queryAllByRole("button")[0]).toBeNull();'),
+      errors: [{ messageId: "wrongAbsenceQuery" }],
+    },
+    {
+      name: "reports getAllBy when the list itself must be empty",
+      code: test('expect(screen.getAllByRole("button").length).toBeFalsy();'),
+      output: test('expect(screen.queryAllByRole("button").length).toBeFalsy();'),
+      errors: [{ messageId: "wrongAbsenceQuery" }],
+    },
+    {
+      name: "reports getAllBy when an element picked with at() must be absent",
+      code: test('expect(screen.getAllByRole("button").at(0)).toBeNull();'),
+      output: test('expect(screen.queryAllByRole("button").at(0)).toBeNull();'),
       errors: [{ messageId: "wrongAbsenceQuery" }],
     },
     {

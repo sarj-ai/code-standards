@@ -18,16 +18,30 @@ export function localPresenceQueries(rule: CreateRule): CreateRule {
   };
 }
 
-const TYPE_WRAPPERS: ReadonlySet<string> = new Set(["TSAsExpression", "TSNonNullExpression", "TSSatisfiesExpression", "ChainExpression"]);
+const TYPE_WRAPPERS: ReadonlySet<string> =
+  new Set(["TSAsExpression", "TSNonNullExpression", "TSSatisfiesExpression", "TSTypeAssertion", "ChainExpression"]);
 
-/** `getAllBy*(...)[0]` still names the element, so only a named member counts as a read from it. */
+type Access = { readonly kind: "index" | "name"; readonly node: Node } | null;
+
+/** A named member of the found element is read. `getAllBy*` first has to pick one element, by index or `.at()`. */
 function readsFromResult(query: Node): boolean {
   let callee = query;
   while (callee.parent?.type === "MemberExpression" && callee.parent.property === callee) callee = callee.parent;
   const call = callee.parent;
-  if (call?.type !== "CallExpression" || call.callee !== callee) return false;
-  let result: Node = call;
+  if (call?.type !== "CallExpression" || call.callee !== callee || query.type !== "Identifier") return false;
+  let access = nextAccess(call);
+  if (query.name.includes("AllBy")) access = access?.kind === "index" ? nextAccess(access.node) : null;
+  return access?.kind === "name";
+}
+
+function nextAccess(value: Node): Access {
+  let result = value;
   while (TYPE_WRAPPERS.has(result.parent?.type ?? "")) result = result.parent!;
-  const read = result.parent;
-  return read?.type === "MemberExpression" && read.object === result && !read.computed;
+  const member = result.parent;
+  if (member?.type !== "MemberExpression" || member.object !== result) return null;
+  if (member.computed) return { kind: member.property.type === "Literal" && typeof member.property.value === "string" ? "name" : "index", node: member };
+  const at = member.parent;
+  return member.property.type === "Identifier" && member.property.name === "at" && at.type === "CallExpression" && at.callee === member
+    ? { kind: "index", node: at }
+    : { kind: "name", node: member };
 }
