@@ -994,6 +994,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-deprecated-kubernetes-resource-name": {
+      "sourceSha256": "6f43ed4b53d24ee2965a7caf14a1734d8809b9ed234ea144644d85c4630282e2",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_service\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    selector = { app = \"api\" }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "unversioned-service",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A Service uses the deprecated name"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_service_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    selector = { app = \"api\" }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "versioned-service",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The Service names its API version"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-duplicate-deployment-literal": {
       "sourceSha256": "57eb00109556e902b32b5ab2aa805a91c668764fc3611c3c706dc926d0a9613a",
       "examples": [
