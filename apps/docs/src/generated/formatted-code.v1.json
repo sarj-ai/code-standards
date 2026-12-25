@@ -39211,7 +39211,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-shared-nonempty-str": {
-      "sourceSha256": "6abee83c305af97fa9b6db4f56255c7b0501fb15d7b45091a484b12a3a310276",
+      "sourceSha256": "4c9522264082e80ee19f04427fcb22d3da748212ca8bb4d0321648c8b1fa9358",
       "examples": [
         {
           "expectedCount": 1,
