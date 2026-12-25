@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 
 PATH = ".repo-standards/baseline.json"
+NEXT_PATH = ".repo-standards/next-baseline.json"
 _COMPATIBLE_TRANSITIONS = frozenset(
     {
         (18, 19),
@@ -59,7 +60,27 @@ _TYPED_TOOLING_POLICY = 36
 
 
 def read_optional(root: Path) -> bytes | None:
-    path = root / PATH
+    return _read_regular(root / PATH)
+
+
+def read_next(root: Path) -> bytes | None:
+    return _read_regular(root / NEXT_PATH)
+
+
+def upgrade_source(recorded: bytes | None, reviewed: bytes | None, *, target_policy_version: int) -> bytes | None:
+    if reviewed is None:
+        return recorded
+    upcoming = parse_baseline_bytes(reviewed)
+    if upcoming.policy_version > target_policy_version:
+        return recorded
+    if recorded is None:
+        return reviewed
+    current = parse_baseline_bytes(recorded)
+    newer = upcoming.policy_version > current.policy_version
+    return reviewed if newer and upcoming.include_warnings is current.include_warnings else recorded
+
+
+def _read_regular(path: Path) -> bytes | None:
     if not path.exists() and not path.is_symlink():
         return None
     if is_link_like(path) or not path.is_file():
@@ -68,11 +89,12 @@ def read_optional(root: Path) -> bytes | None:
     return path.read_bytes()
 
 
-def compatible_policy_change(root: Path, before: bytes, after: bytes) -> bool:
+def compatible_policy_change(root: Path, before: bytes | None, after: bytes, *, reviewed: bytes | None = None) -> bool:
     try:
         configured = (root / ".repo-standards/repository.toml").read_bytes()
         target = parse_baseline_bytes(after).policy_version
-        return after == migrate(before, configured, target_policy_version=target, root=root)
+        source = upgrade_source(before, reviewed, target_policy_version=target)
+        return source is not None and after == migrate(source, configured, target_policy_version=target, root=root)
     except OSError, TypeError, ValueError:
         return False
 

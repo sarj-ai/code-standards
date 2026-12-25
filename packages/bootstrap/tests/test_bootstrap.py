@@ -110,8 +110,8 @@ def test_execs_exact_bundle_and_preserves_environment(
         message = "exec sentinel"
         raise RuntimeError(message)
 
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- the real boundary replaces the current process.
-        bootstrap, "execute", fake_execute
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- the real boundary starts the pinned release.
+        bootstrap, "supervise", fake_execute
     )
 
     with pytest.raises(RuntimeError, match="exec sentinel"):

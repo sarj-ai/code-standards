@@ -41,8 +41,18 @@ def annotation_fix(
     return (Fix(title, AutofixPolicy.SUGGESTION, python_source_hash(context.source), edits),)
 
 
+def following_name(names: Sequence[ast.alias], symbol: str) -> ast.alias | None:
+    return next((alias for alias in names if _import_order(alias.name) > _import_order(symbol)), None)
+
+
+def _import_order(name: str) -> str:
+    if len(name) > 1 and name.isupper():
+        return f"0{name}"
+    return f"1{name}" if name[:1].isupper() else f"2{name}"
+
+
 def import_edit(names: Sequence[ast.alias], symbol: str) -> TextEdit:
-    if (following := next((alias for alias in names if alias.name > symbol), None)) is not None:
+    if (following := following_name(names, symbol)) is not None:
         point = _Point(following.lineno, following.col_offset + 1)
         return _span(point, point, f"{symbol}, ")
     *_, last = names

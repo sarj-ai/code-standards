@@ -169,10 +169,11 @@ class PreferLiteralMappingValue(Rule):
         reported: set[str] = set()
         for node, mapping in lookups.items():
             name = mapping.node.id
-            if name in reported or context.suppressions.is_suppressed(mapping.node.lineno, self.code):
-                continue
-            sink = sinks.closed_sink(node)
-            if sink is None:
+            if (
+                name in reported
+                or context.suppressions.is_suppressed(mapping.node.lineno, self.code)
+                or (sink := sinks.closed_sink(node)) is None
+            ):
                 continue
             reported.add(name)
             values = sorted(mapping.values)
@@ -219,9 +220,14 @@ def _declared_mapping(statement: ast.stmt) -> _Mapping | None:
             return None
     if display is None or None in display.keys:
         return None
+    values = fixed_tokens(display)
+    return _Mapping(target, values) if values else None
+
+
+def fixed_tokens(display: ast.Dict) -> frozenset[str]:
     tokens = [_token(item) for item in display.values]
     values = frozenset(token for token in tokens if token is not None)
-    return _Mapping(target, values) if len(values) >= _MIN_VALUES and None not in tokens else None
+    return values if len(values) >= _MIN_VALUES and None not in tokens else frozenset()
 
 
 def _str_value_type(annotation: ast.expr) -> bool:

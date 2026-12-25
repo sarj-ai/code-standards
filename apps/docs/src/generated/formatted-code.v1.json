@@ -34777,7 +34777,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-immutable-module-constant": {
-      "sourceSha256": "a6ca78fc5a26e62db032c1372ee2189d1b797fe75ec9aaac94c292e87c249769",
+      "sourceSha256": "f245587d258bb72137f2b1f887abc03db4312e9c12f3c21ff92281810c3d110f",
       "examples": [
         {
           "expectedCount": 1,
@@ -37958,7 +37958,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-read-only-mapping-constant": {
-      "sourceSha256": "24dfd8758e5b6d37ea56ebed41add9bf0f04e1a4a71e400a708863a1f80667c9",
+      "sourceSha256": "3318c6823e85914fa33a97dbcc8d9d353271123c2d50700c01edb97cdc59fede",
       "examples": [
         {
           "expectedCount": 0,
