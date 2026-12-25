@@ -45303,7 +45303,7 @@
       "optionsSchemaSource": null
     },
     "sql:prefer-uuidv7-default": {
-      "sourceSha256": "56a79e891d0bdf5e2a31a7958491edd9e3709a4fd23439196328110d9f731194",
+      "sourceSha256": "a3175f51b9ea4c126143f369f3316db0110c00a7068125e078e1f4d327dd860a",
       "examples": [
         {
           "expectedCount": 1,

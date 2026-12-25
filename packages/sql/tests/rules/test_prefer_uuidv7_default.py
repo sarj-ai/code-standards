@@ -190,3 +190,123 @@ def test_existing_random_uuid_message_is_preserved() -> None:
         "Random keys scatter inserts across every B-tree leaf page; UUIDv7 is "
         "time-ordered, so inserts append to the index's right edge."
     )
+
+
+def test_flags_postgres_18_uuidv4() -> None:
+    [finding] = _check('CREATE TABLE role (id UUID DEFAULT UUIDV4(), "uuidv4" TEXT);')
+    assert "`uuidv4()`" in finding.message
+
+
+_DECLARATIONS = (
+    f"CREATE TABLE job (key UUID DEFAULT uuidv7(), id UUID PRIMARY KEY DEFAULT {_LEGACY_UUID_CALL}, size INTEGER);",
+    f"ALTER TABLE job ADD COLUMN size INTEGER, ADD COLUMN id UUID NOT NULL DEFAULT {_LEGACY_UUID_CALL};",
+)
+
+
+_SWEEP = """DO $$
+DECLARE
+    ddl text;
+BEGIN
+    SELECT string_agg(
+        format('ALTER TABLE %I.%I ALTER COLUMN %I SET DEFAULT uuidv7();',
+               table_schema, table_name, column_name),
+        ' '
+    )
+    INTO ddl
+    FROM information_schema.columns
+    WHERE table_schema = 'public' AND column_default = 'gen_random_uuid()';
+    IF ddl IS NOT NULL THEN
+        EXECUTE ddl;
+    END IF;
+END $$;"""
+_LOOP_SWEEP = """DO $sweep$
+DECLARE col record;
+BEGIN
+    FOR col IN SELECT * FROM information_schema.columns
+        WHERE table_schema = 'public' AND column_default = 'gen_random_uuid()' LOOP
+        EXECUTE format('ALTER TABLE %I.%I ALTER COLUMN %I SET DEFAULT uuidv7()',
+                       col.table_schema, col.table_name, col.column_name);
+    END LOOP;
+END $sweep$;"""
+
+
+@pytest.mark.parametrize("declaration", _DECLARATIONS)
+@pytest.mark.parametrize(
+    "later",
+    [
+        ("ALTER TABLE public.job ALTER COLUMN size TYPE BIGINT, ALTER id SET DEFAULT UUIDV7();",),
+        ("ALTER TABLE job ALTER COLUMN id DROP DEFAULT;",),
+        ("ALTER TABLE job RENAME TO task;", "ALTER TABLE task ALTER COLUMN id SET DEFAULT uuidv7();"),
+        ("ALTER TABLE job DROP COLUMN id;",),
+        ("DROP TABLE job;",),
+        (_SWEEP,),
+        (_LOOP_SWEEP,),
+        ("ALTER TABLE job RENAME TO task;", _SWEEP),
+    ],
+)
+def test_accepts_a_default_that_a_later_migration_replaces(
+    tmp_path: Path, declaration: str, later: tuple[str, ...]
+) -> None:
+    assert _check_migrations(tmp_path, declaration, later) == []
+
+
+@pytest.mark.parametrize("declaration", _DECLARATIONS)
+@pytest.mark.parametrize(
+    "later",
+    [
+        ("ALTER TABLE job ALTER COLUMN key SET DEFAULT uuidv7();",),
+        ("ALTER TABLE task ALTER COLUMN id SET DEFAULT uuidv7();",),
+        ("ALTER TABLE job ALTER COLUMN id SET NOT NULL;",),
+        ("ALTER TABLE job ALTER COLUMN id SET DEFAULT uuidv4();",),
+        (_SWEEP, f"ALTER TABLE job ALTER COLUMN id SET DEFAULT {_LEGACY_UUID_CALL};"),
+        ("SELECT 1;\n-- migrate:down\nALTER TABLE job ALTER COLUMN id SET DEFAULT uuidv7();",),
+        (f"SELECT 1;\n-- migrate:down\n{_SWEEP}",),
+        (f"SELECT 1;\n-- +goose Down\n{_SWEEP}",),
+        (_SWEEP.replace("'public'", "'audit'"),),
+        (_SWEEP.replace("gen_random_uuid()", "uuid_generate_v4()"),),
+        (_SWEEP.replace("uuidv7()", "uuidv4()"),),
+        (_SWEEP.replace("uuid()';", "uuid()' AND table_name = 'task';"),),
+        (_SWEEP.replace("EXECUTE ddl;", "RAISE NOTICE '%', ddl;"),),
+        (_SWEEP.replace("EXECUTE ddl;", "-- EXECUTE ddl;"),),
+        (_SWEEP.replace("DO $$", "CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $$"),),
+        ("ALTER TABLE job SET SCHEMA audit;", _SWEEP),
+    ],
+)
+def test_reports_a_default_that_no_later_migration_replaces(
+    tmp_path: Path, declaration: str, later: tuple[str, ...]
+) -> None:
+    [finding] = _check_migrations(tmp_path, declaration, later)
+    assert finding.col == declaration.index(_LEGACY_UUID_CALL) + 1
+
+
+def test_sweep_leaves_a_default_with_other_catalog_text(tmp_path: Path) -> None:
+    declaration = f"CREATE TABLE job (id TEXT DEFAULT {_LEGACY_UUID_CALL}::TEXT, key UUID DEFAULT {_LEGACY_UUID_CALL});"
+    [finding] = _check_migrations(tmp_path, declaration, (_SWEEP,))
+    assert finding.col == declaration.index(_LEGACY_UUID_CALL) + 1
+
+
+def test_a_replaced_default_does_not_hide_a_written_value(tmp_path: Path) -> None:
+    declaration = f"{_DECLARATIONS[0]}\nINSERT INTO job (id) SELECT {_LEGACY_UUID_CALL};"
+    [finding] = _check_migrations(tmp_path, declaration, (_SWEEP,))
+    assert finding.line == 3
+
+
+@pytest.mark.parametrize(
+    ("name", "marker"),
+    [
+        ("001_job.sql", "-- migrate:up\nDROP TABLE job;\n-- migrate:down"),
+        ("001_job.sql", "-- +goose Down"),
+        ("001_job.down.sql", ""),
+    ],
+)
+def test_skips_a_rollback_that_restores_a_default(name: str, marker: str) -> None:
+    assert PreferUuidv7Default().check(Path("migrations", name), f"{marker}\n{_DECLARATIONS[0]}") == []
+
+
+def _check_migrations(tmp_path: Path, declaration: str, later: tuple[str, ...]) -> list[Diagnostic]:
+    migrations = tmp_path / "migrations"
+    migrations.mkdir()
+    for index, source in enumerate((declaration, *later), start=2):
+        (migrations / f"{index:03}_job.sql").write_text(f"-- migrate:up\n{source}\n", encoding="utf-8")
+    path = migrations / "002_job.sql"
+    return PreferUuidv7Default().check(path, path.read_text(encoding="utf-8"))

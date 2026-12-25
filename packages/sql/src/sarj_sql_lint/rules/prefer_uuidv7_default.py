@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from bisect import bisect_left
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -20,6 +21,14 @@ from sarj_sql_lint.rule_base import (
     source_location,
     sql_code_matches,
 )
+from sarj_sql_lint.rules._later_checks import is_rollback, later_default
+from sarj_sql_lint.rules._schema_invariants import (
+    clean_column_key,
+    column_source_offset,
+    default_expression,
+    is_authored_postgres_migration,
+    parse_migration_schema,
+)
 
 
 if TYPE_CHECKING:
@@ -27,7 +36,7 @@ if TYPE_CHECKING:
 
 
 PATTERN = re.compile(
-    rf'(?<!{POSTGRES_IDENTIFIER_CONTINUATION})(?:(?ai:gen_random_uuid|uuid_generate_v4)\b|(?-i:"gen_random_uuid"|"uuid_generate_v4"))[ \t\r\n\f\v]*\(',
+    rf'(?<!{POSTGRES_IDENTIFIER_CONTINUATION})(?:(?ai:gen_random_uuid|uuid_generate_v4|uuidv4)\b|(?-i:"gen_random_uuid"|"uuid_generate_v4"|"uuidv4"))[ \t\r\n\f\v]*\(',
     re.IGNORECASE,
 )
 
@@ -38,6 +47,29 @@ _MESSAGE = (
 )
 
 
+_COLUMN_SEPARATORS = frozenset(",;")
+
+
+def _replaced_defaults(path: Path, source: str, calls: list[int]) -> set[int]:
+    if not calls or not is_authored_postgres_migration(path, source):
+        return set()
+    replaced: set[int] = set()
+    for declaration, column in parse_migration_schema(source).declared_columns():
+        if (expression := default_expression(column)) is None:
+            continue
+        default = expression.sql(dialect="postgres", comments=False).lower()
+        if PATTERN.search(default) is None:
+            continue
+        begin = column_source_offset(declaration.offset, column)
+        index = bisect_left(calls, begin)
+        if index == len(calls) or not _COLUMN_SEPARATORS.isdisjoint(source[begin : calls[index]]):
+            continue
+        current = later_default(path, source, declaration, clean_column_key(column), default)
+        if current is None or PATTERN.search(current) is None:
+            replaced.add(calls[index])
+    return replaced
+
+
 @final
 class PreferUuidv7Default(Rule):
     id = "prefer-uuidv7-default"
@@ -45,12 +77,15 @@ class PreferUuidv7Default(Rule):
     documentation = RuleDocumentation(
         summary="`gen_random_uuid()` emits a random UUIDv4 — use `uuidv7()` so keys are time-ordered.",
         rationale="Random UUID keys scatter inserts across a B-tree, while time-ordered UUIDv7 values preserve index locality.",
-        remediation="Use the PostgreSQL uuidv7() function for generated UUID defaults and values.",
+        remediation="Use the PostgreSQL uuidv7() function for generated UUID defaults and values. When the migration has already run, leave it unchanged and replace the default with ALTER TABLE ... ALTER COLUMN ... SET DEFAULT uuidv7() in a new migration.",
         category=RuleCategory.PERFORMANCE,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "uuidv7() requires PostgreSQL 18 or an equivalent extension-provided function.",
-            "PostgreSQL gen_random_uuid() and uuid-ossp uuid_generate_v4() are covered.",
+            "PostgreSQL gen_random_uuid() and uuidv4(), and uuid-ossp uuid_generate_v4(), are covered.",
+            "A CREATE TABLE or ADD COLUMN default is accepted when later migrations under the same migrations directory leave the column without a random default, or drop the column or table. Table renames and SET SCHEMA are followed; column renames and files over 1 MB are not.",
+            "The only dynamic SQL followed is a DO block that runs ALTER TABLE %I.%I ALTER COLUMN %I SET DEFAULT for every information_schema.columns row with one table_schema and one column_default. Conditions around it are not evaluated.",
+            "Rollback sections and files are skipped: they restore defaults that an earlier migration declared, and the rule reports that declaration.",
         ),
         examples={
             "random-uuid-default": RuleExample(
@@ -81,8 +116,16 @@ class PreferUuidv7Default(Rule):
         if is_dump_file(source, path):
             return []
         model_owned = is_generated_migration(path, source)
+        matches = [
+            match
+            for match in sql_code_matches(PATTERN, mask_sql_literals_and_comments(source, mask_dollar_literals=True))
+            if not is_rollback(path, source, match.start())
+        ]
+        replaced = _replaced_defaults(path, source, [match.start() for match in matches])
         diags: list[Diagnostic] = []
-        for match in sql_code_matches(PATTERN, mask_sql_literals_and_comments(source, mask_dollar_literals=True)):
+        for match in matches:
+            if match.start() in replaced:
+                continue
             location = source_location(source, match.start())
             diags.append(
                 Diagnostic(
