@@ -908,7 +908,7 @@ def pull_request(consumer: Consumer, version: str, runner: CommandRunner) -> dic
             "--head",
             rollout_branch(version),
             "--json",
-            "number,mergeable,state,mergedAt,url,headRefName,baseRefName,headRefOid,body,isCrossRepository,headRepository,headRepositoryOwner",
+            "number,state,mergedAt,url,headRefName,baseRefName,headRefOid,body,isCrossRepository,headRepository,headRepositoryOwner",
             "--limit",
             "2",
         )
@@ -1220,39 +1220,31 @@ def _unsettled_provenance(
 
 
 def _keeps_a_person_approval(consumer: Consumer, pull: Mapping[str, object], runner: CommandRunner) -> bool:
-    if (number := pull_approval.conflict_free_pull_number(pull)) is None:
-        return False
-    reviews = runner.run(
-        (
-            "gh",
-            "api",
-            f"repos/{consumer.repository}/pulls/{number}/reviews?per_page={pull_approval.REVIEW_PAGE_SIZE}",
-            "--jq",
-            pull_approval.REVIEW_PROJECTION,
-        ),
-        check=False,
+    endpoint = f"repos/{consumer.repository}/pulls/{pull.get('number')}"
+    reviews = _github_text(
+        f"{endpoint}/reviews?per_page={pull_approval.REVIEW_PAGE_SIZE}", pull_approval.REVIEW_PROJECTION, runner
     )
-    if reviews.returncode != 0:
-        return False
-    approvers = pull_approval.unopposed_approvers(reviews.stdout, head_sha=str(pull.get("headRefOid")))
-    kept = any(_may_merge(consumer, login, runner) for login in approvers)
+    approvers = pull_approval.unopposed_approvers(reviews, head_sha=str(pull.get("headRefOid")))
+    kept = any(
+        pull_approval.may_merge(
+            _github_text(
+                f"repos/{consumer.repository}/collaborators/{quote(login, safe='')}/permission",
+                pull_approval.PERMISSION_PROJECTION,
+                runner,
+            )
+        )
+        for login in approvers
+    ) and pull_approval.can_merge_without_a_new_base(
+        _github_text(endpoint, pull_approval.MERGE_STATE_PROJECTION, runner)
+    )
     if kept:
-        progress(consumer, f"keeping PR {number}: a person approved its head, and a rebuild would drop the approval")
+        progress(consumer, f"keeping {endpoint}: a person approved its head, and a rebuild would drop the approval")
     return kept
 
 
-def _may_merge(consumer: Consumer, login: str, runner: CommandRunner) -> bool:
-    permission = runner.run(
-        (
-            "gh",
-            "api",
-            f"repos/{consumer.repository}/collaborators/{quote(login, safe='')}/permission",
-            "--jq",
-            pull_approval.PERMISSION_PROJECTION,
-        ),
-        check=False,
-    )
-    return permission.returncode == 0 and pull_approval.may_merge(permission.stdout)
+def _github_text(endpoint: str, projection: str, runner: CommandRunner) -> str:
+    response = runner.run(("gh", "api", endpoint, "--jq", projection), check=False)
+    return response.stdout if response.returncode == 0 else ""
 
 
 def status(version: str, consumers: Sequence[Consumer], runner: CommandRunner, *, jobs: int = 1) -> tuple[Outcome, ...]:

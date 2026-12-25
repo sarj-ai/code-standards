@@ -39,13 +39,16 @@ def _review(
     return {"state": state, "commit_id": head, "author": author, "kind": kind}
 
 
-def _open_pull(mergeable: str) -> str:
+def _permission(name: str, *, returncode: int = 0) -> subprocess.CompletedProcess[str]:
+    return subprocess.CompletedProcess((), returncode, f"{name}\n", "")
+
+
+def _open_pull() -> str:
     markers = f"{rollout.pr_marker(_CONSUMER, _VERSION)}\n{rollout.desired_marker(_VERSION)}"
     return json.dumps(
         [
             {
                 "number": 7,
-                "mergeable": mergeable,
                 "state": "OPEN",
                 "mergedAt": None,
                 "url": "https://github.com/example/consumer/pull/7",
@@ -63,22 +66,33 @@ def _open_pull(mergeable: str) -> str:
 
 @dataclass(frozen=True)
 class _GitHub:
-    mergeable: str
+    merge_state: str
     reviews: subprocess.CompletedProcess[str]
     tree: str = _TREE
     adopted: str = "9.807.0"
-    permissions: Mapping[str, str] = field(default_factory=lambda: {"reviewer": "write"})
+    permissions: Mapping[str, subprocess.CompletedProcess[str]] = field(
+        default_factory=lambda: {"reviewer": _permission("write")}
+    )
 
     def run(self, command: Sequence[str], **_options: Unpack[_RunOptions]) -> subprocess.CompletedProcess[str]:
         rendered = tuple(command)
         if rendered[:3] == ("gh", "pr", "list"):
-            return subprocess.CompletedProcess(rendered, 0, _open_pull(self.mergeable), "")
+            assert "number" in rendered[rendered.index("--json") + 1].split(",")
+            return subprocess.CompletedProcess(rendered, 0, _open_pull(), "")
+        if rendered[2] == "repos/example/consumer/pulls/7":
+            assert rendered[3:] == ("--jq", ".mergeable_state")
+            return subprocess.CompletedProcess(rendered, 0 if self.merge_state else 1, self.merge_state, "")
         if "/reviews" in rendered[2]:
+            assert rendered[2:] == (
+                "repos/example/consumer/pulls/7/reviews?per_page=100",
+                "--jq",
+                "[.[] | {state, commit_id, author: .user.login, kind: .user.type}]",
+            )
             return self.reviews
         if "/collaborators/" in rendered[2]:
-            login = rendered[2].removesuffix("/permission").rpartition("/")[2]
-            found = self.permissions.get(login)
-            return subprocess.CompletedProcess(rendered, 0 if found else 1, f"{found}\n" if found else "", "")
+            assert rendered[3:] == ("--jq", ".permission")
+            login = rendered[2].removeprefix("repos/example/consumer/collaborators/").removesuffix("/permission")
+            return self.permissions.get(login, subprocess.CompletedProcess(rendered, 1, "", "HTTP 404"))
         if "/commits/" in rendered[2]:
             commit = {"message": rollout.managed_commit_message(_VERSION, _TREE), "tree": {"sha": self.tree}}
             return subprocess.CompletedProcess(
@@ -95,39 +109,41 @@ def _reviews(*reviews: dict[str, str | None]) -> subprocess.CompletedProcess[str
     return subprocess.CompletedProcess((), 0, json.dumps(reviews), "")
 
 
-@pytest.mark.parametrize("mergeable", ["MERGEABLE", "UNKNOWN"])
-def test_a_moved_base_keeps_the_pr_a_person_approved(mergeable: str) -> None:
-    result = rollout.status_one(_CONSUMER, _VERSION, _GitHub(mergeable, _reviews(_review("COMMENTED"), _review())))
+@pytest.mark.parametrize("merge_state", ["clean", "blocked", "unstable", "unknown"])
+def test_a_moved_base_keeps_the_pr_a_person_approved(merge_state: str) -> None:
+    result = rollout.status_one(_CONSUMER, _VERSION, _GitHub(merge_state, _reviews(_review("COMMENTED"), _review())))
 
     assert result.state is rollout.OutcomeState.PR_OPEN
 
 
 def test_a_moved_base_refreshes_any_other_pr(subtests: pytest.Subtests) -> None:
-    for case, mergeable, reviews in [
-        ("no-review", "MERGEABLE", _reviews()),
-        ("only-a-comment", "MERGEABLE", _reviews(_review("COMMENTED"))),
-        ("dismissed", "MERGEABLE", _reviews(_review("DISMISSED"))),
-        ("approval-of-an-older-head", "MERGEABLE", _reviews(_review(head=_PARENT))),
-        ("approved-by-a-bot", "MERGEABLE", _reviews(_review(kind="Bot"))),
-        ("deleted-reviewer", "MERGEABLE", _reviews(_review(author=None, kind=None))),
-        ("changes-requested-later", "MERGEABLE", _reviews(_review(), _review("CHANGES_REQUESTED"))),
+    for case, merge_state, reviews in [
+        ("no-review", "clean", _reviews()),
+        ("only-a-comment", "clean", _reviews(_review("COMMENTED"))),
+        ("dismissed", "clean", _reviews(_review("DISMISSED"))),
+        ("approval-of-an-older-head", "clean", _reviews(_review(head=_PARENT))),
+        ("approved-by-a-bot", "clean", _reviews(_review(kind="Bot"))),
+        ("deleted-reviewer", "clean", _reviews(_review(author=None, kind=None))),
+        ("changes-requested-later", "clean", _reviews(_review(), _review("CHANGES_REQUESTED"))),
         (
             "another-person-objects",
-            "MERGEABLE",
+            "clean",
             _reviews(_review("CHANGES_REQUESTED", author="other"), _review()),
         ),
         (
             "bot-objects",
-            "MERGEABLE",
+            "clean",
             _reviews(_review("CHANGES_REQUESTED", author="checker[bot]", kind="Bot"), _review()),
         ),
-        ("possibly-truncated-reviews", "MERGEABLE", _reviews(*(_review() for _ in range(100)))),
-        ("reviews-unreadable", "MERGEABLE", subprocess.CompletedProcess((), 1, "", "HTTP 502")),
-        ("reviews-malformed", "MERGEABLE", subprocess.CompletedProcess((), 0, "not json", "")),
-        ("approved-but-conflicting", "CONFLICTING", _reviews(_review())),
+        ("possibly-truncated-reviews", "clean", _reviews(*(_review() for _ in range(100)))),
+        ("reviews-unreadable", "clean", subprocess.CompletedProcess((), 1, json.dumps([_review()]), "HTTP 502")),
+        ("reviews-malformed", "clean", subprocess.CompletedProcess((), 0, "not json", "")),
+        ("approved-but-behind-a-strict-base", "behind", _reviews(_review())),
+        ("merge-state-unreadable", "", _reviews(_review())),
+        ("approved-but-conflicting", "dirty", _reviews(_review())),
     ]:
         with subtests.test(case):
-            result = rollout.status_one(_CONSUMER, _VERSION, _GitHub(mergeable, reviews))
+            result = rollout.status_one(_CONSUMER, _VERSION, _GitHub(merge_state, reviews))
 
             assert result.state is rollout.OutcomeState.MISSING
             assert "reconcile will refresh" in result.detail
@@ -135,21 +151,31 @@ def test_a_moved_base_refreshes_any_other_pr(subtests: pytest.Subtests) -> None:
 
 @pytest.mark.parametrize("permission", ["admin", "write"])
 def test_an_approval_counts_from_a_person_who_may_merge(permission: str) -> None:
-    github = _GitHub("MERGEABLE", _reviews(_review()), permissions={"reviewer": permission})
+    github = _GitHub("clean", _reviews(_review()), permissions={"reviewer": _permission(permission)})
 
     assert rollout.status_one(_CONSUMER, _VERSION, github).state is rollout.OutcomeState.PR_OPEN
 
 
-@pytest.mark.parametrize("permissions", [{"reviewer": "read"}, {"reviewer": "none"}, {}])
-def test_an_approval_from_a_person_who_may_not_merge_is_ignored(permissions: Mapping[str, str]) -> None:
-    github = _GitHub("MERGEABLE", _reviews(_review()), permissions=permissions)
+@pytest.mark.parametrize(
+    "permissions",
+    [
+        {"reviewer": _permission("read")},
+        {"reviewer": _permission("none")},
+        {"reviewer": _permission("write", returncode=1)},
+        {},
+    ],
+)
+def test_an_approval_from_a_person_who_may_not_merge_is_ignored(
+    permissions: Mapping[str, subprocess.CompletedProcess[str]],
+) -> None:
+    github = _GitHub("clean", _reviews(_review()), permissions=permissions)
 
     assert rollout.status_one(_CONSUMER, _VERSION, github).state is rollout.OutcomeState.MISSING
 
 
 def test_one_approver_who_may_merge_is_enough() -> None:
     reviews = _reviews(_review(author="outsider"), _review())
-    github = _GitHub("MERGEABLE", reviews, permissions={"outsider": "read", "reviewer": "write"})
+    github = _GitHub("clean", reviews, permissions={"outsider": _permission("read"), "reviewer": _permission("write")})
 
     assert rollout.status_one(_CONSUMER, _VERSION, github).state is rollout.OutcomeState.PR_OPEN
 
@@ -157,13 +183,13 @@ def test_one_approver_who_may_merge_is_enough() -> None:
 def test_the_latest_decision_of_a_person_counts() -> None:
     reviews = _reviews(_review("CHANGES_REQUESTED"), _review(), _review("COMMENTED"))
 
-    result = rollout.status_one(_CONSUMER, _VERSION, _GitHub("MERGEABLE", reviews))
+    result = rollout.status_one(_CONSUMER, _VERSION, _GitHub("clean", reviews))
 
     assert result.state is rollout.OutcomeState.PR_OPEN
 
 
 def test_an_approved_pr_whose_release_already_landed_is_not_pending() -> None:
-    github = _GitHub("MERGEABLE", _reviews(_review()), adopted=_VERSION)
+    github = _GitHub("clean", _reviews(_review()), adopted=_VERSION)
 
     result = rollout.status_one(_CONSUMER, _VERSION, github)
 
@@ -171,7 +197,22 @@ def test_an_approved_pr_whose_release_already_landed_is_not_pending() -> None:
 
 
 def test_an_approval_never_excuses_an_amended_tree() -> None:
-    result = rollout.status_one(_CONSUMER, _VERSION, _GitHub("MERGEABLE", _reviews(_review()), tree="e" * 40))
+    result = rollout.status_one(_CONSUMER, _VERSION, _GitHub("clean", _reviews(_review()), tree="e" * 40))
 
     assert result.state is rollout.OutcomeState.BLOCKED
     assert "tree provenance" in result.detail
+
+
+def test_the_plan_starts_no_job_for_a_kept_pr() -> None:
+    kept = rollout.status_one(_CONSUMER, _VERSION, _GitHub("clean", _reviews(_review())))
+    unapproved = rollout.status_one(_CONSUMER, _VERSION, _GitHub("clean", _reviews()))
+
+    assert kept.state is rollout.OutcomeState.PR_OPEN
+    assert rollout.pending_matrix((kept,)) == []
+    assert [job["identity"] for job in rollout.pending_matrix((unapproved,))] == [_CONSUMER.identity]
+
+
+def test_a_login_cannot_change_the_permission_lookup() -> None:
+    github = _GitHub("clean", _reviews(_review(author="a/b?c")), permissions={"a%2Fb%3Fc": _permission("write")})
+
+    assert rollout.status_one(_CONSUMER, _VERSION, github).state is rollout.OutcomeState.PR_OPEN
