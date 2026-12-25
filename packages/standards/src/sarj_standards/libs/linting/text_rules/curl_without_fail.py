@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, final, override
 
-from sarj_standards.libs.linting.shell_ast import may_carry_options, parse_shell, shell_nodes
+from sarj_standards.libs.linting.shell_ast import ShellSyntaxError, may_carry_options, parse_shell, shell_nodes
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
 from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
 
@@ -18,6 +19,9 @@ _STATUS_OPTIONS = frozenset({"--fail", "--fail-with-body", "--write-out", "--hea
 _STATUS_SHORT = frozenset("fwIKhV")
 _ARGUMENT_SHORT = frozenset("AbcCdDeEFHKmoPQrTtuUwxXyYz")
 _CONTENT_TESTS = frozenset({"==", "!=", "=~", "="})
+_BODY_READERS = frozenset({"jq", "grep"})
+_BODY_PRINTERS = frozenset({"echo", "printf"})
+_SHELL_SHEBANG = re.compile(r"\t*#!\s*\S*/(?:env\s+)?(?:ba|da)?sh\b")
 _EXAMPLE_PATH = "setup-rtpengine.sh"
 _EXAMPLE = """#!/usr/bin/env bash
 set -euo pipefail
@@ -52,8 +56,13 @@ class CurlWithoutFail(Rule):
                 "--fail, so those calls abstain."
             ),
             (
-                "A response captured into a variable that the script later matches with a [[ ]] pattern or passes "
-                "to jq abstains, because the script inspects the body itself."
+                "A response captured into a variable that the script later matches with a [[ ]] or case pattern, or "
+                "prints or passes to jq or grep, abstains, because the script inspects the body itself. A body piped "
+                "straight from curl, or checked by another program or inside a function, is still reported."
+            ),
+            (
+                "A script written through a heredoc is read when it starts with a shell shebang and its body has no "
+                "expansions, as with a quoted delimiter. Other heredoc text is data."
             ),
         ),
         references=("https://curl.se/docs/manpage.html#-f",),
@@ -81,9 +90,6 @@ class CurlWithoutFail(Rule):
     def check(self, path: Path, source: str) -> list[Finding]:
         if path.suffix.casefold() not in {".sh", ".bash"} or "curl" not in source:
             return []
-        nodes = list(shell_nodes(dict(parse_shell(source))))
-        inspected = _inspected_names(nodes)
-        handled = {id(call) for node in nodes if _assigned_name(node) in inspected for call in shell_nodes(node)}
         return [
             Finding(
                 path,
@@ -92,9 +98,31 @@ class CurlWithoutFail(Rule):
                 "curl exits 0 on an HTTP error status here, so the error page becomes data. "
                 "Add --fail, or capture the status with --write-out.",
             )
-            for node in nodes
-            if id(node) not in handled and (line := _unchecked_curl_line(node)) is not None
+            for line in _unchecked_lines(source)
         ]
+
+
+def _unchecked_lines(source: str) -> Iterator[int]:
+    nodes = list(shell_nodes(dict(parse_shell(source))))
+    inspected = _inspected_names(nodes)
+    handled = {id(call) for node in nodes if _assigned_name(node) in inspected for call in shell_nodes(node)}
+    for node in nodes:
+        if id(node) not in handled and (line := _unchecked_curl_line(node)) is not None:
+            yield line
+        yield from _heredoc_script_lines(node)
+
+
+def _heredoc_script_lines(node: dict[str, JsonValue]) -> Iterator[int]:
+    match node:
+        case {"Hdoc": {"Pos": {"Line": int(first_line)}, "Parts": [{"Type": "Lit", "Value": str(script)}]}} if (
+            "curl" in script and _SHELL_SHEBANG.match(script)
+        ):
+            try:
+                yield from (first_line + line - 1 for line in _unchecked_lines(script))
+            except ShellSyntaxError:
+                return
+        case _:
+            return
 
 
 def _literal(word: JsonValue) -> str | None:
@@ -165,16 +193,44 @@ def _short_options(letters: str) -> bool | None:
 
 
 def _inspected_names(nodes: Sequence[dict[str, JsonValue]]) -> frozenset[str]:
-    names: set[str] = set()
-    for node in nodes:
-        match node:
-            case {"Type": "BinaryTest", "Op": str(operator)} if operator in _CONTENT_TESTS:
-                names.update(_read_names(node))
-            case {"Cmd": dict() as command} if _command(command)[:1] == ["jq"]:
-                names.update(_read_names(node))
+    return frozenset(name for node in nodes for name in _inspected_by(node))
+
+
+def _inspected_by(node: dict[str, JsonValue]) -> Iterator[str]:
+    match node:
+        case {"Type": "BinaryTest", "Op": str(operator)} if operator in _CONTENT_TESTS:
+            yield from _read_names(node)
+        case {"Type": "CaseClause", "Word": dict() as word}:
+            yield from _read_names(word)
+        case {"Type": "BinaryCmd", "Op": "|", "X": dict() as producer, "Y": {"Cmd": dict() as consumer}} if _runs(
+            consumer, _BODY_READERS
+        ):
+            yield from _printed_names(producer)
+        case {"Cmd": dict() as command} if _command(command)[:1] == ["jq"]:
+            yield from _read_names(node)
+        case {"Cmd": dict() as command, "Redirs": list() as redirections} if _runs(command, _BODY_READERS):
+            yield from _here_string_names(redirections)
+        case _:
+            return
+
+
+def _printed_names(producer: dict[str, JsonValue]) -> Iterator[str]:
+    for call in shell_nodes(producer):
+        if _runs(call, _BODY_PRINTERS):
+            yield from _read_names(call)
+
+
+def _here_string_names(redirections: Sequence[JsonValue]) -> Iterator[str]:
+    for redirection in redirections:
+        match redirection:
+            case {"Op": "<<<", "Word": dict() as word}:
+                yield from _read_names(word)
             case _:
                 continue
-    return frozenset(names)
+
+
+def _runs(command: dict[str, JsonValue], names: frozenset[str]) -> bool:
+    return bool(words := _command(command)) and words[0] in names
 
 
 def _read_names(node: dict[str, JsonValue]) -> Iterator[str]:
