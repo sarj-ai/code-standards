@@ -42,7 +42,6 @@ _ARGUMENT_READS: Final = frozenset(
         "await_args",
         "await_args_list",
         "mock_calls",
-        "method_calls",
     }
 )
 _PARENT_READS: Final = frozenset({"mock_calls", "method_calls"})
@@ -85,14 +84,14 @@ class NoBareMockCallAssertion(Rule):
                 "Reports argument-free `assert_called()`, `assert_called_once()`, `assert_awaited()` and "
                 "`assert_awaited_once()` statements in test paths. The receiver is not proven to be a "
                 "`unittest.mock` object; these method names are treated as its interface, except in a module that "
-                "implements a function with one of these names (a hand-written recorder; a protocol stub does not count). The callee's signature is not "
-                "read, so a call that takes no arguments is reported too. Statements under `pytest.raises(...)` and "
+                "implements a function with one of these names (a hand-written recorder; a stub that only passes, raises or holds `...` does not count). The callee's signature is not "
+                "read, so a call that takes no arguments is reported too. Statements under `raises(AssertionError)` or `assertRaises(AssertionError)` and "
                 "assertions inside a lambda are not reported."
             ),
             (
                 "Stays silent when the same function reads the arguments of the same receiver expression through an "
                 "`assert_*_with`, `assert_any_*`, `assert_has_*` call or `call_args`, `call_args_list`, `await_args`, "
-                "`await_args_list`, `mock_calls` or `method_calls`, or reads `mock_calls` / `method_calls` of a parent "
+                "`await_args_list` or `mock_calls`, or reads `mock_calls` / `method_calls` of a parent "
                 "of the receiver. A check made through an alias of the mock, in a helper or in another function is "
                 "not followed, a read before `reset_mock()` still counts, a nested function's parameter of the same "
                 "name is not told apart, and `call_count` comparisons are not reported."
@@ -180,7 +179,7 @@ def _implements_a_recorder(context: PythonFileContext) -> bool:
 
 def _is_stub(function: _Function) -> bool:
     return all(
-        isinstance(statement, ast.Pass)
+        isinstance(statement, ast.Pass | ast.Raise)
         or (isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant))
         for statement in function.body
     )
@@ -223,16 +222,16 @@ def _expects_failure(statement: ast.Expr, context: PythonFileContext) -> bool:
     current = context.parents.get(statement)
     while current is not None:
         if isinstance(current, ast.With | ast.AsyncWith) and any(
-            isinstance(item.context_expr, ast.Call)
-            and isinstance(item.context_expr.func, ast.Attribute | ast.Name)
-            and (
-                item.context_expr.func.attr
-                if isinstance(item.context_expr.func, ast.Attribute)
-                else item.context_expr.func.id
-            )
-            in {"raises", "assertRaises"}
-            for item in current.items
+            _expects_assertion_error(item.context_expr) for item in current.items
         ):
             return True
         current = context.parents.get(current)
     return False
+
+
+def _expects_assertion_error(expression: ast.expr) -> bool:
+    match expression:
+        case ast.Call(func=ast.Attribute(attr=name) | ast.Name(id=name), args=[ast.Name(id="AssertionError"), *_]):
+            return name in {"raises", "assertRaises"}
+        case _:
+            return False

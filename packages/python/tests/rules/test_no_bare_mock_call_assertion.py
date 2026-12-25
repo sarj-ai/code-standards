@@ -72,7 +72,6 @@ def test_reports_an_assertion_that_accepts_any_arguments(tmp_path: Path, asserti
         'assert send.await_args.args == ("sara",)',
         'assert send.await_args_list == [call("sara")]',
         'assert send.mock_calls == [call("sara")]',
-        'assert send.method_calls == [call.now("sara")]',
     ],
 )
 def test_stays_silent_when_the_same_test_reads_the_arguments_of_that_mock(tmp_path: Path, read: str) -> None:
@@ -98,7 +97,15 @@ def test_stays_silent_when_the_same_test_reads_the_arguments_of_that_mock(tmp_pa
             "def check():\n        send.assert_called_once()\n    check()\n    assert send.mock_calls == [call()]",
             id="bare-in-a-nested-function-read-outside",
         ),
+        pytest.param(
+            "store.rows.save.assert_called_once()\n    assert store.mock_calls == [call.rows.save('sara')]",
+            id="grandparent-mock-calls",
+        ),
         pytest.param("with pytest.raises(AssertionError):\n        send.assert_called_once()", id="expected-failure"),
+        pytest.param("with raises(AssertionError):\n        send.assert_called_once()", id="imported-raises"),
+        pytest.param(
+            "with self.assertRaises(AssertionError):\n        send.assert_called_once()", id="unittest-expected-failure"
+        ),
         pytest.param("result = send.assert_called_once()", id="not-a-statement"),
         pytest.param("send.assert_called_once(1)", id="positional-argument-fails-at-run-time"),
         pytest.param("send.assert_called_once(times=1)", id="keyword-argument-fails-at-run-time"),
@@ -120,6 +127,15 @@ def test_stays_silent_when_nothing_is_claimed_or_the_parent_records_the_call(tmp
             id="arguments-of-another-attribute",
         ),
         pytest.param("send.assert_called_once()\n    send.call_args = None", id="call-args-written-not-read"),
+        pytest.param(
+            "store.save.assert_called_once()\n    store.mock_calls = []", id="parent-mock-calls-written-not-read"
+        ),
+        pytest.param(
+            "send.assert_called_once()\n    assert send.method_calls == []", id="method-calls-omit-the-direct-call"
+        ),
+        pytest.param(
+            "send.assert_called_once()\n    with pytest.raises(ValueError):\n        run()", id="another-error"
+        ),
         pytest.param(
             "send.assert_called_once()\n    assert send.now.mock_calls == [call('sara')]", id="child-mock-calls"
         ),
@@ -152,15 +168,29 @@ def test_ignores_production_code_and_module_level_statements(tmp_path: Path) -> 
     assert analyze([NoBareMockCallAssertion.id], [target]) == []
 
 
-def test_stays_silent_in_a_module_with_a_hand_written_recorder(tmp_path: Path) -> None:
-    target = tmp_path / "tests/test_counter.py"
-    target.parent.mkdir()
-    source = (
-        "class Counter:\n    def assert_awaited_once(self) -> None:\n        {body}\n\n\n"
-        "def test_download(counter) -> None:\n    counter.assert_awaited_once()\n"
-    )
-    target.write_text(source.format(body="assert self.count == 1"), encoding="utf-8")
-    assert analyze([NoBareMockCallAssertion.id], [target]) == []
+_RECORDER: Final = (
+    "class Counter:\n    def assert_awaited_once(self) -> None:\n        {body}\n\n\n"
+    "def test_download(counter) -> None:\n    counter.assert_awaited_once()\n"
+)
 
-    target.write_text(source.format(body="..."), encoding="utf-8")
-    assert [diagnostic.line for diagnostic in analyze([NoBareMockCallAssertion.id], [target])] == [7]
+
+def _recorder_lines(root: Path, body: str) -> list[int]:
+    target = root / "tests/test_counter.py"
+    target.parent.mkdir()
+    target.write_text(_RECORDER.format(body=body), encoding="utf-8")
+    return [diagnostic.line for diagnostic in analyze([NoBareMockCallAssertion.id], [target])]
+
+
+def test_stays_silent_in_a_module_with_a_hand_written_recorder(tmp_path: Path) -> None:
+    assert _recorder_lines(tmp_path, "assert self.count == 1") == []
+
+
+@pytest.mark.parametrize("stub", ["...", "pass", "raise NotImplementedError"])
+def test_reports_in_a_module_that_only_declares_the_method(tmp_path: Path, stub: str) -> None:
+    assert _recorder_lines(tmp_path, stub) == [7]
+
+
+def test_reports_under_an_expected_error_that_is_no_assertion_error(tmp_path: Path) -> None:
+    diagnostics = _analyze(tmp_path, "with pytest.raises(ValueError):\n        send.assert_called_once()")
+
+    assert [diagnostic.line for diagnostic in diagnostics] == [4]
