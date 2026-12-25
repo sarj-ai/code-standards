@@ -3779,7 +3779,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-namespace-reference": {
-      "sourceSha256": "1fb7f5f6bb04098cbc725c077cbfb7984dc333f9daa40070887eea64a795b2bf",
+      "sourceSha256": "73f507cf9bf929022e34a105c8d18cd4f29e6bc87e8d519625ecb568a9360f43",
       "examples": [
         {
           "expectedCount": 0,
@@ -3804,7 +3804,12 @@
               "source": "resource \"kubernetes_namespace_v1\" \"app\" {\n  metadata {\n    name = local.app_namespace\n  }\n}\n\nresource \"kubernetes_service_v1\" \"api\" {\n  metadata {\n    name      = \"api\"\n    namespace = local.app_namespace\n  }\n  depends_on = [kubernetes_namespace_v1.app]\n}\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_namespace_v1\" \"app\" {\n  metadata {\n    name = local.app_namespace\n  }\n}\n\nresource \"kubernetes_service_v1\" \"api\" {\n  metadata {\n    name      = \"api\"\n    namespace = kubernetes_namespace_v1.app.metadata[0].name\n  }\n}\n"
+            }
+          ],
           "focusPath": "main.tf",
           "id": "repeated-namespace-name",
           "outcome": "reject",

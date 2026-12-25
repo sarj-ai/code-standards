@@ -233,3 +233,71 @@ def test_module_overrides_refuse_guard_removal_without_silencing_its_diagnostic(
 
     assert autofix.fix_paths(tmp_path, (str(path),), staged=staged) == ()
     assert path.read_text() == source
+
+
+def test_namespace_reference_fix_reads_sibling_and_edits_only_selected_file(tmp_path: Path) -> None:
+    _repository(tmp_path)
+    namespace_tf = tmp_path / "namespace.tf"
+    service_tf = tmp_path / "service.tf"
+    namespace_source = 'resource "kubernetes_namespace_v1" "app" {\n  metadata {\n    name = "app"\n  }\n}\n'
+    service_source = (
+        'resource "kubernetes_service_v1" "api" {\n'
+        "  metadata {\n"
+        '    name      = "api"\n'
+        '    namespace = "app"\n'
+        "  }\n"
+        "  depends_on = [kubernetes_namespace_v1.app]\n"
+        "}\n"
+    )
+    namespace_tf.write_text(namespace_source)
+    service_tf.write_text(service_source)
+    _git(tmp_path, "add", ".")
+
+    assert autofix.fix_paths(tmp_path, (str(service_tf),), staged=True) == (service_tf,)
+    assert namespace_tf.read_text() == namespace_source
+    assert "namespace = kubernetes_namespace_v1.app.metadata[0].name" in service_tf.read_text()
+    assert "depends_on" not in service_tf.read_text()
+
+
+def test_compliant_file_mentioning_namespace_does_not_require_staged_module_proof(tmp_path: Path) -> None:
+    _repository(tmp_path)
+    compliant_tf = tmp_path / "compliant.tf"
+    compliant_tf.write_text(
+        "# namespace comment\n"
+        'locals {\n  namespace = "app"\n}\n'
+        'resource "kubernetes_service_v1" "api" {\n'
+        "  metadata {\n"
+        "    namespace = kubernetes_namespace_v1.app.metadata[0].name\n"
+        "  }\n"
+        "}\n"
+    )
+    _git(tmp_path, "add", ".")
+    (tmp_path / "retained.tf").write_text('locals { retained = "unstaged" }\n')
+
+    assert autofix.fix_paths(tmp_path, (str(compliant_tf),), staged=True) == ()
+
+
+def test_namespace_reference_fix_reports_observed_source_module_refusal(tmp_path: Path) -> None:
+    _repository(tmp_path)
+    module_tf = tmp_path / "observed.tf"
+    source = (
+        "locals {\n  raw = file(var.template_path)\n}\n"
+        'resource "kubernetes_namespace_v1" "app" {\n'
+        "  metadata {\n"
+        '    name = "app"\n'
+        "  }\n"
+        "}\n"
+        'resource "kubernetes_service_v1" "api" {\n'
+        "  metadata {\n"
+        '    name      = "api"\n'
+        '    namespace = "app"\n'
+        "  }\n"
+        "}\n"
+    )
+    module_tf.write_text(source)
+    _git(tmp_path, "add", ".")
+
+    result = autofix.apply_native_fixes(tmp_path, (str(module_tf),))
+    assert result.changed == ()
+    assert result.refused_modules == (tmp_path,)
+    assert module_tf.read_text() == source

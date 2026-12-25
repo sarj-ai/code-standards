@@ -36,6 +36,7 @@ REFUSED_MODULE: Final = (
     "change the plan; review and fix them by hand"
 )
 _DECLARATION_CODE: Final = "SARJ224"
+_NAMESPACE_REFERENCE_CODE: Final = "SARJ257"
 _GIT_STATUS_PREFIX_LENGTH: Final = len("XY ")
 
 
@@ -576,7 +577,9 @@ def _plan(
     kept: tuple[KeptDeclaration, ...] = ()
     if module.inputs:
         refused = _refuse_observed_sources(changes, module.inputs)
-        kept = _project_changes(changes, module.inputs, policy=policy, guarded=guarded, held=held or {})
+        project = _project_changes(changes, module.inputs, policy=policy, guarded=guarded, held=held or {})
+        refused |= project.refused_modules
+        kept = project.kept
         if terraform:
             refused |= _format_terraform(changes, module.inputs, policy=policy)
     module = _environment_input_changes(root, changes, module, policy=policy, staged=staged)
@@ -712,6 +715,12 @@ def _refuse_observed_sources(changes: dict[Path, _Change], inputs: Mapping[Path,
     return frozenset(refused)
 
 
+@dataclass(frozen=True, slots=True)
+class _ProjectChanges:
+    kept: tuple[KeptDeclaration, ...]
+    refused_modules: frozenset[Path]
+
+
 def _project_changes(
     changes: dict[Path, _Change],
     inputs: Mapping[Path, bytes],
@@ -719,8 +728,9 @@ def _project_changes(
     policy: Policy,
     guarded: bool,
     held: Mapping[Path, Collection[int]],
-) -> tuple[KeptDeclaration, ...]:
+) -> _ProjectChanges:
     from sarj_iac_lint.declaration_fixes import plan_consolidation  # ruff: ignore[import-outside-top-level] -- only selected Terraform project fixes need module facts.
+    from sarj_iac_lint.namespace_reference_fixes import plan_namespace_reference_fixes  # ruff: ignore[import-outside-top-level] -- only selected Terraform project fixes need module facts.
 
     sources = {path: raw.decode(_encoding(path, raw)) for path, raw in inputs.items()}
     for path, change in changes.items():
@@ -730,12 +740,23 @@ def _project_changes(
             message = f"Terraform fix input changed while planning: {path}"
             raise OSError(message)
         sources[path] = change.replacement.decode(_encoding(path, change.original))
+    namespace_selected = tuple(
+        path for path in changes if path in sources and _allows_namespace_reference_fix(policy, path)
+    )
+    refused_modules: set[Path] = set()
+    if namespace_selected:
+        ns_plan = plan_namespace_reference_fixes(sources, selected=namespace_selected)
+        refused_modules.update(ns_plan.refused_modules)
+        for path, source in ns_plan.changes.items():
+            sources[path] = source
+            original = changes[path].original
+            changes[path] = _Change(path, original, source.encode(_encoding(path, original)))
     selected = tuple(path for path in changes if path in sources and _allows_declaration_fix(policy, path))
     plan = plan_consolidation(sources, selected=selected, keep_guards=guarded, held=held)
     for path, source in plan.changes.items():
         original = changes[path].original
         changes[path] = _Change(path, original, source.encode(_encoding(path, original)))
-    return plan.kept
+    return _ProjectChanges(plan.kept, frozenset(refused_modules))
 
 
 def _format_terraform(changes: dict[Path, _Change], inputs: Mapping[Path, bytes], *, policy: Policy) -> frozenset[Path]:
@@ -807,15 +828,31 @@ def _declaration_inputs(
 
 def _requires_module_proof(path: Path, *, policy: Policy) -> bool:
     from sarj_iac_lint.autofix import fix_source  # ruff: ignore[import-outside-top-level] -- safe Terraform changes require complete source-observation evidence.
+    from sarj_iac_lint.namespace_reference_fixes import has_namespace_reference_candidate  # ruff: ignore[import-outside-top-level] -- only files with a candidate namespace value need whole-module context.
     from sarj_iac_lint.rules.canonical_terraform_declarations import CanonicalTerraformDeclarations  # ruff: ignore[import-outside-top-level] -- selected source-semantic project owner.
 
     if path.suffix != ".tf":
         return False
     source = path.read_text(encoding="utf-8-sig")
-    if _allows_declaration_fix(policy, path) and CanonicalTerraformDeclarations().check(path, source):
+    if (_allows_declaration_fix(policy, path) and CanonicalTerraformDeclarations().check(path, source)) or (
+        _allows_namespace_reference_fix(policy, path) and has_namespace_reference_candidate(path, source)
+    ):
         return True
     rules = _selected_rules(policy, _native("sarj_iac_lint", "sarj-iac-lint", ()), path, guarded=False)
     return bool(rules) and fix_source(path, source, rule_ids=rules) != source
+
+
+def _allows_namespace_reference_fix(policy: Policy, path: Path) -> bool:
+    return policy.allows_path(path) and policy.allows_rule(
+        Diagnostic(
+            _NAMESPACE_REFERENCE_CODE,
+            "",
+            Severity.INFO,
+            "sarj-iac-lint",
+            Location(policy.relative(path)),
+            "require-namespace-reference",
+        )
+    )
 
 
 def _allows_declaration_fix(policy: Policy, path: Path) -> bool:

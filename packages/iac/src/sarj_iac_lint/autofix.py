@@ -175,6 +175,10 @@ def _nonoverlapping(edits: Sequence[TextEdit]) -> list[TextEdit]:
     return nonoverlapping
 
 
+def is_balanced(source: str) -> bool:
+    return _balanced(source)
+
+
 def _balanced(source: str) -> bool:
     try:
         items = tokens(source)

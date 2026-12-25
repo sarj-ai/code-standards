@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass
 from itertools import pairwise
 import re
@@ -26,8 +27,9 @@ if TYPE_CHECKING:
 
     from sarj_iac_lint._hcl import Attribute, Block
 
-_ADDRESS = re.compile(r"(?:data\.)?(?!module\.|var\.|local\.)[a-z][a-z0-9_]*\.[A-Za-z_][\w-]*")
-_LOCAL = re.compile(r"local\.([A-Za-z_][\w-]*)")
+_ADDRESS = re.compile(r"(?:data\.)?(?!module\.|var\.|local\.)[a-z][a-z0-9_]*\.[^\W\d][\w-]*")
+_LOCAL = re.compile(r"local\.([^\W\d][\w-]*)")
+_TRAVERSAL_PART = re.compile(r"[\w-]+(?:\.[\w-]+)*")
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,6 +158,87 @@ def redundant_entries(source: str) -> tuple[RedundantEntry, ...]:
     return tuple(found)
 
 
+def drop_depends_on_entries(
+    block: Block,
+    *,
+    targets: AbstractSet[str],
+    lines: Sequence[str],
+    plain_lines: Sequence[str],
+    offsets: Sequence[int],
+    commented_lines: AbstractSet[int],
+) -> list[TextEdit] | None:
+    if (attribute := block.attribute("depends_on")) is None:
+        return []
+    entries = _entries(attribute.value)
+    if not entries:
+        joined = join_dot_tokens(tokens(attribute.value))
+        return None if any(target in joined or target in attribute.value for target in targets) else []
+    redundant = [entry for entry in entries if entry in targets]
+    if not redundant:
+        return []
+    last = _last_line(plain_lines, attribute)
+    if not commented_lines.isdisjoint(range(attribute.line, last + 1)):
+        return None
+    edits = _attribute_edits(RedundantEntry(attribute, last, entries, {}), redundant, lines, offsets)
+    return edits or None
+
+
+def local_values_map(top: Sequence[Block]) -> dict[str, str]:
+    return _local_values(top)
+
+
+def expand_local_references(references: set[str], local_values: Mapping[str, str]) -> set[str]:
+    return _with_locals(references, local_values)
+
+
+def expression_lexemes(value: str) -> Iterator[str]:
+    return _lexemes(value)
+
+
+def join_dot_tokens(raw_tokens: Sequence[str]) -> tuple[str, ...]:
+    joined: list[str] = []
+    idx = 0
+    while idx < len(raw_tokens):
+        tok = raw_tokens[idx]
+        if (
+            tok == "."
+            and joined
+            and idx + 1 < len(raw_tokens)
+            and _can_join_across_dot(joined[-1], raw_tokens[idx + 1])
+        ):
+            joined[-1] = f"{joined[-1]}.{raw_tokens[idx + 1]}"
+            idx += 2
+            continue
+        if joined and _is_adjacent_dot_join(joined[-1], tok):
+            joined[-1] = f"{joined[-1]}{tok}"
+            idx += 1
+            continue
+        joined.append(tok)
+        idx += 1
+    return tuple(joined)
+
+
+def _is_dot_part(tok: str) -> bool:
+    stripped = tok.strip(".")
+    return bool(stripped) and ".." not in tok and _TRAVERSAL_PART.fullmatch(stripped) is not None
+
+
+def _is_dot_tail(tok: str) -> bool:
+    return _is_dot_part(tok.removesuffix("..."))
+
+
+def _can_join_across_dot(prev: str, nxt: str) -> bool:
+    return not prev.endswith(".") and not nxt.startswith(".") and _is_dot_part(prev) and _is_dot_tail(nxt)
+
+
+def _is_adjacent_dot_join(prev: str, tok: str) -> bool:
+    return (prev.endswith(".") ^ tok.startswith(".")) and _is_dot_part(prev) and _is_dot_tail(tok)
+
+
+def attribute_last_line(lines: Sequence[str], attribute: Attribute) -> int:
+    return _last_line(lines, attribute)
+
+
 def depends_on_edits(source: str, diagnostics: Sequence[Diagnostic]) -> list[TextEdit]:
     allowed = {Position(diagnostic.line, diagnostic.col) for diagnostic in diagnostics}
     lines = physical_lines(source, keepends=True)
@@ -175,11 +258,13 @@ def _attribute_edits(
     found: RedundantEntry, redundant: Sequence[str], lines: Sequence[str], offsets: Sequence[int]
 ) -> list[TextEdit]:
     first, last = found.attribute.line, found.last_line
-    kept = [entry for entry in found.entries if entry not in redundant]
+    target_set = frozenset(redundant)
+    kept = [entry for entry in found.entries if entry not in target_set]
     if kept and first == last:
         return _single_line_edit(lines[first - 1], offsets[first - 1], kept)
     if kept:
-        return _multi_line_edits(lines, offsets, first, last, redundant)
+        expected = Counter(entry for entry in found.entries if entry in target_set)
+        return _multi_line_edits(lines, offsets, first, last, expected)
     if not lines[first - 1][: found.attribute.col - 1].strip() and not lines[last - 1].rstrip().rsplit("]", 1)[-1]:
         return [TextEdit(offsets[first - 1], offsets[last], "")]
     return []
@@ -194,20 +279,27 @@ def _single_line_edit(line: str, start: int, kept: Sequence[str]) -> list[TextEd
 
 
 def _multi_line_edits(
-    lines: Sequence[str], offsets: Sequence[int], first: int, last: int, redundant: Sequence[str]
+    lines: Sequence[str], offsets: Sequence[int], first: int, last: int, expected: Counter[str]
 ) -> list[TextEdit]:
+    if lines[last - 1].strip().startswith(","):
+        return []
+    non_empty = [number for number in range(first + 1, last) if lines[number - 1].strip()]
+    for pos, number in enumerate(non_empty):
+        stripped = lines[number - 1].strip()
+        if stripped.startswith(",") or (pos < len(non_empty) - 1 and not stripped.endswith(",")):
+            return []
+    matched: Counter[str] = Counter()
     edits: list[TextEdit] = []
-    pending = set(redundant)
-    for number in range(first + 1, last):
+    for number in non_empty:
         entry = lines[number - 1].strip().removesuffix(",").strip()
-        if entry in pending:
-            pending.remove(entry)
+        if entry in expected:
+            matched[entry] += 1
             edits.append(TextEdit(offsets[number - 1], offsets[number], ""))
-    return [] if pending else edits
+    return edits if matched == expected else []
 
 
 def _entries(value: str) -> tuple[str, ...]:
-    parts = tokens(value)
+    parts = join_dot_tokens(tokens(value))
     if parts[:1] != ("[",) or parts[-1:] != ("]",):
         return ()
     entries = tuple("".join(part) for part in comma_parts(parts[1:-1]) if part)
@@ -241,7 +333,9 @@ def _with_locals(references: set[str], local_values: Mapping[str, str]) -> set[s
 
 
 def _lexemes(value: str) -> Iterator[str]:
-    yield from (token for previous, token in pairwise(("", *tokens(value))) if previous != ".")
+    yield from (
+        token for previous, token in pairwise(("", *join_dot_tokens(tokens(value)))) if not previous.endswith(".")
+    )
     for expression in template_expressions(value):
         yield from _lexemes(expression)
 

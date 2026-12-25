@@ -80,6 +80,8 @@ def _iac(rule_id: str) -> SelectedRule:
     selected_rule = _native(rule_id, RuleEngine.IAC, REGISTRY.get(rule_id), analyze)
     if rule_id == "canonical-terraform-declarations":
         return SelectedRule(selected_rule.spec, selected_rule.analyze, _declaration_fix)
+    if rule_id == "require-namespace-reference":
+        return SelectedRule(selected_rule.spec, selected_rule.analyze, _namespace_reference_fix)
     if rule_id == "no-dead-environment-input":
         return SelectedRule(selected_rule.spec, selected_rule.analyze, _environment_input_fix)
     if rule_id == "no-unused-module-default":
@@ -155,6 +157,17 @@ def _environment_input_fix(root: Path, path: Path, source: str) -> str:
         if item.is_file() and item.name.endswith((".tf", ".tf.json", ".tfvars", ".tfvars.json"))
     }
     return remove_stale_assignments(sources, selected=tuple(sources)).get(path, source)
+
+
+def _namespace_reference_fix(root: Path, path: Path, source: str) -> str:
+    from sarj_iac_lint.namespace_reference_fixes import fix_namespace_references  # ruff: ignore[import-outside-top-level] -- the example's complete authored source set supplies the project proof boundary.
+
+    sources = {
+        item: item.read_text(encoding="utf-8", newline="")
+        for item in root.rglob("*")
+        if item.is_file() and item.name.endswith((".tf", ".tf.json"))
+    }
+    return fix_namespace_references(sources, selected=tuple(sources)).get(path, source)
 
 
 def _native(rule_id: str, engine: RuleEngine, rule: type[NativeRule] | None, analyze: NativeAnalyzer) -> SelectedRule:
