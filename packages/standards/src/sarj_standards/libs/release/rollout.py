@@ -2004,7 +2004,7 @@ class PreservedBaselines:
 
 
 def refresh_preserved_provenance(
-    repo: Path, expected: Mapping[Path, adoption_transaction.FileSnapshot]
+    repo: Path, expected: Mapping[Path, adoption_transaction.FileSnapshot], *, reviewed_next: bytes | None = None
 ) -> PreservedBaselines:
     if not expected:
         return PreservedBaselines(expected)
@@ -2017,14 +2017,19 @@ def refresh_preserved_provenance(
     for path, before in expected.items():
         after = current[path]
         if after != before and not (
-            before.contents is not None
-            and after.contents is not None
-            and (before.mode, before.group) == (after.mode, after.group)
+            after.contents is not None
+            and (before.contents is None or (before.mode, before.group) == (after.mode, after.group))
             and (
-                (path == diagnostic and diagnostic_baseline.provenance_only_change(before.contents, after.contents))
+                (
+                    path == diagnostic
+                    and before.contents is not None
+                    and diagnostic_baseline.provenance_only_change(before.contents, after.contents)
+                )
                 or (
                     path == repo / repository_baseline.PATH
-                    and repository_baseline.compatible_policy_change(repo, before.contents, after.contents)
+                    and repository_baseline.compatible_policy_change(
+                        repo, before.contents, after.contents, reviewed=reviewed_next
+                    )
                 )
             )
         ):
@@ -2060,6 +2065,8 @@ def repository_baseline_migration(
     before: bytes | None,
     previous_manifest: bytes | None = None,
     retired: frozenset[str] = frozenset(),
+    *,
+    reviewed_next: bytes | None = None,
 ) -> dict[Path, bytes]:
     path = repo / repository_baseline.PATH
     after = repository_baseline.read_optional(repo)
@@ -2068,6 +2075,13 @@ def repository_baseline_migration(
             msg = "rollout removed the repository baseline"
             raise RolloutError(msg)
         return {}
+    try:
+        before = repository_baseline.upgrade_source(
+            before, reviewed_next, target_policy_version=parse_repository_baseline(after).policy_version
+        )
+    except (TypeError, ValueError) as exc:
+        msg = f"invalid repository baseline or {repository_baseline.NEXT_PATH}: {exc}"
+        raise RolloutError(msg) from exc
     if before is None:
         msg = "rollout may not create a repository baseline"
         raise RolloutError(msg)
@@ -2496,6 +2510,7 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
         if re.fullmatch(r"[0-9a-f]{40}", base_sha) is None:
             msg = f"{consumer.name}: cloned base did not resolve to a full commit SHA"
             raise RolloutError(msg)
+        reviewed_next = repository_baseline.read_next(repo)
         preserved = snapshot_consumer_baselines(repo, consumer, preserve_baselines=preserve_baselines)
         required_body_sections = _require_success(rollout_body_sections(repo))
         preparation = prepare_branch(repo, version, base_sha, runner)
@@ -2549,7 +2564,7 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
             except subprocess.CalledProcessError as exc:
                 msg = f"{consumer.name}: update failed before a coherent rollout patch was prepared:\n"
                 raise RolloutError(msg + process_failure_detail(exc)) from exc
-            refreshed_baselines = refresh_preserved_provenance(repo, preserved)
+            refreshed_baselines = refresh_preserved_provenance(repo, preserved, reviewed_next=reviewed_next)
             preserved = refreshed_baselines.snapshots
             migration_postimages = _prove_update_migration(
                 repo,
@@ -2562,7 +2577,11 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
                 base_sha=base_sha,
             )
             repository_baselines = repository_baseline_migration(
-                repo, previous_repository_baseline, previous_repository_manifest, retired_fingerprints
+                repo,
+                previous_repository_baseline,
+                previous_repository_manifest,
+                retired_fingerprints,
+                reviewed_next=reviewed_next,
             )
             assert_consumer_base_current(consumer, base_sha, runner, upgrade_paths=allowed_paths)
             report("bootstrapping consumer and checking baseline state")

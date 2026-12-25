@@ -893,9 +893,23 @@ def _plan_repository_baseline(
 ) -> None:
     path = root / repository_baseline.PATH
     try:
-        contents = repository_baseline.read_optional(root)
-        if contents is None:
-            return
+        recorded = repository_baseline.read_optional(root)
+        reviewed = repository_baseline.read_next(root)
+        contents = repository_baseline.upgrade_source(
+            recorded, reviewed, target_policy_version=SarjPolicy.policy_version
+        )
+    except (OSError, TypeError, ValueError) as exc:
+        plan.errors.append(f"cannot read {repository_baseline.PATH} or {repository_baseline.NEXT_PATH}: {exc}")
+        return
+    if reviewed is not None and contents != reviewed:
+        _note_for_every_command(
+            plan,
+            f"ignored {repository_baseline.NEXT_PATH}: it applies only when its policy_version is above the "
+            f"recorded one and at most {SarjPolicy.policy_version}, with the same include_warnings",
+        )
+    if contents is None:
+        return
+    try:
         rescoped = (
             contents if previous is None else repository_baseline.rescope(contents, previous, configured, retired)
         )
@@ -905,15 +919,23 @@ def _plan_repository_baseline(
     except (OSError, TypeError, ValueError) as exc:
         plan.errors.append(f"invalid Repo Standards baseline migration: {exc}")
         return
-    if contents == migrated:
+    if recorded == migrated:
         return
     plan.writes.append((path, migrated.decode("utf-8")))
+    if contents != recorded:
+        _note_for_every_command(plan, f"took the reviewed repository findings from {repository_baseline.NEXT_PATH}")
+        return
     dropped = len(set(parse_baseline_bytes(contents).fingerprints) - set(parse_baseline_bytes(migrated).fingerprints))
     plan.notes.append(
         f"dropped {dropped} accepted repository finding(s) on files the Oxlint migration deletes"
         if dropped
         else "migrated compatible repository baseline policy metadata; fingerprints are unchanged"
     )
+
+
+def _note_for_every_command(plan: Plan, note: str) -> None:
+    plan.notes.append(note)
+    plan.migration_notes.append(note)
 
 
 def _with_reviewed_repository_rules(contents: bytes, requested: Sequence[str]) -> bytes:

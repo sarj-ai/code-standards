@@ -940,3 +940,115 @@ def test_template_policy_composition_preserves_prior_nonempty_warning_debt_rejec
 
     with pytest.raises(ValueError, match="requires a separately reviewed compatibility decision"):
         repository_baseline.migrate(original, _MANIFEST, target_policy_version=target)
+
+
+def _record(root: Path, contents: bytes | None) -> None:
+    if contents is not None:
+        (root / repository_baseline.PATH).write_bytes(contents)
+
+
+def _propose_next(root: Path, contents: bytes) -> None:
+    (root / repository_baseline.NEXT_PATH).write_bytes(contents)
+
+
+@pytest.mark.parametrize("original", [_baseline(58), None], ids=["empty-baseline", "no-baseline"])
+def test_upgrade_takes_the_findings_a_reviewed_next_baseline_records(
+    tmp_path: Path, recorded_verifier: Diagnostic, original: bytes | None
+) -> None:
+    path = tmp_path / repository_baseline.PATH
+    _record(tmp_path, original)
+    reviewed = _baseline(SarjPolicy.policy_version, fingerprints=(recorded_verifier.fingerprint,))
+    _propose_next(tmp_path, reviewed)
+
+    plan = service.plan_init(tmp_path)
+
+    assert not plan.scaffold.errors
+    assert dict(plan.scaffold.writes)[path].encode() == reviewed
+    assert plan.scaffold.migration_notes == [
+        f"took the reviewed repository findings from {repository_baseline.NEXT_PATH}"
+    ]
+    scaffold.apply(plan.scaffold)
+    assert repository_baseline.compatible_policy_change(tmp_path, original, reviewed, reviewed=reviewed)
+    assert rollout.repository_baseline_migration(tmp_path, original, reviewed_next=reviewed) == {path: reviewed}
+    assert path not in dict(service.plan_init(tmp_path).scaffold.writes)
+
+
+@pytest.mark.parametrize("original", [_baseline(58), None], ids=["empty-baseline", "no-baseline"])
+def test_rollout_refuses_findings_the_reviewed_next_baseline_lacks(
+    tmp_path: Path, recorded_verifier: Diagnostic, original: bytes | None
+) -> None:
+    reviewed = _baseline(SarjPolicy.policy_version, fingerprints=(recorded_verifier.fingerprint,))
+    extended = _baseline(SarjPolicy.policy_version, fingerprints=("a" * 64, recorded_verifier.fingerprint))
+    (tmp_path / repository_baseline.PATH).write_bytes(extended)
+
+    assert not repository_baseline.compatible_policy_change(tmp_path, original, extended, reviewed=reviewed)
+    with pytest.raises(rollout.RolloutError, match="fields beyond reviewed policy metadata"):
+        rollout.repository_baseline_migration(tmp_path, original, reviewed_next=reviewed)
+
+
+@pytest.mark.parametrize("original", [_baseline(58), None], ids=["empty-baseline", "no-baseline"])
+def test_rollout_refuses_a_next_baseline_written_after_the_clone(tmp_path: Path, original: bytes | None) -> None:
+    _write_manifest(tmp_path, _MANIFEST)
+    invented = _baseline(SarjPolicy.policy_version, fingerprints=("a" * 64,))
+    _propose_next(tmp_path, invented)
+    (tmp_path / repository_baseline.PATH).write_bytes(invented)
+
+    assert not repository_baseline.compatible_policy_change(tmp_path, original, invented)
+    with pytest.raises(rollout.RolloutError, match=r"may not create|fields beyond reviewed"):
+        rollout.repository_baseline_migration(tmp_path, original)
+
+
+@pytest.mark.parametrize(
+    ("recorded", "upcoming"),
+    [
+        pytest.param(SarjPolicy.policy_version, SarjPolicy.policy_version, id="same-policy"),
+        pytest.param(58, SarjPolicy.policy_version + 1, id="later-than-the-target"),
+    ],
+)
+def test_setup_ignores_a_next_baseline_for_another_policy(tmp_path: Path, recorded: int, upcoming: int) -> None:
+    _write_manifest(tmp_path, _MANIFEST)
+    path = tmp_path / repository_baseline.PATH
+    path.write_bytes(_baseline(recorded))
+    _propose_next(tmp_path, _baseline(upcoming, fingerprints=("a" * 64,)))
+
+    plan = service.plan_init(tmp_path)
+
+    assert not plan.scaffold.errors
+    assert any(note.startswith(f"ignored {repository_baseline.NEXT_PATH}") for note in plan.scaffold.migration_notes)
+    scaffold.apply(plan.scaffold)
+    assert path.read_bytes() == _baseline(SarjPolicy.policy_version)
+
+
+def test_setup_ignores_a_next_baseline_with_another_warning_choice(tmp_path: Path) -> None:
+    _write_manifest(tmp_path, _MANIFEST)
+    path = tmp_path / repository_baseline.PATH
+    path.write_bytes(_choose_warnings(_baseline(58), include_warnings=True))
+    _propose_next(tmp_path, _baseline(SarjPolicy.policy_version, fingerprints=("a" * 64,)))
+
+    plan = service.plan_init(tmp_path)
+
+    assert json.loads(dict(plan.scaffold.writes)[path])["fingerprints"] == []
+    assert any(note.startswith(f"ignored {repository_baseline.NEXT_PATH}") for note in plan.scaffold.migration_notes)
+
+
+@pytest.mark.parametrize(
+    ("original", "replacement", "error"),
+    [
+        pytest.param(b'"fixture"', b'"another"', "repository_id does not match", id="identity"),
+        pytest.param(
+            scope_digest(parse_manifest_bytes(_MANIFEST)).encode(), b"f" * 64, "scope does not match", id="scope"
+        ),
+    ],
+)
+def test_setup_rejects_an_invalid_next_baseline(
+    tmp_path: Path, original: bytes, replacement: bytes, error: str
+) -> None:
+    _write_manifest(tmp_path, _MANIFEST)
+    path = tmp_path / repository_baseline.PATH
+    path.write_bytes(_baseline(58))
+    _propose_next(tmp_path, _baseline(SarjPolicy.policy_version).replace(original, replacement))
+
+    plan = service.plan_init(tmp_path)
+
+    assert any(error in message for message in plan.scaffold.errors)
+    assert path not in dict(plan.scaffold.writes)
