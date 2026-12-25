@@ -102,6 +102,21 @@ def test_documented_examples() -> None:
         pytest.param(_METHOD, _without_return(_METHOD, "            "), id="method-with-arabic-text"),
         pytest.param(_TRY.replace("\n", "\r\n"), _without_return(_TRY).replace("\n", "\r\n"), id="crlf"),
         pytest.param(_TRY.replace("\n", "\r"), _without_return(_TRY).replace("\n", "\r"), id="cr"),
+        pytest.param(_IF.replace("\n", "\r"), _without_return(_IF).replace("\n", "\r"), id="cr-at-the-end-of-the-file"),
+        pytest.param(
+            _IF + "\n\ndef later():\n    pass",
+            _without_return(_IF) + "\n\ndef later():\n    pass",
+            id="file-without-final-line-end",
+        ),
+        pytest.param(
+            _IF.replace(
+                "outbox.append(user)\n", "async def later():\n            return user\n        outbox.append(later)\n"
+            ),
+            _without_return(_IF).replace(
+                "outbox.append(user)\n", "async def later():\n            return user\n        outbox.append(later)\n"
+            ),
+            id="value-returned-by-an-inner-coroutine",
+        ),
         pytest.param(_TRY.replace(_RETURN, "\n        \n" + _RETURN), _without_return(_TRY), id="blank-lines-above"),
         pytest.param(_IF.replace(_RETURN, "        return  \n"), _without_return(_IF), id="trailing-spaces"),
         pytest.param(
@@ -139,7 +154,7 @@ def test_reports_every_closing_block(tmp_path: Path) -> None:
         "    finally:\n        outbox.sort()\n", "    except KeyError:\n        outbox.sort()\n        return\n"
     )
     findings = _analyze(tmp_path, source)
-    assert [finding.line for finding in findings] == [4, 7, 10]
+    assert [(finding.line, finding.col) for finding in findings] == [(4, 9), (7, 9), (10, 9)]
     assert apply_fixes(source, [fix for finding in findings for fix in finding.fixes]) == source.replace(_RETURN, "")
 
 
@@ -171,6 +186,42 @@ def test_reports_every_closing_block(tmp_path: Path) -> None:
             + "    else:\n        outbox.sort()\n        return\n",
             id="else-of-an-except-star",
         ),
+        pytest.param(_WITH + "    outbox.clear()\n", id="code-after-a-with"),
+        pytest.param(_TRY + "    outbox.clear()\n", id="code-after-a-try"),
+        pytest.param(
+            _TRY + "    else:\n        outbox.sort()\n    finally:\n        outbox.clear()\n",
+            id="try-body-with-else-and-finally",
+        ),
+        pytest.param(
+            _TRY.replace(
+                "    except ValueError:\n        outbox.clear()\n",
+                "    finally:\n        outbox.clear()\n        return\n",
+            ).replace("        outbox.append(user)\n        return\n", "        outbox.append(user)\n"),
+            id="finally-without-handlers",
+        ),
+        pytest.param(_TRY.replace("except ValueError", "except* ValueError"), id="body-of-an-except-star"),
+        pytest.param(
+            _IF.replace("    if user:", "    for item in outbox:\n        user(item)\n    else:"), id="else-of-a-for"
+        ),
+        pytest.param(
+            _IF.replace("    if user:", "    while outbox:\n        outbox.pop()\n    else:"), id="else-of-a-while"
+        ),
+        pytest.param(
+            _NESTED.replace("    async with lock:\n        if user:", "    async for item in lock:\n        if user:"),
+            id="if-in-an-async-for",
+        ),
+        pytest.param(
+            _IF.replace("    if user:", "    with outbox:\n        if outbox:\n            return user\n    if user:"),
+            id="value-returned-inside-a-with",
+        ),
+        pytest.param(
+            _IF.replace("    if user:", "    for item in outbox:\n        return item\n    if user:"),
+            id="value-returned-inside-a-loop",
+        ),
+        pytest.param(
+            _IF.replace(_RETURN, "        # the caller hangs up\n\n" + _RETURN), id="comment-and-blank-line-above"
+        ),
+        pytest.param(_IF.replace("outbox.append(user)\n", "outbox.append(user); \\\n"), id="line-continuation-above"),
         pytest.param("def notify(user, outbox):\n    outbox.append(user)\n    return\n", id="function-body"),
         pytest.param("def notify(user, outbox):\n    if user:\n        return\n", id="only-statement"),
         pytest.param(_IF.replace(_RETURN, "        return None\n"), id="return-none"),

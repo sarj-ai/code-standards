@@ -76,12 +76,15 @@ class NoTrailingBareReturn(Rule):
             (
                 "Stays silent in a function that returns a value anywhere, for `return None`, for a `return` "
                 "that is the only statement of its block, shares its line with a comment or another statement, "
-                "or follows a comment line, and for a `return` directly in the function body, which Ruff's "
-                "`useless-return` (PLR1711) reports. Blocks of `for`, `while`, `match`, `finally` and "
+                "follows a comment line or a line that ends in a backslash, and for a `return` directly in the function "
+                "body, which Ruff's `useless-return` (PLR1711) reports. Blocks of `for`, `while`, `match`, `finally` and "
                 "`try`/`except*` are never looked into: in a loop a `return` leaves the loop, and in `finally` "
                 "it hides an exception."
             ),
-            "Safe autofix deletes the line of the `return` and the blank lines directly above it.",
+            (
+                "Safe autofix deletes the line of the `return` and the blank lines directly above it. A `return` "
+                "that only another deleted `return` kept from being the last statement is reported on the next run."
+            ),
         ),
         examples={
             "return-that-ends-the-last-block": RuleExample(
@@ -182,6 +185,7 @@ def _deletable_return(block: Sequence[ast.stmt], context: PythonFileContext) -> 
     if (
         lines[line - 1].strip() != "return"
         or not has_line_end
+        or lines[before - 1].rstrip().endswith("\\")
         or any(text.strip() for text in lines[before : line - 1])
     ):
         return None

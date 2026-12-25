@@ -32352,7 +32352,7 @@
       "optionsSchemaSource": null
     },
     "python:no-trailing-bare-return": {
-      "sourceSha256": "eb1b096da975e5a4d3a2b2dbb806b12ecff4a0de9bdd69ef0ca1caf2fe58e502",
+      "sourceSha256": "390ca1be368695985b013d366ffa714dc5ee567eacc106f258aceb575511e2f0",
       "examples": [
         {
           "expectedCount": 1,
