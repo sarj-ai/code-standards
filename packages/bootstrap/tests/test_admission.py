@@ -1180,3 +1180,37 @@ def test_an_interrupt_of_the_whole_group_reaches_the_check_once(tmp_path: Path, 
         status = process.wait(timeout=10)
 
     assert status == 1
+
+
+_IGNORES_INTERRUPTS = """\
+from pathlib import Path
+import signal, sys, time
+if '--tools-only' in sys.argv:
+    raise SystemExit(2)
+signal.signal(signal.SIGINT, signal.SIG_IGN)
+Path('started').touch()
+time.sleep(6)
+"""
+
+
+def test_the_time_limit_of_the_caller_still_stops_the_check(tmp_path: Path, environment: dict[str, str]) -> None:
+    (tmp_path / "uvx").write_text(f"#!{sys.executable}\n{_REPORTS_ITS_PID}{_IGNORES_INTERRUPTS}", encoding="utf-8")
+    root = tmp_path / "work"
+    with _launch(root, environment) as process:
+        _started(root)
+        check = _check_pid(root)
+        process.send_signal(signal.SIGALRM)
+        _, stderr = process.communicate(timeout=4)
+
+    assert process.returncode == -signal.SIGALRM
+    assert "Not checked" not in stderr
+    with pytest.raises(ProcessLookupError):
+        os.kill(check, 0)
+
+
+def test_the_check_starts_with_the_signal_settings_of_the_launcher(tmp_path: Path, environment: dict[str, str]) -> None:
+    (tmp_path / "uvx").write_text("#!/bin/sh\nkill -PIPE $$\nexit 5\n", encoding="utf-8")
+    with _launch(tmp_path / "work", environment) as process:
+        _, stderr = process.communicate(timeout=10)
+
+    assert (process.returncode, stderr) == (5, "")

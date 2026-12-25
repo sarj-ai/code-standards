@@ -31,6 +31,7 @@ _QUEUE_FULL_EXIT: Final = 75
 _MISSING_TOOLS_EXIT: Final = 69
 _SIGNAL_EXIT_BASE: Final = 128
 _OWN_INTERRUPT_SECONDS: Final = 5
+_INTERRUPT_POLL_SECONDS: Final = 0.5
 _KILLED_EXITS: Final = frozenset({134, 137, 139, 143})
 _TOOLS_ONLY: Final = "--tools-only"
 _TOOL_CHECK_STOP_SECONDS: Final = 2
@@ -197,6 +198,7 @@ class _SignalRelay:
     def __init__(self) -> None:
         self._process: subprocess.Popen[bytes] | None = None
         self._waiting: list[int] = []
+        self._interrupt_at: float | None = None
         self.sent: set[int] = set()
 
     def __call__(self, number: int, _frame: object) -> None:
@@ -205,39 +207,39 @@ class _SignalRelay:
             return
         self.sent.add(number)
         if number == signal.SIGINT:
-            self._interrupt_unless_it_stops_by_itself()
+            if self._interrupt_at is None:
+                self._interrupt_at = time.monotonic() + _OWN_INTERRUPT_SECONDS
             return
         self._process.send_signal(number)
-
-    @staticmethod
-    def _interrupt_unless_it_stops_by_itself() -> None:
-        if signal.getitimer(signal.ITIMER_REAL)[0] == 0:
-            signal.setitimer(signal.ITIMER_REAL, _OWN_INTERRUPT_SECONDS)
-
-    def interrupt(self, _number: int, _frame: object) -> None:
-        if self._process is not None:
-            self._process.send_signal(signal.SIGINT)
 
     def attach(self, process: subprocess.Popen[bytes]) -> None:
         self._process = process
         for number in self._waiting:
             self(number, None)
 
+    def wait(self, process: subprocess.Popen[bytes]) -> int:
+        while True:
+            try:
+                return process.wait(timeout=_INTERRUPT_POLL_SECONDS)
+            except subprocess.TimeoutExpired:
+                if self._interrupt_at is not None and time.monotonic() >= self._interrupt_at:
+                    self._interrupt_at = None
+                    process.send_signal(signal.SIGINT)
+
 
 def supervise(exact_command: Sequence[str], environment: Mapping[str, str]) -> NoReturn:
     if os.name != "posix":
         execute(exact_command, environment)
     relay = _SignalRelay()
-    for number in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM):
+    for number in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM, signal.SIGALRM):
         if signal.getsignal(number) is not signal.SIG_IGN:
             signal.signal(number, relay)
-    signal.signal(signal.SIGALRM, relay.interrupt)
     signal.signal(signal.SIGCHLD, signal.SIG_DFL)
     process = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed argv; no consumer shell.
-        tuple(exact_command), env=environment, close_fds=False
+        tuple(exact_command), env=environment, close_fds=False, restore_signals=False
     )
     relay.attach(process)
-    status = process.wait()
+    status = relay.wait(process)
     if status >= 0 and status not in _KILLED_EXITS:
         raise SystemExit(status)
     ended_by = -status if status < 0 else status - _SIGNAL_EXIT_BASE
