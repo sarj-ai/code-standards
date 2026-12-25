@@ -7,7 +7,7 @@ import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { ZOD_SCHEMA_NAME_RE } from "../utils/zod.js";
-import { ZOD_PARSE_METHODS } from "./_zod-schema.js";
+import { ZOD_PARSE_METHODS, zodSchemaChain } from "./_zod-schema.js";
 
 const NAME = "prefer-readonly-array-parameter";
 const SUMMARY = "Declare array parameters readonly when the function only reads them.";
@@ -86,7 +86,7 @@ function readOnlyUse(expression: Node, source: SourceCode, visiting: Set<Node>):
     case "ForOfStatement": return parent.right === value;
     case "SpreadElement": return parentOf(parent)?.type !== "ObjectExpression";
     case "VariableDeclarator": return parent.init === value && parent.id.type === "ArrayPattern";
-    case "TemplateLiteral": return true;
+    case "TemplateLiteral": return parentOf(parent)?.type !== "TaggedTemplateExpression";
     case "IfStatement": return parent.test === value;
     case "ConditionalExpression": return parent.test === value || readOnlyUse(parent, source, visiting);
     // An array is truthy, so `rows && x` never evaluates to the array.
@@ -146,9 +146,16 @@ function readsCallArgument(call: ESTree.CallExpression | ESTree.NewExpression, v
   if (callee.type === "Identifier") return call.arguments[1] === value && call.arguments[0]?.type !== "SpreadElement" && isChildProcessCall(callee, source);
   if (callee.type !== "MemberExpression" || callee.computed || callee.object.type !== "Identifier") return false;
   const method = getPropertyName(callee) ?? "";
-  // Zod takes `unknown` input and returns new arrays.
-  if (call.arguments[0] === value && ZOD_SCHEMA_NAME_RE.test(callee.object.name) && ZOD_PARSE_METHODS.has(method)) return true;
+  if (call.arguments[0] === value && ZOD_PARSE_METHODS.has(method) && isArraySchema(callee.object, source)) return true;
   return READ_CALLS.has(`${callee.object.name}.${method}`) && isGlobal(callee.object, source);
+}
+
+/** A local `z.array(…)` schema, which copies its input, or an imported binding named like a schema. */
+function isArraySchema(schema: ESTree.IdentifierReference, source: SourceCode): boolean {
+  const definition = findVariable(source.getScope(schema), schema.name)?.defs[0]?.node;
+  if (definition?.type === "ImportSpecifier") return ZOD_SCHEMA_NAME_RE.test(schema.name);
+  return definition?.type === "VariableDeclarator" && definition.init !== null &&
+    zodSchemaChain(definition.init, source)?.factory === "array";
 }
 
 function isChildProcessCall(callee: ESTree.IdentifierReference, source: SourceCode): boolean {
