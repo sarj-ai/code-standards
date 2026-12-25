@@ -64,7 +64,7 @@ def test_flags_unchecked_range_pairs(ddl: str, low: str, high: str) -> None:
     findings = RequireOrderedRangeCheck().check(_PATH, ddl)
     assert len(findings) == 1
     assert findings[0].code == "SARJ146"
-    assert findings[0].severity is DefaultLevel.WARNING
+    assert findings[0].severity is DefaultLevel.ERROR
     assert f"`{low}`" in findings[0].message
     assert f"`{high}`" in findings[0].message
 
