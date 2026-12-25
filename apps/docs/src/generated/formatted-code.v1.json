@@ -35401,7 +35401,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-match-type-dispatch": {
-      "sourceSha256": "e15c02cdcd1b3ce280822406c7df0846b50d15e7d5d36134fbc0b5d1345f7ed9",
+      "sourceSha256": "c46e766f8fca6afedfc26e9bf5cc447492a88222391138a3d9a1c111373f8562",
       "examples": [
         {
           "expectedCount": 0,
