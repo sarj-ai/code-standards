@@ -113,9 +113,10 @@ class NoCheckThenSubscript(Rule):
                 "only when the annotation of `d` proves a non-`None` value type, because it may name a nullable field."
             ),
             (
-                "Follows an unannotated name, or a `self` attribute set in `__init__`, through its only assignment. "
-                "Stays silent when that leads to a parameter whose values may be `None`, or to an imported function "
-                "or another object's attribute unless the branch reads an attribute or item of `d[k]` or iterates it."
+                "Follows an unannotated name, or a `self` attribute set in `__init__`, when one plain `=` assignment in "
+                "that function sets it. Stays silent when that leads to a parameter whose values may be `None`, or to "
+                "a function imported by name or another object's attribute, unless the branch reads an attribute or "
+                "item of `d[k]` or loops over it."
             ),
             (
                 "Automatic fixes apply only when `d` is provably a standard mapping with a non-`None` value "
@@ -195,7 +196,7 @@ def _check_if_node(
         type_info.is_non_mapping
         or type_info.allows_none_value
         or (not type_info.provably_non_none_mapping and _is_field_key(key_expr))
-        or _may_store_none(map_expr, scopes, uses, context)
+        or _may_store_none(map_expr, scopes, uses, context, module_annotations)
     ):
         return None
     fixes: tuple[Fix, ...] = ()
@@ -315,13 +316,19 @@ def _collect_module_annotations(tree: ast.Module) -> dict[str, ast.expr]:
 
 
 def _may_store_none(
-    map_expr: ast.expr, scopes: _EnclosingScopes, uses: Sequence[_SubscriptUse], context: PythonFileContext
+    map_expr: ast.expr,
+    scopes: _EnclosingScopes,
+    uses: Sequence[_SubscriptUse],
+    context: PythonFileContext,
+    module_annotations: Mapping[str, ast.expr],
 ) -> bool:
+    map_text = ast.unparse(map_expr)
+    if (declared := _find_annotation(map_expr, map_text, scopes.function, scopes.cls, module_annotations)) is not None:
+        return _has_nullable_values(declared, scopes)
     match map_expr:
-        case ast.Name(id=name):
+        case ast.Name():
             function = scopes.function
         case ast.Attribute(value=ast.Name(id="self")) if scopes.cls is not None:
-            name = None
             function = next(
                 (stmt for stmt in scopes.cls.body if isinstance(stmt, ast.FunctionDef) and stmt.name == "__init__"),
                 None,
@@ -330,9 +337,7 @@ def _may_store_none(
             return False
     if function is None:
         return False
-    if name is not None and (annotation := _function_local_annotation(function, name)) is not None:
-        return _has_nullable_values(annotation, scopes)
-    match _only_origin(function, ast.unparse(map_expr)):
+    match _only_origin(function, map_text):
         case ast.Name(id=source):
             annotation = _function_local_annotation(function, source)
             return annotation is not None and _has_nullable_values(annotation, scopes)
@@ -374,7 +379,7 @@ def _is_imported_function(name: str, context: PythonFileContext) -> bool:
     return name.islower() and any(
         name == (alias.asname or alias.name)
         for node in context.nodes(ast.ImportFrom)
-        if node.module != "collections"
+        if node.module not in {"collections", "typing"}
         for alias in node.names
     )
 
@@ -394,12 +399,13 @@ def _has_nullable_values(annotation: ast.expr, scopes: _EnclosingScopes) -> bool
 
 
 def _is_open_type_parameter(value: ast.expr, scopes: _EnclosingScopes) -> bool:
-    return isinstance(value, ast.Name) and any(
-        isinstance(parameter, ast.TypeVar) and parameter.name == value.id and parameter.bound is None
-        for scope in (scopes.function, scopes.cls)
-        if scope is not None
-        for parameter in scope.type_params
-    )
+    if not isinstance(value, ast.Name):
+        return False
+    for scope in (scopes.function, scopes.cls):
+        for parameter in () if scope is None else scope.type_params:
+            if isinstance(parameter, ast.TypeVar) and parameter.name == value.id:
+                return parameter.bound is None
+    return False
 
 
 def _is_dereferenced(node: ast.Subscript, context: PythonFileContext) -> bool:

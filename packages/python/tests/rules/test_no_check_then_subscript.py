@@ -296,6 +296,27 @@ _CHECKED_SELF = "        if key in self.rows:\n            return self.rows[key]
             1,
             id="attribute-ignores-reader-parameter",
         ),
+        pytest.param(
+            (
+                "from app.rows import load\n"
+                "\n"
+                "class Pins:\n"
+                "    rows: dict[str, int]\n"
+                "    def __init__(self) -> None:\n"
+                "        self.rows = load()\n"
+                "\n"
+                "    def read(self, key):\n"
+            ),
+            _CHECKED_SELF,
+            1,
+            id="annotated-attribute-wins-over-its-origin",
+        ),
+        pytest.param(
+            "from typing import cast\n\ndef read(raw, key):\n    rows = cast(dict[str, int], raw)\n",
+            _CHECKED_RETURN,
+            1,
+            id="cast-origin",
+        ),
     ],
 )
 def test_follows_the_mapping_to_where_its_values_are_typed(
