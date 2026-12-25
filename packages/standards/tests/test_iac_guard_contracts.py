@@ -15,6 +15,7 @@ from sarj_standards.api import AnalysisMode, Standards
 from sarj_standards.libs.adoption import devops
 from sarj_standards.libs.adoption.manifest import Manifest, as_table, load
 from sarj_standards.libs.json_boundary import parse_json
+from sarj_standards.libs.linting import repository_process
 from sarj_standards.libs.linting.analysis import analyze as analyze_core
 from sarj_standards.libs.linting.iac_guard_contracts import CONTRACT_PATH, CoreIAC
 from sarj_standards.libs.staged_git import isolated_environment
@@ -815,6 +816,79 @@ def test_git_that_stays_slow_still_fails_closed(tmp_path: Path, monkeypatch: pyt
 
     with pytest.raises(subprocess.TimeoutExpired):
         CoreIAC(tmp_path).prepare()
+
+
+def _count_proofs(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    proofs: list[bool] = []
+    prepare = CoreIAC.prepare
+
+    def counted(self: CoreIAC) -> GuardContracts | None:
+        proofs.append(self.staged)
+        return prepare(self)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- tell a proof from the started process apart from one made in this process.
+        CoreIAC, "prepare", counted
+    )
+    return proofs
+
+
+@pytest.mark.parametrize(
+    ("selected", "changed", "proofs"),
+    [
+        pytest.param("notes.txt", "notes.txt", [], id="proven-early"),
+        pytest.param("main.tf", "notes.txt", [True], id="terraform-needs-the-contracts"),
+        pytest.param("notes.txt", CONTRACT_PATH, [True], id="tampered-manifest"),
+        pytest.param("notes.txt", "main.tf", [True], id="worktree-differs-from-index"),
+    ],
+)
+def test_only_a_successful_early_proof_replaces_the_guard_analysis(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, selected: str, changed: str, proofs: list[bool]
+) -> None:
+    _adopted(tmp_path)
+    (tmp_path / "notes.txt").write_text("notes\n")
+    _git(tmp_path, "add", "notes.txt")
+    path = tmp_path / changed
+    path.write_text(path.read_text().replace("Ownership approval", "Ownership approvals"))
+    inline = analyze_core([selected], root=tmp_path, staged=True)
+    counted = _count_proofs(monkeypatch)
+
+    with repository_process.started(tmp_path):
+        report = analyze_core([selected], root=tmp_path, staged=True)
+
+    assert counted == proofs
+    assert report.issues == inline.issues
+    assert bool(report.issues) is (changed != "notes.txt")
+    assert report.diagnostics == inline.diagnostics
+
+
+def test_an_early_guard_proof_counts_once_and_only_for_its_repository(tmp_path: Path) -> None:
+    _adopted(tmp_path)
+
+    with repository_process.started(tmp_path):
+        assert not repository_process.has_guard_proof(tmp_path.parent)
+        assert repository_process.has_guard_proof(tmp_path)
+        assert not repository_process.has_guard_proof(tmp_path)
+    assert not repository_process.has_guard_proof(tmp_path)
+
+
+def test_parallel_analysis_uses_the_early_guard_proof(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _adopted(tmp_path)
+    (tmp_path / "notes.txt").write_text("notes\n")
+    _git(tmp_path, "add", "notes.txt")
+    proofs = _count_proofs(monkeypatch)
+
+    with repository_process.started(tmp_path):
+        Standards(tmp_path).analyze(["notes.txt"], staged=True, external=True, jobs=2)
+
+    assert proofs == []
+
+
+def test_no_early_guard_proof_without_a_manifest(tmp_path: Path) -> None:
+    _adopted(tmp_path)
+    (tmp_path / CONTRACT_PATH).unlink()
+
+    with repository_process.started(tmp_path):
+        assert not repository_process.has_guard_proof(tmp_path)
 
 
 def _move_into_module(

@@ -66,7 +66,7 @@ from tests.process_fakes import FakeProcessExecutor
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
     from pathlib import Path
 
     from sarj_iac_lint.guard_contracts import GuardContracts
@@ -1805,9 +1805,14 @@ def test_typescript_can_be_left_to_repository_ci_while_react_doctor_still_runs(
         return oxlint.OxlintSelection((), 0)
 
     def select_react_doctor(
-        _root: Path, *, enabled: bool, has_typescript: bool, capabilities: frozenset[str] | None
+        _root: Path,
+        *,
+        enabled: bool,
+        has_typescript: bool,
+        capabilities: frozenset[str] | None,
+        index_environment: Mapping[str, str] | None,
     ) -> None:
-        react_doctor.append(enabled and has_typescript and capabilities is None)
+        react_doctor.append(enabled and has_typescript and capabilities is None and index_environment is None)
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercepts Oxlint project selection
         oxlint, "select_oxlint_commands", select_commands

@@ -32,6 +32,7 @@ from sarj_standards.libs.linting.external import (
     parse_swiftlint,
 )
 from sarj_standards.libs.linting.process import ProcessCapabilities, ToolResolution
+from sarj_standards.libs.staged_git import staged_environment
 from tests.process_fakes import FakeProcessExecutor, LegacyProcessFake
 
 
@@ -902,6 +903,41 @@ def test_react_doctor_discovers_independent_react_projects(tmp_path: Path) -> No
         react_project.resolve(),
         next_project.resolve(),
     )
+
+
+@pytest.mark.parametrize(
+    ("staged", "indexed", "nested", "found"),
+    [
+        pytest.param(True, False, (), False, id="staged-snapshot-lacks-it"),
+        pytest.param(True, True, (), True, id="committed-environment"),
+        pytest.param(True, True, ("python/.venv",), True, id="nested-repository"),
+        pytest.param(True, True, ("python",), True, id="nested-parent-repository"),
+        pytest.param(False, False, (), True, id="whole-worktree"),
+    ],
+)
+def test_react_doctor_skips_only_a_virtual_environment_missing_from_the_staged_snapshot(
+    tmp_path: Path, *, staged: bool, indexed: bool, nested: tuple[str, ...], found: bool
+) -> None:
+    react = json.dumps({"dependencies": {"react": "19.0.0"}})
+    _write(tmp_path / "package.json", react)
+    packaged = tmp_path / "python" / ".venv" / "lib" / "third-party"
+    _write(packaged / "package.json", react)
+    subprocess.run(("git", "init", "-q"), cwd=tmp_path, check=True, env={})
+    added = "." if indexed else "package.json"
+    subprocess.run(("git", "add", added), cwd=tmp_path, check=True, env={})
+    for repository in nested:
+        subprocess.run(("git", "init", "-q", repository), cwd=tmp_path, check=True, env={})
+
+    selection = external_module._selected_react_doctor_projects(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal _selected_react_doctor_projects contract directly with controlled fixture data.
+        tmp_path,
+        enabled=True,
+        has_typescript=True,
+        capabilities=None,
+        index_environment=staged_environment(tmp_path) if staged else None,
+    )
+
+    assert selection is not None
+    assert (packaged.resolve() in selection.projects) is found
 
 
 @pytest.mark.parametrize(
