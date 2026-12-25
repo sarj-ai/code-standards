@@ -116,6 +116,7 @@ def test_a_target_with_sections_takes_no_declaration(subtests: pytest.Subtests) 
             f"{_PROJECT}\n# \u2500\u2500 Network \u2500\u2500\n{_ZONE}\n{_PROJECT.replace('project', 'last')}",
             False,
         ),
+        ("comment-on-the-last-group", f"# Deprecated: both\n{_ZONE}{_PROJECT}", False),
         ("heading", f"{_PROJECT}\n# Network\n\n{_ZONE}", False),
         ("banner", f"{_PROJECT}\n# --- Network ---\n{_ZONE}", False),
         ("last-comment", f"{_PROJECT}\n# The end\n", False),
@@ -284,4 +285,32 @@ def test_the_reason_names_the_file_to_fix_too() -> None:
     plan = plan_consolidation(sources, selected=(Path("main.tf"),))
     assert [str(kept) for kept in plan.kept] == [
         "variables.tf is not among the files to fix; run `code-standards check --fix` on both files"
+    ]
+
+
+def test_line_endings_matter_only_between_the_files_of_one_move() -> None:
+    sources = {
+        Path("main.tf"): f"{_THIS}\n{_REGION}",
+        Path("variables.tf"): _PROJECT,
+        Path("outputs.tf"): 'output "o" {}\r\n',
+        Path("other.tf"): f'{_ZONE}\noutput "p" {{}}\n'.replace("\n", "\r\n"),
+    }
+    plan = plan_consolidation(sources, selected=tuple(sources))
+    assert plan.changes[Path("variables.tf")] == f"{_PROJECT}\n{_REGION}"
+    assert plan.changes[Path("outputs.tf")] == 'output "o" {}\r\n\r\noutput "p" {}\r\n'
+    assert [(kept.name, kept.reason) for kept in plan.kept] == [("variable zone", KeepReason.LINE_ENDINGS)]
+
+
+def test_a_permanent_reason_comes_before_one_the_author_can_fix() -> None:
+    guarded = 'variable "g" {\n  validation {\n    condition = true\n    error_message = "x"\n  }\n}\n'
+    sources = {Path("main.tf"): guarded, Path("variables.tf"): _PROJECT.replace("\n", "\r\n")}
+    plan = plan_consolidation(sources, selected=tuple(sources), keep_guards=True)
+    assert [kept.reason for kept in plan.kept] == [KeepReason.GUARDED]
+
+
+def test_a_canonical_file_with_comments_says_why_it_gives_nothing() -> None:
+    sources = {Path("variables.tf"): f'# The zone\n{_ZONE}\noutput "o" {{}}\n', Path("outputs.tf"): ""}
+    plan = plan_consolidation(sources, selected=tuple(sources))
+    assert [str(kept) for kept in plan.kept] == [
+        "variables.tf has comments that may cover several blocks; move it by hand"
     ]

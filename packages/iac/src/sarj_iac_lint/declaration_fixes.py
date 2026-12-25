@@ -57,6 +57,7 @@ class _FileRead:
 class _Gap:
     after_previous: bool
     alone: bool
+    empty: bool
     leading: str
 
     @property
@@ -78,8 +79,9 @@ class KeepReason(StrEnum):
     NO_TARGET = "the module has no {target}; create an empty one, then fix both files together"
     TARGET_NOT_SELECTED = "{target} is not among the files to fix; run `code-standards check --fix` on both files"
     TARGET_SECTIONS = "{target} is generated or has comments that head a section, so its end may be the wrong place"
+    SOURCE_SECTIONS = "{target} has comments that may cover several blocks; move it by hand"
     GUARDED = "it has a validation or condition, and this repository lists those by file"
-    LINE_ENDINGS = "the files to change have different line endings"
+    LINE_ENDINGS = "the line endings differ between the files to change"
     SHARED_LINE = "it shares a line with something else"
     COMMENTED = "a comment above or below may be about it; move both by hand"
 
@@ -143,18 +145,18 @@ def _module_plan(sources: Mapping[Path, str], selected: frozenset[Path], *, keep
     parsed = {path: terraform_blocks(path, sources[path]) for path in misplaced}
     if any(is_terraform_override(path) for path in sources):
         return Consolidation({}, _kept_module(parsed, misplaced, KeepReason.OVERRIDE))
-    involved = "".join(sources.get(path, "") for path in misplaced.keys() | _target_paths(misplaced))
-    if (newline := _line_ending(involved)) is None:
-        return Consolidation({}, _kept_module(parsed, misplaced, KeepReason.LINE_ENDINGS))
     parsed = {path: terraform_blocks(path, source) for path, source in sources.items()}
     if (reason := _module_refusal(parsed)) is not None:
         return Consolidation({}, _kept_module(parsed, misplaced, reason))
+    newlines = _newlines(sources, parsed, misplaced)
     targets = {path: _target_refusal(path, sources, selected, parsed, misplaced) for path in _target_paths(misplaced)}
     plans = {
-        path: _source_plan(_Source(path, sources[path], parsed[path]), targets, lines, keep_guards=keep_guards)
+        path: _source_plan(
+            _Source(path, sources[path], parsed[path]), targets, newlines, lines, keep_guards=keep_guards
+        )
         for path, lines in misplaced.items()
     }
-    updated = _apply_moves(sources, {path: plan.moves for path, plan in plans.items() if plan.moves}, newline=newline)
+    updated = _apply_moves(sources, {path: plan.moves for path, plan in plans.items() if plan.moves}, newlines=newlines)
     after = {**sources, **updated}
     if _block_shapes(sources) != _block_shapes(after) or _comment_counts(sources) != _comment_counts(after):
         message = "Terraform declaration movement changed the module's semantic structure"
@@ -248,7 +250,11 @@ def _takes_more_blocks(source: str, blocks: tuple[Block, ...], *, loses_blocks: 
         return False
     if loses_blocks or not blocks:
         return not any(gap.has_comment for gap in gaps)
-    return not gaps[-2].leading and not any(gap.alone or _heads_section(gap.leading) for gap in gaps[1:])
+    return not _last_group_has_comment(gaps) and not any(gap.alone or _heads_section(gap.leading) for gap in gaps[1:])
+
+
+def _last_group_has_comment(gaps: Sequence[_Gap]) -> bool:
+    return next((bool(gap.leading) for gap in reversed(gaps[:-1]) if gap.leading or not gap.empty), False)
 
 
 def _heads_section(comment: str) -> bool:
@@ -258,6 +264,7 @@ def _heads_section(comment: str) -> bool:
 def _source_plan(
     source: _Source,
     targets: Mapping[Path, KeepReason | None],
+    newlines: Mapping[Path, str],
     misplaced: Collection[int],
     *,
     keep_guards: bool,
@@ -279,8 +286,9 @@ def _source_plan(
             reason = KeepReason.COMMENTED
         elif (reason := targets.get(source.path)) is not None:
             named = source.path
-        else:
-            reason = targets[target]
+            reason = KeepReason.SOURCE_SECTIONS if reason is KeepReason.TARGET_SECTIONS else reason
+        elif (reason := targets[target]) is None and not _fits(source, target, newlines):
+            reason = KeepReason.LINE_ENDINGS
         if reason is None:
             moves.append(_Move(target, block.line - 1, block.end_line))
         else:
@@ -314,11 +322,11 @@ def _gap(lines: Sequence[str], comments: Collection[int], end: int, start: int) 
     while start < len(lines) and first > end and first - 1 in comments:
         first -= 1
     others = [index for index in range(end, first) if index in comments]
-    return _Gap(end > 0 and end in others, bool(others), "".join(lines[first:start]))
+    return _Gap(end > 0 and end in others, bool(others), start == end, "".join(lines[first:start]))
 
 
 def _apply_moves(
-    sources: Mapping[Path, str], moves: Mapping[Path, Sequence[_Move]], *, newline: str
+    sources: Mapping[Path, str], moves: Mapping[Path, Sequence[_Move]], *, newlines: Mapping[Path, str]
 ) -> dict[Path, str]:
     updated: dict[Path, str] = {}
     fragments: dict[Path, list[str]] = defaultdict(list)
@@ -328,7 +336,7 @@ def _apply_moves(
             fragments[move.target].append("".join(lines[move.first : move.last]))
         updated[path] = _without(lines, changes)
     for target, bodies in fragments.items():
-        updated[target] = _append_blocks(updated.get(target, sources[target]), bodies, newline)
+        updated[target] = _append_blocks(updated.get(target, sources[target]), bodies, newlines[target])
     return updated
 
 
@@ -435,10 +443,34 @@ def _reads_nothing_else(template: Path) -> bool:
         return False
 
 
-def _line_ending(text: str) -> str | None:
+def _newlines(
+    sources: Mapping[Path, str],
+    parsed: Mapping[Path, tuple[Block, ...]],
+    misplaced: Mapping[Path, Collection[int]],
+) -> dict[Path, str]:
+    newlines: dict[Path, str] = {}
+    for target in _target_paths(misplaced):
+        givers = [
+            sources[path]
+            for path, lines in misplaced.items()
+            if any(block.line in lines and _TARGETS.get(block.type) == target.name for block in parsed[path])
+        ]
+        own = sources.get(target, "")
+        newlines[target] = _line_ending(own if "\n" in own else "".join(givers))
+    return newlines
+
+
+def _fits(source: _Source, target: Path, newlines: Mapping[Path, str]) -> bool:
+    ending = _line_ending(source.text)
+    if source.path in newlines and len({ending, *newlines.values()}) > 1:
+        return False
+    return newlines[target] in {"\n", "\r\n"} and ("\n" not in source.text or ending == newlines[target])
+
+
+def _line_ending(text: str) -> str:
     bare = text.replace("\r\n", "")
     if "\r" in bare or ("\r\n" in text and "\n" in bare):
-        return None
+        return "mixed"
     return "\r\n" if "\r\n" in text else "\n"
 
 
