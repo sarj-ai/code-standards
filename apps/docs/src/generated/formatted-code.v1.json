@@ -2427,7 +2427,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-silent-prefix-removal": {
-      "sourceSha256": "794313872664b7c939f2d610a6389b571932f2c91b337937a8708cb88e5a95b2",
+      "sourceSha256": "02fc350d6334d4330f85a467d28daba007f5af2eaad33e8eebc4fbe2358e3a26",
       "examples": [
         {
           "expectedCount": 1,
@@ -2457,7 +2457,7 @@
           "id": "matched-host",
           "outcome": "accept",
           "scenarioId": "host",
-          "title": "The plan fails when the address has another scheme"
+          "title": "An address with another scheme is an error"
         },
         {
           "expectedCount": 0,

@@ -103,7 +103,7 @@
       "family": "iac",
       "ruleId": "no-silent-prefix-removal",
       "state": "pending",
-      "evidence": "Seeded from uptime checks and environment values that cut https:// or a dataset path off with replace() and trimprefix(), which return the text unchanged when the prefix is missing. On three consumer heads (794 Terraform files) SARJ273 reports 7 calls in 5 files; each was read and all expect the prefix. The fixes return the same text. Labeled near misses: character mapping, trimsuffix(), member prefixes, short name prefixes, regex searches and calls guarded by startswith().",
+      "evidence": "Seeded from uptime checks and environment values that cut https:// or a dataset path off with replace() and trimprefix(), which return the text unchanged when the prefix is missing. On three consumer heads (794 Terraform files) SARJ273 reports 7 calls in 5 files; each was read and all expect the prefix. The fixes return the same text. An eighth cut stands inside a string, which the rule does not read. Labeled near misses: character mapping, trimsuffix(), member and short name prefixes, regex searches, a leading slash, one address swapped for another, file contents, resource attributes, nested cuts for several schemes and calls guarded by startswith().",
       "outcome": "Introduce at WARNING without autofix: the right fix is sometimes an output of the module that built the text."
     },
     {

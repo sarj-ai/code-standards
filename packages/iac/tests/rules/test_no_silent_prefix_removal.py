@@ -25,6 +25,8 @@ def test_documented_examples() -> None:
         'replace(var.urls["a"], "http://", "")',
         'trimsuffix(trimprefix(var.url, "https://"), "/")',
         'trimprefix(one(module.logs[*].url), "https://${var.domain}/")',
+        'trimprefix(one(module.logs[*].dataset), "projects/p/datasets/")',
+        'trimprefix(\n    var.url, # the public address\n    "https://",\n  )',
         'trimprefix(module.logs["a"].dataset, "projects/p/datasets/")',
         'startswith(var.other, "https://") ? trimprefix(var.url, "https://") : var.url',
         'startswith(var.url, "http://") ? trimprefix(var.url, "https://") : var.url',
@@ -40,6 +42,14 @@ def test_reports_a_prefix_that_may_be_missing(tmp_path: Path, expression: str) -
         'replace(var.name, "_", "-")',
         'replace(var.path, "/", "-")',
         'replace(var.url, "://", "-")',
+        'replace(var.url, "http://", "https://")',
+        'replace(local.document, "https://old.example.com", "https://new.example.com")',
+        'replace(file("a.yaml"), "https://example.invalid", "")',
+        'replace(provider_issuer.this.url, "https://", "")',
+        'replace(module.logs.dataset, "projects/p/", "")',
+        'trimprefix(trimprefix(var.url, "https://"), "http://")',
+        'trimprefix(module.api.path, "/")',
+        '"${trimprefix(var.url, "https://")}."',
         'replace(var.host, ".", "https://")',
         'replace(var.url, "/^https:\\\\/\\\\//", "")',
         'trimprefix(var.secret_id, "langfuse-")',
@@ -55,3 +65,10 @@ def test_reports_a_prefix_that_may_be_missing(tmp_path: Path, expression: str) -
 )
 def test_allows_other_cuts(tmp_path: Path, expression: str) -> None:
     assert not _lines(tmp_path, expression)
+
+
+def test_terraform_json_is_not_read(tmp_path: Path) -> None:
+    path = tmp_path / "main.tf.json"
+    path.write_text('{"locals": {"host": "${replace(var.url, \\"https://\\", \\"\\")}"}}')
+
+    assert not analyze([NoSilentPrefixRemoval.id], [path])
