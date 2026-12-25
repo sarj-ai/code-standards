@@ -261,7 +261,7 @@ wheels = [
 
 [[package]]
 name = "sarj-python-lint"
-version = "1.689.0"
+version = "1.690.0"
 source = { editable = "." }
 dependencies = [
     { name = "packaging" },
