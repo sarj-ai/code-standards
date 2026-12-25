@@ -29,6 +29,14 @@ class UndownloadedHistory:
     count: PositiveInt
     download: str
 
+    @property
+    def explanation(self) -> str:
+        return (
+            f"the Terraform guards were not judged: this partial clone lacks at least {self.count} older "
+            "file version(s) they are compared with. Download all older .tf versions once, then run the same command "
+            f"again:\n  {self.download}"
+        )
+
 
 class _RecordingCoreIAC(CoreIAC):
     def __init__(self, root: Path, *, staged: bool, requested: dict[str, None]) -> None:
