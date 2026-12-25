@@ -20,6 +20,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._comments import comment_line_numbers
+from sarj_python_lint.rules._native_object_contracts import SourcePosition
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._sql import sql_string_value
 
@@ -367,22 +368,16 @@ def _transaction_lock_name(query: ast.expr, context: PythonFileContext) -> TextE
         return None
     start = query.col_offset + len(literal[: names[0].start()].encode())
     end = start + len(names[0][0])
-    return _edit(_Position(query.lineno, start), _Position(query.lineno, end), "pg_try_advisory_xact_lock")
+    return _edit(SourcePosition(query.lineno, start), SourcePosition(query.lineno, end), "pg_try_advisory_xact_lock")
 
 
-@dataclass(frozen=True, slots=True)
-class _Position:
-    line: int
-    column: int
+def _start(node: ast.stmt | ast.expr) -> SourcePosition:
+    return SourcePosition(node.lineno, node.col_offset)
 
 
-def _start(node: ast.stmt | ast.expr) -> _Position:
-    return _Position(node.lineno, node.col_offset)
+def _end(node: ast.stmt | ast.expr) -> SourcePosition:
+    return SourcePosition(node.end_lineno or node.lineno, node.end_col_offset or node.col_offset)
 
 
-def _end(node: ast.stmt | ast.expr) -> _Position:
-    return _Position(node.end_lineno or node.lineno, node.end_col_offset or node.col_offset)
-
-
-def _edit(start: _Position, end: _Position, replacement: str) -> TextEdit:
+def _edit(start: SourcePosition, end: SourcePosition, replacement: str) -> TextEdit:
     return TextEdit(start.line, start.column + 1, end.line, end.column + 1, replacement)

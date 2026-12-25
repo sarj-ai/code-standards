@@ -189,9 +189,7 @@ def _lists_literals(strategy: ast.expr) -> bool:
 
 
 def _asserts_literal_request(assertion: ast.Assert, test: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
-    responses = [
-        node.value for node in walk(assertion.test) if isinstance(node, ast.Attribute) and _status_code(node)
-    ]
+    responses = [node.value for node in walk(assertion.test) if isinstance(node, ast.Attribute) and _status_code(node)]
     return any(_literal_request(response, test) for response in responses)
 
 
