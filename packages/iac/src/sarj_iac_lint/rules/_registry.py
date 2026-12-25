@@ -14,6 +14,7 @@ from sarj_iac_lint.rules.no_container_run_as_non_root_override import NoContaine
 from sarj_iac_lint.rules.no_coupled_bool_payload_variables import NoCoupledBoolPayloadVariables
 from sarj_iac_lint.rules.no_dead_environment_input import NoDeadEnvironmentInput
 from sarj_iac_lint.rules.no_delayed_module_reads import NoDelayedModuleReads
+from sarj_iac_lint.rules.no_deprecated_kubernetes_resource_name import NoDeprecatedKubernetesResourceName
 from sarj_iac_lint.rules.no_duplicate_deployment_literal import NoDuplicateDeploymentLiteral
 from sarj_iac_lint.rules.no_environment_conditional import NoEnvironmentConditional
 from sarj_iac_lint.rules.no_escaped_json import NoEscapedJson
@@ -150,6 +151,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         RequireCloudRunServiceSettings.id: RequireCloudRunServiceSettings,
         NoEscapedJson.id: NoEscapedJson,
         NoSilentPrefixRemoval.id: NoSilentPrefixRemoval,
+        NoDeprecatedKubernetesResourceName.id: NoDeprecatedKubernetesResourceName,
         NoIgnoredRenderedFile.id: NoIgnoredRenderedFile,
         NoCloudArmorCaptureGroup.id: NoCloudArmorCaptureGroup,
         WorkloadIdentityDisplayNameLength.id: WorkloadIdentityDisplayNameLength,
