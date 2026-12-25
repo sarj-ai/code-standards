@@ -46780,7 +46780,7 @@
       "optionsSchemaSource": null
     },
     "text:workflow-tool-version-matches-mise": {
-      "sourceSha256": "190e5120112c8fe24c30a0ce639079d79259f6148876a482bd066abf76ef3345",
+      "sourceSha256": "cdbf96a0ec191339c317c3dca61b85cb680421940418b6d673d7554eb0edc189",
       "examples": [
         {
           "expectedCount": 1,

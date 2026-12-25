@@ -5631,9 +5631,9 @@
       "task": "rule-audit/text/workflow-tool-version-matches-mise",
       "family": "text",
       "ruleId": "workflow-tool-version-matches-mise",
-      "state": "pending",
-      "evidence": "Five consumer snapshots (platform 87a78c0, ai 62745d9, banking f7808e5, automations e38fe9e, wiki 5eea7b6) hold 124 setup-action version inputs for tools their root mise file pins. The rule reports three conflicts: a Terraform apply workflow one patch behind the pin its plan job uses, and two Node 22 or 24 jobs under a Node 26 engines floor. Two independent readers labelled all three true. A setup-python conflict that both readers labelled intended (a component image declaring Python 3.11) is why setup-python is out of scope. History: platform#4281 broke CI when 12 setup-uv inputs disagreed with mise.toml.",
-      "outcome": "Ship SARJ326 at WARNING with 3/3 agreed precision. Promotion to error needs a wider sample after a warning release."
+      "state": "complete",
+      "evidence": "Five consumer snapshots (platform 87a78c0, ai 62745d9, banking f7808e5, automations e38fe9e, wiki 5eea7b6) hold 124 setup-action version inputs for tools their root mise file pins. The rule reports three conflicts: a Terraform apply workflow one patch behind the pin its plan job uses, and two Node 22 or 24 jobs under a Node 26 engines floor. Two independent readers labelled all three true. A setup-python conflict that both readers labelled intended (a component image declaring Python 3.11) is why setup-python is out of scope. On 2026-12-23 the rule read 101 workflow and action files of platform, banking and ai: 0, 1 and 0 reports. The one in banking is true: its Standards workflow, patched by banking's own script, installs Node 24 under a Node 26 pin. Comparing a job with the mise pin of its default working directory changed no report there; it is a precaution. History: platform#4281 broke CI when 12 setup-uv inputs disagreed with mise.toml.",
+      "outcome": "Promote SARJ326 to ERROR after the warning release, once banking's Standards workflow installs Node 26: a conflicting pin breaks CI or applies with an unreviewed Terraform."
     },
     {
       "task": "rule-audit/python/validator-returns-witness",
