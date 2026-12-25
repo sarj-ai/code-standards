@@ -155,6 +155,7 @@ _ADDED_TEXT: Final[Mapping[str, str]] = {
     "sarj-iac-lint:no-ignored-declared-attribute": ". Read the plan ",
     "sarj-iac-lint:no-string-absence-sentinel": " Change every caller and reader together:",
     "sarj-iac-lint:require-cloud-sql-encrypted-connections": ". First ",
+    "sarj-iac-lint:require-namespace-pod-security-level": ". If pods already run there, ",
     "sarj-python-lint:no-empty-string-absence-default": " and is checked for absence at ",
     "sarj-python-lint:no-guarded-flag-pair": " Because `",
     "sarj-python-lint:no-model-dump-revalidate": " That skips the source's",

@@ -817,6 +817,28 @@ def test_cloud_sql_error_keeps_its_former_fingerprint(git_root: Path, settings: 
     )
 
 
+def test_namespace_level_warning_keeps_its_former_fingerprint(git_root: Path) -> None:
+    path = git_root / "main.tf"
+    path.write_text(
+        'resource "kubernetes_namespace_v1" "jobs" {\n  metadata {\n    name = "jobs"\n  }\n}\n', encoding="utf-8"
+    )
+
+    (finding,) = (
+        api.Standards(git_root)
+        .analyze([str(path)], mode=api.AnalysisMode.RAW, rules=["iac:require-namespace-pod-security-level"])
+        .diagnostics
+    )
+
+    assert ". If pods already run there, " in finding.message
+    assert finding.fingerprint == diagnostic_fingerprint(
+        finding,
+        anchor=(
+            "kubernetes_namespace_v1.jobs has no pod-security.kubernetes.io/enforce label; add it to metadata.labels "
+            'with "restricted", or "baseline" when a pod needs more'
+        ),
+    )
+
+
 def test_mocked_terraform_test_can_be_ratcheted_without_hiding_new_files(tmp_path: Path) -> None:
     test_source = """override_module {
   target = module.fixture

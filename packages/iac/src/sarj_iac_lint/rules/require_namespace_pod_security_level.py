@@ -114,7 +114,10 @@ class RequireNamespacePodSecurityLevel(Rule):
                 block.col,
                 self.code,
                 f'{".".join(block.labels)} has no {_ENFORCE} label; add it to metadata.labels with "restricted", '
-                'or "baseline" when a pod needs more',
+                'or "baseline" when a pod needs more. If pods already run there, first run '
+                f"`kubectl label --dry-run=server --overwrite ns NAME {_ENFORCE}=restricted`, which warns about each "
+                "running pod that breaks the level. Such a pod keeps running, but its replacement is rejected, so name "
+                'a level that every pod meets: "privileged" for one that uses the host network',
                 severity=DefaultLevel.WARNING,
             )
             for block in top
