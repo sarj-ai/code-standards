@@ -509,6 +509,14 @@
       "outcome": "Introduce at WARNING without autofix: a reference can close a dependency cycle, and the fix also removes a depends_on entry."
     },
     {
+      "task": "rule-audit/iac/require-namespace-pod-security-level",
+      "family": "iac",
+      "ruleId": "require-namespace-pod-security-level",
+      "state": "pending",
+      "evidence": "Run on every Terraform file of three consumer heads (795 files, 26 kubernetes_namespace and kubernetes_namespace_v1 resources): SARJ276 reports 7 namespaces (2, 5 and 0) and accepts 19. All 26 were read: each of the 19 writes the enforce key in a literal labels object, and each of the 7 has literal labels, or none, without it; no kubernetes_labels resource exists in their Terraform. Zero false positives. Labeled near misses: enforce at baseline and at privileged, the key inside a merge() call, labels from a local value, a merge() call, a conditional or a for expression (accepted unread), warn and audit labels without enforce, the enforce-version key alone, the key as a label value, in a comment or as an annotation (all reported), data sources, other Kubernetes resources, kubernetes_manifest, a block without metadata, tfvars files and source that does not parse.",
+      "outcome": "Introduce at WARNING without autofix: which level a namespace can enforce depends on the pods that run there. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/iac/require-namespace-reference",
       "family": "iac",
       "ruleId": "require-namespace-reference",
@@ -531,6 +539,14 @@
       "state": "complete",
       "evidence": "Three independent reviews agreed resource type alone cannot prove irreplaceability and found a critical false negative: force_destroy = true silenced SARJ203 even though it enables contained-data deletion, including when the attribute was unsupported. The pinned corpus had eight useful but judgment-dependent unguarded Google Secret Manager leads and no force-destroy exemptions. Sixty-eight focused cases pass after repair. Additional strict-policy campaign (2026-10-13): pass 30 of 30 is bounded-error. Curated durable containers with absent/literal-disabled guards block. Unknown guard or destructive options and ABANDON alternatives remain WARNING. Reproducible final calibration, judge and performance evidence is recorded in packages/python/benchmarks/error-promotion-third-30-passes.json.",
       "outcome": "Promote the default to ERROR under the explicitly requested strict policy. Curated durable containers with absent/literal-disabled guards block. Unknown guard or destructive options and ABANDON alternatives remain WARNING. Preserve reasoned exact exceptions; no autofix."
+    },
+    {
+      "task": "rule-audit/iac/require-uptime-check-create-first",
+      "family": "iac",
+      "ruleId": "require-uptime-check-create-first",
+      "state": "pending",
+      "evidence": "Seeded from Google's audit log: in two consumer repositories, Terraform applies failed because Google refused to delete four uptime checks that an alert policy still read (2026-11-26 and 2026-12-07). The rule reports the blocks that declared them in the versions before their fixes. With provider 7, a new host replaces the check, and with create_before_destroy Terraform updates the reader before it deletes. On three consumer heads (all Terraform files) it reports 8 checks (7, 0 and 1), all read: each is referenced by an alert policy of its module. It is silent on the two checks that already set create_before_destroy, on two checks whose alert matches on the host label (Google deleted such a check without an error in a live test), on one check whose alert has count = 0, and on reads of anything but the id.",
+      "outcome": "Introduce at WARNING without autofix: Terraform passes the setting on to everything the check depends on, so its host has to be read first. Evaluate error promotion after consumers are clean."
     },
     {
       "task": "rule-audit/iac/service-account-member",
@@ -6760,22 +6776,6 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (0 findings, 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted timestamp-order-requires-tiebreaker from warning to error."
-    },
-    {
-      "task": "rule-audit/iac/require-namespace-pod-security-level",
-      "family": "iac",
-      "ruleId": "require-namespace-pod-security-level",
-      "state": "pending",
-      "evidence": "Run on every Terraform file of three consumer heads (795 files, 26 kubernetes_namespace and kubernetes_namespace_v1 resources): SARJ276 reports 7 namespaces (2, 5 and 0) and accepts 19. All 26 were read: each of the 19 writes the enforce key in a literal labels object, and each of the 7 has literal labels, or none, without it; no kubernetes_labels resource exists in their Terraform. Zero false positives. Labeled near misses: enforce at baseline and at privileged, the key inside a merge() call, labels from a local value, a merge() call, a conditional or a for expression (accepted unread), warn and audit labels without enforce, the enforce-version key alone, the key as a label value, in a comment or as an annotation (all reported), data sources, other Kubernetes resources, kubernetes_manifest, a block without metadata, tfvars files and source that does not parse.",
-      "outcome": "Introduce at WARNING without autofix: which level a namespace can enforce depends on the pods that run there. Evaluate error promotion after consumers are clean."
-    },
-    {
-      "task": "rule-audit/iac/require-uptime-check-create-first",
-      "family": "iac",
-      "ruleId": "require-uptime-check-create-first",
-      "state": "pending",
-      "evidence": "Seeded from Google's audit log: in two consumer repositories, Terraform applies failed because Google refused to delete four uptime checks that an alert policy still read (2026-11-26 and 2026-12-07). The rule reports the blocks that declared them in the versions before their fixes. With provider 7, a new host replaces the check, and with create_before_destroy Terraform updates the reader before it deletes. On three consumer heads (all Terraform files) it reports 8 checks (7, 0 and 1), all read: each is referenced by an alert policy of its module. It is silent on the two checks that already set create_before_destroy, on two checks whose alert matches on the host label (Google deleted such a check without an error in a live test), and on one check whose alert has count = 0.",
-      "outcome": "Introduce at WARNING without autofix: Terraform passes the setting on to everything the check depends on, so its host has to be read first. Evaluate error promotion after consumers are clean."
     }
   ]
 }
