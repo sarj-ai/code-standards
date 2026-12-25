@@ -26657,7 +26657,7 @@
       "optionsSchemaSource": null
     },
     "python:no-hand-run-coroutine-test": {
-      "sourceSha256": "e423db365ac7c25c7aa5a51903d2225aace140e035364d7843440112b16e7b21",
+      "sourceSha256": "cf200cd6b56d7b4a645d03c775d34a25abaa8afea6204105390d948b09f15fc1",
       "examples": [
         {
           "expectedCount": 1,
