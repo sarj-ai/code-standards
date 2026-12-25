@@ -34772,7 +34772,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-immutable-module-constant": {
-      "sourceSha256": "a6ca78fc5a26e62db032c1372ee2189d1b797fe75ec9aaac94c292e87c249769",
+      "sourceSha256": "f245587d258bb72137f2b1f887abc03db4312e9c12f3c21ff92281810c3d110f",
       "examples": [
         {
           "expectedCount": 1,

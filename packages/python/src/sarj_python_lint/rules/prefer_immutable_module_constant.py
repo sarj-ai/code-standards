@@ -8,6 +8,7 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
+    Fix,
     Rule,
     RuleCategory,
     RuleDocumentation,
@@ -15,6 +16,8 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_names import argument_names as _argument_names
+from sarj_python_lint.rules._constant_annotation import ConstantAnnotations
+from sarj_python_lint.rules._constant_reads import exported_names, is_read
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -83,6 +86,27 @@ _SET_READING_METHODS = frozenset(
     }
 )
 
+_PRIVATE_MAPPING = """\
+import os
+
+_ROLE_LABELS = {"admin": "Administrator", "member": "Member"}
+
+
+def label() -> str:
+    return _ROLE_LABELS[os.environ["ROLE"]]
+"""
+_PRIVATE_FINAL_MAPPING = """\
+from collections.abc import Mapping
+import os
+from typing import Final
+
+_ROLE_LABELS: Final[Mapping[str, str]] = {"admin": "Administrator", "member": "Member"}
+
+
+def label() -> str:
+    return _ROLE_LABELS[os.environ["ROLE"]]
+"""
+
 
 class PreferImmutableModuleConstant(Rule):
     id: str = "prefer-immutable-module-constant"
@@ -104,7 +128,7 @@ class PreferImmutableModuleConstant(Rule):
             "freeze contents. Use MappingProxyType when runtime mapping write protection is required."
         ),
         category=RuleCategory.MAINTAINABILITY,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             "Empty collections and collections intentionally mutated or passed to unknown calls are not reported. Calls that only read a collection, such as `len`, `map`, `dict.fromkeys`, a literal separator's `join` and set methods such as `union`, are recognised by name.",
             "`sorted(...)`, splitting a string literal, and conditional expressions whose branches build the same kind of collection are reported; a list added to a value of unknown type is not.",
@@ -112,6 +136,12 @@ class PreferImmutableModuleConstant(Rule):
             "Final has no runtime enforcement and permits item mutation on collections; tuple and frozenset are shallow.",
             "Changing a list or set to an immutable type can affect consumers, serialization, and concrete API methods.",
             "Test, test-support, and generated files are excluded.",
+            (
+                "The autofix declares a list or set as `Final` with its type unchanged. A private dictionary that the "
+                "module only reads becomes `Final[Mapping[K, V]]` when literals and enum members of the same file prove "
+                "its types and any annotation says the same. Tuple values, other dictionaries, names bound twice, and modules that inspect "
+                "annotations are left for review."
+            ),
         ),
         examples={
             "mutable-module-constant": RuleExample(
@@ -149,6 +179,14 @@ class PreferImmutableModuleConstant(Rule):
                 focus_path="settings.py",
                 expected_count=0,
                 public=True,
+            ),
+            "private-module-mapping": RuleExample(
+                title="Private dictionary that the module only reads",
+                outcome=ExampleOutcome.MATCH,
+                files={"settings.py": _PRIVATE_MAPPING},
+                focus_path="settings.py",
+                expected_count=1,
+                fixed_files={"settings.py": _PRIVATE_FINAL_MAPPING},
             ),
             "conditional-module-mapping": RuleExample(
                 scenario="conditional-factory",
@@ -190,6 +228,7 @@ class PreferImmutableModuleConstant(Rule):
         statements = tuple(_module_statements(tree.body))
         final_names = _final_names(statements, context)
         findings: list[Diagnostic] = []
+        fixes = _ConstantFixes(context, tree)
         for statement in statements:
             for name, value in _bindings(statement):
                 kind = _mutable_literal_kind(value, shadowed_builtins=shadowed_builtins)
@@ -205,9 +244,30 @@ class PreferImmutableModuleConstant(Rule):
                         self.code,
                         _message(name, kind),
                         Severity.ERROR,
+                        fixes=fixes.of(statement, name, kind),
                     )
                 )
         return findings
+
+
+class _ConstantFixes:
+    def __init__(self, context: PythonFileContext, tree: ast.Module) -> None:
+        self._context = context
+        self._tree = tree
+
+    def of(self, statement: ast.stmt, name: str, kind: str) -> tuple[Fix, ...]:
+        if not isinstance(statement, ast.Assign | ast.AnnAssign):
+            return ()
+        annotations = ConstantAnnotations(self._context)
+        if kind != "dict" or self._written(name):
+            return annotations.bare_final(statement)
+        if name.startswith("_") and name not in exported_names(self._tree):
+            return annotations.final_mapping(statement)
+        return ()
+
+    def _written(self, name: str) -> bool:
+        parents = self._context.parents
+        return any(not is_read(node, parents) for node in self._context.binding_inventory.reads.get(name, ()))
 
 
 def _module_statements(body: Sequence[ast.stmt]) -> Iterator[ast.stmt]:

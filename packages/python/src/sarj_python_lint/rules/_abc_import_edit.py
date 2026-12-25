@@ -6,7 +6,7 @@ import tokenize
 from typing import TYPE_CHECKING, Final
 
 from sarj_python_lint.rule_base import TextEdit
-from sarj_python_lint.rules._scalar_rewrites import import_edit
+from sarj_python_lint.rules._scalar_rewrites import following_name, import_edit
 
 
 if TYPE_CHECKING:
@@ -16,11 +16,20 @@ if TYPE_CHECKING:
 
 
 _ABC_MODULE: Final = "collections.abc"
-_ABC_SOURCES: Final = frozenset({_ABC_MODULE, "typing", "typing_extensions"})
+_TYPING_MODULE: Final = "typing"
+_SOURCES: Final = frozenset({_ABC_MODULE, _TYPING_MODULE, "typing_extensions"})
 _FUTURE_MODULE: Final = "__future__"
 
 
 def missing_abc_import(symbol: str, context: PythonFileContext, *, before_line: int) -> TextEdit | None:
+    return _missing_import(_ABC_MODULE, symbol, context, before_line=before_line)
+
+
+def missing_typing_import(symbol: str, context: PythonFileContext, *, before_line: int) -> TextEdit | None:
+    return _missing_import(_TYPING_MODULE, symbol, context, before_line=before_line)
+
+
+def _missing_import(module: str, symbol: str, context: PythonFileContext, *, before_line: int) -> TextEdit | None:
     tree = context.tree
     if tree is None or _name_taken(symbol, context):
         return None
@@ -28,13 +37,13 @@ def missing_abc_import(symbol: str, context: PythonFileContext, *, before_line: 
         (
             statement
             for statement in tree.body
-            if isinstance(statement, ast.ImportFrom) and statement.module == _ABC_MODULE and statement.level == 0
+            if isinstance(statement, ast.ImportFrom) and statement.module == module and statement.level == 0
         ),
         None,
     )
     if existing is not None:
         return _extended_import(existing, symbol, context) if existing.lineno < before_line else None
-    return _new_import(symbol, tree.body, context)
+    return _new_import(module, symbol, tree.body, context)
 
 
 def _name_taken(symbol: str, context: PythonFileContext) -> bool:
@@ -48,7 +57,7 @@ def _name_taken(symbol: str, context: PythonFileContext) -> bool:
         or any(
             alias.name == symbol
             for statement in context.nodes(ast.ImportFrom)
-            if statement.module in _ABC_SOURCES
+            if statement.module in _SOURCES
             for alias in statement.names
         )
     )
@@ -59,7 +68,7 @@ def _extended_import(statement: ast.ImportFrom, symbol: str, context: PythonFile
     if statement.end_lineno == statement.lineno:
         return import_edit(names, symbol)
     lines = context.source_lines
-    if _has_comment(lines[statement.lineno - 1 : statement.end_lineno]) or any(
+    if _may_have_comment(lines[statement.lineno - 1 : statement.end_lineno]) or any(
         alias.end_lineno != alias.lineno for alias in names
     ):
         return None
@@ -68,7 +77,7 @@ def _extended_import(statement: ast.ImportFrom, symbol: str, context: PythonFile
     parenthesized = last_line[: statement.end_col_offset].endswith(b")")
     if not parenthesized or any(first >= second for first, second in pairwise(rows)):
         return import_edit(names, symbol)
-    if (following := next((alias for alias in names if alias.name > symbol), None)) is None:
+    if (following := following_name(names, symbol)) is None:
         last = names[-1]
         end = (last.end_col_offset or 0) + 1
         line = lines[last.lineno - 1]
@@ -78,20 +87,23 @@ def _extended_import(statement: ast.ImportFrom, symbol: str, context: PythonFile
     return _insert(following.lineno, following.col_offset + 1, f"{symbol},{_newline(context)}{indent}")
 
 
-def _has_comment(lines: Sequence[str]) -> bool:
+def _may_have_comment(lines: Sequence[str]) -> bool:
     text = "\n".join(line.rstrip("\r\n") for line in lines)
-    return any(token.type == tokenize.COMMENT for token in tokenize.generate_tokens(StringIO(text).readline))
+    try:
+        return any(token.type == tokenize.COMMENT for token in tokenize.generate_tokens(StringIO(text).readline))
+    except SyntaxError, tokenize.TokenError:
+        return True
 
 
-def _new_import(symbol: str, body: Sequence[ast.stmt], context: PythonFileContext) -> TextEdit | None:
+def _new_import(module: str, symbol: str, body: Sequence[ast.stmt], context: PythonFileContext) -> TextEdit | None:
     header = _header_imports(body)
     if not header or _shares_a_line(body):
         return None
     newline = _newline(context)
-    text = f"from {_ABC_MODULE} import {symbol}{newline}"
+    text = f"from {module} import {symbol}{newline}"
     standard = [statement for statement in header if _standard_library(statement)]
     if standard:
-        return _among_standard_imports(standard, text, context)
+        return _among_standard_imports(module, standard, text, context)
     futures = [item for item in header if _module(item) == _FUTURE_MODULE]
     if futures:
         return _insert_after(futures[-1], f"{newline}{text}", context)
@@ -112,10 +124,10 @@ def _header_imports(body: Sequence[ast.stmt]) -> list[ast.Import | ast.ImportFro
 
 
 def _among_standard_imports(
-    standard: Sequence[ast.Import | ast.ImportFrom], text: str, context: PythonFileContext
+    module: str, standard: Sequence[ast.Import | ast.ImportFrom], text: str, context: PythonFileContext
 ) -> TextEdit | None:
     peers = standard if _sorted_by_module(standard) else [item for item in standard if isinstance(item, ast.ImportFrom)]
-    if (previous := _last_smaller(peers)) is not None:
+    if (previous := _last_smaller(module, peers)) is not None:
         return _insert_after(previous, text, context)
     return _insert_before((peers or standard)[0], text, context)
 
@@ -142,10 +154,10 @@ def _sorted_by_module(statements: Sequence[ast.Import | ast.ImportFrom]) -> bool
     return names == sorted(names)
 
 
-def _last_smaller(statements: Sequence[ast.Import | ast.ImportFrom]) -> ast.Import | ast.ImportFrom | None:
+def _last_smaller(module: str, statements: Sequence[ast.Import | ast.ImportFrom]) -> ast.Import | ast.ImportFrom | None:
     previous = None
     for statement in statements:
-        if _module(statement).lower() > _ABC_MODULE:
+        if _module(statement).lower() > module:
             break
         previous = statement
     return previous
