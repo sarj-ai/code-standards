@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 _INPUT_RULE = "iac:no-unused-module-inputs"
 _DEFAULT_RULE = "iac:no-unused-module-default"
 _READS_RULE = "iac:no-delayed-module-reads"
+_ENVIRONMENT_DEFAULT_RULE = "iac:no-unreachable-environment-default"
 _TFVARS_RULE = "iac:no-dead-environment-input"
 
 
@@ -107,6 +108,22 @@ def test_unused_defaults_need_no_module_list_and_report_an_incomplete_graph(tmp_
     _git(tmp_path, "add", ".")
     report = analyze([], root=tmp_path, staged=True, use_guard_contracts=False, rule_selection=selection)
     assert [issue.kind for issue in report.issues] == ["module-input-consumer-incomplete"]
+
+
+def test_environment_defaults_are_read_from_every_staged_environment(tmp_path: Path) -> None:
+    _repository(tmp_path)
+    root = tmp_path / "root"
+    (root / "env").mkdir(parents=True)
+    (root / "variables.tf").write_text('variable "host" {\n type = string\n default = ""\n}\n')
+    for environment in ("dev", "prod"):
+        (root / f"env/{environment}.tfvars").write_text(f'host = "{environment}.example.com"\n')
+    _git(tmp_path, "add", ".")
+    selection = RuleSelection.from_values((_ENVIRONMENT_DEFAULT_RULE,))
+    report = analyze([], root=tmp_path, staged=True, use_guard_contracts=False, rule_selection=selection)
+    assert not report.issues
+    assert [(item.location.path, item.severity.value) for item in report.diagnostics] == [
+        ("root/variables.tf", "warning")
+    ]
 
 
 def test_delayed_module_reads_survive_an_incomplete_input_graph(tmp_path: Path) -> None:

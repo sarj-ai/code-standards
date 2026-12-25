@@ -20,7 +20,13 @@ if TYPE_CHECKING:
 MIN_DESCRIPTION_LEN = 10
 MIXED_LEVEL_RULES = frozenset({"no-environment-conditional"})
 MODULE_GRAPH_RULES = frozenset(
-    {"no-delayed-module-reads", "no-unused-module-default", "no-unused-module-inputs", "no-unused-module-outputs"}
+    {
+        "no-delayed-module-reads",
+        "no-unreachable-environment-default",
+        "no-unused-module-default",
+        "no-unused-module-inputs",
+        "no-unused-module-outputs",
+    }
 )
 
 

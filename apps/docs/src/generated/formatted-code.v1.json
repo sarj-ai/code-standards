@@ -2921,6 +2921,58 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-unreachable-environment-default": {
+      "sourceSha256": "c76032c595bd89c76aaa00df39c9410c41753b49156e2b24d6b31f9249dfa08c",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "env/dev/terraform.tfvars",
+              "source": "api_host = \"api.dev.example.com\"\n"
+            },
+            {
+              "path": "env/prod/terraform.tfvars",
+              "source": "api_host = \"api.example.com\"\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"api_host\" {\n  type    = string\n  default = \"\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "variables.tf",
+          "id": "every-environment-sets-its-own-value",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Every environment sets a host of its own"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "env/dev/terraform.tfvars",
+              "source": "region = \"west\"\n"
+            },
+            {
+              "path": "env/prod/terraform.tfvars",
+              "source": "api_host = \"api.example.com\"\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"api_host\" {\n  type    = string\n  default = \"\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "variables.tf",
+          "id": "one-environment-relies-on-the-default",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "One environment leaves the input out"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-unrestricted-global-internal-load-balancer": {
       "sourceSha256": "e88022696f8d7daed256d7453ab2628a847a0e1a8bffcde2c79c88d386d971d5",
       "examples": [
