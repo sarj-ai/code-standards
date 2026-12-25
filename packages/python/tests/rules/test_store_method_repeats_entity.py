@@ -40,6 +40,7 @@ def test_accepts_other_names(subtests: pytest.Subtests) -> None:
         ("InvoiceStore", "count_unpaid_invoices"),
         ("ProductLiveStore", "set_live"),
         ("UserStore", "has_user"),
+        ("ToolCallStore", "for_call"),
         ("UserStore", "update"),
         ("UserStore", "_get_user"),
         ("UserStore", "__init__"),

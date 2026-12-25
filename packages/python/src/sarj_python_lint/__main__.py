@@ -905,7 +905,11 @@ def _rename_store_methods_command(
     ],
     *,
     method: Annotated[
-        list[str] | None, typer.Option("--method", help="Reported method name to rename (repeat for multiple).")
+        list[str] | None,
+        typer.Option(
+            "--method",
+            help="Reported method name to rename (repeat for multiple). OLD=NEW picks the new name, which may then be in use elsewhere in the tree but not on the store.",
+        ),
     ] = None,
     write: Annotated[bool, typer.Option("--write", help="Apply the planned renames.")] = False,
 ) -> None:
@@ -913,7 +917,12 @@ def _rename_store_methods_command(
 
     try:
         sources = read_tree(_python_files(root, skip_dirs=SKIP_DIR_NAMES - {"build", "coverage", "dist"}))
-        plan = plan_renames(sources, methods=method or ())
+        named = [name.partition("=") for name in method or ()]
+        plan = plan_renames(
+            sources,
+            methods=[old for old, _, _ in named],
+            chosen={old: new for old, picked, new in named if picked},
+        )
         if write:
             apply_renames(sources, plan)
     except (OSError, ValueError, SyntaxError, UnicodeError) as exc:

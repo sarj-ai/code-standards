@@ -72,7 +72,14 @@ class _Project:
     suppressed: set[str] = field(default_factory=set)
 
 
-def plan_renames(sources: Mapping[Path, str], *, methods: Collection[str] = ()) -> RenamePlan:
+def plan_renames(
+    sources: Mapping[Path, str], *, methods: Collection[str] = (), chosen: Mapping[str, str] | None = None
+) -> RenamePlan:
+    chosen = chosen or {}
+    methods = {*methods, *chosen}
+    if invalid := sorted(name for name in chosen.values() if not _is_public_name(name)):
+        msg = f"not a public method name: {', '.join(invalid)}"
+        raise ValueError(msg)
     if not sources:
         msg = "no Python files to read"
         raise ValueError(msg)
@@ -86,10 +93,10 @@ def plan_renames(sources: Mapping[Path, str], *, methods: Collection[str] = ()) 
     for old, owners in sorted(project.reported.items()):
         if methods and old not in methods:
             continue
-        if (reason := _blocker(project, old, owners)) is not None:
+        if (reason := _blocker(project, old, owners, chosen)) is not None:
             skipped.append(SkippedRename(old, reason))
             continue
-        new, *_ = owners.values()
+        new, *_ = [chosen[old]] if old in chosen else owners.values()
         touched = _files_naming(sources, old)
         kept = sum(len(_Text(sources[path]).local_functions(old)) for path in touched)
         updated |= {path: _renamed(updated.get(path, sources[path]), old=old, new=new) for path in touched}
@@ -294,27 +301,39 @@ class _FileFacts:
         return expression_root(base) in self._imports.library and self._imports.original(name) not in _PLAIN_BASES
 
 
-def _blocker(project: _Project, old: str, owners: Mapping[str, str]) -> str | None:
-    new, *others = set(owners.values())
+def _blocker(project: _Project, old: str, owners: Mapping[str, str], chosen: Mapping[str, str]) -> str | None:
+    picked = chosen.get(old)
+    new, *others = {picked} if picked is not None else set(owners.values())
     if others:
         return "its owners need different names"
     if any(renamed_method(owner.split(".")[0], new) is not None for owner in owners):
         return f"`{new}` would still repeat the entity"
     if old in project.suppressed:
         return "a suppression keeps this name"
-    if new in _RESERVED_NAMES or keyword.iskeyword(new) or keyword.issoftkeyword(new):
-        return f"`{new}` is a Python name; choose another by hand"
-    if any(old in names.values() for names in project.reported.values()):
+    if old in chosen.values():
         return "another method would take this name"
-    if project.words[new]:
-        return f"`{new}` already appears in the tree"
-    if rivals := sorted(other for other, names in project.reported.items() if other != old and new in names.values()):
-        return f"`{rivals[0]}` would also become `{new}`"
+    if picked is None and (reason := _proposal_blocker(project, old, new=new, chosen=chosen)) is not None:
+        return reason
     if _is_used_otherwise(project, old):
         return "it is also used as something other than a method, or named in a string"
     if not (project.reads[old] or project.own_reads[old]):
         return "nothing in the tree calls it"
+    taken = {new, *(other for other, name in chosen.items() if other != old and name == new)}
+    if holder := _holder(project, old, taken):
+        return f"`{holder}` already has or would get the new name"
     return _family_blocker(project, old)
+
+
+def _proposal_blocker(project: _Project, old: str, *, new: str, chosen: Mapping[str, str]) -> str | None:
+    if new in _RESERVED_NAMES or keyword.iskeyword(new) or keyword.issoftkeyword(new):
+        return f"`{new}` is a Python name; choose another by hand"
+    if any(old in names.values() for names in project.reported.values()):
+        return "another method would take this name"
+    if project.words[new] or new in chosen.values():
+        return f"`{new}` already appears in the tree"
+    if rivals := sorted(other for other, names in project.reported.items() if other != old and new in names.values()):
+        return f"`{rivals[0]}` would also become `{new}`"
+    return None
 
 
 def _is_used_otherwise(project: _Project, old: str) -> bool:
@@ -343,6 +362,19 @@ def _family_blocker(project: _Project, old: str) -> str | None:
         return f"`{opaque}` has a base class or class option this tree does not settle"
     decorators = [item for owner in definers for item in owner.decorators[old]]
     return "a decorator could depend on its name" if any(map(_is_active, decorators)) else None
+
+
+def _holder(project: _Project, old: str, names: Collection[str]) -> str | None:
+    definers = {owner for owner in project.classes if old in owner.decorators}
+    lineages = map(lineage, project.classes)
+    relatives = set[StoreClass]().union(*(line for line in lineages if line & definers))
+    readers = {owner for name in names for owner in project.own_reads[name]}
+    holders = (each.name for each in relatives if each in readers or not each.attributes.keys().isdisjoint(names))
+    return min(holders, default=None)
+
+
+def _is_public_name(name: str) -> bool:
+    return name.isidentifier() and not keyword.iskeyword(name) and not name.startswith("_")
 
 
 def _stranger(project: _Project, old: str, owners: frozenset[str]) -> str | None:
