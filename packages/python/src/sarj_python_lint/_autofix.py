@@ -48,7 +48,7 @@ from sarj_python_lint.rules._comments import has_legal_notice
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import closed_enum_class
 from sarj_python_lint.rules._finite_literal_dispatch import declared_literal_values, parameter_annotation
-from sarj_python_lint.rules._pytest_config import conftest_trees
+from sarj_python_lint.rules._pytest_config import conftest_trees, is_fixture_name
 from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
 
@@ -93,7 +93,7 @@ _CONSTANT_TRUE_DEPTH_LIMIT = 32
 _INERT_DEFAULT_NODE_LIMIT: Final = 128
 _MAX_FIX_PASSES: Final = 256
 _TRIPLE_QUOTE_LENGTH: Final = 3
-_REPEATED_TEST: Final = re.compile(r"\b(?:autouse|pytestmark|pytest_generate_tests)\b|\bparams\s*=")
+_REPEATED_TEST: Final = re.compile(r"\b(?:autouse|pytestmark|pytest_generate_tests)\b")
 _PURE_STRING_TRANSFORMS: Final[Mapping[str, str]] = {
     "strip": "stripped_value",
     "lower": "lowered_value",
@@ -1200,15 +1200,21 @@ def _runs_once(test: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFile
         and not any((arguments.posonlyargs, arguments.args, arguments.vararg, arguments.kwonlyargs, arguments.kwarg))
         and _REPEATED_TEST.search(context.source) is None
         and (config is None or not config.uses_fixtures)
-        and not any(tree is None or _repeats_tests(tree) for tree in conftest_trees(context.path, config))
+        and not any(
+            tree is None or _repeats_tests(tree) for tree in (context.tree, *conftest_trees(context.path, config))
+        )
     )
 
 
-def _repeats_tests(conftest: ast.Module) -> bool:
+def _repeats_tests(tree: ast.Module) -> bool:
     return any(
-        (isinstance(node, ast.keyword) and node.arg == "params")
+        (
+            isinstance(node, ast.Call)
+            and is_fixture_name(node.func)
+            and any(keyword.arg in {None, "params"} for keyword in node.keywords)
+        )
         or (isinstance(node, ast.FunctionDef) and node.name == "pytest_generate_tests")
-        for node in walk(conftest)
+        for node in walk(tree)
     )
 
 

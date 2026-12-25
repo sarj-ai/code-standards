@@ -419,6 +419,7 @@ def test_respects_conftest_hooks(tmp_path: Path, conftest: str, findings: int) -
             "import pytest\n\n@pytest.fixture(name='queue')\nasync def _queue(): ...\n",
             id="renamed-async-fixture",
         ),
+        pytest.param(_HAND_RUN + "\n\ndef start():\n    return asyncio.Task(poll())\n", "", id="helper-builds-a-task"),
         pytest.param(
             _HAND_RUN + "\n\ndef start():\n    return asyncio.create_task(poll())\n", "", id="helper-starts-a-task"
         ),
@@ -427,6 +428,14 @@ def test_respects_conftest_hooks(tmp_path: Path, conftest: str, findings: int) -
 def test_reports_without_a_fix_when_the_event_loop_matters(tmp_path: Path, source: str, conftest: str) -> None:
     [finding] = _analyze(tmp_path, source, conftest=conftest)
     assert finding.fixes == ()
+
+
+def test_fixes_beside_names_that_only_look_like_tasks_or_fixtures(tmp_path: Path) -> None:
+    source = _HAND_RUN.replace("import asyncio\n", "import asyncio\nimport pytest\nfrom app.todo import Task\n") + (
+        "\n\n@pytest.mark.usefixtures('db')\nasync def test_todo() -> None:\n    assert Task(1)\n"
+    )
+    [finding] = _analyze(tmp_path, source)
+    assert len(finding.fixes) == 1
 
 
 def test_fixes_a_test_that_requests_a_sync_fixture(tmp_path: Path) -> None:

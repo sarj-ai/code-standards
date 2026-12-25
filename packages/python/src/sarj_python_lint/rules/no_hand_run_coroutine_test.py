@@ -17,9 +17,10 @@ from sarj_python_lint.rule_base import (
     TextEdit,
 )
 from sarj_python_lint.rules._ast_index import children as iter_children, walk as walk_ast
+from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._pytest import collected_tests
-from sarj_python_lint.rules._pytest_config import conftest_trees
+from sarj_python_lint.rules._pytest_config import conftest_trees, is_fixture_name
 
 
 if TYPE_CHECKING:
@@ -37,7 +38,6 @@ _ASYNC_TEST_HOOKS: Final = frozenset({"event_loop_policy", "pytest_asyncio_loop_
 _FRAME_INTROSPECTION: Final = frozenset({"locals", "vars", "dir", "currentframe", "_getframe", "super"})
 _TASK_STARTERS: Final = frozenset(
     {
-        "Task",
         "call_at",
         "call_later",
         "call_soon",
@@ -153,7 +153,7 @@ class NoHandRunCoroutineTest(Rule):
             (
                 "Safe autofix converts the test to `async def` and dedents the inner body. It is withheld when "
                 "comments sit on the dropped `async def` or `asyncio.run(...)` lines, when the inner body contains "
-                "multiline string continuations or uneven indentation, when the module starts a task or callback "
+                "multiline string continuations or uneven indentation, when the module names a function that starts a task or callback, such as `create_task`, "
                 "that may outlive the coroutine, or when the module or a `conftest.py` defines an `async def` fixture, "
                 "whose own tasks would then run during the test. Tasks started inside the tested code, and async fixtures "
                 "of plugins or imported from another module, are not visible. The fix leaves an unused `import asyncio` to Ruff F401."
@@ -533,7 +533,7 @@ def _build_fix(
         inner.end_lineno is None
         or call_stmt.end_lineno is None
         or context.tree is None
-        or _starts_a_task(context.tree)
+        or _starts_a_task(context.tree, context)
         or _has_async_fixtures(context.tree, context)
     ):
         return ()
@@ -568,10 +568,10 @@ def _build_fix(
     )
 
 
-def _starts_a_task(tree: ast.Module) -> bool:
+def _starts_a_task(tree: ast.Module, context: PythonFileContext) -> bool:
     return any(
-        (isinstance(node, ast.Name) and node.id in _TASK_STARTERS)
-        or (isinstance(node, ast.Attribute) and node.attr in _TASK_STARTERS)
+        isinstance(node, ast.Name | ast.Attribute)
+        and (terminal_name(node) in _TASK_STARTERS or context.imports.resolved_qualified_name(node) == "asyncio.Task")
         for node in walk_ast(tree)
     )
 
@@ -586,7 +586,8 @@ def _has_async_fixtures(tree: ast.Module, context: PythonFileContext) -> bool:
 
 def _is_async_fixture(node: ast.AST) -> bool:
     return isinstance(node, ast.AsyncFunctionDef) and any(
-        "fixture" in ast.unparse(decorator) for decorator in node.decorator_list
+        is_fixture_name(decorator.func if isinstance(decorator, ast.Call) else decorator)
+        for decorator in node.decorator_list
     )
 
 

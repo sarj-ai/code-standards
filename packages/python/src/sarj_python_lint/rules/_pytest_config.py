@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple, final
 from warnings import catch_warnings, simplefilter
 
 from sarj_python_lint.json_boundary import is_object_mapping
+from sarj_python_lint.rules._ast_names import terminal_name
 
 
 if TYPE_CHECKING:
@@ -51,6 +52,10 @@ def conftest_trees(path: Path, config: PytestConfig | None) -> Iterator[ast.Modu
                 yield None
         if config is not None and directory == config.directory:
             return
+
+
+def is_fixture_name(expression: ast.expr) -> bool:
+    return (terminal_name(expression) or "").endswith("fixture")
 
 
 def _directory_config(directory: Path) -> PytestConfig | None:

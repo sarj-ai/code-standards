@@ -26953,7 +26953,7 @@
       "optionsSchemaSource": null
     },
     "python:no-hand-run-coroutine-test": {
-      "sourceSha256": "647ed145556ddb9840da1316adcb0e4636891196be3af953c0eed9a0b026af9e",
+      "sourceSha256": "1bed551bda4fa01c1985a66b772185fd3117956af069294b370f6ed2513174c4",
       "examples": [
         {
           "expectedCount": 1,

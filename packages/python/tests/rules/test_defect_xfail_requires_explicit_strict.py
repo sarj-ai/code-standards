@@ -896,6 +896,13 @@ def test_leaves_a_pin_alone_when_another_file_repeats_the_test(tmp_path: Path, s
         ("generated tests", "conftest.py", "def pytest_generate_tests(metafunc): ...\n", False),
         ("unreadable conftest", "conftest.py", "def broken(:\n", False),
         ("configured fixtures", "pytest.ini", "[pytest]\nusefixtures = backend\n", False),
+        (
+            "fixture with unknown options",
+            "conftest.py",
+            "import pytest\n\n@pytest.fixture(**OPTIONS)\ndef n(): ...\n",
+            False,
+        ),
+        ("params of a request", "conftest.py", "import httpx\n\nhttpx.get('/', params={'n': 1})\n", True),
         ("plain conftest", "conftest.py", "import pytest\n\n@pytest.fixture\ndef n(): ...\n", True),
     ]:
         with subtests.test(case):
