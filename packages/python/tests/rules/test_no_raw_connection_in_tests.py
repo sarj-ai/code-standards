@@ -243,6 +243,8 @@ def test_server_state_has_no_store_api(subtests: pytest.Subtests) -> None:
         "SELECT pg_backend_pid()",
         "SELECT current_setting('search_path'), current_database()",
         "SELECT 1 FROM pg_stat_activity WHERE pid = %s",
+        "SELECT pg_terminate_backend(pid, 5000) FROM pg_locks WHERE locktype = 'advisory' AND granted",
+        "SELECT pg_stat_clear_snapshot()",
         "SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid)))",
         "SELECT 1 FROM pg_locks WHERE relation = 'call'::regclass AND NOT granted LIMIT 1",
         "SELECT column_name FROM information_schema.columns WHERE table_name = %(name)s",
@@ -261,9 +263,13 @@ def test_server_state_mixed_with_anything_else_is_reported(subtests: pytest.Subt
         "SELECT 1 FROM pg_locks WHERE EXISTS (SELECT 1 FROM jobs)",
         "SELECT 1 FROM app.pg_jobs",
         "SELECT app.current_setting('x')",
-        "SELECT 1 FROM pg_locks FOR UPDATE",
-        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity",
+        "SELECT pid FROM pg_locks FOR UPDATE",
+        "SELECT pg_advisory_lock(id) FROM jobs",
+        "SELECT app.pg_advisory_lock(1)",
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity JOIN jobs USING (pid)",
         "SELECT pg_try_advisory_lock(%s)",
+        "SELECT pg_advisory_unlock(%s)",
+        "WITH gone AS (DELETE FROM jobs RETURNING id) SELECT pg_advisory_unlock(1)",
         "SELECT pg_backend_pid(), set_config('role', 'reader', false)",
         "SELECT latest_job(pid) FROM pg_locks",
         "SELECT count(*) FROM pg_jobs",
@@ -304,3 +310,63 @@ def test_waits(conn: Connection):
     conn.execute(Q)
 """
     assert [finding.line for finding in _check(source)] == [6]
+
+
+_ROW_LOCK = "SELECT 1 FROM run WHERE organization_id = %s AND id = %s FOR NO KEY UPDATE"
+
+
+def _on_connection(body: str) -> str:
+    return (
+        f"async def test_waits(pool):\n    async with pool.connection() as conn, conn.transaction():\n        {body}\n"
+    )
+
+
+def test_row_lock_without_a_reader_is_allowed(subtests: pytest.Subtests) -> None:
+    for statement in [
+        _ROW_LOCK,
+        f"{_ROW_LOCK} NOWAIT",
+        "SELECT 1 FROM run WHERE id = ANY(%s::uuid[]) FOR SHARE SKIP LOCKED",
+        "SELECT 1 FROM run JOIN call ON call.run_id = run.id WHERE run.id = %s FOR UPDATE OF run",
+    ]:
+        with subtests.test(statement=statement):
+            assert _check(_on_connection(f'await conn.execute("{statement}", (1, 2))')) == []
+            assert _check(_on_connection(f'await conn.execute("{statement}", (1, 2))\n        yield conn')) == []
+    sync = f'def test_waits(pool):\n    with pool.connection() as conn:\n        conn.execute("{_ROW_LOCK}")\n'
+    assert _check(sync) == []
+
+
+def test_row_lock_that_reads_or_writes_data_is_reported(subtests: pytest.Subtests) -> None:
+    for statement in [
+        "SELECT 1 FROM run WHERE id = %s",
+        "SELECT id FROM run WHERE id = %s FOR UPDATE",
+        "SELECT *, 1 FROM run FOR UPDATE",
+        "SELECT 1, status FROM run FOR UPDATE",
+        "SELECT count(*) FROM run FOR UPDATE",
+        "SELECT 1 FROM run WHERE finish_run(id) FOR UPDATE",
+        "SELECT 1 FROM run WHERE id = (SELECT run_id FROM call LIMIT 1) FOR UPDATE",
+        "SELECT 1 FROM (SELECT id FROM run FOR UPDATE) AS held",
+        "SELECT 1 INTO held FROM run FOR UPDATE",
+        "WITH gone AS (DELETE FROM run RETURNING id) SELECT 1 FROM gone FOR UPDATE",
+        "SELECT 1 FROM run FOR UPDATE; DELETE FROM run",
+    ]:
+        with subtests.test(statement=statement):
+            assert len(_check(_on_connection(f'await conn.execute("{statement}")'))) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "cursor = await conn.execute(Q)\n        assert await cursor.fetchone()",
+        "assert await (await conn.execute(Q)).fetchone()",
+        "return await conn.execute(Q)",
+        "async with conn.cursor() as cur:\n            await cur.execute(Q)\n            assert await anext(cur, None)",
+        "cur = conn.cursor()\n        await cur.execute(Q)\n        assert [row async for row in cur]",
+        "conn = conn.cursor()\n        await conn.execute(Q)\n        assert await conn.fetchone()",
+    ],
+)
+def test_row_lock_whose_result_can_be_read_is_reported(body: str) -> None:
+    assert len(_check(_on_connection(body.replace("Q", f'"{_ROW_LOCK}"')))) == 1
+
+
+def test_row_lock_on_an_unproven_receiver_is_reported() -> None:
+    assert len(_check(f'def test_waits(cur):\n    cur.execute("{_ROW_LOCK}")\n    assert list(cur)\n')) == 1
