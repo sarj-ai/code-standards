@@ -15,10 +15,16 @@ from sarj_python_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
     Severity,
-    TextEdit,
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name, terminal_name
+from sarj_python_lint.rules._check_then_subscript_fix import (
+    ModuleFixFacts,
+    build_safe_fix,
+    collect_module_fix_facts,
+    eager_scope_header_nodes,
+    resolve_mapping_for_fix,
+)
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -36,11 +42,8 @@ _NON_MAPPING_CONTAINERS: Final = frozenset(
 )
 _OPAQUE_VALUE_TYPES: Final = frozenset({"Any", "object", "JsonValue", "JSONValue"})
 _MUTATING_METHODS: Final = frozenset({"pop", "popitem", "clear", "setdefault", "update"})
-_MAX_FIX_LINE_LENGTH: Final = 100
 _PAIR_LEN: Final = 2
-_MIN_ASSIGN_BODY_LEN: Final = 2
 _SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
-_FALLBACK_BINDING_NAMES: Final = ("value", "found", "entry", "item")
 
 _BAD_EXAMPLE: Final = """\
 def lookup_header(headers: dict[str, str], key: str) -> str:
@@ -78,6 +81,14 @@ _NON_NULL_MAPPING: Final = _MappingTypeInfo(
 class _SubscriptUse(NamedTuple):
     node: ast.Subscript
     is_load: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _EditSpan:
+    start_line: int
+    start_col: int
+    end_line: int
+    end_col: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -150,10 +161,22 @@ class NoCheckThenSubscript(Rule):
         ):
             return []
         module_annotations = _collect_module_annotations(context.tree)
+        fix_facts = collect_module_fix_facts(context)
+        reserved_by_scope: dict[ast.AST, set[str]] = {}
+        claimed_spans: list[_EditSpan] = []
         source_hash = python_source_hash(context.source)
         diagnostics: list[Diagnostic] = []
         for if_node in context.nodes(ast.If):
-            diag = _check_if_node(if_node, context, module_annotations, source_hash, self.code)
+            diag = _check_if_node(
+                if_node,
+                context=context,
+                module_annotations=module_annotations,
+                fix_facts=fix_facts,
+                reserved_by_scope=reserved_by_scope,
+                claimed_spans=claimed_spans,
+                source_hash=source_hash,
+                code=self.code,
+            )
             if diag is not None:
                 diagnostics.append(diag)
         return sorted(diagnostics, key=lambda item: (item.line, item.col))
@@ -161,8 +184,12 @@ class NoCheckThenSubscript(Rule):
 
 def _check_if_node(
     if_node: ast.If,
+    *,
     context: PythonFileContext,
     module_annotations: Mapping[str, ast.expr],
+    fix_facts: ModuleFixFacts,
+    reserved_by_scope: dict[ast.AST, set[str]],
+    claimed_spans: list[_EditSpan],
     source_hash: str,
     code: str,
 ) -> Diagnostic | None:
@@ -192,19 +219,20 @@ def _check_if_node(
         or (not type_info.provably_non_none_mapping and _is_field_key(key_expr))
     ):
         return None
-    fixes: tuple[Fix, ...] = ()
-    if type_info.provably_non_none_mapping:
-        fix = _build_safe_fix(
-            if_node,
-            key_text=key_text,
-            map_text=map_text,
-            uses=uses,
-            context=context,
-            enclosing_fn=scopes.function,
-            source_hash=source_hash,
-        )
-        if fix is not None:
-            fixes = (fix,)
+    fixes = _plan_diagnostic_fixes(
+        if_node,
+        key_expr=key_expr,
+        map_expr=map_expr,
+        key_text=key_text,
+        map_text=map_text,
+        uses=uses,
+        scopes=scopes,
+        context=context,
+        fix_facts=fix_facts,
+        reserved_by_scope=reserved_by_scope,
+        claimed_spans=claimed_spans,
+        source_hash=source_hash,
+    )
     message = (
         f"Avoid checking `{key_text} in {map_text}` and then subscripting `{map_text}[{key_text}]`; "
         f"bind it once with `if (val := {map_text}.get({key_text})) is not None:`."
@@ -218,6 +246,64 @@ def _check_if_node(
         Severity.ERROR,
         fixes=fixes,
     )
+
+
+def _plan_diagnostic_fixes(
+    if_node: ast.If,
+    *,
+    key_expr: ast.expr,
+    map_expr: ast.expr,
+    key_text: str,
+    map_text: str,
+    uses: Sequence[_SubscriptUse],
+    scopes: _EnclosingScopes,
+    context: PythonFileContext,
+    fix_facts: ModuleFixFacts,
+    reserved_by_scope: dict[ast.AST, set[str]],
+    claimed_spans: list[_EditSpan],
+    source_hash: str,
+) -> tuple[Fix, ...]:
+    if scopes.function is None:
+        return ()
+    fixability = resolve_mapping_for_fix(
+        if_node,
+        map_expr,
+        context=context,
+        enclosing_fn=scopes.function,
+        enclosing_cls=scopes.cls,
+        facts=fix_facts,
+    )
+    if not fixability.provable:
+        return ()
+    reserved = reserved_by_scope.setdefault(scopes.function, set())
+    fix = build_safe_fix(
+        if_node,
+        key_expr=key_expr,
+        key_text=key_text,
+        map_text=map_text,
+        uses=[use.node for use in uses],
+        context=context,
+        enclosing_fn=scopes.function,
+        facts=fix_facts,
+        source_hash=source_hash,
+        is_unaliased_or_immutable=fixability.unaliased_or_immutable,
+        map_key_type=fixability.key_type,
+        reserved_names=reserved,
+    )
+    if fix is None or _fix_overlaps(fix, claimed_spans):
+        return ()
+    claimed_spans.extend(_EditSpan(edit.start_line, edit.start_col, edit.end_line, edit.end_col) for edit in fix.edits)
+    return (fix,)
+
+
+def _fix_overlaps(fix: Fix, claimed: Sequence[_EditSpan]) -> bool:
+    for edit in fix.edits:
+        start = (edit.start_line, edit.start_col)
+        end = (edit.end_line, edit.end_col)
+        for span in claimed:
+            if start < (span.end_line, span.end_col) and (span.start_line, span.start_col) < end:
+                return True
+    return False
 
 
 def _is_field_key(node: ast.expr) -> bool:
@@ -253,10 +339,17 @@ def _subscript_uses(body: Sequence[ast.stmt], map_text: str, key_text: str) -> I
 
 def _body_mutates_or_rebinds(body: Sequence[ast.stmt], key_expr: ast.expr, map_expr: ast.expr, map_text: str) -> bool:
     watched_roots = {name for name in (root_name(key_expr), root_name(map_expr)) if name is not None}
+    if any(
+        isinstance(node, (ast.Nonlocal, ast.Global)) and not watched_roots.isdisjoint(node.names)
+        for stmt in body
+        for node in walk_ast(stmt)
+    ):
+        return True
     stack: list[ast.AST] = list(body)
     while stack:
         current = stack.pop()
         if isinstance(current, _SCOPES):
+            stack.extend(eager_scope_header_nodes(current))
             continue
         match current:
             case ast.Name(id=name, ctx=ast.Store() | ast.Del()) if name in watched_roots:
@@ -436,151 +529,3 @@ def _value_allows_none_or_opaque(node: ast.expr) -> bool:
             return False
         case _:
             return terminal_name(node) in _OPAQUE_VALUE_TYPES
-
-
-def _build_safe_fix(
-    if_node: ast.If,
-    *,
-    key_text: str,
-    map_text: str,
-    uses: Sequence[_SubscriptUse],
-    context: PythonFileContext,
-    enclosing_fn: ast.FunctionDef | ast.AsyncFunctionDef | None,
-    source_hash: str,
-) -> Fix | None:
-    test_end_lineno = if_node.test.end_lineno
-    if test_end_lineno is None or if_node.test.lineno != test_end_lineno or if_node.test.end_col_offset is None:
-        return None
-    header_line = context.source_lines[if_node.lineno - 1]
-    stripped_header = header_line.lstrip()
-    if not stripped_header.startswith("if ") or "#" in header_line:
-        return None
-    indent = len(header_line) - len(stripped_header)
-    if (target_name := _leading_assign_target(if_node, uses)) is not None:
-        return _build_leading_assign_fix(
-            if_node,
-            target_name=target_name,
-            key_text=key_text,
-            map_text=map_text,
-            indent=indent,
-            test_end_lineno=test_end_lineno,
-            test_end_col=if_node.test.end_col_offset,
-            context=context,
-            enclosing_fn=enclosing_fn,
-            source_hash=source_hash,
-        )
-    if len(if_node.body) == 1 and len(uses) == 1:
-        return _build_single_read_fix(
-            if_node,
-            use_node=uses[0].node,
-            key_text=key_text,
-            map_text=map_text,
-            indent=indent,
-            test_end_lineno=test_end_lineno,
-            test_end_col=if_node.test.end_col_offset,
-            context=context,
-            enclosing_fn=enclosing_fn,
-            source_hash=source_hash,
-        )
-    return None
-
-
-def _build_leading_assign_fix(
-    if_node: ast.If,
-    *,
-    target_name: str,
-    key_text: str,
-    map_text: str,
-    indent: int,
-    test_end_lineno: int,
-    test_end_col: int,
-    context: PythonFileContext,
-    enclosing_fn: ast.FunctionDef | ast.AsyncFunctionDef | None,
-    source_hash: str,
-) -> Fix | None:
-    first_stmt = if_node.body[0]
-    if not isinstance(if_node.test, ast.Compare):
-        return None
-    if target_name in {root_name(if_node.test.left), root_name(if_node.test.comparators[0])}:
-        return None
-    if "#" in context.source_lines[first_stmt.lineno - 1] or _name_used_outside_body(
-        if_node, target_name, enclosing_fn
-    ):
-        return None
-    new_test = f"({target_name} := {map_text}.get({key_text})) is not None"
-    if indent + len("if ") + len(new_test) + 1 > _MAX_FIX_LINE_LENGTH:
-        return None
-    edits = (
-        TextEdit(if_node.test.lineno, if_node.test.col_offset + 1, test_end_lineno, test_end_col + 1, new_test),
-        TextEdit(first_stmt.lineno, 1, first_stmt.lineno + 1, 1, ""),
-    )
-    return Fix("Bind lookup result with := and .get()", AutofixPolicy.SAFE, source_hash, edits)
-
-
-def _build_single_read_fix(
-    if_node: ast.If,
-    *,
-    use_node: ast.Subscript,
-    key_text: str,
-    map_text: str,
-    indent: int,
-    test_end_lineno: int,
-    test_end_col: int,
-    context: PythonFileContext,
-    enclosing_fn: ast.FunctionDef | ast.AsyncFunctionDef | None,
-    source_hash: str,
-) -> Fix | None:
-    first_stmt = if_node.body[0]
-    if first_stmt.lineno != first_stmt.end_lineno or "#" in context.source_lines[first_stmt.lineno - 1]:
-        return None
-    if use_node.end_lineno is None or use_node.end_col_offset is None:
-        return None
-    if (binding := _fresh_binding_name(enclosing_fn or if_node)) is None:
-        return None
-    new_test = f"({binding} := {map_text}.get({key_text})) is not None"
-    if indent + len("if ") + len(new_test) + 1 > _MAX_FIX_LINE_LENGTH:
-        return None
-    edits = (
-        TextEdit(if_node.test.lineno, if_node.test.col_offset + 1, test_end_lineno, test_end_col + 1, new_test),
-        TextEdit(use_node.lineno, use_node.col_offset + 1, use_node.end_lineno, use_node.end_col_offset + 1, binding),
-    )
-    return Fix("Bind lookup result with := and .get()", AutofixPolicy.SAFE, source_hash, edits)
-
-
-def _name_used_outside_body(
-    if_node: ast.If, name: str, enclosing_fn: ast.FunctionDef | ast.AsyncFunctionDef | None
-) -> bool:
-    if enclosing_fn is None:
-        return True
-    in_body = {node for stmt in if_node.body for node in walk_ast(stmt)}
-    return any(
-        node not in in_body
-        and (
-            (isinstance(node, ast.Name) and node.id == name)
-            or (isinstance(node, ast.arg) and node.arg == name)
-            or (isinstance(node, (ast.Global, ast.Nonlocal)) and name in node.names)
-        )
-        for node in walk_ast(enclosing_fn)
-    )
-
-
-def _leading_assign_target(if_node: ast.If, uses: Sequence[_SubscriptUse]) -> str | None:
-    if len(if_node.body) < _MIN_ASSIGN_BODY_LEN or len(uses) != 1:
-        return None
-    first_stmt = if_node.body[0]
-    if (
-        isinstance(first_stmt, ast.Assign)
-        and len(first_stmt.targets) == 1
-        and isinstance(first_stmt.targets[0], ast.Name)
-        and first_stmt.value is uses[0].node
-        and first_stmt.lineno == first_stmt.end_lineno
-    ):
-        return first_stmt.targets[0].id
-    return None
-
-
-def _fresh_binding_name(scope: ast.AST) -> str | None:
-    used = {node.id for node in walk_ast(scope) if isinstance(node, ast.Name)}
-    if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        used.update(arg.arg for arg in (*scope.args.posonlyargs, *scope.args.args, *scope.args.kwonlyargs))
-    return next((candidate for candidate in _FALLBACK_BINDING_NAMES if candidate not in used), None)
