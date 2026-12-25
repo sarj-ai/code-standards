@@ -224,12 +224,25 @@ def test_reports_stringified_and_aliased_tenant_scope_and_allows_nested_fastapi_
         ("class OrderStore:\n    def find(self, organization_ids: tuple[OrganizationId, ...] | None) -> int: ...\n", 1),
         ("class OrderSweepImpl:\n    def find(self, tenant_ids: list[OrganizationId] | None) -> int: ...\n", 1),
         ("@dataclass\nclass ListOrdersInput:\n    organization_ids: list[OrganizationId] | None = None\n", 1),
+        ("class OrderStore:\n    def find(self, organization_ids: 'list[\"OrganizationId\"] | None') -> int: ...\n", 1),
         ("class OrderStore:\n    def find(self, organization_ids: Collection[OrganizationId]) -> int: ...\n", 0),
+        ("class OrderStore:\n    def find(self, organization_ids: dict[OrganizationId, str] | None) -> int: ...\n", 0),
         ("class OrderStore:\n    def find(self, organization_ids: Collection[str] | None) -> int: ...\n", 0),
         ("class OrderStore:\n    def find(self, scenario_ids: Collection[ScenarioId] | None) -> int: ...\n", 0),
         ("class Report:\n    def find(self, organization_ids: Collection[OrganizationId] | None) -> int: ...\n", 0),
     ],
-    ids=["collection", "tuple", "impl-owner", "filter-model", "required", "plain-strings", "other-ids", "not-an-owner"],
+    ids=[
+        "collection",
+        "tuple",
+        "impl-owner",
+        "filter-model",
+        "quoted",
+        "required",
+        "mapping",
+        "plain-strings",
+        "other-ids",
+        "not-an-owner",
+    ],
 )
 def test_warns_on_nullable_tenant_collections(tmp_path: Path, declaration: str, expected: int) -> None:
     path = tmp_path / "orders.py"

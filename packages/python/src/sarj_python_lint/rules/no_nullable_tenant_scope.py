@@ -339,8 +339,14 @@ def _nullable_scope(name: str, annotation: ast.expr, context: PythonFileContext)
         or (container := terminal_name(member.value)) is None
     ):
         return None
-    element = member.slice.elts[0] if isinstance(member.slice, ast.Tuple) and member.slice.elts else member.slice
-    if (nominal := _nominal_id_name(element, context)) is None:
+    element = member.slice
+    if isinstance(element, ast.Tuple):
+        if container.lower() != "tuple" or not element.elts:
+            return None
+        element = element.elts[0]
+    if (parsed := parse_annotation(element)) is None or (
+        nominal := _nominal_id_name(_unwrap_annotated(parsed), context)
+    ) is None:
         return None
     return _NullableScope(f"{container}[{nominal}]", Severity.WARNING)
 
