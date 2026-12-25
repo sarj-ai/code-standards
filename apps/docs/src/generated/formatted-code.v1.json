@@ -22928,7 +22928,7 @@
       "optionsSchemaSource": null
     },
     "python:no-call-recording-double": {
-      "sourceSha256": "62c1bb659ed7b5e047c144baceeff9706864e70b13b6035823edb865e22f2358",
+      "sourceSha256": "18a4e77d045f994db2a46b27b5ed4d00a4c0f26e07729949d96967ba67677552",
       "examples": [
         {
           "expectedCount": 0,
@@ -26657,7 +26657,7 @@
       "optionsSchemaSource": null
     },
     "python:no-hand-run-coroutine-test": {
-      "sourceSha256": "59c916e58ccac2d944fd4b269481001a7a2697782ac74750fdfd439eaee5925e",
+      "sourceSha256": "e423db365ac7c25c7aa5a51903d2225aace140e035364d7843440112b16e7b21",
       "examples": [
         {
           "expectedCount": 1,
