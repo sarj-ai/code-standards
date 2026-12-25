@@ -8,7 +8,7 @@ from datetime import timedelta
 from enum import StrEnum
 from functools import cache, partial
 import io
-from itertools import batched, groupby, takewhile
+from itertools import batched, chain, groupby, takewhile
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -821,10 +821,7 @@ def _typescript_reports(
     if not enabled:
         return []
     try:
-        commands, unowned = oxlint.select_oxlint_commands(root, files, label="analysis")
-        projects = {oxlint.config_directory(command) for command in commands}
-        if trust is TrustMode.TRUSTED and oxlint_overlay.remove_configs_of_killed_checks(projects, root=root):
-            commands, unowned = oxlint.select_oxlint_commands(root, files, label="analysis")
+        commands, unowned = _oxlint_commands(root, files, trust)
     except (OSError, TypeError, ValueError) as exc:
         message = redact_message(f"{type(exc).__name__}: {exc}", root)
         return [
@@ -871,6 +868,17 @@ def _typescript_reports(
         projects = tuple(oxlint.config_directory(command) for command in commands)
         reports.extend(oxfmt.reports(inputs, projects, root=root, runner=runner, trust=trust))
     return reports
+
+
+def _oxlint_commands(root: Path, files: Sequence[str], trust: TrustMode) -> oxlint.OxlintSelection:
+    selection = oxlint.select_oxlint_commands(root, files, label="analysis")
+    if trust is not TrustMode.TRUSTED:
+        return selection
+    oxlint_overlay.remove_configs_of_killed_checks(map(oxlint.config_directory, selection.commands), root=root)
+    selected = chain.from_iterable(map(oxlint.command_files, selection.commands))
+    if any(map(oxlint_overlay.is_generated_config, selected)):
+        return oxlint.select_oxlint_commands(root, files, label="analysis")
+    return selection
 
 
 class _SharedTimeLimit:

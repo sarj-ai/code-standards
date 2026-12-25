@@ -9,13 +9,13 @@ import pytest
 
 from sarj_standards import api
 from sarj_standards.libs.diagnostics import TrustMode
-from sarj_standards.libs.linting import external
+from sarj_standards.libs.linting import external, oxlint_overlay
 from sarj_standards.libs.linting.oxlint_overlay import generated_config, remove_configs_of_killed_checks
 from sarj_standards.libs.linting.process import ProcessOutput, ProcessRequest
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterable, Sequence
 
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="needs POSIX file locks")
@@ -53,13 +53,13 @@ def _leftover(directory: Path, *, discover_ignored: bool = False) -> Path:
 def test_the_config_of_a_killed_check_is_removed(repository: Path, *, discover_ignored: bool) -> None:
     leftover = _leftover(repository, discover_ignored=discover_ignored)
 
-    assert remove_configs_of_killed_checks([repository], root=repository)
+    remove_configs_of_killed_checks([repository], root=repository)
     assert not leftover.exists()
 
 
 def test_the_config_of_a_running_check_stays(repository: Path) -> None:
     with generated_config(repository, {"rules": None}, discover_ignored=False) as running:
-        assert not remove_configs_of_killed_checks([repository], root=repository)
+        remove_configs_of_killed_checks([repository], root=repository)
         assert running.exists()
 
     assert not running.exists()
@@ -69,7 +69,7 @@ def test_a_config_that_git_knows_stays_and_is_still_checked(repository: Path) ->
     leftover = _leftover(repository)
     _git(repository, "add", leftover.name)
 
-    assert not remove_configs_of_killed_checks([repository], root=repository)
+    remove_configs_of_killed_checks([repository], root=repository)
     assert leftover.exists()
 
 
@@ -87,7 +87,7 @@ def test_a_config_that_is_still_empty_is_never_locked_by_another_check(
         "fcntl.flock", record_lock
     )
 
-    assert not remove_configs_of_killed_checks([repository], root=repository)
+    remove_configs_of_killed_checks([repository], root=repository)
     assert locked == []
 
 
@@ -100,7 +100,7 @@ def test_a_config_that_git_knows_stays_when_a_hook_checks_a_subfolder(
     _git(repository, "add", "web")
     monkeypatch.setenv("GIT_DIR", str(repository / ".git"))
 
-    assert not remove_configs_of_killed_checks([web], root=web)
+    remove_configs_of_killed_checks([web], root=web)
     assert leftover.exists()
 
 
@@ -113,14 +113,14 @@ def test_a_config_staged_only_outside_the_commits_own_index_stays(
     _git(repository, "add", leftover.name)
     monkeypatch.setenv("GIT_INDEX_FILE", ".git/next-index-1.lock")
 
-    assert not remove_configs_of_killed_checks([repository], root=repository)
+    remove_configs_of_killed_checks([repository], root=repository)
     assert leftover.exists()
 
 
 def test_a_config_outside_a_git_repository_stays(tmp_path: Path) -> None:
     leftover = _leftover(tmp_path)
 
-    assert not remove_configs_of_killed_checks([tmp_path], root=tmp_path)
+    remove_configs_of_killed_checks([tmp_path], root=tmp_path)
     assert leftover.exists()
 
 
@@ -129,7 +129,7 @@ def test_a_file_with_anything_else_in_it_stays(repository: Path, extra: str) -> 
     edited = _leftover(repository)
     edited.write_text(edited.read_text(encoding="utf-8") + extra, encoding="utf-8")
 
-    assert not remove_configs_of_killed_checks([repository], root=repository)
+    remove_configs_of_killed_checks([repository], root=repository)
     assert edited.exists()
 
 
@@ -172,3 +172,37 @@ def test_the_next_check_reads_the_authors_files_only(
 
     assert checked == expected
     assert leftover.exists() is (trust is TrustMode.SAFE)
+
+
+def test_a_config_that_another_check_removes_first_is_not_missed(
+    monkeypatch: pytest.MonkeyPatch, repository: Path
+) -> None:
+    web = _web_project(repository)
+    leftover = _leftover(web)
+    checked: list[str] = []
+
+    def run_oxlint(request: ProcessRequest) -> ProcessOutput:
+        checked.extend(request.argv[request.argv.index("--") + 1 :])
+        return ProcessOutput(0, '{"diagnostics": [], "number_of_files": 1}', "")
+
+    def other_check_was_faster(_directories: Iterable[Path], *, root: Path) -> None:
+        assert root == repository
+        leftover.unlink()
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercepts analyzer dispatch
+        external.DEFAULT_EXECUTOR, "run", run_oxlint
+    )
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- puts the other check between selection and cleanup
+        oxlint_overlay, "remove_configs_of_killed_checks", other_check_was_faster
+    )
+
+    report = api.Standards(repository).analyze(
+        ["web"],
+        external=True,
+        trust=TrustMode.TRUSTED,
+        mode=api.AnalysisMode.RAW,
+        rules=["oxlint:prefer-ecmascript-private-members"],
+    )
+
+    assert checked == ["app.ts"]
+    assert report.issues == ()

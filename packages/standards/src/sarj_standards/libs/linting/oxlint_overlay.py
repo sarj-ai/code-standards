@@ -40,15 +40,16 @@ def generated_config(directory: Path, payload: Mapping[str, object], *, discover
         yield Path(overlay.name)
 
 
-def remove_configs_of_killed_checks(directories: Iterable[Path], *, root: Path) -> bool:
-    removed = False
+def is_generated_config(path: Path) -> bool:
+    return path.name.startswith(_PREFIX) and path.suffix == _SUFFIX
+
+
+def remove_configs_of_killed_checks(directories: Iterable[Path], *, root: Path) -> None:
     for directory in set(directories):
         for path in directory.glob(f"{_PREFIX}*{_SUFFIX}"):
             with suppress(OSError, UnicodeError):
                 if not path.is_symlink() and _belongs_to_a_killed_check(path) and _is_untracked(path, root):
                     path.unlink()
-                    removed = True
-    return removed
 
 
 def _belongs_to_a_killed_check(path: Path) -> bool:
