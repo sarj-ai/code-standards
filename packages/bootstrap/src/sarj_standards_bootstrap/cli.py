@@ -30,6 +30,7 @@ _VERSION: Final = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][
 _QUEUE_FULL_EXIT: Final = 75
 _MISSING_TOOLS_EXIT: Final = 69
 _SIGNAL_EXIT_BASE: Final = 128
+_OWN_INTERRUPT_SECONDS: Final = 5
 _KILLED_EXITS: Final = frozenset({134, 137, 139, 143})
 _TOOLS_ONLY: Final = "--tools-only"
 _TOOL_CHECK_STOP_SECONDS: Final = 2
@@ -203,7 +204,19 @@ class _SignalRelay:
             self._waiting.append(number)
             return
         self.sent.add(number)
+        if number == signal.SIGINT:
+            self._interrupt_unless_it_stops_by_itself()
+            return
         self._process.send_signal(number)
+
+    @staticmethod
+    def _interrupt_unless_it_stops_by_itself() -> None:
+        if signal.getitimer(signal.ITIMER_REAL)[0] == 0:
+            signal.setitimer(signal.ITIMER_REAL, _OWN_INTERRUPT_SECONDS)
+
+    def interrupt(self, _number: int, _frame: object) -> None:
+        if self._process is not None:
+            self._process.send_signal(signal.SIGINT)
 
     def attach(self, process: subprocess.Popen[bytes]) -> None:
         self._process = process
@@ -218,6 +231,7 @@ def supervise(exact_command: Sequence[str], environment: Mapping[str, str]) -> N
     for number in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM):
         if signal.getsignal(number) is not signal.SIG_IGN:
             signal.signal(number, relay)
+    signal.signal(signal.SIGALRM, relay.interrupt)
     signal.signal(signal.SIGCHLD, signal.SIG_DFL)
     process = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed argv; no consumer shell.
         tuple(exact_command), env=environment, close_fds=False

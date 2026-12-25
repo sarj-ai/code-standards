@@ -1151,3 +1151,32 @@ def test_an_interrupt_in_a_terminal_reaches_the_check(tmp_path: Path, reporting_
     assert os.waitstatus_to_exitcode(ended[1]) in {-signal.SIGINT, 130}
     with pytest.raises(ProcessLookupError):
         os.kill(_check_pid(root), 0)
+
+
+_COUNTS_INTERRUPTS = """\
+from pathlib import Path
+import signal, sys, time
+if '--tools-only' in sys.argv:
+    raise SystemExit(2)
+seen = []
+signal.signal(signal.SIGINT, lambda *_: seen.append(1))
+Path('started').touch()
+while not seen:
+    time.sleep(0.01)
+time.sleep(1)
+raise SystemExit(len(seen))
+"""
+
+
+def test_an_interrupt_of_the_whole_group_reaches_the_check_once(tmp_path: Path, environment: dict[str, str]) -> None:
+    (tmp_path / "uvx").write_text(f"#!{sys.executable}\n{_COUNTS_INTERRUPTS}", encoding="utf-8")
+    root = tmp_path / "work"
+    root.mkdir()
+    (root / ".sarj-standards.toml").write_text('schema = 4\nbundle = "9.8.7"\n', encoding="utf-8")
+    launcher = "import sarj_standards_bootstrap as b; raise SystemExit(b.main(('check',)))"
+    with subprocess.Popen([sys.executable, "-c", launcher], cwd=root, env=environment, process_group=0) as process:
+        _started(root)
+        os.killpg(process.pid, signal.SIGINT)
+        status = process.wait(timeout=10)
+
+    assert status == 1
