@@ -1,42 +1,30 @@
 import ast
 from collections.abc import Sequence
-from dataclasses import dataclass
 from itertools import takewhile
-import re
 from typing import TYPE_CHECKING, Final, final, override
 
-from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
-    Fix,
     ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
-    TextEdit,
 )
-from sarj_python_lint.rules._ast_index import nodes, walk as walk_ast
 from sarj_python_lint.rules._closed_helpers import call_matches, closed_references, direct_call
-from sarj_python_lint.rules._comments import comment_line_numbers
+from sarj_python_lint.rules._private_default_edits import (
+    Function,
+    UnusedDefault,
+    build_fix,
+    names_reached,
+    names_used_in_repository,
+)
 
 
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
-
-
-_WORD = re.compile(r"\w+")
-
-
-type _Function = ast.FunctionDef | ast.AsyncFunctionDef
-
-
-@dataclass(frozen=True, slots=True)
-class _Option:
-    parameter: ast.arg
-    default: ast.expr
 
 
 _PATH: Final = "app/reminders.py"
@@ -74,7 +62,7 @@ class NoUnusedPrivateDefault(ProjectRule):
             "argument out."
         ),
         category=RuleCategory.MAINTAINABILITY,
-        autofix=AutofixPolicy.SUGGESTION,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             (
                 "Checks undecorated module-level functions whose name starts with one underscore and that take no "
@@ -93,10 +81,14 @@ class NoUnusedPrivateDefault(ProjectRule):
                 "requires that default. Methods, nested functions and generic functions are not checked."
             ),
             (
-                "The suggested edit is not applied automatically: the fixer reads one file, and only the check of the "
-                "whole project knows that no other file calls the function. No edit is offered for a "
-                "default in parentheses, on a later line than the `=`, with a comment on its lines when it has several, or "
-                "with a call other than `frozenset()` or `tuple()`."
+                "`--fix` searches every file that Git tracks or would add for the name, and applies the edit when no other "
+                "file reaches the function and the defaults are literals of annotated parameters. It leaves the edit "
+                "to you when a default names something, a comment stands on its lines, the function's text speaks of "
+                "a default, the file has accepted BasedPyright errors, or the file is outside a Git repository."
+            ),
+            (
+                "No edit is offered for a default in parentheses, on a later line than the `=`, with a comment on its "
+                "lines when it has several, or with a call other than `frozenset()` or `tuple()`."
             ),
         ),
         examples={
@@ -104,6 +96,7 @@ class NoUnusedPrivateDefault(ProjectRule):
                 title="Both calls pass the language",
                 outcome=ExampleOutcome.MATCH,
                 files={_PATH: _UNUSED},
+                fixed_files={_PATH: _REQUIRED},
                 focus_path=_PATH,
                 expected_count=1,
                 public=True,
@@ -151,7 +144,7 @@ class NoUnusedPrivateDefault(ProjectRule):
                     f"default{'s' if len(options) > 1 else ''}, so that the type checker reports a call that forgets it"
                 ),
                 severity=Severity.WARNING,
-                fixes=_build_fix(options, context),
+                fixes=build_fix(function, options, context, proven=self.project_indexes is None),
             )
             for function, options in found
             if function.name not in shared
@@ -160,38 +153,23 @@ class NoUnusedPrivateDefault(ProjectRule):
     def _names_with_other_uses(self, context: PythonFileContext, names: tuple[str, ...]) -> frozenset[str]:
         project = self.project_indexes
         if project is None:
-            return frozenset(names)
+            return names_used_in_repository(context, names)
         wanted = frozenset(names)
-        return _names_reached(context.tree, wanted).union(
+        return names_reached(context.tree, wanted).union(
             *(
-                _names_reached(unit.tree, wanted)
+                names_reached(unit.tree, wanted)
                 for unit in project.source_units
                 if unit.path != context.path and project.unit_may_contain_any(unit, names)
             )
         )
 
 
-def _names_reached(tree: ast.Module | None, names: frozenset[str]) -> frozenset[str]:
-    if tree is None:
-        return names
-    reached: set[str] = set()
-    for node in nodes(tree, ast.alias, ast.Attribute, ast.Constant):
-        match node:
-            case ast.alias(name=name) | ast.Attribute(attr=name):
-                reached.add(name)
-            case ast.Constant(value=str(text)):
-                reached.update(_WORD.findall(text))
-            case _:
-                pass
-    return names & reached
-
-
-def _unused_defaults(function: _Function, context: PythonFileContext) -> list[_Option]:
+def _unused_defaults(function: Function, context: PythonFileContext) -> list[UnusedDefault]:
     positional = [*function.args.posonlyargs, *function.args.args]
     required = len(positional) - len(function.args.defaults)
-    optional = list(map(_Option, positional[required:], function.args.defaults, strict=True))
+    optional = list(map(UnusedDefault, positional[required:], function.args.defaults, strict=True))
     keyword_only = [
-        _Option(parameter, default)
+        UnusedDefault(parameter, default)
         for parameter, default in zip(function.args.kwonlyargs, function.args.kw_defaults, strict=True)
         if default is not None
     ]
@@ -206,7 +184,7 @@ def _unused_defaults(function: _Function, context: PythonFileContext) -> list[_O
 
 
 def _names_always_passed(
-    function: _Function, positional: Sequence[ast.arg], context: PythonFileContext
+    function: Function, positional: Sequence[ast.arg], context: PythonFileContext
 ) -> frozenset[str]:
     passed: list[frozenset[str]] = []
     for reference in context.nodes(ast.Name):
@@ -221,42 +199,5 @@ def _names_always_passed(
     return passed[0].intersection(*passed) if passed else frozenset()
 
 
-def _listed(options: Sequence[_Option]) -> str:
+def _listed(options: Sequence[UnusedDefault]) -> str:
     return ", ".join(f"`{option.parameter.arg}`" for option in options)
-
-
-def _build_fix(options: Sequence[_Option], context: PythonFileContext) -> tuple[Fix, ...]:
-    edits = [_deletion(option.parameter, option.default, context) for option in options]
-    if None in edits:
-        return ()
-    return (
-        Fix(
-            "Delete the default",
-            AutofixPolicy.SUGGESTION,
-            python_source_hash(context.source),
-            tuple(edit for edit in edits if edit is not None),
-        ),
-    )
-
-
-def _deletion(parameter: ast.arg, default: ast.expr, context: PythonFileContext) -> TextEdit | None:
-    match parameter, default:
-        case ast.arg(end_lineno=int() as line, end_col_offset=int() as start), ast.expr(
-            end_lineno=int() as end_line, end_col_offset=int() as end
-        ) if _effect_free(default) and line == default.lineno:
-            pass
-        case _:
-            return None
-    if context.source_lines[line - 1].encode()[start : default.col_offset].strip() != b"=" or (
-        end_line > line and not comment_line_numbers(context.source).isdisjoint(range(line, end_line + 1))
-    ):
-        return None
-    return TextEdit(line, start + 1, end_line, end + 1, "")
-
-
-def _effect_free(default: ast.expr) -> bool:
-    match default:
-        case ast.Call(func=ast.Name(id="frozenset" | "tuple"), args=[], keywords=[]):
-            return True
-        case _:
-            return not any(isinstance(node, ast.Call | ast.NamedExpr) for node in walk_ast(default))

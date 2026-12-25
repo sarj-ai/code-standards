@@ -32732,7 +32732,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unused-private-default": {
-      "sourceSha256": "596325c5b2d241bdf9072d8bb127a169e0e97fb4aa81c1b5a2ec0ada9baec075",
+      "sourceSha256": "75c204390ded4ec01b1867e62e3886691fe224f7dc3b36bd23407df1b50dae5b",
       "examples": [
         {
           "expectedCount": 1,
@@ -32742,7 +32742,12 @@
               "source": "def _reminder(name: str, language: str = \"en\") -> str:\n    return f\"{name} ({language})\"\n\n\ndef first_reminder(name: str, language: str) -> str:\n    return _reminder(name, language)\n\n\ndef last_reminder(name: str) -> str:\n    return _reminder(name, language=\"ar\")\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "app/reminders.py",
+              "source": "def _reminder(name: str, language: str) -> str:\n    return f\"{name} ({language})\"\n\n\ndef first_reminder(name: str, language: str) -> str:\n    return _reminder(name, language)\n\n\ndef last_reminder(name: str) -> str:\n    return _reminder(name, language=\"ar\")\n"
+            }
+          ],
           "focusPath": "app/reminders.py",
           "id": "every-call-passes-it",
           "outcome": "reject",
