@@ -899,6 +899,14 @@
       "outcome": "Introduce at WARNING with a safe autofix that deletes the decorator line. Evaluate error promotion after consumers are clean."
     },
     {
+      "task": "rule-audit/python/no-bare-mock-call-assertion",
+      "family": "python",
+      "ruleId": "no-bare-mock-call-assertion",
+      "state": "pending",
+      "evidence": "Run on every Python file of three consumer repositories (7,013 files) and this repository (1,961 files): 17 findings (8, 5 and 4; 0 here), all read by the author and by an independent reviewer: each is an argument-free assert_called_once or assert_awaited_once statement on a mock whose arguments the same test never reads. None wrong. A first version also reported a hand-written counter class with an assert_awaited_once method; a module that implements such a method is now skipped. Six of the 17 mocked callees take no arguments, so there the gain is only that assert_*_with() fails on an unexpected argument. Reads of mock_calls on a parent mock, statements under pytest.raises and mocks with an assert_*_with call or a call_args, await_args or mock_calls read in the same test stay silent. In a trial rewrite of four sites, run against six deliberate faults in the code under test, the argument assertions caught every fault the bare ones caught and two more (a wrong argument each, both on callees with arguments).",
+      "outcome": "Introduce at WARNING without an autofix: the expected arguments are not derivable. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/no-bare-test-phase-comments",
       "family": "python",
       "ruleId": "no-bare-test-phase-comments",
