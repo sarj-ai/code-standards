@@ -215,3 +215,37 @@ def test_reports_stringified_and_aliased_tenant_scope_and_allows_nested_fastapi_
         "    return organization_id\n"
     )
     assert _run(tmp_path, nested_fastapi, rel="app/auth_service.py") == []
+
+
+@pytest.mark.parametrize(
+    ("declaration", "expected"),
+    [
+        ("class OrderStore:\n    def find(self, organization_ids: Collection[OrganizationId] | None) -> int: ...\n", 1),
+        ("class OrderStore:\n    def find(self, organization_ids: tuple[OrganizationId, ...] | None) -> int: ...\n", 1),
+        ("class OrderSweepImpl:\n    def find(self, tenant_ids: list[OrganizationId] | None) -> int: ...\n", 1),
+        ("@dataclass\nclass ListOrdersInput:\n    organization_ids: list[OrganizationId] | None = None\n", 1),
+        ("class OrderStore:\n    def find(self, organization_ids: Collection[OrganizationId]) -> int: ...\n", 0),
+        ("class OrderStore:\n    def find(self, organization_ids: Collection[str] | None) -> int: ...\n", 0),
+        ("class OrderStore:\n    def find(self, scenario_ids: Collection[ScenarioId] | None) -> int: ...\n", 0),
+        ("class Report:\n    def find(self, organization_ids: Collection[OrganizationId] | None) -> int: ...\n", 0),
+    ],
+    ids=["collection", "tuple", "impl-owner", "filter-model", "required", "plain-strings", "other-ids", "not-an-owner"],
+)
+def test_warns_on_nullable_tenant_collections(tmp_path: Path, declaration: str, expected: int) -> None:
+    path = tmp_path / "orders.py"
+    path.write_text(
+        "from collections.abc import Collection\nfrom dataclasses import dataclass\n"
+        f"from app.types import OrganizationId, ScenarioId\n\n{declaration}",
+        encoding="utf-8",
+    )
+    findings = analyze([_RULE], [path])
+    assert [finding.severity for finding in findings] == [Severity.WARNING] * expected
+
+
+def test_impl_sweeps_with_one_nullable_tenant_are_errors(tmp_path: Path) -> None:
+    source = (
+        "from app.types import OrganizationId\n\n"
+        "class OrderSweepImpl:\n"
+        "    def run(self, organization_id: OrganizationId | None) -> None: ...\n"
+    )
+    assert _run(tmp_path, source, rel="app/sweeps.py") == [(4, "SARJ725")]

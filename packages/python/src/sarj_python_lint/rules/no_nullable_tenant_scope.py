@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ast
 from pathlib import PurePosixPath
-from typing import TYPE_CHECKING, Final, final, override
+from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -22,15 +22,16 @@ from sarj_python_lint.rules.prefer_typed_range_object import is_model_or_datacla
 
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rule_base import DiagnosticSeverity
 
 
 _TENANT_PARAM_NAMES: Final = frozenset({"organization_id", "tenant_id"})
+_TENANT_COLLECTION_NAMES: Final = frozenset({"organization_ids", "tenant_ids"})
 _OWNER_CLASS_SUFFIXES: Final = (
     "Store",
     "Repository",
     "Repo",
     "Service",
-    "ServiceImpl",
     "Reader",
     "Writer",
     "Dao",
@@ -98,6 +99,11 @@ class DocumentStore:
 """
 
 
+class _NullableScope(NamedTuple):
+    type_name: str
+    severity: DiagnosticSeverity
+
+
 @final
 class NoNullableTenantScope(Rule):
     id = "no-nullable-tenant-scope"
@@ -122,6 +128,10 @@ class NoNullableTenantScope(Rule):
                 "Reports parameters named `organization_id` or `tenant_id` annotated with a nullable nominal ID type "
                 "inside store, service, repository, reader, writer, or sweep classes and modules, as well as matching "
                 "fields on query, filter, list, search, export, delete, or sweep input models."
+            ),
+            (
+                "Reports `organization_ids` and `tenant_ids` in the same places as warnings when they are annotated "
+                "with a nullable collection of nominal IDs."
             ),
             (
                 "Exempts domain entity and row models where an unowned record legitimately has no tenant, pure row "
@@ -180,17 +190,16 @@ def _check_filter_class(cls: ast.ClassDef, context: PythonFileContext, code: str
             continue
         field_name = stmt.target.id
         if (
-            field_name not in _TENANT_PARAM_NAMES
-            or (nominal := _nullable_nominal_id_name(stmt.annotation, context)) is None
+            (scope := _nullable_scope(field_name, stmt.annotation, context)) is None
             or context.suppressions.is_suppressed(stmt.lineno, code)
             or context.suppressions.is_suppressed(cls.lineno, code)
         ):
             continue
         message = (
-            f"Filter model `{cls.name}` uses nullable tenant scope `{field_name}: {nominal} | None`; "
+            f"Filter model `{cls.name}` uses nullable tenant scope `{field_name}: {scope.type_name} | None`; "
             "replace it with an explicit scope sum type (e.g. `SingleOrganizationScope | AllOrganizationsScope`)."
         )
-        diagnostics.append(Diagnostic(context.path, stmt.lineno, stmt.col_offset + 1, code, message, Severity.ERROR))
+        diagnostics.append(Diagnostic(context.path, stmt.lineno, stmt.col_offset + 1, code, message, scope.severity))
     return diagnostics
 
 
@@ -210,25 +219,23 @@ def _check_scope_function(
         return []
     diagnostics: list[Diagnostic] = []
     for arg in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs):
-        if arg.arg not in _TENANT_PARAM_NAMES or arg.annotation is None:
+        if arg.annotation is None or (scope := _nullable_scope(arg.arg, arg.annotation, context)) is None:
             continue
         if _has_fastapi_marker(arg.annotation):
-            continue
-        if (nominal := _nullable_nominal_id_name(arg.annotation, context)) is None:
             continue
         if context.suppressions.is_suppressed(fn.lineno, code) or context.suppressions.is_suppressed(arg.lineno, code):
             continue
         target_label = f"{owner.name}.{fn.name}" if isinstance(owner, ast.ClassDef) else fn.name
         message = (
-            f"`{target_label}` accepts nullable tenant scope `{arg.arg}: {nominal} | None`, which risks fail-open "
+            f"`{target_label}` accepts nullable tenant scope `{arg.arg}: {scope.type_name} | None`, which risks fail-open "
             "cross-tenant access; use an explicit scope sum type (e.g. `SingleOrganizationScope | AllOrganizationsScope`)."
         )
-        diagnostics.append(Diagnostic(context.path, arg.lineno, arg.col_offset + 1, code, message, Severity.ERROR))
+        diagnostics.append(Diagnostic(context.path, arg.lineno, arg.col_offset + 1, code, message, scope.severity))
     return diagnostics
 
 
 def _is_owner_class(name: str) -> bool:
-    return name.endswith(_OWNER_CLASS_SUFFIXES)
+    return name.removesuffix("Impl").endswith(_OWNER_CLASS_SUFFIXES)
 
 
 def _is_router_module(path: PurePosixPath, context: PythonFileContext) -> bool:
@@ -321,7 +328,24 @@ def _is_fastapi_marker_expr(meta: ast.expr) -> bool:
     return terminal_name(target) in _FASTAPI_MARKERS
 
 
-def _nullable_nominal_id_name(annotation: ast.expr, context: PythonFileContext) -> str | None:
+def _nullable_scope(name: str, annotation: ast.expr, context: PythonFileContext) -> _NullableScope | None:
+    if name in _TENANT_PARAM_NAMES:
+        if (member := _nullable_member(annotation)) is None or (nominal := _nominal_id_name(member, context)) is None:
+            return None
+        return _NullableScope(nominal, Severity.ERROR)
+    if (
+        name not in _TENANT_COLLECTION_NAMES
+        or not isinstance(member := _nullable_member(annotation), ast.Subscript)
+        or (container := terminal_name(member.value)) is None
+    ):
+        return None
+    element = member.slice.elts[0] if isinstance(member.slice, ast.Tuple) and member.slice.elts else member.slice
+    if (nominal := _nominal_id_name(element, context)) is None:
+        return None
+    return _NullableScope(f"{container}[{nominal}]", Severity.WARNING)
+
+
+def _nullable_member(annotation: ast.expr) -> ast.expr | None:
     if (parsed := parse_annotation(annotation)) is None or (
         members := _union_members(_unwrap_annotated(parsed))
     ) is None:
@@ -332,7 +356,10 @@ def _nullable_nominal_id_name(annotation: ast.expr, context: PythonFileContext) 
     non_none = [member for member in members if not (isinstance(member, ast.Constant) and member.value is None)]
     if len(non_none) != 1 or (inner := parse_annotation(non_none[0])) is None:
         return None
-    core = _unwrap_annotated(inner)
+    return _unwrap_annotated(inner)
+
+
+def _nominal_id_name(core: ast.expr, context: PythonFileContext) -> str | None:
     resolved = context.module_imports.resolved_qualified_name(core)
     name = resolved.rsplit(".", 1)[-1] if resolved is not None else terminal_name(core)
     if name is None or not _is_nominal_tenant_id(name):
