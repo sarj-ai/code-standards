@@ -2,21 +2,26 @@ import ast
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, final, override
 
+from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
+    Fix,
     ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
+    TextEdit,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_names import root_name
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules.no_nominal_rebrand import (
     _NominalBindings,  # pyright: ignore[reportPrivateUsage] -- reuse the scoped NewType resolver.
+    _unwrap_fix,  # pyright: ignore[reportPrivateUsage] -- the same edit removes a NewType wrap.
 )
 from sarj_python_lint.rules.prefer_aware_datetime_input import (
     _client_parameters,  # pyright: ignore[reportPrivateUsage] -- same client-supplied route parameters.
@@ -103,6 +108,26 @@ async def lookup(key: str) -> None:
 def helper(shipment_id: str) -> None:
     load(ShipmentId(shipment_id))
 """
+_DIRECT: Final = """\
+from typing import Annotated, NewType
+
+from fastapi import APIRouter, Path
+
+ShipmentId = NewType("ShipmentId", int)
+
+router = APIRouter()
+
+
+def load(shipment_id: ShipmentId) -> None: ...
+
+
+@router.get("/shipments/{shipment_id}")
+async def show_shipment(shipment_id: Annotated[int, Path(ge=1)]) -> None:
+    load(ShipmentId(shipment_id))
+"""
+_DIRECT_FIXED: Final = _DIRECT.replace("Annotated[int,", "Annotated[ShipmentId,").replace(
+    "ShipmentId(shipment_id)", "shipment_id"
+)
 _MAX_ALIAS_DEPTH: Final = 4
 _BUILTIN_CARRIERS: Final = frozenset({"str", "int"})
 _BUILTINS: Final = frozenset({"builtins"})
@@ -112,10 +137,18 @@ _INJECTORS: Final = frozenset({"Depends", "Security"})
 
 
 @dataclass(frozen=True, slots=True)
+class _Carrier:
+    name: str
+    node: ast.expr
+
+
+@dataclass(frozen=True, slots=True)
 class _Wrapped:
+    function: ast.FunctionDef | ast.AsyncFunctionDef
     parameter: ast.arg
-    carrier: str
+    carrier: _Carrier
     brand: _Brand
+    wraps: tuple[ast.Call, ...]
 
 
 @final
@@ -137,7 +170,7 @@ class PreferNominalRouteParameter(ProjectRule):
             "`Annotated[...]` (for example `Annotated[ShipmentId, AfterValidator(...), Path()]`), and drop the wraps."
         ),
         category=RuleCategory.CORRECTNESS,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             (
                 "Checks functions decorated with `<router>.get/post/put/patch/delete/head/options/api_route` called "
@@ -152,6 +185,11 @@ class PreferNominalRouteParameter(ProjectRule):
                 "that carrier. A parameter that is reassigned, shadowed, used raw or wrapped in two NewTypes is "
                 "skipped, as are helpers, tests and generated files."
             ),
+            (
+                "The fix needs the carrier written in the signature, no default value, only route decorators, a handler "
+                "the file does not otherwise use, and a NewType and `UUID` bound at module level above the handler. A dotted NewType is reported only. "
+                "A carrier behind a type alias is reported only, because the alias can have other users."
+            ),
         ),
         examples={
             "wrapped-route-id": RuleExample(
@@ -161,6 +199,25 @@ class PreferNominalRouteParameter(ProjectRule):
                 focus_path=_PATH,
                 expected_count=2,
                 public=True,
+            ),
+            "directly-annotated-route-id": RuleExample(
+                title="A route handler wraps a parameter annotated with the carrier",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _DIRECT},
+                focus_path=_PATH,
+                expected_count=1,
+                public=True,
+                fixed_files={_PATH: _DIRECT_FIXED},
+                scenario="direct-annotation",
+            ),
+            "directly-annotated-nominal-id": RuleExample(
+                title="The parameter annotation names the NewType",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={_PATH: _DIRECT_FIXED},
+                focus_path=_PATH,
+                expected_count=0,
+                public=True,
+                scenario="direct-annotation",
             ),
             "nominal-route-id": RuleExample(
                 title="The route parameters declare the NewType",
@@ -217,11 +274,12 @@ class PreferNominalRouteParameter(ProjectRule):
                 item.parameter.col_offset + 1,
                 self.code,
                 (
-                    f"Route parameter `{item.parameter.arg}` is declared `{item.carrier}` but every use wraps it in "
+                    f"Route parameter `{item.parameter.arg}` is declared `{item.carrier.name.rpartition('.')[2]}` but every use wraps it in "
                     f"`{item.brand.declaration.id}`; declare it `{item.brand.declaration.id}` (keep validators in "
                     "`Annotated`) and use it unchanged."
                 ),
                 severity=Severity.ERROR,
+                fixes=_fixes(context, bindings, item),
             )
             for item in found
             if not context.suppressions.is_suppressed(item.parameter.lineno, self.code)
@@ -241,20 +299,121 @@ def _wrapped(
     if (carrier := _carrier(contracts, parameter.annotation, unit, 0)) is None:
         return None
     brand: _Brand | None = None
+    wraps: list[ast.Call] = []
     for use in _reads(function, parameter.arg):
         match context.parents.get(use):
-            case ast.Call(func=constructor, args=[argument], keywords=[]) if argument is use:
+            case ast.Call(func=constructor, args=[argument], keywords=[]) as wrap if argument is use:
                 target = bindings.brand(constructor, constructor, runtime=True)
             case _:
                 return None
         if (
             target is None
-            or target.carrier != carrier
+            or target.carrier != carrier.name
             or (brand is not None and brand.declaration is not target.declaration)
         ):
             return None
         brand = target
-    return _Wrapped(parameter, carrier.rpartition(".")[2], brand) if brand is not None else None
+        wraps.append(wrap)
+    return _Wrapped(function, parameter, carrier, brand, tuple(wraps)) if brand is not None else None
+
+
+def _fixes(context: PythonFileContext, bindings: _NominalBindings, item: _Wrapped) -> tuple[Fix, ...]:
+    if (
+        _has_default(item.function.args, item.parameter)
+        or _used_elsewhere(context, item.function)
+        or not _names_resolve(context, bindings, item)
+        or (declaration := _declaration_edit(context, item)) is None
+    ):
+        return ()
+    edits = [declaration]
+    for wrap in item.wraps:
+        unwrapped = _unwrap_fix(context, wrap, wrap.args[0])
+        if not unwrapped:
+            return ()
+        edits.extend(unwrapped[0].edits)
+    return (
+        Fix(
+            f"Declare the parameter `{item.brand.declaration.id}`",
+            AutofixPolicy.SAFE,
+            python_source_hash(context.source),
+            tuple(sorted(edits, key=lambda edit: (edit.start_line, edit.start_col))),
+        ),
+    )
+
+
+def _declaration_edit(context: PythonFileContext, item: _Wrapped) -> TextEdit | None:
+    annotation, carrier, constructor = item.parameter.annotation, item.carrier.node, item.wraps[0].func
+    name = ast.get_source_segment(context.source, constructor)
+    written = annotation is not None and any(part is carrier for part in walk_ast(annotation))
+    multiline = constructor.lineno != constructor.end_lineno or carrier.lineno != carrier.end_lineno
+    if name is None or carrier.end_col_offset is None or multiline or not written:
+        return None
+    return TextEdit(carrier.lineno, carrier.col_offset + 1, carrier.lineno, carrier.end_col_offset + 1, name)
+
+
+def _has_default(arguments: ast.arguments, parameter: ast.arg) -> bool:
+    if parameter in arguments.kwonlyargs:
+        return arguments.kw_defaults[arguments.kwonlyargs.index(parameter)] is not None
+    positional = [*arguments.posonlyargs, *arguments.args]
+    return positional.index(parameter) >= len(positional) - len(arguments.defaults)
+
+
+def _used_elsewhere(context: PythonFileContext, function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    inventory = context.binding_inventory
+    return (
+        not all(map(_route_decorator, function.decorator_list))
+        or function.name in inventory.reads
+        or function.name in inventory.external_bindings
+        or (
+            not isinstance(context.parents.get(function), ast.FunctionDef | ast.AsyncFunctionDef)
+            and any(node.attr == function.name for node in context.nodes(ast.Attribute))
+        )
+    )
+
+
+def _names_resolve(context: PythonFileContext, bindings: _NominalBindings, item: _Wrapped) -> bool:
+    provenance = bindings.origins.provenance
+    return (
+        all(provenance.runtime_binding(item.parameter.arg, wrap.args[0]) is item.parameter for wrap in item.wraps)
+        and _carrier_resolves(context, bindings, item)
+        and _constructor_resolves(context, bindings, item)
+    )
+
+
+def _carrier_resolves(context: PythonFileContext, bindings: _NominalBindings, item: _Wrapped) -> bool:
+    origins, carrier = bindings.origins, item.carrier.node
+    root = root_name(carrier)
+    if root is None or root in origins.provenance.external_bindings:
+        return False
+    if root in _BUILTIN_CARRIERS:
+        return origins.builtin(carrier, root, carrier)
+    return origins.qualified(carrier, carrier) == "uuid.UUID" and _bound_above(
+        context, item.function, origins.binding(root, carrier)
+    )
+
+
+def _constructor_resolves(context: PythonFileContext, bindings: _NominalBindings, item: _Wrapped) -> bool:
+    signature, constructor = item.carrier.node, item.wraps[0].func
+    in_signature = bindings.brand(constructor, signature)
+    in_body = bindings.brand(constructor, signature, runtime=True)
+    return (
+        isinstance(constructor, ast.Name)
+        and in_signature is not None
+        and in_body is not None
+        and in_signature.declaration is in_body.declaration is item.brand.declaration
+        and _bound_above(context, item.function, bindings.origins.provenance.runtime_binding(constructor.id, signature))
+    )
+
+
+def _bound_above(
+    context: PythonFileContext, function: ast.FunctionDef | ast.AsyncFunctionDef, binding: ast.AST | None
+) -> bool:
+    statement = context.parents.get(binding) if binding is not None else None
+    return (
+        isinstance(statement, ast.stmt)
+        and context.parents.get(statement) is context.tree
+        and (statement.end_lineno or statement.lineno) < function.lineno
+    )
 
 
 def _reads(function: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> list[ast.Name]:
@@ -273,7 +432,7 @@ def _reads(function: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> list[
     return reads
 
 
-def _carrier(contracts: DeclaredContracts, annotation: ast.expr, unit: SourceUnit, depth: int) -> str | None:
+def _carrier(contracts: DeclaredContracts, annotation: ast.expr, unit: SourceUnit, depth: int) -> _Carrier | None:
     if depth > _MAX_ALIAS_DEPTH:
         return None
     semantics = contracts.semantics_for(unit)
@@ -286,17 +445,17 @@ def _carrier(contracts: DeclaredContracts, annotation: ast.expr, unit: SourceUni
         return None
     member = members[0]
     if semantics.imports.resolves(member, sources=_UUID, symbol="UUID"):
-        return "uuid.UUID"
+        return _Carrier("uuid.UUID", member)
     for builtin_name in _BUILTIN_CARRIERS:
         if semantics.imports.resolves(member, sources=_BUILTINS, symbol=builtin_name):
-            return f"builtins.{builtin_name}"
+            return _Carrier(f"builtins.{builtin_name}", member)
     if (
         isinstance(member, ast.Name)
         and member.id in _BUILTIN_CARRIERS
         and member.id not in semantics.aliases
         and semantics.imports.resolved_qualified_name(member) is None
     ):
-        return f"builtins.{member.id}"
+        return _Carrier(f"builtins.{member.id}", member)
     if not isinstance(member, ast.Name | ast.Attribute):
         return None
     alias = contracts.alias_value(member, unit)
