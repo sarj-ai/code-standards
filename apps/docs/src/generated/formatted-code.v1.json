@@ -4242,7 +4242,7 @@
       "optionsSchemaSource": null
     },
     "iac:service-account-member": {
-      "sourceSha256": "3b3e54ec23a88ba7747bb2cf4d185a965ce3c0af6de2d9014f406b118094e8d4",
+      "sourceSha256": "cb0fc96a9a5b147189aa434c31537e16f2545a7ba0d37162b168d73122d40994",
       "examples": [
         {
           "expectedCount": 1,
@@ -12113,7 +12113,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-router-refresh-after-revalidating-action": {
-      "sourceSha256": "de4ea3683d9cd35c5bef161d7528a1031dce6483754e6fade8d93e9e3efda897",
+      "sourceSha256": "c6357cde941828af9be9a8aee3917c4a7ba7e3850172919df084cdb26f1ef3e4",
       "examples": [
         {
           "expectedCount": 0,
@@ -14228,7 +14228,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allowText\": {\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"enabled\": { \"type\": \"boolean\" },\n    \"functions\": {\n      \"items\": {\n        \"additionalProperties\": false,\n        \"properties\": {\n          \"export\": { \"minLength\": 1, \"type\": \"string\" },\n          \"module\": { \"minLength\": 1, \"type\": \"string\" }\n        },\n        \"required\": [\"module\", \"export\"],\n        \"type\": \"object\"\n      },\n      \"type\": \"array\"\n    },\n    \"methods\": {\n      \"description\": \"Toast method names whose user-visible messages require localization.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"translationComponents\": {\n      \"items\": {\n        \"additionalProperties\": false,\n        \"properties\": {\n          \"export\": { \"minLength\": 1, \"type\": \"string\" },\n          \"module\": { \"minLength\": 1, \"type\": \"string\" }\n        },\n        \"required\": [\"module\", \"export\"],\n        \"type\": \"object\"\n      },\n      \"type\": \"array\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-unnecessary-div-wrapper": {
-      "sourceSha256": "aa8cb721a9ca12d52eb59c2fc7f9eba87b518cdd11b2daf5f38f0776ae8184dd",
+      "sourceSha256": "ee51dcfdf37fb34d31e96dbbf22a2bb63ff46d7efa1318c07ff19ea9e2b0ef62",
       "examples": [
         {
           "expectedCount": 1,
@@ -15026,7 +15026,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"scope\": {\n      \"description\": \"Check async return statements or every promise-valued call.\",\n      \"enum\": [\"async-return\", \"all-promise-calls\"],\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-cn-class-composition": {
-      "sourceSha256": "8fa7e6f30bde0b2abb296e11a9e1768804d0257f019dcb0c2f53d589964bc62d",
+      "sourceSha256": "61c31297a149fd7f61ec5614171abc5be072ed0004453db0bd3a718be8cba239",
       "examples": [
         {
           "expectedCount": 0,
@@ -34295,6 +34295,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-connection-execute": {
+      "sourceSha256": "a8ef7666253df85130389b7e9a78e498f42e628a3ba382dd75b8759c8090c4f9",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nclass RunStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def finish(self, run_id: str) -> None:\n        async with self._pool.connection() as conn, conn.cursor() as cursor:\n            await cursor.execute(\n                \"UPDATE run SET status = 'done' WHERE id = %s\", (run_id,)\n            )\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nclass RunStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def finish(self, run_id: str) -> None:\n        async with self._pool.connection() as conn:\n            await conn.execute(\n                \"UPDATE run SET status = 'done' WHERE id = %s\", (run_id,)\n            )\n"
+            }
+          ],
+          "focusPath": "app/store.py",
+          "id": "cursor-for-one-statement",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A cursor opened to run one statement"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nclass RunStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def finish(self, run_id: str) -> None:\n        async with self._pool.connection() as conn, conn.cursor() as cursor:\n            await cursor.execute(\n                \"UPDATE run SET status = 'done' WHERE id = %s\", (run_id,)\n            )\n            if cursor.rowcount == 0:\n                raise LookupError(run_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/store.py",
+          "id": "result-is-read",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The row count is read from the cursor"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-constant-time-secret-compare": {
       "sourceSha256": "0a4819597456088d7b322bb25c3d7500a0e77c17c66fa83b8a7c0f316b1357f2",
       "examples": [
@@ -40814,7 +40855,7 @@
       "optionsSchemaSource": null
     },
     "python:redundant-module-docstring": {
-      "sourceSha256": "a2ad3457d4950facccb12819a4f13a853fb7e7fdbc5390e3e2c970597cdcd9a3",
+      "sourceSha256": "99ab484fe3e6d622811037268d7f087950230127ffc8a82a1da70d3ef6530346",
       "examples": [
         {
           "expectedCount": 0,
@@ -40839,12 +40880,7 @@
               "source": "\"\"\"Service entry points.\n\nCoordinates requests.\n\"\"\"\n\nVALUE = 1\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "app/service.py",
-              "source": "VALUE = 1\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "app/service.py",
           "id": "module-prose",
           "outcome": "reject",

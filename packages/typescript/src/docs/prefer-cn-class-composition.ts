@@ -11,6 +11,7 @@ export const PREFER_CN_CLASS_COMPOSITION_DOCUMENTATION = {
   limitations: [
     "Checks JSX `className` and `*ClassName` attributes whose value is a template literal or string concatenation that joins whole class tokens with whitespace, and identical-branch string ternaries in those attributes and in `cn(...)`/`clsx(...)` arguments.",
     "Interpolations that build part of one class token, such as `bg-${tone}`, are left to static-class rules because `cn(...)` cannot express them.",
+    "Rewrites the class name when the file already imports `cn` and it holds only CSS-module classes and at most one other class. Any other rewrite is a suggestion, because `cn(...)` can drop an earlier Tailwind class that conflicts with a later one.",
     "Skips test and generated files.",
   ],
   examples: [

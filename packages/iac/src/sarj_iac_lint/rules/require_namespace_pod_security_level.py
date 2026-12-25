@@ -72,7 +72,10 @@ def _finding(block: Block, levelled: frozenset[str]) -> str | None:
     if block.labels[0] in _NAMESPACES and _names_no_level(block):
         return (
             f'{address} has no {_ENFORCE} label; add it to metadata.labels with "restricted", '
-            'or "baseline" when a pod needs more'
+            'or "baseline" when a pod needs more. If pods already run there, first run '
+            f"`kubectl label --dry-run=server --overwrite ns NAME {_ENFORCE}=restricted`, which warns about each "
+            "running pod that breaks the level. Such a pod keeps running, but its replacement is rejected, so name "
+            'a level that every pod meets: "privileged" for one that uses the host network'
         )
     if block.labels[0] == "helm_release" and len(block.labels) > 1 and _creates_unlevelled_namespace(block, levelled):
         return (

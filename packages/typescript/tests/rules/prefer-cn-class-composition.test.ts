@@ -5,6 +5,8 @@ import rule from "../../src/rules/prefer-cn-class-composition.js";
 import { verifyRuleExamples } from "../../src/verify-rule-examples.js";
 import { ruleTester } from "./_tester.js";
 
+const IMPORTS = 'import { cn } from "./cn"; import S from "./a.module.css"; import T from "./text-field.module.css"; import N from "./text.module.css"; import I from "./text-field/index.module.css"; ';
+
 ruleTester().run("prefer-cn-class-composition", rule, {
   valid: [
     { filename: "src/a.tsx", code: "const el = <span className={cn('size-4', busy && 'animate-spin')} />;" },
@@ -19,6 +21,14 @@ ruleTester().run("prefer-cn-class-composition", rule, {
     { filename: "src/a.tsx", code: "const cls = cn(active ? 'bg-primary' : 'bg-muted');" },
     { filename: "src/a.tsx", code: "const el = <div className={['a', 'b'].join('-')} />;" },
     { filename: "src/a.tsx", code: "const label = active ? '' : '';" },
+    { filename: "src/a.tsx", code: "const el = <span className={`flex ${prefix}${suffix}`} />;" },
+    { filename: "src/a.tsx", code: "const el = <span className={`flex ${size}${on ? ' on' : '-off'}`} />;" },
+    { filename: "src/a.tsx", code: "const el = <span className={`flex ${size}${on ? ' on ' : ''}${unit}`} />;" },
+    { filename: "src/a.tsx", code: "const el = <span className={`flex ${size}${on ? ` ${x}` : ''}${unit}`} />;" },
+    { filename: "src/a.tsx", code: "const el = <span className={`flex ${size}${on ? `${x} b` : ''}`} />;" },
+    { filename: "src/a.tsx", code: "const el = <span className={`flex ${size}${on ? '' + x : ''}`} />;" },
+    { filename: "src/a.tsx", code: "const el = <span className={`text-${'sm'}`} />;" },
+    { filename: "src/a.tsx", code: "const el = <span className={'flex ' + prefix + suffix} />;" },
     { filename: "src/a.test.tsx", code: "const el = <span className={`size-4 ${x}`} />;" },
   ],
   invalid: [
@@ -92,6 +102,93 @@ ruleTester().run("prefer-cn-class-composition", rule, {
       code: "const cls = cn(primary ? 'bg-primary' : secondary ? 'bg-muted' : 'bg-muted');",
       errors: [{ messageId: "identicalClassTernary" }],
     },
+    {
+      filename: "src/a.tsx",
+      code: `${IMPORTS}const el = <div className={\`\${S["card"]} \${S.row}  wide\`} />;`,
+      output: `${IMPORTS}const el = <div className={cn(S["card"], S.row, "wide")} />;`,
+      errors: [{ messageId: "templateClassName", suggestions: [] }],
+    },
+    {
+      filename: "src/a.tsx",
+      code: `${IMPORTS}const el = <div className={"wide " + S.card} />;`,
+      output: `${IMPORTS}const el = <div className={cn("wide", S.card)} />;`,
+      errors: [{ messageId: "concatClassName", suggestions: [] }],
+    },
+    {
+      filename: "src/a.tsx",
+      code: `${IMPORTS}const el = <div className={[S.card, n > 1 && S.row, on ? S.on : ""].filter(Boolean).join(" ")} />;`,
+      output: `${IMPORTS}const el = <div className={cn(S.card, n > 1 && S.row, on ? S.on : "")} />;`,
+      errors: [{ messageId: "concatClassName", suggestions: [] }],
+    },
+    ...[
+      ["`p-4 ${on ? 'p-2' : ''}`", "cn(\"p-4\", on ? 'p-2' : '')"],
+      ["`${S.card} p-4 p-2`", "cn(S.card, \"p-4 p-2\")"],
+      ["`${S.card} ${className}`", "cn(S.card, className)"],
+      ["`${S.card}${on ? ' p-2 m-2' : ''}${''}`", "cn(S.card, on ? ' p-2 m-2' : '')"],
+      ["`${N.root} ${N.on}`", "cn(N.root, N.on)"],
+      ["`${I.root} ${I.on}`", "cn(I.root, I.on)"],
+      ["`${T.root} ${T.on}`", "cn(T.root, T.on)"],
+      ["`${S.card} ${count && S.row}`", "cn(S.card, count && S.row)"],
+      ["`${S.card} ${(log(), S.row)}`", "cn(S.card, (log(), S.row))"],
+    ].map(([before, after]) => ({
+      filename: "src/a.tsx",
+      code: `${IMPORTS}const el = <div className={${before}} />;`,
+      output: null,
+      errors: [
+        {
+          messageId: "templateClassName",
+          suggestions: [{ messageId: "composeWithCn", output: `${IMPORTS}const el = <div className={${after}} />;` }],
+        },
+      ],
+    })),
+    {
+      filename: "src/a.tsx",
+      code: "import S from './a.module.css'; const el = <div className={`${S.card} ${S.row}`} />;",
+      output: null,
+      errors: [{ messageId: "templateClassName", suggestions: [] }],
+    },
+    {
+      filename: "src/a.tsx",
+      code: `${IMPORTS}const el = <div className={\`\${S.card} \${/* why */ S.row}\`} />;`,
+      output: null,
+      errors: [{ messageId: "templateClassName", suggestions: [] }],
+    },
+    {
+      filename: "src/a.tsx",
+      code: `${IMPORTS}const el = <div className={[S.card, ...extra].join(" ")} />;`,
+      output: null,
+      errors: [{ messageId: "concatClassName", suggestions: [] }],
+    },
+    {
+      filename: "src/a.tsx",
+      code: `${IMPORTS}const f = (cn) => <div className={\`\${S.card} \${S.row}\`} />;`,
+      output: null,
+      errors: [{ messageId: "templateClassName", suggestions: [] }],
+    },
+    ...[
+      "`${base}${className ? ` ${className}` : ''}`",
+      "`${base}${on ? ' active' : ''}${off ? ' disabled' : ''}`",
+      "`flex ${size}${on ? ' active' : ''}${off ? ' disabled' : ''}`",
+      "`card ${size}${className && ` ${className}`}`",
+      "`${on ? 'active ' : ''}${off ? 'disabled ' : ''}${base}`",
+      "`card${on ? ' active' : ''}`",
+      "`${base}${className ? ' ' + className : ''}`",
+      "`${on ? size + ' ' : ''}${base}`",
+    ].map((value) => ({
+      filename: "src/a.tsx",
+      code: `const el = <div className={${value}} />;`,
+      errors: [{ messageId: "templateClassName" }],
+    })),
+    ...[
+      'import cn from "./a.module.css"; import S from "./a.module.css";',
+      'import type { cn } from "./cn"; import S from "./a.module.css";',
+      'import { type cn } from "./cn"; import S from "./a.module.css";',
+    ].map((imports) => ({
+      filename: "src/a.tsx",
+      code: `${imports} const el = <div className={\`\${S.card} \${S.row}\`} />;`,
+      output: null,
+      errors: [{ messageId: "templateClassName", suggestions: [] }],
+    })),
   ],
 });
 

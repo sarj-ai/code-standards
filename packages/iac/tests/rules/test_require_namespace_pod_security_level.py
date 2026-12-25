@@ -74,6 +74,16 @@ def test_accepts_named_level_and_unreadable_labels(labels: str) -> None:
     assert _findings(_namespace(labels)) == []
 
 
+def test_message_says_how_to_check_running_pods_before_the_label() -> None:
+    (finding,) = _findings(_namespace(""))
+    assert (
+        "`kubectl label --dry-run=server --overwrite ns NAME pod-security.kubernetes.io/enforce=restricted`"
+        in finding.message
+    )
+    assert "its replacement is rejected" in finding.message
+    assert '"privileged" for one that uses the host network' in finding.message
+
+
 def test_reports_the_unversioned_resource_name() -> None:
     (finding,) = _findings(_namespace("", "kubernetes_namespace"))
     assert finding.message.startswith("kubernetes_namespace.jobs has no ")
@@ -118,10 +128,6 @@ _HELM_MESSAGE = (
     "helm_release.operator creates its namespace without a pod-security.kubernetes.io/enforce label; add a "
     'kubernetes_labels resource for kind "Namespace" in this file whose metadata.name reads the namespace of this '
     'release, with "restricted", or "baseline" when a pod needs more'
-)
-_NAMESPACE_MESSAGE = (
-    "kubernetes_namespace_v1.jobs has no pod-security.kubernetes.io/enforce label; add it to metadata.labels with "
-    '"restricted", or "baseline" when a pod needs more'
 )
 
 
@@ -198,8 +204,3 @@ def test_accepts_release_whose_namespace_has_a_level_or_is_not_created(subtests:
     for case, source in _LEVELLED.items():
         with subtests.test(case):
             assert _findings(source) == []
-
-
-def test_keeps_the_released_message_for_a_namespace_resource() -> None:
-    (finding,) = _findings(_namespace(""))
-    assert finding.message == _NAMESPACE_MESSAGE

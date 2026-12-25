@@ -81,6 +81,95 @@ def test_other_strings_are_untouched(tmp_path: Path, value: str) -> None:
     assert _fix(path.read_text()) == path.read_text()
 
 
+def _loop(accounts: str, member: str, extra: str = "") -> str:
+    return f'resource "google_project_iam_member" "x" {{\n  for_each = {accounts}\n  member = {member}\n{extra}}}\n'
+
+
+@pytest.mark.parametrize(
+    ("accounts", "fixed"),
+    [
+        ("{ a = google_service_account.a.email }", "{ a = google_service_account.a.member }"),
+        ("{ api_email = google_service_account.a.email }", "{ api_email = google_service_account.a.member }"),
+        ("{ email = google_service_account.email.email }", "{ email = google_service_account.email.member }"),
+        (
+            '{\n    a = google_service_account.a.email # keep\n    "b" : google_service_account.b["x"].email,\n  }',
+            '{\n    a = google_service_account.a.member # keep\n    "b" : google_service_account.b["x"].member,\n  }',
+        ),
+        (
+            '{ for r in local.roles : r => google_service_account.a[r].email if r != "x" }',
+            '{ for r in local.roles : r => google_service_account.a[r].member if r != "x" }',
+        ),
+        (
+            "merge({ for r in local.roles : r => google_service_account.a[r].email }, { b = google_service_account.b.email },)",
+            "merge({ for r in local.roles : r => google_service_account.a[r].member }, { b = google_service_account.b.member },)",
+        ),
+    ],
+)
+def test_fix_loops_over_members(accounts: str, fixed: str) -> None:
+    built = _loop(accounts, '"serviceAccount:${each.value}"')
+
+    assert _fix(built) == _loop(fixed, "each.value")
+    assert _fix(_fix(built)) == _fix(built)
+
+
+@pytest.mark.parametrize(
+    "accounts",
+    [
+        "google_service_account.a",
+        "{ for r in local.roles : r => google_service_account.a[r] }",
+        "{ a = google_service_account.a, b = data.google_service_account.b[0] }",
+    ],
+)
+def test_fix_reads_the_member_of_looped_accounts(accounts: str) -> None:
+    built = _loop(accounts, '"serviceAccount:${each.value.email}"', "  name = each.value.name\n")
+
+    assert _fix(built) == built.replace('"serviceAccount:${each.value.email}"', "each.value.member")
+
+
+@pytest.mark.parametrize(
+    ("accounts", "member", "extra"),
+    [
+        ("{ a = google_service_account.a.email, b = var.email }", '"serviceAccount:${each.value}"', ""),
+        ('{ a = google_service_account.a.email, b = "b@example.com" }', '"serviceAccount:${each.value}"', ""),
+        ("{ a = google_project_service_identity.a.email }", '"serviceAccount:${each.value}"', ""),
+        ("{ a = google_service_account.a.email }", '"serviceAccount:${each.value}"', "  title = each.value\n"),
+        ("{ a = google_service_account.a.email }", '"serviceAccount:${each.value}"', '  title = "${each.value}"\n'),
+        ("{ a = google_service_account.a.email }", '"serviceAccount:${each.key}"', ""),
+        ("{ a = google_service_account.a.name }", '"serviceAccount:${each.value}"', ""),
+        ("{ a = { email = google_service_account.a.email } }", '"serviceAccount:${each.value.email}"', ""),
+        ("{ a = var.on ? google_service_account.a.email : null }", '"serviceAccount:${each.value}"', ""),
+        ("{ (var.key) = google_service_account.a.email }", '"serviceAccount:${each.value}"', ""),
+        (
+            "{ for r in local.roles : r => google_service_account.a[r].email... }",
+            '"serviceAccount:${each.value[0]}"',
+            "",
+        ),
+        ("toset([google_service_account.a.email])", '"serviceAccount:${each.value}"', ""),
+        ("local.accounts", '"serviceAccount:${each.value.email}"', ""),
+        ("{}", '"serviceAccount:${each.value}"', ""),
+        ("{ a = google_service_account.a.email }", '"serviceAccount:${each.value}"', "  title = each . value\n"),
+        ("{ a = google_service_account.a.email }", '"serviceAccount:${each.value}"', '  title = "${each .value}"\n'),
+        (
+            "google_service_account.a",
+            '"allUsers"',
+            '  dynamic "b" {\n    for_each = var.people\n    iterator = each\n    content { m = "serviceAccount:${each.value.email}" }\n  }\n',
+        ),
+        (
+            "{ for r in local.roles : google_service_account.a[r].email => google_service_account.a[r].email }",
+            '"serviceAccount:${each.value}"',
+            "",
+        ),
+        ("merge(local.accounts, { a = google_service_account.a })", '"serviceAccount:${each.value.email}"', ""),
+    ],
+)
+def test_other_loops_are_untouched(tmp_path: Path, accounts: str, member: str, extra: str) -> None:
+    path = tmp_path / "main.tf"
+    path.write_text(_loop(accounts, member, extra))
+
+    assert analyze([_RULE], [path]) == []
+    assert _fix(path.read_text()) == path.read_text()
+
+
 def test_only_terraform_files_are_checked() -> None:
     source = 'member = "serviceAccount:${google_service_account.api.email}"\n'
 

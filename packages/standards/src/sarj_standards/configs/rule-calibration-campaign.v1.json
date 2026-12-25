@@ -2660,6 +2660,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/prefer-connection-execute",
+      "family": "python",
+      "ruleId": "prefer-connection-execute",
+      "state": "pending",
+      "evidence": "Run on every Python file of three consumer repositories (7,017 files) and this repository (1,979 files): 36 findings (30, 5 and 1; 0 here), all read: each is a with-item cursor on a Psycopg 3 connection whose only use is one execute statement with an unread result. None wrong. Every finding has a safe fix; applied to the 30 findings of the first repository, a second run reports nothing, and a syntax-tree comparison shows that only the cursor item and the receiver changed. An independent scanner lists 16 more blocks of this shape that stay silent: 13 on connections whose Psycopg type the file does not prove and 3 only-item blocks around SQL text that spans lines. Psycopg 3.3 Connection.execute opens a cursor and calls its execute with the same query, parameters and prepare value.",
+      "outcome": "Introduce at WARNING with a safe autofix. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/prefer-constant-time-secret-compare",
       "family": "python",
       "ruleId": "prefer-constant-time-secret-compare",
@@ -5468,9 +5476,9 @@
       "task": "rule-audit/typescript/no-router-refresh-after-revalidating-action",
       "family": "typescript",
       "ruleId": "no-router-refresh-after-revalidating-action",
-      "state": "pending",
-      "evidence": "A consumer web app (2,908 TypeScript files; 72 files call router.refresh(), 51 of them after relative Server Action imports) produced 10 findings, all true positives: each awaited action runs an unconditional top-level revalidatePath before every return. Near misses with a return before revalidation, awaited props and type-only imports stayed silent. Sixteen refreshes after actions that revalidate only inside try blocks, callbacks or after early error returns are outside the predicate. Rule-on overhead stayed within run-to-run noise and peak memory rose 0.4%.",
-      "outcome": "Ship at WARNING with no autofix. Alias and re-exported imports, and client-side error guards that make the success path revalidating, remain known false negatives."
+      "state": "complete",
+      "evidence": "A consumer web app (2,908 TypeScript files; 72 files call router.refresh(), 51 of them after relative Server Action imports) produced 10 findings, all true positives: each awaited action runs an unconditional top-level revalidatePath before every return. Near misses with a return before revalidation, awaited props and type-only imports stayed silent. Sixteen refreshes after actions that revalidate only inside try blocks, callbacks or after early error returns are outside the predicate. The consumer removed all 10 in three changes. A later scan of five consumer repositories reports 0 sites, while 80 files of that app still call router.refresh(). Rule-on overhead stayed within run-to-run noise and peak memory rose 0.4%.",
+      "outcome": "Promoted from warning to error, without autofix, because every reported site was a second request for a route the action response had already rendered, and a warning does not fail a check. Alias and re-exported imports, and client-side error guards that make the success path revalidating, remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/no-router-refresh-polling",
