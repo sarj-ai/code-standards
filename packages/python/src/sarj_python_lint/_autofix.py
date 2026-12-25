@@ -584,67 +584,149 @@ def _none_guard_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
 def _guard_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
     for kept, joined in _statement_pairs(source.context):
         match kept, joined:
-            case ast.If(test=first), ast.If(test=second, body=body) if _at(joined, diagnostic):
+            case ast.If(), ast.If() if _at(joined, diagnostic):
                 pass
             case _:
                 continue
-        match body:
-            case [ast.Return(value=ast.Constant(value=bool()))]:
-                return []
-            case _:
-                pass
         if (
             any(
-                isinstance(test, ast.NamedExpr | ast.IfExp | ast.Lambda | ast.Yield | ast.YieldFrom)
-                for test in (first, second)
+                isinstance(node.test, ast.NamedExpr | ast.IfExp | ast.Lambda | ast.Yield | ast.YieldFrom)
+                for node in (kept, joined)
             )
-            or not kept.lineno == first.lineno == first.end_lineno
-            or second.lineno != second.end_lineno
-            or (condition := _guard_condition(source, kept, joined)) is None
+            or _ruff_would_fold_guard(source, kept, joined)
+            or (header := _guard_header(source, kept, joined)) is None
             or (statement_span := source.full_statement(joined)) is None
         ):
             return []
         start, end = statement_span
         if not source.text[(gap := source.starts[_last_line(kept)]) : start].strip():
             start = gap
-        return [source.replace(first, condition), TextEdit(start, end, "")]
+        return [header, TextEdit(start, end, "")]
     return []
 
 
-def _guard_condition(source: _Source, kept: ast.If, joined: ast.If) -> str | None:
-    first, second = (_guard_operand(source, node.test) for node in (kept, joined))
-    header = source.lines[kept.lineno - 1].rstrip("\r\n")
-    inline = f"{first} or {second}"
-    if len(header) - len(source.segment(kept.test)) + len(inline) <= _GUARD_LINE_LENGTH:
-        return inline
-    if kept.lineno - 1 in source.comments:
-        return None
-    boolean_terms = 2 + sum(
-        len(node.values) - 1
-        for test in (kept.test, joined.test)
-        for node in ast.walk(test)
-        if isinstance(node, ast.BoolOp)
-    )
-    if boolean_terms > _GUARD_MAX_BOOLEAN_TERMS:
-        return None
-    indent = " " * kept.col_offset
-    if any(
-        source.lines[node.lineno - 1].rstrip("\r\n") != f"{indent}if {source.segment(node.test)}:"
-        for node in (kept, joined)
+def _ruff_would_fold_guard(source: _Source, kept: ast.If, joined: ast.If) -> bool:
+    parent = source.context.parents.get(kept)
+    alone = False
+    match parent:
+        case ast.If(body=[first, second], orelse=[]) | ast.If(orelse=[first, second]) if (
+            first is kept and second is joined
+        ):
+            return True
+        case ast.For(body=[first, second]) | ast.AsyncFor(body=[first, second]):
+            alone = first is kept and second is joined
+        case _:
+            pass
+    match joined.body:
+        case [ast.Return(value=ast.Constant(value=bool()))]:
+            return alone or any(
+                isinstance(following, ast.Return)
+                and isinstance(following.value, ast.Constant)
+                and isinstance(following.value.value, bool)
+                for guard, following in _statement_pairs(source.context)
+                if guard is joined
+            )
+        case _:
+            return False
+
+
+def _guard_header(source: _Source, kept: ast.If, joined: ast.If) -> TextEdit | None:
+    if _boolean_terms(kept.test) + _boolean_terms(
+        joined.test
+    ) > _GUARD_MAX_BOOLEAN_TERMS or not _ruff_mergeable_subjects(kept.test).isdisjoint(
+        _ruff_mergeable_subjects(joined.test)
     ):
         return None
-    continuation = indent + "    "
-    operands = (f"{continuation}{first}", f"{continuation}or {second}")
-    if any(len(operand) > _GUARD_LINE_LENGTH for operand in operands):
+    headers = [source.lines[line - 1].rstrip("\r\n") for line in (kept.lineno, joined.lineno)]
+    width = max(_GUARD_LINE_LENGTH, *map(len, headers))
+    if all(node.lineno == node.test.lineno == node.test.end_lineno for node in (kept, joined)):
+        inline = " or ".join(_guard_operand(source, value) for node in (kept, joined) for value in _or_terms(node.test))
+        if len(headers[0]) - len(source.segment(kept.test)) + len(inline) <= width:
+            return source.replace(kept.test, inline)
+    return None if kept.lineno - 1 in source.comments else _wrapped_guard_header(source, kept, joined, width)
+
+
+def _wrapped_guard_header(source: _Source, kept: ast.If, joined: ast.If, width: int) -> TextEdit | None:
+    first, second = (_guard_operands(source, node, width) for node in (kept, joined))
+    if first is None or second is None:
+        return None
+    indent = " " * kept.col_offset
+    margin = f"{indent}    "
+    operands = [*first[0]]
+    for start, *rest in (*first[1:], *second):
+        operands += [f"{margin}or {start.removeprefix(margin)}", *rest]
+    if any(len(line) > width for line in operands):
         return None
     newline = "\r\n" if source.lines[kept.lineno - 1].endswith("\r\n") else "\n"
-    return newline.join(("(", *operands, f"{indent})"))
+    return TextEdit(
+        source.starts[kept.lineno - 1],
+        source.starts[kept.body[0].lineno - 1],
+        newline.join((f"{indent}if (", *operands, f"{indent}):", "")),
+    )
+
+
+def _boolean_terms(test: ast.expr) -> int:
+    return 1 + sum(len(node.values) - 1 for node in ast.walk(test) if isinstance(node, ast.BoolOp))
+
+
+def _or_terms(test: ast.expr) -> list[ast.expr]:
+    return test.values if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.Or) else [test]
+
+
+def _ruff_mergeable_subjects(test: ast.expr) -> set[str]:
+    subjects: set[str] = set()
+    for term in _or_terms(test):
+        match term:
+            case ast.Compare(left=subject, ops=[ast.Eq()]):
+                subjects.add(f"== {ast.dump(subject)}")
+            case ast.Call(func=ast.Name(id="isinstance"), args=[subject, _]):
+                subjects.add(f"isinstance {ast.dump(subject)}")
+            case ast.Call(func=ast.Attribute(value=subject, attr="startswith" | "endswith" as method)):
+                subjects.add(f"{method} {ast.dump(subject)}")
+            case _:
+                pass
+    return subjects
+
+
+def _guard_operands(source: _Source, guard: ast.If, width: int) -> list[list[str]] | None:
+    test = guard.test
+    indent = " " * guard.col_offset
+    margin = f"{indent}    "
+    header = [line.rstrip("\r\n") for line in source.lines[guard.lineno - 1 : guard.body[0].lineno - 1]]
+    if any(line.endswith("\\") for line in header):
+        return None
+    text = source.segment(test).splitlines()
+    if header == [f"{indent}if {source.segment(test)}:"]:
+        return [_one_line_operand(source, value, margin, width) for value in _or_terms(test)]
+    wrap = isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And)
+    parenthesized = header == [f"{indent}if (", f"{margin}{text[0]}", *text[1:], f"{indent}):"]
+    if not parenthesized and (wrap or header != [f"{indent}if {text[0]}", *text[1:-1], f"{text[-1]}:"]):
+        return None
+    if parenthesized and not wrap:
+        return [[f"{margin}{text[0]}", *text[1:]]]
+    if any(
+        isinstance(node, ast.Constant | ast.JoinedStr | ast.TemplateStr) and node.lineno != node.end_lineno
+        for node in ast.walk(test)
+    ):
+        return None
+    shifted = [f"    {line}" for line in text[1:]]
+    return [
+        [f"{margin}(", f"{margin}    {text[0]}", *shifted, f"{margin})"] if wrap else [f"{margin}{text[0]}", *shifted]
+    ]
+
+
+def _one_line_operand(source: _Source, value: ast.expr, margin: str, width: int) -> list[str]:
+    line = f"{margin}{_guard_operand(source, value)}"
+    if len(line) + len("or ") <= width or not isinstance(value, ast.BoolOp):
+        return [line]
+    first, *rest = (_guard_operand(source, item) for item in value.values)
+    return [f"{margin}(", f"{margin}    {first}", *(f"{margin}    and {item}" for item in rest), f"{margin})"]
 
 
 def _guard_operand(source: _Source, test: ast.expr) -> str:
     text = source.segment(test)
     match test:
-        case ast.BoolOp(op=ast.And()):
+        case ast.BoolOp() | ast.NamedExpr() | ast.IfExp() | ast.Lambda() | ast.Yield() | ast.YieldFrom():
             return f"({text})"
         case _:
             return text

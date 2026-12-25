@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "cb81c31e3e4f27e2a90e7925d357744982bda97f585d3a9b54645f3e9fab70c5",
+  "cliSha256": "488f6c82f8a9f2837e39219209f8b19b458d465bcc6a8ef4685c6016e212791e",
   "formatterVersions": {
     "prettier": "3.10.3",
     "prettierPluginSh": "0.20.2",
@@ -21611,7 +21611,7 @@
       "optionsSchemaSource": null
     },
     "python:inline-single-use-local": {
-      "sourceSha256": "a5aca6ff7bf8edcd1e6c145c8542ab533d663160729c9c90429c2eb225db0486",
+      "sourceSha256": "412d35e0240324662cfb49e14f0a83ac6e4464f081cfafd4aa268b6d0ea42df0",
       "examples": [
         {
           "expectedCount": 0,
@@ -21749,7 +21749,7 @@
       "optionsSchemaSource": null
     },
     "python:merge-converging-adjacent-guards": {
-      "sourceSha256": "4be12adcdc3acee4260d02cf59a918c4978edbaaf0fdcf543720ec9b635c9bd1",
+      "sourceSha256": "aec34ca851623b3ba6ae0336d059058947404f73e8c325fba5f148b422dfd500",
       "examples": [
         {
           "expectedCount": 0,
