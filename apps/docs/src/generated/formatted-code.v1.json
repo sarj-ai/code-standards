@@ -4934,7 +4934,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:merge-converging-adjacent-guards": {
-      "sourceSha256": "092dde7587745cf04625997ce6f7e7be4962bf32fafb5ae1acdfddc3a0486846",
+      "sourceSha256": "371ffd22e2b42cca91802ebd8c553cc57a5cb1dae34288bc96113ba7901638a4",
       "examples": [
         {
           "expectedCount": 0,

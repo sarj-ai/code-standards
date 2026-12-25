@@ -42,8 +42,26 @@ ruleTester().run("merge-converging-adjacent-guards", rule, {
       errors,
     },
     {
-      name: "block and bare bodies have different parsed structure",
+      name: "a braced and a bare body with the same exit merge",
       code: "function f(a: boolean, b: boolean) { if (a) { return 1; } if (b) return 1; return 2; }",
+      output: "function f(a: boolean, b: boolean) { if (a || b) { return 1; } return 2; }",
+      errors,
+    },
+    {
+      name: "the braces of a later body keep a bare exit from absorbing the next statement",
+      code: "function f() { if (a) return\nif (b) { return } g() }",
+      output: "function f() { if (a || b) { return } g() }",
+      errors,
+    },
+    {
+      name: "undefined returns merge",
+      code: "function f() { if (a) return undefined; if (b) { return undefined; } return 1; }",
+      output: "function f() { if (a || b) { return undefined; } return 1; }",
+      errors,
+    },
+    {
+      name: "a returned variable may need a different narrowed type in each branch",
+      code: "function f(value: string | null) { if (a) return value; if (value === null) return value; return 1; }",
       output: null,
       errors,
     },
