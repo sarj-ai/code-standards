@@ -26656,6 +26656,59 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-hand-run-coroutine-test": {
+      "sourceSha256": "e423db365ac7c25c7aa5a51903d2225aace140e035364d7843440112b16e7b21",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[tool.pytest.ini_options]\nasyncio_mode = \"auto\"\n"
+            },
+            {
+              "path": "tests/test_reply.py",
+              "source": "import asyncio\n\nfrom app.reply import reply\n\n\ndef test_reply() -> None:\n    async def run() -> None:\n        assert await reply(\"Sara\") == \"Hello Sara\"\n\n    asyncio.run(run())\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "pyproject.toml",
+              "source": "[tool.pytest.ini_options]\nasyncio_mode = \"auto\"\n"
+            },
+            {
+              "path": "tests/test_reply.py",
+              "source": "import asyncio\n\nfrom app.reply import reply\n\n\nasync def test_reply() -> None:\n    assert await reply(\"Sara\") == \"Hello Sara\"\n"
+            }
+          ],
+          "focusPath": "tests/test_reply.py",
+          "id": "hand-run-in-auto-mode",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Auto mode runs async tests without asyncio.run"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "pyproject.toml",
+              "source": "[tool.pytest.ini_options]\nasyncio_mode = \"strict\"\n"
+            },
+            {
+              "path": "tests/test_reply.py",
+              "source": "import asyncio\n\nfrom app.reply import reply\n\n\ndef test_reply() -> None:\n    async def run() -> None:\n        assert await reply(\"Sara\") == \"Hello Sara\"\n\n    asyncio.run(run())\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_reply.py",
+          "id": "strict-mode",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Strict mode keeps asyncio.run"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-hidden-constructor-fallback": {
       "sourceSha256": "0979b4ac00f926745f989223de2608319f556fdb75679f348fcaa397505cfcce",
       "examples": [

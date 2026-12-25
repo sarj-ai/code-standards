@@ -17,6 +17,7 @@ _FILES_IN_PYTEST_ORDER: Final = (*_DEDICATED_FILES, "pyproject.toml", "tox.ini",
 class PytestConfig(NamedTuple):
     directory: Path
     asyncio_auto: bool
+    asyncio_function_loop_scope: bool = True
 
 
 @final
@@ -44,7 +45,11 @@ def _directory_config(directory: Path) -> PytestConfig | None:
             return PytestConfig(directory, asyncio_auto=False)
         if is_object_mapping(options):
             overridden = "asyncio" in str(options.get("addopts", ""))
-            return PytestConfig(directory, options.get("asyncio_mode") == "auto" and not overridden)
+            return PytestConfig(
+                directory,
+                options.get("asyncio_mode") == "auto" and not overridden,
+                options.get("asyncio_default_test_loop_scope") in {None, "function"},
+            )
         if name in _DEDICATED_FILES:
             return PytestConfig(directory, asyncio_auto=False)
     return None

@@ -559,5 +559,6 @@
   "SARJ806": "no-match-for-early-return",
   "SARJ807": "no-unused-private-default",
   "SARJ808": "no-single-arm-class-match",
-  "SARJ809": "no-single-class-wildcard-match"
+  "SARJ809": "no-single-class-wildcard-match",
+  "SARJ810": "no-hand-run-coroutine-test"
 }
