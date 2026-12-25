@@ -101,6 +101,13 @@ class MigrationSchema:
     set_not_null_by_table: Mapping[TableKey, set[str]]
     alter_uniques_by_table: Mapping[TableKey, list[UniqueSpec]]
 
+    def declared_columns(self) -> Iterator[tuple[TableDef | AddedColumn, exp.ColumnDef]]:
+        for table in self.tables:
+            for column in table.column_order:
+                yield table, column
+        for added in self.added_columns:
+            yield added, added.column
+
     def all_checks(self, key: TableKey) -> list[exp.Expr]:
         return self.checks_by_table.get(key, [])
 

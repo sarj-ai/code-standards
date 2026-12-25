@@ -27796,7 +27796,7 @@
       "optionsSchemaSource": null
     },
     "python:no-match-for-early-return": {
-      "sourceSha256": "a3316bb9c491d0daeab3ec9753330c10d37eaa77e99f7d52be808de3980c2e01",
+      "sourceSha256": "b8e0c0f981e77981f9d48278c5b5570657ec2bc9e9767a17328ad4c2f11f86ff",
       "examples": [
         {
           "expectedCount": 1,
@@ -28044,7 +28044,7 @@
       "optionsSchemaSource": null
     },
     "python:no-model-dump-revalidate": {
-      "sourceSha256": "4d554ed0e705ff8f8142c011406cbb352be9e64f29fe2a4015d6a3504025f67a",
+      "sourceSha256": "02b697c87a2bbb439f57d5a18a012b602ced4eb031c0dd993748ce00eec100a7",
       "examples": [
         {
           "expectedCount": 0,
@@ -45313,7 +45313,7 @@
       "optionsSchemaSource": null
     },
     "sql:prefer-uuidv7-default": {
-      "sourceSha256": "56a79e891d0bdf5e2a31a7958491edd9e3709a4fd23439196328110d9f731194",
+      "sourceSha256": "fd2c63049ba91e27df131de8125ea381d6d65771759bbed7c5988b8ae9c75199",
       "examples": [
         {
           "expectedCount": 1,
@@ -45953,7 +45953,7 @@
       "optionsSchemaSource": null
     },
     "text:curl-without-fail": {
-      "sourceSha256": "5d27f66a1a4e406f55e0f05bc052c29d73c0f15d4d82ac34ac5e107f2da16002",
+      "sourceSha256": "12cb780fe96f675d7392f608c744d26447a11491d78bb907a646afa06c6fd7b1",
       "examples": [
         {
           "expectedCount": 0,

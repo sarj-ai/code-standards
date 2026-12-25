@@ -16,9 +16,8 @@ _TRY = "def with_speed(settings: Settings, speed: float) -> Settings:\n    try:\
 _CAUGHT = "\n    except ValidationError:\n        raise\n"
 
 
-@pytest.mark.parametrize(
-    ("source", "count"),
-    [
+def test_revalidated_dumps(subtests: pytest.Subtests) -> None:
+    for source, count in [
         (_TYPED + "Evidence.model_validate({**evidence.model_dump(), 'status': task.status})\n", 1),
         (_TYPED + "Evidence.model_validate(evidence.model_dump() | {'status': task.status})\n", 1),
         ("evidence = Evidence(id=1)\nEvidence.model_validate({**evidence.model_dump(), 'count': 3})\n", 1),
@@ -103,10 +102,9 @@ _CAUGHT = "\n    except ValidationError:\n        raise\n"
             ),
             1,
         ),
-    ],
-)
-def test_revalidated_dumps(source: str, count: int) -> None:
-    assert len(NoModelDumpRevalidate().check(Path("app/report.py"), source)) == count
+    ]:
+        with subtests.test(source=source, count=count):
+            assert len(NoModelDumpRevalidate().check(Path("app/report.py"), source)) == count
 
 
 @pytest.mark.parametrize(
@@ -116,7 +114,10 @@ def test_revalidated_dumps(source: str, count: int) -> None:
             _TYPED + "Evidence.model_validate({**evidence.model_dump(), 'status': task.status})\n",
             "`evidence.model_copy(update=...)`, which skips validation",
         ),
-        ("Target.model_validate(src.model_dump())\n", "`Target.model_validate(src, from_attributes=True)`"),
+        (
+            "Target.model_validate(src.model_dump())\n",
+            "`Target.model_validate(src, from_attributes=True)`. That skips the source's serializers",
+        ),
         ("type(src).model_validate(src.model_dump())\n", "`src.model_copy(deep=True)`"),
     ],
 )
