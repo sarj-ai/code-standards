@@ -315,7 +315,7 @@ def _package_usage(name: str, engine: str | None) -> str:
             "rules and retains type analysis, repository policy, exclusions and suppression accountability. "
             "Errors and incomplete analysis block the commit; warning-stage findings stay visible even when "
             "the hook passes. Generated hooks apply safe custom-rule, Ruff and Oxlint fixes automatically. "
-            "When a fix changes a staged file, the gate stops so you can review and stage the edit, then retry. "
+            "When a fix changes a staged file, the gate lists what the fixes left and stops so you can review and stage the edit, then retry. "
             "Use `code-standards fix --staged` to apply fixes separately, or `check --fix` to fix before checking. "
             "Staged fixes never fall back "
             "to the whole repository and refuse files with unstaged changes.\n\n"

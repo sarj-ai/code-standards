@@ -60,8 +60,18 @@ SUPPORTED: Final = frozenset({"actionlint", "hadolint", "terraform", "tflint", "
 _ACTION_FORMAT: Final = "{{json .}}"
 _CONFIGS: Final = Path(__file__).resolve().parents[2] / "configs"
 _GOOGLE_PLUGIN: Final = re.compile(r"ruleset.google \(0\.41\.0\)")
+_ABSENT_LOCKED_PROVIDERS: Final = "Providers from the Terraform lock file are not installed"
 _MISSING_TERRAFORM_INPUTS: Final = frozenset(
-    {"Missing required provider", "Module not installed", "Required plugins are not installed"}
+    {
+        "Missing required provider",
+        "Module not installed",
+        "Required plugins are not installed",
+        _ABSENT_LOCKED_PROVIDERS,
+    }
+)
+_ABSENT_PACKAGE: Final = r"[^\s:]+: there is no package for \S+ \S+ cached in [^\n]+"
+_ONLY_ABSENT_PACKAGES: Final = re.compile(
+    rf"{_ABSENT_PACKAGE}|missing or corrupted provider plugins:(?:\n\s*- {_ABSENT_PACKAGE})+"
 )
 
 
@@ -386,6 +396,13 @@ def parse_tflint(payload: str, root: Path, *, cwd: Path | None = None) -> tuple[
         if rule.get("severity") not in {"error", "warning", "info"}:
             message = "TFLint reported an unknown severity"
             raise ValueError(message)
+        if point.get("line") == 0 and point.get("column") == 0:
+            name = _text(rule, "name")
+            project = Location((cwd or root).relative_to(root).as_posix())
+            diagnostics.append(
+                Diagnostic(name, _text(item, "message"), Severity.ERROR, "tflint", project, rule_id=name)
+            )
+            continue
         diagnostics.append(
             _diagnostic(
                 "tflint",
@@ -412,6 +429,8 @@ def parse_terraform(payload: str, root: Path, *, cwd: Path | None = None) -> tup
     diagnostics: list[Diagnostic] = []
     for item in records:
         summary = _text(item, "summary")
+        if item.get("range") is None and _ONLY_ABSENT_PACKAGES.fullmatch(summary):
+            summary = _ABSENT_LOCKED_PROVIDERS
         if summary in _MISSING_TERRAFORM_INPUTS:
             raise NativeToolError(_missing_terraform_inputs_message(summary, root, cwd))
         if item.get("severity") not in {"error", "warning"}:

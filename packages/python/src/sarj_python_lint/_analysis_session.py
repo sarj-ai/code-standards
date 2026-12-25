@@ -13,6 +13,8 @@ from sarj_python_lint.vendor_boundary_options import VendorBoundaryFacts
 
 if TYPE_CHECKING:
     from sarj_python_lint._prepared_sources import PreparedSourceInputs
+    from sarj_python_lint.rules._caught_builtin_calls import CaughtBuiltinCalls
+    from sarj_python_lint.rules._exception_classes import ExceptionClassFacts
     from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
@@ -20,6 +22,8 @@ if TYPE_CHECKING:
 class AnalysisSession:
     def __init__(self, *, source_inputs: PreparedSourceInputs | None = None) -> None:
         self.project: ProjectIndexSet | None = None
+        self.exception_classes: dict[ProjectIndexSet, ExceptionClassFacts] = {}
+        self.caught_builtin_calls: dict[ProjectIndexSet, CaughtBuiltinCalls] = {}
         self.source_inputs = source_inputs
         self.lazy_project_sources = source_inputs is None
         self.single_file_analysis = False

@@ -26,6 +26,7 @@ def _case(name: str, body: str, expected: ExpectedOutcome = ExpectedOutcome.NO_M
 _FAILED = "        case Failed():\n            return order\n"
 _CAPTURED = "        case Failed() as failure:\n            return failure\n"
 _GOES_ON = "            pass\n    return order.name\n"
+_USES_LOADED = "            pass\n    return loaded.name\n"
 
 CASES = (
     _case(
@@ -70,6 +71,17 @@ CASES = (
         "third-type-handled-after",
         f"    match order:\n{_FAILED}        case Order():\n            if order.paid:\n                return 'paid'\n"
         "            return order.name\n    raise TypeError(order)\n",
+    ),
+    _case(
+        "value-never-read", f"    match order:\n{_FAILED}        case Order():\n            pass\n    return 'saved'\n"
+    ),
+    _case(
+        "loaded-value-never-read",
+        f"    match load(order):\n{_CAPTURED}        case Order():\n            pass\n    return order.name\n",
+    ),
+    _case(
+        "bound-value-never-read",
+        f"    match load(order):\n{_CAPTURED}        case Order() as loaded:\n            pass\n    return 'saved'\n",
     ),
     _case(
         "guarded-second-arm",
@@ -165,7 +177,7 @@ def test_suggests_a_guard_clause(before: str, after: str) -> None:
 
 def test_reports_without_a_suggestion(subtests: pytest.Subtests) -> None:
     for case, body in [
-        ("call-subject", f"    match load(order):\n{_CAPTURED}        case Order():\n{_GOES_ON}"),
+        ("call-subject", f"    match load(order):\n{_CAPTURED}        case Order() as loaded:\n{_USES_LOADED}"),
         ("second-arm-binds", f"    match order:\n{_CAPTURED}        case Order() as loaded:\n{_GOES_ON}"),
         ("body-on-the-case-line", f"    match order:\n{_CAPTURED}        case Order(): pass\n    return order.name\n"),
         ("comment-in-the-header", f"    match order:\n{_CAPTURED}        case Order():  # loaded\n{_GOES_ON}"),
@@ -175,7 +187,7 @@ def test_reports_without_a_suggestion(subtests: pytest.Subtests) -> None:
         ),
         (
             "decorated-function-first",
-            f"    match order:\n{_CAPTURED}        case Order():\n            @retried\n            def send(): ...\n",
+            f"    match order:\n{_CAPTURED}        case Order():\n            @retried\n            def send(): log(order)\n",
         ),
         ("no-final-newline", f"    match order:\n{_CAPTURED}        case Order():\n            log(order)"),
     ]:

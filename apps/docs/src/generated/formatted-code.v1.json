@@ -21806,7 +21806,7 @@
       "optionsSchemaSource": null
     },
     "python:inline-single-use-local": {
-      "sourceSha256": "412d35e0240324662cfb49e14f0a83ac6e4464f081cfafd4aa268b6d0ea42df0",
+      "sourceSha256": "13ee34b32e2b1dddb5e52fc85997399004c7f88aebfe3afac854a77d9e0e5b17",
       "examples": [
         {
           "expectedCount": 0,
@@ -27796,7 +27796,7 @@
       "optionsSchemaSource": null
     },
     "python:no-match-for-early-return": {
-      "sourceSha256": "a3316bb9c491d0daeab3ec9753330c10d37eaa77e99f7d52be808de3980c2e01",
+      "sourceSha256": "b8e0c0f981e77981f9d48278c5b5570657ec2bc9e9767a17328ad4c2f11f86ff",
       "examples": [
         {
           "expectedCount": 1,
@@ -28044,7 +28044,7 @@
       "optionsSchemaSource": null
     },
     "python:no-model-dump-revalidate": {
-      "sourceSha256": "4d554ed0e705ff8f8142c011406cbb352be9e64f29fe2a4015d6a3504025f67a",
+      "sourceSha256": "02b697c87a2bbb439f57d5a18a012b602ced4eb031c0dd993748ce00eec100a7",
       "examples": [
         {
           "expectedCount": 0,
@@ -31217,7 +31217,7 @@
       "optionsSchemaSource": null
     },
     "python:no-single-arm-class-match": {
-      "sourceSha256": "39d0362741a1b6f47fe5f4eb3db8cda1348814fd346d46f59bbe3492c8c9871b",
+      "sourceSha256": "16815eb0e9465a482a244583f4baf99a1144eccb5647d7ecd4d96fae523984cb",
       "examples": [
         {
           "expectedCount": 0,
@@ -31242,7 +31242,12 @@
               "source": "from app.adapters import FallbackAdapter, wire_marker\n\n\ndef attach(adapter: object) -> None:\n    match adapter:\n        case FallbackAdapter():\n            wire_marker(adapter)\n        case _:\n            pass\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "dispatcher.py",
+              "source": "from app.adapters import FallbackAdapter, wire_marker\n\n\ndef attach(adapter: object) -> None:\n    if isinstance(adapter, FallbackAdapter):\n        wire_marker(adapter)\n"
+            }
+          ],
           "focusPath": "dispatcher.py",
           "id": "single-arm-wildcard-match",
           "outcome": "reject",
@@ -31253,7 +31258,7 @@
       "optionsSchemaSource": null
     },
     "python:no-single-class-wildcard-match": {
-      "sourceSha256": "d2d1a73a229662564c8ffc050cee4f2fd3bb6f47e581cb06bac314864ef36876",
+      "sourceSha256": "7da7c600c707fa08aa7adb4aee240ba3df2a419ffa3a36d8dcccdc475ade100d",
       "examples": [
         {
           "expectedCount": 0,
@@ -31278,7 +31283,12 @@
               "source": "from app.adapters import FallbackAdapter\n\n\ndef describe(adapter: object) -> str:\n    match adapter:\n        case FallbackAdapter():\n            return adapter.name\n        case _:\n            return \"default\"\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "dispatcher.py",
+              "source": "from app.adapters import FallbackAdapter\n\n\ndef describe(adapter: object) -> str:\n    if isinstance(adapter, FallbackAdapter):\n        return adapter.name\n    return \"default\"\n"
+            }
+          ],
           "focusPath": "dispatcher.py",
           "id": "single-class-wildcard-match",
           "outcome": "reject",
@@ -45308,7 +45318,7 @@
       "optionsSchemaSource": null
     },
     "sql:prefer-uuidv7-default": {
-      "sourceSha256": "56a79e891d0bdf5e2a31a7958491edd9e3709a4fd23439196328110d9f731194",
+      "sourceSha256": "fd2c63049ba91e27df131de8125ea381d6d65771759bbed7c5988b8ae9c75199",
       "examples": [
         {
           "expectedCount": 1,
@@ -45948,7 +45958,7 @@
       "optionsSchemaSource": null
     },
     "text:curl-without-fail": {
-      "sourceSha256": "5d27f66a1a4e406f55e0f05bc052c29d73c0f15d4d82ac34ac5e107f2da16002",
+      "sourceSha256": "12cb780fe96f675d7392f608c744d26447a11491d78bb907a646afa06c6fd7b1",
       "examples": [
         {
           "expectedCount": 0,

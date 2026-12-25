@@ -31,6 +31,7 @@ from sarj_standards.libs.filesystem import is_link_like
 
 _TEXT_DIAGNOSTIC_LIMIT: Final = 50
 _MISSING_TOOLS_EXIT: Final = 69
+_LISTED_FIXED_FILES: Final = 10
 
 
 if TYPE_CHECKING:
@@ -1271,8 +1272,53 @@ def _apply_check_fixes(args: _Args, root: Path, scope: _CheckScope) -> int | Non
             return _emit_fix_failure(args, root, result.status)
         scope.missing_fix_tools = result.only_missing_tools
         if result.changed and args.staged:
-            return _with_missing_fix_tools(_emit_fix_review_required(args, root), scope)
+            review_status = (
+                _check_after_fixes(args, root, scope, result.changed)
+                if args.output_format == "text" and not args.selected_rules
+                else _emit_fix_review_required(args, root)
+            )
+            return _with_missing_fix_tools(review_status, scope)
     return None
+
+
+def _check_after_fixes(args: _Args, root: Path, scope: _CheckScope, changed: Sequence[Path]) -> int:
+    from sarj_standards.libs.diagnostics import to_text  # ruff: ignore[import-outside-top-level] -- only a check that fixed files reports what the fixes left.
+    from sarj_standards.libs.diagnostics.unfinished import (  # ruff: ignore[import-outside-top-level] -- only a check that fixed files reports what the fixes left.
+        has_findings_to_fix,
+        unfinished_steps_text,
+    )
+    from sarj_standards.libs.linting import after_fixes  # ruff: ignore[import-outside-top-level] -- only a check that fixed files reports what the fixes left.
+
+    names = _repository_relative_names(root, map(str, changed))
+    more = f" and {len(names) - _LISTED_FIXED_FILES} more" if len(names) > _LISTED_FIXED_FILES else ""
+    print(
+        f"code-standards: safe fixes changed {', '.join(names[:_LISTED_FIXED_FILES])}{more}. Checking what is left.",
+        file=sys.stderr,
+        flush=True,
+    )
+    analyze = partial(
+        _canonical_report,
+        root,
+        args.files,
+        trusted=args.trust_repository_code,
+        staged=True,
+        react_doctor_triggered=scope.react_doctor_triggered,
+        jobs=args.jobs,
+        python_type_check=args.python_type_check,
+        typescript=args.typescript,
+    )
+    try:
+        report = after_fixes.report_as_if_staged(root, changed, analyze, parallel=args.jobs != 1)
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"code-standards: the fixed files were not checked: {exc}. The retry checks them.", file=sys.stderr)
+        return _emit_fix_review_required(args, root)
+    if not report.ok:
+        print(to_text(report, max_diagnostics=_TEXT_DIAGNOSTIC_LIMIT).rstrip("\n"))
+        print(unfinished_steps_text(report), end="")
+        if has_findings_to_fix(report):
+            print("code-standards: the fixes left the findings above. Solve them before you retry.")
+        sys.stdout.flush()
+    return _emit_fix_review_required(args, root)
 
 
 def _can_check_beside_oxlint(args: _Args, root: Path) -> bool:

@@ -27,6 +27,14 @@ from sarj_python_lint.rules._ast_index import children as child_nodes, walk as w
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._comments import comment_line_numbers
 from sarj_python_lint.rules._httpx_clients import stable_binding
+from sarj_python_lint.rules._inline_proofs import (
+    NESTED_DEFINITIONS,
+    OPAQUE_SCOPES,
+    builtin_instance,
+    declares_plain_data,
+    own_method,
+    replaces_attribute,
+)
 from sarj_python_lint.rules._logging import LOG_METHODS
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._runtime_names import RuntimeNames
@@ -52,28 +60,40 @@ _DATA_CALLS = frozenset(
         "digest",
         "dumps",
         "encode",
+        "endswith",
         "hexdigest",
         "isoformat",
         "items",
         "keys",
         "loads",
         "lower",
+        "lstrip",
         "model_dump",
         "model_dump_json",
         "model_json_schema",
         "model_validate",
         "model_validate_json",
         "normalize",
+        "partition",
         "read_bytes",
         "read_text",
         "removeprefix",
         "removesuffix",
+        "rpartition",
+        "rsplit",
+        "rstrip",
+        "split",
         "splitlines",
+        "startswith",
+        "strftime",
         "strip",
+        "timestamp",
+        "total_seconds",
         "upper",
         "urlsafe_b64decode",
         "urlsafe_b64encode",
         "values",
+        "zfill",
     }
 )
 _PROCESS_CALLS = frozenset({"Popen", "call", "check_call", "check_output", "run"})
@@ -98,13 +118,11 @@ _SCALAR_BUILTINS = frozenset(
 )
 _CLASS_NAME = re.compile(r"_*[A-Z](?=\w*[a-z])\w*")
 _MAX_WALRUS_READS = 3
-_OPAQUE_SCOPES = (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
-_NESTED_DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 _MAX_LINE_LENGTH = 120
 _MAX_VALUE_LENGTH = 80
 _EXPLANATORY_VALUES = (ast.Name, ast.BinOp, ast.BoolOp, ast.Compare, ast.IfExp)
 _POSTFIX_VALUES = (ast.Name, ast.Attribute, ast.Call, ast.Subscript)
-_EFFECTS = (ast.Call, ast.Await, ast.Yield, ast.YieldFrom, ast.NamedExpr, *_OPAQUE_SCOPES)
+_EFFECTS = (ast.Call, ast.Await, ast.Yield, ast.YieldFrom, ast.NamedExpr, *OPAQUE_SCOPES)
 
 
 @dataclass(frozen=True)
@@ -147,7 +165,7 @@ class InlineSingleUseLocal(Rule):
             "The name must be bound exactly once in the function, must not be global, nonlocal or captured by a nested scope, and every read must be in the header of the immediately following statement (the whole simple statement, an if test, for iterable, with items or match subject).",
             "Reads inside lambdas, comprehensions, conditional expressions, non-first boolean operands, while tests and compound-statement bodies are excluded because inlining would change how often or whether the value is evaluated.",
             "The matcher excludes calls, awaits, yields, assignment expressions, comprehensions, subscripts and non-callee attribute reads evaluated before the first read. Callable lookup and implicit operations can still affect evaluation order.",
-            "Single reads have an inline edit when removing the assignment preserves syntax and comments. The edit is applied when only constants, unchanged locals, builtins, imported names, functions and classes, and attributes of imported modules or of classes are read first; moving a call after another method lookup requires manual review. So does an object that could be freed earlier than before: beyond a simple read, the value must be plain data, such as a string, parsed JSON or a validated model.",
+            "Single reads have an inline edit when removing the assignment preserves syntax and comments. The edit is applied when only constants, unchanged locals, builtins, names the module binds once, and attributes of imported modules, of classes, of built-in containers and compiled patterns, or methods of the same class are read first; moving a call after another method lookup requires manual review. So does an object that could be freed earlier than before: beyond a simple read, the value must be plain data, such as a string, parsed JSON, a validated model, or the result of a function or method in the same file whose return annotation names only plain data.",
             "The fix keeps the assignment when removing it would create code that Ruff asks to fold or simplify (such as SIM102, SIM105, SIM108, SIM110, SIM117, PLR5501, C414, G004), or inline a call with a literal string or f-string argument into a raise, which can trigger Ruff EM101 or EM102.",
             "`return name` is owned by Ruff RET504, assertions are excluded because optimized runs remove them, and exception-constructor arguments in `raise` are excluded because Ruff EM101/EM102 require the message variable.",
             "The `:=` form is suggested only when two or three reads sit inside the next statement's top-level call and the first read is a direct argument of that call. Comments between the statements, suppressions, generated files and stubs are respected.",
@@ -294,7 +312,11 @@ def _fixes(context: PythonFileContext, finding: _Finding, comments: frozenset[in
         return ()
     if comments.intersection(range(assignment.lineno - 1, read.lineno + 1)) or context.dynamic_namespace:
         return ()
-    if _ruff_would_fold(context.parents.get(assignment), finding) or _ruff_would_simplify(context, finding):
+    if (
+        _ruff_would_fold(context.parents.get(assignment), finding)
+        or _ruff_would_collect(context, finding)
+        or _ruff_would_simplify(context, finding)
+    ):
         return ()
     if (
         isinstance(finding.consumer, ast.Raise)
@@ -400,15 +422,36 @@ def _ruff_would_fold(parent: ast.AST | None, finding: _Finding) -> bool:
             return False
 
 
+def _ruff_would_collect(context: PythonFileContext, finding: _Finding) -> bool:
+    match finding.consumer:
+        case ast.Expr(value=ast.Call(func=ast.Attribute(attr="append" | "add" | "discard" | "write"))):
+            pass
+        case ast.Assign(targets=[ast.Subscript()]):
+            pass
+        case _:
+            return False
+    body = [finding.assignment, finding.consumer]
+    parent = context.parents.get(finding.assignment)
+    if isinstance(parent, ast.If) and parent.body == body and not parent.orelse:
+        body = [parent]
+        parent = context.parents.get(parent)
+    return isinstance(parent, ast.For | ast.AsyncFor) and parent.body == body
+
+
 def _ruff_would_simplify(context: PythonFileContext, finding: _Finding) -> bool:
     parent = context.parents.get(finding.read)
     if isinstance(parent, ast.keyword):
         if parent.arg is None and isinstance(finding.assignment.value, ast.Dict):
             return True
         parent = context.parents.get(parent)
+    display = isinstance(finding.assignment.value, ast.List | ast.Tuple | ast.Set | ast.Dict)
+    if isinstance(parent, ast.BinOp | ast.Compare):
+        return display or (isinstance(parent, ast.Compare) and _views_keys(finding.assignment.value))
     if not isinstance(parent, ast.Call):
         return False
     outer = terminal_name(parent.func)
+    if display and outer == "join":
+        return True
     match finding.assignment.value:
         case ast.JoinedStr() | ast.BinOp() | ast.Call(func=ast.Attribute(attr="format") | ast.Name(id="str" | "repr")):
             return outer in LOG_METHODS or isinstance(parent.func, ast.Attribute)
@@ -421,6 +464,10 @@ def _ruff_would_simplify(context: PythonFileContext, finding: _Finding) -> bool:
             return (outer in _COLLECTIONS and inner in _COLLECTIONS) or outer in {"int", inner}
         case _:
             return False
+
+
+def _views_keys(value: ast.expr) -> bool:
+    return isinstance(value, ast.Call) and terminal_name(value.func) == "keys"
 
 
 def _prefix_unaffected(context: PythonFileContext, finding: _Finding) -> bool:
@@ -444,8 +491,14 @@ def _keeps_meaning(node: ast.expr, context: PythonFileContext, finding: _Finding
                 or _constant_local(name, finding)
                 or _constant_global(node, context)
             )
+        case ast.Attribute(value=ast.Constant()):
+            return True
         case ast.Attribute(value=ast.Name() as owner, attr=name):
-            return _namespace(owner, context) and not _replaces_attribute(name, context)
+            return (
+                builtin_instance(owner, context)
+                or own_method(node, context) is not None
+                or (_namespace(owner, context) and not replaces_attribute(name, context))
+            )
         case _:
             return False
 
@@ -465,15 +518,23 @@ def _builds_resource(value: ast.expr) -> bool:
 
 def _plain_data(context: PythonFileContext, value: ast.expr) -> bool:
     match value:
-        case ast.Await(value=ast.Call() as inner) | ast.Attribute(value=inner) | ast.Subscript(value=inner):
+        case ast.Await(value=ast.Call() as inner):
+            return declares_plain_data(context, value) or _plain_data(context, inner)
+        case ast.Attribute(value=inner) | ast.Subscript(value=inner):
             return _plain_data(context, inner)
+        case ast.BinOp(left=left, right=right):
+            return _plain_data(context, left) and _plain_data(context, right)
         case ast.Call(func=ast.Name() as callee) if RuntimeNames(context).builtin(callee):
             return callee.id in _SCALAR_BUILTINS or (
                 callee.id in _COLLECTIONS | {"max", "min"}
                 and all(_plain_data(context, argument) for argument in _call_arguments(value))
             )
         case ast.Call(func=ast.Name(id=name) | ast.Attribute(attr=name)):
-            return name in _DATA_CALLS
+            return (
+                name in _DATA_CALLS
+                or declares_plain_data(context, value)
+                or RuntimeNames(context).imported_qualified(value.func) == "os.open"
+            )
         case _:
             return not any(
                 isinstance(node, ast.Call | ast.Await | ast.Yield | ast.YieldFrom) for node in walk_ast(value)
@@ -483,18 +544,10 @@ def _plain_data(context: PythonFileContext, value: ast.expr) -> bool:
 def _constant_global(node: ast.Name, context: PythonFileContext) -> bool:
     if node.id in _BUILTIN_NAMES and RuntimeNames(context).builtin(node):
         return True
-    return isinstance(
-        stable_binding(context, node.id, node), ast.alias | ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
-    )
-
-
-def _replaces_attribute(name: str, context: PythonFileContext) -> bool:
-    return any(
-        node.attr == name and isinstance(node.ctx, ast.Store | ast.Del) for node in context.nodes(ast.Attribute)
-    ) or any(
-        terminal_name(call.func) in {"setattr", "delattr", "__setattr__", "patch", "object"}
-        for call in context.nodes(ast.Call)
-    )
+    binding = stable_binding(context, node.id, node)
+    if isinstance(binding, ast.Name):
+        return context.binding_inventory.scope(binding) is context.tree
+    return isinstance(binding, ast.alias | ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
 
 
 def _namespace(owner: ast.Name, context: PythonFileContext) -> bool:
@@ -555,7 +608,7 @@ def _compact_value(value: ast.expr, segment: str) -> bool:
         and len(segment) <= _MAX_VALUE_LENGTH
         and not isinstance(value, _EXPLANATORY_VALUES)
         and not _literal(value)
-        and not any(isinstance(inner, _OPAQUE_SCOPES) for inner in walk_ast(value))
+        and not any(isinstance(inner, OPAQUE_SCOPES) for inner in walk_ast(value))
     )
 
 
@@ -650,7 +703,7 @@ def _walk_scope(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[tu
     while pending:
         node, nested = pending.pop()
         yield node, nested
-        inner = nested or isinstance(node, (*_NESTED_DEFINITIONS, *_OPAQUE_SCOPES))
+        inner = nested or isinstance(node, (*NESTED_DEFINITIONS, *OPAQUE_SCOPES))
         pending.extend((child, inner) for child in child_nodes(node))
 
 
@@ -720,7 +773,7 @@ def _evaluation(node: ast.AST) -> Iterator[ast.AST]:
             children = values[:1]
         case ast.IfExp(test=test):
             children = [test]
-        case _ if isinstance(node, (*_OPAQUE_SCOPES, *_NESTED_DEFINITIONS)):
+        case _ if isinstance(node, (*OPAQUE_SCOPES, *NESTED_DEFINITIONS)):
             children = []
         case _:
             children = list(child_nodes(node))
