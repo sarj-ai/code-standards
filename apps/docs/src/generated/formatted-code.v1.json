@@ -29873,7 +29873,7 @@
       "optionsSchemaSource": null
     },
     "python:no-raw-connection-in-tests": {
-      "sourceSha256": "0ff7955fb51638c5a181b9b5b5cc4715fcd9680b1f7d887d0182cc8fb92a51ac",
+      "sourceSha256": "390ffdc0bc5d9555ca7d90bf4af2db7f4e7628dce725a688a8f9c1f309d9bdfe",
       "examples": [
         {
           "expectedCount": 0,
@@ -29904,6 +29904,36 @@
           "outcome": "reject",
           "scenarioId": "server-state",
           "title": "A catalog query that also reads an application table"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_runs.py",
+              "source": "async def test_finish_waits(pool, runs, run):\n    async with pool.connection() as rival, rival.transaction():\n        await rival.execute(\"SELECT 1 FROM run WHERE id = %s FOR UPDATE\", (run.id,))\n        await runs.finish(run)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_runs.py",
+          "id": "row-lock-held-by-rival",
+          "outcome": "accept",
+          "scenarioId": "row-lock",
+          "title": "A second session holds the row lock that the store must wait for"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_runs.py",
+              "source": "async def test_finish(pool, runs, run):\n    await runs.finish(run)\n    async with pool.connection() as conn:\n        cursor = await conn.execute(\n            \"SELECT status FROM run WHERE id = %s FOR UPDATE\", (run.id,)\n        )\n        assert await cursor.fetchone() == (\"done\",)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_runs.py",
+          "id": "row-lock-reads-column",
+          "outcome": "reject",
+          "scenarioId": "row-lock",
+          "title": "A locking query that also reads the stored status"
         },
         {
           "expectedCount": 1,
