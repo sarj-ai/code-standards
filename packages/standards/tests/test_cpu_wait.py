@@ -146,7 +146,7 @@ def test_a_starved_endless_process_is_stopped_at_the_wall_limit(tmp_path: Path) 
     with pytest.raises(subprocess.TimeoutExpired) as stopped:
         DEFAULT_EXECUTOR.run(endless)
 
-    assert 2 <= stopped.value.timeout <= 4
+    assert 2 <= round(stopped.value.timeout, 6) <= 4
 
 
 @pytest.fixture
