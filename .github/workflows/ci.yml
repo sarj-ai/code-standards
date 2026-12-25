@@ -283,6 +283,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: bash ../../.github/scripts/ci-python-tests.sh "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA"
       - run: uv run ruff check src/ tests/
+      - run: uv run ruff format --check src/ tests/
       - run: uv build
 
   sql:
@@ -322,6 +323,7 @@ jobs:
       - run: uv audit --locked
       - run: uv run pytest -q
       - run: uv run ruff check src/ tests/
+      - run: uv run ruff format --check src/ tests/
       - run: uv run basedpyright
       - run: uv build
 
@@ -367,6 +369,7 @@ jobs:
         run: bash ../../.github/scripts/ci-install-terraform.sh
       - run: uv run pytest -q
       - run: uv run ruff check src/ tests/
+      - run: uv run ruff format --check src/ tests/
       - run: uv run basedpyright
       - run: uv build
 
@@ -414,6 +417,10 @@ jobs:
         with:
           version: '0.14.0'
           enable-cache: false
+      - name: Require packages that every consumer may install
+        if: needs.changes.outputs.typescript != 'false' && github.event_name == 'pull_request'
+        working-directory: .
+        run: bash .github/scripts/ci-consumer-package-age.sh HEAD^1
       - run: npm ci --ignore-scripts --no-audit --no-fund
         if: needs.changes.outputs.typescript != 'false'
       - run: npm --prefix ../standards/src/sarj_standards/configs/action-parser ci --ignore-scripts --no-audit --no-fund

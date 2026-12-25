@@ -949,6 +949,8 @@ jobs:
           path: packages/standards/dist
       - name: Install the exact wheel with its published siblings
         run: bash ../../.github/scripts/release-smoke-distribution.sh standards wheel
+      - name: Require every rule of the wheel in its published siblings
+        run: bash ../../.github/scripts/release-published-rules.sh "$RUNNER_TEMP/standards-wheel/bin/python"
       - name: Lint as a consumer with the published plugin
         run: bash ../../.github/scripts/release-consumer-lint-config.sh "$RUNNER_TEMP/standards-wheel/bin/code-standards"
 

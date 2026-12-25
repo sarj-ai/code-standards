@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import shlex
@@ -749,6 +750,33 @@ def test_string_absence_warning_keeps_its_former_fingerprint(git_root: Path, sou
     assert finding.fingerprint == diagnostic_fingerprint(finding, anchor=former_message)
 
 
+@pytest.mark.parametrize(
+    ("settings", "former_message"),
+    [
+        ("", 'has no settings.ip_configuration ssl_mode; set ssl_mode = "ENCRYPTED_ONLY"'),
+        ("settings {\n ip_configuration {\n }\n }\n", 'has no ssl_mode; set ssl_mode = "ENCRYPTED_ONLY"'),
+        (
+            'settings {\n ip_configuration {\n ssl_mode = "ENCRYPTED_ONLY"\n ipv4_enabled = true\n }\n }\n',
+            "hard-codes a public IPv4 address; drive ipv4_enabled from a variable that defaults to false",
+        ),
+    ],
+)
+def test_cloud_sql_error_keeps_its_former_fingerprint(git_root: Path, settings: str, former_message: str) -> None:
+    path = git_root / "main.tf"
+    path.write_text(f'resource "google_sql_database_instance" "main" {{\n{settings}}}\n', encoding="utf-8")
+
+    (finding,) = (
+        api.Standards(git_root)
+        .analyze([str(path)], mode=api.AnalysisMode.RAW, rules=["iac:require-cloud-sql-encrypted-connections"])
+        .diagnostics
+    )
+
+    assert ". First " in finding.message
+    assert finding.fingerprint == diagnostic_fingerprint(
+        finding, anchor=f'google_sql_database_instance "main" {former_message}'
+    )
+
+
 def test_mocked_terraform_test_can_be_ratcheted_without_hiding_new_files(tmp_path: Path) -> None:
     test_source = """override_module {
   target = module.fixture
@@ -984,13 +1012,33 @@ def test_catalog_digest_tracks_shipped_policy_changes(shipped_configs: Path) -> 
     assert baseline.catalog_digest(shipped_configs) != shipped
 
 
-@pytest.mark.parametrize("document", ["cli-reference.v1.json", "rule-calibration-campaign.v1.json"])
+@pytest.mark.parametrize(
+    "document", ["cli-reference.v1.json", "rule-calibration-campaign.v1.json", "rule-inventory.v1.json"]
+)
 def test_catalog_digest_ignores_documents_that_no_check_reads(shipped_configs: Path, document: str) -> None:
     assert (CONFIGS_DIR / document).is_file()
     shipped = baseline.catalog_digest(shipped_configs)
     (shipped_configs / document).write_text("{}\n", encoding="utf-8")
 
     assert baseline.catalog_digest(shipped_configs) == shipped
+
+
+def test_catalog_digest_covers_retired_rules_but_not_the_list_of_live_ones(shipped_configs: Path) -> None:
+    ledger = shipped_configs / "rule-ledger.json"
+    live: dict[str, JsonValue] = {"rules": {"python": ["first"]}, "codes": {"python": ["SARJ001"]}, "retired": []}
+    ledger.write_text(json.dumps(live), encoding="utf-8")
+    shipped = baseline.catalog_digest(shipped_configs)
+
+    added: dict[str, JsonValue] = {
+        "rules": {"python": ["first", "second"]},
+        "codes": {"python": ["SARJ001", "SARJ002"]},
+        "retired": [],
+    }
+    ledger.write_text(json.dumps(added), encoding="utf-8")
+    assert baseline.catalog_digest(shipped_configs) == shipped
+
+    ledger.write_text(json.dumps({**live, "retired": [{"id": "first"}]}), encoding="utf-8")
+    assert baseline.catalog_digest(shipped_configs) != shipped
 
 
 def test_v2_baseline_records_and_validates_provenance(tmp_path: Path) -> None:
@@ -1253,6 +1301,39 @@ def test_base_speculation_exits_once_its_report_is_sent(tmp_path: Path) -> None:
     report = speculation.take(blobs)
     assert report is not None
     assert len(report.tools) == _PIPE_OVERFLOW_TOOLS
+
+
+def _killed_while_sending(sent: bytes) -> api.AnalysisReport | None:
+    context = multiprocessing.get_context("spawn")
+    receiver, sender = context.Pipe(duplex=False)
+    os.write(sender.fileno(), sent)
+    sender.close()
+    speculation_type = api._Speculation  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- the speculation boundary has no public seam.
+    process = context.Process(target=print)
+    process.start()
+    return speculation_type({}, process, receiver.recv).take({})
+
+
+@pytest.mark.parametrize("sent", [b"", b"\x00\x00", b"\x00\x00\x03\xe8partial"], ids=["nothing", "header", "body"])
+def test_a_base_speculation_killed_while_sending_leaves_the_work_to_the_check(sent: bytes) -> None:
+    assert _killed_while_sending(sent) is None
+
+
+def _score_report(paths: list[str], *, revision: dict[Path, bytes]) -> api.AnalysisReport:
+    score = Path("/proc/self/oom_score_adj").read_text(encoding="ascii").strip()
+    return report_from_tools(next(iter(revision)).parent, [ToolReport(score, Completion.COMPLETE) for _ in paths])
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux lets a process offer its memory first")
+def test_base_speculation_is_killed_before_the_check_when_memory_runs_out(tmp_path: Path) -> None:
+    own = Path("/proc/self/oom_score_adj")
+    before = own.read_text(encoding="ascii")
+    speculation_type = api._Speculation  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- the speculation boundary has no public seam.
+    blobs = {"changed.py": b"value = 1\n"}
+    report = speculation_type.start(tmp_path, _score_report, blobs).take(blobs)
+    assert report is not None
+    assert [tool.name for tool in report.tools] == ["1000"]
+    assert own.read_text(encoding="ascii") == before
 
 
 def test_staged_changed_lines_cannot_consume_baseline_allowance(git_root: Path) -> None:

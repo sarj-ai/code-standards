@@ -47,7 +47,11 @@ _BATCH_HEADER = re.compile(rb"(?:[0-9a-f]{40}|[0-9a-f]{64}) (\w+) (\d+)")
 _HUNK = re.compile(r"^@@ -(?:\d+)(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 _TERRAFORM_TEST_SUFFIXES = (".tftest.hcl", ".tftest.json")
 _MAX_DIFF_PATH_BYTES = 64 * 1024
-_DOCUMENTATION_CONFIGS = frozenset({"cli-reference.v1.json", "rule-calibration-campaign.v1.json"})
+_DOCUMENTATION_CONFIGS = frozenset(
+    {"cli-reference.v1.json", "rule-calibration-campaign.v1.json", "rule-inventory.v1.json"}
+)
+_RULE_LEDGER = "rule-ledger.json"
+_LIVE_RULE_LISTS = frozenset({"rules", "codes"})
 
 
 @dataclass(frozen=True, slots=True)
@@ -868,9 +872,18 @@ def catalog_digest(configs: Path) -> str:
     ):
         digest.update(path.relative_to(configs).as_posix().encode("utf-8"))
         digest.update(b"\0")
-        digest.update(path.read_bytes())
+        digest.update(_policy_content(path))
         digest.update(b"\0")
     return digest.hexdigest()
+
+
+def _policy_content(path: Path) -> bytes:
+    content = path.read_bytes()
+    if path.name != _RULE_LEDGER:
+        return content
+    ledger = _string_object_dict(parse_unique_json(content.decode("utf-8")), label=_RULE_LEDGER)
+    policy = {key: value for key, value in ledger.items() if key not in _LIVE_RULE_LISTS}
+    return json.dumps(policy, sort_keys=True).encode("utf-8")
 
 
 def _string_object_dict(value: object, *, label: str) -> dict[str, object]:

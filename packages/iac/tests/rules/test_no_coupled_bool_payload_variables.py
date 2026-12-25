@@ -8,6 +8,37 @@ from sarj_iac_lint.rule_base import DefaultLevel
 from sarj_iac_lint.rules.no_coupled_bool_payload_variables import NoCoupledBoolPayloadVariables
 
 
+def _tf_var(name: str, var_type: str, default: str) -> str:
+    return f'variable "{name}" {{\n  type = {var_type}\n  default = {default}\n}}\n'
+
+
+def _bool_vars(flag: str, payload: str, *, payload_type: str = "string", default: str = '""') -> str:
+    return _tf_var(flag, "bool", "false") + _tf_var(payload, payload_type, default)
+
+
+def _dynamic_env_app(
+    for_each: str, *, name: str = '"TLS_CA_PEM"', value: str = "var.tls_ca_pem", extra: str = ""
+) -> str:
+    return (
+        'resource "example_service" "app" {\n'
+        f"{extra}"
+        '  dynamic "env" {\n'
+        f"    for_each = {for_each}\n"
+        "    content {\n"
+        f"      name  = {name}\n"
+        f"      value = {value}\n"
+        "    }\n"
+        "  }\n"
+        "}\n"
+    )
+
+
+_DB_ENV_APP = _dynamic_env_app("var.db_enabled ? local.db_env : {}", name="env.key", value="env.value")
+_TLS_VARS = _bool_vars("tls_enabled", "tls_ca_pem")
+_DB_VARS = _bool_vars("db_enabled", "sql_conn")
+_FLAG_PAYLOAD_VARS = _bool_vars("flag", "payload")
+
+
 def test_documented_examples() -> None:
     verify_native_rule(NoCoupledBoolPayloadVariables, analyze)
 
@@ -16,10 +47,7 @@ def test_documented_examples() -> None:
     ("variables_tf", "main_tf", "expected"),
     [
         pytest.param(
-            (
-                'variable "public_access_enabled" {\n  type = bool\n  default = false\n}\n'
-                'variable "authorized_networks" {\n  type = list(string)\n  default = []\n}\n'
-            ),
+            _bool_vars("public_access_enabled", "authorized_networks", payload_type="list(string)", default="[]"),
             (
                 'resource "example_db" "main" {\n'
                 "  for_each = var.public_access_enabled ? toset(var.authorized_networks) : toset([])\n}\n"
@@ -28,10 +56,7 @@ def test_documented_examples() -> None:
             id="single-resource-ternary-for-each",
         ),
         pytest.param(
-            (
-                'variable "tls_enabled" {\n  type = bool\n  default = false\n}\n'
-                'variable "tls_ca_pem" {\n  type = string\n  default = ""\n}\n'
-            ),
+            _TLS_VARS,
             (
                 'resource "example_core" "always" {}\n'
                 'resource "example_secret" "tls_ca" {\n'
@@ -42,11 +67,7 @@ def test_documented_examples() -> None:
             id="sibling-count-gated-resource",
         ),
         pytest.param(
-            (
-                'variable "use_cluster" {\n  type = bool\n  default = false\n}\n'
-                'variable "cluster_ip" {\n  type = string\n  default = ""\n}\n'
-                'variable "revision" {\n  type = string\n  default = ""\n}\n'
-            ),
+            _bool_vars("use_cluster", "cluster_ip") + _tf_var("revision", "string", '""'),
             (
                 "locals {\n  cfg = {\n"
                 '    endpoint = var.use_cluster ? "https://${var.cluster_ip}" : "https://fallback"\n'
@@ -57,10 +78,7 @@ def test_documented_examples() -> None:
             id="ternary-with-template-payload",
         ),
         pytest.param(
-            (
-                'variable "use_cluster" {\n  type = bool\n  default = false\n}\n'
-                'variable "revision" {\n  type = string\n  default = ""\n}\n'
-            ),
+            _bool_vars("use_cluster", "revision"),
             (
                 "locals {\n  cfg = {\n"
                 '    endpoint = var.use_cluster ? "https://a" : "https://b"\n'
@@ -71,19 +89,13 @@ def test_documented_examples() -> None:
             id="unrelated-optional-payload",
         ),
         pytest.param(
-            (
-                'variable "enabled" {\n  type = bool\n  default = false\n}\n'
-                'variable "labels" {\n  type = map(string)\n  default = {}\n}\n'
-            ),
+            _bool_vars("enabled", "labels", payload_type="map(string)", default="{}"),
             'resource "example_service" "app" {\n  count  = var.enabled ? 1 : 0\n  labels = var.labels\n}\n',
             0,
             id="whole-module-enabled-single-resource",
         ),
         pytest.param(
-            (
-                'variable "backup_enabled" {\n  type = bool\n  default = false\n}\n'
-                'variable "labels" {\n  type = map(string)\n  default = {}\n}\n'
-            ),
+            _bool_vars("backup_enabled", "labels", payload_type="map(string)", default="{}"),
             (
                 'resource "example_service" "primary" {\n  labels = var.labels\n}\n'
                 'resource "example_backup" "extra" {\n'
@@ -94,7 +106,7 @@ def test_documented_examples() -> None:
             id="payload-shared-with-ungated-resource",
         ),
         pytest.param(
-            'variable "backup" {\n  type = object({ bucket = string })\n  default = null\n}\n',
+            _tf_var("backup", "object({ bucket = string })", "null"),
             (
                 'resource "example_backup" "extra" {\n'
                 "  count  = var.backup != null ? 1 : 0\n"
@@ -104,73 +116,25 @@ def test_documented_examples() -> None:
             id="nullable-object-pattern",
         ),
         pytest.param(
-            (
-                'variable "tls_enabled" {\n  type = bool\n  default = false\n}\n'
-                'variable "tls_ca_pem" {\n  type = string\n  default = ""\n}\n'
-            ),
-            (
-                'resource "example_service" "app" {\n'
-                '  dynamic "env" {\n'
-                "    for_each = var.tls_enabled ? [1] : []\n"
-                "    content {\n"
-                '      name  = "TLS_CA_PEM"\n'
-                "      value = var.tls_ca_pem\n"
-                "    }\n"
-                "  }\n"
-                "}\n"
-            ),
+            _TLS_VARS,
+            _dynamic_env_app("var.tls_enabled ? [1] : []"),
             1,
             id="dynamic-block-gates-optional-payload",
         ),
         pytest.param(
-            (
-                'variable "tls_enabled" {\n  type = bool\n  default = false\n}\n'
-                'variable "tls_ca_pem" {\n  type = string\n  default = ""\n}\n'
-            ),
-            (
-                'resource "example_service" "app" {\n'
-                "  fallback_ca = var.tls_ca_pem\n"
-                '  dynamic "env" {\n'
-                "    for_each = var.tls_enabled ? [1] : []\n"
-                "    content {\n"
-                '      name  = "TLS_CA_PEM"\n'
-                "      value = var.tls_ca_pem\n"
-                "    }\n"
-                "  }\n"
-                "}\n"
-            ),
+            _TLS_VARS,
+            _dynamic_env_app("var.tls_enabled ? [1] : []", extra="  fallback_ca = var.tls_ca_pem\n"),
             0,
             id="dynamic-block-payload-also-read-outside",
         ),
         pytest.param(
-            (
-                'variable "db_enabled" {\n  type = bool\n  default = false\n}\n'
-                'variable "sql_conn" {\n  type = string\n  default = ""\n}\n'
-            ),
-            (
-                "locals {\n"
-                "  db_env = {\n"
-                "    CONN = var.sql_conn\n"
-                "  }\n"
-                "}\n"
-                'resource "example_service" "app" {\n'
-                '  dynamic "env" {\n'
-                "    for_each = var.db_enabled ? local.db_env : {}\n"
-                "    content {\n"
-                "      name  = env.key\n"
-                "      value = env.value\n"
-                "    }\n"
-                "  }\n"
-                "}\n"
-            ),
+            _DB_VARS,
+            ("locals {\n  db_env = {\n    CONN = var.sql_conn\n  }\n}\n") + _DB_ENV_APP,
             1,
             id="local-wrapped-payload-in-gated-dynamic-block",
         ),
         pytest.param(
-            (
-                'variable "db_enabled" {\n  type = bool\n  default = false\n}\n'
-                'variable "sql_conn" {\n  type = string\n  default = ""\n}\n'
-            ),
+            _DB_VARS,
             (
                 "locals {\n"
                 "  db_env = {\n"
@@ -180,47 +144,19 @@ def test_documented_examples() -> None:
                 'output "debug_env" {\n'
                 "  value = local.db_env\n"
                 "}\n"
-                'resource "example_service" "app" {\n'
-                '  dynamic "env" {\n'
-                "    for_each = var.db_enabled ? local.db_env : {}\n"
-                "    content {\n"
-                "      name  = env.key\n"
-                "      value = env.value\n"
-                "    }\n"
-                "  }\n"
-                "}\n"
-            ),
+            )
+            + _DB_ENV_APP,
             0,
             id="local-wrapped-payload-also-read-unconditionally",
         ),
         pytest.param(
-            (
-                'variable "db_enabled" {\n  type = bool\n  default = false\n}\n'
-                'variable "override_enabled" {\n  type = bool\n  default = false\n}\n'
-                'variable "sql_conn" {\n  type = string\n  default = ""\n}\n'
-            ),
-            (
-                "locals {\n"
-                "  db_env = { CONN = var.sql_conn, OVERRIDE = var.override_enabled }\n"
-                "}\n"
-                'resource "example_service" "app" {\n'
-                '  dynamic "env" {\n'
-                "    for_each = var.db_enabled ? local.db_env : {}\n"
-                "    content {\n"
-                "      name  = env.key\n"
-                "      value = env.value\n"
-                "    }\n"
-                "  }\n"
-                "}\n"
-            ),
+            _tf_var("db_enabled", "bool", "false") + _bool_vars("override_enabled", "sql_conn"),
+            ("locals {\n  db_env = { CONN = var.sql_conn, OVERRIDE = var.override_enabled }\n}\n") + _DB_ENV_APP,
             0,
             id="local-referencing-another-bool-not-treated-as-plain-wrapper",
         ),
         pytest.param(
-            (
-                'variable "enabled" {\n  type = bool\n  default = false\n}\n'
-                'variable "admins" {\n  type = list(string)\n  default = []\n}\n'
-            ),
+            _bool_vars("enabled", "admins", payload_type="list(string)", default="[]"),
             (
                 'resource "example_core" "main" {\n'
                 "  count = var.enabled ? 1 : 0\n"
@@ -233,11 +169,7 @@ def test_documented_examples() -> None:
             id="whole-module-enabled-with-ternary-for-each",
         ),
         pytest.param(
-            (
-                'variable "enabled" {\n  type = bool\n  default = false\n}\n'
-                'variable "window" {\n  type = string\n  default = null\n}\n'
-                'variable "target_url" {\n  type = string\n  default = ""\n}\n'
-            ),
+            _bool_vars("enabled", "window", default="null") + _tf_var("target_url", "string", '""'),
             (
                 "locals {\n"
                 "  sub_enabled = var.enabled && var.window != null\n"
@@ -256,10 +188,7 @@ def test_documented_examples() -> None:
             id="whole-module-enabled-with-transitive-local-gates",
         ),
         pytest.param(
-            (
-                'variable "enabled" {\n  type = bool\n  default = false\n}\n'
-                'variable "identities" {\n  type = map(string)\n  default = {}\n}\n'
-            ),
+            _bool_vars("enabled", "identities", payload_type="map(string)", default="{}"),
             (
                 "locals {\n"
                 "  active_identities = merge(var.enabled ? var.identities : {}, {})\n"
@@ -285,32 +214,24 @@ def test_documented_examples() -> None:
             id="whole-module-enabled-with-guard-only-terraform-data",
         ),
         pytest.param(
-            (
-                'variable "use_proxy" {\n  type = bool\n  default = false\n}\n'
-                'variable "proxy_host" {\n  type = string\n  default = ""\n}\n'
-            ),
+            _bool_vars("use_proxy", "proxy_host"),
             'locals {\n  target = "${var.use_proxy ? var.proxy_host : "direct"}"\n}\n',
             1,
             id="template-embedded-ternary",
         ),
         pytest.param(
-            (
-                'variable "flag" {\n  type = bool\n  default = false\n}\n'
-                'variable "payload" {\n  type = string\n  default = ""\n}\n'
-            ),
+            _FLAG_PAYLOAD_VARS,
             "locals {\n  note = \"var.flag ? var.payload : ''\"\n}\n",
             0,
             id="quoted-non-template-literal-ignored",
         ),
         pytest.param(
-            (
-                'variable "flag" {\n  type = (bool)\n  default = false\n}\n'
-                'variable "list_payload" {\n  type = list(string)\n  default = [\n  ]\n}\n'
-                'variable "map_payload" {\n  type = map(string)\n  default = {\n  }\n}\n'
-                'variable "set_payload" {\n  type = set(string)\n  default = toset([])\n}\n'
-                'variable "tolist_payload" {\n  type = list(string)\n  default = tolist([])\n}\n'
-                'variable "tomap_payload" {\n  type = map(string)\n  default = tomap({})\n}\n'
-            ),
+            _tf_var("flag", "(bool)", "false")
+            + _tf_var("list_payload", "list(string)", "[\n  ]")
+            + _tf_var("map_payload", "map(string)", "{\n  }")
+            + _tf_var("set_payload", "set(string)", "toset([])")
+            + _tf_var("tolist_payload", "list(string)", "tolist([])")
+            + _tf_var("tomap_payload", "map(string)", "tomap({})"),
             (
                 "locals {\n"
                 "  a = var.flag ? var.list_payload : []\n"
@@ -324,19 +245,13 @@ def test_documented_examples() -> None:
             id="normalized-empty-defaults-and-parenthesized-bool",
         ),
         pytest.param(
-            (
-                'variable "flag" {\n  type = bool\n  default = false\n}\n'
-                'variable "delimiter" {\n  type = string\n  default = " "\n}\n'
-            ),
+            _bool_vars("flag", "delimiter", default='" "'),
             'locals {\n  sep = var.flag ? var.delimiter : ","\n}\n',
             0,
             id="whitespace-string-default-not-empty",
         ),
         pytest.param(
-            (
-                'variable "deploy" {\n  type = bool\n  default = false\n}\n'
-                'variable "identity" {\n  type = string\n  default = null\n}\n'
-            ),
+            _bool_vars("deploy", "identity", default="null"),
             (
                 'resource "example_core" "always" {}\n'
                 'resource "example_binding" "delivery" {\n'
@@ -348,10 +263,7 @@ def test_documented_examples() -> None:
             id="top-level-conditional-for-each-with-null-check",
         ),
         pytest.param(
-            (
-                'variable "flag" {\n  type = bool\n  default = false\n}\n'
-                'variable "always_items" {\n  type = list(string)\n  default = []\n}\n'
-            ),
+            _bool_vars("flag", "always_items", payload_type="list(string)", default="[]"),
             (
                 'resource "example_core" "always" {}\n'
                 'resource "example_item" "merged" {\n'
@@ -362,10 +274,7 @@ def test_documented_examples() -> None:
             id="non-conditional-for-each-with-unconditional-payload",
         ),
         pytest.param(
-            (
-                'variable "flag" {\n  type = bool\n  default = false\n}\n'
-                'variable "payload" {\n  type = string\n  default = ""\n}\n'
-            ),
+            _FLAG_PAYLOAD_VARS,
             (
                 "locals {\n"
                 "  cycle_a = local.cycle_b\n"
@@ -393,23 +302,10 @@ def test_reports_coupled_bool_and_optional_payload(
 
 def test_local_gated_by_different_bool_does_not_flag_outer_bool(tmp_path: Path) -> None:
     (tmp_path / "variables.tf").write_text(
-        'variable "db_enabled" {\n  type = bool\n  default = false\n}\n'
-        'variable "override_enabled" {\n  type = bool\n  default = false\n}\n'
-        'variable "sql_conn" {\n  type = string\n  default = ""\n}\n'
+        _tf_var("db_enabled", "bool", "false") + _bool_vars("override_enabled", "sql_conn")
     )
     (tmp_path / "main.tf").write_text(
-        "locals {\n"
-        "  db_env = var.override_enabled ? { CONN = var.sql_conn } : {}\n"
-        "}\n"
-        'resource "example_service" "app" {\n'
-        '  dynamic "env" {\n'
-        "    for_each = var.db_enabled ? local.db_env : {}\n"
-        "    content {\n"
-        "      name  = env.key\n"
-        "      value = env.value\n"
-        "    }\n"
-        "  }\n"
-        "}\n"
+        ("locals {\n  db_env = var.override_enabled ? { CONN = var.sql_conn } : {}\n}\n") + _DB_ENV_APP
     )
 
     findings = analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "variables.tf"])
@@ -422,7 +318,7 @@ def test_local_gated_by_different_bool_does_not_flag_outer_bool(tmp_path: Path) 
 def test_suppression_comment_silences_sarj255(tmp_path: Path) -> None:
     (tmp_path / "variables.tf").write_text(
         'variable "tls_enabled" { # sarj-noqa: SARJ255\n  type = bool\n  default = false\n}\n'
-        'variable "tls_ca_pem" {\n  type = string\n  default = ""\n}\n'
+        + _tf_var("tls_ca_pem", "string", '""')
     )
     (tmp_path / "main.tf").write_text('locals {\n  ca = var.tls_enabled ? var.tls_ca_pem : ""\n}\n')
 
@@ -440,21 +336,13 @@ def test_malformed_hcl_returns_empty_cleanly(tmp_path: Path) -> None:
 
 
 def test_generated_header_and_fixture_directories_excluded(tmp_path: Path) -> None:
+    coupled = _FLAG_PAYLOAD_VARS + 'locals {\n  out = var.flag ? var.payload : ""\n}\n'
     generated = tmp_path / "generated.tf"
-    generated.write_text(
-        "# Code generated by tool. DO NOT EDIT.\n"
-        'variable "flag" {\n  type = bool\n  default = false\n}\n'
-        'variable "payload" {\n  type = string\n  default = ""\n}\n'
-        'locals {\n  out = var.flag ? var.payload : ""\n}\n'
-    )
+    generated.write_text("# Code generated by tool. DO NOT EDIT.\n" + coupled)
     fixture_dir = tmp_path / "fixtures"
     fixture_dir.mkdir()
     fixture_file = fixture_dir / "main.tf"
-    fixture_file.write_text(
-        'variable "flag" {\n  type = bool\n  default = false\n}\n'
-        'variable "payload" {\n  type = string\n  default = ""\n}\n'
-        'locals {\n  out = var.flag ? var.payload : ""\n}\n'
-    )
+    fixture_file.write_text(coupled)
 
     assert analyze([NoCoupledBoolPayloadVariables.id], [generated]) == []
     assert analyze([NoCoupledBoolPayloadVariables.id], [fixture_file]) == []
@@ -464,14 +352,8 @@ def test_multiple_variable_files_in_same_module_share_cache(tmp_path: Path) -> N
     a_tf = tmp_path / "a_vars.tf"
     b_tf = tmp_path / "b_vars.tf"
     main_tf = tmp_path / "main.tf"
-    a_tf.write_text(
-        'variable "tls_enabled" {\n  type = bool\n  default = false\n}\n'
-        'variable "tls_ca_pem" {\n  type = string\n  default = ""\n}\n'
-    )
-    b_tf.write_text(
-        'variable "proxy_enabled" {\n  type = bool\n  default = false\n}\n'
-        'variable "proxy_host" {\n  type = string\n  default = ""\n}\n'
-    )
+    a_tf.write_text(_TLS_VARS)
+    b_tf.write_text(_bool_vars("proxy_enabled", "proxy_host"))
     main_tf.write_text(
         "locals {\n"
         '  ca    = var.tls_enabled ? var.tls_ca_pem : ""\n'

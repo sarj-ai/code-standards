@@ -3,6 +3,7 @@ from pathlib import Path, PurePosixPath
 import pytest
 from sarj_rule_contracts.examples import ExampleFinding, verify_examples
 
+from sarj_iac_lint.module_default_fixes import remove_unused_defaults
 from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault
 
 
@@ -22,7 +23,13 @@ def test_documented_examples() -> None:
             )
         ]
 
-    assert verify_examples(spec.examples, analyze, expected_code="SARJ264") == 2
+    def fix(root: Path, path: Path, source: str) -> str:
+        sources = {PurePosixPath(item.relative_to(root)): item.read_text() for item in root.rglob("*.tf")}
+        return remove_unused_defaults(root, sources, selected=tuple(sources)).get(
+            PurePosixPath(path.relative_to(root)), source
+        )
+
+    assert verify_examples(spec.examples, analyze, expected_code="SARJ264", fix=fix) == 2
 
 
 def test_default_is_reported_only_when_every_caller_overrides_it(subtests: pytest.Subtests) -> None:

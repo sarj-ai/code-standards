@@ -14,6 +14,7 @@ from sarj_iac_lint.rules.no_container_run_as_non_root_override import NoContaine
 from sarj_iac_lint.rules.no_coupled_bool_payload_variables import NoCoupledBoolPayloadVariables
 from sarj_iac_lint.rules.no_dead_environment_input import NoDeadEnvironmentInput
 from sarj_iac_lint.rules.no_delayed_module_reads import NoDelayedModuleReads
+from sarj_iac_lint.rules.no_deprecated_kubernetes_resource_name import NoDeprecatedKubernetesResourceName
 from sarj_iac_lint.rules.no_duplicate_deployment_literal import NoDuplicateDeploymentLiteral
 from sarj_iac_lint.rules.no_environment_conditional import NoEnvironmentConditional
 from sarj_iac_lint.rules.no_escaped_json import NoEscapedJson
@@ -64,6 +65,7 @@ from sarj_iac_lint.rules.require_kubernetes_image_digest import RequireKubernete
 from sarj_iac_lint.rules.require_kubernetes_object_reference import RequireKubernetesObjectReference
 from sarj_iac_lint.rules.require_load_balancing_scheme import RequireLoadBalancingScheme
 from sarj_iac_lint.rules.require_log_metric_reference import RequireLogMetricReference
+from sarj_iac_lint.rules.require_namespace_pod_security_level import RequireNamespacePodSecurityLevel
 from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceReference
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.require_prevent_destroy import RequirePreventDestroyOnIrreplaceable
@@ -150,8 +152,10 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         RequireCloudRunServiceSettings.id: RequireCloudRunServiceSettings,
         NoEscapedJson.id: NoEscapedJson,
         NoSilentPrefixRemoval.id: NoSilentPrefixRemoval,
+        NoDeprecatedKubernetesResourceName.id: NoDeprecatedKubernetesResourceName,
         NoIgnoredRenderedFile.id: NoIgnoredRenderedFile,
         NoCloudArmorCaptureGroup.id: NoCloudArmorCaptureGroup,
         WorkloadIdentityDisplayNameLength.id: WorkloadIdentityDisplayNameLength,
+        RequireNamespacePodSecurityLevel.id: RequireNamespacePodSecurityLevel,
     }
 )

@@ -120,7 +120,8 @@ class NoCheckThenSubscript(Rule):
             ),
             (
                 "Automatic fixes apply only when `d` is provably a standard mapping with a non-`None` value "
-                "annotation and the branch is a clean single-line `if` statement with a single lookup read or "
+                "annotation, `k` is declared with exactly the key type of `d` (`.get()` rejects other types, `in` "
+                "doesn't), and the branch is a clean single-line `if` statement with a single lookup read or "
                 "leading `x = d[k]` binding. Tests, test-support modules, and generated files are excluded."
             ),
         ),
@@ -200,7 +201,7 @@ def _check_if_node(
     ):
         return None
     fixes: tuple[Fix, ...] = ()
-    if type_info.provably_non_none_mapping:
+    if type_info.provably_non_none_mapping and _key_has_the_key_type(key_expr, map_expr, scopes, module_annotations):
         fix = _build_safe_fix(
             if_node,
             key_text=key_text,
@@ -225,6 +226,28 @@ def _check_if_node(
         Severity.ERROR,
         fixes=fixes,
     )
+
+
+def _key_has_the_key_type(
+    key_expr: ast.expr,
+    map_expr: ast.expr,
+    scopes: _EnclosingScopes,
+    module_annotations: Mapping[str, ast.expr],
+) -> bool:
+    declared = _find_annotation(map_expr, ast.unparse(map_expr), scopes.function, scopes.cls, module_annotations)
+    match None if declared is None else _unwrap_transparent(declared):
+        case ast.Subscript(slice=ast.Tuple(elts=[key_type, _])):
+            wanted = ast.unparse(key_type)
+        case _:
+            return False
+    match key_expr:
+        case ast.Constant(value=value):
+            return wanted == type(value).__name__
+        case ast.Name(id=name) if scopes.function is not None:
+            found = _function_local_annotation(scopes.function, name)
+        case _:
+            found = _find_annotation(key_expr, ast.unparse(key_expr), scopes.function, scopes.cls, module_annotations)
+    return found is not None and ast.unparse(_unwrap_transparent(found)) == wanted
 
 
 def _is_field_key(node: ast.expr) -> bool:

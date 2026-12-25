@@ -166,6 +166,29 @@ def test_a_module_added_after_init_asks_for_a_new_init(
     assert ("Terraform providers and modules" in _missing(repository, path)) is expected
 
 
+def test_a_project_that_the_check_can_initialize_itself_needs_no_init(
+    repository: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = _add(repository, "iac/module/main.tf", _TERRAFORM)
+    _install_terraform(repository, _ABSENT_PROVIDER)
+    executable = repository.parent / "bin/terraform"
+    valid = json.dumps({"format_version": "1.0", "valid": True, "error_count": 0, "diagnostics": []})
+    script = executable.read_text(encoding="utf-8").replace(
+        "import sys\n",
+        "import pathlib, sys\n"
+        "if 'validate' in sys.argv and pathlib.Path('.terraform.lock.hcl').exists():\n"
+        f"    print({valid!r})\n    raise SystemExit(0)\n",
+    )
+    executable.write_text(script, encoding="utf-8")
+    monkeypatch.setenv("TF_PLUGIN_CACHE_DIR", str(repository.parent / "bin"))
+    downloads = "Terraform providers and modules"
+
+    assert downloads in _missing(repository, path)
+
+    _add(repository, "iac/.terraform.lock.hcl", "")
+    assert downloads not in _missing(repository, path)
+
+
 _TERRAFORM = 'resource "google_project_service" "x" {\n  service = "a"\n}\n'
 
 

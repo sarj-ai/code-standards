@@ -77,6 +77,7 @@ _MAX_FILES_PER_ROOT = 10_000
 _MAX_FILE_BYTES = 500_000
 _MAX_SOURCE_CHARS_PER_ROOT = 200_000_000
 _MAX_VALUE_ORIGIN_STATES = 4_096
+_MAX_TEMPORARY_PARSES = 2
 _TRANSFERABLE_FACTS = (
     "_escaped_nominal_classes",
     "_runtime_origins",
@@ -270,6 +271,8 @@ class SourceUnit:
         self._shared: list[SharedModule] = []
         self._source_loader: Callable[[], LoadedSource | None] | None = None
         self._source_unreadable = False
+        self._has_tree: bool | None = None
+        self._temporary_parses = 0
         self._raw_bytes: bytes | None = None
         self._import_region: bytes | None = None
         if not isinstance(source, _UnloadedType):
@@ -357,19 +360,43 @@ class SourceUnit:
 
     @cached_property
     def tree(self) -> ast.Module | None:
-        text = self.source
-        if self._source_unreadable:
-            return None
-        parsed: ast.Module | None = None
-        with suppress(SyntaxError):
-            parsed = ast.parse(text, filename=str(self.path))
+        parsed = self._parse()
         if parsed is not None:
             self._shared.append(share_module(parsed))
         return parsed
 
+    def tree_without_keeping_it(self) -> ast.Module | None:
+        if "tree" in vars(self) or self._temporary_parses >= _MAX_TEMPORARY_PARSES:
+            return self.tree
+        self._temporary_parses += 1
+        parsed = self._parse()
+        if parsed is not None and "imports" not in vars(self):
+            self.imports = self._imports_of(parsed)
+        return parsed
+
+    @property
+    def has_tree(self) -> bool:
+        if "tree" in vars(self):
+            return self.tree is not None
+        if self._has_tree is None:
+            return self.tree_without_keeping_it() is not None
+        return self._has_tree
+
+    def _parse(self) -> ast.Module | None:
+        text = self.source
+        parsed: ast.Module | None = None
+        if not self._source_unreadable:
+            with suppress(SyntaxError):
+                parsed = ast.parse(text, filename=str(self.path))
+        self._has_tree = parsed is not None
+        return parsed
+
     @cached_property
     def imports(self) -> Mapping[str, SymbolRef]:
-        return MappingProxyType(_imports(self.module, self.tree, is_package=self.path.name == "__init__.py"))
+        return self._imports_of(self.tree_without_keeping_it())
+
+    def _imports_of(self, tree: ast.Module | None) -> Mapping[str, SymbolRef]:
+        return MappingProxyType(_imports(self.module, tree, is_package=self.path.name == "__init__.py"))
 
     def parsed_tree_if_loaded(self) -> ast.Module | None:
         loaded = vars(self).get("tree")
@@ -1252,7 +1279,10 @@ class ProjectIndexSet:
     ) -> bool:
         grew_leaves = False
         for unit in newly_matched:
-            if unit.module is None or unit.tree is None:
+            if unit.module is None:
+                continue
+            self._runtime_origins_for(unit.module)
+            if not unit.has_tree:
                 continue
             linked_bindings = self._link_unit_namespaces(unit.module, candidates, values, links)
             if not linked_bindings:
@@ -1361,9 +1391,9 @@ class ProjectIndexSet:
         origins = self._runtime_origins_for(module)
         combined: _ImportNamespaceWrites | None = None
         for _, unit in entries:
-            if unit.tree is None:
+            if (tree := unit.tree_without_keeping_it()) is None:
                 continue
-            current = _unit_import_namespace_writes(unit, origins, resolve)
+            current = _unit_import_namespace_writes(unit, tree, origins, resolve)
             if combined is None:
                 combined = current
             else:
@@ -1502,8 +1532,6 @@ class ProjectIndexSet:
             return _EMPTY_RUNTIME_ORIGINS
         bindings: dict[str, set[SymbolRef]] = {}
         for _, unit in entries:
-            if unit.tree is None:
-                continue
             for name, targets in _runtime_import_origins(unit).items():
                 bindings.setdefault(name, set()).update(targets)
         result = (
@@ -1996,9 +2024,12 @@ class ProjectIndexSet:
         owners: set[tuple[Path, str]] = set()
         tokens = (target.name, "class")
         for candidate in self._units.values():
-            if not _unit_may_contain_all_tokens(candidate, tokens) or candidate.tree is None:
+            if (
+                not _unit_may_contain_all_tokens(candidate, tokens)
+                or (tree := candidate.tree_without_keeping_it()) is None
+            ):
                 continue
-            for node in candidate.tree.body:
+            for node in tree.body:
                 if isinstance(node, ast.ClassDef) and any(
                     _direct_base_symbol(candidate, base) == target for base in node.bases
                 ):
@@ -2274,7 +2305,7 @@ def _import_namespace_write_facts(
     for unit in units.values():
         if unit.module is None or unit.tree is None:
             continue
-        current = _unit_import_namespace_writes(unit, runtime_origins.get(unit.module, {}), resolve)
+        current = _unit_import_namespace_writes(unit, unit.tree, runtime_origins.get(unit.module, {}), resolve)
         previous = facts.get(unit.module)
         if previous is not None:
             current = _ImportNamespaceWrites(
@@ -2288,23 +2319,23 @@ def _import_namespace_write_facts(
 
 def _unit_import_namespace_writes(
     unit: SourceUnit,
+    tree: ast.Module,
     origins: Mapping[str, frozenset[SymbolRef]],
     resolve: Callable[[SymbolRef], tuple[SymbolRef, ...] | None],
 ) -> _ImportNamespaceWrites:
     targets: set[str] = set()
     incomplete = False
-    if unit.tree is not None:
-        for node in walk_ast(unit.tree):
-            reference = _namespace_write_owner(node)
-            if reference is None:
-                continue
-            for origin in _possible_class_symbols(unit, reference, origins):
-                resolved = resolve(origin)
-                if resolved is None:
-                    incomplete = True
-                else:
-                    targets.update(symbol.module or symbol.name for symbol in resolved)
-    return _ImportNamespaceWrites(frozenset(targets), _runtime_dependency_modules(unit), incomplete)
+    for node in walk_ast(tree):
+        reference = _namespace_write_owner(node)
+        if reference is None:
+            continue
+        for origin in _possible_class_symbols(unit, reference, origins):
+            resolved = resolve(origin)
+            if resolved is None:
+                incomplete = True
+            else:
+                targets.update(symbol.module or symbol.name for symbol in resolved)
+    return _ImportNamespaceWrites(frozenset(targets), _runtime_dependency_modules(unit, tree), incomplete)
 
 
 def _namespace_write_owner(node: ast.AST) -> ast.Name | ast.Attribute | None:
@@ -2319,12 +2350,10 @@ def _namespace_write_owner(node: ast.AST) -> ast.Name | ast.Attribute | None:
     return owner if isinstance(owner, ast.Name | ast.Attribute) else None
 
 
-def _runtime_dependency_modules(unit: SourceUnit) -> frozenset[str]:
-    if unit.tree is None:
-        return frozenset()
+def _runtime_dependency_modules(unit: SourceUnit, tree: ast.Module) -> frozenset[str]:
     package = (unit.module or "") if unit.path.name == "__init__.py" else (unit.module or "").rpartition(".")[0]
     dependencies: set[str] = set()
-    for statement in import_statements(unit.tree):
+    for statement in import_statements(tree):
         match statement:
             case ast.Import(names=aliases):
                 for alias in aliases:
@@ -2341,13 +2370,14 @@ def _runtime_dependency_modules(unit: SourceUnit) -> frozenset[str]:
 def _runtime_import_origins(
     unit: SourceUnit, *, node_index: NodeIndex | None = None
 ) -> dict[str, frozenset[SymbolRef]]:
+    tree = unit.tree_without_keeping_it()
     origins: dict[str, set[SymbolRef]] = {name: {symbol} for name, symbol in unit.imports.items()}
-    if unit.tree is not None:
+    if tree is not None:
         package = (unit.module or "") if unit.path.name == "__init__.py" else (unit.module or "").rpartition(".")[0]
         statements = (
-            nodes(unit.tree, ast.Import, ast.ImportFrom, index=node_index)
+            nodes(tree, ast.Import, ast.ImportFrom, index=node_index)
             if node_index is not None
-            else import_statements(unit.tree)
+            else import_statements(tree)
         )
         for node in statements:
             for name, symbol in _statement_import_origins(node, package).items():
