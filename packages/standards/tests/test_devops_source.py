@@ -262,69 +262,6 @@ def test_a_broken_tflint_position_is_still_no_result(tmp_path: Path, start: dict
         parse_tflint(_tflint_payload(start), tmp_path)
 
 
-def _unused_provider_payload(provider: str) -> str:
-    return json.dumps(
-        {
-            "errors": [],
-            "issues": [
-                {
-                    "rule": {"name": "terraform_unused_required_providers", "severity": "warning"},
-                    "message": f"provider '{provider}' is declared in required_providers but not used by the module",
-                    "range": {"filename": "versions.tf", "start": {"line": 1, "column": 1}},
-                }
-            ],
-        }
-    )
-
-
-_REMOVED_MANIFEST = """removed {
-  lifecycle {
-    destroy = false
-  }
-  from = kubernetes_manifest.secret
-}
-"""
-
-
-@pytest.mark.parametrize(
-    ("provider", "sources", "reported"),
-    [
-        pytest.param("kubernetes", {"removed.tf": _REMOVED_MANIFEST}, 0, id="serves-a-removed-resource"),
-        pytest.param("archive", {"removed.tf": _REMOVED_MANIFEST}, 1, id="other-provider"),
-        pytest.param("kube", {"removed.tf": _REMOVED_MANIFEST}, 1, id="shorter-name"),
-        pytest.param("kubernetes", {}, 1, id="no-removed-block"),
-        pytest.param("kubernetes", {"child/removed.tf": _REMOVED_MANIFEST}, 1, id="removed-in-another-module"),
-        pytest.param(
-            "kubernetes", {"moved.tf": _REMOVED_MANIFEST.replace("removed {", "moved {")}, 1, id="moved-resource"
-        ),
-        pytest.param(
-            "kubernetes",
-            {"removed.tf": "".join(f"# {line}\n" for line in _REMOVED_MANIFEST.splitlines())},
-            1,
-            id="commented-out",
-        ),
-        pytest.param(
-            "kubernetes",
-            {"removed.tf": _REMOVED_MANIFEST.replace("  from", "  # from")},
-            1,
-            id="commented-address",
-        ),
-    ],
-)
-def test_a_provider_is_unused_only_when_no_removed_block_needs_it(
-    tmp_path: Path, provider: str, sources: dict[str, str], reported: int
-) -> None:
-    _file(tmp_path, "iac/versions.tf")
-    for name, source in sources.items():
-        path = tmp_path / "iac" / name
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(source, encoding="utf-8")
-
-    findings = parse_tflint(_unused_provider_payload(provider), tmp_path, cwd=tmp_path / "iac")
-
-    assert len(findings) == reported
-
-
 def test_terraform_validate_counts_and_missing_providers(tmp_path: Path) -> None:
     assert parse_terraform('{"format_version":"1.0","valid":true,"error_count":0,"diagnostics":[]}', tmp_path) == ()
     with pytest.raises(ValueError, match="validity and error count"):

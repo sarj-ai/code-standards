@@ -406,8 +406,6 @@ def parse_tflint(payload: str, root: Path, *, cwd: Path | None = None) -> tuple[
         if rule.get("severity") not in {"error", "warning", "info"}:
             message = "TFLint reported an unknown severity"
             raise ValueError(message)
-        if _provider_serves_a_removed_block(item, rule, (cwd or root) / str(region.get("filename", ""))):
-            continue
         if point.get("line") == 0 and point.get("column") == 0:
             name = _text(rule, "name")
             project = Location((cwd or root).relative_to(root).as_posix())
@@ -429,15 +427,6 @@ def parse_tflint(payload: str, root: Path, *, cwd: Path | None = None) -> tuple[
             )
         )
     return tuple(diagnostics)
-
-
-def _provider_serves_a_removed_block(
-    issue: Mapping[object, object], rule: Mapping[object, object], declaration: Path
-) -> bool:
-    if rule.get("name") != "terraform_unused_required_providers":
-        return False
-    unused = _UNUSED_PROVIDER.match(str(issue.get("message", "")))
-    return unused is not None and unused[1] in providers_of_removed_resources(declaration.parent)
 
 
 def parse_terraform(payload: str, root: Path, *, cwd: Path | None = None) -> tuple[Diagnostic, ...]:
@@ -711,7 +700,7 @@ def _tflint_report(root: Path, project: Path, paths: tuple[Path, ...], runner: P
             raise NativeToolError(message)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return _failed("tflint", error, len(paths))
-    return _json_tool(
+    report = _json_tool(
         "tflint",
         ("--config", config, "--format=json", "--call-module-type=local"),
         project,
@@ -720,6 +709,18 @@ def _tflint_report(root: Path, project: Path, paths: tuple[Path, ...], runner: P
         runner=runner,
         tool=tool,
     )
+    return replace(
+        report,
+        diagnostics=tuple(finding for finding in report.diagnostics if not _serves_a_removed_block(root, finding)),
+    )
+
+
+def _serves_a_removed_block(root: Path, finding: Diagnostic) -> bool:
+    if finding.rule_id != "terraform_unused_required_providers":
+        return False
+    unused = _UNUSED_PROVIDER.match(finding.message)
+    module = (root / finding.location.path).parent
+    return unused is not None and unused[1] in providers_of_removed_resources(module)
 
 
 def _compose_report(root: Path, paths: tuple[Path, ...], runner: ProcessExecutor, *, version: str | None) -> ToolReport:
