@@ -14996,7 +14996,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"scope\": {\n      \"description\": \"Check async return statements or every promise-valued call.\",\n      \"enum\": [\"async-return\", \"all-promise-calls\"],\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-cn-class-composition": {
-      "sourceSha256": "8fa7e6f30bde0b2abb296e11a9e1768804d0257f019dcb0c2f53d589964bc62d",
+      "sourceSha256": "61c31297a149fd7f61ec5614171abc5be072ed0004453db0bd3a718be8cba239",
       "examples": [
         {
           "expectedCount": 0,
