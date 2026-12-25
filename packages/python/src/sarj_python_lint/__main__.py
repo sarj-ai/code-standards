@@ -27,13 +27,14 @@ from sarj_python_lint.rule_base import (
     ProjectRule,
     Rule,
     Severity,
+    lifted_suppressions,
     recorded_suppressions,
 )
 from sarj_python_lint.suppression_policy import PROTECTED_SUPPRESSION_CODES
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence, Set as AbstractSet
 
     from sarj_rule_contracts import SourceCatalog
 
@@ -338,16 +339,62 @@ def check_context(rules: Sequence[Rule], context: PythonFileContext) -> list[Dia
         msg = f"selected Python source could not be parsed: {context.path}"
         raise ValueError(msg)
     judges = [rule for rule in rules if rule.id == _UNUSED_SUPPRESSION]
+    raw = [diagnostic for rule in rules if rule.id != _UNUSED_SUPPRESSION for diagnostic in rule.check_context(context)]
     with recorded_suppressions() as uses:
-        raw = [
-            diagnostic for rule in rules if rule.id != _UNUSED_SUPPRESSION for diagnostic in rule.check_context(context)
-        ]
         kept = [
             diagnostic for diagnostic in raw if not context.suppressions.is_suppressed(diagnostic.line, diagnostic.code)
         ]
+    if judges:
+        uses |= _suppressions_that_hide_a_finding(rules, context, raw, uses)
     for judge in judges:
         kept.extend(_unused_suppressions(judge, rules, context, uses))
     return deduplicate_diagnostics(kept, source=context.source, context=context)
+
+
+def _suppressions_that_hide_a_finding(
+    rules: Sequence[Rule], context: PythonFileContext, raw: Sequence[Diagnostic], used: AbstractSet[tuple[int, str]]
+) -> set[tuple[int, str]]:
+    from sarj_python_lint.rules._suppression_comments import scan_comments_or_none  # ruff: ignore[import-outside-top-level] -- only unused-suppression judgement needs the comment scanner.
+
+    comments = scan_comments_or_none(context.source) or []
+    hiding: set[tuple[int, str]] = set()
+    for rule in rules:
+        candidates = {
+            (comment.line, rule.code): comment.col
+            for comment in comments
+            if rule.code in context.suppressions.codes(comment.line) and (comment.line, rule.code) not in used
+        }
+        if not candidates or rule.id == _UNUSED_SUPPRESSION:
+            continue
+        found = _positions(rule, raw)
+        if _stays_quiet_without(candidates, rule, context, found):
+            continue
+        idle: dict[tuple[int, str], int] = {}
+        for use, column in candidates.items():
+            if _stays_quiet_without(idle | {use: column}, rule, context, found):
+                idle[use] = column
+            else:
+                hiding.add(use)
+    return hiding
+
+
+def _stays_quiet_without(
+    exceptions: Mapping[tuple[int, str], int], rule: Rule, context: PythonFileContext, found: Counter[tuple[int, str]]
+) -> bool:
+    from sarj_python_lint._file_context import PythonFileContext as FreshContext  # ruff: ignore[import-outside-top-level] -- a new context drops what the rule cached under the exceptions.
+
+    lines = context.source.split("\n")
+    for (line, _), column in exceptions.items():
+        lines[line - 1] = lines[line - 1][: column - 1].rstrip()
+    with lifted_suppressions(exceptions.keys()):
+        return all(
+            _positions(rule, rule.check_context(FreshContext(context.path, source, context.session))) == found
+            for source in (context.source, "\n".join(lines))
+        )
+
+
+def _positions(rule: Rule, diagnostics: Sequence[Diagnostic]) -> Counter[tuple[int, str]]:
+    return Counter((item.line, item.message) for item in diagnostics if item.code == rule.code)
 
 
 def _unused_suppressions(

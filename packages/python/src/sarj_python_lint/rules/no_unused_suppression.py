@@ -84,8 +84,8 @@ class NoUnusedSuppression(Rule):
         limitations=(
             (
                 "Judges each code against the full default Python rule set of this run, even under a rule "
-                "selection; a code is used when its rule's finding on that line was suppressed, including "
-                "suppressions a rule checks itself."
+                "selection. A code is unused when its rule reports the same findings with the code lifted and with "
+                "the comment gone, also for rules that read suppressions themselves."
             ),
             "Codes of other engines, retired or opt-in rules and protected suppression codes are not judged.",
             (
