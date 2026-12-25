@@ -119,16 +119,20 @@ def may_lack_installed_inputs(project: Path) -> bool:
     try:
         lock = (project / ".terraform.lock.hcl").read_text(encoding="utf-8")
         modules = _module_directories(project, state) or {"": project}
-        called = {
-            f"{key}.{call[1]}".removeprefix(".")
-            for key, directory in modules.items()
-            for source in directory.glob("*.tf")
-            for call in _MODULE_CALL.finditer(source.read_text(encoding="utf-8"))
-        }
+        calls = {directory: _module_calls(directory) for directory in set(modules.values())}
     except OSError, ValueError:
         return True
+    called = {f"{key}.{name}".removeprefix(".") for key, directory in modules.items() for name in calls[directory]}
     return not called <= modules.keys() or any(
         not Path(state, "providers", locked[1], locked[2]).is_dir() for locked in _LOCKED_PROVIDER.finditer(lock)
+    )
+
+
+def _module_calls(directory: Path) -> frozenset[str]:
+    return frozenset(
+        call[1]
+        for source in directory.glob("*.tf")
+        for call in _MODULE_CALL.finditer(source.read_text(encoding="utf-8"))
     )
 
 
