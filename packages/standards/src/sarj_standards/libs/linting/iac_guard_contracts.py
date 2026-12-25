@@ -33,6 +33,7 @@ CONTRACT_PATH = ".sarj-terraform-guards.json"
 _OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _BLOB_HEADER = re.compile(rb"(?:[0-9a-f]{40}|[0-9a-f]{64}) blob ([0-9]+)\n")
 _LIMIT = 500_000
+_SHOWN_OID = 12
 _MAX_RELOCATIONS = 8
 _MAX_HISTORY = 500
 _WORKTREE = "worktree"
@@ -43,6 +44,10 @@ _PARSE_CACHE_SIZE = 128
 
 type _Sources = Callable[[str], Mapping[str, str]]
 type _ParseContracts = Callable[[str, str], tuple[GuardContract, ...]]
+
+
+class UnprovenGuardsError(ValueError):
+    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -189,7 +194,9 @@ class CoreIAC:
             message = "staged SARJ222 rule option is missing or malformed"
             raise ValueError(message)
 
-    def _original_revision(self, introductions: tuple[_Introduction, ...], current: str) -> str:
+    def _original_revision(
+        self, introductions: tuple[_Introduction, ...], current: str, *, promoted: bool = False
+    ) -> str:
         if len(introductions) > 1:
             message = "guard contract manifest was removed and reintroduced"
             raise ValueError(message)
@@ -197,7 +204,14 @@ class CoreIAC:
             return self._git("rev-parse", "--verify", "HEAD").strip()
         introduced = introductions[0]
         if self._blobs([f"{introduced.commit}:{CONTRACT_PATH}"]) != (current,):
-            message = "immutable guard contract manifest was changed"
+            if promoted:
+                message = "immutable guard contract manifest was changed on the merged branch after it was added there"
+                raise ValueError(message)
+            message = (
+                f"immutable guard contract manifest was changed: {CONTRACT_PATH} is a fixed record and stays as it was "
+                "added, also when you remove a guard it lists. Restore it, then run the same command again: "
+                f"git restore --source={introduced.commit[:_SHOWN_OID]} --staged --worktree -- ':(top){CONTRACT_PATH}'"
+            )
             raise ValueError(message)
         if not introduced.parents:
             message = "guard contract manifest has no immutable original revision"
@@ -205,9 +219,14 @@ class CoreIAC:
         return introduced.parents[0]
 
     def _original_sources(
-        self, introductions: tuple[_Introduction, ...], current: str, paths: Sequence[str]
+        self,
+        introductions: tuple[_Introduction, ...],
+        current: str,
+        paths: Sequence[str],
+        *,
+        promoted: bool = False,
     ) -> _OriginalSources:
-        revision = self._original_revision(introductions, current)
+        revision = self._original_revision(introductions, current, promoted=promoted)
         modes = self._tree_modes(revision, paths)
         sources = {path: _OriginalSource(revision, modes[path]) for path in paths if path in modes}
         missing = tuple(path for path in paths if path not in sources)
@@ -217,7 +236,7 @@ class CoreIAC:
             message = "guard original must be a regular immutable Git blob"
             raise ValueError(message)
         imported = self._imported_contract_source(introductions[0], current)
-        sources.update(self._original_sources(self._introductions(imported), current, missing).by_path)
+        sources.update(self._original_sources(self._introductions(imported), current, missing, promoted=True).by_path)
         return _OriginalSources(revision, sources)
 
     def _imported_contract_source(self, introduced: _Introduction, current: str) -> str:
