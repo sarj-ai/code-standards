@@ -6690,6 +6690,14 @@
       "outcome": "Introduce at WARNING with a suggested edit. Evaluate error promotion after consumers are clean."
     },
     {
+      "task": "rule-audit/python/no-single-class-wildcard-match",
+      "family": "python",
+      "ruleId": "no-single-class-wildcard-match",
+      "state": "pending",
+      "evidence": "Run on every tracked Python file of three consumer repositories: 129 findings (115, 4 and 10), all read: each two-arm match checks one plain class arm (or OR of plain class arms) that terminates or is unguarded `pass`, followed by an unguarded `case _:` fallback without `assert_never`. Zero false positives; zero SARJ080 conflicts and zero parse errors after applying all 129 suggestions, and a second pass finds 0. Two blind readers in opposite randomized order compared 18 production rewrites and unanimously preferred `if isinstance(...)` on 18 of 18. Eleven findings in this repository are cleaned in the same change.",
+      "outcome": "Introduce at WARNING with a suggested edit. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/typescript/no-null-and-undefined-comparison",
       "family": "typescript",
       "ruleId": "no-null-and-undefined-comparison",

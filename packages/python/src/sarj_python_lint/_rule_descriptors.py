@@ -42,6 +42,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-single-class-wildcard-match"),
+        module="sarj_python_lint.rules.no_single_class_wildcard_match",
+        class_name="NoSingleClassWildcardMatch",
+        code="SARJ809",
+        description="Use `if isinstance(...)` instead of a single-class `match` with a wildcard fallback.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("pytest-large-table-as-cases"),
         module="sarj_python_lint.rules.pytest_large_table_as_cases",
         class_name="PytestLargeTableAsCases",

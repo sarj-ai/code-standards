@@ -844,11 +844,9 @@ def _module_bound_names(tree: ast.Module) -> set[str]:
 
 
 def _mutated_target(target: ast.expr) -> str | None:
-    match target:
-        case ast.Subscript() | ast.Attribute():
-            return _root_name(target.value)
-        case _:
-            return None
+    if isinstance(target, ast.Subscript | ast.Attribute):
+        return _root_name(target.value)
+    return None
 
 
 def _root_name(value: ast.expr) -> str | None:

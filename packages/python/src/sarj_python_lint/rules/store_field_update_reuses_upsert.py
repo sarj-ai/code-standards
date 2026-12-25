@@ -698,8 +698,6 @@ def _runtime_import_name(expression: ast.expr, context: PythonFileContext) -> st
             binding = provenance.runtime_binding(name, expression)
         case _:
             return None
-    match binding:
-        case ast.alias():
-            return import_name_for_binding(expression, binding, context.parents.get(binding))
-        case _:
-            return None
+    if isinstance(binding, ast.alias):
+        return import_name_for_binding(expression, binding, context.parents.get(binding))
+    return None

@@ -354,12 +354,10 @@ def _grouping_match(
             return call, _FactoryKind.SET, False
     elif _chained_dict_mutation(call, context):
         return call, _FactoryKind.DICT, False
-    match key:
-        case ast.Starred():
-            return None
-        case _:
-            split = _split_bucket_assignment(call, facts, factory_kind)
-            return None if split is None else (split, factory_kind, False)
+    if isinstance(key, ast.Starred):
+        return None
+    split = _split_bucket_assignment(call, facts, factory_kind)
+    return None if split is None else (split, factory_kind, False)
 
 
 def _setdefault_factory_kind(default: ast.expr, facts: AnnotationOrigins) -> _FactoryKind | None:

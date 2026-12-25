@@ -80,11 +80,9 @@ def raises(bodies: tuple[Hook, ...]) -> bool:
 
 
 def self_root(node: ast.AST) -> str | None:
-    match node:
-        case ast.Attribute() if (parts := dotted_parts(node)) and parts[0] == "self":
-            return parts[1]
-        case _:
-            return None
+    if isinstance(node, ast.Attribute) and (parts := dotted_parts(node)) and parts[0] == "self":
+        return parts[1]
+    return None
 
 
 def roots(node: ast.AST) -> set[str]:
