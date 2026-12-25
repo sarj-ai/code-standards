@@ -60,6 +60,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-nonempty-only-assertion"),
+        module="sarj_python_lint.rules.no_nonempty_only_assertion",
+        class_name="NoNonemptyOnlyAssertion",
+        code="SARJ812",
+        description="Assert what a collection or text holds, not only that it is not empty.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-bare-mock-call-assertion"),
         module="sarj_python_lint.rules.no_bare_mock_call_assertion",
         class_name="NoBareMockCallAssertion",

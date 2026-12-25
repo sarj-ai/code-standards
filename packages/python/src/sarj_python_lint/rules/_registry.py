@@ -358,6 +358,7 @@ from sarj_python_lint.rules.no_mutable_module_state import NoMutableModuleState
 from sarj_python_lint.rules.no_nested_pool_acquisition import NoNestedPoolAcquisition
 from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
 from sarj_python_lint.rules.no_none_passthrough_parameter import NoNonePassthroughParameter
+from sarj_python_lint.rules.no_nonempty_only_assertion import NoNonemptyOnlyAssertion
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
 from sarj_python_lint.rules.no_nullable_collaborator import NoNullableCollaborator
 from sarj_python_lint.rules.no_nullable_tenant_scope import NoNullableTenantScope
@@ -490,6 +491,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoSingleArmClassMatch.id: NoSingleArmClassMatch,
         NoSingleClassWildcardMatch.id: NoSingleClassWildcardMatch,
         NoHandRunCoroutineTest.id: NoHandRunCoroutineTest,
+        NoNonemptyOnlyAssertion.id: NoNonemptyOnlyAssertion,
         NoBareMockCallAssertion.id: NoBareMockCallAssertion,
         PytestLargeTableAsCases.id: PytestLargeTableAsCases,
         NoAppImportPerTestCase.id: NoAppImportPerTestCase,

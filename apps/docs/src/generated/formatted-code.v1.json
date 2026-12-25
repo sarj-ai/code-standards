@@ -28711,6 +28711,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-nonempty-only-assertion": {
+      "sourceSha256": "79c58002c22f8b03493d3ae1027788bedebe8ccd2df04dbd234399ca5f662a3a",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_search.py",
+              "source": "from app.search import search\n\n\ndef test_search_finds_the_matching_title() -> None:\n\n    assert search(\"tea\", titles=[\"Green tea\", \"Coffee\"]) == [\"Green tea\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_search.py",
+          "id": "exact-contents",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The contents are asserted"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_search.py",
+              "source": "from app.search import search\n\n\ndef test_search_finds_the_matching_title() -> None:\n    assert len(search(\"tea\", titles=[\"Green tea\", \"Coffee\"])) > 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_search.py",
+          "id": "nonempty-only",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Only non-emptiness is checked"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-nonlocal-statement": {
       "sourceSha256": "da1911a6117d6ca85fc0b968682cfec14116dee9c559dd4638dae586c07c8343",
       "examples": [
