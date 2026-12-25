@@ -17234,7 +17234,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-readonly-array-parameter": {
-      "sourceSha256": "fd6c8fbe5f75d911e43e08e08813ea8c29dc1ea52dc9eed3900c6b8b2de1ce42",
+      "sourceSha256": "ec3adbd15b3d34834bd5f6db4c3af725bfa0487b049e256ed06fd46a3c76b943",
       "examples": [
         {
           "expectedCount": 0,

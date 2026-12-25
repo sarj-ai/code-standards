@@ -3,8 +3,11 @@
 import { defineRule, type ESTree, type Node, type SourceCode, tsVariable } from "../types.js";
 import { outerExpression, parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { ZOD_SCHEMA_NAME_RE } from "../utils/zod.js";
+import { ZOD_PARSE_METHODS, zodSchemaChain } from "./_zod-schema.js";
 
 const NAME = "prefer-readonly-array-parameter";
 const SUMMARY = "Declare array parameters readonly when the function only reads them.";
@@ -20,6 +23,9 @@ const READ_MEMBERS: ReadonlySet<string> = new Set([
 /** Unshadowed global calls that only iterate or inspect an array argument. */
 const READ_CALLS: ReadonlySet<string> = new Set(["Array.from", "Array.isArray", "JSON.stringify", "Object.entries", "Object.keys", "Object.values"]);
 const READ_CONSTRUCTORS: ReadonlySet<string> = new Set(["Map", "Set"]);
+const CHILD_PROCESS_MODULES: ReadonlySet<string> = new Set(["child_process", "node:child_process"]);
+/** `node:child_process` functions whose second argument is typed `readonly string[]`. */
+const CHILD_PROCESS_CALLS: ReadonlySet<string> = new Set(["execFile", "execFileSync", "fork", "spawn", "spawnSync"]);
 
 type FunctionNode = ESTree.Function | ESTree.ArrowFunctionExpression;
 
@@ -71,24 +77,26 @@ function onlyReads(parameter: Node, fn: FunctionNode, source: SourceCode, visiti
     readOnlyUse(reference.identifier, source, visiting));
 }
 
-/** Whether one value reference of the parameter only reads the array. */
-function readOnlyUse(identifier: Node, source: SourceCode, visiting: Set<Node>): boolean {
-  const value = outerExpression(identifier);
+/** Whether one expression that evaluates to the array only reads it. */
+function readOnlyUse(expression: Node, source: SourceCode, visiting: Set<Node>): boolean {
+  const value = outerExpression(expression);
   const parent = parentOf(value);
   switch (parent?.type) {
     case "MemberExpression": return parent.object === value && readsMember(parent);
     case "ForOfStatement": return parent.right === value;
     case "SpreadElement": return parentOf(parent)?.type !== "ObjectExpression";
     case "VariableDeclarator": return parent.init === value && parent.id.type === "ArrayPattern";
-    case "TemplateLiteral": return true;
-    case "IfStatement":
-    case "ConditionalExpression":
-      return parent.test === value;
+    case "TemplateLiteral": return parentOf(parent)?.type !== "TaggedTemplateExpression";
+    case "IfStatement": return parent.test === value;
+    case "ConditionalExpression": return parent.test === value || readOnlyUse(parent, source, visiting);
+    // An array is truthy, so `rows && x` never evaluates to the array.
+    case "LogicalExpression":
+      return parent.operator === "&&" && parent.left === value || readOnlyUse(parent, source, visiting);
     case "UnaryExpression": return parent.operator === "!" || parent.operator === "typeof";
     case "BinaryExpression": return ["===", "!==", "==", "!="].includes(parent.operator);
     case "CallExpression":
     case "NewExpression":
-      return parent.arguments.includes(value as ESTree.Expression) && (readsCallArgument(parent, source) ||
+      return parent.arguments.includes(value as ESTree.Expression) && (readsCallArgument(parent, value, source) ||
         parent.type === "CallExpression" && readsLocalArgument(parent, value, source, visiting));
     default: return false;
   }
@@ -132,11 +140,29 @@ function writesArray(member: Node): boolean {
   }
 }
 
-function readsCallArgument(call: ESTree.CallExpression | ESTree.NewExpression, source: SourceCode): boolean {
+function readsCallArgument(call: ESTree.CallExpression | ESTree.NewExpression, value: Node, source: SourceCode): boolean {
   const callee = call.callee;
   if (call.type === "NewExpression") return callee.type === "Identifier" && READ_CONSTRUCTORS.has(callee.name) && isGlobal(callee, source);
-  if (callee.type !== "MemberExpression" || callee.computed || !isGlobal(callee.object, source) || callee.object.type !== "Identifier") return false;
-  return READ_CALLS.has(`${callee.object.name}.${getPropertyName(callee) ?? ""}`);
+  if (callee.type === "Identifier") return call.arguments[1] === value && call.arguments[0]?.type !== "SpreadElement" && isChildProcessCall(callee, source);
+  if (callee.type !== "MemberExpression" || callee.computed || callee.object.type !== "Identifier") return false;
+  const method = getPropertyName(callee) ?? "";
+  if (call.arguments[0] === value && ZOD_PARSE_METHODS.has(method) && isArraySchema(callee.object, source)) return true;
+  return READ_CALLS.has(`${callee.object.name}.${method}`) && isGlobal(callee.object, source);
+}
+
+/** A local `z.array(…)` schema, which copies its input, or an imported binding named like a schema. */
+function isArraySchema(schema: ESTree.IdentifierReference, source: SourceCode): boolean {
+  const definition = findVariable(source.getScope(schema), schema.name)?.defs[0]?.node;
+  if (definition?.type === "ImportSpecifier") return ZOD_SCHEMA_NAME_RE.test(schema.name);
+  return definition?.type === "VariableDeclarator" && definition.init !== null &&
+    zodSchemaChain(definition.init, source)?.factory === "array";
+}
+
+function isChildProcessCall(callee: ESTree.IdentifierReference, source: SourceCode): boolean {
+  const specifier = findVariable(source.getScope(callee), callee.name)?.defs[0]?.node;
+  if (specifier?.type !== "ImportSpecifier" || !CHILD_PROCESS_CALLS.has(importSpecifierName(specifier))) return false;
+  const declaration = parentOf(specifier);
+  return declaration?.type === "ImportDeclaration" && CHILD_PROCESS_MODULES.has(declaration.source.value);
 }
 
 function isGlobal(identifier: Node, source: SourceCode): boolean {
