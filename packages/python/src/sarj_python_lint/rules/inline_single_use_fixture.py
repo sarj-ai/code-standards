@@ -153,7 +153,7 @@ class InlineSingleUseFixture(ProjectRule):
         ),
         remediation="Move the fixture body into the test that requests it and delete the fixture.",
         category=RuleCategory.TESTING,
-        autofix=AutofixPolicy.SAFE,
+        autofix=AutofixPolicy.SUGGESTION,
         limitations=(
             "Only `test_*.py` and `*_test.py` modules outside `testing/` directories are analyzed; `conftest.py` fixtures are shared and never reported.",
             "Reports module-level or `Test*` class fixtures whose only decorator arguments are `autouse=False` or `scope='function'`, without `yield`, and with at most three statements spanning at most six lines after the `def` line.",
@@ -163,7 +163,7 @@ class InlineSingleUseFixture(ProjectRule):
             "A fixture is not reported when a test in its scope uses a shared fixture that requests the same name, directly or through other fixtures: pytest passes the module's version to it, which a local variable cannot do. Shared fixtures are those that the `conftest.py` files of the module's folder and its parents define or import, those of project modules named in `pytest_plugins`, and those the module imports by name. A use is a parameter, `usefixtures`, `getfixturevalue` with a literal name, or `autouse=True`.",
             "Not visible: star imports, fixtures of installed plugins or under a condition, nested and inherited test classes, `usefixtures` in the pytest configuration, and names computed at run time or looked up in a helper.",
             (
-                "Safe autofix inlines module-level zero-parameter sync single-return fixtures (with a single "
+                "The suggested edit inlines module-level zero-parameter sync single-return fixtures (with a single "
                 "decorator and no docstring) into an undecorated sync `def test_...` whose sole parameter is the "
                 "fixture, removing standalone top-level `pytest` or `fixture` imports that become unused. It skips "
                 "modules with `autouse=True` fixtures, wildcard imports, dynamic namespace access, shadowed free "
@@ -171,6 +171,11 @@ class InlineSingleUseFixture(ProjectRule):
                 "multi-alias imports that would become unused, or comments on the fixture, test signature, or first "
                 "test line. The fixer reads one file at a time and cannot rule out a collaborator, so it also skips "
                 "fixtures that call anything other than a builtin or the standard library."
+            ),
+            (
+                "The edit is not applied automatically, because the rule cannot rule out that another test file imports "
+                "the fixture, that `getfixturevalue` looks it up under a computed name, or that it replaces a fixture "
+                "of an installed plugin."
             ),
         ),
         examples={
@@ -181,7 +186,6 @@ class InlineSingleUseFixture(ProjectRule):
                 focus_path="tests/test_orders.py",
                 expected_count=1,
                 public=True,
-                fixed_files={"tests/test_orders.py": _GOOD},
             ),
             "fixture-read-by-conftest": RuleExample(
                 scenario="conftest-override",
@@ -965,7 +969,7 @@ def _finalize_fix(candidate: _FixCandidate, facts: _ModuleFacts, source_hash: st
     edits = _merge_edits(cleanup.edit, candidate.fixture_delete, candidate.param_delete, candidate.body_insert)
     return Fix(
         f"Inline fixture `{candidate.fixture.name}` into `{candidate.test.name}`",
-        AutofixPolicy.SAFE,
+        AutofixPolicy.SUGGESTION,
         source_hash,
         edits,
     )

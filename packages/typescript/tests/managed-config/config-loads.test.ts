@@ -53,6 +53,15 @@ const FILES: Readonly<Record<string, string>> = {
     "export enum Color { Red }",
     "",
   ].join("\n"),
+  "src/swapped-promise.ts": [
+    "export const swapped = new Promise<number>((reject, resolve) => {",
+    "  setTimeout(() => {",
+    "    reject(1);",
+    '    resolve(new Error("late"));',
+    "  }, 1);",
+    "});",
+    "",
+  ].join("\n"),
   "src/agreed-forms.ts": [
     "export function pageSize(raw: string | undefined): number {",
     "  if (raw === undefined) return 20;",
@@ -105,6 +114,17 @@ const FILES: Readonly<Record<string, string>> = {
     "  }, 1);",
     "});",
     "",
+    "export async function settled(signal: AbortSignal): Promise<void> {",
+    "  await new Promise<void>((resolveSettled, rejectSettled) => {",
+    '    signal.addEventListener("abort", () => {',
+    "      resolveSettled();",
+    "    });",
+    "    setTimeout(() => {",
+    '      rejectSettled(new Error("still running"));',
+    "    }, 1);",
+    "  });",
+    "}",
+    "",
     "export function writeFrame(output: Readonly<{ push: (chunk: string) => boolean }>, head: string, body: string): void {",
     "  output.push(head);",
     "  output.push(body);",
@@ -125,7 +145,12 @@ const FILES: Readonly<Record<string, string>> = {
   ].join("\n"),
   "tests/agreed-forms.node.test.ts": [
     'import assert from "node:assert/strict";',
-    'import { describe, it } from "node:test";',
+    'import { afterEach, describe, it } from "node:test";',
+    "",
+    "const requests = new Set<string>();",
+    "afterEach(() => {",
+    "  assert.equal(requests.size, 0);",
+    "});",
     "",
     'describe("largest", () => {',
     '  it("narrows a value it asserts", () => {',
@@ -395,6 +420,10 @@ describe("the managed Oxlint config in a consumer", () => {
 
   it.each(["src/agreed-forms.ts", "tests/agreed-forms.test.ts", "tests/agreed-forms.node.test.ts"])("accepts the code its own rules and fixes recommend in %s", (path) => {
     expect(codesOf(path)).toEqual([]);
+  });
+
+  it("reports a Promise constructor that names its arguments in the wrong order", () => {
+    expect(codesOf("src/swapped-promise.ts")).toContain("promise(param-names)");
   });
 
   it("preserves unresolved label adapters without blocking render-prop roles", () => {
