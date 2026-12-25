@@ -3726,7 +3726,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-helm-chart-version": {
-      "sourceSha256": "7d061ef029dfe7751d429b934a8d6a18922ddcbc6422ee542fc2edab34808c04",
+      "sourceSha256": "aab9b712eaf30cdfb306e5976e1272db98254fadc6d4a6378fbb079f10a5b8bf",
       "examples": [
         {
           "expectedCount": 0,
