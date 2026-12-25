@@ -1,3 +1,4 @@
+import re
 from typing import TYPE_CHECKING
 
 from sarj_python_lint.rules._postgres import parse_postgres
@@ -42,6 +43,7 @@ _SERVER_FUNCTIONS = frozenset(
         "transaction_timestamp",
     }
 )
+_FORWARD_AMOUNT = re.compile(r"(?!.*\bago\b)[\w\s.:]+", re.IGNORECASE)
 
 
 def uses_only_server_state(sql: str) -> bool:
@@ -88,19 +90,85 @@ def only_locks_rows(sql: str) -> bool:
     )
 
 
+def selects_only_constants(sql: str) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
+    query = _only_query(sql)
+    if not isinstance(query, exp.Select):
+        return False
+    values: list[exp.Expr] = query.expressions
+    return bool(values) and _has_only(query, "expressions") and all(isinstance(value, exp.Literal) for value in values)
+
+
+def only_ages_rows(sql: str) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
+    update = _only_statement(sql)
+    if not isinstance(update, exp.Update) or (table := update.find(exp.Table)) is None:
+        return False
+    assignments: list[exp.Expr] = update.expressions
+    return (
+        bool(assignments)
+        and _has_only(update, "this", "expressions", "where")
+        and update.find(exp.Query, exp.Dot, exp.Operator, exp.Command) is None
+        and all(_moves_back_in_time(assignment, table) for assignment in assignments)
+        and all(
+            isinstance(function, (exp.Any, exp.Cast, exp.Connector, exp.MakeInterval))
+            for function in update.find_all(exp.Func)
+        )
+    )
+
+
+def _has_only(statement: exp.Expr, *parts: str) -> bool:
+    return all(name in parts for name in statement.args if statement.args[name])
+
+
+def _moves_back_in_time(assignment: exp.Expr, table: exp.Table) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
+    if not (isinstance(assignment, exp.EQ) and isinstance(assignment.right, exp.Sub)):
+        return False
+    target, stored, amount = assignment.left, assignment.right.left, assignment.right.right
+    return (
+        isinstance(target, exp.Column)
+        and isinstance(stored, exp.Column)
+        and target.name == stored.name
+        and stored.table in {"", table.alias_or_name}
+        and _is_forward_interval(amount)
+    )
+
+
+def _is_forward_interval(amount: exp.Expr) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
+    return (
+        (
+            isinstance(amount, (exp.Interval, exp.MakeInterval))
+            or (isinstance(amount, exp.Cast) and amount.is_type(exp.DType.INTERVAL))
+        )
+        and amount.find(exp.Column, exp.Neg) is None
+        and all(_FORWARD_AMOUNT.fullmatch(literal.name) is not None for literal in amount.find_all(exp.Literal))
+    )
+
+
 def _only_query(sql: str) -> exp.Query | None:
     from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
-    from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- same deferral.
+
+    match _only_statement(sql):
+        case exp.Query() as query:
+            return query
+        case _:
+            return None
+
+
+def _only_statement(sql: str) -> exp.Expr | None:
+    from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
 
     try:
         statements = parse_postgres(sql)
     except SqlglotError, RecursionError:
         return None
-    match statements:
-        case [exp.Query() as query]:
-            return query
-        case _:
-            return None
+    return statements[0] if len(statements) == 1 else None
 
 
 def _asks_the_server(function: exp.Func) -> bool:

@@ -385,3 +385,60 @@ def test_respects_pytest_configuration(tmp_path: Path, name: str, config: str) -
 )
 def test_respects_conftest_hooks(tmp_path: Path, conftest: str, findings: int) -> None:
     assert len(_analyze(tmp_path, conftest=conftest)) == findings
+
+
+@pytest.mark.parametrize(
+    ("source", "conftest"),
+    [
+        pytest.param(
+            _HAND_RUN.replace(
+                "        assert await", "        task = asyncio.create_task(poll())\n        assert await"
+            ),
+            "",
+            id="task-may-outlive-the-coroutine",
+        ),
+        pytest.param(
+            _HAND_RUN.replace("test_reply()", "test_reply(queue)"),
+            "import pytest\n\n@pytest.fixture\nasync def queue(): ...\n",
+            id="async-fixture-in-conftest",
+        ),
+        pytest.param(
+            _HAND_RUN.replace(
+                "def test_reply()", "@pytest.fixture\nasync def queue(): ...\n\n\ndef test_reply(queue)"
+            ).replace("import asyncio\n", "import asyncio\nimport pytest\n"),
+            "",
+            id="async-fixture-in-the-module",
+        ),
+        pytest.param(
+            _HAND_RUN.replace("test_reply()", "test_reply(client)"),
+            "import pytest\n\n@pytest.fixture\nasync def worker(): ...\n\n@pytest.fixture\ndef client(worker): ...\n",
+            id="async-fixture-behind-a-sync-one",
+        ),
+        pytest.param(
+            _HAND_RUN.replace("test_reply()", "test_reply(queue)"),
+            "import pytest\n\n@pytest.fixture(name='queue')\nasync def _queue(): ...\n",
+            id="renamed-async-fixture",
+        ),
+        pytest.param(_HAND_RUN + "\n\ndef start():\n    return asyncio.Task(poll())\n", "", id="helper-builds-a-task"),
+        pytest.param(
+            _HAND_RUN + "\n\ndef start():\n    return asyncio.create_task(poll())\n", "", id="helper-starts-a-task"
+        ),
+    ],
+)
+def test_reports_without_a_fix_when_the_event_loop_matters(tmp_path: Path, source: str, conftest: str) -> None:
+    [finding] = _analyze(tmp_path, source, conftest=conftest)
+    assert finding.fixes == ()
+
+
+def test_fixes_beside_names_that_only_look_like_tasks_or_fixtures(tmp_path: Path) -> None:
+    source = _HAND_RUN.replace("import asyncio\n", "import asyncio\nimport pytest\nfrom app.todo import Task\n") + (
+        "\n\n@pytest.mark.usefixtures('db')\nasync def test_todo() -> None:\n    assert Task(1)\n"
+    )
+    [finding] = _analyze(tmp_path, source)
+    assert len(finding.fixes) == 1
+
+
+def test_fixes_a_test_that_requests_a_sync_fixture(tmp_path: Path) -> None:
+    conftest = "import pytest\n\n@pytest.fixture\ndef queue(): ...\n"
+    [finding] = _analyze(tmp_path, _HAND_RUN.replace("test_reply()", "test_reply(queue)"), conftest=conftest)
+    assert len(finding.fixes) == 1
