@@ -58,6 +58,18 @@ def test_shared_alias_is_reused_in_multiple_models() -> None:
     )
 
 
+def test_an_alias_that_adds_a_schema_definition_has_no_fix(tmp_path: Path) -> None:
+    alias = "NonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\n"
+    model = "class Message(BaseModel):\n    text: str = Field(min_length=1)\n"
+    [plain] = PreferSharedNonemptyStr().check(Path("app/models.py"), _HEADER + alias + model)
+    [typed] = PreferSharedNonemptyStr().check(Path("app/models.py"), f"{_HEADER}type {alias}{model}")
+    assert (bool(plain.fixes), typed.fixes) == (True, ())
+    rewritten = "class Message(BaseModel):\n    text: NonEmptyStr\n"
+    before = _load_model(tmp_path, "before", _HEADER + model).model_json_schema()
+    assert _load_model(tmp_path, "plain", _HEADER + alias + rewritten).model_json_schema() == before
+    assert "$defs" in _load_model(tmp_path, "typed", f"{_HEADER}type {alias}{rewritten}").model_json_schema()
+
+
 def test_field_with_its_own_validator_is_left_alone() -> None:
     source = (
         _HEADER

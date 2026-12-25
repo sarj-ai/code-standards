@@ -26735,7 +26735,7 @@
       "optionsSchemaSource": null
     },
     "python:no-future-annotations-py314": {
-      "sourceSha256": "825073e41e2e67ab6c895c03ae238e53a95a782b65df664c100cc20cb237360a",
+      "sourceSha256": "8cbbb946dc9913a7ee46d6adc4b211cc3a7c48dd5c540723cacdc3b34d19aed3",
       "examples": [
         {
           "expectedCount": 1,
@@ -34638,7 +34638,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-defaultdict": {
-      "sourceSha256": "ee72789b1ee585407ccc4625ccdb9e33fb40b8873d90a864366a143fff40dce2",
+      "sourceSha256": "f7077cefe1e828ebea52689471ff8d9843e6ba761831d58ae37fbd619ea85906",
       "examples": [
         {
           "expectedCount": 0,
@@ -39242,7 +39242,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-shared-nonempty-str": {
-      "sourceSha256": "c33c1ce8f55bea2db3a0f6bd390972577914a31ff2b1146b0217bfc64164b56b",
+      "sourceSha256": "4c9522264082e80ee19f04427fcb22d3da748212ca8bb4d0321648c8b1fa9358",
       "examples": [
         {
           "expectedCount": 1,
