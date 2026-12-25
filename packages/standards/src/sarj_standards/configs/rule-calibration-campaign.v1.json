@@ -5332,6 +5332,14 @@
       "outcome": "Promoted no-quadratic-lookup-in-loop from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-query-error-before-data",
+      "family": "typescript",
+      "ruleId": "no-query-error-before-data",
+      "state": "pending",
+      "evidence": "TanStack Query 5 keeps `data` and sets `isError` when a background refetch fails, and names that state `isRefetchError`. One consumer web app has 17 early exits on a bare `isError` before the data is read. Two hide the content on every fetch anyway and one more does so with a later exit on `isFetching`; all three are exempt. The remaining 14 are reported: 13 can replace loaded content after one failed refetch, and one confirmation preview that must never act on old data now says so by naming both error states. Tests that load, fail a refetch and look for the content failed on the old code. Four other consumer repositories and this repository have 0 findings.",
+      "outcome": "Introduce at WARNING without autofix, as every new rule does: what a failed refresh should show belongs to the feature. Promotion to error follows once the consumer has fixed its sites. Results passed as a prop to a file that imports nothing from the package, conditional expressions and a `switch` on `status` remain known false negatives."
+    },
+    {
       "task": "rule-audit/typescript/no-raw-env",
       "family": "typescript",
       "ruleId": "no-raw-env",

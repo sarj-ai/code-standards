@@ -10772,6 +10772,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-query-error-before-data": {
+      "sourceSha256": "b0f00421800a51b901e61fc77be9f9d91be203e793239d4521f31e0b8f49fea1",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "call-notes.tsx",
+              "source": "import { useQuery } from \"@tanstack/react-query\";\n\nexport function CallNotes({\n  options,\n}: {\n  options: { queryKey: string[]; queryFn: () => Promise<string[]> };\n}) {\n  const notes = useQuery(options);\n  if (notes.isLoadingError) return <p role=\"alert\">The notes did not load.</p>;\n  if (notes.data === undefined) return <p>Loading…</p>;\n  return (\n    <ul>\n      {notes.isRefetchError ? (\n        <li role=\"status\">The notes could not be refreshed.</li>\n      ) : null}\n      {notes.data.map((note) => (\n        <li key={note}>{note}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call-notes.tsx",
+          "id": "accepts-loading-error",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only a failed first load replaces the content"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "call-notes.tsx",
+              "source": "import { useQuery } from \"@tanstack/react-query\";\n\nexport function CallNotes({\n  options,\n}: {\n  options: { queryKey: string[]; queryFn: () => Promise<string[]> };\n}) {\n  const notes = useQuery(options);\n  if (notes.isError) return <p role=\"alert\">The notes did not load.</p>;\n  if (notes.data === undefined) return <p>Loading…</p>;\n  return (\n    <ul>\n      {notes.data.map((note) => (\n        <li key={note}>{note}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call-notes.tsx",
+          "id": "rejects-error-before-data",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "One failed refetch replaces the loaded notes"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-raw-env": {
       "sourceSha256": "b3942ad90ff77ca47d9db917989361591cc1920eddd49a6f0ce8984fea9af3fd",
       "examples": [
