@@ -69,6 +69,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("prefer-connection-execute"),
+        module="sarj_python_lint.rules.prefer_connection_execute",
+        class_name="PreferConnectionExecute",
+        code="SARJ812",
+        description="Run a single statement whose result nobody reads on the Psycopg connection, not on a cursor of its own.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("pytest-large-table-as-cases"),
         module="sarj_python_lint.rules.pytest_large_table_as_cases",
         class_name="PytestLargeTableAsCases",

@@ -561,5 +561,6 @@
   "SARJ808": "no-single-arm-class-match",
   "SARJ809": "no-single-class-wildcard-match",
   "SARJ810": "no-hand-run-coroutine-test",
-  "SARJ811": "no-bare-mock-call-assertion"
+  "SARJ811": "no-bare-mock-call-assertion",
+  "SARJ812": "prefer-connection-execute"
 }

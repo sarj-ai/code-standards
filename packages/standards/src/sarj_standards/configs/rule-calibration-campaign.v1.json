@@ -2660,6 +2660,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/prefer-connection-execute",
+      "family": "python",
+      "ruleId": "prefer-connection-execute",
+      "state": "pending",
+      "evidence": "Run on every Python file of three consumer repositories (7,017 files) and this repository (1,979 files): 36 findings (30, 5 and 1; 0 here), all read: each is a with-item cursor on a Psycopg 3 connection whose only use is one execute statement with an unread result. None wrong. Every finding has a safe fix; applied to the 30 findings of the first repository, a second run reports nothing, and a syntax-tree comparison shows that only the cursor item and the receiver changed. An independent scanner lists 16 more blocks of this shape that stay silent: 13 on connections whose Psycopg type the file does not prove and 3 only-item blocks around SQL text that spans lines. Psycopg 3.3 Connection.execute opens a cursor and calls its execute with the same query, parameters and prepare value.",
+      "outcome": "Introduce at WARNING with a safe autofix. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/prefer-constant-time-secret-compare",
       "family": "python",
       "ruleId": "prefer-constant-time-secret-compare",
