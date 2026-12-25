@@ -7,6 +7,7 @@ from email.message import Message
 import hashlib
 import importlib.util
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 from typing import TYPE_CHECKING, NamedTuple, Protocol, Unpack, runtime_checkable
@@ -606,3 +607,42 @@ def test_pypi_immutable_artifact_mismatch_fails_without_waiting(
     with pytest.raises(Exception, match=r"PyPI (digest|bytes|provenance)"):
         verifier.verify_pypi(pypi_dist, ("alpha", "zeta"), "publisher", clock=lambda: 0, sleeper=sleeps.append)
     assert sleeps == []
+
+
+def test_the_prepared_attestation_tool_is_the_one_that_verifies(
+    verifier: PublicationVerifier, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, pypi_dist: Path
+) -> None:
+    calls = tmp_path / "calls"
+    uvx = tmp_path / "bin/uvx"
+    uvx.parent.mkdir()
+    uvx.write_text(f'#!/bin/sh\necho "$@" >> "{calls}"\n', encoding="utf-8")
+    uvx.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{uvx.parent}:/usr/bin:/bin")
+    artifact = tmp_path / "dist/alpha_1.whl"
+    artifact.parent.mkdir()
+    shutil.copy(pypi_dist / artifact.name, artifact)
+    digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
+
+    def metadata(_url: str) -> dict[str, JsonValue]:
+        url = "https://pypi.example/alpha.whl"
+        return {"urls": [{"filename": artifact.name, "url": url, "digests": {"sha256": digest}}]}
+
+    def download(_url: str) -> bytes:
+        return artifact.read_bytes()
+
+    def matches(*_arguments: object) -> bool:
+        return True
+
+    monkeypatch.setattr(verifier, "_json", metadata)  # sarj-noqa: SARJ445 -- test replaces registry metadata
+    monkeypatch.setattr(verifier, "_bytes", download)  # sarj-noqa: SARJ445 -- test replaces registry bytes
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- provenance decoding has its own tests
+        verifier, "_pypi_provenance_matches", matches
+    )
+
+    assert verifier.main(["prepare-pypi"]) == 0
+    verifier.verify_pypi(artifact.parent, ("alpha",), "publisher")
+
+    prepared, verified = calls.read_text(encoding="utf-8").splitlines()
+    tool = prepared.removesuffix(" --version")
+    assert tool != prepared
+    assert verified.startswith(f"{tool} verify pypi ")

@@ -784,6 +784,30 @@ def test_npm_tag_recovery_checks_full_history_against_the_current_commit() -> No
     )
 
 
+def test_every_pypi_publish_job_fetches_its_verifier_before_it_downloads_or_uploads() -> None:
+    document: object = yaml.safe_load((REPO_ROOT / ".github/workflows/release.yml").read_text())  # pyright: ignore[reportAny] -- narrow the workflow parser boundary.
+    assert is_object_mapping(document)
+    jobs = document["jobs"]
+    assert is_object_mapping(jobs)
+    orders: dict[str, list[str]] = {}
+    markers = {
+        "verify_registry_publication.py prepare-pypi": "fetch",
+        "actions/download-artifact@": "download",
+        "pypa/gh-action-pypi-publish@": "upload",
+        "verify_registry_publication.py pypi": "verify",
+    }
+    for job in filter(lambda name: isinstance(name, str), jobs):
+        steps = [f"{step.get('uses', '')} {step.get('run', '')}" for step in _steps("release.yml", str(job))]
+        order = [label for step in steps for marker, label in markers.items() if marker in step]
+        if "upload" in order:
+            orders[str(job)] = order
+
+    assert orders == {
+        f"publish-{target}": ["fetch", "download", "upload", "verify"]
+        for target in ("bootstrap", "contracts", "python", "sql", "iac", "standards")
+    }
+
+
 def test_every_pypi_publish_job_verifies_exact_bytes_and_attestations() -> None:
     workflow = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
 

@@ -45,6 +45,7 @@ REPOSITORY_URL = f"https://github.com/{REPOSITORY}"
 WORKFLOW = "release.yml"
 REF = "refs/heads/main"
 PYPI_ATTESTATIONS = "pypi-attestations==0.0.32"
+PYPI_ATTESTATIONS_COMMAND = ("uvx", "--from", PYPI_ATTESTATIONS, "pypi-attestations")
 PYPI_FILE_TIMEOUT = timedelta(minutes=3)
 NPM_METADATA_TIMEOUT = timedelta(minutes=15)
 NPM_PROVENANCE_TIMEOUT = timedelta(minutes=10)
@@ -228,11 +229,8 @@ def _verify_pypi_file(  # sarj-noqa: SARJ023 -- one-file verification precedes t
     if not _pypi_provenance_matches(provenance, artifact, sha256, environment):
         _fail_permanently(f"PyPI provenance does not bind {artifact.name} to {WORKFLOW}/{environment}")
     subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- argv is fixed and shell execution is disabled.
-        (  # ruff: ignore[start-process-with-partial-path] -- setup-uv provides trusted uvx.
-            "uvx",
-            "--from",
-            PYPI_ATTESTATIONS,
-            "pypi-attestations",
+        (
+            *PYPI_ATTESTATIONS_COMMAND,
             "verify",
             "pypi",
             "--repository",
@@ -240,6 +238,12 @@ def _verify_pypi_file(  # sarj-noqa: SARJ023 -- one-file verification precedes t
             entry_url,
         ),
         check=True,
+    )
+
+
+def prepare_pypi() -> None:
+    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- argv is fixed and shell execution is disabled.
+        (*PYPI_ATTESTATIONS_COMMAND, "--version"), check=True
     )
 
 
@@ -665,6 +669,10 @@ def main(argv: list[str] | None = None) -> int:
         environment: Annotated[str, typer.Option("--environment")],
     ) -> None:
         verify_pypi(dist, tuple(project), environment)
+
+    @app.command("prepare-pypi")
+    def prepare_pypi_command() -> None:
+        prepare_pypi()
 
     @app.command("npm")
     def npm_command(
