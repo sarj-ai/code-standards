@@ -30122,8 +30122,38 @@
       "optionsSchemaSource": null
     },
     "python:no-raw-connection-in-tests": {
-      "sourceSha256": "390ffdc0bc5d9555ca7d90bf4af2db7f4e7628dce725a688a8f9c1f309d9bdfe",
+      "sourceSha256": "ad4368d9b350012cf9c32fffd919cc5938a655391643893afea55dd943f32c14",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_queue.py",
+              "source": "async def test_stale_claim_is_released(conn, queue):\n    await queue.claim()\n    await conn.execute(\"UPDATE job SET locked_at = locked_at - INTERVAL '31 minutes'\")\n    assert await queue.release_stale() == 1\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_queue.py",
+          "id": "claim-grows-old",
+          "outcome": "accept",
+          "scenarioId": "time-passes",
+          "title": "Half an hour passes for a claimed job"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_queue.py",
+              "source": "async def test_stale_claim_is_released(conn, queue):\n    await queue.claim()\n    await conn.execute(\n        \"UPDATE job SET locked_at = locked_at - INTERVAL '31 minutes', attempts = 3\"\n    )\n    assert await queue.release_stale() == 1\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_queue.py",
+          "id": "claim-grows-old-and-changes",
+          "outcome": "reject",
+          "scenarioId": "time-passes",
+          "title": "The same update also rewrites the attempts that the queue owns"
+        },
         {
           "expectedCount": 0,
           "files": [

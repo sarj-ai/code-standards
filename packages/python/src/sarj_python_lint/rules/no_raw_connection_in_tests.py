@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Sequence, Set as AbstractSet
+from collections.abc import Sequence
 import re
 from typing import TYPE_CHECKING, ClassVar, final, override
 
@@ -17,7 +17,12 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
-from sarj_python_lint.rules._postgres_server_reads import only_locks_rows, uses_only_server_state
+from sarj_python_lint.rules._postgres_server_reads import (
+    only_ages_rows,
+    only_locks_rows,
+    selects_only_constants,
+    uses_only_server_state,
+)
 from sarj_python_lint.rules._sql import sql_string_value, strip_sql_noise
 from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import psycopg_execution_calls
 
@@ -65,8 +70,9 @@ class NoRawConnectionInTests(Rule):
             "application boundary, and duplicate transaction ownership."
         ),
         remediation=(
-            "Exercise the owning store/service API. Do not move SQL into a test-only probe to hide it. Use an exact "
-            "SARJ429 suppression for deliberate database bootstrap or transaction fault testing."
+            "Exercise the owning store/service API. Do not move SQL into a test-only probe to hide it. To let time pass "
+            "for a stored row, move its own timestamps back: SET locked_at = locked_at - INTERVAL '31 minutes'. Use an "
+            "exact SARJ429 suppression for deliberate database bootstrap or transaction fault testing."
         ),
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.NONE,
@@ -74,7 +80,10 @@ class NoRawConnectionInTests(Rule):
         limitations=(
             "Migration tests are not checked: their raw SQL and pre-migration rows are the subject under test.",
             "Schema, isolation and privilege statements (CREATE, ALTER, DROP, TRUNCATE, GRANT, REVOKE, SET [LOCAL|SESSION] ROLE) have no store API and are not reported. A probe's own SQL is checked where it executes, not at execute_test_query call sites.",
-            "A SELECT written as one literal in the call, fully parsed, that reads only information_schema or listed PostgreSQL catalogs (such as pg_locks and pg_stat_activity), or asks only for the server clock, database, setting or backend, has no store API and is not reported. The same holds for ending a backend and refreshing the session's statistics. Application tables, unlisted functions and catalogs, quoted relation names, custom operators, advisory locks, constants and composed SQL stay reported.",
+            "A SELECT written as one literal in the call, fully parsed, that reads only information_schema or listed PostgreSQL catalogs (such as pg_locks and pg_stat_activity), or asks only for the server clock, database, setting or backend, has no store API and is not reported. The same holds for ending a backend and refreshing the session's statistics. Application tables, unlisted functions and catalogs, quoted relation names, custom operators, advisory locks and composed SQL stay reported.",
+            "A SELECT of number or string literals and nothing else, such as SELECT 1, reads no stored data: it only asks whether the connection works, and is not reported.",
+            "An UPDATE whose every assignment moves a column back by an interval (locked_at = locked_at - INTERVAL '31 minutes', make_interval(...) or %s::interval) is how a test lets time pass for a stored row, which no store API does. It is not reported. Setting a time to a value or to NOW() minus an interval, moving it forward, an amount read from a column, a bare parameter whose type is unknown, any other assignment, FROM, RETURNING, subqueries and function calls keep the finding. A column that itself stores an interval looks the same and is not told apart.",
+            "In a function whose SQL is all exempt, a raw connection is still reported when it or its cursor is passed on, returned or yielded, or when it is not bound by `with ... as name`.",
             "A SELECT of one number or string literal that locks rows (FOR UPDATE, FOR SHARE and their variants) only holds or probes a lock, which no store API can do. It is not reported when it is a statement of its own on a name bound by `with ....connection() as name`, because Psycopg returns the rows on a new cursor that is dropped there. A selected column, a kept result, a cursor receiver, a connection passed in, a subquery or a function call keeps the finding.",
             "Raw SQL execution is checked in tests, conftest.py and shared test-support helpers; generated code is excluded. Standalone SQL examples and store/service calls are not execution.",
             "Import-proven Psycopg connection/pool flows, including constructor-injected members, aliases and dynamic query arguments, are followed. SQL-shaped literals in execute/query/fetch-like calls are also checked across drivers, including concatenation, f-strings and import-proven SQL/text constructors. Schema statements are also recognised through single-assignment module constants.",
@@ -134,6 +143,28 @@ class NoRawConnectionInTests(Rule):
                 expected_count=1,
                 public=True,
             ),
+            "claim-grows-old": RuleExample(
+                scenario="time-passes",
+                title="Half an hour passes for a claimed job",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "tests/test_queue.py": "async def test_stale_claim_is_released(conn, queue):\n    await queue.claim()\n    await conn.execute(\"UPDATE job SET locked_at = locked_at - INTERVAL '31 minutes'\")\n    assert await queue.release_stale() == 1\n"
+                },
+                focus_path="tests/test_queue.py",
+                expected_count=0,
+                public=True,
+            ),
+            "claim-grows-old-and-changes": RuleExample(
+                scenario="time-passes",
+                title="The same update also rewrites the attempts that the queue owns",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "tests/test_queue.py": "async def test_stale_claim_is_released(conn, queue):\n    await queue.claim()\n    await conn.execute(\"UPDATE job SET locked_at = locked_at - INTERVAL '31 minutes', attempts = 3\")\n    assert await queue.release_stale() == 1\n"
+                },
+                focus_path="tests/test_queue.py",
+                expected_count=1,
+                public=True,
+            ),
             "lock-waiters-with-rows": RuleExample(
                 scenario="server-state",
                 title="A catalog query that also reads an application table",
@@ -165,8 +196,7 @@ class NoRawConnectionInTests(Rule):
             )
         ):
             return diagnostics
-        sql_scopes = {_containing_scope(context, call) for call in calls}
-        connections = _connection_diagnostics(context, sql_scopes, self.code)
+        connections = _connection_diagnostics(context, calls, self.code)
         return sorted([*diagnostics, *connections], key=lambda item: (item.line, item.col))
 
 
@@ -191,7 +221,12 @@ def _unowned_statement(call: ast.Call, context: PythonFileContext) -> bool:
         return True
     if (fixed := _fixed_sql(query, context)) is None:
         return False
-    return uses_only_server_state(fixed) or (only_locks_rows(fixed) and _discards_result(call, context))
+    return (
+        uses_only_server_state(fixed)
+        or selects_only_constants(fixed)
+        or only_ages_rows(fixed)
+        or (only_locks_rows(fixed) and _discards_result(call, context))
+    )
 
 
 def _discards_result(call: ast.Call, context: PythonFileContext) -> bool:
@@ -234,12 +269,12 @@ def _fixed_sql(node: ast.expr | None, context: PythonFileContext) -> str | None:
             return None
 
 
-def _connection_diagnostics(
-    context: PythonFileContext, sql_scopes: AbstractSet[ast.AST], code: str
-) -> list[Diagnostic]:
+def _connection_diagnostics(context: PythonFileContext, calls: Sequence[ast.Call], code: str) -> list[Diagnostic]:
     tree = context.tree
     if tree is None:
         return []
+    sql_scopes = {_containing_scope(context, call) for call in calls}
+    owned_scopes = {_containing_scope(context, call) for call in calls if not _unowned_statement(call, context)}
     diagnostics: list[Diagnostic] = []
     scopes: list[ast.Module | ast.FunctionDef | ast.AsyncFunctionDef] = [
         tree,
@@ -247,11 +282,13 @@ def _connection_diagnostics(
         *context.nodes(ast.AsyncFunctionDef),
     ]
     for scope in scopes:
-        if scope in sql_scopes:
+        if scope in owned_scopes:
             continue
         nodes = _scope_nodes(scope)
         for call in _raw_connections(scope, nodes, _proven_pool_names(scope, nodes)):
-            if context.suppressions.is_suppressed(call.lineno, code):
+            if context.suppressions.is_suppressed(call.lineno, code) or (
+                scope in sql_scopes and not _hands_on_connection(call, nodes, context)
+            ):
                 continue
             diagnostics.append(
                 Diagnostic(
@@ -263,6 +300,44 @@ def _connection_diagnostics(
                 )
             )
     return diagnostics
+
+
+def _hands_on_connection(acquisition: ast.Call, nodes: Sequence[ast.AST], context: PythonFileContext) -> bool:
+    for node in nodes:
+        if not isinstance(node, (ast.With, ast.AsyncWith)):
+            continue
+        for item in node.items:
+            if item.context_expr is acquisition and isinstance(item.optional_vars, ast.Name):
+                uses = tuple(walk_ast(node))
+                names = {item.optional_vars.id, *_cursor_names(item.optional_vars.id, uses)}
+                return any(
+                    isinstance(use, ast.Name)
+                    and use.id in names
+                    and isinstance(use.ctx, ast.Load)
+                    and not isinstance(context.parents.get(use), ast.Attribute)
+                    for use in uses
+                )
+    return True
+
+
+def _cursor_names(connection: str, nodes: Sequence[ast.AST]) -> frozenset[str]:
+    names: set[str] = set()
+    for node in nodes:
+        match node:
+            case (
+                ast.withitem(
+                    context_expr=ast.Call(func=ast.Attribute(attr="cursor", value=ast.Name(id=owner))),
+                    optional_vars=ast.Name(id=name),
+                )
+                | ast.Assign(
+                    value=ast.Call(func=ast.Attribute(attr="cursor", value=ast.Name(id=owner))),
+                    targets=[ast.Name(id=name)],
+                )
+            ) if owner == connection:
+                names.add(name)
+            case _:
+                pass
+    return frozenset(names)
 
 
 def _raw_connections(
