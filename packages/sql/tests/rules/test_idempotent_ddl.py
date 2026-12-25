@@ -438,6 +438,13 @@ ALTER TABLE orders ADD note TEXT;
             "ALTER TABLE orders DROP CONSTRAINT IF EXISTS total_nonnegative;",
         ),
         ("ALTER TABLE orders DROP COLUMN note;", "ALTER TABLE orders DROP COLUMN IF EXISTS note;"),
+        (
+            'ALTER TABLE "public"."orders" DROP CONSTRAINT "orders_fk";',
+            'ALTER TABLE "public"."orders" DROP CONSTRAINT IF EXISTS "orders_fk";',
+        ),
+        ('CREATE TABLE "lines" (id INT);', 'CREATE TABLE IF NOT EXISTS "lines" (id INT);'),
+        ('CREATE INDEX "on" ON orders (total);', 'CREATE INDEX IF NOT EXISTS "on" ON orders (total);'),
+        ('DROP INDEX CONCURRENTLY "orders_total";', 'DROP INDEX CONCURRENTLY IF EXISTS "orders_total";'),
     ],
 )
 def test_expanded_safe_fixes_converge(source: str, guarded: str) -> None:
@@ -452,6 +459,7 @@ def test_expanded_safe_fixes_converge(source: str, guarded: str) -> None:
     [
         "CREATE STATISTICS ON user_id, total FROM orders;",
         "CREATE STATISTICS order_stats ON user_id, total FROM orders;",
+        "CREATE INDEX /* unnamed */ ON orders (total);",
         "DROP EXTENSION pgcrypto;",
         "ALTER TABLE orders ADD note TEXT;",
         "ALTER TABLE orders DROP note;",
