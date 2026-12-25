@@ -5505,6 +5505,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-busy-label-in-closing-action": {
+      "sourceSha256": "efb5468b5fc5f56badba6bc165fc4768db0e0a4679b18bdd3ea354fc298e66e2",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "delete-dialog.tsx",
+              "source": "import { AlertDialogAction } from \"@/components/ui/alert-dialog\";\n\nexport function DeleteAction({\n  isPending,\n  onDelete,\n}: {\n  isPending: boolean;\n  onDelete: () => void;\n}) {\n  return (\n    <AlertDialogAction disabled={isPending} onClick={onDelete}>\n      {isPending ? \"Deleting...\" : \"Delete\"}\n    </AlertDialogAction>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "delete-dialog.tsx",
+          "id": "closes-before-busy-label-shows",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Dialog closes on click before the busy label can appear"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "delete-dialog.tsx",
+              "source": "import type { MouseEvent } from \"react\";\nimport { AlertDialogAction } from \"@/components/ui/alert-dialog\";\n\nexport function DeleteAction({\n  isPending,\n  onDelete,\n}: {\n  isPending: boolean;\n  onDelete: () => Promise<void>;\n}) {\n  const handleDelete = (event: MouseEvent) => {\n    event.preventDefault();\n    void onDelete();\n  };\n  return (\n    <AlertDialogAction disabled={isPending} onClick={handleDelete}>\n      {isPending ? \"Deleting...\" : \"Delete\"}\n    </AlertDialogAction>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "delete-dialog.tsx",
+          "id": "prevents-default-before-async-work",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Prevent default close so the busy label and errors stay visible"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-client-server-action-error-inspection": {
       "sourceSha256": "1c77ab0ca7537be15b2d1fcc3550a42baaea18851961a6ccb7454b4a820318ce",
       "examples": [
@@ -17665,7 +17701,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"assumeAvailable\": {\n      \"description\": \"Assume supported shared UI primitives are available in this project.\",\n      \"type\": \"boolean\"\n    },\n    \"detectProjectPrimitives\": {\n      \"description\": \"Resolve project-owned UI primitives before recommending replacements.\",\n      \"type\": \"boolean\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-shadcn-surfaces": {
-      "sourceSha256": "ace52aced43b3a21f445093c619218ac756f2218a2569323b5b8722c3db5fdad",
+      "sourceSha256": "f17f137f6550dd3b75ca1b5736ca69848bc7599d1f7eeabeb09188eba7b02540",
       "examples": [
         {
           "expectedCount": 1,
@@ -27481,7 +27517,7 @@
       "optionsSchemaSource": null
     },
     "python:no-logical-or-fallback": {
-      "sourceSha256": "2449581f15b9315420bb8386d0f423482a183287f85b690cbc6c92d6b459259c",
+      "sourceSha256": "27340024e9bfcd5989bb2575e248363b1cff73694d250fc3c47b6cc19c248750",
       "examples": [
         {
           "expectedCount": 0,
@@ -28614,7 +28650,7 @@
       "optionsSchemaSource": null
     },
     "python:no-nullable-tenant-scope": {
-      "sourceSha256": "6468af2a5d29a7334c5b2085f15e2fdbe884aaf750eaec52d732fe95f3355594",
+      "sourceSha256": "938aff49c219ef5f85731597b5be71a550e940ef4f49499e7c34edec3dd27522",
       "examples": [
         {
           "expectedCount": 0,
@@ -31076,7 +31112,7 @@
       "optionsSchemaSource": null
     },
     "python:no-single-arm-class-match": {
-      "sourceSha256": "8516aee82e7c54d4f34597fc8e0a68540155268c424d02061bd1a57ed9fe9ded",
+      "sourceSha256": "39d0362741a1b6f47fe5f4eb3db8cda1348814fd346d46f59bbe3492c8c9871b",
       "examples": [
         {
           "expectedCount": 0,
@@ -31107,6 +31143,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A single class arm followed by `case _: pass`"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-single-class-wildcard-match": {
+      "sourceSha256": "d2d1a73a229662564c8ffc050cee4f2fd3bb6f47e581cb06bac314864ef36876",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "dispatcher.py",
+              "source": "from app.adapters import FallbackAdapter\n\n\ndef describe(adapter: object) -> str:\n    if isinstance(adapter, FallbackAdapter):\n        return adapter.name\n    return \"default\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "dispatcher.py",
+          "id": "plain-isinstance-guard",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A direct `isinstance` guard followed by the fallback"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "dispatcher.py",
+              "source": "from app.adapters import FallbackAdapter\n\n\ndef describe(adapter: object) -> str:\n    match adapter:\n        case FallbackAdapter():\n            return adapter.name\n        case _:\n            return \"default\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "dispatcher.py",
+          "id": "single-class-wildcard-match",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A terminating single-class arm with a wildcard fallback"
         }
       ],
       "optionsSchemaSource": null
@@ -45342,7 +45414,7 @@
       "optionsSchemaSource": null
     },
     "sql:require-ordered-range-check": {
-      "sourceSha256": "34aed1e07c0254e40a876d0f228bd62dc2b892858cbc576c88c2e24e43028c83",
+      "sourceSha256": "187db56fe7595e8f837cccb2f0302aa6a36d016819ffda1d7593a9a569336d99",
       "examples": [
         {
           "expectedCount": 0,

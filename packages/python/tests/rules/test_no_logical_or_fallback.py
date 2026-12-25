@@ -25,10 +25,13 @@ def test_documented_examples() -> None:
         ("Decimal | None", "Decimal('1.0')", "`Decimal(0)`"),
         ("bool | None", "True", "`False`"),
         ("Annotated[int | None, 'ms']", "100", "`0`"),
+        ("timedelta | None", "timedelta(minutes=5)", "`timedelta(0)`"),
+        ("Optional[timedelta]", "DEFAULT_TIMEOUT", "`timedelta(0)`"),
     ],
 )
 def test_flags_optional_scalar_or_fallback(annotation: str, fallback: str, expected_falsy: str) -> None:
     source = f"""\
+from datetime import timedelta
 from decimal import Decimal
 from typing import Annotated, Optional
 
@@ -187,6 +190,29 @@ def resolve(
     assert [f.line for f in findings] == [13, 14, 15, 16]
 
 
+def test_flags_timedelta_whose_bound_allows_zero_or_is_unknown() -> None:
+    source = """\
+import datetime as dt
+
+from pydantic import BaseModel, Field
+
+
+class Timeouts(BaseModel):
+    connect: dt.timedelta | None = Field(default=None, ge=dt.timedelta(0))
+    read: dt.timedelta | None = Field(default=None, gt=dt.timedelta(seconds=MINIMUM))
+    write: dt.timedelta | None = Field(default=None, gt=dt.timedelta(days=10**12))
+
+    def values(self, default: dt.timedelta) -> tuple[dt.timedelta, dt.timedelta, dt.timedelta]:
+        return (self.connect or default, self.read or default, self.write or default)
+
+
+def zero_is_not_the_fallback(wait: dt.timedelta | None) -> dt.timedelta:
+    return wait or dt.timedelta(seconds=0, milliseconds=5)
+"""
+    findings = _check(source)
+    assert [f.line for f in findings] == [12, 12, 12, 16]
+
+
 def test_flags_reassignment_to_none_after_guard_and_shadowed_bool() -> None:
     source = """\
 def reset_after_guard(x: int | None) -> int:
@@ -206,9 +232,8 @@ def shadowed_bool(x: int | None) -> int:
     assert [f.line for f in findings] == [5, 12]
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_accepts_safe_patterns_and_exclusions(subtests: pytest.Subtests) -> None:
+    for source in [
         """\
 def choose(value: int | None) -> int:
     return 10 if value is None else value
@@ -223,6 +248,29 @@ from decimal import Decimal
 
 def zero_decimal(amount: Decimal | None) -> Decimal:
     return amount or Decimal("0")
+""",
+        """\
+from datetime import timedelta
+
+
+def zero_timedelta(wait: timedelta | None, delay: timedelta | None) -> tuple[timedelta, timedelta]:
+    return (wait or timedelta(), delay or timedelta(seconds=0))
+""",
+        """\
+import datetime as dt
+from typing import Annotated
+
+from annotated_types import Gt
+from pydantic import BaseModel, Field
+
+
+class Timeouts(BaseModel):
+    connect: dt.timedelta | None = Field(default=None, gt=dt.timedelta(0))
+    read: Annotated[dt.timedelta | None, Gt(dt.timedelta())] = None
+    write: Annotated[dt.timedelta | None, Field(ge=dt.timedelta(milliseconds=1))] = None
+
+    def values(self, default: dt.timedelta) -> tuple[dt.timedelta, dt.timedelta, dt.timedelta]:
+        return (self.connect or default, self.read or default, self.write or default)
 """,
         """\
 def predicate_contexts(a: int | None, b: int | None) -> bool:
@@ -300,10 +348,9 @@ class BoundsModel(BaseModel):
     def values(self) -> tuple[int, float, int, int]:
         return (self.count or 2, self.ratio or 0.5, self.limit or 3, self.minimum or 4)
 """,
-    ],
-)
-def test_accepts_safe_patterns_and_exclusions(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
 def test_skips_test_files() -> None:

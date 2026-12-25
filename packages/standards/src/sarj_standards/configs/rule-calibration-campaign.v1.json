@@ -5426,9 +5426,9 @@
       "task": "rule-audit/sql/require-ordered-range-check",
       "family": "sql",
       "ruleId": "require-ordered-range-check",
-      "state": "pending",
-      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 4 live hits, 0 false positives across curated temporal pairs and compatible min_*/max_* numeric/temporal pairs. Rescanned platform, banking, ai, portal and messaging-engine, 865 SQL files, after the rule learned to read later migrations and to require a CHECK that orders the pair: the same 4 live hits, 0 false positives.",
-      "outcome": "Stage SARJ146 at WARNING without autofix."
+      "state": "complete",
+      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 4 live hits, 0 false positives across curated temporal pairs and compatible min_*/max_* numeric/temporal pairs. Rescanned five repositories, 865 SQL files, after the rule learned to read later migrations and to require a CHECK that orders the pair: the same 4 live hits, 0 false positives.",
+      "outcome": "Promoted SARJ146 to ERROR without autofix: the SQL does not show whether every writer keeps the order."
     },
     {
       "task": "rule-audit/sql/no-empty-string-default-sql",
@@ -6698,12 +6698,28 @@
       "outcome": "Introduce at WARNING with a suggested edit. Evaluate error promotion after consumers are clean."
     },
     {
+      "task": "rule-audit/python/no-single-class-wildcard-match",
+      "family": "python",
+      "ruleId": "no-single-class-wildcard-match",
+      "state": "pending",
+      "evidence": "Run on every tracked Python file of three consumer repositories: 129 findings (115, 4 and 10), all read: each two-arm match checks one plain class arm (or OR of plain class arms) that terminates or is unguarded `pass`, followed by an unguarded `case _:` fallback without `assert_never`. Zero false positives; zero SARJ080 conflicts and zero parse errors after applying all 129 suggestions, and a second pass finds 0. Two blind readers in opposite randomized order compared 18 production rewrites and unanimously preferred `if isinstance(...)` on 18 of 18. Eleven findings in this repository are cleaned in the same change.",
+      "outcome": "Introduce at WARNING with a suggested edit. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/typescript/no-null-and-undefined-comparison",
       "family": "typescript",
       "ruleId": "no-null-and-undefined-comparison",
       "state": "pending",
       "evidence": "Run on every tracked TypeScript and JavaScript file of three consumer repositories: 88 findings (70, 8 and 10), all read: each compares the same plain local identifier strictly to both null and undefined in an adjacent || or && pair. An independent syntax scanner finds 82 of them (the other 6 are additional pairs inside multi-term chains or .mjs files). Zero false positives; member accesses, shadowed undefined bindings, and document.all/HTMLAllCollection values stay silent. Applying the autofixer across all 88 consumer sites plus 54 sites in this repository leaves 0 findings and is idempotent on a second pass.",
       "outcome": "Introduce at WARNING with a safe autofix for local bindings. Evaluate error promotion after consumers and this repository are clean."
+    },
+    {
+      "task": "rule-audit/typescript/no-busy-label-in-closing-action",
+      "family": "typescript",
+      "ruleId": "no-busy-label-in-closing-action",
+      "state": "pending",
+      "evidence": "Run on every tracked TypeScript and TSX file of three consumer repositories (4,332 files total): 5 findings (5, 0 and 0) on current branches and 12 findings on an earlier snapshot, all inspected: every match is an AlertDialogAction whose disabled prop and conditional label or indicator share the same pending flag without calling preventDefault(). Zero false positives across all three repositories and zero findings after converting those dialogs to controlled buttons.",
+      "outcome": "Introduce at WARNING with no autofix because dialog close timing and error handling belong to the component. Evaluate error promotion after consumers are clean."
     }
   ]
 }

@@ -798,11 +798,9 @@ def _none_subject(test: ast.expr) -> str | None:
 def _attribute_root(node: ast.expr) -> ast.Name | None:
     while isinstance(node, ast.Attribute):
         node = node.value
-    match node:
-        case ast.Name():
-            return node
-        case _:
-            return None
+    if isinstance(node, ast.Name):
+        return node
+    return None
 
 
 def _chain(node: ast.If) -> Iterator[ast.If]:

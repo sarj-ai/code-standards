@@ -398,21 +398,20 @@ def _own(scope: _Scope) -> list[ast.AST]:
     pending: list[ast.AST] = list(scope.body)
     while pending:
         node = pending.pop()
-        match node:
-            case (
-                ast.FunctionDef()
-                | ast.AsyncFunctionDef()
-                | ast.ClassDef()
-                | ast.Lambda()
-                | ast.ListComp()
-                | ast.SetComp()
-                | ast.DictComp()
-                | ast.GeneratorExp()
-            ):
-                continue
-            case _:
-                found.append(node)
-                pending.extend(child_nodes(node))
+        if isinstance(
+            node,
+            ast.FunctionDef
+            | ast.AsyncFunctionDef
+            | ast.ClassDef
+            | ast.Lambda
+            | ast.ListComp
+            | ast.SetComp
+            | ast.DictComp
+            | ast.GeneratorExp,
+        ):
+            continue
+        found.append(node)
+        pending.extend(child_nodes(node))
     return found
 
 

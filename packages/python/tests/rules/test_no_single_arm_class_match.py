@@ -32,7 +32,6 @@ CASES = (
     _case(
         "plain-class-single-arm-no-wildcard",
         "    match value:\n        case FallbackAdapter():\n            wire(value)\n",
-        ExpectedOutcome.MATCH,
     ),
     _case(
         "class-or-with-wildcard-pass",
@@ -129,9 +128,9 @@ def test_documented_examples() -> None:
             id="simple-name-wildcard-pass",
         ),
         pytest.param(
-            "    match value.adapter:\n        case FallbackAdapter():\n            wire(value.adapter)\n",
+            "    match value.adapter:\n        case FallbackAdapter():\n            wire(value.adapter)\n        case _:\n            pass\n",
             "    if isinstance(value.adapter, FallbackAdapter):\n        wire(value.adapter)\n",
-            id="attribute-chain-no-wildcard",
+            id="attribute-chain",
         ),
         pytest.param(
             "    match value:\n        case FunctionTool() | RawFunctionTool():\n            use(value)\n        case _:\n            pass\n",
@@ -159,7 +158,7 @@ def test_documented_examples() -> None:
             id="multiline-case-pattern-dedented",
         ),
         pytest.param(
-            "    match greeting := 'مرحبا café':\n        case (\n            str()\n        ):\n            wire(greeting)\n",
+            "    match greeting := 'مرحبا café':\n        case (\n            str()\n        ):\n            wire(greeting)\n        case _:\n            pass\n",
             "    greeting = 'مرحبا café'\n    if isinstance(greeting, str):\n        wire(greeting)\n",
             id="non-ascii-walrus-multiline-case",
         ),
@@ -222,9 +221,12 @@ def test_reports_without_a_suggestion(subtests: pytest.Subtests) -> None:
         ),
         (
             "multiline-guard-inline-body",
-            "    match value:\n        case FallbackAdapter() if (\n            value.ready\n        ): wire(value)\n",
+            "    match value:\n        case FallbackAdapter() if (\n            value.ready\n        ): wire(value)\n        case _:\n            pass\n",
         ),
-        ("no-final-newline", "    match value:\n        case FallbackAdapter():\n            wire(value)"),
+        (
+            "no-final-newline",
+            "    match value:\n        case FallbackAdapter():\n            wire(value)\n        case _:\n            pass",
+        ),
     ]:
         with subtests.test(case):
             (finding,) = NoSingleArmClassMatch().check(_PATH, _function(body))

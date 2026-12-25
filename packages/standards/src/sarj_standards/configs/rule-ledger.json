@@ -231,6 +231,7 @@
       "no-shallow-record-type-guard",
       "no-shared-mutable-default",
       "no-single-arm-class-match",
+      "no-single-class-wildcard-match",
       "no-singleton-store-call-in-loop",
       "no-slash-collection-root-under-prefix",
       "no-sql-absence-sentinel",
@@ -575,6 +576,7 @@
       "no-boolean-state-soup",
       "no-broad-return-type",
       "no-browser-blocking-dialogs",
+      "no-busy-label-in-closing-action",
       "no-client-server-action-error-inspection",
       "no-client-side-data-fetching",
       "no-comment-cruft",
@@ -1292,7 +1294,8 @@
       "SARJ805",
       "SARJ806",
       "SARJ807",
-      "SARJ808"
+      "SARJ808",
+      "SARJ809"
     ],
     "sql": [
       "SARJ101",

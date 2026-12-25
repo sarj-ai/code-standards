@@ -1039,6 +1039,9 @@
     "@sarj/no-null-and-undefined-comparison": {
       "level": "warn"
     },
+    "@sarj/no-busy-label-in-closing-action": {
+      "level": "warn"
+    },
     "@sarj/no-overlapping-state-reset-timer": {
       "level": "error"
     },
