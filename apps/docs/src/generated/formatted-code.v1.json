@@ -2426,6 +2426,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-silent-prefix-removal": {
+      "sourceSha256": "794313872664b7c939f2d610a6389b571932f2c91b337937a8708cb88e5a95b2",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  host = replace(var.api_url, \"https://\", \"\")\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "host-from-url",
+          "outcome": "reject",
+          "scenarioId": "host",
+          "title": "An http:// address would be used as the host name"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  host = regex(\"^https://(.+)$\", var.api_url)[0]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "matched-host",
+          "outcome": "accept",
+          "scenarioId": "host",
+          "title": "The plan fails when the address has another scheme"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  dataset = module.logs.dataset_name\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "module-short-name",
+          "outcome": "accept",
+          "scenarioId": "module",
+          "title": "The module returns the short name too"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  dataset = trimprefix(module.logs.dataset, \"projects/${var.project}/datasets/\")\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "undone-module-name",
+          "outcome": "reject",
+          "scenarioId": "module",
+          "title": "The caller takes apart a name that the module built"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-string-absence-sentinel": {
       "sourceSha256": "ead6ac021e1cecd1fc92153bd41e709c9ef15cbc4f0198ce9046fd362f4fe401",
       "examples": [

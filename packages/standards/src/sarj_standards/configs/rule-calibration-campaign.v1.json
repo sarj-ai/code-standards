@@ -99,6 +99,14 @@
       "outcome": "Introduce at WARNING without autofix: only the author knows which resource needs the order."
     },
     {
+      "task": "rule-audit/iac/no-silent-prefix-removal",
+      "family": "iac",
+      "ruleId": "no-silent-prefix-removal",
+      "state": "pending",
+      "evidence": "Seeded from uptime checks and environment values that cut https:// or a dataset path off with replace() and trimprefix(), which return the text unchanged when the prefix is missing. On three consumer heads (794 Terraform files) SARJ273 reports 7 calls in 5 files; each was read and all expect the prefix. The fixes return the same text. Labeled near misses: character mapping, trimsuffix(), member prefixes, short name prefixes, regex searches and calls guarded by startswith().",
+      "outcome": "Introduce at WARNING without autofix: the right fix is sometimes an output of the module that built the text."
+    },
+    {
       "task": "rule-audit/iac/require-cloud-run-service-settings",
       "family": "iac",
       "ruleId": "require-cloud-run-service-settings",

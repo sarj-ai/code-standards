@@ -512,6 +512,7 @@
       "no-reserved-serverless-env-name",
       "no-restated-comment",
       "no-retest-on-long-promql-lookback",
+      "no-silent-prefix-removal",
       "no-string-absence-sentinel",
       "no-terraform-comments",
       "no-terraform-data-condition",
@@ -1406,7 +1407,8 @@
       "SARJ269",
       "SARJ270",
       "SARJ271",
-      "SARJ272"
+      "SARJ272",
+      "SARJ273"
     ],
     "text": [
       "SARJ300",

@@ -38,6 +38,7 @@ from sarj_iac_lint.rules.no_replace_on_file import NoReplaceOnFile
 from sarj_iac_lint.rules.no_reserved_serverless_env_name import NoReservedServerlessEnvName
 from sarj_iac_lint.rules.no_restated_comment import NoRestatedComment
 from sarj_iac_lint.rules.no_retest_on_long_promql_lookback import NoRetestOnLongPromqlLookback
+from sarj_iac_lint.rules.no_silent_prefix_removal import NoSilentPrefixRemoval
 from sarj_iac_lint.rules.no_string_absence_sentinel import NoStringAbsenceSentinel
 from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
 from sarj_iac_lint.rules.no_terraform_data_condition import NoTerraformDataCondition
@@ -146,6 +147,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         RequireLogMetricReference.id: RequireLogMetricReference,
         RequireCloudRunServiceSettings.id: RequireCloudRunServiceSettings,
         NoEscapedJson.id: NoEscapedJson,
+        NoSilentPrefixRemoval.id: NoSilentPrefixRemoval,
         NoIgnoredRenderedFile.id: NoIgnoredRenderedFile,
         NoCloudArmorCaptureGroup.id: NoCloudArmorCaptureGroup,
         WorkloadIdentityDisplayNameLength.id: WorkloadIdentityDisplayNameLength,
