@@ -4176,7 +4176,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-uptime-check-create-first": {
-      "sourceSha256": "1282a869b98efcb5b23b59edf4f56fa6b04c1a9420d7c2313ecb921de6f6913e",
+      "sourceSha256": "f24ac0b50643259fd9ae8688fa5080f599f0d50dd8f7ef5e57877d2995c3361a",
       "examples": [
         {
           "expectedCount": 0,

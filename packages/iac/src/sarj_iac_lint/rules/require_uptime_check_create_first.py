@@ -28,9 +28,10 @@ _CHECK = "google_monitoring_uptime_check_config"
 _ALERT = "google_monitoring_alert_policy"
 _LOCAL: Final[re.Pattern[str]] = re.compile(r"(?<![\w.-])local\.[A-Za-z_][\w-]*")
 _ID = r"\.\s*(?:uptime_check_id|id|name)\b"
+_INDEX = r"\[(?:[^\[\]]|\[[^\[\]]*\])*\]"
 _HAS_ID: Final[re.Pattern[str]] = re.compile(_ID)
 _READ: Final[re.Pattern[str]] = re.compile(
-    rf"(?<![\w.-])(?P<address>{_CHECK}\.[A-Za-z_][\w-]*)(?:\s*\[[^\]]*\])?(?:(?={_ID})|(?!\s*\.|[\w-]))"
+    rf"(?<![\w.-])(?P<address>{_CHECK}\.[A-Za-z_][\w-]*)(?:\s*{_INDEX})?(?:(?={_ID})|(?!\s*[.\[]|[\w-]))"
 )
 
 
@@ -69,7 +70,8 @@ class RequireUptimeCheckCreateFirst(Rule):
         limitations=(
             "Only checks whose id, name or uptime_check_id is read in the conditions of an alert policy of the same module directory.",
             "Locals are followed as a whole: reading one key of a map counts as reading every key.",
-            "An alert policy with a literal count = 0 doesn't count.",
+            "An alert policy with a literal count = 0 doesn't count, nor one with create_before_destroy, which passes it on to the check.",
+            "Not seen: an ID read through each.value, the iterator of a dynamic block or a local that holds the whole check.",
             "Terraform passes the setting on to every resource the check depends on, so look at what the host comes from first.",
             "A resource with a fixed name that gets the setting this way can no longer be replaced in one apply.",
             "Modules with an override file and .tf.json files are not checked.",
@@ -135,14 +137,14 @@ def _alerts_by_check(module: Sequence[Block]) -> Mapping[str, str]:
     return {
         address: ".".join(block.labels)
         for block in module
-        if _is_resource(block, _ALERT) and _text(block.attribute("count")) != "0"
+        if _is_resource(block, _ALERT) and _text(block.attribute("count")) != "0" and not _creates_first(block)
         for address in _reads(block, local_values)
     }
 
 
 def _creates_first(block: Block) -> bool:
     lifecycle = block.child("lifecycle")
-    return lifecycle is not None and _text(lifecycle.attribute("create_before_destroy")) == "true"
+    return lifecycle is not None and _text(lifecycle.attribute("create_before_destroy")).strip('()"') == "true"
 
 
 def _reads(block: Block, local_values: Mapping[str, str]) -> frozenset[str]:
