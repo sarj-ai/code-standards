@@ -133,8 +133,10 @@ def _classes_can_be_joined(pattern: ast.pattern, context: PythonFileContext) -> 
 def _fallback_meets_what_follows(edit: ClassMatchEdit, parent: ast.AST | None, context: PythonFileContext) -> bool:
     if not edit.rest:
         return False
-    if _enclosing_function(edit.statement, context) is None or any(
-        isinstance(item, (*_DEFINITIONS, ast.Import, ast.ImportFrom)) for item in edit.rest
+    if (
+        _enclosing_function(edit.statement, context) is None
+        or any(isinstance(item, (*_DEFINITIONS, ast.Import, ast.ImportFrom)) for item in edit.rest)
+        or (isinstance(edit.rest[-1], _EXITS) and _ends_a_body_with_an_else(edit.statement, parent))
     ):
         return True
     following = _following(edit.statement, parent)
@@ -149,6 +151,10 @@ def _fallback_meets_what_follows(edit: ClassMatchEdit, parent: ast.AST | None, c
         return isinstance(following[0], ast.Expr)
     bound = {node.id for node in walk(last) if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Store)}
     return not bound or any(isinstance(node, ast.Name) and node.id in bound for node in walk(following[0]))
+
+
+def _ends_a_body_with_an_else(statement: ast.stmt, parent: ast.AST | None) -> bool:
+    return isinstance(parent, ast.If) and bool(parent.orelse) and parent.body[-1] is statement
 
 
 def _following(statement: ast.stmt, parent: ast.AST | None) -> list[ast.stmt]:
