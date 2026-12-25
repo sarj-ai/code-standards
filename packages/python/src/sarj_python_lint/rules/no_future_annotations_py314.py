@@ -40,6 +40,7 @@ _ANNOTATION_INTROSPECTION_NAMES: Final = frozenset(
 )
 _ANNOTATION_READERS: Final = _ANNOTATION_INTROSPECTION_NAMES | {
     "Signature",
+    "__annotate__",
     "__dataclass_fields__",
     "annotation",
     "annotations",
@@ -104,7 +105,7 @@ class NoFutureAnnotationsPy314(Rule):
                 "`if TYPE_CHECKING:` block, references `annotations`, `__annotations__`, `get_type_hints`, "
                 "`get_annotations`, or `annotationlib`, imports `signature`, `Signature` or `getfullargspec` from "
                 "`inspect` or `fields` from `dataclasses`, uses any attribute with one of those names or named "
-                "`annotation`, `return_annotation` or `__dataclass_fields__`, would promote a following string literal into `__doc__`, "
+                "`annotation`, `return_annotation`, `annotations`, `__annotate__` or `__dataclass_fields__`, would promote a following string literal into `__doc__`, "
                 "or uses any annotation identifier that is not an unshadowed builtin, an unshadowed enclosing PEP 695 "
                 "type parameter, or unconditionally bound at module top-level on an earlier line."
             ),

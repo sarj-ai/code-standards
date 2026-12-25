@@ -359,7 +359,9 @@ def test_code_that_reads_annotations_as_values_keeps_the_import(py314_module: Pa
         "from inspect import signature\ndef names(x: int) -> None:\n    print(signature(names))\n",
         "def names(parameter: object) -> None:\n    print(parameter.annotation)\n",
         "def names(found: object) -> None:\n    print(found.return_annotation)\n",
-        "import inspect\ndef names(x: int) -> None:\n    print(inspect.getfullargspec(names).annotations)\n",
+        "import inspect\ndef names(x: int) -> None:\n    print(inspect.getfullargspec(names))\n",
+        "def names(found: object) -> None:\n    print(found.annotations)\n",
+        "def names(found: int) -> None:\n    print(names.__annotate__(1))\n",
         "from inspect import Signature\ndef names(x: int) -> None:\n    print(Signature.from_callable(names))\n",
         "def names(record: object) -> None:\n    print(record.__dataclass_fields__)\n",
     ):

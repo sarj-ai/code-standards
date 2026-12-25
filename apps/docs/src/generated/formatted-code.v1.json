@@ -26699,7 +26699,7 @@
       "optionsSchemaSource": null
     },
     "python:no-future-annotations-py314": {
-      "sourceSha256": "850ecf8b1b86986544ce62d63d362c5bc74d64c71a90008e1d48b4dafd7f9630",
+      "sourceSha256": "8cbbb946dc9913a7ee46d6adc4b211cc3a7c48dd5c540723cacdc3b34d19aed3",
       "examples": [
         {
           "expectedCount": 1,
