@@ -63,10 +63,10 @@ class NoRedundantLiteralDescription(Rule):
             "examples, deprecation, or rationale not encoded by the field type."
         ),
         category=RuleCategory.MAINTAINABILITY,
-        autofix=AutofixPolicy.SAFE,
+        autofix=AutofixPolicy.NONE,
         aliases=("no-redundant-literal-description",),
         limitations=(
-            "Safe fixes apply only to a comment-free, error-level inert Field call. They remove the description when all of it repeats the domain, or only the closing sentence that does; any other surrounding text is left for review.",
+            "Nothing is removed automatically, because the description is part of the JSON Schema that API clients and language models read.",
             "Only direct fields on classes with a direct BaseModel base are inspected.",
             "Domains are resolved only from direct string Literals and static Literal aliases or string-valued Enums in the same module.",
             "Descriptions are reported only when a narrow clause repeats the complete domain without mapping or rationale.",
@@ -103,24 +103,6 @@ class NoRedundantLiteralDescription(Rule):
                 focus_path="app/models.py",
                 expected_count=0,
                 public=True,
-            ),
-            "safe-autofix-subset": RuleExample(
-                title="A proven subset has a convergent automatic fix",
-                outcome=ExampleOutcome.MATCH,
-                files={
-                    "app/service.py": "from typing import Literal\n"
-                    "from pydantic import BaseModel, Field\n"
-                    "class Request(BaseModel):\n"
-                    "    mode: Literal['one', 'two'] = Field(description=\"Must be 'one' or 'two'.\")\n"
-                },
-                fixed_files={
-                    "app/service.py": "from typing import Literal\n"
-                    "from pydantic import BaseModel, Field\n"
-                    "class Request(BaseModel):\n"
-                    "    mode: Literal['one', 'two'] = Field()\n"
-                },
-                focus_path="app/service.py",
-                expected_count=1,
             ),
         },
     )
@@ -376,11 +358,6 @@ def _closed_union_domain(
             return None
         values.update(domain)
     return frozenset(values)
-
-
-def domain_clause_start(description: str) -> int | None:
-    match = _DOMAIN_CLAUSE.search(description)
-    return None if match is None else match.start()
 
 
 def _requires_domain(description: str, domain: frozenset[str]) -> bool:

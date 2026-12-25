@@ -355,19 +355,14 @@ def test_keeps_lists_that_differ_from_the_domain(description: str) -> None:
     assert _check(source) == []
 
 
-@pytest.mark.parametrize(
-    ("description", "fixed"),
-    [
-        ("How the customer is reached. Must be 'call' or 'chat'.", "How the customer is reached."),
-        ("Retry channel, must be 'call' or 'chat'", "Retry channel, must be 'call' or 'chat'"),
-    ],
-)
-def test_autofix_keeps_text_outside_the_domain_sentence(description: str, fixed: str) -> None:
-    source = (
-        "from typing import Literal\nfrom pydantic import BaseModel, Field\nclass Request(BaseModel):\n"
-        "    kind: Literal['call', 'chat'] = Field(description={!r})\n"
-    )
+def test_published_descriptions_are_not_edited_automatically(subtests: pytest.Subtests) -> None:
     path = Path("app/models.py")
-    result = fix_source(path, source.format(description), rule_ids=[NoRedundantLiteralDescription.id])
-    assert result == source.format(fixed)
-    assert fix_source(path, result, rule_ids=[NoRedundantLiteralDescription.id]) == result
+    for description in ("Must be 'call' or 'chat'.", "How the customer is reached. Must be 'call' or 'chat'."):
+        with subtests.test(description):
+            source = (
+                "from typing import Literal\nfrom pydantic import BaseModel, Field\nclass Request(BaseModel):\n"
+                f"    kind: Literal['call', 'chat'] = Field(description={description!r})\n"
+            )
+            (finding,) = NoRedundantLiteralDescription().check(path, source)
+            assert (finding.severity, finding.fixes) == (Severity.ERROR, ())
+            assert fix_source(path, source, rule_ids=[NoRedundantLiteralDescription.id]) == source

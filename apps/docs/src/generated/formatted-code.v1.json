@@ -31034,7 +31034,7 @@
       "optionsSchemaSource": null
     },
     "python:no-restated-closed-domain-description": {
-      "sourceSha256": "d803b7b332c91e8819b92181681863bcd155698c2968a8ed52a681a2c35d6f62",
+      "sourceSha256": "028c75451f21da93a5702bb9cc6326e7f768838aadb7d5032e5b13fe5e443862",
       "examples": [
         {
           "expectedCount": 0,
@@ -35243,7 +35243,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-frozen-dataclass": {
-      "sourceSha256": "19105e43c6e59aee8c4b831bd1472d79c40c6f476b431efdd876e7c6c707145d",
+      "sourceSha256": "483ee53ef3012f51f028a206f32dac94ae6fca2ce09fe3a7fffe69b514cf4fc9",
       "examples": [
         {
           "expectedCount": 0,
@@ -35268,12 +35268,7 @@
               "source": "from dataclasses import dataclass\n\n\n@dataclass(eq=False)\nclass _CallMedia:\n    audio_input_enabled: bool\n    audio_output_enabled: bool\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "media/__init__.py",
-              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True, eq=False)\nclass _CallMedia:\n    audio_input_enabled: bool\n    audio_output_enabled: bool\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "media/__init__.py",
           "id": "mutable-media-configuration",
           "outcome": "reject",
@@ -39809,7 +39804,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-typed-settings-field": {
-      "sourceSha256": "7af28384408476ed1f46e008b96ea94ba9575db1806e735d16c96414715b9b78",
+      "sourceSha256": "64d1d1fa2eff41d6c837cdd62fedf6c1bc155892b837bda2086805fdc4068a90",
       "examples": [
         {
           "expectedCount": 1,
@@ -41280,7 +41275,7 @@
       "optionsSchemaSource": null
     },
     "python:require-exp-on-jwt-decode": {
-      "sourceSha256": "df6ad5daadc199e9ce1727a5b22c6ba5a718f35f1b37a06eccd8167297eb7732",
+      "sourceSha256": "623d36603ec79475df4c6ed9fc9f20993445dd04e3212b9dffdb308b25c92647",
       "examples": [
         {
           "expectedCount": 1,
@@ -41376,7 +41371,7 @@
       "optionsSchemaSource": null
     },
     "python:require-explicit-frozen-settings-model": {
-      "sourceSha256": "172bcf53048900508c82361cff2cad1667e3434f1ae26ca267ad037464a96fc8",
+      "sourceSha256": "047e65cc7d7010156a65fa68594b899fef9c84866d88d4f563fd9ec2ad91bd7b",
       "examples": [
         {
           "expectedCount": 0,
@@ -41478,7 +41473,7 @@
       "optionsSchemaSource": null
     },
     "python:require-explicit-pydantic-model-config": {
-      "sourceSha256": "9a1509d357bc8941fa51545273de5758745db6a9010c274e2c833745b519d573",
+      "sourceSha256": "d490648d5f5a85b1951a5cfdc85b2da7c55014772b573fa6cbbb50704b25ecc4",
       "examples": [
         {
           "expectedCount": 0,

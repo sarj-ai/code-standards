@@ -50,6 +50,7 @@ _FIELD_NAMES = frozenset({"pydantic.Field", "pydantic.fields.Field"})
 _FIELD_VALIDATOR_ARGUMENT_COUNT = 2
 _GUARD_AND_RETURN_STATEMENTS = 2
 _NUMERIC_BOUNDS = frozenset({"gt", "ge", "lt", "le"})
+_SCHEMA_CHANGING_OPTIONS = frozenset({"allow_inf_nan", "decimal_places", "max_digits"})
 _COUNT_TOKENS = frozenset({"count", "length", "size", "attempt", "attempts", "page", "limit"})
 _COUNT_DOMAIN_TOKENS = _COUNT_TOKENS | frozenset(
     {
@@ -237,7 +238,7 @@ class PreferTypedSettingsField(ProjectRule):
             "An unbounded int is also an error in a model, dataclass, NamedTuple or TypedDict when its name denotes a count, ends in number or a count participle such as completed, has an unambiguous magnitude unit, or defaults to the integer literal 0. Signed and identifier names, duration roles, instant units, and negative defaults are excluded. Other numeric and token-default advice is a warning.",
             "An unbounded int or float on a BaseSettings class is an error when its name has an interval, timeout, ttl, port, retry, retries or limit token; interval, timeout and ttl names are also offered timedelta.",
             "An unbounded float on a dataclass, NamedTuple or TypedDict receives a warning for an unambiguous magnitude suffix such as ms or seconds. Names identifying an instant, a duration role or a signed value keep their existing treatment.",
-            "Safe rewrites require a reachable standard Pydantic type and a matching gt=0 or ge=0 bound. Integer Field(ge=1) stays reported for manual review because PositiveInt changes its JSON Schema keyword and validation error type. The fix preserves comments and a use of each affected import. Additional Annotated metadata or Field calls require manual review because their order can affect validation.",
+            "Safe rewrites require a reachable standard Pydantic type and a matching gt=0 or ge=0 bound. A float bound such as ge=0.0 stays, because the type writes 0 in the JSON Schema, and so does a Field on a union with a member other than None, because its bound also covers that member. Annotated[int | None, Field(ge=0)] and bounds beside allow_inf_nan, max_digits or decimal_places stay too. Integer Field(ge=1) stays reported for manual review because PositiveInt changes its JSON Schema keyword and validation error type. The fix preserves comments and a use of each affected import. Additional Annotated metadata or Field calls require manual review because their order can affect validation.",
             "On a module-level stdlib dataclass, NamedTuple or TypedDict the numeric advice carries a suggestion, never applied by a bulk fix, that names NonNegativeInt or NonNegativeFloat when the module imports Pydantic unconditionally above the record and has no wildcard import. The author confirms that the value is never negative and that no Pydantic model or adapter validates the record.",
             "Outside Pydantic a NonNegativeInt annotation is not enforced at run time: on a dataclass, NamedTuple or TypedDict it documents the domain and lets a later Pydantic boundary reuse it. Converting those records to Pydantic dataclasses is not suggested.",
             "Bare integer function parameters, returns and annotated attributes receive warning-only domain advice when name parts denote a duration, lifetime, expiry, timeout, retry count or size, or the name starts with n_ or num_. Duration names are offered timedelta; count and size names such as length are offered only an integer domain, not timedelta. Signed names such as delta, diff, change, adjustment or offset, and dunder methods, are excluded. Existing bounds (including native FastAPI parameter bounds), nominal types, protocol literals and negative parameter defaults are retained. Collected pytest test functions retain primitive annotations so invalid-value parametrizations remain expressible. Function annotations document the domain without adding runtime validation; no automatic fix selects a sign or unit.",
@@ -747,7 +748,9 @@ def _settings_fields(
                 code,
                 f"Declare this model field with {advice.domain}; preserve aliases, optionality, environment parsing and the accepted value domain.",
                 severity=advice.severity,
-                fixes=_bound_fix(field, advice.bound, facts) if advice.bound is not None else (),
+                fixes=_bound_fix(field, advice.bound, facts)
+                if advice.bound is not None and _bounds_only_the_scalar(field, advice.bound, contracts)
+                else (),
             )
 
 
@@ -866,8 +869,10 @@ def _lower_bound_type(keyword: ast.keyword, suffix: str) -> str | None:
 
 def _bound_fix(owner: ast.stmt, bound: _ManualBound, facts: AnnotationOrigins) -> tuple[Fix, ...]:
     context = facts.context
-    if _numeric_literal(bound.keyword.value) != 0 or any(
-        item.expression is not bound.call for item in bound.scalar.metadata
+    if (
+        not _is_integer_zero(bound.keyword.value)
+        or any(item.expression is not bound.call for item in bound.scalar.metadata)
+        or any(keyword.arg in _SCHEMA_CHANGING_OPTIONS for keyword in bound.call.keywords)
     ):
         return ()
     if isinstance(owner, ast.AnnAssign) and any(call is not bound.call for call in _field_calls(owner, facts, context)):
@@ -888,6 +893,17 @@ def _bound_fix(owner: ast.stmt, bound: _ManualBound, facts: AnnotationOrigins) -
     if any(comments.intersection(range(edit.start_line, edit.end_line + 1)) for fix in fixes for edit in fix.edits):
         return ()
     return fixes
+
+
+def _is_integer_zero(value: ast.expr) -> bool:
+    return isinstance(value, ast.Constant) and type(value.value) is int and value.value == 0
+
+
+def _bounds_only_the_scalar(field: ast.AnnAssign, bound: _ManualBound, contracts: DeclaredContracts) -> bool:
+    container = contracts.context.parents.get(bound.call)
+    return (isinstance(container, ast.Tuple) and container.elts[0] is bound.scalar.node) or len(
+        scalar_members(field.annotation, contracts.unit, contracts.project)
+    ) == 1
 
 
 def _plain_field_default(annotation: ast.expr, call: ast.Call, lines: Sequence[str]) -> bool:
