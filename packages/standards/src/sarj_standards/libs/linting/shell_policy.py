@@ -13,7 +13,8 @@ SHELLCHECK_ARGS: Final = (
         "--enable=avoid-negated-conditions,avoid-nullary-conditions,check-extra-masked-returns,check-set-e-suppressed,"
         "deprecate-which,quote-safe-variables,useless-use-of-cat"
     ),
-    "--severity=info",
+    "--severity=style",
+    "--exclude=SC2001",
     "--source-path=SCRIPTDIR",
     "--format=json1",
 )
