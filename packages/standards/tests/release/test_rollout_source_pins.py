@@ -100,3 +100,26 @@ def test_a_python_script_without_a_provable_pin_stays_protected(
     assert expected == {}
     with pytest.raises(rollout.RolloutError, match=r"protected paths: scripts/project\.py"):
         rollout.reject_unsafe_diff((_RELATIVE,), allowed_source_paths=frozenset(expected))
+
+
+def test_only_scripts_the_update_plans_to_change_can_prove_a_pin(consumer: _Consumer) -> None:
+    unplanned = consumer.repo / "src" / "deps.py"
+    unplanned.parent.mkdir()
+    unplanned.write_text(_BASE, encoding="utf-8")
+    consumer.commit()
+
+    pin_scripts = rollout.planned_pin_scripts(consumer.repo)
+
+    assert pin_scripts == {_RELATIVE}
+    assert rollout.provable_pin_paths(
+        ("bootstrap.sh", _RELATIVE, "src/deps.py"), pin_scripts=pin_scripts, retired_paths=frozenset()
+    ) == ("bootstrap.sh", _RELATIVE)
+
+
+def test_a_script_with_a_retired_suppression_keeps_its_own_proof() -> None:
+    assert (
+        rollout.provable_pin_paths(
+            (_RELATIVE,), pin_scripts=frozenset({_RELATIVE}), retired_paths=frozenset({_RELATIVE})
+        )
+        == ()
+    )

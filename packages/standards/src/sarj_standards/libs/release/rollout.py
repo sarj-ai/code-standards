@@ -2523,6 +2523,7 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
             unauthenticated_environment(),
         )
         pin_workflow_paths = allowed_rollout_workflows(repo)
+        pin_scripts = planned_pin_scripts(repo)
         allowed_paths = managed_rollout_paths(repo, pin_workflow_paths)
         retired_rewrites = _require_success(_expected_retirement_rewrites(repo, allowed_paths, version))
         migration = expected_typescript_migration(repo, allowed_paths, target_version=version)
@@ -2627,7 +2628,7 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
         retired_paths = _require_success(_validate_rollout_retirements(repo, retired_rewrites))
         directive_paths = _require_success(validate_rollout_directives(repo, directive_rewrites, runner))
         migration_paths = validate_typescript_migration(repo, migration_postimages, directive_rewrites, deletions)
-        pin_paths = sorted(set(worktree_paths) - retired_paths)
+        pin_paths = provable_pin_paths(worktree_paths, pin_scripts=pin_scripts, retired_paths=retired_paths)
         native_pin_rewrites = native_bootstrap_rewrites(repo, base_sha, pin_paths, runner, version=version)
         native_paths = _require_success(validate_rollout_native_pins(repo, native_pin_rewrites, runner))
         retired_baselines = frozenset(
@@ -4113,6 +4114,22 @@ def allowed_rollout_workflows(repo: Path) -> frozenset[str]:
         for update in adoption_doctor.plan_version_pin_updates(repo)
         if (relative := update.path.relative_to(repo).as_posix()).startswith(".github/workflows/")
         and relative != COMMIT_POLICY_WORKFLOW_PATH
+    )
+
+
+def planned_pin_scripts(repo: Path) -> frozenset[str]:
+    return frozenset(
+        update.path.relative_to(repo).as_posix()
+        for update in adoption_doctor.plan_version_pin_updates(repo)
+        if update.path.suffix == ".py"
+    )
+
+
+def provable_pin_paths(
+    paths: Sequence[str], *, pin_scripts: frozenset[str], retired_paths: frozenset[str]
+) -> tuple[str, ...]:
+    return tuple(
+        path for path in paths if path not in retired_paths and (Path(path).suffix != ".py" or path in pin_scripts)
     )
 
 
