@@ -36405,7 +36405,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-model-validate-json": {
-      "sourceSha256": "26a53a4c90d3dcd17738ccdceb73134da47909fb3451bf249a480b200d364242",
+      "sourceSha256": "3279a32a1741639afeefa25f4a267843de7f35c2490ef216ec1cced91aa541bb",
       "examples": [
         {
           "expectedCount": 1,
@@ -36415,12 +36415,7 @@
               "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef encode_event(event: EventPayload) -> str:\n    return json.dumps(event.model_dump(mode=\"json\"))\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "app/events.py",
-              "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef encode_event(event: EventPayload) -> str:\n    return event.model_dump_json()\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "app/events.py",
           "id": "json-dumps-model-dump",
           "outcome": "reject",
@@ -36465,12 +36460,7 @@
               "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef parse_event(raw: str) -> EventPayload:\n    return EventPayload.model_validate(json.loads(raw))\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "app/events.py",
-              "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef parse_event(raw: str) -> EventPayload:\n    return EventPayload.model_validate_json(raw)\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "app/events.py",
           "id": "model-validate-json-loads",
           "outcome": "reject",
