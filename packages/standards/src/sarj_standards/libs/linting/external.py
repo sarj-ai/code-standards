@@ -2296,6 +2296,10 @@ def _invoke_shellcheck(
     )
 
 
+def shellcheck_runs(root: Path) -> bool:
+    return _shellcheck_version_issue(root) is None
+
+
 def _shellcheck_version_issue(root: Path, *, runner: ProcessExecutor = DEFAULT_EXECUTOR) -> ExecutionIssue | None:
     try:
         output = runner.run(process_request(("shellcheck", "--version"), cwd=root, timeout_seconds=5))

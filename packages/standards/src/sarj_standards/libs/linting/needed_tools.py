@@ -103,7 +103,7 @@ def _native_tools(
     shell_files = frozenset(shells)
     embedded = tuple(path for path in grouped.text if path not in shell_files)
     for name, direct in (
-        ("shellcheck", bool(grouped.shellcheck)),
+        ("shellcheck", bool(grouped.shellcheck) and not external.shellcheck_runs(root)),
         ("shfmt", bool(shell_format.selected_sources(root, shells))),
     ):
         if (
