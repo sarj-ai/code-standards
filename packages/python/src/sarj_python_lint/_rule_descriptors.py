@@ -1513,7 +1513,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_swallowed_exception",
         class_name="NoSwallowedException",
         code="SARJ597",
-        description="Surface caught operational failures instead of recording them only at debug level.",
+        description="Surface caught operational failures instead of dropping them or recording them only at debug level.",
         aliases=(),
         enabled_by_default=True,
     ),

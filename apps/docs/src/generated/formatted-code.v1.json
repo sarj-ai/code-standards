@@ -32076,7 +32076,7 @@
       "optionsSchemaSource": null
     },
     "python:no-swallowed-exception": {
-      "sourceSha256": "6c66b29dd6b126bf7e961d16a3dd0012f10b6662198a2a65517407691cc021e1",
+      "sourceSha256": "02449b22ca9436319f38cd8bba18caebc4c7f460db5c3b3f2c59e08b489ad5b3",
       "examples": [
         {
           "expectedCount": 1,
