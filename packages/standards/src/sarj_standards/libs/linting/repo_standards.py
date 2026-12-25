@@ -72,6 +72,16 @@ _MAX_EVENT_BYTES = 1024 * 1024
 _GIT_READ_OPTIONS = ("--no-replace-objects", "--no-lazy-fetch", "--no-optional-locks")
 
 
+def is_adopted(root: Path) -> bool:
+    environment = isolated_environment()
+    try:
+        return has_committed_tree(root, environment=environment) and bool(
+            _selected_paths_present(root, (_MANIFEST, _ADOPTED), staged=False, environment=environment)
+        )
+    except OSError, ValueError, subprocess.SubprocessError:
+        return True
+
+
 def analyze(root: Path, *, staged: bool) -> ToolReport | None:
     try:
         environment = staged_environment(root) if staged else isolated_environment()

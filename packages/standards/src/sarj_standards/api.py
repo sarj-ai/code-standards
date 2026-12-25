@@ -309,6 +309,7 @@ class Standards:
         prepared_only: bool = False,
         python_type_check: bool = True,
         typescript: bool = True,
+        repository_wide: bool = True,
     ) -> AnalysisReport:
         try:
             normalized_paths = _path_inputs(paths) if paths is not None else None
@@ -331,6 +332,7 @@ class Standards:
             prepared_only=prepared_only,
             python_type_check=python_type_check,
             typescript=typescript,
+            repository_wide=repository_wide,
         )
 
     def _analyze(
@@ -352,6 +354,7 @@ class Standards:
         prepared_only: bool,
         python_type_check: bool,
         typescript: bool,
+        repository_wide: bool,
     ) -> AnalysisReport:
         try:
             analysis_jobs(jobs)
@@ -424,7 +427,7 @@ class Standards:
                 native = _with_library_policy(
                     self.root, native, active_selected, selection_policy, python_paths=selected_groups.python
                 )
-            if rule_selection is None and normalized_mode is AnalysisMode.POLICY:
+            if repository_wide and rule_selection is None and normalized_mode is AnalysisMode.POLICY:
                 native = _with_repository_analysis(self.root, native, staged=staged, parallel=external and jobs > 1)
             prepared = _prepared_reports(self.root, adopted, prepared_devops, prepared_targets, trust=normalized_trust)
             return (*native.tools, *prepared)
@@ -449,6 +452,15 @@ class Standards:
             self.root, selected, active_selected, selected_groups, rule_selection, upstream_rules=upstream_rules
         )
         coverage.extend(_prepared_coverage(adopted, prepared_devops))
+        coverage.extend(
+            _skipped_repository_policy(
+                self.root,
+                paths,
+                repository_wide=repository_wide,
+                mode=normalized_mode,
+                rule_selection=rule_selection,
+            )
+        )
         if not external:
             combined = report_from_tools(self.root, native_analysis())
             changed_scope = _analysis_changed_scope(
@@ -519,7 +531,12 @@ class Standards:
             ),
             policy=selection_policy,
             repository=_staged_repository_group(
-                self.root, staged=staged, jobs=jobs, mode=normalized_mode, rule_selection=rule_selection
+                self.root,
+                staged=staged,
+                jobs=jobs,
+                mode=normalized_mode,
+                rule_selection=rule_selection,
+                repository_wide=repository_wide,
             ),
         )
         changed_scope = _analysis_changed_scope(
@@ -1334,9 +1351,15 @@ def _with_library_policy(
 
 
 def _staged_repository_group(
-    root: Path, *, staged: bool, jobs: int, mode: AnalysisMode, rule_selection: RuleSelection | None
+    root: Path,
+    *,
+    staged: bool,
+    jobs: int,
+    mode: AnalysisMode,
+    rule_selection: RuleSelection | None,
+    repository_wide: bool,
 ) -> Callable[[], tuple[ToolReport, ...]] | None:
-    if staged and jobs > 1 and mode is AnalysisMode.POLICY and rule_selection is None:
+    if repository_wide and staged and jobs > 1 and mode is AnalysisMode.POLICY and rule_selection is None:
         from .libs.linting import repository_process  # ruff: ignore[import-outside-top-level] -- only parallel staged checks can use repository checks that started early.
 
         return partial(_repository_reports, repository_process.staged_analysis(root))
@@ -1354,6 +1377,30 @@ def _with_repository_analysis(
 
     repository = _repository_reports(partial(analyze_repository, root, staged=staged))
     return report_from_tools(root, (*native.tools, *repository), coverage=native.coverage) if repository else native
+
+
+def _skipped_repository_policy(
+    root: Path,
+    named: Sequence[str] | None,
+    *,
+    repository_wide: bool,
+    mode: AnalysisMode,
+    rule_selection: RuleSelection | None,
+) -> tuple[CoverageNotice, ...]:
+    from .libs.linting.repo_standards import (  # ruff: ignore[import-outside-top-level] -- load libs.linting.repo_standards only when this selected operation executes.
+        is_adopted,
+    )
+
+    if (
+        repository_wide
+        or rule_selection is not None
+        or mode is not AnalysisMode.POLICY
+        or not named
+        or not is_adopted(root)
+    ):
+        return ()
+    reason = "repository policy was not checked because only files were named; name no files to check it"
+    return (CoverageNotice("repo-standards", reason, len(named), CoverageDisposition.NOT_REQUESTED),)
 
 
 def _repository_reports(analyze: Callable[[], ToolReport | None]) -> tuple[ToolReport, ...]:

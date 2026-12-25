@@ -86,7 +86,11 @@ def _paired_analysis(
     arguments.extend(paths)
     for _ in range(2):
         report = Standards(fixture.root).analyze(
-            paths or None, prepared_devops=receipts, prepared_targets=targets, prepared_only=prepared_only
+            paths or None,
+            prepared_devops=receipts,
+            prepared_targets=targets,
+            prepared_only=prepared_only,
+            repository_wide=not paths,
         )
         status = cli.main(arguments)
         output = capsys.readouterr()
