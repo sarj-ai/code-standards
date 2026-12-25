@@ -16,6 +16,14 @@ it.each([
   });
 });
 
+it("keeps the result and type of an array when .nonempty() becomes .min(1)", () => {
+  const before = z.array(z.string()).nonempty("Add a tag");
+  const after: typeof before = z.array(z.string()).min(1, "Add a tag");
+
+  expect(after.safeParse([])).toEqual(before.safeParse([]));
+  expect(after.parse(["a"])).toEqual(before.parse(["a"]));
+});
+
 ruleTester().run("no-deprecated-zod-v3-api", rule, {
   valid: [
     {
@@ -44,6 +52,13 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
         import { z } from "zod";
         const Base = z.looseObject({ id: z.string() });
         export const Extended = Base.extend({ name: z.string({ error: "Required" }) });
+      `,
+    },
+    {
+      filename: "src/legacy.ts",
+      code: `
+        import { z } from "zod/v3";
+        export const TagsSchema = z.object({ email: z.string().email(), tags: z.array(z.string()).nonempty() }).strict();
       `,
     },
     {
@@ -204,7 +219,10 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
         import { z } from "zod";
         export const TagsSchema = z.array(z.string()).nonempty();
       `,
-      output: null,
+      output: `
+        import { z } from "zod";
+        export const TagsSchema = z.array(z.string()).min(1);
+      `,
       errors: [{ messageId: "deprecatedNonempty" }],
     },
     {

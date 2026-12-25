@@ -6251,7 +6251,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-deprecated-zod-v3-api": {
-      "sourceSha256": "c3b0d88b1a5af6a79791d301d5fe0bc377d0d170c3ebacddd3f69e585ed443c5",
+      "sourceSha256": "33420ed9e45cec404e5c7dbf1c5995d7ccb6d626eccfceb5c8fab962ff1512fa",
       "examples": [
         {
           "expectedCount": 3,

@@ -73,21 +73,23 @@ export default defineRule({
   },
   createOnce(context) {
     let hasZodImport = false;
+    let hasZodV3Import = false;
     const reportedNodes = new Set<Node>();
     return {
       before() {
         hasZodImport = false;
+        hasZodV3Import = false;
         reportedNodes.clear();
         const file = { filename: context.filename, cwd: context.cwd };
         return !isTestFile(file) && !isGeneratedFile(file, context.sourceCode.text);
       },
       ImportDeclaration(node: Node) {
-        if (node.type === "ImportDeclaration" && node.importKind !== "type" && isZodModule(node.source.value)) {
-          hasZodImport = true;
-        }
+        if (node.type !== "ImportDeclaration" || node.importKind === "type") return;
+        if (isZodModule(node.source.value)) hasZodImport = true;
+        if (node.source.value === "zod/v3") hasZodV3Import = true;
       },
       CallExpression(node: Node) {
-        if (!hasZodImport || node.type !== "CallExpression") return;
+        if (!hasZodImport || hasZodV3Import || node.type !== "CallExpression") return;
         inspectZodCall(node, context.sourceCode, reportedNodes, (report) => {
           context.report(report);
         });
@@ -177,7 +179,7 @@ function reportDeprecatedMethod(
   }
   if (NONEMPTY_FACTORIES.has(chain.factory) && method.name === "nonempty") {
     reportedNodes.add(method.call);
-    const fix = fixStringNonempty(chain, method.call, source);
+    const fix = fixNonempty(method.call, source);
     emit(withFix({ node: method.call, messageId: "deprecatedNonempty" }, fix));
   }
 }
@@ -235,13 +237,11 @@ function fixObjectModeModifier(
   ];
 }
 
-function fixStringNonempty(
-  chain: ZodSchemaChain,
+function fixNonempty(
   call: ESTree.CallExpression,
   source: Readonly<SourceCode>,
 ): ReportFix | undefined {
   if (
-    chain.factory !== "string" ||
     call.arguments.length > 1 ||
     call.arguments[0]?.type === "SpreadElement"
   ) {
