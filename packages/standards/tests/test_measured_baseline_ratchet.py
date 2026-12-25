@@ -304,6 +304,25 @@ def test_reworded_zod_recovery_rule_keeps_rows_written_with_its_former_messages(
     assert visible == (new_config, new_rows)
 
 
+def test_projection_advice_added_later_keeps_the_recorded_row() -> None:
+    projection = Diagnostic(
+        "SARJ771",
+        "`Target.model_validate` re-validates `source.model_dump()`; use "
+        "`Target.model_validate(source, from_attributes=True)`. That skips the source's serializers "
+        "and excludes, and returns an instance of the target unchanged.",
+        Severity.ERROR,
+        "sarj-python-lint",
+        Location("app/report.py"),
+        rule_id="no-model-dump-revalidate",
+    )
+    written = {"aa62dc3fb76f9a65a72617169bee4d416e5224e032347cd892ed5f0c4bdebfde": 1}
+
+    report = _report(projection)
+    visible = api._without_baselined_diagnostics(report, written).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert visible == ()
+
+
 def test_reworded_rule_keeps_rows_whose_former_message_names_the_symbol() -> None:
     def double(name: str) -> Diagnostic:
         return Diagnostic(

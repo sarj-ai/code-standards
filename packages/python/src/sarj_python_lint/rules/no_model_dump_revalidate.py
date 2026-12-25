@@ -84,6 +84,13 @@ class NoModelDumpRevalidate(Rule):
                 "`include` dump, a same-type copy inside a `try` that catches Pydantic's `ValidationError`, and a "
                 "projection whose `.root` is read at once: a `RootModel` over a mapping cannot read attributes."
             ),
+            (
+                "`from_attributes` reads attributes, not serialized values. It differs from a dump when the source has a "
+                "field serializer, `exclude` or `exclude_if`, or a nested model where the target declares a dict. Align "
+                "the field types or keep one named conversion function. A source that is already the target's class is "
+                "returned without validation, so to run validators again after an update, validate the dump of the "
+                "`model_copy(...)` itself."
+            ),
             "A dump assigned to a variable first, or nested as one field's value, is not reported. Calls are matched by method name; the receiver's type is not resolved.",
             "Tests and test support are skipped: a serialization round trip is what many tests assert. There is no automatic fix: whether the result keeps the source's type decides between model_copy and from_attributes.",
         ),
@@ -169,7 +176,10 @@ def _message(call: ast.Call, receiver: ast.expr, trip: _RoundTrip, head: str, co
     if not _same_type(receiver, trip.source, call, context):
         if trip.merged or _reads_root(call, context):
             return None
-        return f"{head}; use `{target}.model_validate({origin}, from_attributes=True)`."
+        return (
+            f"{head}; use `{target}.model_validate({origin}, from_attributes=True)`. That skips the source's "
+            "serializers and excludes, and returns an instance of the target unchanged."
+        )
     if _guards_validation(call, context):
         return None
     if trip.merged:
