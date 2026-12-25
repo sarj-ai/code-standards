@@ -5,7 +5,8 @@ from pathlib import Path
 import subprocess
 import sys
 import textwrap
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
+import venv
 
 import pytest
 import yaml
@@ -13,6 +14,9 @@ import yaml
 from sarj_standards.libs.release.tags import RELEASE_TARGETS
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
 
@@ -58,6 +62,31 @@ def _checkout_scripts(root: Path) -> None:
 def _write_executable(path: Path, source: str) -> None:
     path.write_text(textwrap.dedent(source).lstrip(), encoding="utf-8")
     path.chmod(0o755)
+
+
+def _install_wheel_with_siblings(environment: Path, *, named: Sequence[str], published: Sequence[str]) -> None:
+    venv.create(environment)
+    site = next(environment.glob("lib/python*/site-packages"))
+    for family in ("iac", "python", "sql"):
+        rules = site / f"sarj_{family}_lint/rules"
+        rules.mkdir(parents=True)
+        (rules.parent / "__init__.py").touch()
+        (rules / "__init__.py").touch()
+    for family in published:
+        (site / f"sarj_{family}_lint/rules/fixture_rule.py").touch()
+    configs = site / "sarj_standards/configs"
+    configs.mkdir(parents=True)
+    (site / "sarj_standards/__init__.py").touch()
+    inventory = [
+        {
+            "code": "SARJ001",
+            "family": family,
+            "id": "fixture-rule",
+            "source": f"packages/{family}/src/sarj_{family}_lint/rules/fixture_rule.py",
+        }
+        for family in named
+    ]
+    (configs / "rule-inventory.v1.json").write_text(json.dumps({"rules": inventory}), encoding="utf-8")
 
 
 def _run_release_tag_preflight(
@@ -232,6 +261,44 @@ def test_consumer_lint_config_uses_registry_packages_and_reports_oxlint(tmp_path
     assert completed.returncode == oxlint_status, completed.stderr
     assert (tmp_path / "setup").read_text().endswith("setup --no-install\n")
     assert (tmp_path / "npm").read_text().startswith("install --ignore-scripts --prefer-online")
+
+
+@pytest.mark.parametrize(
+    ("named", "published", "error"),
+    [
+        (("iac", "python", "sql"), ("iac", "python", "sql"), ""),
+        (("iac", "python", "sql"), ("python", "sql"), "published sarj_iac_lint has no fixture-rule (SARJ001)"),
+        (("iac", "python", "sql"), ("iac", "sql"), "published sarj_python_lint has no fixture-rule (SARJ001)"),
+        (("iac", "python", "sql"), ("iac", "python"), "published sarj_sql_lint has no fixture-rule (SARJ001)"),
+        (("iac", "python"), ("iac", "python", "sql"), "names no rules for some linter packages"),
+    ],
+    ids=["complete", "iac-behind", "python-behind", "sql-behind", "incomplete-inventory"],
+)
+def test_release_stops_when_a_published_linter_lacks_a_rule_of_the_wheel(
+    tmp_path: Path, named: Sequence[str], published: Sequence[str], error: str
+) -> None:
+    _install_wheel_with_siblings(tmp_path / "standards-wheel", named=named, published=published)
+
+    completed = subprocess.run(
+        (
+            "bash",
+            "-euo",
+            "pipefail",
+            "-c",
+            _run(
+                "release.yml", "consumer-config-standards", "Require every rule of the wheel in its published siblings"
+            ),
+        ),
+        cwd=REPO_ROOT / "packages/standards",
+        env={"PATH": "/usr/bin:/bin", "RUNNER_TEMP": str(tmp_path)},
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=20,
+    )
+
+    output = completed.stdout + completed.stderr
+    assert (completed.returncode != 0, error in output) == (bool(error), True), output
 
 
 @pytest.mark.parametrize("filename", ["release.yml", "release-tags.yml"])

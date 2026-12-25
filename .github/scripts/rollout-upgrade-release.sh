@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 releases_per_upgrade=10
-releases_with_unknown_oxlint_rules='["9.874.0"]'
+releases_missing_rules='["9.874.0", "9.909.0"]'
 
 if [[ "${1:-}" == --help ]]; then
   cat <<'HELP'
@@ -24,7 +24,7 @@ fi
 
 curl --fail --silent --show-error --location --retry 3 --max-time 30 https://pypi.org/pypi/code-standards/json |
   jq --raw-output --exit-status \
-    --argjson size "$releases_per_upgrade" --argjson broken "$releases_with_unknown_oxlint_rules" \
+    --argjson size "$releases_per_upgrade" --argjson broken "$releases_missing_rules" \
     --arg published "$published_release" --arg omitted "$omitted_release" '
     def parts: split(".") | map(tonumber);
     def group: parts | [.[0], (.[1] / $size | floor)];
