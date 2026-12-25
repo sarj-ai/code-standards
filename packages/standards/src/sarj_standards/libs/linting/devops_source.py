@@ -386,6 +386,13 @@ def parse_tflint(payload: str, root: Path, *, cwd: Path | None = None) -> tuple[
         if rule.get("severity") not in {"error", "warning", "info"}:
             message = "TFLint reported an unknown severity"
             raise ValueError(message)
+        if point.get("line") == 0 and point.get("column") == 0:
+            name = _text(rule, "name")
+            project = Location((cwd or root).relative_to(root).as_posix())
+            diagnostics.append(
+                Diagnostic(name, _text(item, "message"), Severity.ERROR, "tflint", project, rule_id=name)
+            )
+            continue
         diagnostics.append(
             _diagnostic(
                 "tflint",

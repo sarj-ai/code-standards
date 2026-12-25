@@ -221,6 +221,47 @@ def test_tflint_scope_is_relative_to_project(tmp_path: Path) -> None:
         parse_tflint('{"errors":[{"message":"plugin failure"}],"issues":[]}', tmp_path)
 
 
+def _tflint_payload(*starts: dict[str, int]) -> str:
+    issues = [
+        {
+            "rule": {"name": "terraform_required_version", "severity": "warning"},
+            "message": 'terraform "required_version" attribute is required',
+            "range": {"filename": "terraform.tf" if start["line"] < 1 else "main.tf", "start": start},
+        }
+        for start in starts
+    ]
+    return json.dumps({"errors": [], "issues": issues})
+
+
+def test_a_tflint_finding_about_the_whole_module_keeps_every_finding(tmp_path: Path) -> None:
+    _file(tmp_path, "iac/main.tf")
+
+    findings = parse_tflint(
+        _tflint_payload({"line": 0, "column": 0}, {"line": 1, "column": 1}), tmp_path, cwd=tmp_path / "iac"
+    )
+
+    assert [(item.location.path, item.location.position is None) for item in findings] == [
+        ("iac", True),
+        ("iac/main.tf", False),
+    ]
+    assert {(item.rule_id, item.severity) for item in findings} == {("terraform_required_version", Severity.ERROR)}
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        pytest.param({"line": 0, "column": 1}, id="line-only"),
+        pytest.param({"line": -1, "column": 0}, id="negative"),
+        pytest.param({"line": 99, "column": 1}, id="past-the-end"),
+    ],
+)
+def test_a_broken_tflint_position_is_still_no_result(tmp_path: Path, start: dict[str, int]) -> None:
+    _file(tmp_path, "main.tf")
+
+    with pytest.raises(ValueError, match=r"requires integer|outside its source"):
+        parse_tflint(_tflint_payload(start), tmp_path)
+
+
 def test_terraform_validate_counts_and_missing_providers(tmp_path: Path) -> None:
     assert parse_terraform('{"format_version":"1.0","valid":true,"error_count":0,"diagnostics":[]}', tmp_path) == ()
     with pytest.raises(ValueError, match="validity and error count"):
