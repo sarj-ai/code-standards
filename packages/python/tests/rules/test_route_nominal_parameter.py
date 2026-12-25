@@ -376,7 +376,14 @@ def test_no_fix_when_the_carrier_is_shadowed(tmp_path: Path, imported: str, owne
 
 
 @pytest.mark.parametrize(
-    "shadow", ["str = Annotated[int, 1]", "def str() -> None: ...", "class str: ...", "if router:\n    str = int"]
+    "shadow",
+    [
+        "str = Annotated[int, 1]",
+        "def str() -> None: ...",
+        "class str: ...",
+        "if router:\n    str = int",
+        "def swap() -> None:\n    global str\n    str = int",
+    ],
 )
 def test_no_fix_when_a_builtin_carrier_is_shadowed(tmp_path: Path, shadow: str) -> None:
     routes = _ROUTE.replace("router = APIRouter()\n", f"router = APIRouter()\n{shadow}\n")

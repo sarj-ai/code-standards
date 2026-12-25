@@ -32,7 +32,7 @@ type _Markup = Literal["mrkdwn", "plain_text"]
 
 def _example(markup: _Markup) -> dict[str, str]:
     workflow = (
-        "name: Notify\non: pull_request\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n"
+        "name: Notify\non: pull_request\nconcurrency:\n  group: notify-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n"
         "      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n"
         "        run: bash scripts/slack_payload.sh\n"
         "      - uses: slackapi/slack-github-action@v4\n        with:\n"

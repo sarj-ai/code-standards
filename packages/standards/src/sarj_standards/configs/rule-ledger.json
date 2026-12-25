@@ -490,6 +490,7 @@
       "no-coupled-bool-payload-variables",
       "no-dead-environment-input",
       "no-delayed-module-reads",
+      "no-deprecated-kubernetes-resource-name",
       "no-duplicate-deployment-literal",
       "no-environment-conditional",
       "no-escaped-json",
@@ -887,6 +888,7 @@
       "test-file-outside-testpaths",
       "workflow-embedded-program",
       "workflow-job-timeout",
+      "workflow-pull-request-concurrency",
       "workflow-tool-version-matches-mise"
     ]
   },
@@ -1415,7 +1417,8 @@
       "SARJ271",
       "SARJ272",
       "SARJ273",
-      "SARJ274"
+      "SARJ274",
+      "SARJ275"
     ],
     "text": [
       "SARJ300",
@@ -1444,7 +1447,8 @@
       "SARJ330",
       "SARJ331",
       "SARJ332",
-      "SARJ333"
+      "SARJ333",
+      "SARJ334"
     ]
   },
   "retired": [

@@ -187,7 +187,7 @@ class PreferNominalRouteParameter(ProjectRule):
             ),
             (
                 "The fix needs the carrier written in the signature, no default value, only route decorators, a handler "
-                "the file does not otherwise use, and a NewType bound by its own name at module level above the handler. "
+                "the file does not otherwise use, and a NewType and `UUID` bound at module level above the handler. A dotted NewType is reported only. "
                 "A carrier behind a type alias is reported only, because the alias can have other users."
             ),
         ),
@@ -383,8 +383,10 @@ def _names_resolve(context: PythonFileContext, bindings: _NominalBindings, item:
 def _carrier_resolves(context: PythonFileContext, bindings: _NominalBindings, item: _Wrapped) -> bool:
     origins, carrier = bindings.origins, item.carrier.node
     root = root_name(carrier)
-    if root is None or root in _BUILTIN_CARRIERS:
-        return root is not None and origins.builtin(carrier, root, carrier)
+    if root is None or root in origins.provenance.external_bindings:
+        return False
+    if root in _BUILTIN_CARRIERS:
+        return origins.builtin(carrier, root, carrier)
     return origins.qualified(carrier, carrier) == "uuid.UUID" and _bound_above(
         context, item.function, origins.binding(root, carrier)
     )

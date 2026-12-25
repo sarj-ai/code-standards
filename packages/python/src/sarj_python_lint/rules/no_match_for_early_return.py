@@ -16,6 +16,8 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_names import enclosing_scope
 from sarj_python_lint.rules._comments import comment_line_numbers
 from sarj_python_lint.rules._suite_flow import following_statements
 from sarj_python_lint.rules.prefer_match_type_dispatch import body_terminates
@@ -110,6 +112,11 @@ class NoMatchForEarlyReturn(Rule):
                 "a third type."
             ),
             (
+                "Silent when the second arm and the code after it never read the value: a type checker then reports a class "
+                "added to the union only while the `match` names both classes. A read that accepts any type, such as an "
+                "argument declared `object`, hides that class too and is not recognized."
+            ),
+            (
                 "The suggested edit is not applied automatically: whether the two classes cover every value is a "
                 "question for the type checker, and a name captured by the first arm is gone afterwards. No edit is "
                 "offered when the subject is not a plain name, the second arm binds a name, a comment stands before its "
@@ -163,7 +170,9 @@ class NoMatchForEarlyReturn(Rule):
                 fixes=_build_fix(statement, stopping, context),
             )
             for statement in context.nodes(ast.Match)
-            if (stopping := _early_return_class(statement)) is not None and not _has_fallback(statement, context)
+            if (stopping := _early_return_class(statement)) is not None
+            and not _has_fallback(statement, context)
+            and _reads_value(statement, context)
         ]
 
 
@@ -188,6 +197,21 @@ def _early_return_class(statement: ast.Match) -> ast.expr | None:
 def _has_fallback(statement: ast.Match, context: PythonFileContext) -> bool:
     return body_terminates(statement.cases[-1].body) and bool(
         following_statements(statement, context.parents[statement])
+    )
+
+
+def _reads_value(statement: ast.Match, context: PythonFileContext) -> bool:
+    going_on = statement.cases[-1]
+    names = {node.id for node in (statement.subject,) if isinstance(node, ast.Name)}
+    if isinstance(going_on.pattern, ast.MatchAs) and going_on.pattern.name is not None:
+        names.add(going_on.pattern.name)
+    function = enclosing_scope(context.parents, statement, (ast.FunctionDef, ast.AsyncFunctionDef))
+    return function is None or any(
+        isinstance(node, ast.Name)
+        and node.id in names
+        and isinstance(node.ctx, ast.Load)
+        and node.lineno >= going_on.body[0].lineno
+        for node in walk_ast(function)
     )
 
 

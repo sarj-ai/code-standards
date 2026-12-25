@@ -4805,8 +4805,8 @@
       "family": "text",
       "ruleId": "curl-without-fail",
       "state": "pending",
-      "evidence": "Two merged fixes in 180 days added --fail to a silent curl: a GCE metadata read and a Cloudflare API read. Over 453 shell scripts in five consumer snapshots the rule reports 19 calls: 18 in platform (telephony VM startup metadata reads and release downloads) and 1 in banking. Two independent readers labelled all 19 as defects (agreed precision 100% per consumer). Option arrays, unquoted expansions, --config and responses whose body the script matches or passes to jq abstain.",
-      "outcome": "Ship SARJ327 at warning with no autofix, because adding --fail deliberately changes behaviour. Promotion to error is a separate change after a warning release."
+      "evidence": "Two merged fixes in 180 days added --fail to a silent curl: a GCE metadata read and a Cloudflare API read. Over 453 shell scripts in five consumer snapshots the rule reports 19 calls: 18 in platform (telephony VM startup metadata reads and release downloads) and 1 in banking. Two independent readers labelled all 19 as defects (agreed precision 100% per consumer). Option arrays, unquoted expansions, --config and responses whose body the script matches or passes to jq abstain. On 2026-12-24, 686 scripts in 16 repositories: accepting bodies read by grep or case removed 25 false reports in demo smoke scripts and kept all 16 reports in the platform revision before its telephony fix. 48 reports remain, without precision labels. Reading shell scripts inside heredocs found one more real defect, a VM startup script in banking that would run an error page.",
+      "outcome": "Ship SARJ327 at warning with no autofix, because adding --fail deliberately changes behaviour. Keep the warning: demo test scripts that check the body in Python or in a helper function are still reported, so an error would block correct code."
     },
     {
       "task": "rule-audit/text/gh-list-filter-without-limit",
@@ -4815,6 +4815,14 @@
       "state": "pending",
       "evidence": "On 2026-12-23 a platform sync pull request was replaced twice and stayed open, because the script that closes stale ones filters gh pr list output and the branch had about 300 open pull requests. Over 491 shell scripts in platform, banking, ai and code-standards the rule reports 5 calls, all in platform promotion scripts, and each one looks for a pull request that can be older than the newest 30. Calls with --limit, --head or --search, option arrays and unquoted expansions abstain.",
       "outcome": "Ship SARJ333 at warning with no autofix, because the right bound depends on the caller. Promotion to error is a separate change after a warning release."
+    },
+    {
+      "task": "rule-audit/text/workflow-pull-request-concurrency",
+      "family": "text",
+      "ruleId": "workflow-pull-request-concurrency",
+      "state": "pending",
+      "evidence": "Over 105 workflows in three consumer repositories and this one the rule reports 13 that run on pull requests without a concurrency group, so every push leaves the run for the previous commit going until it ends. All 13 were read and all are true; 38 other pull-request workflows there already declare a group. Workflow-level groups, a group on every runner job, triggers whose types leave out synchronize and reusable workflow calls abstain. The pinned zizmor reports the same workflows only under its pedantic persona, which the bundle does not run, and it also asks deploy workflows to cancel a running write.",
+      "outcome": "Ship SARJ334 at warning with no autofix, because the group expression depends on the workflow's other triggers. The two workflows in this repository get a group in the same change. Promotion to error is a separate change after a warning release."
     },
     {
       "task": "rule-audit/sql/prefer-timestamp-range-predicate",
@@ -4924,9 +4932,9 @@
       "task": "rule-audit/iac/require-helm-chart-version",
       "family": "iac",
       "ruleId": "require-helm-chart-version",
-      "state": "pending",
-      "evidence": "Labeled cases cover missing and null versions, variable repositories and versions, archive URLs, local charts and null repositories. Consumer corpus: 1 finding (banking) among 18 helm_release resources, two independent readers labeled it a true positive. No incident was traced to it. Private sources and identifying provenance remain local.",
-      "outcome": "Introduce SARJ234 at WARNING without autofix as a preventive check."
+      "state": "complete",
+      "evidence": "Labeled cases cover missing and null versions, variable repositories and versions, archive URLs, local charts and null repositories. Consumer corpus: 1 finding among 18 helm_release resources, two independent readers labeled it a true positive. No incident was traced to it. Read again on 2026-12-25 over three consumer heads: 17 helm_release resources, the same single finding, no false one; releases from an archive URL or a vendored chart pass. Private sources and identifying provenance remain local.",
+      "outcome": "Promoted to ERROR without autofix: the rule reads two literal attributes of one block, and the one finding left becomes a baseline row in its repository."
     },
     {
       "task": "rule-audit/python/stable-retry-idempotency-key",
@@ -6736,6 +6744,14 @@
       "state": "pending",
       "evidence": "Run on every tracked Python file of three consumer repositories (6,997 files) and this repository (1,947 files): 23 findings (0, 0 and 23), all read: each is a synchronous test under pytest-asyncio auto mode whose entire body is an undecorated zero-argument inner coroutine executed by a bare asyncio.run call. Zero false positives; one Hypothesis-decorated test and packages without auto mode stayed silent. Applying the safe autofix across all 23 sites parses cleanly, leaves 0 findings on a second pass, and preserves test collection and behaviour.",
       "outcome": "Introduce at WARNING with a safe autofix. Evaluate error promotion after consumers are clean."
+    },
+    {
+      "task": "rule-audit/iac/no-deprecated-kubernetes-resource-name",
+      "family": "iac",
+      "ruleId": "no-deprecated-kubernetes-resource-name",
+      "state": "pending",
+      "evidence": "Seeded from the hashicorp/kubernetes provider release notes: 3.0.0 deprecates 35 resource names (34 with a successor) and 9 data source names without an API version, 3.5.0 deprecates kubernetes_horizontal_pod_autoscaler_v2beta2. On three consumer heads (760 Terraform files with 302 kubernetes_ blocks) SARJ275 reports 32 blocks in 13 files of one repository and none in the other two; all 32 were read and each declares a name from that list. That repository's lock files select provider 2.38, where the names are not deprecated yet: the findings are the objects to move in state when it adopts the versioned names, and the rule keeps the list from growing. Labeled near misses: versioned names, kubernetes_manifest, kubernetes_annotations, kubernetes_pod_security_policy (no successor), data sources the notes do not list, ephemeral blocks, addresses inside moved blocks, tfvars files and source that does not parse.",
+      "outcome": "Introduce at WARNING without autofix: the rename changes the state address, and which types accept a moved block depends on the pinned provider. Evaluate error promotion after consumers are clean."
     }
   ]
 }
