@@ -738,6 +738,8 @@ def test_function_local_callee_is_distinct_from_the_return_annotation() -> None:
 _FLAG_MESSAGE = "This predicate's bool result is discarded, so the call checks nothing; act on the returned flag or delete the call."
 _FLAG = "def signature_matches(body: bytes) -> bool:\n    return bool(body)\n"
 _FLAG_METHOD = (
+    "from typing import final\n"
+    "@final\n"
     "class Webhook:\n"
     "    def signature_matches(self, body: bytes) -> bool:\n"
     "        return bool(body)\n"
@@ -745,6 +747,7 @@ _FLAG_METHOD = (
     "        self.signature_matches(body)\n"
     "        return body\n"
 )
+_FLAG_BASE_METHOD = _FLAG_METHOD.replace("@final\n", "")
 _FLAG_CASES = (
     EvaluationCase("discarded-flag", Language.PYTHON, _FLAG + "signature_matches(b'')\n", ExpectedOutcome.MATCH),
     EvaluationCase(
@@ -823,7 +826,6 @@ _FLAG_CASES = (
         "abstract-method",
         Language.PYTHON,
         "import abc\n" + _FLAG_METHOD.replace("    def signature", "    @abc.abstractmethod\n    def signature"),
-        ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
         "cached-flag",
@@ -850,33 +852,33 @@ _FLAG_CASES = (
     EvaluationCase(
         "method-inherited-from-a-same-file-base",
         Language.PYTHON,
-        _FLAG_METHOD.replace("    def accept", "class Child(Webhook):\n    def accept"),
+        _FLAG_BASE_METHOD.replace("    def accept", "@final\nclass Child(Webhook):\n    def accept"),
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
         "method-inherited-through-two-same-file-bases",
         Language.PYTHON,
-        _FLAG_METHOD.replace(
-            "    def accept", "class Middle(Webhook):\n    pass\nclass Child(Middle):\n    def accept"
+        _FLAG_BASE_METHOD.replace(
+            "    def accept", "class Middle(Webhook):\n    pass\n@final\nclass Child(Middle):\n    def accept"
         ),
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
         "method-inherited-with-a-second-base",
         Language.PYTHON,
-        _FLAG_METHOD.replace("    def accept", "class Child(Webhook, Mixin):\n    def accept"),
+        _FLAG_BASE_METHOD.replace("    def accept", "@final\nclass Child(Webhook, Mixin):\n    def accept"),
     ),
     EvaluationCase(
         "method-inherited-from-an-imported-base",
         Language.PYTHON,
-        "from external import Webhook\nclass Child(Webhook):\n    def accept(self, body):\n        self.signature_matches(body)\n",
+        "from typing import final\nfrom external import Webhook\n@final\nclass Child(Webhook):\n    def accept(self, body):\n        self.signature_matches(body)\n",
     ),
     EvaluationCase(
         "subclass-redefines-the-method-as-a-command",
         Language.PYTHON,
-        _FLAG_METHOD.replace(
+        _FLAG_BASE_METHOD.replace(
             "    def accept",
-            "class Child(Webhook):\n    def signature_matches(self, body: bytes) -> None:\n        pass\n    def accept",
+            "@final\nclass Child(Webhook):\n    def signature_matches(self, body: bytes) -> None:\n        pass\n    def accept",
         ),
     ),
     EvaluationCase("flag-branch", Language.PYTHON, _FLAG + "if signature_matches(b''):\n    persist()\n"),
@@ -897,6 +899,17 @@ _FLAG_CASES = (
         "unresolved-flag", Language.PYTHON, "from external import signature_matches\nsignature_matches(b'')\n"
     ),
     EvaluationCase("decorated-flag", Language.PYTHON, "@external_contract\n" + _FLAG + "signature_matches(b'')\n"),
+    EvaluationCase("non-final-class-method", Language.PYTHON, _FLAG_BASE_METHOD),
+    EvaluationCase(
+        "unknown-call-flag",
+        Language.PYTHON,
+        _FLAG.replace("bool(body)", "verify(body)") + "signature_matches(b'')\n",
+    ),
+    EvaluationCase(
+        "mutating-method-flag",
+        Language.PYTHON,
+        _FLAG.replace("bool(body)", "bool(body.pop())") + "signature_matches(b'')\n",
+    ),
     EvaluationCase(
         "command-flag",
         Language.PYTHON,

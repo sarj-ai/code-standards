@@ -24600,7 +24600,7 @@
       "optionsSchemaSource": null
     },
     "python:no-discarded-validation-result": {
-      "sourceSha256": "cb981bf7bbba476e3a0d3b6f6cfe8ca3cda8fba4d3ea9395bb3644fd864e175a",
+      "sourceSha256": "d2f5c2fe084da79d5e04f0b11a16b17e76f72b2b23f5bc46d502f194681debee",
       "examples": [
         {
           "expectedCount": 0,

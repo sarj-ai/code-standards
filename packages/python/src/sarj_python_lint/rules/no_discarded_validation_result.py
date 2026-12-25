@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import ast
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum, auto
 from functools import cached_property
-from typing import TYPE_CHECKING, ClassVar, final, override
+from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -122,7 +122,6 @@ _RECEIVER_DECORATORS = frozenset({"classmethod", "staticmethod"})
 _CALLED_DECORATORS = frozenset({"functools.lru_cache"})
 _CONTRACT_DECORATORS = frozenset(
     {
-        "abc.abstractmethod",
         "functools.cache",
         "functools.lru_cache",
         "typing.final",
@@ -131,6 +130,64 @@ _CONTRACT_DECORATORS = frozenset(
         "typing_extensions.override",
     }
 )
+_PURE_BUILTINS = frozenset(
+    {
+        "abs",
+        "all",
+        "any",
+        "bool",
+        "bytes",
+        "float",
+        "frozenset",
+        "int",
+        "isinstance",
+        "issubclass",
+        "len",
+        "max",
+        "min",
+        "str",
+        "tuple",
+    }
+)
+_PURE_MODULES: Final[Mapping[str, frozenset[str]]] = {
+    "hashlib": frozenset({"blake2b", "md5", "new", "sha1", "sha256", "sha384", "sha512"}),
+    "hmac": frozenset({"compare_digest", "digest", "new"}),
+    "math": frozenset({"isclose", "isfinite", "isinf", "isnan"}),
+    "re": frozenset({"fullmatch", "match", "search"}),
+    "secrets": frozenset({"compare_digest"}),
+}
+_PURE_METHODS = frozenset(
+    {
+        "casefold",
+        "count",
+        "digest",
+        "encode",
+        "endswith",
+        "find",
+        "fullmatch",
+        "hexdigest",
+        "isalnum",
+        "isalpha",
+        "isascii",
+        "isdecimal",
+        "isdigit",
+        "isdisjoint",
+        "isidentifier",
+        "isnumeric",
+        "isspace",
+        "issubset",
+        "issuperset",
+        "lower",
+        "match",
+        "removeprefix",
+        "removesuffix",
+        "search",
+        "startswith",
+        "strip",
+        "upper",
+    }
+)
+_FINAL_DECORATORS = frozenset({"typing.final", "typing_extensions.final"})
 _VALIDATOR_MESSAGE = "This value-producing validator's result is discarded; consume the checked value or use a validation command returning None."
 _FLAG_MESSAGE = "This predicate's bool result is discarded, so the call checks nothing; act on the returned flag or delete the call."
 
@@ -176,8 +233,8 @@ class NoDiscardedValidationResult(Rule):
             "Import-resolved pytest.raises and source-proven unittest exception assertion blocks observe the exception contract and are excluded. Generated and vendored sources are excluded; maintained tests are checked.",
             "Top-level return contracts follow stable lexical aliases, first-party type imports, unions, and Annotated type content through a bounded source-only analysis. Nullable collection elements and annotation metadata do not make the returned collection nullable.",
             "Nullable, object, Any, Never, NoReturn, generic type-parameter, structural protocol, and unresolved return contracts are excluded. No automatic assignment, deletion, or validation rewrite is offered.",
-            "A warning also covers a standalone call, bare or directly awaited, whose callee returns exactly bool, TypeGuard or TypeIs: a source-resolved function, or a method called on the enclosing method's self or cls receiver and defined once in that class or in its single same-file base-class chain. The callee may carry functools.cache or lru_cache, override, final or abstractmethod, and a method staticmethod or classmethod. The callee must be a predicate: only returns, effect-free if tests, local name assignments and no await, so the discarded call does nothing. It need not raise.",
-            "The bool warning excludes other decorators, methods inherited through several bases or from another file, other receivers, bool aliases, Annotated and optional flags, and method names assigned as attributes anywhere in the file. Assigned results, also to an unused name, belong to other rules. A command that returns a success flag (any other statement, a try block, a loop or an await in the callee) is not reported, because some callers rightly ignore whether anything changed.",
+            "A warning also covers a standalone call, bare or directly awaited, whose callee returns exactly bool, TypeGuard or TypeIs and is a predicate: only returns, effect-free if tests and local name assignments, with no await and no call other than a short list of builtins, string and digest methods and hmac, hashlib, re, math and secrets checks. The callee is a source-resolved function, or a method called on the self or cls receiver of a method of a class marked final, defined once in that class or in its single same-file base-class chain. It may carry functools.cache or lru_cache, override or final, and a method staticmethod or classmethod. It need not raise.",
+            "The bool warning excludes classes that are not final, other decorators, abstract methods, methods inherited through several bases or from another file, other receivers, bool aliases, Annotated and optional flags, and method names assigned as attributes anywhere in the file. Assigned results, also to an unused name, belong to other rules. A command that returns a success flag, or a predicate that calls anything outside that list, is not reported, because the call may act and some callers rightly ignore its flag.",
         ),
         examples={
             "discarded-checked-value": RuleExample(
@@ -354,10 +411,21 @@ class _ValidationResults:
             case _:
                 return None
         owner = self._receiver_class(binding) if binding is not None else None
-        if owner is None or name in self._written_attributes or self._static_parameter(binding):
+        if (
+            owner is None
+            or owner.keywords
+            or not self._final_class(owner)
+            or name in self._written_attributes
+            or self._static_parameter(binding)
+        ):
             return None
         method = self._class_method(owner, name)
         return _ResolvedValidation(self.context, method, (self.provenance,)) if method is not None else None
+
+    def _final_class(self, owner: ast.ClassDef) -> bool:
+        return bool(owner.decorator_list) and all(
+            self._annotation_import(self.provenance, item, owner) in _FINAL_DECORATORS for item in owner.decorator_list
+        )
 
     def _static_parameter(self, binding: ast.AST | None) -> bool:
         arguments = self.context.parents.get(binding) if binding is not None else None
@@ -825,6 +893,10 @@ def _value_validator(function: _Function) -> bool:
 
 
 def _flag_predicate(function: _Function) -> bool:
+    if not all(
+        _pure_call(node) for statement in function.body for node in walk_ast(statement) if isinstance(node, ast.Call)
+    ):
+        return False
     statements = list(function.body)
     while statements:
         statement = statements.pop()
@@ -840,6 +912,18 @@ def _flag_predicate(function: _Function) -> bool:
                 if not _passive_statement(statement):
                     return False
     return True
+
+
+def _pure_call(call: ast.Call) -> bool:
+    match call.func:
+        case ast.Name(id=name):
+            return name in _PURE_BUILTINS
+        case ast.Attribute(value=ast.Name(id=module), attr=name) if module in _PURE_MODULES:
+            return name in _PURE_MODULES[module]
+        case ast.Attribute(attr=name):
+            return name in _PURE_METHODS
+        case _:
+            return False
 
 
 def _annotation_binding(provenance: ResourceProvenance, name: str, at: ast.AST) -> ast.AST | _UnboundTypeName | None:
