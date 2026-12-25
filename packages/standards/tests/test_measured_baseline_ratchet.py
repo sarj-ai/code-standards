@@ -323,6 +323,35 @@ def test_projection_advice_added_later_keeps_the_recorded_row() -> None:
     assert visible == ()
 
 
+def test_direct_json_advice_added_later_keeps_the_recorded_rows() -> None:
+    def direct_json(message: str) -> Diagnostic:
+        return Diagnostic(
+            "SARJ713",
+            message,
+            Severity.ERROR,
+            "sarj-python-lint",
+            Location("app/events.py"),
+            rule_id="prefer-model-validate-json",
+        )
+
+    dumped = direct_json(
+        "Use `.model_dump_json(...)` directly instead of `json.dumps(...model_dump(...))`. "
+        "Check readers first: the text becomes compact, keeps non-ASCII characters and writes NaN as null."
+    )
+    loaded = direct_json(
+        "Use `.model_validate_json(...)` directly instead of `.model_validate(json.loads(...))`. "
+        "Check callers first: broken JSON then raises ValidationError, whose text quotes the input."
+    )
+    written = {
+        "431dba9bbf1aa4aa248360ec3ebf2185b1c2537aa5aa887fcc8a2baaa0f262c1": 1,
+        "10bd9afac615f31e148ea334e6efdc5f57e7fd951a28f2b5da56e5450d0246fb": 1,
+    }
+
+    visible = api._without_baselined_diagnostics(_report(dumped, loaded), written).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert visible == ()
+
+
 def test_reworded_rule_keeps_rows_whose_former_message_names_the_symbol() -> None:
     def double(name: str) -> Diagnostic:
         return Diagnostic(

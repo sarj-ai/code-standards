@@ -31251,7 +31251,7 @@
       "optionsSchemaSource": null
     },
     "python:no-session-advisory-lock-on-pooled-connection": {
-      "sourceSha256": "ae2c15c52ea01771b583e886827bddb28ad2e392a9fbebf0f1ea6d7d7ad19b21",
+      "sourceSha256": "2192deaef8b069553a3829495103f8c407d689bea867dd48d94a0c56271e5118",
       "examples": [
         {
           "expectedCount": 1,
@@ -31261,12 +31261,7 @@
               "source": "from contextlib import asynccontextmanager\n\n\n@asynccontextmanager\nasync def tick_lock(pool, key):\n    async with pool.connection() as connection:\n        cursor = await connection.execute(\"SELECT pg_try_advisory_lock(%s)\", (key,))\n        acquired = (await cursor.fetchone())[0]\n        try:\n            yield acquired\n        finally:\n            if acquired:\n                await connection.execute(\"SELECT pg_advisory_unlock(%s)\", (key,))\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "app/scheduler_store.py",
-              "source": "from contextlib import asynccontextmanager\n\n\n@asynccontextmanager\nasync def tick_lock(pool, key):\n    async with pool.connection() as connection, connection.transaction():\n        cursor = await connection.execute(\n            \"SELECT pg_try_advisory_xact_lock(%s)\", (key,)\n        )\n        acquired = (await cursor.fetchone())[0]\n        yield acquired\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "app/scheduler_store.py",
           "id": "session-lock-on-pooled-connection",
           "outcome": "reject",
@@ -36405,7 +36400,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-model-validate-json": {
-      "sourceSha256": "26a53a4c90d3dcd17738ccdceb73134da47909fb3451bf249a480b200d364242",
+      "sourceSha256": "3279a32a1741639afeefa25f4a267843de7f35c2490ef216ec1cced91aa541bb",
       "examples": [
         {
           "expectedCount": 1,
@@ -36415,12 +36410,7 @@
               "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef encode_event(event: EventPayload) -> str:\n    return json.dumps(event.model_dump(mode=\"json\"))\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "app/events.py",
-              "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef encode_event(event: EventPayload) -> str:\n    return event.model_dump_json()\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "app/events.py",
           "id": "json-dumps-model-dump",
           "outcome": "reject",
@@ -36465,12 +36455,7 @@
               "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef parse_event(raw: str) -> EventPayload:\n    return EventPayload.model_validate(json.loads(raw))\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "app/events.py",
-              "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef parse_event(raw: str) -> EventPayload:\n    return EventPayload.model_validate_json(raw)\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "app/events.py",
           "id": "model-validate-json-loads",
           "outcome": "reject",
