@@ -641,15 +641,32 @@ def test_autofix_skips_dynamic_locals_and_vars(rule: Rule, probe: str) -> None:
     assert fix_source(path, source, rule_ids=[PreferDefaultdict.id]) == source
 
 
-def test_a_step_that_may_fail_inside_with_is_left_alone(subtests: pytest.Subtests) -> None:
-    template = (
-        "from collections import defaultdict\nfrom contextlib import suppress\n"
-        "def count(rows):\n    counts = {{}}\n    for key, raw in rows:\n        with suppress(ValueError):\n"
-        "            counts[key] = counts.get(key, 0) + {}\n    for key, total in counts.items():\n        print(key, total)\n"
+def test_a_step_that_may_fail_is_left_alone_where_the_failure_can_be_caught(subtests: pytest.Subtests) -> None:
+    path = Path("app/counts.py")
+    loop = "for key, raw in rows:\n            counts[key] = counts.get(key, 0) + {}\n"
+    for opening, closing in (
+        ("with suppress(ValueError):\n        ", ""),
+        ("async with quiet():\n        ", ""),
+        ("try:\n        ", "    except ValueError:\n        pass\n"),
+        ("try:\n        pass\n    except ValueError:\n        ", ""),
+        ("try:\n        pass\n    except ValueError:\n        pass\n    else:\n        ", ""),
+    ):
+        for step, rewritten in (("int(raw)", False), ("'x'", False), ("1", True)):
+            with subtests.test(opening=opening, step=step):
+                source = (
+                    "from collections import defaultdict\nfrom contextlib import suppress\n"
+                    f"async def count(rows):\n    counts = {{}}\n    {opening}{loop.format(step)}{closing}"
+                    "    for key, total in counts.items():\n        print(key, total)\n"
+                )
+                assert PreferDefaultdict().check(path, source)
+                assert ("defaultdict(int)" in fix_source(path, source, rule_ids=[PreferDefaultdict.id])) is rewritten
+
+
+def test_a_step_that_reads_the_accumulator_is_left_alone() -> None:
+    source = (
+        "from collections import defaultdict\ndef count(rows):\n    counts = {}\n    for key in rows:\n"
+        "        counts[key] = counts.get(key, 0) + len(counts)\n    for key, total in counts.items():\n        print(key, total)\n"
     )
     path = Path("app/counts.py")
-    for step, rewritten in (("int(raw)", False), ("1", True)):
-        with subtests.test(step):
-            source = template.format(step)
-            assert PreferDefaultdict().check(path, source)
-            assert ("defaultdict(int)" in fix_source(path, source, rule_ids=[PreferDefaultdict.id])) is rewritten
+    assert PreferDefaultdict().check(path, source)
+    assert fix_source(path, source, rule_ids=[PreferDefaultdict.id]) == source

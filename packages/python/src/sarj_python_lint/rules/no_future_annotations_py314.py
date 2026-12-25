@@ -39,8 +39,12 @@ _ANNOTATION_INTROSPECTION_NAMES: Final = frozenset(
     {"__annotations__", "get_type_hints", "get_annotations", "annotationlib"}
 )
 _ANNOTATION_READERS: Final = _ANNOTATION_INTROSPECTION_NAMES | {
+    "Signature",
+    "__dataclass_fields__",
     "annotation",
+    "annotations",
     "fields",
+    "getfullargspec",
     "return_annotation",
     "signature",
 }
@@ -98,8 +102,9 @@ class NoFutureAnnotationsPy314(Rule):
                 "Safe autofix removes only a standalone single-line `from __future__ import annotations` statement "
                 "without aliases, comments, or semicolon neighbors, and bails out when the module contains an "
                 "`if TYPE_CHECKING:` block, references `annotations`, `__annotations__`, `get_type_hints`, "
-                "`get_annotations`, or `annotationlib`, uses `inspect.signature`, `dataclasses.fields` or an attribute "
-                "named `annotation`, `return_annotation`, `signature` or `fields`, would promote a following string literal into `__doc__`, "
+                "`get_annotations`, or `annotationlib`, imports `signature`, `Signature` or `getfullargspec` from "
+                "`inspect` or `fields` from `dataclasses`, uses any attribute with one of those names or named "
+                "`annotation`, `return_annotation` or `__dataclass_fields__`, would promote a following string literal into `__doc__`, "
                 "or uses any annotation identifier that is not an unshadowed builtin, an unshadowed enclosing PEP 695 "
                 "type parameter, or unconditionally bound at module top-level on an earlier line."
             ),
