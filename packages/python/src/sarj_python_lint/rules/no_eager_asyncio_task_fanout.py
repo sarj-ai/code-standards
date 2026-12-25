@@ -247,14 +247,10 @@ def _semaphore_constructor(call: ast.Call, proof: AsyncApiProof) -> bool:
         return False
     if call.args:
         size = call.args[0]
-        match size:
-            case ast.Name():
-                assignment = proof.assignment(size, size)
-                if assignment is None:
-                    return False
-                size = assignment.value
-            case _:
-                pass
+        if isinstance(size, ast.Name):
+            if (assignment := proof.assignment(size, size)) is None:
+                return False
+            size = assignment.value
         if not isinstance(size, ast.Constant) or type(size.value) is not int or size.value <= 0:
             return False
     return proof.imported(call.func, "asyncio.Semaphore") or proof.imported(call.func, "asyncio.BoundedSemaphore")

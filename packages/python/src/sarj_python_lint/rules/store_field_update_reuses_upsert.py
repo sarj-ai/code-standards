@@ -592,11 +592,8 @@ def _upsert_relations(
                 owner is not None and method in reachable.get(owner, set())
             ):
                 relation = sql_child(statement, "this")
-                match relation:
-                    case exp.Schema():
-                        relation = sql_child(relation, "this")
-                    case _:
-                        pass
+                if isinstance(relation, exp.Schema):
+                    relation = sql_child(relation, "this")
                 if (key := relation_key(relation)) is not None:
                     upserts.setdefault(owner, set()).add(key)
             case _:

@@ -477,13 +477,10 @@ def _collect_class_validators(
 def _local_validator_specs(tree: ast.Module) -> dict[str, _ValidatorSpec]:
     specs: dict[str, _ValidatorSpec] = {}
     for node in tree.body:
-        match node:
-            case ast.FunctionDef() | ast.AsyncFunctionDef():
-                spec = _classify_validator(node)
-                if spec is not None:
-                    specs[node.name] = spec
-            case _:
-                pass
+        if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+            spec = _classify_validator(node)
+            if spec is not None:
+                specs[node.name] = spec
     return specs
 
 

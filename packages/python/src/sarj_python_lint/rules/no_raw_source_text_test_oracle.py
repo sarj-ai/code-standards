@@ -1438,15 +1438,12 @@ class _BagScope:
         if not roots:
             return raw and not inspect_only
         bindings = dict(self.bindings)
-        match bag:
-            case ast.SetComp() | ast.ListComp() | ast.GeneratorExp():
-                bindings.update(
-                    (generator.target.id, generator.iter)
-                    for generator in bag.generators
-                    if isinstance(generator.target, ast.Name)
-                )
-            case _:
-                pass
+        if isinstance(bag, ast.SetComp | ast.ListComp | ast.GeneratorExp):
+            bindings.update(
+                (generator.target.id, generator.iter)
+                for generator in bag.generators
+                if isinstance(generator.target, ast.Name)
+            )
         return all(self.rooted(root, bindings) == {True} for root in roots)
 
     def matches(self, node: ast.expr, flow: _TextFlow) -> bool:

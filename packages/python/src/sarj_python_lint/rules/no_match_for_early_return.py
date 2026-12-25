@@ -223,7 +223,7 @@ def _build_fix(statement: ast.Match, stopping: ast.expr, context: PythonFileCont
         return ()
     margin = source[statement.lineno - 1][: statement.col_offset]
     indent = source[body.lineno - 1][: body.col_offset]
-    inside_strings = frozenset(_string_lines(context.source))
+    inside_strings = frozenset(string_continuation_lines(context.source))
     kept: list[str] = []
     for number, line in enumerate(source[body.lineno - 1 : end], start=body.lineno):
         if number in inside_strings or not line.strip():
@@ -250,7 +250,7 @@ def _indentation(line: str) -> str:
     return line[: len(line) - len(line.lstrip())]
 
 
-def _string_lines(source: str) -> Iterator[int]:
+def string_continuation_lines(source: str) -> Iterator[int]:
     opened: list[int] = []
     for token in tokenize.generate_tokens(io.StringIO(source).readline):
         if token.type in _STRING_STARTS:

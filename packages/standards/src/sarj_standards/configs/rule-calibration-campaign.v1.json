@@ -6680,6 +6680,14 @@
       "state": "pending",
       "evidence": "Run on every tracked Python file of three consumer repositories: 97 findings (68, 23 and 6). For each one, every direct call in the file passes the parameter and no other Python file imports, reads, patches or names the function. After the defaults were deleted, a separate reviewer matched every call in the three repositories and found none that leaves the argument out.",
       "outcome": "Introduce at WARNING with a suggested edit. Evaluate error promotion after consumers and this repository are clean."
+    },
+    {
+      "task": "rule-audit/python/no-single-arm-class-match",
+      "family": "python",
+      "ruleId": "no-single-arm-class-match",
+      "state": "pending",
+      "evidence": "Run on every tracked Python file of three consumer repositories: 83 findings (79, 3 and 1), all read: each match has one plain class arm (or OR of plain class arms) with no subpatterns or capture, and either no fallback or `case _: pass`. No false positive; zero overlap or conflict with SARJ080 or SARJ615 after applying all 83 suggestions, and a second pass finds 0. Two blind readers in opposite randomized order compared 30 production rewrites and unanimously preferred `if isinstance(...)` on 30 of 30. Eight findings in this repository are cleaned in the same change.",
+      "outcome": "Introduce at WARNING with a suggested edit. Evaluate error promotion after consumers are clean."
     }
   ]
 }

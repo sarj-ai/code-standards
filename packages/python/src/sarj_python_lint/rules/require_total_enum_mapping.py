@@ -271,12 +271,9 @@ def _resolve_key_domain(key: ast.expr, at: ast.expr, entries: ast.Dict, facts: A
                     value = literal
                 case _:
                     pass
-            match value:
-                case ast.Subscript():
-                    missing = _missing_literal_keys(value, value, entries, origin, facts)
-                    return _KeyDomain(missing=tuple(missing)) if missing else None
-                case _:
-                    pass
+            if isinstance(value, ast.Subscript):
+                missing = _missing_literal_keys(value, value, entries, origin, facts)
+                return _KeyDomain(missing=tuple(missing)) if missing else None
         case _:
             pass
     return None
