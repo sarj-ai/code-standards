@@ -70,9 +70,11 @@ class RewriteChecks:
 
     @cached_property
     def observes_namespace(self) -> bool:
-        return dynamic_namespace(self.context) or any(
-            _frame_access(node) for node in self.context.nodes(ast.Name, ast.Attribute, ast.alias, ast.Constant)
-        )
+        return dynamic_namespace(self.context) or self.observes_frames
+
+    @cached_property
+    def observes_frames(self) -> bool:
+        return any(_frame_access(node) for node in self.context.nodes(ast.Name, ast.Attribute, ast.alias, ast.Constant))
 
     @cached_property
     def _errors(self) -> Counter[str]:
@@ -81,6 +83,14 @@ class RewriteChecks:
     @cached_property
     def _ruff_findings(self) -> Counter[str] | None:
         return _ruff_findings(self.context.path, self.context.source)
+
+    def removes_finding(self, edits: Sequence[TextEdit], code: str, *, without_adding: frozenset[str]) -> bool:
+        after = PythonFileContext(self.context.path, apply_edits(self.context.source, edits), self.context.session)
+        return (
+            after.tree is not None
+            and _removes_finding(self.context, after, code)
+            and not any(_adds_finding(self.context, after, other) for other in without_adding)
+        )
 
     def preserves_checks(self, edits: Sequence[TextEdit], code: str) -> bool:
         updated = apply_edits(self.context.source, edits)
@@ -118,13 +128,21 @@ def _errors(context: PythonFileContext) -> Counter[str]:
 
 
 def _removes_finding(before: PythonFileContext, after: PythonFileContext, code: str) -> bool:
-    for rule_type in REGISTRY.values():
-        rule = rule_type()
-        if rule.code == code:
-            original = Counter(_finding_message(code, item.message) for item in rule.check_context(before))
-            updated = Counter(_finding_message(code, item.message) for item in rule.check_context(after))
-            return bool(original - updated) and not (updated - original)
-    return False
+    original, updated = _messages(before, code), _messages(after, code)
+    return bool(original - updated) and not (updated - original)
+
+
+def _adds_finding(before: PythonFileContext, after: PythonFileContext, code: str) -> bool:
+    return bool(_messages(after, code) - _messages(before, code))
+
+
+def _messages(context: PythonFileContext, code: str) -> Counter[str]:
+    return Counter(
+        _finding_message(code, item.message)
+        for rule_type in REGISTRY.values()
+        if rule_type.code == code
+        for item in rule_type().check_context(context)
+    )
 
 
 def _finding_message(code: str, message: str) -> str:

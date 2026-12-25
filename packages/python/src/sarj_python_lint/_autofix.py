@@ -22,6 +22,7 @@ from sarj_python_lint._autofix_declared_contracts import DeclaredContractFixes
 from sarj_python_lint._autofix_declared_tests import fixes as declared_test_fixes
 from sarj_python_lint._autofix_docs import DocstringFixes
 from sarj_python_lint._autofix_enums import EnumFixes
+from sarj_python_lint._autofix_match import Arm, MatchFixes
 from sarj_python_lint._autofix_parameters import ParameterFixes
 from sarj_python_lint._autofix_repeated import RepeatedLiteralFixes
 from sarj_python_lint._autofix_rewrite_checks import RewriteChecks
@@ -38,12 +39,15 @@ from sarj_python_lint.rules import (
     prefer_collection_comprehension as collection_rule,
     prefer_or_pattern as pattern_rule,
 )
+from sarj_python_lint.rules._annotation_semantics import bit_or_members
 from sarj_python_lint.rules._ast_index import object_list
 from sarj_python_lint.rules._closed_helpers import dynamic_namespace
 from sarj_python_lint.rules._comments import has_legal_notice
+from sarj_python_lint.rules._declared_contracts import DeclaredContracts
+from sarj_python_lint.rules._enum_declarations import closed_enum_class
+from sarj_python_lint.rules._finite_literal_dispatch import declared_literal_values, parameter_annotation
 from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 from sarj_python_lint.rules.no_redundant_literal_description import domain_clause_start
-from sarj_python_lint.rules.prefer_match_type_dispatch import body_terminates
 
 
 if TYPE_CHECKING:
@@ -100,6 +104,10 @@ _PURE_STRING_TRANSFORMS: Final[Mapping[str, str]] = {
     "swapcase": "swapped_case_value",
     "expandtabs": "expanded_value",
 }
+_BUILTIN_CLASSES: Final = frozenset(
+    {"str", "bytes", "bytearray", "int", "float", "complex", "bool", "dict", "list", "set", "tuple", "frozenset"}
+)
+_DISPATCH_TRADES: Final = frozenset({"SARJ032", "SARJ592"})
 _SEPARATOR = re.compile(r"[-=#*~_+.\s─-╿]{4,}\Z")
 _SIMPLE_VALIDATION_PATTERN = re.compile(r"\^\[[A-Za-z0-9 -]+\](?:[+*?]|\{[0-9]+(?:,[0-9]*)?\})?\$\Z")
 _SARJ_NOQA_HINT: Final = re.compile(r"sarj-noqa", re.IGNORECASE)
@@ -162,6 +170,10 @@ class _Source:
     @cached_property
     def docstrings(self) -> DocstringFixes:
         return DocstringFixes(self.context)
+
+    @cached_property
+    def matches(self) -> MatchFixes:
+        return MatchFixes(self.context)
 
     @cached_property
     def parameters(self) -> ParameterFixes:
@@ -945,123 +957,158 @@ def _primitive_set(node: ast.expr) -> bool:
     )
 
 
-def _dispatch_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
-    if diagnostic.code == "SARJ080" and diagnostic.severity is not Severity.ERROR:
+def _diagnosed_if(source: _Source, diagnostic: Diagnostic) -> ast.If | None:
+    return next((node for node in source.context.nodes(ast.If) if _at(node, diagnostic)), None)
+
+
+def _value_dispatch_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
+    root = _diagnosed_if(source, diagnostic)
+    if root is None or source.rewrite_checks.observes_frames:
         return []
-    for root in source.context.nodes(ast.If):
-        if not _at(root, diagnostic):
-            continue
-        type_dispatch = diagnostic.code == "SARJ080"
-        roots = _dispatch_roots(root, source.context) if type_dispatch else [root]
-        if (
-            not _fixable_ladder(root, type_dispatch=type_dispatch)
-            or source.comments_between(root.lineno, _last_line(roots[-1]))
-            or (len(roots) > 1 and any(source.full_statement(branch) is None for branch in roots))
-        ):
-            continue
-        matched = _dispatch_match(roots, source.context, type_dispatch=type_dispatch)
-        if matched is None or not isinstance(matched.subject, ast.Name):
-            continue
-        if not _dispatch_parameter(root, matched.subject, source):
-            continue
-        rendered = ast.unparse(matched)
-        indent = source.lines[root.lineno - 1][: root.col_offset]
-        newline = "\r\n" if "\r\n" in source.text else "\n"
-        return [
-            TextEdit(
-                source.span(root).start, source.span(roots[-1]).end, (newline + indent).join(rendered.splitlines())
-            )
-        ]
-    return []
+    return _checked_dispatch(
+        source,
+        diagnostic,
+        source.matches.edits(
+            root,
+            lambda test: _value_arm(source, root, test),
+            exhausts=lambda values: _may_cover_every_value(source.context, root, values),
+        ),
+    )
 
 
-def _fixable_ladder(root: ast.If, *, type_dispatch: bool) -> bool:
-    if type_dispatch:
-        return True
-    while len(root.orelse) == 1 and isinstance(root.orelse[0], ast.If):
-        root = root.orelse[0]
-    return bool(root.orelse)
-
-
-def _dispatch_roots(root: ast.If, context: PythonFileContext) -> list[ast.If]:
-    if root.orelse:
-        return [root]
-    parent = context.parents.get(root)
-    for field in ("body", "orelse", "finalbody"):
-        value: object = getattr(  # sarj-noqa: SARJ557 -- Inspect optional statement-list fields across heterogeneous AST node types.
-            parent, field, None
-        )
-        if not object_list(value) or root not in value:
-            continue
-        branches: list[ast.If] = []
-        for statement in value[value.index(root) :]:
-            if isinstance(statement, ast.If) and statement.orelse:
-                return [root]
-            if not isinstance(statement, ast.If) or not body_terminates(statement.body):
-                break
-            branches.append(statement)
-        return branches or [root]
-    return [root]
-
-
-def _dispatch_match(roots: Sequence[ast.If], context: PythonFileContext, *, type_dispatch: bool) -> ast.Match | None:
-    if not type_dispatch:
-        match roots:
-            case [ast.If(orelse=[ast.If()])]:
-                pass
-            case _:
-                return None
-    cases: list[ast.match_case] = []
-    pending = list(reversed(roots))
-    subject: ast.Name | None = None
-    while pending:
-        branch = pending.pop()
-        if type_dispatch and _type_parameter_reference(branch.test, context):
-            return None
-        pattern = _dispatch_pattern(branch.test, type_dispatch=type_dispatch)
-        if pattern is None or (subject is not None and subject.id != pattern[0].id):
-            return None
-        subject = pattern[0]
-        cases.append(ast.match_case(pattern=pattern[1], guard=None, body=branch.body))
-        if len(branch.orelse) == 1 and isinstance(branch.orelse[0], ast.If):
-            pending.append(branch.orelse[0])
-        elif branch.orelse:
-            cases.append(ast.match_case(pattern=ast.MatchAs(), guard=None, body=branch.orelse))
-    if subject is None or (type_dispatch and len(cases) == 1):
-        return None
-    return ast.Match(subject=subject, cases=cases)
-
-
-def _dispatch_pattern(test: ast.expr, *, type_dispatch: bool) -> tuple[ast.Name, ast.pattern] | None:
-    if type_dispatch:
-        match test:
-            case ast.Call(
-                func=ast.Name(id="isinstance"), args=[ast.Name() as subject, ast.Name() as kind], keywords=[]
-            ):
-                if kind.id in {"str", "bytes", "int", "float", "bool", "dict", "list", "set", "tuple", "frozenset"}:
-                    return subject, ast.MatchClass(cls=kind, patterns=[], kwd_attrs=[], kwd_patterns=[])
-            case _:
-                return None
-        return None
+def _value_arm(source: _Source, root: ast.If, test: ast.expr) -> Arm | None:
     match test:
-        case ast.Compare(left=ast.Name() as subject, ops=[ast.Eq()], comparators=[ast.Constant() as literal]):
-            if isinstance(literal.value, (str, bytes, int, float)) and not isinstance(literal.value, bool):
-                return subject, ast.MatchValue(value=literal)
+        case ast.Compare(left=ast.Name(id=subject), ops=[ast.Eq()], comparators=[value]):
+            values = [value]
+        case ast.Compare(
+            left=ast.Name(id=subject),
+            ops=[ast.In()],
+            comparators=[ast.Tuple(elts=[_, *_] as values) | ast.List(elts=[_, *_] as values)],
+        ) if all(map(_is_literal_pattern, values)):
+            pass
+        case ast.Compare(left=ast.Name(id=subject), ops=[ast.In()], comparators=[ast.Set(elts=values)]) if all(
+            map(_is_literal_pattern, values)
+        ) and _is_text_parameter(source, root, subject):
+            pass
         case _:
             return None
-    return None
+    if not all(_is_literal_pattern(value) or _is_dotted_name(value) for value in values):
+        return None
+    return Arm(subject, " | ".join(map(source.segment, values)), tuple(values))
 
 
-def _dispatch_parameter(root: ast.If, subject: ast.Name, source: _Source) -> bool:
-    context = source.context
-    owner: ast.AST | None = context.parents.get(root)
-    while owner is not None and not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
-        owner = context.parents.get(owner)
-    if not isinstance(owner, ast.FunctionDef) or not source.parameters.closed_calls(owner):
+def _may_cover_every_value(context: PythonFileContext, root: ast.If, values: Sequence[ast.expr]) -> bool:
+    owners = {ast.unparse(value.value): value.value for value in values if isinstance(value, ast.Attribute)}
+    for owner in owners.values():
+        enum = closed_enum_class(owner, DeclaredContracts(context))
+        if enum is None or enum.members <= {value.attr for value in values if isinstance(value, ast.Attribute)}:
+            return True
+    subject = _tested_name(root.test)
+    declared = declared_literal_values(context, subject) if subject is not None else None
+    return declared is not None and declared <= {value.value for value in values if isinstance(value, ast.Constant)}
+
+
+def _covers_every_type(context: PythonFileContext, root: ast.If, kinds: Sequence[ast.expr]) -> bool:
+    subject = _tested_name(root.test)
+    annotation = parameter_annotation(context, subject) if subject is not None else None
+    if annotation is None:
+        return False
+    checked = {ast.unparse(kind) for kind in kinds}
+    return all(
+        ast.unparse(member.value if isinstance(member, ast.Subscript) else member) in checked
+        for member in bit_or_members(annotation)
+    )
+
+
+def _tested_name(test: ast.expr) -> ast.Name | None:
+    return next((node for node in ast.walk(test) if isinstance(node, ast.Name) and node.id != "isinstance"), None)
+
+
+def _is_literal_pattern(value: ast.expr) -> bool:
+    match value:
+        case ast.Constant(value=bool()):
+            return False
+        case ast.Constant(value=str() | bytes() | int() | float()):
+            return True
+        case ast.UnaryOp(op=ast.USub(), operand=ast.Constant(value=int() | float() as number)):
+            return not isinstance(number, bool)
+        case _:
+            return False
+
+
+def _is_dotted_name(value: ast.expr) -> bool:
+    if not isinstance(value, ast.Attribute):
+        return False
+    while isinstance(value, ast.Attribute):
+        value = value.value
+    return isinstance(value, ast.Name)
+
+
+def _type_dispatch_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
+    root = _diagnosed_if(source, diagnostic) if diagnostic.severity is Severity.ERROR else None
+    if (
+        root is None
+        or source.rewrite_checks.observes_namespace
+        or not source.context.imports.builtin_is_unshadowed("isinstance")
+    ):
+        return []
+    return _checked_dispatch(
+        source,
+        diagnostic,
+        source.matches.edits(
+            root,
+            lambda test: _type_arm(source, test),
+            exhausts=lambda kinds: _covers_every_type(source.context, root, kinds),
+        ),
+    )
+
+
+def _checked_dispatch(source: _Source, diagnostic: Diagnostic, edits: list[TextEdit]) -> list[TextEdit]:
+    checks = source.rewrite_checks
+    return edits if edits and checks.removes_finding(edits, diagnostic.code, without_adding=_DISPATCH_TRADES) else []
+
+
+def _type_arm(source: _Source, test: ast.expr) -> Arm | None:
+    match test:
+        case ast.Compare(left=ast.Name(id=subject), ops=[ast.Is()], comparators=[ast.Constant(value=None)]):
+            return Arm(subject, "None", (ast.Constant(value=None),))
+        case ast.Call(func=ast.Name(id="isinstance"), args=[ast.Name(id=subject), kind], keywords=[]):
+            kinds = list(kind.elts) if isinstance(kind, ast.Tuple) else bit_or_members(kind)
+        case _:
+            return None
+    names = [name.id for name in kinds if isinstance(name, ast.Name) and _is_builtin_class(source, name)]
+    if not kinds or len(names) != len(kinds):
+        return None
+    return Arm(subject, " | ".join(f"{name}()" for name in names), tuple(kinds))
+
+
+def _is_builtin_class(source: _Source, name: ast.Name) -> bool:
+    return (
+        name.id in _BUILTIN_CLASSES
+        and source.context.imports.builtin_is_unshadowed(name.id)
+        and not _type_parameter_reference(name, source.context)
+    )
+
+
+def _is_text_parameter(source: _Source, root: ast.If, name: str) -> bool:
+    owner = source.context.parents.get(root)
+    while owner is not None and not isinstance(
+        owner, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda | ast.ClassDef
+    ):
+        owner = source.context.parents.get(owner)
+    if not isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef):
         return False
     parameters = (*owner.args.posonlyargs, *owner.args.args, *owner.args.kwonlyargs)
-    return subject.id in {argument.arg for argument in parameters} and not any(
-        isinstance(node, (ast.Global, ast.Nonlocal)) and subject.id in node.names for node in ast.walk(owner)
+    return (
+        any(
+            parameter.arg == name and isinstance(parameter.annotation, ast.Name) and parameter.annotation.id == "str"
+            for parameter in parameters
+        )
+        and source.context.imports.builtin_is_unshadowed("str")
+        and not any(
+            isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load)
+            for node in ast.walk(owner)
+        )
     )
 
 
@@ -1739,12 +1786,12 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ070": _pattern_fix,
     "SARJ077": _stream_fix,
     "SARJ078": _self_fix,
-    "SARJ080": _dispatch_fix,
+    "SARJ080": _type_dispatch_fix,
     "SARJ098": _export_fix,
     "SARJ423": _description_fix,
     "SARJ430": _collection_fix,
     "SARJ431": _disjoint_fix,
-    "SARJ439": _dispatch_fix,
+    "SARJ439": _value_dispatch_fix,
     "SARJ442": _deletion_fix,
     "SARJ443": _parameter_fix,
     "SARJ444": _complexity_fix,
