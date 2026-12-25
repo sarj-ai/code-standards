@@ -34235,6 +34235,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-connection-execute": {
+      "sourceSha256": "7275c156739a9dcfa98401ae4446d525e4dc6c0e7f4a91c52906a2c832874870",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nclass RunStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def finish(self, run_id: str) -> None:\n        async with self._pool.connection() as conn, conn.cursor() as cursor:\n            await cursor.execute(\n                \"UPDATE run SET status = 'done' WHERE id = %s\", (run_id,)\n            )\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nclass RunStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def finish(self, run_id: str) -> None:\n        async with self._pool.connection() as conn:\n            await conn.execute(\n                \"UPDATE run SET status = 'done' WHERE id = %s\", (run_id,)\n            )\n"
+            }
+          ],
+          "focusPath": "app/store.py",
+          "id": "cursor-for-one-statement",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A cursor opened to run one statement"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nclass RunStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def finish(self, run_id: str) -> None:\n        async with self._pool.connection() as conn, conn.cursor() as cursor:\n            await cursor.execute(\n                \"UPDATE run SET status = 'done' WHERE id = %s\", (run_id,)\n            )\n            if cursor.rowcount == 0:\n                raise LookupError(run_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/store.py",
+          "id": "result-is-read",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The row count is read from the cursor"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-constant-time-secret-compare": {
       "sourceSha256": "0a4819597456088d7b322bb25c3d7500a0e77c17c66fa83b8a7c0f316b1357f2",
       "examples": [

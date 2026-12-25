@@ -286,6 +286,7 @@
       "prefer-class-row",
       "prefer-collection-comprehension",
       "prefer-configured-cloud-scope",
+      "prefer-connection-execute",
       "prefer-constant-time-secret-compare",
       "prefer-contextvar-token-with",
       "prefer-coordinated-state-owner",
@@ -1304,7 +1305,8 @@
       "SARJ808",
       "SARJ809",
       "SARJ810",
-      "SARJ811"
+      "SARJ811",
+      "SARJ812"
     ],
     "sql": [
       "SARJ101",
