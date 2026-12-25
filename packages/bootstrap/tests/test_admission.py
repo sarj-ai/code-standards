@@ -1132,9 +1132,8 @@ sys.excepthook = report
 """
 
 
-def _read_until_closed(terminal: int) -> bytes:
+def _read_until_closed(terminal: int, *, deadline: float) -> bytes:
     output = b""
-    deadline = time.monotonic() + 10
     while select.select([terminal], [], [], max(0, deadline - time.monotonic()))[0]:
         try:
             part = os.read(terminal, 4096)
@@ -1166,8 +1165,8 @@ def test_an_interrupt_in_a_terminal_reaches_the_check(tmp_path: Path, environmen
         )
     _started(root)
     os.kill(pid, signal.SIGINT)
-    output = _read_until_closed(terminal)
     deadline = time.monotonic() + 10
+    output = _read_until_closed(terminal, deadline=deadline)
     while (ended := os.waitpid(pid, os.WNOHANG)) == (0, 0) and time.monotonic() < deadline:
         time.sleep(0.01)
     (root / "release").touch()
