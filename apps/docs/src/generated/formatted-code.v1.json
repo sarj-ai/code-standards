@@ -44618,7 +44618,7 @@
       "optionsSchemaSource": null
     },
     "sql:no-redundant-nullability": {
-      "sourceSha256": "c88b7c8b74e6dba0cf6cdde7317f007a7db4453c1c7e65d20da4ba882fffdb26",
+      "sourceSha256": "3214e963e6064f0bc29155a1229ee240899f4d7389d49fe768d0ebba9c2ef2e9",
       "examples": [
         {
           "expectedCount": 0,
@@ -44640,10 +44640,15 @@
           "files": [
             {
               "path": "migrations/001_item.sql",
-              "source": "CREATE TABLE item (id INTEGER PRIMARY KEY NOT NULL);\n"
+              "source": "CREATE TABLE item (id UUID PRIMARY KEY NOT NULL);\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "migrations/001_item.sql",
+              "source": "CREATE TABLE item (id UUID PRIMARY KEY);\n"
+            }
+          ],
           "focusPath": "migrations/001_item.sql",
           "id": "primary-key-nullability",
           "outcome": "reject",
@@ -44655,7 +44660,7 @@
           "files": [
             {
               "path": "migrations/001_item.sql",
-              "source": "CREATE TABLE item (id INTEGER PRIMARY KEY);\n"
+              "source": "CREATE TABLE item (id UUID PRIMARY KEY);\n"
             }
           ],
           "fixedFiles": [],

@@ -38,31 +38,82 @@ def test_documented_examples() -> None:
 def test_plain_nullability_is_removed_and_converges(source: str, expected: str) -> None:
     findings = R.check(P, source)
     assert findings
-    assert all(item.severity is DefaultLevel.WARNING for item in findings)
+    assert all(item.severity is DefaultLevel.ERROR for item in findings)
     assert fix_source(P, source, rule_ids=[R.id]) == expected
     assert not R.check(P, expected)
     assert fix_source(P, expected, rule_ids=[R.id]) == expected
 
 
-@pytest.mark.parametrize("declaration", ["INTEGER NOT NULL PRIMARY KEY", "INTEGER PRIMARY KEY NOT NULL"])
-def test_primary_key_nullability_is_reported_for_manual_catalog_review(declaration: str) -> None:
-    source = f"CREATE TABLE item (id {declaration});"
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("CREATE TABLE item (id UUID NOT NULL PRIMARY KEY);", "CREATE TABLE item (id UUID PRIMARY KEY);"),
+        ("CREATE TABLE item (id UUID PRIMARY KEY NOT NULL);", "CREATE TABLE item (id UUID PRIMARY KEY);"),
+        (
+            "CREATE TABLE item (\n    id    uuid    default uuidv7()    not  null primary key,\n    note text not null\n);",
+            "CREATE TABLE item (\n    id    uuid    default uuidv7() primary key,\n    note text not null\n);",
+        ),
+        (
+            "CREATE TABLE item (id TEXT NOT NULL PRIMARY KEY, body JSONB NOT NULL);",
+            "CREATE TABLE item (id TEXT PRIMARY KEY, body JSONB NOT NULL);",
+        ),
+        (
+            "CREATE TABLE item (id TEXT NOT NULL PRIMARY KEY, at timestamp with time zone);",
+            "CREATE TABLE item (id TEXT PRIMARY KEY, at timestamp with time zone);",
+        ),
+        (
+            "ALTER TABLE item ADD COLUMN id UUID NOT NULL PRIMARY KEY;",
+            "ALTER TABLE item ADD COLUMN id UUID PRIMARY KEY;",
+        ),
+    ],
+)
+def test_not_null_beside_a_postgres_primary_key_is_removed_and_converges(source: str, expected: str) -> None:
     findings = R.check(P, source)
     assert len(findings) == 1
     assert "PRIMARY KEY" in findings[0].message
+    assert fix_source(P, source, rule_ids=[R.id]) == expected
+    assert not R.check(P, expected)
+    assert fix_source(P, expected, rule_ids=[R.id]) == expected
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "CREATE TABLE item (id UUID NOT /* required */ NULL PRIMARY KEY);",
+        "CREATE TABLE item (id UUID\n  NOT NULL\n  PRIMARY KEY);",
+        "CREATE TABLE item (id UUID NOT\n  NULL PRIMARY KEY);",
+    ],
+)
+def test_split_not_null_is_reported_without_an_autofix(source: str) -> None:
+    assert len(R.check(P, source)) == 1
     assert fix_source(P, source, rule_ids=[R.id]) == source
 
 
 @pytest.mark.parametrize(
     "source",
     [
+        "CREATE TABLE item (id TEXT NOT NULL PRIMARY KEY);",
+        "CREATE TABLE item (id TEXT PRIMARY KEY NOT NULL);",
+        "CREATE TABLE item (uuid TEXT PRIMARY KEY NOT NULL);",
+        "CREATE TABLE item (id TEXT NOT NULL PRIMARY KEY, serial TEXT);",
+        "CREATE TABLE item (id TEXT NOT NULL PRIMARY KEY, body BLOB CHECK (jsonb(body) IS NOT NULL));",
+        "CREATE TABLE item (id TEXT NOT NULL PRIMARY KEY, uuid TEXT);\nCREATE INDEX item_uuid ON item (uuid);",
+    ],
+)
+def test_primary_key_without_a_postgres_type_keeps_not_null_for_sqlite(source: str) -> None:
+    assert R.check(P, source) == []
+    assert fix_source(P, source, rule_ids=[R.id]) == source
+
+
+def test_nonredundant_named_implicit_and_unsupported_contracts_remain_unchanged(subtests: pytest.Subtests) -> None:
+    for source in [
         "CREATE TABLE item (id INTEGER PRIMARY KEY, note TEXT);",
         "CREATE TABLE item (note TEXT NOT NULL);",
         "CREATE TABLE item (note TEXT DEFAULT NULL);",
         "CREATE TABLE item (note TEXT CHECK (note IS NOT NULL));",
         "CREATE TABLE item (note TEXT CONSTRAINT optional NULL);",
-        "CREATE TABLE item (id INTEGER CONSTRAINT required NOT NULL PRIMARY KEY);",
-        "CREATE TABLE item (id INTEGER NOT NULL, PRIMARY KEY (id));",
+        "CREATE TABLE item (id UUID CONSTRAINT required NOT NULL PRIMARY KEY);",
+        "CREATE TABLE item (id UUID NOT NULL, PRIMARY KEY (id));",
         "CREATE TABLE item (id SERIAL NULL);",
         "CREATE TABLE item (id INTEGER GENERATED ALWAYS AS IDENTITY NULL);",
         "CREATE TABLE item (a INTEGER, b INTEGER GENERATED ALWAYS AS (a * 2) STORED NULL);",
@@ -76,11 +127,10 @@ def test_primary_key_nullability_is_reported_for_manual_catalog_review(declarati
         "CREATE VIEW example AS SELECT NULL AS value;",
         "ALTER TABLE item ALTER COLUMN note DROP NOT NULL;",
         "COPY item FROM STDIN;\nCREATE TABLE item (note TEXT NULL);\n\\.\n",
-    ],
-)
-def test_nonredundant_named_implicit_and_unsupported_contracts_remain_unchanged(source: str) -> None:
-    assert R.check(P, source) == []
-    assert fix_source(P, source, rule_ids=[R.id]) == source
+    ]:
+        with subtests.test(source=source):
+            assert R.check(P, source) == []
+            assert fix_source(P, source, rule_ids=[R.id]) == source
 
 
 @pytest.mark.parametrize("ending", ["\n", "\r\n", "\r"])
@@ -102,6 +152,7 @@ def test_own_line_nullability_requires_manual_layout_review() -> None:
     [
         (Path("schema.sql"), ""),
         (Path("fixtures/001.sql"), ""),
+        (Path("clickhouse/migrations/001.sql"), ""),
         (Path("migrations/001.generated.sql"), ""),
         (P, "-- dialect: mysql\n"),
         (P, "-- generated by tool\n"),
@@ -132,10 +183,10 @@ def test_nullable_additions_converge_with_existing_guard_and_combination_fixes()
     assert fix_source(P, fixed) == fixed
 
 
-def test_cli_reports_warning_and_fixes_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def test_cli_reports_error_and_fixes_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     path = tmp_path / "001.sql"
     path.write_text("CREATE TABLE item (note TEXT NULL);\n")
-    assert main(["check", "--rule", R.id, str(path)]) == 0
+    assert main(["check", "--rule", R.id, str(path)]) == 1
     assert "SARJ132" in capsys.readouterr().out
     assert main(["check", "--rule", R.id, "--fix", str(path)]) == 0
     assert path.read_text() == "CREATE TABLE item (note TEXT);\n"
