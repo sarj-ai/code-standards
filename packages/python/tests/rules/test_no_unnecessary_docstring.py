@@ -16,11 +16,356 @@ from sarj_python_lint.rules.restated_test_docstring import RestatedTestDocstring
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sarj_python_lint.rule_base import Diagnostic, RuleExample
 
 
 def _check(source: str, path: str = "app/service.py") -> list[Diagnostic]:
     return NoUnnecessaryDocstring().check(Path(path), source)
+
+
+def _codes(source: str) -> list[str]:
+    return [finding.code for finding in _check(source)]
+
+
+def _assert_line_codes(source: str, expected: Sequence[object]) -> None:
+    assert [(finding.line, finding.code) for finding in _check(source)] == list(expected)
+
+
+def _check_fix_preserves(source: str, path: str = "app/service.py") -> None:
+    file_path = Path(path)
+    [finding] = _check(source, path)
+    assert finding.code == "SARJ420"
+    assert fix_source(file_path, source, rule_ids=[NoUnnecessaryDocstring.id]) == source
+
+
+def _check_fix_converges(source: str, expected: str, path: str = "app/service.py") -> None:
+    file_path = Path(path)
+    assert [finding.code for finding in _check(source, path)] == ["SARJ420"]
+    fixed = fix_source(file_path, source, rule_ids=[NoUnnecessaryDocstring.id])
+    assert fixed == expected
+    assert _check(fixed, path) == []
+    assert fix_source(file_path, fixed, rule_ids=[NoUnnecessaryDocstring.id]) == fixed
+
+
+def _check_project(
+    tmp_path: Path,
+    files: dict[str, str],
+    focus: str,
+    *,
+    current_source: str | None = None,
+) -> list[Diagnostic]:
+    package = tmp_path / "app"
+    package.mkdir(exist_ok=True)
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    sources: dict[Path, str] = {}
+    for name, content in files.items():
+        file_path = package / name
+        file_path.write_text(content, encoding="utf-8")
+        sources[file_path] = content
+    focus_path = package / focus
+    rule = NoUnnecessaryDocstring()
+    rule.prepare(ProjectIndexSet.build(list(sources), sources))
+    if current_source is not None:
+        focus_path.write_text(current_source, encoding="utf-8")
+        return rule.check(focus_path, current_source)
+    return rule.check(focus_path, sources[focus_path])
+
+
+_ORIGINAL = 'def original():\n    """Consumed metadata."""\n    return 1\n\n'
+_MODULE_ORIGINAL = 'def original():\n    """Module metadata."""\n    return 1\n\n'
+_OPAQUE = "def opaque(value):\n    return None\n\n"
+_CLASS_ORIGINAL = 'class C:\n    def original():\n        """Original metadata."""\n        return 1\n'
+
+
+def _lexical_frame_params() -> list[object]:
+    params: list[object] = []
+    for provider in ("classmethod", "staticmethod"):
+        params.extend(
+            [
+                pytest.param(
+                    f"{_ORIGINAL}def wrapper({provider}={provider}(original)):\n    return {provider}\n",
+                    [],
+                    id=f"default:{provider}:{provider}:positional",
+                ),
+                pytest.param(
+                    f"{_ORIGINAL}def wrapper(*, {provider}={provider}(original)):\n    return {provider}\n",
+                    [],
+                    id=f"default:{provider}:{provider}:keyword",
+                ),
+                pytest.param(
+                    f"{_ORIGINAL}def wrapper(original={provider}(original)):\n    return original\n",
+                    [],
+                    id=f"default:{provider}:original:positional",
+                ),
+                pytest.param(
+                    f"{_ORIGINAL}def wrapper(*, original={provider}(original)):\n    return original\n",
+                    [],
+                    id=f"default:{provider}:original:keyword",
+                ),
+                pytest.param(
+                    f"{_ORIGINAL}copied = lambda {provider}: {provider}(original)\n",
+                    ["SARJ420"],
+                    id=f"lambda-provider:{provider}",
+                ),
+                pytest.param(
+                    f"{_ORIGINAL}copied = lambda original: {provider}(original)\n",
+                    ["SARJ420"],
+                    id=f"lambda-owner:{provider}",
+                ),
+                pytest.param(
+                    f"{_ORIGINAL}copied = [{provider}(original) for {provider} in candidates]\n",
+                    ["SARJ420"],
+                    id=f"comprehension-provider:{provider}",
+                ),
+                pytest.param(
+                    f"{_ORIGINAL}copied = [{provider}(original) for original in candidates]\n",
+                    ["SARJ420"],
+                    id=f"comprehension-owner:{provider}",
+                ),
+                pytest.param(
+                    f"{_ORIGINAL}copied = [{provider} for {provider} in [{provider}(original)]]\n",
+                    [],
+                    id=f"first-iter-provider:{provider}",
+                ),
+                pytest.param(
+                    f"{_ORIGINAL}copied = [original for original in [{provider}(original)]]\n",
+                    [],
+                    id=f"first-iter-owner:{provider}",
+                ),
+                pytest.param(
+                    f"{_ORIGINAL}copied = (original for original in [{provider}(original)])\n",
+                    [],
+                    id=f"generator-first-iter:{provider}",
+                ),
+                pytest.param(
+                    f"{_ORIGINAL}def wrapper({provider}):\n    return {provider}(original)\n",
+                    ["SARJ420"],
+                    id=f"body-provider:{provider}",
+                ),
+                pytest.param(
+                    f"{_ORIGINAL}def wrapper(original):\n    return {provider}(original)\n",
+                    ["SARJ420"],
+                    id=f"body-owner:{provider}",
+                ),
+                pytest.param(
+                    f"{_ORIGINAL}def wrapper[{provider}](value: {provider}(original)):\n    return value\n",
+                    ["SARJ420"],
+                    id=f"annotation-provider:{provider}",
+                ),
+                pytest.param(
+                    f"{_ORIGINAL}def wrapper[{provider}]():\n    return {provider}(original)\n",
+                    ["SARJ420"],
+                    id=f"type-parameter-provider:{provider}",
+                ),
+                pytest.param(
+                    f"{_ORIGINAL}class Base:\n    def __init_subclass__(cls, **kwargs):\n        pass\n"
+                    f"class Wrapper(Base, copied={provider}(original)):\n    {provider} = None\n",
+                    [],
+                    id=f"class-keyword-provider:{provider}",
+                ),
+                pytest.param(
+                    f"{_ORIGINAL}class Base:\n    def __init_subclass__(cls, **kwargs):\n        pass\n"
+                    f"class Wrapper(Base, copied={provider}(original)):\n    original = None\n",
+                    [],
+                    id=f"class-keyword-owner:{provider}",
+                ),
+                pytest.param(
+                    f"{_ORIGINAL}def select_base(metadata):\n    return object\n"
+                    f"class Wrapper(select_base({provider}(original))):\n    {provider} = None\n",
+                    [],
+                    id=f"class-base-provider:{provider}",
+                ),
+                pytest.param(
+                    f"{_ORIGINAL}def select_base(metadata):\n    return object\n"
+                    f"class Wrapper(select_base({provider}(original))):\n    original = None\n",
+                    [],
+                    id=f"class-base-owner:{provider}",
+                ),
+            ]
+        )
+    ft_orig = "import functools as ft\n\n" + _ORIGINAL
+    params.extend(
+        [
+            pytest.param(
+                f"{ft_orig}def wrapper(ft=ft.lru_cache(original)):\n    return ft\n", [], id="imported-default-provider"
+            ),
+            pytest.param(
+                f"{ft_orig}def wrapper(original=ft.lru_cache(original)):\n    return original\n",
+                [],
+                id="imported-default-owner",
+            ),
+            pytest.param(
+                f"{ft_orig}def wrapper(*, ft=ft.lru_cache(original)):\n    return ft\n",
+                [],
+                id="imported-kw-default-provider",
+            ),
+            pytest.param(
+                f"{ft_orig}copied = lambda ft: ft.lru_cache(original)\n", ["SARJ420"], id="imported-lambda-provider"
+            ),
+            pytest.param(
+                f"{ft_orig}copied = lambda original: ft.lru_cache(original)\n", ["SARJ420"], id="imported-lambda-owner"
+            ),
+            pytest.param(
+                f"{ft_orig}copied = [ft.lru_cache(original) for ft in candidates]\n",
+                ["SARJ420"],
+                id="imported-comprehension-provider",
+            ),
+            pytest.param(
+                f"{ft_orig}copied = [ft.lru_cache(original) for original in candidates]\n",
+                ["SARJ420"],
+                id="imported-comprehension-owner",
+            ),
+            pytest.param(
+                f"{ft_orig}copied = [ft for ft in [ft.lru_cache(original)]]\n", [], id="imported-first-iter-provider"
+            ),
+            pytest.param(
+                f"{ft_orig}copied = [original for original in [ft.lru_cache(original)]]\n",
+                [],
+                id="imported-first-iter-owner",
+            ),
+            pytest.param(
+                f"{ft_orig}class Base:\n    def __init_subclass__(cls, **kwargs):\n        pass\n"
+                "class Wrapper(Base, copied=ft.lru_cache(original)):\n    ft = None\n",
+                [],
+                id="imported-class-keyword-provider",
+            ),
+            pytest.param(
+                f"{ft_orig}def select_base(metadata):\n    return object\n"
+                "class Wrapper(select_base(ft.lru_cache(original))):\n    original = None\n",
+                [],
+                id="imported-class-base-owner",
+            ),
+            pytest.param(
+                f"{ft_orig}def wrapper(value=lambda original: original):\n    return ft.lru_cache(original)\n",
+                [],
+                id="imported-nested-default-parameter",
+            ),
+            pytest.param(
+                f"{ft_orig}def outer(ft):\n    def wrapper(value=ft.lru_cache(original)):\n        return value\n    return wrapper\n",
+                ["SARJ420"],
+                id="imported-outer-provider-shadow",
+            ),
+            pytest.param(
+                f"{ft_orig}def outer(original):\n    def wrapper(value=ft.lru_cache(original)):\n        return value\n    return wrapper\n",
+                ["SARJ420"],
+                id="imported-outer-owner-shadow",
+            ),
+            pytest.param(
+                f"{_ORIGINAL}def wrapper(value=lambda original: original):\n    return staticmethod(original)\n",
+                [],
+                id="nested-default-owner-parameter",
+            ),
+            pytest.param(
+                f"{_ORIGINAL}def wrapper(value=lambda staticmethod: staticmethod):\n    return staticmethod(original)\n",
+                [],
+                id="nested-default-provider-parameter",
+            ),
+            pytest.param(
+                f"{_ORIGINAL}copied = lambda classmethod=classmethod(original): classmethod\n",
+                [],
+                id="lambda-default-provider",
+            ),
+            pytest.param(
+                f"{_ORIGINAL}copied = lambda original=classmethod(original): original\n", [], id="lambda-default-owner"
+            ),
+            pytest.param(
+                f"{_ORIGINAL}def wrapper[classmethod](value=classmethod(original)):\n    return value\n",
+                [],
+                id="default-type-parameter-provider",
+            ),
+            pytest.param(
+                f"{ft_orig}class Wrapper[ft](ft.lru_cache(original)):\n    pass\n",
+                ["SARJ420"],
+                id="class-base-type-parameter-provider",
+            ),
+            pytest.param(
+                f"{_ORIGINAL}def opaque(value):\n    return value\n"
+                "def wrapper(rebound=(classmethod := opaque), copied=classmethod(original)):\n    return copied\n",
+                ["SARJ420"],
+                id="default-walrus-rebound-builtin",
+            ),
+            pytest.param(
+                f"{ft_orig}def wrapper(rebound=(ft := replacement), copied=ft.lru_cache(original)):\n    return copied\n",
+                ["SARJ420"],
+                id="default-walrus-rebound-import",
+            ),
+        ]
+    )
+    return params
+
+
+def _class_namespace_params() -> list[object]:
+    base = _ORIGINAL + _OPAQUE
+    ft_base = "import functools as ft\n\n" + base
+    params: list[object] = []
+    for provider in ("classmethod", "staticmethod"):
+        for shadow in (provider, "original"):
+            params.extend(
+                [
+                    pytest.param(
+                        f"{base}class C:\n    {shadow} = opaque\n    def method(self):\n        return {provider}(original)\n",
+                        [],
+                        id=f"class-method-body:{provider}:{shadow}",
+                    ),
+                    pytest.param(
+                        f"{base}class C:\n    {shadow} = opaque\n    copied = lambda: {provider}(original)\n",
+                        [],
+                        id=f"class-lambda-body:{provider}:{shadow}",
+                    ),
+                    pytest.param(
+                        f"{base}class C:\n    {shadow} = opaque\n    copied = [{provider}(original) for item in [0]]\n",
+                        [],
+                        id=f"class-comprehension-body:{provider}:{shadow}",
+                    ),
+                    pytest.param(
+                        f"{base}class C:\n    {shadow} = opaque\n    def method(self, copied={provider}(original)):\n        return copied\n",
+                        ["SARJ420"],
+                        id=f"class-method-default:{provider}:{shadow}",
+                    ),
+                    pytest.param(
+                        f"{base}class C[{shadow}]:\n    def method(self):\n        return {provider}(original)\n",
+                        ["SARJ420"],
+                        id=f"class-type-parameter-method:{provider}:{shadow}",
+                    ),
+                ]
+            )
+    params.extend(
+        [
+            pytest.param(
+                f"{ft_base}class C:\n    ft = opaque\n    def method(self):\n        return ft.lru_cache(original)\n",
+                [],
+                id="class-imported-method-body",
+            ),
+            pytest.param(
+                f"{ft_base}class C:\n    ft = opaque\n    def method(self, copied=ft.lru_cache(original)):\n        return copied\n",
+                ["SARJ420"],
+                id="class-imported-method-default",
+            ),
+            pytest.param(
+                f"{base}class Outer:\n    original = opaque\n    class Inner:\n        copied = staticmethod(original)\n",
+                [],
+                id="nested-class-body",
+            ),
+            pytest.param(
+                f"{base}class Outer:\n    class Inner:\n        original = opaque\n        copied = staticmethod(original)\n",
+                ["SARJ420"],
+                id="nested-class-own-shadow",
+            ),
+        ]
+    )
+    return params
+
+
+def _functional_pair(
+    statement: str, *, class_doc: str = "Consumed input metadata.", func_doc: str = "Consumed function metadata."
+) -> str:
+    return (
+        "import functools\nimport dataclasses\nclass Record:\n"
+        f'    """{class_doc}"""\n    value: int\ndef operation():\n'
+        f'    """{func_doc}"""\n    return 1\n{statement}\n'
+    )
 
 
 _PUBLIC_EXAMPLES = NoUnnecessaryDocstring.public_examples()
@@ -102,35 +447,20 @@ def test_empty_docstrings_remain_eligible(source: str, line: int) -> None:
     ],
 )
 def test_module_docstring_review_preserves_source(source: str) -> None:
-    path = Path("app/deployment.py")
-    [finding] = _check(source, str(path))
-    assert finding.code == "SARJ420"
-    assert fix_source(path, source, rule_ids=[NoUnnecessaryDocstring.id]) == source
+    _check_fix_preserves(source, "app/deployment.py")
 
 
 @pytest.mark.parametrize("docstring", ['""""""', '"""Deployment plan."""'], ids=["empty", "name"])
 def test_redundant_module_docstring_deletion_converges(docstring: str) -> None:
-    path = Path("app/deployment_plan.py")
     expected = "VALUE = 1\n"
-    source = f"{docstring}\n{expected}"
-    assert [finding.code for finding in _check(source, str(path))] == ["SARJ420"]
-    fixed = fix_source(path, source, rule_ids=[NoUnnecessaryDocstring.id])
-    assert fixed == expected
-    assert _check(fixed, str(path)) == []
-    assert fix_source(path, fixed, rule_ids=[NoUnnecessaryDocstring.id]) == fixed
+    _check_fix_converges(f"{docstring}\n{expected}", expected, "app/deployment_plan.py")
 
 
 @pytest.mark.parametrize("docstring", ['""""""', '"""Normalize."""'], ids=["empty", "name"])
 def test_redundant_closed_helper_docstring_deletion_converges(docstring: str) -> None:
-    path = Path("app/service.py")
     prefix = "def outer(value):\n    def _normalize(item):\n"
     body = "        return item\n    return _normalize(value)\n"
-    source = f"{prefix}        {docstring}\n{body}"
-    assert [finding.code for finding in _check(source, str(path))] == ["SARJ420"]
-    fixed = fix_source(path, source, rule_ids=[NoUnnecessaryDocstring.id])
-    assert fixed == prefix + body
-    assert _check(fixed, str(path)) == []
-    assert fix_source(path, fixed, rule_ids=[NoUnnecessaryDocstring.id]) == fixed
+    _check_fix_converges(f"{prefix}        {docstring}\n{body}", prefix + body)
 
 
 @pytest.mark.parametrize(
@@ -145,9 +475,7 @@ def test_closed_helper_docstring_review_preserves_source(docstring: str) -> None
         f"def outer(value):\n    def _normalize(item):\n        {docstring}\n"
         "        return item\n    return _normalize(value)\n"
     )
-    [finding] = _check(source)
-    assert finding.code == "SARJ420"
-    assert fix_source(Path("app/service.py"), source, rule_ids=[NoUnnecessaryDocstring.id]) == source
+    _check_fix_preserves(source)
 
 
 def test_flags_test_module_incident_narration_with_ticket_and_cross_file_reference() -> None:
@@ -322,23 +650,11 @@ def test_unproven_framework_and_consumer_names_do_not_exempt(source: str) -> Non
 
 
 def test_cross_module_pydantic_inheritance_is_exempt(tmp_path: Path) -> None:
-    package = tmp_path / "app"
-    package.mkdir()
-    (package / "__init__.py").write_text("", encoding="utf-8")
-    base_path = package / "base.py"
-    base_source = "from pydantic import BaseModel\n\nclass Record(BaseModel):\n    value: str\n"
-    base_path.write_text(base_source, encoding="utf-8")
-    response_path = package / "response.py"
-    response_source = (
-        'from app.base import Record\n\nclass SaveResponse(Record):\n    """Published in OpenAPI."""\n    saved: bool\n'
-    )
-    response_path.write_text(response_source, encoding="utf-8")
-    rule = NoUnnecessaryDocstring()
-    rule.prepare(
-        ProjectIndexSet.build([base_path, response_path], {base_path: base_source, response_path: response_source})
-    )
-
-    assert rule.check(response_path, response_source) == []
+    files = {
+        "base.py": "from pydantic import BaseModel\n\nclass Record(BaseModel):\n    value: str\n",
+        "response.py": 'from app.base import Record\n\nclass SaveResponse(Record):\n    """Published in OpenAPI."""\n    saved: bool\n',
+    }
+    assert _check_project(tmp_path, files, "response.py") == []
 
 
 def test_class_only_prose_is_an_error_but_function_stubs_remain_exempt() -> None:
@@ -627,17 +943,8 @@ def _project_metadata_findings(
     prefix: str = "from app.decorators import copy_metadata",
     decorator: str = "copy_metadata",
 ) -> list[Diagnostic]:
-    package = tmp_path / "app"
-    package.mkdir()
-    (package / "__init__.py").write_text("", encoding="utf-8")
-    factory_path = package / "decorators.py"
-    owner_path = package / "service.py"
     owner = prefix + f"\n\n@{decorator}\n" + _METADATA_OWNER
-    factory_path.write_text(factory, encoding="utf-8")
-    owner_path.write_text(owner, encoding="utf-8")
-    rule = NoUnnecessaryDocstring()
-    rule.prepare(ProjectIndexSet.build([factory_path, owner_path], {factory_path: factory, owner_path: owner}))
-    return rule.check(owner_path, owner)
+    return _check_project(tmp_path, {"decorators.py": factory, "service.py": owner}, "service.py")
 
 
 @pytest.mark.parametrize("asynchronous", [False, True])
@@ -694,20 +1001,12 @@ def test_assignment_aliases_of_source_decorators_remain_opaque(tmp_path: Path) -
 
 
 def test_current_source_cannot_borrow_a_stale_index_decorator_binding(tmp_path: Path) -> None:
-    package = tmp_path / "app"
-    package.mkdir()
-    (package / "__init__.py").write_text("", encoding="utf-8")
-    factory_path = package / "decorators.py"
-    owner_path = package / "service.py"
     indexed = "from app.decorators import copy_metadata\n\n@copy_metadata\n" + _METADATA_OWNER
     current = indexed.replace("@copy_metadata", "copy_metadata = replacement\n\n@copy_metadata")
-    factory_path.write_text(_METADATA_FACTORY, encoding="utf-8")
-    owner_path.write_text(current, encoding="utf-8")
-    rule = NoUnnecessaryDocstring()
-    rule.prepare(
-        ProjectIndexSet.build([factory_path, owner_path], {factory_path: _METADATA_FACTORY, owner_path: indexed})
+    findings = _check_project(
+        tmp_path, {"decorators.py": _METADATA_FACTORY, "service.py": indexed}, "service.py", current_source=current
     )
-    assert [finding.code for finding in rule.check(owner_path, current)] == ["SARJ420"]
+    assert [finding.code for finding in findings] == ["SARJ420"]
 
 
 @pytest.mark.parametrize(
@@ -803,25 +1102,10 @@ def test_shadowed_or_mutated_builtin_descriptor_is_opaque(prefix: str) -> None:
 
 @pytest.mark.parametrize("consumer", ["classmethod", "staticmethod", "functools.lru_cache", "dataclasses.dataclass"])
 def test_direct_functional_metadata_consumers_exempt_only_the_input(consumer: str) -> None:
-    source = "\n".join(
-        [
-            "import functools",
-            "import dataclasses",
-            "class Record:",
-            '    """Consumed input metadata."""',
-            "    value: int",
-            "def operation():",
-            '    """Consumed function metadata."""',
-            "    return 1",
-            f"consumed = {consumer}(Record)"
-            if consumer == "dataclasses.dataclass"
-            else f"consumed = {consumer}(operation)",
-        ]
-    )
+    target = "Record" if consumer == "dataclasses.dataclass" else "operation"
+    source = _functional_pair(f"consumed = {consumer}({target})")
     expected_lines = [4, 7] if consumer == "dataclasses.dataclass" else [4]
-    assert [(finding.line, finding.code) for finding in _check(source)] == [
-        (line, "SARJ420") for line in expected_lines
-    ]
+    _assert_line_codes(source, [(line, "SARJ420") for line in expected_lines])
 
 
 def test_nested_functional_consumer_preserves_lexical_owner_identity() -> None:
@@ -855,20 +1139,8 @@ def test_canonical_descriptor_import_aliases(descriptor: str) -> None:
     ],
 )
 def test_invalid_or_unknown_functional_consumers_do_not_exempt_inputs(consumer: str) -> None:
-    source = "\n".join(
-        [
-            "import functools",
-            "import dataclasses",
-            "class Record:",
-            '    """Class prose."""',
-            "    value: int",
-            "def operation():",
-            '    """Function prose."""',
-            "    return 1",
-            f"copied = {consumer}",
-        ]
-    )
-    assert [(finding.line, finding.code) for finding in _check(source)] == [(4, "SARJ420"), (7, "SARJ420")]
+    source = _functional_pair(f"copied = {consumer}", class_doc="Class prose.", func_doc="Function prose.")
+    _assert_line_codes(source, [(4, "SARJ420"), (7, "SARJ420")])
 
 
 def test_descriptor_global_rebinding_is_not_an_unshadowed_builtin() -> None:
@@ -1208,654 +1480,9 @@ def test_direct_wraps_header_must_preserve_original_input_doc(reference: str, he
     assert [finding.code for finding in _check(source)] == expected
 
 
-@pytest.mark.parametrize(
-    ("source", "expected"),
-    [
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(classmethod=classmethod(original)):\n"
-            "    return classmethod\n",
-            [],
-            id="default:classmethod:classmethod:positional",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(*, classmethod=classmethod(original)):\n"
-            "    return classmethod\n",
-            [],
-            id="default:classmethod:classmethod:keyword",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(original=classmethod(original)):\n"
-            "    return original\n",
-            [],
-            id="default:classmethod:original:positional",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(*, original=classmethod(original)):\n"
-            "    return original\n",
-            [],
-            id="default:classmethod:original:keyword",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = lambda classmethod: classmethod(original)\n",
-            ["SARJ420"],
-            id="lambda-provider:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = lambda original: classmethod(original)\n",
-            ["SARJ420"],
-            id="lambda-owner:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = [classmethod(original) for classmethod in candidates]\n",
-            ["SARJ420"],
-            id="comprehension-provider:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = [classmethod(original) for original in candidates]\n",
-            ["SARJ420"],
-            id="comprehension-owner:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = [classmethod for classmethod in [classmethod(original)]]\n",
-            [],
-            id="first-iter-provider:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = [original for original in [classmethod(original)]]\n",
-            [],
-            id="first-iter-owner:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = (original for original in [classmethod(original)])\n",
-            [],
-            id="generator-first-iter:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(classmethod):\n"
-            "    return classmethod(original)\n",
-            ["SARJ420"],
-            id="body-provider:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(original):\n"
-            "    return classmethod(original)\n",
-            ["SARJ420"],
-            id="body-owner:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper[classmethod](value: classmethod(original)):\n"
-            "    return value\n",
-            ["SARJ420"],
-            id="annotation-provider:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper[classmethod]():\n"
-            "    return classmethod(original)\n",
-            ["SARJ420"],
-            id="type-parameter-provider:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "class Base:\n"
-            "    def __init_subclass__(cls, **kwargs):\n"
-            "        pass\n"
-            "class Wrapper(Base, copied=classmethod(original)):\n"
-            "    classmethod = None\n",
-            [],
-            id="class-keyword-provider:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "class Base:\n"
-            "    def __init_subclass__(cls, **kwargs):\n"
-            "        pass\n"
-            "class Wrapper(Base, copied=classmethod(original)):\n"
-            "    original = None\n",
-            [],
-            id="class-keyword-owner:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def select_base(metadata):\n"
-            "    return object\n"
-            "class Wrapper(select_base(classmethod(original))):\n"
-            "    classmethod = None\n",
-            [],
-            id="class-base-provider:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def select_base(metadata):\n"
-            "    return object\n"
-            "class Wrapper(select_base(classmethod(original))):\n"
-            "    original = None\n",
-            [],
-            id="class-base-owner:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(staticmethod=staticmethod(original)):\n"
-            "    return staticmethod\n",
-            [],
-            id="default:staticmethod:staticmethod:positional",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(*, staticmethod=staticmethod(original)):\n"
-            "    return staticmethod\n",
-            [],
-            id="default:staticmethod:staticmethod:keyword",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(original=staticmethod(original)):\n"
-            "    return original\n",
-            [],
-            id="default:staticmethod:original:positional",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(*, original=staticmethod(original)):\n"
-            "    return original\n",
-            [],
-            id="default:staticmethod:original:keyword",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = lambda staticmethod: staticmethod(original)\n",
-            ["SARJ420"],
-            id="lambda-provider:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = lambda original: staticmethod(original)\n",
-            ["SARJ420"],
-            id="lambda-owner:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = [staticmethod(original) for staticmethod in candidates]\n",
-            ["SARJ420"],
-            id="comprehension-provider:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = [staticmethod(original) for original in candidates]\n",
-            ["SARJ420"],
-            id="comprehension-owner:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = [staticmethod for staticmethod in [staticmethod(original)]]\n",
-            [],
-            id="first-iter-provider:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = [original for original in [staticmethod(original)]]\n",
-            [],
-            id="first-iter-owner:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = (original for original in [staticmethod(original)])\n",
-            [],
-            id="generator-first-iter:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(staticmethod):\n"
-            "    return staticmethod(original)\n",
-            ["SARJ420"],
-            id="body-provider:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(original):\n"
-            "    return staticmethod(original)\n",
-            ["SARJ420"],
-            id="body-owner:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper[staticmethod](value: staticmethod(original)):\n"
-            "    return value\n",
-            ["SARJ420"],
-            id="annotation-provider:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper[staticmethod]():\n"
-            "    return staticmethod(original)\n",
-            ["SARJ420"],
-            id="type-parameter-provider:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "class Base:\n"
-            "    def __init_subclass__(cls, **kwargs):\n"
-            "        pass\n"
-            "class Wrapper(Base, copied=staticmethod(original)):\n"
-            "    staticmethod = None\n",
-            [],
-            id="class-keyword-provider:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "class Base:\n"
-            "    def __init_subclass__(cls, **kwargs):\n"
-            "        pass\n"
-            "class Wrapper(Base, copied=staticmethod(original)):\n"
-            "    original = None\n",
-            [],
-            id="class-keyword-owner:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def select_base(metadata):\n"
-            "    return object\n"
-            "class Wrapper(select_base(staticmethod(original))):\n"
-            "    staticmethod = None\n",
-            [],
-            id="class-base-provider:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def select_base(metadata):\n"
-            "    return object\n"
-            "class Wrapper(select_base(staticmethod(original))):\n"
-            "    original = None\n",
-            [],
-            id="class-base-owner:staticmethod",
-        ),
-        pytest.param(
-            "import functools as ft\n"
-            "\n"
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(ft=ft.lru_cache(original)):\n"
-            "    return ft\n",
-            [],
-            id="imported-default-provider",
-        ),
-        pytest.param(
-            "import functools as ft\n"
-            "\n"
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(original=ft.lru_cache(original)):\n"
-            "    return original\n",
-            [],
-            id="imported-default-owner",
-        ),
-        pytest.param(
-            "import functools as ft\n"
-            "\n"
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(*, ft=ft.lru_cache(original)):\n"
-            "    return ft\n",
-            [],
-            id="imported-kw-default-provider",
-        ),
-        pytest.param(
-            "import functools as ft\n"
-            "\n"
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = lambda ft: ft.lru_cache(original)\n",
-            ["SARJ420"],
-            id="imported-lambda-provider",
-        ),
-        pytest.param(
-            "import functools as ft\n"
-            "\n"
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = lambda original: ft.lru_cache(original)\n",
-            ["SARJ420"],
-            id="imported-lambda-owner",
-        ),
-        pytest.param(
-            "import functools as ft\n"
-            "\n"
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = [ft.lru_cache(original) for ft in candidates]\n",
-            ["SARJ420"],
-            id="imported-comprehension-provider",
-        ),
-        pytest.param(
-            "import functools as ft\n"
-            "\n"
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = [ft.lru_cache(original) for original in candidates]\n",
-            ["SARJ420"],
-            id="imported-comprehension-owner",
-        ),
-        pytest.param(
-            "import functools as ft\n"
-            "\n"
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = [ft for ft in [ft.lru_cache(original)]]\n",
-            [],
-            id="imported-first-iter-provider",
-        ),
-        pytest.param(
-            "import functools as ft\n"
-            "\n"
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = [original for original in [ft.lru_cache(original)]]\n",
-            [],
-            id="imported-first-iter-owner",
-        ),
-        pytest.param(
-            "import functools as ft\n"
-            "\n"
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "class Base:\n"
-            "    def __init_subclass__(cls, **kwargs):\n"
-            "        pass\n"
-            "class Wrapper(Base, copied=ft.lru_cache(original)):\n"
-            "    ft = None\n",
-            [],
-            id="imported-class-keyword-provider",
-        ),
-        pytest.param(
-            "import functools as ft\n"
-            "\n"
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def select_base(metadata):\n"
-            "    return object\n"
-            "class Wrapper(select_base(ft.lru_cache(original))):\n"
-            "    original = None\n",
-            [],
-            id="imported-class-base-owner",
-        ),
-        pytest.param(
-            "import functools as ft\n"
-            "\n"
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(value=lambda original: original):\n"
-            "    return ft.lru_cache(original)\n",
-            [],
-            id="imported-nested-default-parameter",
-        ),
-        pytest.param(
-            "import functools as ft\n"
-            "\n"
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def outer(ft):\n"
-            "    def wrapper(value=ft.lru_cache(original)):\n"
-            "        return value\n"
-            "    return wrapper\n",
-            ["SARJ420"],
-            id="imported-outer-provider-shadow",
-        ),
-        pytest.param(
-            "import functools as ft\n"
-            "\n"
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def outer(original):\n"
-            "    def wrapper(value=ft.lru_cache(original)):\n"
-            "        return value\n"
-            "    return wrapper\n",
-            ["SARJ420"],
-            id="imported-outer-owner-shadow",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(value=lambda original: original):\n"
-            "    return staticmethod(original)\n",
-            [],
-            id="nested-default-owner-parameter",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(value=lambda staticmethod: staticmethod):\n"
-            "    return staticmethod(original)\n",
-            [],
-            id="nested-default-provider-parameter",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = lambda classmethod=classmethod(original): classmethod\n",
-            [],
-            id="lambda-default-provider",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "copied = lambda original=classmethod(original): original\n",
-            [],
-            id="lambda-default-owner",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper[classmethod](value=classmethod(original)):\n"
-            "    return value\n",
-            [],
-            id="default-type-parameter-provider",
-        ),
-        pytest.param(
-            "import functools as ft\n"
-            "\n"
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "class Wrapper[ft](ft.lru_cache(original)):\n"
-            "    pass\n",
-            ["SARJ420"],
-            id="class-base-type-parameter-provider",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return value\n"
-            "def wrapper(rebound=(classmethod := opaque), copied=classmethod(original)):\n"
-            "    return copied\n",
-            ["SARJ420"],
-            id="default-walrus-rebound-builtin",
-        ),
-        pytest.param(
-            "import functools as ft\n"
-            "\n"
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def wrapper(rebound=(ft := replacement), copied=ft.lru_cache(original)):\n"
-            "    return copied\n",
-            ["SARJ420"],
-            id="default-walrus-rebound-import",
-        ),
-    ],
-)
+@pytest.mark.parametrize(("source", "expected"), _lexical_frame_params())
 def test_metadata_consumers_follow_expression_lexical_frames(source: str, expected: list[str]) -> None:
-    assert [finding.code for finding in _check(source)] == expected
+    assert _codes(source) == expected
 
 
 @pytest.mark.parametrize(
@@ -1874,365 +1501,9 @@ def test_identical_canonical_reimports_preserve_metadata_copy(imports: str, deco
     assert _check(source) == []
 
 
-@pytest.mark.parametrize(
-    ("source", "expected"),
-    [
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C:\n"
-            "    classmethod = opaque\n"
-            "    def method(self):\n"
-            "        return classmethod(original)\n",
-            [],
-            id="class-method-body:classmethod:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C:\n"
-            "    classmethod = opaque\n"
-            "    copied = lambda: classmethod(original)\n",
-            [],
-            id="class-lambda-body:classmethod:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C:\n"
-            "    classmethod = opaque\n"
-            "    copied = [classmethod(original) for item in [0]]\n",
-            [],
-            id="class-comprehension-body:classmethod:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C:\n"
-            "    classmethod = opaque\n"
-            "    def method(self, copied=classmethod(original)):\n"
-            "        return copied\n",
-            ["SARJ420"],
-            id="class-method-default:classmethod:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C[classmethod]:\n"
-            "    def method(self):\n"
-            "        return classmethod(original)\n",
-            ["SARJ420"],
-            id="class-type-parameter-method:classmethod:classmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C:\n"
-            "    original = opaque\n"
-            "    def method(self):\n"
-            "        return classmethod(original)\n",
-            [],
-            id="class-method-body:classmethod:original",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C:\n"
-            "    original = opaque\n"
-            "    copied = lambda: classmethod(original)\n",
-            [],
-            id="class-lambda-body:classmethod:original",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C:\n"
-            "    original = opaque\n"
-            "    copied = [classmethod(original) for item in [0]]\n",
-            [],
-            id="class-comprehension-body:classmethod:original",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C:\n"
-            "    original = opaque\n"
-            "    def method(self, copied=classmethod(original)):\n"
-            "        return copied\n",
-            ["SARJ420"],
-            id="class-method-default:classmethod:original",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C[original]:\n"
-            "    def method(self):\n"
-            "        return classmethod(original)\n",
-            ["SARJ420"],
-            id="class-type-parameter-method:classmethod:original",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C:\n"
-            "    staticmethod = opaque\n"
-            "    def method(self):\n"
-            "        return staticmethod(original)\n",
-            [],
-            id="class-method-body:staticmethod:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C:\n"
-            "    staticmethod = opaque\n"
-            "    copied = lambda: staticmethod(original)\n",
-            [],
-            id="class-lambda-body:staticmethod:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C:\n"
-            "    staticmethod = opaque\n"
-            "    copied = [staticmethod(original) for item in [0]]\n",
-            [],
-            id="class-comprehension-body:staticmethod:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C:\n"
-            "    staticmethod = opaque\n"
-            "    def method(self, copied=staticmethod(original)):\n"
-            "        return copied\n",
-            ["SARJ420"],
-            id="class-method-default:staticmethod:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C[staticmethod]:\n"
-            "    def method(self):\n"
-            "        return staticmethod(original)\n",
-            ["SARJ420"],
-            id="class-type-parameter-method:staticmethod:staticmethod",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C:\n"
-            "    original = opaque\n"
-            "    def method(self):\n"
-            "        return staticmethod(original)\n",
-            [],
-            id="class-method-body:staticmethod:original",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C:\n"
-            "    original = opaque\n"
-            "    copied = lambda: staticmethod(original)\n",
-            [],
-            id="class-lambda-body:staticmethod:original",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C:\n"
-            "    original = opaque\n"
-            "    copied = [staticmethod(original) for item in [0]]\n",
-            [],
-            id="class-comprehension-body:staticmethod:original",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C:\n"
-            "    original = opaque\n"
-            "    def method(self, copied=staticmethod(original)):\n"
-            "        return copied\n",
-            ["SARJ420"],
-            id="class-method-default:staticmethod:original",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C[original]:\n"
-            "    def method(self):\n"
-            "        return staticmethod(original)\n",
-            ["SARJ420"],
-            id="class-type-parameter-method:staticmethod:original",
-        ),
-        pytest.param(
-            "import functools as ft\n"
-            "\n"
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C:\n"
-            "    ft = opaque\n"
-            "    def method(self):\n"
-            "        return ft.lru_cache(original)\n",
-            [],
-            id="class-imported-method-body",
-        ),
-        pytest.param(
-            "import functools as ft\n"
-            "\n"
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class C:\n"
-            "    ft = opaque\n"
-            "    def method(self, copied=ft.lru_cache(original)):\n"
-            "        return copied\n",
-            ["SARJ420"],
-            id="class-imported-method-default",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class Outer:\n"
-            "    original = opaque\n"
-            "    class Inner:\n"
-            "        copied = staticmethod(original)\n",
-            [],
-            id="nested-class-body",
-        ),
-        pytest.param(
-            "def original():\n"
-            '    """Consumed metadata."""\n'
-            "    return 1\n"
-            "\n"
-            "def opaque(value):\n"
-            "    return None\n"
-            "\n"
-            "class Outer:\n"
-            "    class Inner:\n"
-            "        original = opaque\n"
-            "        copied = staticmethod(original)\n",
-            ["SARJ420"],
-            id="nested-class-own-shadow",
-        ),
-    ],
-)
+@pytest.mark.parametrize(("source", "expected"), _class_namespace_params())
 def test_metadata_lookup_respects_class_namespace_boundaries(source: str, expected: list[str]) -> None:
-    assert [finding.code for finding in _check(source)] == expected
+    assert _codes(source) == expected
 
 
 @pytest.mark.parametrize(
@@ -2300,62 +1571,72 @@ def test_metadata_copy_does_not_confuse_same_named_module_and_class_owners(copy:
     ("source", "expected_diagnostics"),
     [
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C:\n    copied = staticmethod(original)\n    def original():\n        """Class metadata."""\n        return 2\n',
+            _MODULE_ORIGINAL
+            + 'class C:\n    copied = staticmethod(original)\n    def original():\n        """Class metadata."""\n        return 2\n',
             [(8, "SARJ420")],
             id="staticmethod-class-copy-before-owner-binding",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C:\n    def original():\n        """Class metadata."""\n        return 2\n    copied = staticmethod(original)\n',
+            _MODULE_ORIGINAL
+            + 'class C:\n    def original():\n        """Class metadata."""\n        return 2\n    copied = staticmethod(original)\n',
             [(2, "SARJ420")],
             id="staticmethod-class-copy-after-owner-binding",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C:\n    copied = classmethod(original)\n    def original():\n        """Class metadata."""\n        return 2\n',
+            _MODULE_ORIGINAL
+            + 'class C:\n    copied = classmethod(original)\n    def original():\n        """Class metadata."""\n        return 2\n',
             [(8, "SARJ420")],
             id="classmethod-class-copy-before-owner-binding",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C:\n    def original():\n        """Class metadata."""\n        return 2\n    copied = classmethod(original)\n',
+            _MODULE_ORIGINAL
+            + 'class C:\n    def original():\n        """Class metadata."""\n        return 2\n    copied = classmethod(original)\n',
             [(2, "SARJ420")],
             id="classmethod-class-copy-after-owner-binding",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C:\n    def method(self, copied=staticmethod(original)):\n        return copied\n    def original():\n        """Class metadata."""\n        return 2\n',
+            _MODULE_ORIGINAL
+            + 'class C:\n    def method(self, copied=staticmethod(original)):\n        return copied\n    def original():\n        """Class metadata."""\n        return 2\n',
             [(9, "SARJ420")],
             id="method-default-before-class-owner-binding",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\ndef opaque(value):\n    return None\n\nclass C:\n    copied = staticmethod(original)\n    staticmethod = opaque\n',
+            _MODULE_ORIGINAL + _OPAQUE + "class C:\n    copied = staticmethod(original)\n    staticmethod = opaque\n",
             [],
             id="class-provider-binding-after-copy",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\ndef opaque(value):\n    return None\n\nclass C:\n    staticmethod = opaque\n    copied = staticmethod(original)\n',
+            _MODULE_ORIGINAL + _OPAQUE + "class C:\n    staticmethod = opaque\n    copied = staticmethod(original)\n",
             [(2, "SARJ420")],
             id="class-provider-binding-before-copy",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\ndef build():\n    copied = staticmethod(original)\n    original = None\n    return copied\n',
+            _MODULE_ORIGINAL
+            + "def build():\n    copied = staticmethod(original)\n    original = None\n    return copied\n",
             [(2, "SARJ420")],
             id="function-later-owner-assignment-stays-local",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\ndef build():\n    copied = staticmethod(original)\n    staticmethod = None\n    return copied\n',
+            _MODULE_ORIGINAL
+            + "def build():\n    copied = staticmethod(original)\n    staticmethod = None\n    return copied\n",
             [(2, "SARJ420")],
             id="function-later-provider-assignment-stays-local",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\ndef build():\n    def original():\n        """Enclosing metadata."""\n        return 2\n    class C:\n        copied = staticmethod(original)\n    return C\nC = build()\n',
+            _MODULE_ORIGINAL
+            + 'def build():\n    def original():\n        """Enclosing metadata."""\n        return 2\n    class C:\n        copied = staticmethod(original)\n    return C\nC = build()\n',
             [(2, "SARJ420")],
             id="class-free-name-uses-earlier-enclosing-definition",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\ndef build():\n    def original():\n        """Enclosing metadata."""\n        return 2\n    class C:\n        copied = staticmethod(original)\n        def original():\n            """Class metadata."""\n            return 3\n    return C\nC = build()\n',
+            _MODULE_ORIGINAL
+            + 'def build():\n    def original():\n        """Enclosing metadata."""\n        return 2\n    class C:\n        copied = staticmethod(original)\n        def original():\n            """Class metadata."""\n            return 3\n    return C\nC = build()\n',
             [(7, "SARJ420"), (12, "SARJ420")],
             id="class-local-later-binding-falls-back-global-not-enclosing",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C:\n    def original():\n        """First class metadata."""\n        return 2\n    copied = staticmethod(original)\n    def original():\n        """Second class metadata."""\n        return 3\n',
+            _MODULE_ORIGINAL
+            + 'class C:\n    def original():\n        """First class metadata."""\n        return 2\n    copied = staticmethod(original)\n    def original():\n        """Second class metadata."""\n        return 3\n',
             [(2, "SARJ420"), (11, "SARJ420")],
             id="class-owner-redefined-after-copy",
         ),
@@ -2364,30 +1645,33 @@ def test_metadata_copy_does_not_confuse_same_named_module_and_class_owners(copy:
 def test_metadata_class_body_lookup_uses_executed_bindings(
     source: str, expected_diagnostics: list[tuple[int, str]]
 ) -> None:
-    findings = NoUnnecessaryDocstring().check(Path("app/service.py"), source)
-    assert [(finding.line, finding.code) for finding in findings] == expected_diagnostics
+    _assert_line_codes(source, expected_diagnostics)
 
 
 @pytest.mark.parametrize(
     ("source", "expected_diagnostics"),
     [
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C[original]:\n    copied = staticmethod(original)\n    def original():\n        """Class metadata."""\n        return 2\n',
+            _MODULE_ORIGINAL
+            + 'class C[original]:\n    copied = staticmethod(original)\n    def original():\n        """Class metadata."""\n        return 2\n',
             [(8, "SARJ420")],
             id="generic-owner-future-local-module",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\ndef build():\n    def original():\n        """Enclosing metadata."""\n        return 2\n    class C[original]:\n        copied = staticmethod(original)\n        def original():\n            """Class metadata."""\n            return 3\n    return C, original\nC, enclosing_original = build()\n',
+            _MODULE_ORIGINAL
+            + 'def build():\n    def original():\n        """Enclosing metadata."""\n        return 2\n    class C[original]:\n        copied = staticmethod(original)\n        def original():\n            """Class metadata."""\n            return 3\n    return C, original\nC, enclosing_original = build()\n',
             [(7, "SARJ420"), (12, "SARJ420")],
             id="generic-owner-future-local-enclosing",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C[original]:\n    copied = staticmethod(original)\n',
+            _MODULE_ORIGINAL + "class C[original]:\n    copied = staticmethod(original)\n",
             [(2, "SARJ420")],
             id="generic-owner-without-future-local",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\ndef opaque(value):\n    return None\n\nclass C[staticmethod]:\n    copied = staticmethod(original)\n    staticmethod = opaque\n',
+            _MODULE_ORIGINAL
+            + _OPAQUE
+            + "class C[staticmethod]:\n    copied = staticmethod(original)\n    staticmethod = opaque\n",
             [],
             id="generic-provider-future-local",
         ),
@@ -2441,130 +1725,143 @@ def test_metadata_class_body_lookup_uses_executed_bindings(
 def test_metadata_generic_class_and_dotted_tail_owner_identity(
     source: str, expected_diagnostics: list[tuple[int, str]]
 ) -> None:
-    findings = NoUnnecessaryDocstring().check(Path("app/service.py"), source)
-    assert [(finding.line, finding.code) for finding in findings] == expected_diagnostics
+    _assert_line_codes(source, expected_diagnostics)
 
 
 @pytest.mark.parametrize(
     ("source", "expected_diagnostics"),
     [
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C[original]:\n    def original():\n        """Class metadata."""\n        return 2\n    def run(self):\n        return staticmethod(original)\n',
+            _MODULE_ORIGINAL
+            + 'class C[original]:\n    def original():\n        """Class metadata."""\n        return 2\n    def run(self):\n        return staticmethod(original)\n',
             [(2, "SARJ420"), (7, "SARJ420")],
             id="method-body-typevar-prior-class-binding",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C[original]:\n    def original():\n        """Class metadata."""\n        return 2\n    make = lambda: staticmethod(original)\n',
+            _MODULE_ORIGINAL
+            + 'class C[original]:\n    def original():\n        """Class metadata."""\n        return 2\n    make = lambda: staticmethod(original)\n',
             [(2, "SARJ420"), (7, "SARJ420")],
             id="lambda-body-typevar-prior-class-binding",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C[original]:\n    def original():\n        """Class metadata."""\n        return 2\n    def run(self, copied=staticmethod(original)):\n        return copied\n',
+            _MODULE_ORIGINAL
+            + 'class C[original]:\n    def original():\n        """Class metadata."""\n        return 2\n    def run(self, copied=staticmethod(original)):\n        return copied\n',
             [(2, "SARJ420")],
             id="method-default-prior-class-binding",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C[original]:\n    def run(self):\n        return staticmethod(original)\n',
+            _MODULE_ORIGINAL + "class C[original]:\n    def run(self):\n        return staticmethod(original)\n",
             [(2, "SARJ420")],
             id="method-body-typevar-no-class-binding",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\ndef wrapper(value: staticmethod(original)):\n    def original():\n        """Inner metadata."""\n        return 2\n    return value\n',
+            _MODULE_ORIGINAL
+            + 'def wrapper(value: staticmethod(original)):\n    def original():\n        """Inner metadata."""\n        return 2\n    return value\n',
             [(7, "SARJ420")],
             id="plain-function-annotation-versus-inner-body-declaration",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\ndef wrapper[original](value: staticmethod(original)):\n    def original():\n        """Inner metadata."""\n        return 2\n    return value\n',
+            _MODULE_ORIGINAL
+            + 'def wrapper[original](value: staticmethod(original)):\n    def original():\n        """Inner metadata."""\n        return 2\n    return value\n',
             [(2, "SARJ420"), (7, "SARJ420")],
             id="generic-function-annotation-versus-inner-body-declaration",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C:\n    def method(value: staticmethod(original)):\n        return value\n    def original():\n        """Class metadata."""\n        return 2\n',
+            _MODULE_ORIGINAL
+            + 'class C:\n    def method(value: staticmethod(original)):\n        return value\n    def original():\n        """Class metadata."""\n        return 2\n',
             [(2, "SARJ420")],
             id="method-deferred-annotation-before-class-owner-declaration",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\ndef wrapper[T: staticmethod(original)]():\n    def original():\n        """Inner metadata."""\n        return 2\n    return 1\n',
+            _MODULE_ORIGINAL
+            + 'def wrapper[T: staticmethod(original)]():\n    def original():\n        """Inner metadata."""\n        return 2\n    return 1\n',
             [(7, "SARJ420")],
             id="generic-function-bound-versus-inner-body-declaration",
         ),
         pytest.param(
-            'class C:\n    def original():\n        """Original metadata."""\n        return 1\nC.original = lambda: 2\ncopied = staticmethod(C.original)\n',
+            _CLASS_ORIGINAL + "C.original = lambda: 2\ncopied = staticmethod(C.original)\n",
             [(3, "SARJ420")],
             id="direct-after-attribute-mutation",
         ),
         pytest.param(
-            'class C:\n    def original():\n        """Original metadata."""\n        return 1\nC.original = lambda: 2\nalias = C.original\ncopied = staticmethod(alias)\n',
+            _CLASS_ORIGINAL + "C.original = lambda: 2\nalias = C.original\ncopied = staticmethod(alias)\n",
             [(3, "SARJ420")],
             id="alias-after-attribute-mutation",
         ),
         pytest.param(
-            'class C:\n    def original():\n        """Original metadata."""\n        return 1\nalias = C.original\nC.original = lambda: 2\ncopied = staticmethod(alias)\n',
+            _CLASS_ORIGINAL + "alias = C.original\nC.original = lambda: 2\ncopied = staticmethod(alias)\n",
             [],
             id="alias-before-attribute-mutation",
         ),
         pytest.param(
-            'class C:\n    def original():\n        """Original metadata."""\n        return 1\nalias = C.original\nC.original = lambda: 2\nsecond = alias\ncopied = staticmethod(second)\n',
+            _CLASS_ORIGINAL
+            + "alias = C.original\nC.original = lambda: 2\nsecond = alias\ncopied = staticmethod(second)\n",
             [],
             id="alias-chain-before-attribute-mutation",
         ),
         pytest.param(
-            'class C:\n    def original():\n        """Original metadata."""\n        return 1\nC.original = lambda: 2\nalias = C.original\nsecond = alias\ncopied = staticmethod(second)\n',
+            _CLASS_ORIGINAL
+            + "C.original = lambda: 2\nalias = C.original\nsecond = alias\ncopied = staticmethod(second)\n",
             [(3, "SARJ420")],
             id="alias-chain-after-attribute-mutation",
         ),
         pytest.param(
-            'class C:\n    def original():\n        """Original metadata."""\n        return 1\nalias = C.original\ndef mutate():\n    C.original = lambda: 2\ncopied = staticmethod(alias)\n',
+            _CLASS_ORIGINAL
+            + "alias = C.original\ndef mutate():\n    C.original = lambda: 2\ncopied = staticmethod(alias)\n",
             [(3, "SARJ420")],
             id="captured-alias-with-nested-attribute-mutation",
         ),
         pytest.param(
-            'class C:\n    def original():\n        """Original metadata."""\n        return 1\nalias = C.original\nif changed:\n    C.original = lambda: 2\ncopied = staticmethod(alias)\n',
+            _CLASS_ORIGINAL
+            + "alias = C.original\nif changed:\n    C.original = lambda: 2\ncopied = staticmethod(alias)\n",
             [(3, "SARJ420")],
             id="captured-alias-with-conditional-attribute-mutation",
         ),
         pytest.param(
-            'class C:\n    def original():\n        """Original metadata."""\n        return 1\nalias = C.original\nalias = lambda: 2\ncopied = staticmethod(alias)\n',
+            _CLASS_ORIGINAL + "alias = C.original\nalias = lambda: 2\ncopied = staticmethod(alias)\n",
             [(3, "SARJ420")],
             id="captured-alias-reassigned",
         ),
         pytest.param(
-            'class C:\n    def original():\n        """Original metadata."""\n        return 1\nalias = C\nC.original = lambda: 2\ncopied = staticmethod(alias.original)\n',
+            _CLASS_ORIGINAL + "alias = C\nC.original = lambda: 2\ncopied = staticmethod(alias.original)\n",
             [(3, "SARJ420")],
             id="class-alias-does-not-freeze-member",
         ),
         pytest.param(
-            'class C:\n    def original():\n        """Original metadata."""\n        return 1\nalias = C.original\nsecond = alias\ncopied = staticmethod(second)\n',
+            _CLASS_ORIGINAL + "alias = C.original\nsecond = alias\ncopied = staticmethod(second)\n",
             [],
             id="unmutated-module-alias-chain",
         ),
     ],
 )
 def test_metadata_frame_authority_and_alias_capture(source: str, expected_diagnostics: list[tuple[int, str]]) -> None:
-    findings = NoUnnecessaryDocstring().check(Path("app/service.py"), source)
-    assert [(finding.line, finding.code) for finding in findings] == expected_diagnostics
+    _assert_line_codes(source, expected_diagnostics)
 
 
 @pytest.mark.parametrize(
     ("source", "expected_diagnostics"),
     [
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C[original: staticmethod(original)]:\n    def original():\n        """Class metadata."""\n        return 2\n',
+            _MODULE_ORIGINAL
+            + 'class C[original: staticmethod(original)]:\n    def original():\n        """Class metadata."""\n        return 2\n',
             [(2, "SARJ420"), (7, "SARJ420")],
             id="class-own-typeparameter-bound-versus-body-declaration",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass Outer:\n    class Inner[T: staticmethod(original)]:\n        pass\n    def original():\n        """Outer metadata."""\n        return 2\n',
+            _MODULE_ORIGINAL
+            + 'class Outer:\n    class Inner[T: staticmethod(original)]:\n        pass\n    def original():\n        """Outer metadata."""\n        return 2\n',
             [(2, "SARJ420")],
             id="nested-class-bound-before-later-outer-owner",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C:\n    type Alias = staticmethod(original)\n    def original():\n        """Class metadata."""\n        return 2\n',
+            _MODULE_ORIGINAL
+            + 'class C:\n    type Alias = staticmethod(original)\n    def original():\n        """Class metadata."""\n        return 2\n',
             [(2, "SARJ420")],
             id="class-typealias-value-before-later-owner",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C:\n    type Alias[original] = staticmethod(original)\n    def original():\n        """Class metadata."""\n        return 2\n',
+            _MODULE_ORIGINAL
+            + 'class C:\n    type Alias[original] = staticmethod(original)\n    def original():\n        """Class metadata."""\n        return 2\n',
             [(2, "SARJ420")],
             id="generic-class-typealias-parameter-versus-class-owner",
         ),
@@ -2574,37 +1871,41 @@ def test_metadata_frame_authority_and_alias_capture(source: str, expected_diagno
             id="multi-name-direct-function-owner",
         ),
         pytest.param(
-            'class C:\n    def original():\n        """Original metadata."""\n        return 1\nfirst = second = C.original\nC.original = lambda: 2\ncopied = staticmethod(second)\n',
+            _CLASS_ORIGINAL + "first = second = C.original\nC.original = lambda: 2\ncopied = staticmethod(second)\n",
             [],
             id="multi-name-member-capture-before-later-mutation",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C:\n    field: staticmethod(original)\n    def original():\n        """Class metadata."""\n        return 2\n',
+            _MODULE_ORIGINAL
+            + 'class C:\n    field: staticmethod(original)\n    def original():\n        """Class metadata."""\n        return 2\n',
             [(2, "SARJ420")],
             id="class-variable-annotation-before-later-class-owner",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\ndef run():\n    field: staticmethod(original)\n    return "body-ran"\n',
+            _MODULE_ORIGINAL + 'def run():\n    field: staticmethod(original)\n    return "body-ran"\n',
             [(2, "SARJ420")],
             id="function-local-variable-annotation-not-evaluated",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C:\n    def method[original](value: staticmethod(original)):\n        return value\n    def original():\n        """Class metadata."""\n        return 2\n',
+            _MODULE_ORIGINAL
+            + 'class C:\n    def method[original](value: staticmethod(original)):\n        return value\n    def original():\n        """Class metadata."""\n        return 2\n',
             [(2, "SARJ420")],
             id="generic-method-annotation-with-later-class-owner",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C:\n    def method[original](value: staticmethod(original)):\n        return value\n',
+            _MODULE_ORIGINAL
+            + "class C:\n    def method[original](value: staticmethod(original)):\n        return value\n",
             [(2, "SARJ420")],
             id="generic-method-annotation-without-class-owner",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\ndef run():\n    field: object = staticmethod(original)\n    return field\n',
+            _MODULE_ORIGINAL + "def run():\n    field: object = staticmethod(original)\n    return field\n",
             [],
             id="function-local-annotated-assignment-value-executes",
         ),
         pytest.param(
-            'def original():\n    """Module metadata."""\n    return 1\n\nclass C:\n    def original():\n        """Class metadata."""\n        return 2\n    def outer(self):\n        def nested(value: staticmethod(original)):\n            return value\n        return nested\n',
+            _MODULE_ORIGINAL
+            + 'class C:\n    def original():\n        """Class metadata."""\n        return 2\n    def outer(self):\n        def nested(value: staticmethod(original)):\n            return value\n        return nested\n',
             [(7, "SARJ420")],
             id="nested-function-annotation-does-not-see-ordinary-class-owner",
         ),
@@ -2613,8 +1914,7 @@ def test_metadata_frame_authority_and_alias_capture(source: str, expected_diagno
 def test_metadata_intrinsic_annotation_frames_and_alias_assignments(
     source: str, expected_diagnostics: list[tuple[int, str]]
 ) -> None:
-    findings = NoUnnecessaryDocstring().check(Path("app/service.py"), source)
-    assert [(finding.line, finding.code) for finding in findings] == expected_diagnostics
+    _assert_line_codes(source, expected_diagnostics)
 
 
 @pytest.mark.parametrize("framework", ["typer", "click", "fastapi"])

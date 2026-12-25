@@ -35,20 +35,39 @@ class Status(StrEnum):
 """
 
 
+def _enum_match(
+    fallthrough: str = "pass",
+    *,
+    signature: str = "status: Status",
+    catch_all: str = "_",
+    before: str = "",
+) -> str:
+    prefix = f"{indent(before, '    ')}\n" if before else ""
+    return (
+        f"{_ENUM_PREAMBLE}\ndef handle({signature}) -> None:\n{prefix}"
+        "    match status:\n        case Status.OPEN:\n            open_it()\n"
+        f"        case Status.CLOSED:\n            close_it()\n        case {catch_all}:\n"
+        f"            {fallthrough}\n"
+    )
+
+
+def _enum_if(
+    fallthrough: str = "pass",
+    *,
+    first: str = "status == Status.OPEN",
+    second: str = "status == Status.CLOSED",
+) -> str:
+    return (
+        f"{_ENUM_PREAMBLE}\ndef handle(status: Status) -> None:\n"
+        f"    if {first}:\n        open_it()\n"
+        f"    elif {second}:\n        close_it()\n"
+        f"    else:\n        {fallthrough}\n"
+    )
+
+
 @pytest.mark.parametrize("fallthrough", ["pass", "return", "return None", "...", "'ignored'", "0"])
 def test_flags_noop_match_catch_all(fallthrough: str) -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            {fallthrough}
-"""
-
-    diagnostics = _check(source)
+    diagnostics = _check(_enum_match(fallthrough))
 
     assert len(diagnostics) == 1
     assert diagnostics[0].code == "SARJ032"
@@ -58,18 +77,7 @@ def handle(status: Status) -> None:
 
 
 def test_flags_named_capture_catch_all() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case unknown:
-            pass
-"""
-
-    assert len(_check(source)) == 1
+    assert len(_check(_enum_match(catch_all="unknown"))) == 1
 
 
 def test_flags_or_pattern_members() -> None:
@@ -111,27 +119,9 @@ def handle(status: Status):
     assert _check(source) == []
 
 
-@pytest.mark.parametrize(
-    "fallthrough",
-    [
-        "return False",
-        "handled = False",
-        "assert_never(status)",
-    ],
-)
+@pytest.mark.parametrize("fallthrough", ["return False", "handled = False", "assert_never(status)"])
 def test_names_single_member_in_a_defaulting_match(fallthrough: str) -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status):
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            {fallthrough}
-"""
-
-    [finding] = _check(source)
+    [finding] = _check(_enum_match(fallthrough))
 
     assert finding.severity.value == "error"
     assert "`Status.FAILED`" in finding.message
@@ -417,97 +407,27 @@ def label(status: Status) -> str:
 
 
 def test_allows_untyped_local_enum_subject() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-"""
-
-    assert _check(source) == []
+    assert _check(_enum_match(signature="status")) == []
 
 
 def test_allows_rebound_typed_subject() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status, raw: str) -> None:
-    status = raw
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-"""
-
-    assert _check(source) == []
+    assert _check(_enum_match(signature="status: Status, raw: str", before="status = raw")) == []
 
 
 def test_subject_store_in_nested_function_does_not_hide_outer_dispatch() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status) -> None:
-    def nested() -> None:
-        status = Status.FAILED
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-"""
-
-    assert len(_check(source)) == 1
+    assert len(_check(_enum_match(before="def nested() -> None:\n    status = Status.FAILED"))) == 1
 
 
 def test_subject_store_after_dispatch_does_not_hide_finding() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-    status = Status.FAILED
-"""
-
-    assert len(_check(source)) == 1
+    assert len(_check(_enum_match() + "    status = Status.FAILED\n")) == 1
 
 
 def test_flags_quoted_enum_annotation() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: "Status") -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-"""
-
-    assert len(_check(source)) == 1
+    assert len(_check(_enum_match(signature='status: "Status"'))) == 1
 
 
 def test_allows_unknown_enum_member_spelling() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.MISSPELLED:
-            close_it()
-        case _:
-            pass
-"""
-
-    assert _check(source) == []
+    assert _check(_enum_match().replace("Status.CLOSED", "Status.MISSPELLED")) == []
 
 
 def test_annotation_only_enum_attribute_is_not_a_member() -> None:
@@ -586,19 +506,7 @@ def handle(event: object) -> None:
 
 
 def test_allows_generated_source() -> None:
-    source = f"""# Generated by schema compiler. Do not edit.
-{_ENUM_PREAMBLE}
-def handle(status: Status) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-"""
-
-    assert _check(source) == []
+    assert _check("# Generated by schema compiler. Do not edit.\n" + _enum_match()) == []
 
 
 @pytest.mark.parametrize("base", ["Enum", "IntEnum", "StrEnum", "ReprEnum", "enum.Enum"])
@@ -685,50 +593,17 @@ def handle(status: Status) -> None:
 
 
 def test_allows_rebound_enum_owner_at_module_scope() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-Status = load_constants()
-
-def handle(status: Status) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-"""
-
+    source = _enum_match().replace("def handle(", "Status = load_constants()\n\ndef handle(")
     assert _check(source) == []
 
 
 def test_allows_enum_owner_shadowed_by_function_parameter() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status, Status: object) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-"""
-
-    assert _check(source) == []
+    assert _check(_enum_match(signature="status: Status, Status: object")) == []
 
 
 @pytest.mark.parametrize("fallthrough", ["pass", "return", "return None", "...", "'ignored'", "0"])
 def test_flags_noop_if_else(fallthrough: str) -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status) -> None:
-    if status == Status.OPEN:
-        open_it()
-    elif status == Status.CLOSED:
-        close_it()
-    else:
-        {fallthrough}
-"""
-
-    diagnostics = _check(source)
+    diagnostics = _check(_enum_if(fallthrough))
 
     assert len(diagnostics) == 1
     assert "typed `Status` if/elif" in diagnostics[0].message
@@ -744,17 +619,7 @@ def handle(status: Status) -> None:
     ],
 )
 def test_flags_supported_enum_comparisons(first: str, second: str) -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def handle(status: Status) -> None:
-    if {first}:
-        first_case()
-    elif {second}:
-        second_case()
-    else:
-        pass
-"""
-
-    assert len(_check(source)) == 1
+    assert len(_check(_enum_if(first=first, second=second))) == 1
 
 
 def test_allows_if_chain_without_else() -> None:
@@ -795,25 +660,9 @@ def dispatch(status: Status) -> None:
 
 
 def test_reports_match_and_if_diagnostics_in_source_order() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-def by_match(status: Status) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-
-def by_if(status: Status) -> None:
-    if status == Status.OPEN:
-        open_it()
-    elif status == Status.CLOSED:
-        close_it()
-    else:
-        pass
-"""
-
+    source = _enum_match().replace("def handle(", "def by_match(") + _enum_if().removeprefix(_ENUM_PREAMBLE).replace(
+        "def handle(", "def by_if("
+    )
     diagnostics = _check(source)
 
     assert len(diagnostics) == 2
@@ -898,19 +747,10 @@ def test_preserves_unrelated_ignores_and_unproven_exhaustiveness_calls(subtests:
 
 
 def test_warning_extension_does_not_weaken_existing_errors() -> None:
-    source = f"""{_ENUM_PREAMBLE}
-from typing import assert_never
-
-def handle(status: Status) -> None:
-    match status:
-        case Status.OPEN:
-            open_it()
-        case Status.CLOSED:
-            close_it()
-        case _:
-            pass
-assert_never(value)  # type: ignore[reportArgumentType]
-"""
+    source = (
+        _enum_match().replace("def handle(", "from typing import assert_never\n\ndef handle(")
+        + "assert_never(value)  # type: ignore[reportArgumentType]\n"
+    )
     findings = _check(source)
 
     assert [finding.severity.value for finding in findings] == ["error", "warning"]
