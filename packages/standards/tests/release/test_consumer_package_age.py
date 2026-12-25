@@ -23,24 +23,34 @@ _PEERS_BEFORE = {
 }
 _PUBLISHED = {
     "linter@1.0.0": {"ignore": "^6.0.0"},
+    "@scope/compiler@6.0.0": {},
+    "extra@1.0.0": {"ignore": "^6.0.0", "linter": "1.0.0"},
     "linter@2.0.0": {"ignore": "^7.0.0"},
     "linter@2.0.1": {"ignore": "^6.0.0"},
     "@scope/compiler@7.0.0": {"native": "7.0.0"},
 }
 _NPM = r"""
+from datetime import UTC, datetime, timedelta
 import json
 import os
 import sys
 
 args = sys.argv[1:]
-if args[0] == "view":
+if args[0] == "view" and args[2] == "time":
+    print(json.dumps({"0.9.0": "2026-01-01T00:00:00Z", "1.0.0": "2026-02-01T00:00:00Z", "2.0.0": "2026-03-01T00:00:00Z"}))
+elif args[0] == "view":
     name, _, version = args[1].rpartition("@")
-    dependencies = json.loads(os.environ["PUBLISHED"]).get(args[1])
+    published = json.loads(os.environ["PUBLISHED"])
+    if args[1] not in published:
+        sys.exit("npm error code E404")
+    dependencies = published[args[1]]
     manifest = {"name": name, "version": version} | ({"dependencies": dependencies} if dependencies else {})
     print(json.dumps(manifest if {"name", "version", "dependencies"} <= set(args) else name))
 else:
     assert {"--package-lock-only", "--ignore-scripts", "--legacy-peer-deps"} <= set(args)
-    assert any(item.startswith("--before=20") for item in args)
+    before = next(item.removeprefix("--before=") for item in args if item.startswith("--before="))
+    age = datetime.now(UTC) - datetime.fromisoformat(before)
+    assert timedelta(days=14) <= age < timedelta(days=14, minutes=5)
     if "REGISTRY_ERROR" in os.environ:
         sys.exit(os.environ["REGISTRY_ERROR"])
     young = json.loads(os.environ.get("YOUNG", "{}")).get(args[-1])
@@ -133,3 +143,32 @@ def test_an_unavailable_registry_is_not_reported_as_a_young_package(
     completed = _check(repository)
 
     assert (completed.returncode, completed.stdout, "E503" in completed.stderr) == (1, "", True)
+
+
+def test_a_new_package_may_share_what_unchanged_managed_packages_already_need(
+    repository: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _commit(repository, peers={**_PEERS_BEFORE, "extra": "1.0.0"}, dependencies={"parser": "1.0.0"})
+    monkeypatch.setenv("YOUNG", json.dumps({"ignore@^6.0.0": "ignore@^6.0.0", "linter@1.0.0": "linter@1.0.0"}))
+
+    completed = _check(repository)
+
+    assert (completed.returncode, completed.stdout) == (0, "")
+
+
+def test_a_pin_may_move_back_to_a_version_published_earlier(repository: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _commit(repository, peers=_PEERS_BEFORE, dependencies={"parser": "0.9.0"})
+    monkeypatch.setenv("YOUNG", json.dumps({"parser@0.9.0": "parser@0.9.0"}))
+
+    completed = _check(repository)
+
+    assert (completed.returncode, completed.stdout) == (0, "parser@0.9.0: published before the version it replaces\n")
+
+
+def test_a_package_without_any_old_version_is_explained(repository: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _commit(repository, peers=_PEERS_BEFORE, dependencies={"brand-new": "1.0.0"})
+    monkeypatch.setenv("REGISTRY_ERROR", "npm error code ENOVERSIONS")
+
+    completed = _check(repository)
+
+    assert (completed.returncode, "::error::Consumers would need brand-new@1.0.0" in completed.stdout) == (1, True)
