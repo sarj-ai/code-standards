@@ -321,7 +321,8 @@ def _fixes(context: PythonFileContext, bindings: _NominalBindings, item: _Wrappe
     if (
         _has_default(item.function.args, item.parameter)
         or _used_elsewhere(context, item.function)
-        or not _bound_above(context, bindings, item)
+        or _rebound(bindings, item)
+        or not _names_resolve(context, bindings, item)
         or (declaration := _declaration_edit(context, item)) is None
     ):
         return ()
@@ -371,13 +372,24 @@ def _used_elsewhere(context: PythonFileContext, function: ast.FunctionDef | ast.
     )
 
 
-def _bound_above(context: PythonFileContext, bindings: _NominalBindings, item: _Wrapped) -> bool:
+def _rebound(bindings: _NominalBindings, item: _Wrapped) -> bool:
+    provenance = bindings.origins.provenance
+    return any(
+        provenance.runtime_binding(item.parameter.arg, wrap.args[0]) is not item.parameter for wrap in item.wraps
+    )
+
+
+def _names_resolve(context: PythonFileContext, bindings: _NominalBindings, item: _Wrapped) -> bool:
     signature, constructor = item.carrier.node, item.wraps[0].func
+    provenance = bindings.origins.provenance
     root = root_name(constructor)
-    visible = bindings.brand(constructor, signature, runtime=True)
-    if root is None or visible is None or visible.declaration is not item.brand.declaration:
+    in_signature = bindings.brand(constructor, signature)
+    in_body = bindings.brand(constructor, signature, runtime=True)
+    if root is None or any(
+        brand is None or brand.declaration is not item.brand.declaration for brand in (in_signature, in_body)
+    ):
         return False
-    binding = bindings.origins.provenance.runtime_binding(root, signature)
+    binding = provenance.runtime_binding(root, signature)
     statement = context.parents.get(binding) if binding is not None else None
     return (
         isinstance(statement, ast.stmt)

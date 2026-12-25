@@ -314,3 +314,25 @@ def test_no_fix_when_the_newtype_is_bound_below_the_handler(tmp_path: Path) -> N
     routes = _ROUTE.replace("from app.ids import ShipmentId\n\n", "") + "\n\nfrom app.ids import ShipmentId\n"
     assert len(_analyze(tmp_path, routes)) == 1
     assert _fixed(tmp_path, routes) == routes
+
+
+@pytest.mark.parametrize("shadow", ["ShipmentId = int", "ShipmentId: int = 3", "def ShipmentId(self) -> None: ..."])
+def test_no_fix_when_a_class_attribute_shadows_the_newtype(tmp_path: Path, shadow: str) -> None:
+    header, handler = _ROUTE.split("@router.get", maxsplit=1)
+    body = f"{shadow}\n\n@router.get{handler}".replace("\n", "\n    ").rstrip()
+    routes = f"{header}class Routes:\n    {body}\n"
+    assert len(_analyze(tmp_path, routes)) == 1
+    assert _fixed(tmp_path, routes) == routes
+
+
+@pytest.mark.parametrize(
+    "rebinding",
+    [
+        'match "a":\n        case str() as shipment_id:\n            pass',
+        "try:\n        pass\n    except ValueError as shipment_id:\n        pass",
+        "import json as shipment_id",
+    ],
+)
+def test_no_fix_when_the_handler_rebinds_the_parameter(tmp_path: Path, rebinding: str) -> None:
+    routes = _ROUTE.replace("    return Ship", f"    {rebinding}\n    return Ship")
+    assert _fixed(tmp_path, routes) == routes
