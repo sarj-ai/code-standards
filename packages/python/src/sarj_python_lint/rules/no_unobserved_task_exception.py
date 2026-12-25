@@ -20,6 +20,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._async_lifecycle import AsyncApiProof, reflected_attributes
 from sarj_python_lint.rules._docstrings import without_docstring as _without_docstring
+from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules.cancel_owned_task_without_join import unjoined_lifespan_child
 
 
@@ -69,6 +70,16 @@ _THREADSAFE_MESSAGE = (
     "logging it; call result() from the submitting thread, await asyncio.wrap_future(future), "
     "or add a done callback that logs future.exception()"
 )
+_DROPPED_FUTURE_MESSAGE = (
+    "this Future is dropped, so an exception in the submitted call is never seen and the caller carries on as if "
+    "the call succeeded; keep the futures and call result() on each, or iterate the results of executor.map"
+)
+_EXECUTOR_TYPES = (
+    "concurrent.futures.Executor",
+    "concurrent.futures.ThreadPoolExecutor",
+    "concurrent.futures.ProcessPoolExecutor",
+)
+_ASYNC_TOKENS = ("create_task", "ensure_future", "run_in_executor", "run_coroutine_threadsafe")
 _BAD = """import asyncio
 
 
@@ -139,6 +150,7 @@ class NoUnobservedTaskException(Rule):
             "Await, result(), exception(), return, yield, asyncio.gather/wait/wait_for/shield, asserting task.cancelled() and every unrecognized consumer count as observation. The exception is a statement that only awaits an import-proven asyncio.wait of one positional container without keywords: it retrieves no failure, so the task's other uses decide. A done callback observes unless it resolves in the file to a container discard/remove or to a function whose task parameter is only cancelled, inspected for state or discarded.",
             "A coroutine resolved in the file whose body is one try statement, after at most assignments of constants or empty lists and dicts, with a non-re-raising except Exception or BaseException handler observes its own failures; so does a stored executor function of that shape, passed directly or through functools.partial. Executor functions and run_coroutine_threadsafe coroutines may also have a finally block that does not raise. Lifespan tasks reported by cancel-owned-task-without-join are left to that rule.",
             "Observation is not flow-sensitive: an observation of any binding of the same name, attribute or container counts for every task stored there.",
+            "A concurrent.futures submit() call is reported, as a warning, only when its Future is dropped on the spot: the call is an expression statement, or an element of a list, tuple, set or list comprehension that is itself an expression statement. The receiver must be proven an executor: a name bound once by a with statement or an assignment from an import-proven Executor, ThreadPoolExecutor or ProcessPoolExecutor call, a parameter annotated with one of those classes, or a self attribute that its class only assigns from such calls or annotates so. Test files, stored, returned, passed or chained futures, other receivers and subclasses of the executors are not reported. Neither is a submitted function or method of the same class, passed directly, through functools.partial or through contextvars.copy_context().run, that resolves in the file and has a top-level try statement with a non-re-raising bare, Exception or BaseException handler, or only delegates to such a function inside try/finally; narrower handlers still leave the finding.",
         ),
         examples={
             "cancelled-without-observation": RuleExample(
@@ -165,20 +177,29 @@ class NoUnobservedTaskException(Rule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.generated or context.tree is None:
             return []
-        if (
-            "create_task" not in context.symbol_source
-            and "ensure_future" not in context.symbol_source
-            and "run_in_executor" not in context.symbol_source
-            and "run_coroutine_threadsafe" not in context.symbol_source
-        ):
-            return []
-        analysis = _TaskObservation(context)
+        source = context.symbol_source
         diagnostics: list[Diagnostic] = []
+        if ".submit(" in source and "Executor" in source and "concurrent" in source and not is_test_path(context.path):
+            diagnostics.extend(
+                Diagnostic(
+                    path=context.path,
+                    line=call.lineno,
+                    col=call.col_offset + 1,
+                    code=self.code,
+                    severity=Severity.WARNING,
+                    message=_DROPPED_FUTURE_MESSAGE,
+                )
+                for call in _DroppedFutures(context).calls()
+                if not context.suppressions.is_suppressed(call.lineno, self.code)
+            )
+        if not any(token in source for token in _ASYNC_TOKENS):
+            return diagnostics
+        analysis = _TaskObservation(context)
         for call in context.nodes(ast.Call):
-            if context.suppressions.is_suppressed(call.lineno, self.code):
-                continue
-            message = analysis.diagnostic_message(call)
-            if message is None:
+            if (
+                context.suppressions.is_suppressed(call.lineno, self.code)
+                or (message := analysis.diagnostic_message(call)) is None
+            ):
                 continue
             diagnostics.append(
                 Diagnostic(
@@ -191,6 +212,136 @@ class NoUnobservedTaskException(Rule):
                 )
             )
         return diagnostics
+
+
+@final
+class _DroppedFutures:
+    def __init__(self, context: PythonFileContext) -> None:
+        self._context = context
+        self._proof = AsyncApiProof(context)
+        self._parents = context.parents
+
+    def calls(self) -> list[ast.Call]:
+        return [
+            call
+            for call in self._context.nodes(ast.Call)
+            if isinstance(call.func, ast.Attribute)
+            and call.func.attr == "submit"
+            and self._dropped(call)
+            and self._executor(call.func.value, call)
+            and not self._handles_own_failures(self._worker(call), call, hops=2)
+        ]
+
+    def _worker(self, call: ast.Call) -> ast.expr | None:
+        match call.args:
+            case [ast.Attribute(value=ast.Call(func=copier, args=[], keywords=[]), attr="run"), worker, *_] if (
+                self._proof.imported(copier, "contextvars.copy_context")
+            ):
+                return worker
+            case [ast.Call(func=function, args=[worker, *_]), *_] if self._proof.imported(
+                function, "functools.partial"
+            ):
+                return worker
+            case [worker, *_]:
+                return worker
+            case _:
+                return None
+
+    def _handles_own_failures(self, worker: ast.expr | None, at: ast.AST, *, hops: int) -> bool:
+        match worker:
+            case ast.Name(id=name):
+                function = self._proof.provenance.binding(name, at)
+            case ast.Attribute(value=ast.Name() as receiver, attr=attribute):
+                owner = self._proof.method_class(receiver)
+                function = _class_method(owner, attribute) if owner is not None else None
+            case _:
+                return False
+        if not isinstance(function, ast.FunctionDef) or function.decorator_list:
+            return False
+        body = _without_docstring(function.body)
+        if any(
+            isinstance(statement, ast.Try) and any(map(self._absorbs_failures, statement.handlers))
+            for statement in body
+        ):
+            return True
+        match body:
+            case [ast.Try(body=[ast.Expr(value=ast.Call(func=delegate))], handlers=[], orelse=[])] if hops > 1:
+                return self._handles_own_failures(delegate, function.body[0], hops=hops - 1)
+            case _:
+                return False
+
+    def _absorbs_failures(self, handler: ast.ExceptHandler) -> bool:
+        match handler.type:
+            case ast.Name(id="Exception" | "BaseException" as name):
+                broad = (
+                    self._context.imports.builtin_is_unshadowed(name)
+                    and self._proof.provenance.binding(name, handler) is None
+                )
+            case None:
+                broad = True
+            case _:
+                broad = False
+        return broad and not _raises(handler.body)
+
+    def _dropped(self, call: ast.Call) -> bool:
+        holder = self._parents.get(call)
+        match holder:
+            case ast.List(ctx=ast.Load()) | ast.Tuple(ctx=ast.Load()) | ast.Set():
+                holder = self._parents.get(holder)
+            case ast.ListComp(elt=element) if element is call:
+                holder = self._parents.get(holder)
+            case _:
+                pass
+        return isinstance(holder, ast.Expr)
+
+    def _executor(self, receiver: ast.expr, at: ast.Call) -> bool:
+        match receiver:
+            case ast.Name(id=name):
+                provenance = self._proof.provenance
+                if name in provenance.mutated or name in provenance.external_bindings:
+                    return False
+                binding = provenance.binding(name, at)
+                if isinstance(binding, ast.arg):
+                    return self._executor_type(binding.annotation)
+                constructor = provenance.constructor(receiver, at)
+                return constructor is not None and self._executor_type(constructor.func)
+            case ast.Attribute(value=ast.Name() as owner_name, attr=attribute):
+                owner = self._proof.method_class(owner_name)
+                return owner is not None and self._executor_attribute(owner, attribute)
+            case _:
+                return False
+
+    def _executor_attribute(self, owner: ast.ClassDef, attribute: str) -> bool:
+        for statement in owner.body:
+            match statement:
+                case ast.AnnAssign(target=ast.Name(id=name), annotation=annotation) if name == attribute:
+                    return self._executor_type(annotation)
+                case _:
+                    pass
+        stores = [
+            node
+            for node in self._context.nodes(ast.Attribute)
+            if node.attr == attribute and not isinstance(node.ctx, ast.Load)
+        ]
+        return bool(stores) and all(self._stores_executor(node, owner) for node in stores)
+
+    def _stores_executor(self, target: ast.Attribute, owner: ast.ClassDef) -> bool:
+        if not isinstance(target.value, ast.Name) or self._proof.method_class(target.value) is not owner:
+            return False
+        match self._parents.get(target):
+            case ast.Assign(targets=[_], value=ast.Call(func=constructor)):
+                return self._executor_type(constructor)
+            case ast.AnnAssign(annotation=annotation, value=ast.Call(func=constructor)):
+                return self._executor_type(annotation) or self._executor_type(constructor)
+            case ast.AnnAssign(annotation=annotation):
+                return self._executor_type(annotation)
+            case _:
+                return False
+
+    def _executor_type(self, expression: ast.expr | None) -> bool:
+        return expression is not None and any(
+            self._proof.imported(expression, qualified) for qualified in _EXECUTOR_TYPES
+        )
 
 
 @final

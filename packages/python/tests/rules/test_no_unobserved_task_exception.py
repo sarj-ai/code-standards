@@ -1,3 +1,4 @@
+import ast
 from pathlib import Path
 
 import pytest
@@ -594,6 +595,186 @@ def test_cancelled_lifespan_task_is_left_to_its_specific_rule(tmp_path: Path) ->
     path.write_text(_LIFESPAN)
     findings = analyze([CancelOwnedTaskWithoutJoin.id, NoUnobservedTaskException.id], [path], root=tmp_path)
     assert [finding.code for finding in findings] == [CancelOwnedTaskWithoutJoin.code]
+
+
+_DROPPED = """from concurrent.futures import ThreadPoolExecutor
+
+
+def export(names: list[str]) -> None:
+    with ThreadPoolExecutor() as pool:
+        for name in names:
+            pool.submit(copy, name)
+"""
+_DROPPED_PARAMETER = """from concurrent.futures import ThreadPoolExecutor
+
+
+def export(pool: ThreadPoolExecutor, name: str) -> None:
+    pool.submit(copy, name)
+"""
+_DROPPED_ATTRIBUTE = """from concurrent.futures import ThreadPoolExecutor
+
+
+class Exporter:
+    def __init__(self) -> None:
+        self._pool = ThreadPoolExecutor()
+
+    def export(self, name: str) -> None:
+        self._pool.submit(copy, name)
+"""
+_DROPPED_SUBMIT = "pool.submit(copy, name)"
+_ABSORBING = """
+
+def copy(name: str) -> None:
+    try:
+        send(name)
+    except Exception:
+        log(name)
+
+
+def guarded(name: str) -> None:
+    try:
+        copy(name)
+    finally:
+        release()
+"""
+DROPPED_FUTURES = (
+    ("with-bound-pool", _DROPPED),
+    ("annotated-parameter", _DROPPED_PARAMETER),
+    ("self-attribute", _DROPPED_ATTRIBUTE),
+    ("process-pool", _DROPPED.replace("ThreadPoolExecutor", "ProcessPoolExecutor")),
+    ("abstract-executor-parameter", _DROPPED_PARAMETER.replace("ThreadPoolExecutor", "Executor")),
+    (
+        "aliased-import",
+        _DROPPED.replace("import ThreadPoolExecutor", "import ThreadPoolExecutor as Pool").replace(
+            "with ThreadPoolExecutor", "with Pool"
+        ),
+    ),
+    (
+        "module-import",
+        _DROPPED.replace("from concurrent.futures import ThreadPoolExecutor", "import concurrent.futures").replace(
+            "with ThreadPoolExecutor", "with concurrent.futures.ThreadPoolExecutor"
+        ),
+    ),
+    (
+        "assigned-pool",
+        _DROPPED_PARAMETER.replace("pool: ThreadPoolExecutor, ", "").replace(
+            "    pool.submit", "    pool = ThreadPoolExecutor()\n    pool.submit"
+        ),
+    ),
+    (
+        "annotated-attribute",
+        _DROPPED_ATTRIBUTE.replace("    def __init__", "    _pool: ThreadPoolExecutor\n\n    def __init__").replace(
+            "self._pool = ThreadPoolExecutor()", "self._pool = make_pool()"
+        ),
+    ),
+    ("discarded-tuple", _DROPPED_PARAMETER.replace(_DROPPED_SUBMIT, f"({_DROPPED_SUBMIT},)")),
+    ("worker-with-narrow-handler", _DROPPED_PARAMETER + _ABSORBING.replace("except Exception", "except OSError")),
+    ("worker-handler-re-raises", _DROPPED_PARAMETER + _ABSORBING.replace("log(name)", "raise")),
+    ("worker-without-handler", _DROPPED_PARAMETER + "\n\ndef copy(name: str) -> None:\n    send(name)\n"),
+    ("discarded-list-comprehension", _DROPPED_PARAMETER.replace(_DROPPED_SUBMIT, f"[{_DROPPED_SUBMIT} for _ in name]")),
+)
+OBSERVED_FUTURES = (
+    ("result-assigned", _DROPPED_PARAMETER.replace(_DROPPED_SUBMIT, f"future = {_DROPPED_SUBMIT}")),
+    ("result-chained", _DROPPED_PARAMETER.replace(_DROPPED_SUBMIT, f"{_DROPPED_SUBMIT}.result()")),
+    ("appended", _DROPPED_PARAMETER.replace(_DROPPED_SUBMIT, f"futures.append({_DROPPED_SUBMIT})")),
+    ("returned", _DROPPED_PARAMETER.replace(_DROPPED_SUBMIT, f"return {_DROPPED_SUBMIT}")),
+    ("passed-as-argument", _DROPPED_PARAMETER.replace(_DROPPED_SUBMIT, f"track({_DROPPED_SUBMIT})")),
+    ("done-callback-chained", _DROPPED_PARAMETER.replace(_DROPPED_SUBMIT, f"{_DROPPED_SUBMIT}.add_done_callback(log)")),
+    ("stored-list", _DROPPED_PARAMETER.replace(_DROPPED_SUBMIT, f"futures = [{_DROPPED_SUBMIT}]")),
+    (
+        "stored-list-comprehension",
+        _DROPPED_PARAMETER.replace(_DROPPED_SUBMIT, f"futures = [{_DROPPED_SUBMIT} for _ in name]"),
+    ),
+    ("unannotated-parameter", _DROPPED_PARAMETER.replace("pool: ThreadPoolExecutor", "pool")),
+    ("other-annotation", _DROPPED_PARAMETER.replace("pool: ThreadPoolExecutor", "pool: Bridge")),
+    ("optional-annotation", _DROPPED_PARAMETER.replace("pool: ThreadPoolExecutor", "pool: ThreadPoolExecutor | None")),
+    (
+        "first-party-class-with-submit",
+        _DROPPED_ATTRIBUTE.replace("self._pool = ThreadPoolExecutor()", "self._pool = Mirror()")
+        + "\n\nclass Mirror:\n    def submit(self, work: object, name: str) -> None:\n        ThreadPoolExecutor()\n",
+    ),
+    (
+        "local-class-named-like-the-executor",
+        _DROPPED.replace(
+            "from concurrent.futures import ThreadPoolExecutor",
+            "import concurrent.futures\n\n\nclass ThreadPoolExecutor:\n    def submit(self, work: object, name: str) -> None:\n        concurrent.futures.wait([])",
+        ),
+    ),
+    ("same-name-from-another-module", _DROPPED.replace("concurrent.futures", "concurrent.futures_stub")),
+    (
+        "rebound-pool",
+        _DROPPED.replace("            pool.submit", "            pool = wrap(pool)\n            pool.submit"),
+    ),
+    (
+        "attribute-also-assigned-otherwise",
+        _DROPPED_ATTRIBUTE.replace(
+            "    def export",
+            "    def replace(self, pool: object) -> None:\n        self._pool = pool\n\n    def export",
+        ),
+    ),
+    ("another-objects-attribute", _DROPPED_ATTRIBUTE.replace("self._pool.submit", "self.peer._pool.submit")),
+    ("other-method", _DROPPED_PARAMETER.replace("pool.submit(copy, name)", "pool.map(copy, name)")),
+    (
+        "loop-run-in-executor-stored",
+        (
+            "import asyncio\nfrom concurrent.futures import ThreadPoolExecutor\n\n\nasync def run(pool: ThreadPoolExecutor) -> None:\n"
+            "    await asyncio.get_running_loop().run_in_executor(pool, work)\n    print('.submit(')\n"
+        ),
+    ),
+    ("generated", "# @generated\n" + _DROPPED),
+    ("worker-absorbs-failures", _DROPPED_PARAMETER + _ABSORBING),
+    (
+        "partial-worker-absorbs-failures",
+        "from functools import partial\n"
+        + _DROPPED_PARAMETER.replace("(copy, name)", "(partial(copy, name))")
+        + _ABSORBING,
+    ),
+    (
+        "context-run-worker-absorbs-failures",
+        "import contextvars\n"
+        + _DROPPED_PARAMETER.replace("(copy, name)", "(contextvars.copy_context().run, copy, name)")
+        + _ABSORBING,
+    ),
+    (
+        "worker-delegates-to-absorbing-function",
+        _DROPPED_PARAMETER.replace("(copy, name)", "(guarded, name)") + _ABSORBING,
+    ),
+    (
+        "method-worker-absorbs-failures",
+        _DROPPED_ATTRIBUTE.replace("submit(copy, name)", "submit(self._copy, name)")
+        + "\n    def _copy(self, name: str) -> None:\n        try:\n            send(name)\n"
+        "        except Exception:\n            log(name)\n",
+    ),
+)
+
+
+@pytest.mark.parametrize("source", [source for _, source in DROPPED_FUTURES], ids=[name for name, _ in DROPPED_FUTURES])
+def test_dropped_executor_future_is_a_warning(source: str) -> None:
+    [finding] = NoUnobservedTaskException().check(Path("app/export.py"), source)
+    assert finding.severity is Severity.WARNING
+    assert finding.message.startswith("this Future is dropped")
+    assert source.splitlines()[finding.line - 1][finding.col - 1 :].startswith("pool.submit(") or "self._pool" in source
+
+
+@pytest.mark.parametrize(
+    "source", [source for _, source in OBSERVED_FUTURES], ids=[name for name, _ in OBSERVED_FUTURES]
+)
+def test_observed_or_unproven_executor_future_is_not_reported(source: str) -> None:
+    ast.parse(source)
+    assert NoUnobservedTaskException().check(Path("app/export.py"), source) == []
+
+
+def test_dropped_executor_future_in_a_test_file_is_not_reported() -> None:
+    assert NoUnobservedTaskException().check(Path("tests/test_export.py"), _DROPPED) == []
+
+
+def test_dropped_future_does_not_change_the_asyncio_findings() -> None:
+    source = _DROPPED_PARAMETER.replace("from concurrent", "import asyncio\nfrom concurrent") + (
+        "\n\nasync def run() -> None:\n    asyncio.create_task(work())\n"
+    )
+    findings = NoUnobservedTaskException().check(Path("app/export.py"), source)
+    assert [(finding.line, finding.severity) for finding in findings] == [(6, Severity.WARNING), (10, Severity.ERROR)]
+    assert "unstored asyncio task" in findings[1].message
 
 
 def test_documented_examples() -> None:
