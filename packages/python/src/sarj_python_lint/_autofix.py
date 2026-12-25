@@ -20,6 +20,7 @@ from sarj_python_lint._autofix_annotations import AnnotationFixes
 from sarj_python_lint._autofix_comments import CommentFixes
 from sarj_python_lint._autofix_declared_contracts import DeclaredContractFixes
 from sarj_python_lint._autofix_declared_tests import fixes as declared_test_fixes
+from sarj_python_lint._autofix_discards import DiscardFixes
 from sarj_python_lint._autofix_docs import DocstringFixes
 from sarj_python_lint._autofix_enums import EnumFixes
 from sarj_python_lint._autofix_match import Arm, MatchFixes
@@ -166,6 +167,10 @@ class _Source:
     @cached_property
     def repeated(self) -> RepeatedLiteralFixes:
         return RepeatedLiteralFixes(self.context)
+
+    @cached_property
+    def discards(self) -> DiscardFixes:
+        return DiscardFixes(self.context)
 
     @cached_property
     def docstrings(self) -> DocstringFixes:
@@ -1113,7 +1118,7 @@ def _is_text_parameter(source: _Source, root: ast.If, name: str) -> bool:
 
 
 def _marker_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
-    if source.context.dynamic_namespace:
+    if not source.discards.removable_name:
         return []
     for assignment in source.context.nodes(ast.Assign):
         if not _at(assignment, diagnostic) or len(assignment.targets) != 1:
@@ -1121,7 +1126,13 @@ def _marker_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
         if not isinstance(assignment.value, ast.Constant) or not isinstance(
             assignment.value.value, (str, bytes, int, float, complex, bool, type(None))
         ):
-            continue
+            start, end = source.span(assignment)
+            value = source.span(assignment.value)
+            return (
+                [TextEdit(start, value.start, "")]
+                if value.end == end and source.discards.unbound(assignment, source.text[start : value.start])
+                else []
+            )
         owner = source.context.parents.get(assignment)
         if (
             not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef))
