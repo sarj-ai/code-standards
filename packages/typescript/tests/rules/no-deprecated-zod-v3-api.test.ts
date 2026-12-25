@@ -225,6 +225,29 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
       `,
       errors: [{ messageId: "deprecatedNonempty" }],
     },
+    ...["array(z.string())", "string()"].map((factory) => ({
+      filename: "src/user.ts",
+      code: `
+        import { z } from "zod";
+        export const ValueSchema = (z.${factory}.nonempty)();
+      `,
+      output: null,
+      errors: [{ messageId: "deprecatedNonempty" }],
+    })),
+    {
+      filename: "src/mixed.ts",
+      code: `
+        import { z } from "zod";
+        import { type ZodTypeAny } from "zod/v3";
+        export const TagsSchema = z.array(z.string()).nonempty();
+      `,
+      output: `
+        import { z } from "zod";
+        import { type ZodTypeAny } from "zod/v3";
+        export const TagsSchema = z.array(z.string()).min(1);
+      `,
+      errors: [{ messageId: "deprecatedNonempty" }],
+    },
     {
       filename: "src/user.ts",
       code: `

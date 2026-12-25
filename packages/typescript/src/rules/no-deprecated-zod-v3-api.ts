@@ -73,23 +73,20 @@ export default defineRule({
   },
   createOnce(context) {
     let hasZodImport = false;
-    let hasZodV3Import = false;
     const reportedNodes = new Set<Node>();
     return {
       before() {
         hasZodImport = false;
-        hasZodV3Import = false;
         reportedNodes.clear();
         const file = { filename: context.filename, cwd: context.cwd };
         return !isTestFile(file) && !isGeneratedFile(file, context.sourceCode.text);
       },
       ImportDeclaration(node: Node) {
         if (node.type !== "ImportDeclaration" || node.importKind === "type") return;
-        if (isZodModule(node.source.value)) hasZodImport = true;
-        if (node.source.value === "zod/v3") hasZodV3Import = true;
+        if (isZodModule(node.source.value) && node.source.value !== "zod/v3") hasZodImport = true;
       },
       CallExpression(node: Node) {
-        if (!hasZodImport || hasZodV3Import || node.type !== "CallExpression") return;
+        if (!hasZodImport || node.type !== "CallExpression") return;
         inspectZodCall(node, context.sourceCode, reportedNodes, (report) => {
           context.report(report);
         });
@@ -268,9 +265,9 @@ function zodNamespaceMember(base: ESTree.CallExpression): ESTree.MemberExpressio
 }
 
 function callArgumentsSource(call: ESTree.CallExpression, source: Readonly<SourceCode>): string | null {
-  if (call.arguments.length === 0) return "";
   const openParen = source.getTokenAfter(call.callee);
   if (openParen?.value !== "(") return null;
+  if (call.arguments.length === 0) return "";
   return source.text.slice(openParen.range[1], call.range[1] - 1);
 }
 
