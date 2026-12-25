@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import suppress
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import partial
@@ -13,7 +14,7 @@ import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- latest updates execute a fixed uvx argv.
 import threading
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Self, TypeGuard
+from typing import TYPE_CHECKING, Final, Self, TypeGuard
 import weakref
 
 from ._meta import __version__ as __version__
@@ -1000,10 +1001,19 @@ def _revision_report(analysis: Callable[..., AnalysisReport], root: Path, blobs:
     return analysis(sorted(blobs), revision={(root / path).resolve(): raw for path, raw in blobs.items()})
 
 
+_KILLED_FIRST: Final = "1000"
+
+
 def _send_revision_report(
     sender: Connection, analysis: Callable[..., AnalysisReport], root: Path, blobs: Mapping[str, bytes]
 ) -> None:
+    _offer_memory_first(Path("/proc/self/oom_score_adj"))
     sender.send(_revision_report(analysis, root, blobs))
+
+
+def _offer_memory_first(score: Path) -> None:
+    with suppress(OSError):
+        score.write_text(_KILLED_FIRST, encoding="ascii")
 
 
 def _drain(receiver: Connection, received: Future[object]) -> None:
@@ -1038,7 +1048,7 @@ class _Speculation:
     def take(self, blobs: Mapping[str, bytes]) -> AnalysisReport | None:
         try:
             report = self.receive() if blobs == self.blobs else None
-        except EOFError:
+        except EOFError, OSError:
             return None
         finally:
             self.process.terminate()

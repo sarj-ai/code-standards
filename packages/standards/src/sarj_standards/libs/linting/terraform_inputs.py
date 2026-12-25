@@ -20,7 +20,9 @@ _FILE_FUNCTION: Final = re.compile(
     r"\b(file|fileexists|fileset|filebase64|filebase64sha256|filebase64sha512|filemd5|filesha1|filesha256|"
     r"filesha512|templatefile)\s*\("
 )
-_LOCAL_SOURCE: Final = re.compile(r"""(?m)^\s*"?source"?\s*[=:]\s*"(\.\.?/[^"]*)\"""")
+_LOCAL_SOURCE: Final = re.compile(r"""(?<![\w-])"?source"?\s*[=:]\s*"(\.\.?/[^"]*)\"""")
+_COMMENT_LINE: Final = re.compile(r"(?m)^\s*(?:#|//).*$")
+_TEST_SOURCE: Final = re.compile(r"""(?<![\w-])"?source"?\s*[=:]\s*"([^"]+)\"""")
 _LOCALS_BLOCK: Final = re.compile(r"(?m)^locals\s*\{[ \t]*$")
 _LOCAL_REFERENCE: Final = re.compile(r"local\.([A-Za-z_][A-Za-z0-9_-]*)")
 _MODULE_CALL: Final = re.compile(r"""(?m)^[ \t]*module\s+"([^"\s]+)"\s*\{""")
@@ -29,6 +31,8 @@ LOCK_FILE: Final = ".terraform.lock.hcl"
 _MAX_FILES: Final = 20_000
 _MAX_DEPTH: Final = 8
 _SOURCE_SUFFIXES: Final = (".tf", ".tf.json")
+_TEST_SUFFIXES: Final = (".tftest.hcl", ".tftest.json")
+_TEST_DIRECTORY: Final = "tests"
 
 
 type _Segment = tuple[bool, str]
@@ -67,23 +71,27 @@ class _Inputs:
         if len(self.files) >= _MAX_FILES:
             msg = "Terraform inputs exceed the enumerable file limit"
             raise UnknownInputsError(msg)
-        self.files[relative] = "directory" if path.is_dir() and not path.is_symlink() else file_identity(path)
+        self.files[relative] = file_identity(path)
 
-    def record_tree(self, directory: Path, *, sized: Path | None = None) -> None:
+    def record_tree(
+        self, directory: Path, *, sized: Path | None = None, entered: frozenset[Path] = frozenset()
+    ) -> tuple[Path, ...]:
         self.record(directory)
-        if not directory.is_dir() or directory.is_symlink():
-            return
-        for current, directories, names in os.walk(directory, followlinks=False):
-            base = Path(current)
-            directories.sort()
-            for name in directories:
-                self.record(base / name)
-            for name in sorted(names):
-                path = base / name
-                if sized is not None and path.is_relative_to(sized) and not path.is_symlink():
-                    self.files.setdefault(self.relative(path), f"size={path.stat().st_size}")
-                else:
-                    self.record(path)
+        resolved = directory.resolve()
+        if not directory.is_dir() or resolved in entered:
+            return ()
+        files: list[Path] = []
+        for path in sorted(directory.iterdir()):
+            if path.is_dir():
+                files.extend(self.record_tree(path, sized=sized, entered=entered | {resolved}))
+                continue
+            files.append(path)
+            if sized is not None and path.is_relative_to(sized) and path.exists():
+                link = path.readlink() if path.is_symlink() else ""
+                self.files.setdefault(self.relative(path), f"link={link}:size={path.stat().st_size}")
+            else:
+                self.record(path)
+        return tuple(files)
 
     def relative(self, path: Path) -> str:
         absolute = Path(os.path.normpath(path if path.is_absolute() else self.project / path))
@@ -102,6 +110,7 @@ def project_inputs(root: Path, project: Path) -> tuple[str, ...]:
     inputs.record_tree(state, sized=state / "providers")
     inputs.record_tree(project / ".tflint.d")
     pending = [project, *_module_directories(project, state).values()]
+    pending.extend(_test_sources(inputs, project / _TEST_DIRECTORY))
     while pending:
         directory = Path(os.path.normpath(pending.pop()))
         if directory in inputs.modules:
@@ -112,11 +121,31 @@ def project_inputs(root: Path, project: Path) -> tuple[str, ...]:
             continue
         for path in sorted(directory.iterdir()):
             inputs.record(path)
-            if path.is_file() and path.name.endswith(_SOURCE_SUFFIXES):
-                text = path.read_text(encoding="utf-8")
-                pending.extend(directory / match[1] for match in _LOCAL_SOURCE.finditer(text))
-                _scan(inputs, text, directory, depth=0)
+            if path.is_file():
+                pending.extend(_read_configuration(inputs, path))
     return tuple(f"terraform-input={name}:{identity}" for name, identity in sorted(inputs.files.items()))
+
+
+def _test_sources(inputs: _Inputs, tests: Path) -> Iterator[Path]:
+    inputs.record(tests)
+    if tests.is_dir():
+        for path in sorted(tests.iterdir()):
+            if path.name.endswith(_TEST_SUFFIXES):
+                inputs.record(path)
+                yield from _read_configuration(inputs, path)
+
+
+def _read_configuration(inputs: _Inputs, path: Path) -> Iterator[Path]:
+    if path.name.endswith(_SOURCE_SUFFIXES):
+        module, bases, sources = path.parent, (path.parent,), _LOCAL_SOURCE
+    elif path.name.endswith(_TEST_SUFFIXES):
+        module, bases, sources = inputs.project, (inputs.project, path.parent), _TEST_SOURCE
+    else:
+        return
+    text = path.read_text(encoding="utf-8")
+    _scan(inputs, text, module, depth=0)
+    for match in sources.finditer(_COMMENT_LINE.sub("", text)):
+        yield from (base / match[1] for base in bases)
 
 
 def governing_lock(root: Path, project: Path) -> Path | None:
@@ -204,9 +233,9 @@ def _record_call(inputs: _Inputs, function: str, prefix: _Prefix, module: Path, 
             _scan_template(inputs, path, module, depth=depth)
         return
     directory = path if prefix.complete or prefix.text.endswith("/") else path.parent
-    inputs.record_tree(directory)
-    if function == "templatefile" and directory.is_dir():
-        for template in sorted(directory.rglob("*")):
+    files = inputs.record_tree(directory)
+    if function == "templatefile":
+        for template in files:
             if template.is_file():
                 _scan_template(inputs, template, module, depth=depth)
 

@@ -1,8 +1,10 @@
 from pathlib import Path
 
+import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.route_nominal_parameter import PreferNominalRouteParameter
 
@@ -216,3 +218,188 @@ async def show(shipment_id: builtins.str, injected: str = Dep(current)) -> None:
     load(ShipmentId(injected))
 """
     assert _analyze(tmp_path, routes) == ["routes.py:18"]
+
+
+def _fixed(tmp_path: Path, routes: str) -> str:
+    _analyze(tmp_path, routes)
+    path = tmp_path / "app" / "routes.py"
+    fixed = fix_source(path, routes, rule_ids=[PreferNominalRouteParameter.id])
+    path.write_text(fixed)
+    assert fix_source(path, fixed, rule_ids=[PreferNominalRouteParameter.id]) == fixed
+    return fixed
+
+
+def test_fix_declares_the_imported_newtype_and_drops_every_wrap(tmp_path: Path) -> None:
+    routes = """\
+from typing import Annotated
+from uuid import UUID
+
+from fastapi import APIRouter, Path
+
+from app.ids import DepotId, ShipmentId
+
+
+class Routes:
+    def build(self) -> APIRouter:
+        router = APIRouter()
+
+        @router.get("/é/{shipment_id}/{depot_id}")
+        async def move(
+            shipment_id: Annotated[str, Path(description="é")], depot_id: UUID, note: str
+        ) -> str:
+            await self.client.move(
+                ShipmentId(
+                    shipment_id
+                ), DepotId(depot_id)
+            )
+            await self.client.log("é", ShipmentId(shipment_id))
+            return note
+
+        return router
+"""
+    assert _fixed(tmp_path, routes) == (
+        routes.replace("Annotated[str,", "Annotated[ShipmentId,")
+        .replace("ShipmentId(\n                    shipment_id\n                )", "shipment_id")
+        .replace("ShipmentId(shipment_id)", "shipment_id")
+        .replace("depot_id: UUID", "depot_id: DepotId")
+        .replace("DepotId(depot_id)", "depot_id")
+    )
+    assert _analyze(tmp_path, _fixed(tmp_path, routes)) == []
+
+
+_ROUTE = """\
+from typing import Annotated
+
+from fastapi import APIRouter
+
+from app.ids import ShipmentId
+
+router = APIRouter()
+
+
+@router.get("/shipments/{shipment_id}")
+async def show(shipment_id: str) -> ShipmentId:
+    return ShipmentId(shipment_id)
+"""
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        pytest.param("(shipment_id: str)", '(shipment_id: str = "s")', id="default"),
+        pytest.param("(shipment_id: str)", '(*, shipment_id: str = "s")', id="keyword-default"),
+        pytest.param("(shipment_id: str)", '(shipment_id: "str")', id="quoted-annotation"),
+        pytest.param("return ShipmentId(shipment_id)", "return ShipmentId(  # raw\n        shipment_id)", id="comment"),
+        pytest.param("@router.get(", "@traced\n@router.get(", id="other-decorator"),
+        pytest.param("    return Ship", "    from app.ids import ShipmentId\n    return Ship", id="local-import"),
+        pytest.param("router = APIRouter()\n", "router = APIRouter()\nhandlers = [lambda: show]\n", id="read-handler"),
+    ],
+)
+def test_reports_without_a_fix(tmp_path: Path, before: str, after: str) -> None:
+    routes = _ROUTE.replace(before, after)
+    assert len(_analyze(tmp_path, routes)) == 1
+    assert _fixed(tmp_path, routes) == routes
+
+
+def test_no_fix_for_a_carrier_behind_an_alias(tmp_path: Path) -> None:
+    routes = _ROUTE.replace("(shipment_id: str)", "(shipment_id: Shipment)").replace(
+        "router = APIRouter()\n", "router = APIRouter()\nShipment = Annotated[str, 1]\n"
+    )
+    assert len(_analyze(tmp_path, routes)) == 1
+    assert _fixed(tmp_path, routes) == routes
+
+
+def test_no_fix_when_the_newtype_is_bound_below_the_handler(tmp_path: Path) -> None:
+    routes = _ROUTE.replace("from app.ids import ShipmentId\n\n", "") + "\n\nfrom app.ids import ShipmentId\n"
+    assert len(_analyze(tmp_path, routes)) == 1
+    assert _fixed(tmp_path, routes) == routes
+
+
+@pytest.mark.parametrize("shadow", ["ShipmentId = int", "ShipmentId: int = 3", "def ShipmentId(self) -> None: ..."])
+def test_no_fix_when_a_class_attribute_shadows_the_newtype(tmp_path: Path, shadow: str) -> None:
+    header, handler = _ROUTE.split("@router.get", maxsplit=1)
+    body = f"{shadow}\n\n@router.get{handler}".replace("\n", "\n    ").rstrip()
+    routes = f"{header}class Routes:\n    {body}\n"
+    assert len(_analyze(tmp_path, routes)) == 1
+    assert _fixed(tmp_path, routes) == routes
+
+
+@pytest.mark.parametrize(
+    "rebinding",
+    [
+        'match "a":\n        case str() as shipment_id:\n            pass',
+        "try:\n        pass\n    except ValueError as shipment_id:\n        pass",
+        "import json as shipment_id",
+    ],
+)
+def test_no_fix_when_the_handler_rebinds_the_parameter(tmp_path: Path, rebinding: str) -> None:
+    routes = _ROUTE.replace("    return Ship", f"    {rebinding}\n    return Ship")
+    assert _fixed(tmp_path, routes) == routes
+
+
+_DEPOT = """\
+from fastapi import APIRouter
+
+from app.ids import DepotId
+{imported}
+router = APIRouter()
+
+
+{owner}
+    {shadow}
+
+    @router.get("/depots/{{depot}}")
+    def show(depot: UUID) -> DepotId:
+        return DepotId(depot)
+"""
+
+
+@pytest.mark.parametrize(
+    ("imported", "owner", "shadow"),
+    [
+        pytest.param("from uuid import UUID", "class Routes:", "UUID = str", id="class-attribute"),
+        pytest.param("from uuid import UUID", "def build() -> None:", "UUID = str", id="local"),
+        pytest.param("from uuid import UUID", "def build() -> None:", "from app.compat import UUID", id="local-import"),
+        pytest.param("from uuid import UUID", "class Routes[UUID]:", "pass", id="type-parameter"),
+        pytest.param(
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from uuid import UUID\n"
+            "else:\n    from app.compat import UUID",
+            "class Routes:",
+            "pass",
+            id="type-checking",
+        ),
+    ],
+)
+def test_no_fix_when_the_carrier_is_shadowed(tmp_path: Path, imported: str, owner: str, shadow: str) -> None:
+    routes = _DEPOT.format(imported=imported, owner=owner, shadow=shadow)
+    assert _fixed(tmp_path, routes) == routes
+
+
+@pytest.mark.parametrize(
+    "shadow",
+    [
+        "str = Annotated[int, 1]",
+        "def str() -> None: ...",
+        "class str: ...",
+        "if router:\n    str = int",
+        "def swap() -> None:\n    global str\n    str = int",
+    ],
+)
+def test_no_fix_when_a_builtin_carrier_is_shadowed(tmp_path: Path, shadow: str) -> None:
+    routes = _ROUTE.replace("router = APIRouter()\n", f"router = APIRouter()\n{shadow}\n")
+    assert _fixed(tmp_path, routes) == routes
+
+
+def test_fixes_a_uuid_handler_inside_a_builder(tmp_path: Path) -> None:
+    routes = _DEPOT.format(imported="from uuid import UUID", owner="def build() -> None:", shadow="pass")
+    assert _fixed(tmp_path, routes) == routes.replace("depot: UUID", "depot: DepotId").replace(
+        "return DepotId(depot)", "return depot"
+    )
+
+
+def test_no_fix_for_a_dotted_newtype(tmp_path: Path) -> None:
+    routes = _ROUTE.replace("from app.ids import ShipmentId", "from app import ids").replace(
+        "ShipmentId", "ids.ShipmentId"
+    )
+    assert len(_analyze(tmp_path, routes)) == 1
+    assert _fixed(tmp_path, routes) == routes
