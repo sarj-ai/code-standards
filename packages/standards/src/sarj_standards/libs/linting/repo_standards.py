@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
 import hashlib
 import os
@@ -50,7 +51,7 @@ from sarj_standards.libs.staged_git import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from repo_standards.repository import AnalysisReport as RepositoryAnalysisReport
 
@@ -60,16 +61,17 @@ _ADOPTED = Path(".sarj-standards.toml")
 _BASELINE = Path(".repo-standards/baseline.json")
 _MAKEFILE_GROWTH_RULE = "repository/artifacts/makefile-growth"
 _MARKDOWN_GROWTH_RULE = "repository/documentation/markdown-word-growth"
+_MIGRATION_CONSOLIDATION_RULE = "repository/artifacts/migration-consolidation"
 _COMPARISON_RULES = frozenset(
     {
         _MAKEFILE_GROWTH_RULE,
-        "repository/artifacts/migration-consolidation",
+        _MIGRATION_CONSOLIDATION_RULE,
         "repository/documentation/generated-sources",
         "repository/documentation/local-links",
         _MARKDOWN_GROWTH_RULE,
     }
 )
-_MARKDOWN_PATHS = (":(top,icase)*.md", ":(top,icase)*.mdx")
+_NEW_MIGRATIONS = "new-migration-revisions"
 _MERGE_TIMEOUT_SECONDS = 60
 _COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _MAX_EVENT_BYTES = 1024 * 1024
@@ -116,36 +118,62 @@ def analyze(root: Path, *, staged: bool) -> ToolReport | None:
             as_of=datetime.now(UTC).date(),
         )
     )
-    growth = frozenset(item.fingerprint for item in report.diagnostics if str(item.rule_id) == _MARKDOWN_GROWTH_RULE)
-    if staged and growth and _markdown_comes_from_the_merged_branch(root, environment):
-        return _tool_report(report, from_merged_branch=growth)
-    return _tool_report(report, from_merged_branch=frozenset())
+    merged = _findings_of_the_merged_branch(root, environment, report.diagnostics) if staged else frozenset[str]()
+    return _tool_report(report, from_merged_branch=merged)
 
 
-def _markdown_comes_from_the_merged_branch(root: Path, environment: Mapping[str, str]) -> bool:
+@dataclass(frozen=True, slots=True)
+class _AutomaticMerge:
+    tree: str
+    conflicts: tuple[bytes, ...]
+
+
+def _findings_of_the_merged_branch(
+    root: Path, environment: Mapping[str, str], diagnostics: Sequence[RepositoryDiagnostic]
+) -> frozenset[str]:
+    growth = frozenset(item.fingerprint for item in diagnostics if str(item.rule_id) == _MARKDOWN_GROWTH_RULE)
+    migrations = frozenset(
+        item.fingerprint
+        for item in diagnostics
+        if str(item.rule_id) == _MIGRATION_CONSOLIDATION_RULE and item.subject_kind == _NEW_MIGRATIONS
+    )
+    if not growth | migrations:
+        return frozenset()
     try:
-        merge_head = _git(root, environment, "rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD")
-        merge_head.check_returncode()
-        merged = Path(os.fsdecode(merge_head.stdout.removesuffix(b"\n"))).read_text(encoding="ascii").splitlines()
-        return len(merged) == 1 and _markdown_equals_the_automatic_merge(root, environment, merged[0])
+        if (automatic := _automatic_merge(root, environment)) is None:
+            return frozenset()
+        return frozenset(
+            fingerprint
+            for findings, suffixes in ((growth, (".md", ".mdx")), (migrations, (".sql",)))
+            if findings and _is_staged_as_merged(root, environment, automatic, suffixes)
+            for fingerprint in findings
+        )
     except OSError, ValueError, subprocess.SubprocessError:
-        return False
+        return frozenset()
 
 
-def _markdown_equals_the_automatic_merge(root: Path, environment: Mapping[str, str], merged: str) -> bool:
-    if _COMMIT_ID.fullmatch(merged) is None:
-        return False
+def _automatic_merge(root: Path, environment: Mapping[str, str]) -> _AutomaticMerge | None:
+    merge_head = _git(root, environment, "rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD")
+    merge_head.check_returncode()
+    merged = Path(os.fsdecode(merge_head.stdout.removesuffix(b"\n"))).read_text(encoding="ascii").splitlines()
+    if len(merged) != 1 or _COMMIT_ID.fullmatch(merged[0]) is None:
+        return None
     automatic = _git(
-        root, environment, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "HEAD", merged
+        root, environment, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "HEAD", merged[0]
     )
     if automatic.returncode not in {0, 1}:
-        return False
+        return None
     tree, *conflicts = automatic.stdout.split(b"\0")
-    if any(path.lower().endswith((b".md", b".mdx")) for path in conflicts):
+    return _AutomaticMerge(tree.decode("ascii"), tuple(conflicts))
+
+
+def _is_staged_as_merged(
+    root: Path, environment: Mapping[str, str], automatic: _AutomaticMerge, suffixes: tuple[str, ...]
+) -> bool:
+    if any(os.fsdecode(path).lower().endswith(suffixes) for path in automatic.conflicts):
         return False
-    written_by_hand = _git(
-        root, environment, "diff-index", "--cached", "--quiet", tree.decode("ascii"), "--", *_MARKDOWN_PATHS
-    )
+    paths = (f":(top,icase)*{suffix}" for suffix in suffixes)
+    written_by_hand = _git(root, environment, "diff-index", "--cached", "--quiet", automatic.tree, "--", *paths)
     return written_by_hand.returncode == 0
 
 
