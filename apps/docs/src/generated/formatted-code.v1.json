@@ -28044,7 +28044,7 @@
       "optionsSchemaSource": null
     },
     "python:no-model-dump-revalidate": {
-      "sourceSha256": "4d554ed0e705ff8f8142c011406cbb352be9e64f29fe2a4015d6a3504025f67a",
+      "sourceSha256": "02b697c87a2bbb439f57d5a18a012b602ced4eb031c0dd993748ce00eec100a7",
       "examples": [
         {
           "expectedCount": 0,
