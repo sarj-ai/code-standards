@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint._autofix import fix_source
 from sarj_python_lint.rule_base import AutofixPolicy, Diagnostic, Severity
 from sarj_python_lint.rules import DEFAULT_REGISTRY
 from sarj_python_lint.rules.no_partial_zoneinfo_guard import NoPartialZoneinfoGuard
@@ -23,12 +24,12 @@ def test_documented_examples() -> None:
     verify_native_rule(NoPartialZoneinfoGuard, analyze)
 
 
-def test_warning_without_autofix_is_enabled_by_default() -> None:
+def test_error_with_safe_autofix_is_enabled_by_default() -> None:
     rule = DEFAULT_REGISTRY[_RULE]
     assert rule is NoPartialZoneinfoGuard
     assert rule.documentation is not None
     assert rule.documentation.default_level is Severity.ERROR
-    assert rule.documentation.autofix is AutofixPolicy.NONE
+    assert rule.documentation.autofix is AutofixPolicy.SAFE
 
 
 def test_reports_an_evaluation_that_misses_os_error(tmp_path: Path) -> None:
@@ -195,3 +196,69 @@ def test_lambda_lookup_in_try(tmp_path: Path, expression: str, columns: list[int
     assert [(finding.line, finding.col) for finding in _findings(tmp_path, source)] == [
         (7, column) for column in columns
     ]
+
+
+def _guarded(body: str, handler: str) -> str:
+    return f"{_IMPORTS}def resolve(name: str, box):\n    try:\n        {body}\n    except {handler}:\n        return None\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "handler", "fixed"),
+    [
+        ("return ZoneInfo(name)", "ZoneInfoNotFoundError", "(ZoneInfoNotFoundError, ValueError, OSError)"),
+        ("ZoneInfo(key=box.name)", "(KeyError, ValueError,)", "(KeyError, ValueError, OSError,)"),
+        ("zone = ZoneInfo(name)", "ZoneInfoNotFoundError, OSError", "ZoneInfoNotFoundError, OSError, ValueError"),
+        (
+            "zone: ZoneInfo = ZoneInfo(name)",
+            "(\n        # é\n        zoneinfo.ZoneInfoNotFoundError,\n        ValueError,\n    )",
+            "(\n        # é\n        zoneinfo.ZoneInfoNotFoundError,\n        ValueError, OSError,\n    )",
+        ),
+    ],
+)
+def test_fix_completes_the_handler_and_converges(body: str, handler: str, fixed: str) -> None:
+    path = Path("case.py")
+    result = fix_source(path, _guarded(body, handler), rule_ids=[_RULE])
+    assert result == _guarded(body, fixed)
+    assert fix_source(path, result, rule_ids=[_RULE]) == result
+
+
+def test_fix_keeps_a_raising_validator_to_the_missing_error() -> None:
+    source = _guarded("ZoneInfo(name)", "ZoneInfoNotFoundError").replace("return None", "raise ValueError(name)")
+    fixed = source.replace("except ZoneInfoNotFoundError", "except (ZoneInfoNotFoundError, OSError)")
+    assert fix_source(Path("case.py"), source, rule_ids=[_RULE]) == fixed
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_guarded("return ZoneInfo(box.load())", "ZoneInfoNotFoundError"), id="argument-can-raise"),
+        pytest.param(_guarded("box.zone = ZoneInfo(name)", "ZoneInfoNotFoundError"), id="target-can-raise"),
+        pytest.param(_guarded("return box.at(ZoneInfo(name))", "ZoneInfoNotFoundError"), id="wrapped-lookup"),
+        pytest.param(_guarded("box.open()\n        ZoneInfo(name)", "ZoneInfoNotFoundError"), id="other-statement"),
+        pytest.param(_guarded("return ZoneInfo(name)", "ZoneInfoNotFoundError as error"), id="bound-error"),
+        pytest.param(
+            _guarded("return ZoneInfo(name)", "ZoneInfoNotFoundError:\n        return 1\n    except ValueError"),
+            id="second-handler",
+        ),
+        pytest.param(
+            "OSError = LookupError\n" + _guarded("return ZoneInfo(name)", "ZoneInfoNotFoundError"),
+            id="shadowed-builtin",
+        ),
+        pytest.param(
+            _IMPORTS + "def resolve(name: str):\n"
+            "    try:\n"
+            "        try:\n"
+            "            return ZoneInfo(name)\n"
+            "        except ZoneInfoNotFoundError:\n"
+            "            return None\n"
+            "    except ValueError:\n"
+            "        return 1\n",
+            id="enclosing-try",
+        ),
+    ],
+)
+def test_fix_leaves_ambiguous_guards_for_review(tmp_path: Path, source: str) -> None:
+    path = tmp_path / "case.py"
+    path.write_text(source, encoding="utf-8")
+    assert len(analyze([_RULE], [path])) == 1
+    assert fix_source(path, source, rule_ids=[_RULE]) == source
