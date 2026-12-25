@@ -2730,6 +2730,7 @@ def _analysis_environment() -> dict[str, str]:
         if key in _SAFE_ENVIRONMENT_KEYS or key.startswith("LC_")
     }
     environment["TFLINT_DISABLE_VERSION_CHECK"] = "true"
+    environment["CHECKPOINT_DISABLE"] = "true"
     environment["GIT_OPTIONAL_LOCKS"] = "0"
     return environment
 

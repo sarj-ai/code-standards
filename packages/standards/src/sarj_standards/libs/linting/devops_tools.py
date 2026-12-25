@@ -197,6 +197,8 @@ _LOCAL_ATTESTATIONS: Final[dict[_LocalToolKey, _AttestationSlot]] = {}
 
 _DISK_CACHE_SCHEMA: Final = 1
 _DISK_CACHE_FILENAME: Final = "tool-attestations-v1.json"
+_BINARY_VERSIONS_FILENAME: Final = "tool-binary-versions-v1.json"
+_TOOLS_WITH_ONE_VERSION_PER_BINARY: Final = frozenset({"terraform"})
 _DISK_CACHE_MAX_ENTRIES: Final = 128
 
 
@@ -452,6 +454,10 @@ def _store_disk_cache(tool: NativeTool, attested: _Attested, *, root: Path, cwd:
             {"path": cand_path, "identity": _identity_to_dict(cand_id)} for cand_path, cand_id in attested.candidates
         ],
     }
+    _write_disk_cache_entry(cache_path, cache_key, entry)
+
+
+def _write_disk_cache_entry(cache_path: Path, cache_key: str, entry: dict[str, object]) -> None:
     with _DISK_CACHE_LOCK:
         entries = _read_disk_cache_entries(cache_path)
         entries.pop(cache_key, None)
@@ -686,7 +692,12 @@ def _try_direct_candidates(
     for candidate in candidates:
         try:
             executable = Path(candidate).resolve(strict=True)
-            attested = _attest(replace(tool, executable=executable), root=root, runner=runner)
+            attested = _attest(
+                replace(tool, executable=executable),
+                root=root,
+                runner=runner,
+                binary_versions_cached=bool(candidate_snapshot),
+            )
             disk_id = (
                 attested.disk_identity
                 if attested.disk_identity is not None
@@ -721,7 +732,13 @@ def _resolve_managed_fallback(
                 if isinstance(shim_miss, _CandidateError):
                     raise shim_miss.error from None
                 raise
-    attested = _attest(installed.tool, root=root, runner=runner, version_pinned=installed.owned)
+    attested = _attest(
+        installed.tool,
+        root=root,
+        runner=runner,
+        version_pinned=installed.owned,
+        binary_versions_cached=installed.owned and bool(candidate_snapshot),
+    )
     return replace(
         attested,
         disk_identity=attested.identity if installed.owned else None,
@@ -740,6 +757,10 @@ def _is_versioned_immutable_path(path: Path, version: str) -> bool:
     venv_bin = Path(sys.executable).parent.resolve()
     if path.parent == venv_bin:
         return _is_native_binary_file(path)
+    return _is_versioned_install(path, version)
+
+
+def _is_versioned_install(path: Path, version: str) -> bool:
     parts = path.parts
     for index, part in enumerate(parts[:-2]):
         if part == "installs" and parts[index + 2] == version:
@@ -761,8 +782,31 @@ def _is_native_binary_file(path: Path) -> bool:
     return head in _NATIVE_BINARY_MAGICS or (sys.platform == "win32" and head.startswith(b"MZ"))
 
 
-def _attest(tool: NativeTool, *, root: Path, runner: ProcessExecutor, version_pinned: bool = False) -> _Attested:
+def _attest(
+    tool: NativeTool,
+    *,
+    root: Path,
+    runner: ProcessExecutor,
+    version_pinned: bool = False,
+    binary_versions_cached: bool = False,
+) -> _Attested:
     before = _executable_identity(tool.executable)
+    binary_version = _binary_version_key(tool, before) if binary_versions_cached else None
+    if binary_version is None or not _binary_version_is_known(binary_version):
+        _query_exact_version(tool, before, root=root, runner=runner)
+        if binary_version is not None and binary_version == _binary_version_key(tool, before):
+            _remember_binary_version(binary_version, tool)
+    cacheable = version_pinned and before is not None and before.inode != 0
+    return _Attested(
+        tool=tool,
+        identity=before if cacheable else None,
+        disk_identity=before if before is not None and before.inode != 0 else None,
+    )
+
+
+def _query_exact_version(
+    tool: NativeTool, before: _ExecutableIdentity | None, *, root: Path, runner: ProcessExecutor
+) -> None:
     output = _version_output(
         _argv(tool, tool.version_args),
         root=root,
@@ -776,12 +820,45 @@ def _attest(tool: NativeTool, *, root: Path, runner: ProcessExecutor, version_pi
     if _executable_identity(tool.executable) != before:
         msg = f"{tool.name} changed during its version query; attest it again"
         raise NativeToolError(msg)
-    cacheable = version_pinned and before is not None and before.inode != 0
-    return _Attested(
-        tool=tool,
-        identity=before if cacheable else None,
-        disk_identity=before if before is not None and before.inode != 0 else None,
+
+
+def _binary_version_key(tool: NativeTool, identity: _ExecutableIdentity | None) -> str | None:
+    if (
+        identity is None
+        or tool.name not in _TOOLS_WITH_ONE_VERSION_PER_BINARY
+        or identity.inode == 0
+        or not os.access(identity.path, os.X_OK)
+        or not _is_versioned_install(identity.path, tool.version)
+    ):
+        return None
+    payload = json.dumps(
+        [
+            tool.name,
+            tool.version,
+            tool.version_args,
+            _identity_to_dict(identity),
+            identity.path.stat().st_ctime_ns,
+        ],
+        separators=(",", ":"),
     )
+    return sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _binary_version_is_known(key: str) -> bool:
+    if (cache_path := _binary_versions_file()) is None:
+        return False
+    with _DISK_CACHE_LOCK:
+        return key in _read_disk_cache_entries(cache_path)
+
+
+def _remember_binary_version(key: str, tool: NativeTool) -> None:
+    if (cache_path := _binary_versions_file()) is not None:
+        _write_disk_cache_entry(cache_path, key, {"tool": tool.name, "version": tool.version})
+
+
+def _binary_versions_file() -> Path | None:
+    cache_path = _disk_cache_file()
+    return None if cache_path is None else cache_path.with_name(_BINARY_VERSIONS_FILENAME)
 
 
 def _version_query_seconds(tool: NativeTool) -> float:

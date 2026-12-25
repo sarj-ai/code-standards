@@ -164,7 +164,7 @@ class PreferModelValidateJson(Rule):
             "`json.dumps(model.model_dump(...))` with `model.model_dump_json(...)`."
         ),
         category=RuleCategory.CORRECTNESS,
-        autofix=AutofixPolicy.SAFE,
+        autofix=AutofixPolicy.SUGGESTION,
         limitations=(
             (
                 "Reports direct `*.model_validate(json.loads(raw))` and `*.validate_python(json.loads(raw))` calls "
@@ -182,6 +182,12 @@ class PreferModelValidateJson(Rule):
                 "`from_attributes`, `orjson.dumps` (returns bytes), and `loads` calls inside a `try` block whose "
                 "handler explicitly catches `JSONDecodeError`."
             ),
+            (
+                "The suggested edit is not applied automatically, because it changes what the program does. "
+                "`model_dump_json` writes compact text, keeps non-ASCII characters where `json.dumps` escapes them, and "
+                "writes NaN and infinity as null. `model_validate_json` raises `ValidationError` for broken JSON, with "
+                "part of the input in its text, and a strict model accepts strings for dates, enums and UUIDs."
+            ),
             "Tests, test-support modules, and generated files are excluded.",
         ),
         examples={
@@ -192,7 +198,6 @@ class PreferModelValidateJson(Rule):
                 focus_path="app/events.py",
                 expected_count=1,
                 public=True,
-                fixed_files={"app/events.py": _GOOD_EXAMPLE},
             ),
             "model-validate-json-direct": RuleExample(
                 title="model_validate_json parses and validates in one pass",
@@ -210,7 +215,6 @@ class PreferModelValidateJson(Rule):
                 focus_path="app/events.py",
                 expected_count=1,
                 public=True,
-                fixed_files={"app/events.py": _GOOD_DUMP_EXAMPLE},
             ),
             "model-dump-json-direct": RuleExample(
                 scenario="model-dump-json",
@@ -260,7 +264,8 @@ def _diagnostic_for_call(
             code,
             (
                 f"Use `.{target.replacement_method}(...)` directly instead of "
-                f"`.{target.outer_attr.attr}(json.loads(...))`."
+                f"`.{target.outer_attr.attr}(json.loads(...))`. "
+                "Check callers first: broken JSON then raises ValidationError, whose text quotes the input."
             ),
             severity=Severity.ERROR,
             fixes=_build_fix(target, context),
@@ -271,7 +276,10 @@ def _diagnostic_for_call(
             dump_target.outer_call.lineno,
             dump_target.outer_call.col_offset + 1,
             code,
-            "Use `.model_dump_json(...)` directly instead of `json.dumps(...model_dump(...))`.",
+            (
+                "Use `.model_dump_json(...)` directly instead of `json.dumps(...model_dump(...))`. "
+                "Check readers first: the text becomes compact, keeps non-ASCII characters and writes NaN as null."
+            ),
             severity=Severity.ERROR,
             fixes=_build_dump_fix(dump_target, context),
         )
@@ -407,7 +415,7 @@ def _build_fix(target: _MatchTarget, context: PythonFileContext) -> tuple[Fix, .
     return (
         Fix(
             f"Use .{target.replacement_method}() directly",
-            AutofixPolicy.SAFE,
+            AutofixPolicy.SUGGESTION,
             python_source_hash(context.source),
             (method_edit, inner_edit),
         ),
@@ -463,7 +471,7 @@ def _build_dump_fix(target: _DumpMatchTarget, context: PythonFileContext) -> tup
     return (
         Fix(
             "Use .model_dump_json() directly",
-            AutofixPolicy.SAFE,
+            AutofixPolicy.SUGGESTION,
             python_source_hash(context.source),
             (TextEdit(call.lineno, call.col_offset + 1, end_line, end_col + 1, replacement),),
         ),

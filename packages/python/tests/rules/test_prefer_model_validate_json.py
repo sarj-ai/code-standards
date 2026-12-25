@@ -1,18 +1,26 @@
 from __future__ import annotations
 
+from dataclasses import replace
+from datetime import date
+import json
+import math
 from typing import TYPE_CHECKING
 
+from pydantic import BaseModel, ConfigDict, ValidationError
 import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint._fixes import apply_fixes
 from sarj_python_lint.autofix import fix_source
-from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules.prefer_model_validate_json import PreferModelValidateJson
 
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from sarj_python_lint.rule_base import Diagnostic
 
 
 _RULE = PreferModelValidateJson.id
@@ -22,6 +30,12 @@ _RULE = PreferModelValidateJson.id
 def module(tmp_path: Path) -> Path:
     (tmp_path / "pyproject.toml").write_text("[project]\nname = 'fixture'\nversion = '0.1.0'\n", encoding="utf-8")
     return tmp_path / "parser.py"
+
+
+def _apply_suggestion(source: str, finding: Diagnostic) -> str:
+    (fix,) = finding.fixes
+    assert fix.safety is AutofixPolicy.SUGGESTION
+    return apply_fixes(source, [replace(fix, safety=AutofixPolicy.SAFE)])
 
 
 def test_documented_examples() -> None:
@@ -157,13 +171,14 @@ def test_documented_examples() -> None:
         ),
     ],
 )
-def test_reports_and_fixes_direct_json_loads_validation(module: Path, source: str, expected_fixed: str) -> None:
+def test_suggests_direct_json_loads_validation(module: Path, source: str, expected_fixed: str) -> None:
     module.write_text(source, encoding="utf-8")
     findings = analyze([_RULE], [module])
     assert len(findings) == 1
     assert findings[0].code == "SARJ713"
     assert findings[0].severity == Severity.ERROR
-    fixed = fix_source(module, source, rule_ids=[_RULE])
+    assert fix_source(module, source, rule_ids=[_RULE]) == source
+    fixed = _apply_suggestion(source, findings[0])
     assert fixed == expected_fixed
     module.write_text(fixed, encoding="utf-8")
     assert analyze([_RULE], [module]) == []
@@ -278,13 +293,14 @@ def test_skips_non_json_custom_hooks_and_json_decode_error_handlers(module: Path
         ),
     ],
 )
-def test_reports_and_fixes_direct_json_dumps_model_dump(module: Path, source: str, expected_fixed: str) -> None:
+def test_suggests_direct_json_dumps_model_dump(module: Path, source: str, expected_fixed: str) -> None:
     module.write_text(source, encoding="utf-8")
     findings = analyze([_RULE], [module])
     assert len(findings) == 1
     assert findings[0].code == "SARJ713"
     assert findings[0].severity == Severity.ERROR
-    fixed = fix_source(module, source, rule_ids=[_RULE])
+    assert fix_source(module, source, rule_ids=[_RULE]) == source
+    fixed = _apply_suggestion(source, findings[0])
     assert fixed == expected_fixed
     module.write_text(fixed, encoding="utf-8")
     assert analyze([_RULE], [module]) == []
@@ -314,3 +330,27 @@ def test_reports_and_fixes_direct_json_dumps_model_dump(module: Path, source: st
 def test_skips_json_dumps_model_dump_with_incompatible_options(module: Path, source: str) -> None:
     module.write_text(source, encoding="utf-8")
     assert analyze([_RULE], [module]) == []
+
+
+def test_the_suggested_edits_change_what_the_program_does() -> None:
+    class Reading(BaseModel):
+        model_config = ConfigDict(strict=True)
+
+        name: str = "سارة"
+        taken: date = date(2026, 1, 1)
+        level: float = math.nan
+
+    reading = Reading()
+
+    assert json.dumps(reading.model_dump(mode="json", include={"name"})) == r'{"name": "\u0633\u0627\u0631\u0629"}'
+    assert reading.model_dump_json(include={"name"}) == '{"name":"سارة"}'
+    assert json.dumps(reading.model_dump(include={"level"})) == '{"level": NaN}'
+    assert reading.model_dump_json(include={"level"}) == '{"level":null}'
+    with pytest.raises(ValidationError, match="taken"):
+        Reading.model_validate(json.loads('{"taken": "2026-01-01"}'))
+    assert Reading.model_validate_json('{"taken": "2026-01-01"}').taken == date(2026, 1, 1)
+    with pytest.raises(json.JSONDecodeError) as decoding:
+        Reading.model_validate(json.loads("broken input"))
+    assert "broken input" not in str(decoding.value)
+    with pytest.raises(ValidationError, match="broken input"):
+        Reading.model_validate_json("broken input")

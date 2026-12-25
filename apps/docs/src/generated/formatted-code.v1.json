@@ -11,7 +11,7 @@
   },
   "rules": {
     "iac:canonical-terraform-declarations": {
-      "sourceSha256": "8f122a0e4bf850eefac3019f09b4dd4dc571869e3d5600afbf8df0149fb368a2",
+      "sourceSha256": "a9aa228bb638a128eac572dfbe282eea9d34eaed99a86786113e8eb9e37ad55e",
       "examples": [
         {
           "expectedCount": 0,
@@ -2463,7 +2463,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-silent-prefix-removal": {
-      "sourceSha256": "632b6bac63ef2bcbc23b15ac1393673256a4502b65705a268b4b325a54bf7c1d",
+      "sourceSha256": "ec606c90fa56fd286f96d932dbdaa342a4113fe1fb2bbc9fd250a2fc2ce2227e",
       "examples": [
         {
           "expectedCount": 1,
@@ -3942,8 +3942,38 @@
       "optionsSchemaSource": null
     },
     "iac:require-namespace-pod-security-level": {
-      "sourceSha256": "37ed4d2353f1de97688fe0ad91ed828bc61f85d02eac13bf1b91ca662064f79f",
+      "sourceSha256": "90dd6d2d7398bf1f1bbbc383b0ab6f824eadd05b5e73c7f04a311863bc57d59c",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"helm_release\" \"operator\" {\n  name             = \"operator\"\n  chart            = \"operator\"\n  namespace        = \"operator\"\n  create_namespace = true\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "helm-created-namespace",
+          "outcome": "reject",
+          "scenarioId": "helm-release",
+          "title": "A Helm release creates a namespace that gets no enforce label"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"helm_release\" \"operator\" {\n  name             = \"operator\"\n  chart            = \"operator\"\n  namespace        = \"operator\"\n  create_namespace = true\n}\nresource \"kubernetes_labels\" \"operator_namespace\" {\n  api_version = \"v1\"\n  kind        = \"Namespace\"\n  metadata {\n    name = helm_release.operator.namespace\n  }\n  labels = {\n    \"pod-security.kubernetes.io/enforce\" = \"restricted\"\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "helm-created-namespace-labelled",
+          "outcome": "accept",
+          "scenarioId": "helm-release",
+          "title": "A kubernetes_labels resource gives the release's namespace its level"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -28849,6 +28879,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-nonempty-only-assertion": {
+      "sourceSha256": "636bc9d59484f1dab18900652b20678b4d5dc179bac3c1a9c53de44815cbecde",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_search.py",
+              "source": "from app.search import search\n\n\ndef test_search_finds_the_matching_title() -> None:\n    assert search(\"tea\", titles=[\"Green tea\", \"Coffee\"]) == [\"Green tea\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_search.py",
+          "id": "exact-contents",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The contents are asserted"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_search.py",
+              "source": "from app.search import search\n\n\ndef test_search_finds_the_matching_title() -> None:\n    assert len(search(\"tea\", titles=[\"Green tea\", \"Coffee\"])) > 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_search.py",
+          "id": "nonempty-only",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Only non-emptiness is checked"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-nonlocal-statement": {
       "sourceSha256": "da1911a6117d6ca85fc0b968682cfec14116dee9c559dd4638dae586c07c8343",
       "examples": [
@@ -31287,7 +31353,7 @@
       "optionsSchemaSource": null
     },
     "python:no-session-advisory-lock-on-pooled-connection": {
-      "sourceSha256": "ae2c15c52ea01771b583e886827bddb28ad2e392a9fbebf0f1ea6d7d7ad19b21",
+      "sourceSha256": "2192deaef8b069553a3829495103f8c407d689bea867dd48d94a0c56271e5118",
       "examples": [
         {
           "expectedCount": 1,
@@ -31297,12 +31363,7 @@
               "source": "from contextlib import asynccontextmanager\n\n\n@asynccontextmanager\nasync def tick_lock(pool, key):\n    async with pool.connection() as connection:\n        cursor = await connection.execute(\"SELECT pg_try_advisory_lock(%s)\", (key,))\n        acquired = (await cursor.fetchone())[0]\n        try:\n            yield acquired\n        finally:\n            if acquired:\n                await connection.execute(\"SELECT pg_advisory_unlock(%s)\", (key,))\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "app/scheduler_store.py",
-              "source": "from contextlib import asynccontextmanager\n\n\n@asynccontextmanager\nasync def tick_lock(pool, key):\n    async with pool.connection() as connection, connection.transaction():\n        cursor = await connection.execute(\n            \"SELECT pg_try_advisory_xact_lock(%s)\", (key,)\n        )\n        acquired = (await cursor.fetchone())[0]\n        yield acquired\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "app/scheduler_store.py",
           "id": "session-lock-on-pooled-connection",
           "outcome": "reject",
@@ -34942,7 +35003,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-email-field-type": {
-      "sourceSha256": "4738874a36e14f4f198e6ebc1fbd96ad17e7303e65184419284fbc639eb5beac",
+      "sourceSha256": "260f65b301cac79ff685a96ec64078f9a328cc19b93c23afa87b3b39bed3ea36",
       "examples": [
         {
           "expectedCount": 1,
@@ -36441,7 +36502,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-model-validate-json": {
-      "sourceSha256": "26a53a4c90d3dcd17738ccdceb73134da47909fb3451bf249a480b200d364242",
+      "sourceSha256": "3279a32a1741639afeefa25f4a267843de7f35c2490ef216ec1cced91aa541bb",
       "examples": [
         {
           "expectedCount": 1,
@@ -36451,12 +36512,7 @@
               "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef encode_event(event: EventPayload) -> str:\n    return json.dumps(event.model_dump(mode=\"json\"))\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "app/events.py",
-              "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef encode_event(event: EventPayload) -> str:\n    return event.model_dump_json()\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "app/events.py",
           "id": "json-dumps-model-dump",
           "outcome": "reject",
@@ -36501,12 +36557,7 @@
               "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef parse_event(raw: str) -> EventPayload:\n    return EventPayload.model_validate(json.loads(raw))\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "app/events.py",
-              "source": "import json\nfrom pydantic import BaseModel\n\n\nclass EventPayload(BaseModel):\n    event_id: str\n\n\ndef parse_event(raw: str) -> EventPayload:\n    return EventPayload.model_validate_json(raw)\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "app/events.py",
           "id": "model-validate-json-loads",
           "outcome": "reject",

@@ -700,7 +700,7 @@ def _plan(
     kept: tuple[KeptDeclaration, ...] = ()
     if module.inputs:
         refused = _refuse_observed_sources(changes, module.inputs)
-        kept = _project_changes(changes, module.inputs, policy=policy, guarded=guarded, held=held or {})
+        kept = _project_changes(changes, module.inputs, policy=policy, held=held or {})
     module = _module_default_changes(root, changes, module, policy=policy, staged=staged)
     if module.inputs and terraform:
         refused |= _format_terraform(changes, module.inputs, policy=policy)
@@ -931,7 +931,6 @@ def _project_changes(
     inputs: Mapping[Path, bytes],
     *,
     policy: Policy,
-    guarded: bool,
     held: Mapping[Path, Collection[int]],
 ) -> tuple[KeptDeclaration, ...]:
     from sarj_iac_lint.declaration_fixes import plan_consolidation  # ruff: ignore[import-outside-top-level] -- only selected Terraform project fixes need module facts.
@@ -945,7 +944,7 @@ def _project_changes(
             raise OSError(message)
         sources[path] = change.replacement.decode(_encoding(path, change.original))
     selected = tuple(path for path in changes if path in sources and _allows_declaration_fix(policy, path))
-    plan = plan_consolidation(sources, selected=selected, keep_guards=guarded, held=held)
+    plan = plan_consolidation(sources, selected=selected, held=held)
     for path, source in plan.changes.items():
         original = changes[path].original
         changes[path] = _Change(path, original, source.encode(_encoding(path, original)))

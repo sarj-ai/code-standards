@@ -36,7 +36,7 @@ class NoSilentPrefixRemoval(Rule):
     id = "no-silent-prefix-removal"
     code = "SARJ273"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Take a host or name out of an address with regex() or an output, not replace() or trimprefix().",
         rationale=(
             "replace() and trimprefix() return the text unchanged when the prefix is not in it, and validate and plan "
@@ -123,7 +123,7 @@ class NoSilentPrefixRemoval(Rule):
                 self.code,
                 f"{tokens[index].text}() returns the text unchanged, without an error, when the prefix is not in it; "
                 "match it with regex() or read an output that has the short name",
-                severity=DefaultLevel.WARNING,
+                severity=DefaultLevel.ERROR,
             )
             for index in range(len(tokens))
             if not (index > 1 and tokens[index - 2].text in _CUTS)

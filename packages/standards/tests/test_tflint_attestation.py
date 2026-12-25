@@ -192,19 +192,20 @@ def test_tflint_untrusted_inputs_never_attest_or_execute(*, tmp_path: Path) -> N
 @pytest.mark.parametrize(
     "arguments", [pytest.param(("--version",), id="version"), pytest.param(("--format=json",), id="analysis")]
 )
-def test_native_process_disables_tflint_update_checks(
+def test_native_process_disables_update_checks(
     *, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, requested: str, arguments: tuple[str, ...]
 ) -> None:
     probe = tmp_path / "environment_probe.py"
     probe.write_text(
-        'import json\nimport os\nprint(json.dumps({"disabled": os.getenv("TFLINT_DISABLE_VERSION_CHECK"), "lang": os.getenv("LANG"), "secret": "SARJ_PROBE_SECRET" in os.environ}))\n'
+        'import json\nimport os\nprint(json.dumps({"tflint": os.getenv("TFLINT_DISABLE_VERSION_CHECK"), "terraform": os.getenv("CHECKPOINT_DISABLE"), "lang": os.getenv("LANG"), "secret": "SARJ_PROBE_SECRET" in os.environ}))\n'
     )
     monkeypatch.setenv("TFLINT_DISABLE_VERSION_CHECK", requested)
+    monkeypatch.setenv("CHECKPOINT_DISABLE", requested)
     monkeypatch.setenv("LANG", "C")
     monkeypatch.setenv("SARJ_PROBE_SECRET", "private")
     result = run_process((sys.executable, str(probe), *arguments), cwd=tmp_path)
     assert result.returncode == 0
-    assert json.loads(result.stdout) == {"disabled": "true", "lang": "C", "secret": False}
+    assert json.loads(result.stdout) == {"tflint": "true", "terraform": "true", "lang": "C", "secret": False}
 
 
 def test_tflint_analysis_uses_the_executable_that_attested_its_plugin(

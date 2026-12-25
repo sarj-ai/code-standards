@@ -12,25 +12,26 @@ def test_documented_examples() -> None:
     verify_native_rule(PreferEmailFieldType, analyze)
 
 
-@pytest.mark.parametrize(
-    ("field", "expected"),
-    [
+def test_bare_email_annotations_in_models(subtests: pytest.Subtests) -> None:
+    for field, expected in [
         ("email: str", 1),
         ("published_by_email: str | None = None", 1),
+        ("email_address: str", 1),
+        ("primary_email_address: str | None = None", 1),
         ("email: EmailStr", 0),
+        ("email_address: ProviderEmail", 0),
+        ("email_address_id: str", 0),
+        ("ip_address: str", 0),
         ("email: ProviderEmail", 0),
         ("emails: list[str]", 0),
         ("email_template: str", 0),
         ("email: str  # sarj-noqa: SARJ701 -- provider schema", 0),
-    ],
-)
-def test_bare_email_annotations_in_models(field: str, expected: int) -> None:
-    source = (
-        f"from pydantic import BaseModel, EmailStr\ntype ProviderEmail = str\nclass Contact(BaseModel):\n    {field}\n"
-    )
-    assert [item.severity for item in PreferEmailFieldType().check(Path("app/models.py"), source)] == [
-        Severity.ERROR
-    ] * expected
+    ]:
+        with subtests.test(field=field, expected=expected):
+            source = f"from pydantic import BaseModel, EmailStr\ntype ProviderEmail = str\nclass Contact(BaseModel):\n    {field}\n"
+            assert [item.severity for item in PreferEmailFieldType().check(Path("app/models.py"), source)] == [
+                Severity.ERROR
+            ] * expected
 
 
 def test_qualified_builtins_str_email_field() -> None:
