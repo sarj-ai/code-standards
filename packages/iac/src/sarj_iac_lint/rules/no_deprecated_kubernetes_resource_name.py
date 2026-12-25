@@ -95,9 +95,9 @@ class NoDeprecatedKubernetesResourceName(Rule):
         default_level=DefaultLevel.WARNING,
         summary="Kubernetes resources and data sources use the provider's versioned names, such as kubernetes_service_v1.",
         rationale=(
-            "The hashicorp/kubernetes provider deprecated the names without an API version in 3.0: from that version "
-            "each plan warns about them, and 4.0 gives new pod fields only to the versioned workload types. Each new "
-            "block under an old name adds a state move to that upgrade."
+            "The hashicorp/kubernetes provider deprecated the names without an API version in 3.0 and attaches a "
+            "deprecation message to them; 4.0 gives new pod fields only to the versioned workload types. Each new "
+            "block under an old name is one more object to move in state when the root adopts the versioned names."
         ),
         remediation=(
             "Write the versioned name in the message. For an object that is already in state, keep it there: add a "
@@ -115,10 +115,10 @@ class NoDeprecatedKubernetesResourceName(Rule):
                 "`kubernetes_horizontal_pod_autoscaler_v2`."
             ),
             (
-                "`kubernetes_ingress`, `kubernetes_csi_driver` and `kubernetes_cron_job` manage beta API objects, so "
-                "their successors need more than a rename."
+                "Some deprecated names manage a beta API, such as `kubernetes_cron_job` (batch/v1beta1), so their "
+                "successors can need more than a rename."
             ),
-            "The provider version is not read: a root pinned below 3.0 is reported although its plans do not warn yet.",
+            "The provider version is not read: a root pinned below 3.0 is reported although the names are not deprecated there yet.",
             "References to a deprecated address are not reported, only the top-level block that declares it.",
             "Terraform JSON files, and files whose braces do not balance, are not read.",
         ),
