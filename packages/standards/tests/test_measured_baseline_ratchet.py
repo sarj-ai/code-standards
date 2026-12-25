@@ -158,22 +158,42 @@ def test_deleting_a_method_keeps_the_accepted_row_of_its_class(
     assert _visible(other_module, accepted) == (other_module,)
 
 
-def test_a_smaller_new_finding_never_takes_the_row_of_a_finding_that_still_matches_it() -> None:
-    accepted, added = _stubbed_double(5), _stubbed_double(2)
-    budget = _budget(accepted)
-    base = _report(accepted)
-    scope = baseline.KnownChangedLines(frozenset({accepted.location.path}), {accepted.location.path: frozenset({90})})
+@pytest.mark.parametrize("current", [pytest.param(5, id="unchanged"), pytest.param(4, id="shrunk-by-earlier-commit")])
+def test_a_new_finding_never_takes_the_row_of_an_older_one(current: int) -> None:
+    older, added = _stubbed_double(current), _stubbed_double(2)
+    path = older.location.path
+    scope = baseline.KnownChangedLines(frozenset({path}), {path: frozenset({90})})
 
-    for order in ((added, accepted), (accepted, added)):
-        tool = ToolReport("sarj-python-lint", Completion.COMPLETE, diagnostics=order)
-        report = AnalysisReport.from_tools(Path(), (tool,))
+    def analysis(*findings: Diagnostic) -> AnalysisReport:
+        tool = ToolReport("sarj-python-lint", Completion.COMPLETE, diagnostics=findings)
+        return AnalysisReport.from_tools(Path(), (tool,))
+
+    for order in ((added, older), (older, added)):
         visible = api._without_baselined_diagnostics(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
-            report, budget, changed_scope=scope, base_analysis=lambda _paths: base
+            analysis(*order),
+            _budget(_stubbed_double(5)),
+            changed_scope=scope,
+            base_analysis=lambda _paths: analysis(older),
         )
         assert visible.diagnostics == (added,)
-        assert baseline.within_budget(order, baseline.Budget(budget, None), alternates=baseline_alternates) == (
-            accepted,
-        )
+
+
+def test_one_row_hides_one_of_two_identical_findings() -> None:
+    finding = _stubbed_double(5)
+
+    visible = api._without_baselined_diagnostics(_report(finding, finding), _budget(finding)).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert visible == (finding,)
+
+
+def test_baseline_update_keeps_the_finding_its_row_was_written_for() -> None:
+    accepted, added = _stubbed_double(5), _stubbed_double(2)
+
+    retained = baseline.within_budget(
+        (added, accepted), baseline.Budget(_budget(accepted), None), alternates=baseline_alternates
+    )
+
+    assert retained == (accepted,)
 
 
 def test_rows_written_by_earlier_releases_keep_matching_and_ratchet() -> None:

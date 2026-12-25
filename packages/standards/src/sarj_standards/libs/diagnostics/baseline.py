@@ -558,25 +558,32 @@ def _required_text(entry: dict[str, object], key: str, index: int) -> str:
     return value
 
 
-class AcceptedRows:
-    def __init__(self, counts: Mapping[str, int], findings: Iterable[Diagnostic]) -> None:
-        self._remaining = Counter(counts)
-        self._written_for = Counter(item.fingerprint for item in findings if item.fingerprint is not None)
+def accepted_positions(
+    findings: Sequence[Diagnostic],
+    counts: Mapping[str, int],
+    *,
+    earlier: frozenset[int] = frozenset(),
+    alternates: Callable[[Diagnostic], Iterable[str]],
+) -> frozenset[int]:
+    remaining = Counter(counts)
+    accepted: set[int] = set()
 
-    def row_for(self, item: Diagnostic, alternates: Callable[[Diagnostic], Iterable[str]] | None) -> str | None:
-        if item.fingerprint is not None:
-            self._written_for[item.fingerprint] -= 1
-            if self.available(item.fingerprint):
-                return item.fingerprint
-        if alternates is None:
-            return None
-        return next((row for row in alternates(item) if self._remaining[row] > self._written_for[row]), None)
+    def take(positions: Iterable[int], rows: Callable[[Diagnostic], Iterable[str]]) -> None:
+        for position in positions:
+            row = next((value for value in rows(findings[position]) if remaining[value] > 0), None)
+            if row is not None:
+                remaining[row] -= 1
+                accepted.add(position)
 
-    def available(self, row: str) -> bool:
-        return self._remaining[row] > 0
+    everything = frozenset(range(len(findings)))
+    take(sorted(everything), _own_row)
+    take(sorted(earlier - accepted), alternates)
+    take(sorted(everything - earlier - accepted), alternates)
+    return frozenset(accepted)
 
-    def spend(self, row: str) -> None:
-        self._remaining[row] -= 1
+
+def _own_row(finding: Diagnostic) -> tuple[str, ...]:
+    return () if finding.fingerprint is None else (finding.fingerprint,)
 
 
 def within_budget(
@@ -586,13 +593,8 @@ def within_budget(
     alternates: Callable[[Diagnostic], Iterable[str]] | None = None,
 ) -> tuple[Diagnostic, ...]:
     findings = tuple(diagnostics)
-    rows = AcceptedRows(budget.counts, findings)
-    retained: list[Diagnostic] = []
-    for item in findings:
-        if (row := rows.row_for(item, alternates)) is not None:
-            retained.append(item)
-            rows.spend(row)
-    return tuple(retained)
+    accepted = accepted_positions(findings, budget.counts, alternates=alternates or _own_row)
+    return tuple(item for position, item in enumerate(findings) if position in accepted)
 
 
 def render(
