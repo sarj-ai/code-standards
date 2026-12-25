@@ -28848,7 +28848,7 @@
       "optionsSchemaSource": null
     },
     "python:no-partial-zoneinfo-guard": {
-      "sourceSha256": "4aa158d34e95b2ad534b36653794c9e1d9056e7907201b9c34f48a33ad8fe325",
+      "sourceSha256": "c36317eba1fb4809f9cf87e26f754b152fc56d698f58c995e490b36110b7d465",
       "examples": [
         {
           "expectedCount": 0,
@@ -28873,7 +28873,12 @@
               "source": "from zoneinfo import ZoneInfo, ZoneInfoNotFoundError\n\n\ndef resolve_zone(name: str) -> ZoneInfo:\n    try:\n        return ZoneInfo(name)\n    except ZoneInfoNotFoundError:\n        return ZoneInfo(\"UTC\")\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "app/zones.py",
+              "source": "from zoneinfo import ZoneInfo, ZoneInfoNotFoundError\n\n\ndef resolve_zone(name: str) -> ZoneInfo:\n    try:\n        return ZoneInfo(name)\n    except (ZoneInfoNotFoundError, ValueError, OSError):\n        return ZoneInfo(\"UTC\")\n"
+            }
+          ],
           "focusPath": "app/zones.py",
           "id": "fallback-misses-malformed-and-long-names",
           "outcome": "reject",
