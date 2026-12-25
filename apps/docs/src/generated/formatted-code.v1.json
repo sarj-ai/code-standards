@@ -3618,7 +3618,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-cloud-sql-encrypted-connections": {
-      "sourceSha256": "c555491b3871d2ad8a54c9f100905e6705560e49265aab1b5834b9ef71de25cd",
+      "sourceSha256": "42cc6340df75d99a43c6aba3601655dbea6c7bb755a73f54adcf9ccf3910dd9d",
       "examples": [
         {
           "expectedCount": 0,
@@ -33674,7 +33674,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-aware-datetime-input": {
-      "sourceSha256": "c63ae72ea0d1cfd7c0780e91c86d25bb0711890a18af78fc4a24d424ad1b4885",
+      "sourceSha256": "d7ee41e5cc7d2cc10423a5771042108c6778d420b98507e48cf82db4bea1b434",
       "examples": [
         {
           "expectedCount": 0,
@@ -37073,8 +37073,43 @@
       "optionsSchemaSource": null
     },
     "python:prefer-nominal-route-parameter": {
-      "sourceSha256": "2dba3bbdc66a911f277651d28de80c82b3dde4663be63e2856c0902c25c3f717",
+      "sourceSha256": "e2e9feb95538334527ac7a9818afd9459f6876c5a0b2e043396b75aa10f627d2",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/shipments.py",
+              "source": "from typing import Annotated, NewType\n\nfrom fastapi import APIRouter, Path\n\nShipmentId = NewType(\"ShipmentId\", int)\n\nrouter = APIRouter()\n\n\ndef load(shipment_id: ShipmentId) -> None: ...\n\n\n@router.get(\"/shipments/{shipment_id}\")\nasync def show_shipment(shipment_id: Annotated[ShipmentId, Path(ge=1)]) -> None:\n    load(shipment_id)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/shipments.py",
+          "id": "directly-annotated-nominal-id",
+          "outcome": "accept",
+          "scenarioId": "direct-annotation",
+          "title": "The parameter annotation names the NewType"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/shipments.py",
+              "source": "from typing import Annotated, NewType\n\nfrom fastapi import APIRouter, Path\n\nShipmentId = NewType(\"ShipmentId\", int)\n\nrouter = APIRouter()\n\n\ndef load(shipment_id: ShipmentId) -> None: ...\n\n\n@router.get(\"/shipments/{shipment_id}\")\nasync def show_shipment(shipment_id: Annotated[int, Path(ge=1)]) -> None:\n    load(ShipmentId(shipment_id))\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/shipments.py",
+              "source": "from typing import Annotated, NewType\n\nfrom fastapi import APIRouter, Path\n\nShipmentId = NewType(\"ShipmentId\", int)\n\nrouter = APIRouter()\n\n\ndef load(shipment_id: ShipmentId) -> None: ...\n\n\n@router.get(\"/shipments/{shipment_id}\")\nasync def show_shipment(shipment_id: Annotated[ShipmentId, Path(ge=1)]) -> None:\n    load(shipment_id)\n"
+            }
+          ],
+          "focusPath": "app/shipments.py",
+          "id": "directly-annotated-route-id",
+          "outcome": "reject",
+          "scenarioId": "direct-annotation",
+          "title": "A route handler wraps a parameter annotated with the carrier"
+        },
         {
           "expectedCount": 0,
           "files": [
