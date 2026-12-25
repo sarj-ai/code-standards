@@ -41,7 +41,7 @@ from sarj_standards.libs.diagnostics import (
 from sarj_standards.libs.diagnostics.serialize import to_github, to_sarif, to_text
 from sarj_standards.libs.diagnostics.unfinished import unfinished_steps_text
 from sarj_standards.libs.json_boundary import parse_unique_json
-from sarj_standards.libs.linting import external
+from sarj_standards.libs.linting import autofix, external
 from sarj_standards.libs.linting.analysis import analyze, native_metadata, normalize_native, report_from_tools
 from sarj_standards.libs.linting.policy import Policy
 from sarj_standards.libs.rules import oxlint_ids
@@ -129,29 +129,88 @@ def test_baseline_fix_names_a_refused_module_and_fixes_the_rest(
     assert [name for name, source in sources.items() if (git_root / name).read_bytes() != source] == ["plain/main.tf"]
 
 
-def test_baseline_fix_moves_accepted_declarations_without_other_accepted_findings(
+_DECLARATIONS = "iac:canonical-terraform-declarations"
+_ZONE = 'variable "zone" {\n  type = string\n}\n'
+_OPTION = 'output "size" {\n  value = lookup(var.sizes, "small", null)\n}\n'
+_SIZES = 'variable "sizes" {\n  type = map(any)\n}\n'
+
+
+def _accept_module(root: Path, files: Mapping[str, str], *, others: tuple[Diagnostic, ...] = ()) -> Path:
+    (root / "app").mkdir()
+    for name, source in files.items():
+        (root / "app" / name).write_text(source, encoding="utf-8")
+    initial = api.Standards(root).analyze(["app"], mode=api.AnalysisMode.RAW)
+    ledger = root / "diagnostic-baseline.json"
+    ledger.write_text(_policy_baseline((*initial.diagnostics, *others)), encoding="utf-8")
+    (root / MANIFEST_NAME).write_text(_manifest(ledger.name).render(), encoding="utf-8")
+    return root / "app"
+
+
+def _texts(module: Path) -> dict[str, str]:
+    return {path.name: path.read_bytes().decode() for path in module.iterdir()}
+
+
+def test_baseline_fix_moves_only_declarations_without_another_finding(
     git_root: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    rule = "iac:canonical-terraform-declarations"
-    zone = 'variable "zone" {\n  type = string\n}\n'
-    held = 'variable "name" {\n  # A note\n  type = string\n}\n'
-    (git_root / "app").mkdir()
-    (git_root / "app/main.tf").write_text(f"{held}\n{zone}")
-    (git_root / "app/variables.tf").write_text("")
-    initial = api.Standards(git_root).analyze(
-        ["app"], mode=api.AnalysisMode.RAW, rules=[rule, "iac:no-terraform-comments"]
-    )
-    ledger = git_root / "diagnostic-baseline.json"
-    ledger.write_text(_policy_baseline(initial.diagnostics), encoding="utf-8")
-    (git_root / MANIFEST_NAME).write_text(_manifest(ledger.name).render(), encoding="utf-8")
+    files = {"main.tf": f"{_OPTION}\n{_ZONE}", "variables.tf": _SIZES, "outputs.tf": ""}
+    module = _accept_module(git_root, files)
+    command = ["--root", str(git_root), "baseline", "fix", "--rule", _DECLARATIONS, "app"]
 
-    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", rule, "app"]) == 0
+    assert cli_main(command) == 0
 
     output = capsys.readouterr()
     assert "Fixed 2 file(s) and removed 1 accepted diagnostic(s)." in output.out
-    assert "not moved (SARJ224): app/main.tf: variable name: it has another finding" in output.err
-    moved = {"main.tf": held.encode(), "variables.tf": zone.encode()}
-    assert {path.name: path.read_bytes() for path in (git_root / "app").iterdir()} == moved
+    assert "not moved (SARJ224): app/main.tf: output size: it or its file has another accepted finding" in output.err
+    moved = {"main.tf": _OPTION, "variables.tf": f"{_SIZES}\n{_ZONE}", "outputs.tf": ""}
+    assert _texts(module) == moved
+    assert not api.Standards(git_root).analyze(["app"]).diagnostics
+    assert cli_main(command) == 0
+    assert _texts(module) == moved
+
+
+def test_baseline_fix_keeps_declarations_of_a_file_with_an_accepted_finding_of_another_tool(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    files = {"main.tf": _ZONE, "variables.tf": ""}
+    unformatted = Diagnostic(
+        "fmt",
+        "Run terraform fmt",
+        Severity.ERROR,
+        "terraform",
+        Location("app/main.tf"),
+        rule_id="fmt",
+        fingerprint="f" * 64,
+    )
+    module = _accept_module(git_root, files, others=(unformatted,))
+
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", _DECLARATIONS, "app"]) == 0
+
+    assert "app/main.tf: variable zone: it or its file has another accepted finding" in capsys.readouterr().err
+    assert _texts(module) == files
+
+
+def test_baseline_fix_undoes_a_move_that_brings_another_finding_to_a_file(git_root: Path) -> None:
+    files = {"main.tf": _OPTION, "variables.tf": _SIZES, "outputs.tf": ""}
+    module = _accept_module(git_root, files)
+    accepted = baseline.load(git_root / "diagnostic-baseline.json")
+    standards = api.Standards(git_root)
+    reports = iter([report_from_tools(git_root, ())])
+
+    def analyze_after_an_empty_first_report(paths: Sequence[str], rules: tuple[str, ...] | None) -> AnalysisReport:
+        return next(reports, None) or standards.analyze(paths, mode=api.AnalysisMode.CORPUS, rules=rules)
+
+    with pytest.raises(ValueError, match=r"1 new finding\(s\) \(app/outputs\.tf: no-literal-key-option-bag\)"):
+        autofix.fix_baselined(
+            git_root,
+            [str(module)],
+            selector=_DECLARATIONS,
+            source="sarj-iac-lint",
+            analyze=analyze_after_an_empty_first_report,
+        )
+
+    assert _texts(module) == files
+    assert baseline.load(git_root / "diagnostic-baseline.json") == accepted
 
 
 def test_baseline_fix_limits_edits_and_pruning(baselined_fix_workspace: Path) -> None:

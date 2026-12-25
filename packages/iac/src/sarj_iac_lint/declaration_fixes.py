@@ -80,11 +80,11 @@ class KeepReason(StrEnum):
     DECLARED_TWICE = "the module declares a variable or an output twice"
     OBSERVED = "the module may read its own .tf files or run a command, so a move could change the plan"
     NO_TARGET = "the module has no {target}; create an empty one, then fix both files together"
-    TARGET_NOT_SELECTED = "{target} is not among the files to fix; run `code-standards check --fix` on both files"
+    TARGET_NOT_SELECTED = "{target} is not among the files to fix; pass both files to the same command"
     TARGET_SECTIONS = "{target} is generated or has comments that head a section, so its end may be the wrong place"
     SOURCE_SECTIONS = "{target} has comments that may cover several blocks; move it by hand"
     GUARDED = "it has a validation or condition, and this repository lists those by file"
-    OTHER_FINDING = "it has another finding, and the baseline may accept that one in this file only"
+    OTHER_FINDING = "it or its file has another accepted finding, and the baseline accepts that one in this file only"
     LINE_ENDINGS = "the line endings differ between the files to change"
     SHARED_LINE = "it shares a line with something else"
     COMMENTED = "a comment above or below may be about it; move both by hand"
@@ -221,16 +221,6 @@ def _module_refusal(parsed: Mapping[Path, tuple[Block, ...]]) -> KeepReason | No
 
 def target_paths(paths: Iterable[Path]) -> frozenset[Path]:
     return frozenset(path.with_name(name) for path in paths for name in _TARGETS.values())
-
-
-def other_findings(sources: Mapping[Path, str]) -> dict[Path, frozenset[int]]:
-    from sarj_iac_lint.rules import REGISTRY  # ruff: ignore[import-outside-top-level] -- the registry imports a rule that uses this module.
-
-    rules = [rule() for name, rule in REGISTRY.items() if name != CanonicalTerraformDeclarations.id]
-    return {
-        path: frozenset(finding.line for rule in rules for finding in rule.check(path, source))
-        for path, source in sources.items()
-    }
 
 
 def _target_refusal(

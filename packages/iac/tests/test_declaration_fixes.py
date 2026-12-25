@@ -284,7 +284,7 @@ def test_the_reason_names_the_file_to_fix_too() -> None:
     sources = {Path("main.tf"): _REGION, Path("variables.tf"): ""}
     plan = plan_consolidation(sources, selected=(Path("main.tf"),))
     assert [str(kept) for kept in plan.kept] == [
-        "variables.tf is not among the files to fix; run `code-standards check --fix` on both files"
+        "variables.tf is not among the files to fix; pass both files to the same command"
     ]
 
 

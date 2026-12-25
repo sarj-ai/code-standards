@@ -3057,8 +3057,14 @@ def _fix_diagnostic_baseline(root: Path, files: Sequence[str], rule: str) -> int
     try:
         paths = _selected_paths(root, files)
         selector = f"{namespace}:{name}"
-        analyze = partial(Standards(root).analyze, mode=AnalysisMode.CORPUS, rules=(selector,))
-        result = autofix.fix_baselined(root, paths, selector=selector, source=source, analyze=analyze)
+        standards = Standards(root)
+        result = autofix.fix_baselined(
+            root,
+            paths,
+            selector=selector,
+            source=source,
+            analyze=lambda names, rules: standards.analyze(names, mode=AnalysisMode.CORPUS, rules=rules),
+        )
     except (OSError, SyntaxError, UnicodeError, ValueError) as exc:
         print(f"error: cannot fix baselined diagnostics: {exc}", file=sys.stderr)
         return 2
