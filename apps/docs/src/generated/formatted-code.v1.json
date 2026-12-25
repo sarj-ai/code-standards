@@ -9505,7 +9505,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-null-and-undefined-comparison": {
-      "sourceSha256": "5accfc1eabb781c0df1a6f1d02e9919f70aedbf54ec7bc9e726912ee0fc1b0d9",
+      "sourceSha256": "8fac6ad3976450cda5c41a43fa5a33984f815732079d7cc001e7b2cbab76ffd4",
       "examples": [
         {
           "expectedCount": 0,
