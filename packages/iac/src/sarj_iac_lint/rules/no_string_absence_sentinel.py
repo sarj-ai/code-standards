@@ -36,6 +36,8 @@ _FAILURE_HANDLERS = frozenset({"try", "can"})
 _TRY_ARGUMENTS = 2
 _INDEX = ("[", "0", "]")
 
+_CHANGE_TOGETHER = 'Change every caller and reader together: "" != null and null != "" are both true.'
+
 _EMPTY_SESSION = TerraformSession({})
 
 
@@ -48,13 +50,16 @@ class NoStringAbsenceSentinel(Rule):
         summary="Use null, not an empty or constant string, for an absent Terraform value.",
         rationale=(
             'An empty or constant string that stands for "absent" is a legal value of the type: readers must '
-            'remember to test for it, a caller\'s null bypasses a default of "", and a missed test passes the '
-            "sentinel to a provider or an application as if it were real. coalesce() skips empty strings and null, so "
+            'remember to test for it, a caller\'s null bypasses a default of "" unless nullable = false, and a missed test '
+            "passes the sentinel to a provider or an application as if it were real. coalesce() skips empty strings and null, so "
             'coalesce(value, "") never returns its fallback: Terraform fails when value is not set.'
         ),
         remediation=(
             "Declare default = null and test != null, produce null in conditional arms, and export a counted "
             "resource attribute with one(res[*].attr) or a null fallback instead of a string. "
+            'Change every caller and reader in the same edit: a caller that still passes "" passes a != null test, and null '
+            'passes a != "" test, so a gated resource is created. A required variable needs no default: its callers can pass null. '
+            "Remove nullable = false from a variable that takes null. "
             "Drop an empty or null argument of coalesce() and test != null where every other argument can be absent."
         ),
         category=RuleCategory.CORRECTNESS,
@@ -63,6 +68,7 @@ class NoStringAbsenceSentinel(Rule):
             'Reports a type = string variable with no default or default = "" when a reader in the same module directory compares it with "". With default = "", which already marks "" as absent, compact() and coalesce() count too; without a default they do not, because they skip null as well and so do not show which one the caller uses.',
             'Reports a local whose conditional arm is "" when a reader compares it with "" or compacts it, and try(<reference>[0]..., "<literal>") fallbacks anywhere outside guard blocks.',
             'Reports a literal "" or null argument of coalesce(), except anywhere inside try() or can(). A literal in parentheses and calls inside guard blocks or string templates are not read.',
+            "A root module output that is null is left out of the state: terraform output fails for it, and a terraform_remote_state reader needs try(..., null).",
             "A variable passed straight to a provider or module with no such reader is not reported. Readers inside validation, precondition, postcondition and check blocks, and inside string templates, are not read. Native .tf files only; fixtures and generated files are excluded.",
         ),
         examples={
@@ -143,17 +149,18 @@ class NoStringAbsenceSentinel(Rule):
             top = terraform_blocks(path, source)
         except ValueError:
             return []
-        readers = tuple(reader_expressions(self.session.blocks(path) or top))
+        own = tuple(reader_expressions(top))
+        module = self.session.blocks(path) or top
         return sorted(
             (
                 Diagnostic(path, line, col, self.code, message, severity=DefaultLevel.WARNING)
-                for line, col, message in (*_inputs(top, readers), *_fallbacks(top), *_skipped_arguments(top))
+                for line, col, message in (*_inputs(top, own, module), *_fallbacks(own), *_skipped_arguments(own))
             ),
             key=lambda diagnostic: (diagnostic.line, diagnostic.col),
         )
 
 
-def _inputs(top: Sequence[Block], readers: Sequence[Expression]) -> Iterator[tuple[int, int, str]]:
+def _inputs(top: Sequence[Block], own: Sequence[Expression], module: Sequence[Block]) -> Iterator[tuple[int, int, str]]:
     for block in top:
         if block.type == "variable" and len(block.labels) == 1:
             kind, default = block.attribute("type"), block.attribute("default")
@@ -162,27 +169,27 @@ def _inputs(top: Sequence[Block], readers: Sequence[Expression]) -> Iterator[tup
                 kind is not None
                 and kind.value.strip() == "string"
                 and (default is None or empty_default)
-                and _tests_empty(f"var.{block.labels[0]}", readers, empty_is_absent=empty_default)
+                and _tests_empty(f"var.{block.labels[0]}", module, empty_is_absent=empty_default)
             ):
                 yield (
                     block.line,
                     block.col,
-                    f'Variable "{block.labels[0]}" uses "" to mean absent and its readers test for it; declare default = null and test != null instead.',
+                    f'Variable "{block.labels[0]}" uses "" to mean absent and its readers test for it; declare default = null and test != null instead. {_CHANGE_TOGETHER}',
                 )
-    for kind, attribute, parts in reader_expressions(top):
+    for kind, attribute, parts in own:
         if (
             kind == "locals"
             and _EMPTY in conditional_branches(parts)
-            and _tests_empty(f"local.{attribute.name}", readers, empty_is_absent=True)
+            and _tests_empty(f"local.{attribute.name}", module, empty_is_absent=True)
         ):
             yield (
                 attribute.line,
                 attribute.col,
-                f'Local "{attribute.name}" uses "" to mean absent and its readers test for it; produce null in that arm (one(res[*].attr) for a counted resource) and test != null instead.',
+                f'Local "{attribute.name}" uses "" to mean absent and its readers test for it; produce null in that arm (one(res[*].attr) for a counted resource) and test != null instead. {_CHANGE_TOGETHER}',
             )
 
 
-def _tests_empty(subject: str, readers: Sequence[Expression], *, empty_is_absent: bool) -> bool:
+def _tests_empty(subject: str, module: Sequence[Block], *, empty_is_absent: bool) -> bool:
     return any(
         "" in compared_literals(parts, subject)
         or (
@@ -192,7 +199,7 @@ def _tests_empty(subject: str, readers: Sequence[Expression], *, empty_is_absent
                 or any((subject,) in args for args in calls(parts, "coalesce"))
             )
         )
-        for _kind, _attribute, parts in readers
+        for _kind, _attribute, parts in reader_expressions(module, subject)
     )
 
 
@@ -203,8 +210,8 @@ def _element(items: tuple[str, ...], subject: str) -> bool:
     )
 
 
-def _fallbacks(top: Sequence[Block]) -> Iterator[tuple[int, int, str]]:
-    for _kind, attribute, parts in reader_expressions(top):
+def _fallbacks(own: Sequence[Expression]) -> Iterator[tuple[int, int, str]]:
+    for _kind, attribute, parts in own:
         fallback = next(
             (
                 (args[0][0], sentinel)
@@ -225,12 +232,12 @@ def _fallbacks(top: Sequence[Block]) -> Iterator[tuple[int, int, str]]:
             )
 
 
-def _skipped_arguments(top: Sequence[Block]) -> Iterator[tuple[int, int, str]]:
+def _skipped_arguments(own: Sequence[Expression]) -> Iterator[tuple[int, int, str]]:
     message = (
         'coalesce() skips "" and null, so it never returns this argument: Terraform fails when every other one is '
         "absent; drop it and test != null where the value can be absent."
     )
-    for _kind, attribute, parts in reader_expressions(top):
+    for _kind, attribute, parts in own:
         if any(not _SKIPPED_BY_COALESCE.isdisjoint(args) for args in _unguarded_coalesces(parts)):
             yield attribute.line, attribute.col, message
 

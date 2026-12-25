@@ -146,6 +146,7 @@ _ADDED_TEXT: Final[Mapping[str, str]] = {
     "oxlint:@sarj/no-silent-zod-recovery": " Check deployed values first",
     "sarj-iac-lint:no-authoritative-iam": ". Destroying it ",
     "sarj-iac-lint:no-ignored-declared-attribute": ". Read the plan ",
+    "sarj-iac-lint:no-string-absence-sentinel": " Change every caller and reader together:",
     "sarj-python-lint:no-empty-string-absence-default": " and is checked for absence at ",
     "sarj-python-lint:no-guarded-flag-pair": " Because `",
     "sarj-python-lint:no-permissive-pydantic-input-config": " First check what deployed callers send",

@@ -716,6 +716,39 @@ def test_ignored_declared_map_warning_keeps_its_former_fingerprint(git_root: Pat
     assert finding.fingerprint == diagnostic_fingerprint(finding, anchor=former_message)
 
 
+@pytest.mark.parametrize(
+    ("source", "former_message"),
+    [
+        (
+            'variable "host" {\n  type    = string\n  default = ""\n}\nlocals {\n  on = var.host != ""\n}\n',
+            (
+                'Variable "host" uses "" to mean absent and its readers test for it; declare default = null and test != null '
+                "instead."
+            ),
+        ),
+        (
+            'locals {\n  host = var.on ? "api" : ""\n  set  = local.host != ""\n}\n',
+            (
+                'Local "host" uses "" to mean absent and its readers test for it; produce null in that arm (one(res[*].attr) '
+                "for a counted resource) and test != null instead."
+            ),
+        ),
+    ],
+)
+def test_string_absence_warning_keeps_its_former_fingerprint(git_root: Path, source: str, former_message: str) -> None:
+    path = git_root / "main.tf"
+    path.write_text(source, encoding="utf-8")
+
+    (finding,) = (
+        api.Standards(git_root)
+        .analyze([str(path)], mode=api.AnalysisMode.RAW, rules=["iac:no-string-absence-sentinel"])
+        .diagnostics
+    )
+
+    assert "Change every caller and reader together" in finding.message
+    assert finding.fingerprint == diagnostic_fingerprint(finding, anchor=former_message)
+
+
 def test_mocked_terraform_test_can_be_ratcheted_without_hiding_new_files(tmp_path: Path) -> None:
     test_source = """override_module {
   target = module.fixture
