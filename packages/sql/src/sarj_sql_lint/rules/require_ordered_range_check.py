@@ -49,7 +49,7 @@ class RequireOrderedRangeCheck(Rule):
     id = "require-ordered-range-check"
     code = "SARJ146"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Require an ordering CHECK constraint on paired range columns.",
         rationale=(
             "Tables with paired lower/upper bound columns (such as started_at/ended_at, valid_from/valid_to, or "
@@ -138,7 +138,7 @@ class RequireOrderedRangeCheck(Rule):
                             f"Range columns `{low_name}` and `{high_name}` lack an ordering CHECK constraint. "
                             f"Add CHECK ({high_name} IS NULL OR {high_name} >= {low_name}) to prevent inverted intervals."
                         ),
-                        severity=DefaultLevel.WARNING,
+                        severity=DefaultLevel.ERROR,
                     )
                 )
         return findings

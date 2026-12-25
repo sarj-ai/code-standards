@@ -5418,9 +5418,9 @@
       "task": "rule-audit/sql/require-ordered-range-check",
       "family": "sql",
       "ruleId": "require-ordered-range-check",
-      "state": "pending",
+      "state": "complete",
       "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 4 live hits, 0 false positives across curated temporal pairs and compatible min_*/max_* numeric/temporal pairs. Rescanned platform, banking, ai, portal and messaging-engine, 865 SQL files, after the rule learned to read later migrations and to require a CHECK that orders the pair: the same 4 live hits, 0 false positives.",
-      "outcome": "Stage SARJ146 at WARNING without autofix."
+      "outcome": "Promoted SARJ146 to ERROR without autofix: the SQL does not show whether every writer keeps the order."
     },
     {
       "task": "rule-audit/sql/no-empty-string-default-sql",
