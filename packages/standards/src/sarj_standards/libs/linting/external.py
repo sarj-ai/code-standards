@@ -170,7 +170,7 @@ _DEPTRY_IMPORT_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "python-dateutil": "dateutil",
         "python-docx": "docx",
         "python-dotenv": "dotenv",
-        "pyyaml": "yaml",
+        "pyyaml": "yaml|_yaml",
     }
 )
 _DEPTRY_NAMESPACE_PREFIXES: Final[Mapping[str, str]] = MappingProxyType(
@@ -3388,6 +3388,10 @@ def _deptry_import_names(project: Path) -> str:
         *manifest.table_field(declared, "optional-dependencies").values(),
         *manifest.table_field(document, "dependency-groups").values(),
     )
+    settings = manifest.table_field(manifest.table_field(document, "tool"), "deptry")
+    overrides = settings.get("package_module_name_map", {})
+    if not is_object_mapping(overrides):
+        return ""
     known: dict[str, str] = {}
     for specification in (item for group in groups if is_object_list(group) for item in group):
         if not isinstance(specification, str):
@@ -3398,10 +3402,9 @@ def _deptry_import_names(project: Path) -> str:
                 known[name] = module
     if not known:
         return ""
-    settings = manifest.table_field(manifest.table_field(document, "tool"), "deptry")
-    for name, modules in manifest.table_field(settings, "package_module_name_map").items():
+    for name, modules in overrides.items():
         names = modules if is_object_list(modules) else [modules]
-        known[name] = "|".join(str(module) for module in names)
+        known[str(name)] = "|".join(str(module) for module in names)
     return ",".join(f"{name}={modules}" for name, modules in sorted(known.items()))
 
 
@@ -3409,7 +3412,10 @@ def _deptry_import_name(distribution: str) -> str | None:
     name = canonicalize_name(distribution)
     if (module := _DEPTRY_IMPORT_NAMES.get(name)) is not None:
         return module
-    return next((root for prefix, root in _DEPTRY_NAMESPACE_PREFIXES.items() if name.startswith(prefix)), None)
+    guessed = name.replace("-", "_")
+    return next(
+        (f"{root}|{guessed}" for prefix, root in _DEPTRY_NAMESPACE_PREFIXES.items() if name.startswith(prefix)), None
+    )
 
 
 def _deptry_scan_roots(project: Path, scoped_files: Sequence[str]) -> tuple[str, ...]:
