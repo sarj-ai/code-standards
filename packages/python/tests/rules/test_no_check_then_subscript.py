@@ -78,6 +78,29 @@ def test_flags_and_autofixes_typed_non_none_mapping(tmp_path: Path, source: str,
     assert analyze([_RULE], [path]) == []
 
 
+@pytest.mark.parametrize(
+    ("header", "key", "fixable"),
+    [
+        ("def f(names: Mapping[str, int], key: str) -> int:", "key", True),
+        ("def f(names: Mapping[str, int]) -> int:", '"a"', True),
+        ("def f(names: Mapping[str | None, int], key: str | None) -> int:", "key", True),
+        ("def f(names: Mapping[str, int], key: str | None) -> int:", "key", False),
+        ("def f(names: Mapping[Literal['a'], int], key: str) -> int:", "key", False),
+        ("def f(names: Mapping[str, int], key) -> int:", "key", False),
+        ("def f(names: Mapping[str, int], *key: str) -> int:", "key", False),
+        ("def f(names: Mapping[str, int], row: Row) -> int:", "row.key", False),
+        ("def f(names: Mapping[Color, int]) -> int:", '"a"', False),
+    ],
+)
+def test_fixes_only_a_key_that_get_accepts(tmp_path: Path, header: str, key: str, *, fixable: bool) -> None:
+    path = tmp_path / "lookup.py"
+    source = f"key: str = load()\n{header}\n    if {key} in names:\n        return names[{key}]\n    return 0\n"
+    path.write_text(source, encoding="utf-8")
+    findings = analyze([_RULE], [path])
+    assert len(findings) == 1
+    assert bool(findings[0].fixes) is fixable
+
+
 def test_flags_unannotated_mapping_without_unsafe_autofix(tmp_path: Path) -> None:
     source = (
         "def read_header(headers, name: str) -> str | None:\n"
