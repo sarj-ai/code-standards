@@ -39,6 +39,13 @@ ruleTester({ lang: "tsx" }).run("no-busy-label-in-closing-action", rule, {
       ),
     },
     {
+      name: "Base UI handler cancellation keeps the dialog open",
+      filename: FILENAME,
+      code: dialog(
+        '<AlertDialogAction disabled={isPending} onClick={(e) => { e.preventBaseUIHandler(); handleDelete(); }}>{isPending ? "Deleting..." : "Delete"}</AlertDialogAction>',
+      ),
+    },
+    {
       name: "inline expression onClick prevents default close",
       filename: FILENAME,
       code: dialog(
@@ -358,6 +365,14 @@ ruleTester({ lang: "tsx" }).run("no-busy-label-in-closing-action", rule, {
       filename: FILENAME,
       code: dialog(
         '<AlertDialogAction disabled={isPending} onClick={handleDelete}>{(isPending ? "Deleting" : "Delete") + " now"}</AlertDialogAction>',
+      ),
+      errors: [{ messageId: "closingBusyAction" }],
+    },
+    {
+      name: "reports when the click only stops propagation",
+      filename: FILENAME,
+      code: dialog(
+        '<AlertDialogAction disabled={isPending} onClick={(e) => { e.stopPropagation(); handleDelete(); }}>{isPending ? "Deleting..." : "Delete"}</AlertDialogAction>',
       ),
       errors: [{ messageId: "closingBusyAction" }],
     },

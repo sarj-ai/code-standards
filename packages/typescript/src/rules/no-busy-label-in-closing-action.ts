@@ -13,7 +13,7 @@ const NAME = "no-busy-label-in-closing-action";
 const SUMMARY =
   "Prevent default close or use a regular button when an `AlertDialogAction` renders a busy state.";
 const ACTION_COMPONENT = "AlertDialogAction";
-const PREVENT_DEFAULT = "preventDefault";
+const PREVENT_CLOSE_METHODS: ReadonlySet<string> = new Set(["preventBaseUIHandler", "preventDefault"]);
 const USE_CALLBACK = "useCallback";
 const EQUALITY_OPERATORS: ReadonlySet<string> = new Set(["===", "!==", "==", "!="]);
 const IGNORED_IDENTIFIERS: ReadonlySet<string> = new Set(["undefined", "NaN", "Infinity"]);
@@ -38,7 +38,7 @@ export default defineRule({
     schema: [],
     messages: {
       closingBusyAction:
-        "`AlertDialogAction` closes the dialog immediately on click, so this busy label or indicator never shows and failures can be hidden. Call `event.preventDefault()` in `onClick` and close after the work settles, or use a regular `Button` instead.",
+        "`AlertDialogAction` closes the dialog on click, so this busy label or indicator never shows and a failure can be missed. Use a regular `Button`, close the dialog when the work succeeds and keep it open on failure. To keep the action, cancel its close in `onClick`: `event.preventDefault()` for Radix, `event.preventBaseUIHandler()` for Base UI, where `preventDefault()` does not stop it.",
     },
   },
   createOnce(context) {
@@ -119,7 +119,7 @@ function bodyCallsPreventDefault(body: Node, source: SourceCode, visited: Set<No
 
 function isPreventDefaultCall(call: ESTree.CallExpression): boolean {
   const callee = unwrapChain(call.callee);
-  return callee.type === "MemberExpression" && getPropertyName(callee) === PREVENT_DEFAULT;
+  return callee.type === "MemberExpression" && PREVENT_CLOSE_METHODS.has(getPropertyName(callee) ?? "");
 }
 
 function isUseCallback(callee: Node): boolean {

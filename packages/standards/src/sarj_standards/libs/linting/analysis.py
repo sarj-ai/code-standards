@@ -109,6 +109,11 @@ _RULE_MEASURES: Final[Mapping[str, re.Pattern[str]]] = {
     "sarj-python-lint:pytest-test-size-budget": re.compile(r"` has (\d+) statements;"),
 }
 _FORMER_MESSAGES: Final[Mapping[str, str]] = {
+    "oxlint:@sarj/no-busy-label-in-closing-action": (
+        "`AlertDialogAction` closes the dialog immediately on click, so this busy label or indicator never shows and "
+        "failures can be hidden. Call `event.preventDefault()` in `onClick` and close after the work settles, or use a "
+        "regular `Button` instead."
+    ),
     "oxlint:@sarj/no-unnecessary-div-wrapper": (
         "This bare `<div>` has no attributes and wraps a single JSX element. Remove the redundant wrapper node or add "
         "the layout/semantic attributes it requires."
