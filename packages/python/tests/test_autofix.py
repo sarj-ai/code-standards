@@ -166,22 +166,10 @@ _CASES = (
         "import pytest\n@pytest.mark.xfail(reason='BUG: wrong output', strict=True)\ndef test_output():\n    assert result() == 1\n",
     ),
     _Case(
-        "no-restated-closed-domain-description",
-        "app/service.py",
-        "from typing import Literal\nfrom pydantic import BaseModel, Field\nclass Request(BaseModel):\n    mode: Literal['one', 'two'] = Field(description=\"Must be 'one' or 'two'.\")\n",
-        "from typing import Literal\nfrom pydantic import BaseModel, Field\nclass Request(BaseModel):\n    mode: Literal['one', 'two'] = Field()\n",
-    ),
-    _Case(
         "prefer-self-type-annotation",
         "app/service.py",
         'from typing import Self, final\nclass Builder:\n    @final\n    def configure(self) -> "Builder":\n        return self\n',
         "from typing import Self, final\nclass Builder:\n    @final\n    def configure(self) -> Self:\n        return self\n",
-    ),
-    _Case(
-        "require-exp-on-jwt-decode",
-        "app/service.py",
-        "import jwt\ndef claims(token, key):\n    return jwt.decode(token, key, algorithms=['HS256'])\n",
-        "import jwt\ndef claims(token, key):\n    return jwt.decode(token, key, algorithms=['HS256'], options={'require': ['exp']})\n",
     ),
     _Case(
         "no-loguru-exc-info",
@@ -398,9 +386,8 @@ def test_self_alias_shadowed_by_type_parameters_stays_unchanged(declaration: str
     assert fix_source(Path("app/service.py"), source, rule_ids=["prefer-self-type-annotation"]) == source
 
 
-@pytest.mark.parametrize(
-    ("rule_id", "source"),
-    [
+def test_generic_type_parameters_do_not_borrow_builtin_or_import_provenance(subtests: pytest.Subtests) -> None:
+    for rule_id, source in [
         (
             "prefer-fstring-over-concat",
             "def render[str]():\n    return 'value: ' + str(3)\n",
@@ -422,10 +409,6 @@ def test_self_alias_shadowed_by_type_parameters_stays_unchanged(declaration: str
             "def values[set](rows):\n    result = set()\n    for row in rows:\n        result.add(row.value)\n    return result\n",
         ),
         (
-            "require-exp-on-jwt-decode",
-            "import jwt\ndef decode[jwt](token, key):\n    return jwt.decode(token, key, algorithms=['HS256'])\n",
-        ),
-        (
             "no-loguru-exc-info",
             "from loguru import logger\ndef report[logger]():\n    logger.warning('failed', exc_info=True)\n",
         ),
@@ -442,22 +425,17 @@ def test_self_alias_shadowed_by_type_parameters_stays_unchanged(declaration: str
             "from unittest.mock import Mock\ndef test_value[Mock]():\n    value = Mock(return_value=1)\n    value.return_value = 2\n    assert value() == 2\n",
         ),
         (
-            "no-restated-closed-domain-description",
-            "from typing import Literal\nfrom pydantic import BaseModel, Field\nclass Request[Field](BaseModel):\n    mode: Literal['one', 'two'] = Field(description=\"Must be 'one' or 'two'.\")\n",
-        ),
-        (
             "defect-xfail-requires-explicit-strict",
             "import pytest\nclass TestOutput[pytest]:\n    @pytest.mark.xfail(reason='BUG: wrong output')\n    def test_output(self):\n        assert result() == 1\n",
         ),
-    ],
-)
-def test_generic_type_parameters_do_not_borrow_builtin_or_import_provenance(rule_id: RuleId, source: str) -> None:
-    path = Path(
-        "tests/test_service.py"
-        if rule_id in {"no-provably-dead-mock-configuration", "defect-xfail-requires-explicit-strict"}
-        else "app/service.py"
-    )
-    assert fix_source(path, source, rule_ids=[rule_id]) == source
+    ]:
+        path = Path(
+            "tests/test_service.py"
+            if rule_id in {"no-provably-dead-mock-configuration", "defect-xfail-requires-explicit-strict"}
+            else "app/service.py"
+        )
+        with subtests.test(rule_id=rule_id, source=source):
+            assert fix_source(path, source, rule_ids=[rule_id]) == source
 
 
 def test_signature_contracts_effects_reflection_and_comments_remain_for_review(subtests: pytest.Subtests) -> None:

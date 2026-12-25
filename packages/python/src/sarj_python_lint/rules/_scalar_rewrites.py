@@ -84,8 +84,8 @@ def _edits(
     subscript = context.parents.get(container) if isinstance(container, ast.Tuple) else None
     if not isinstance(subscript, ast.Subscript) or not isinstance(container, ast.Tuple):
         return None
-    if len(container.elts) == _BASE_AND_CONSTRAINT and container.elts[0] is rewrite.primitive:
-        return (_replace(subscript, name),)
+    if len(container.elts) == _BASE_AND_CONSTRAINT:
+        return (_replace(subscript, name),) if container.elts[0] is rewrite.primitive else None
     previous = container.elts[container.elts.index(call) - 1]
     return (_replace(rewrite.primitive, name), _span(_end(previous), _end(call), ""))
 
