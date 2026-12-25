@@ -12,6 +12,11 @@ const NAME = "no-unnecessary-div-wrapper";
 const JSX_INDENTATION = /^[ \t]*[\r\n][ \t\r\n]*$/u;
 const LAYOUT_CONTAINER = /^(?:inline-)?(?:flex|grid)$/u;
 const NON_STRETCH_ALIGNMENT = /^(?:place-)?items-(?!stretch$)/u;
+const INLINE_DISPLAY = /(?:^|:)!?(?:inline(?:-|$)|contents$)/u;
+const BLOCK_ELEMENTS: ReadonlySet<string> = new Set([
+  "address", "article", "aside", "blockquote", "div", "dl", "fieldset", "figure", "footer", "form",
+  "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "main", "nav", "ol", "p", "pre", "section", "ul",
+]);
 const TRANSPARENT_PARENT_TYPES: ReadonlySet<string> = new Set([
   "ConditionalExpression",
   "JSXExpressionContainer",
@@ -103,14 +108,28 @@ function meaningfulChildren(
   });
 }
 
-/** Whether removing the wrapper would make its flex or grid parent stretch the child instead. */
-function isStretchedLayoutItem(wrapper: ESTree.JSXElement): boolean {
-  let parent: Node | null = wrapper.parent;
-  while (parent !== null && TRANSPARENT_PARENT_TYPES.has(parent.type)) parent = parentOf(parent);
-  if (parent?.type !== "JSXElement") return false;
-  const classes = unconditionalClasses(jsxClassName(parent.openingElement));
-  return classes.some((token) => LAYOUT_CONTAINER.test(token)) &&
-    !classes.some((token) => NON_STRETCH_ALIGNMENT.test(token));
+/** Whether the wrapper stops its parent stretching the child, or gives a possibly inline child its own row. */
+function affectsLayout({ node, child }: RemovableWrapper, sourceCode: SourceCode): boolean {
+  let hasSiblings = false;
+  let parent: Node | null = node.parent;
+  while (parent !== null && TRANSPARENT_PARENT_TYPES.has(parent.type)) {
+    if (parent.type === "JSXFragment") hasSiblings ||= meaningfulChildren(parent.children, sourceCode).length > 1;
+    parent = parentOf(parent);
+  }
+  if (parent?.type === "JSXElement") {
+    const classes = unconditionalClasses(jsxClassName(parent.openingElement));
+    if (classes.some((token) => LAYOUT_CONTAINER.test(token))) {
+      return !classes.some((token) => NON_STRETCH_ALIGNMENT.test(token));
+    }
+    hasSiblings ||= meaningfulChildren(parent.children, sourceCode).length > 1;
+  }
+  return hasSiblings && !isBlockElement(child);
+}
+
+function isBlockElement({ openingElement }: ESTree.JSXElement): boolean {
+  return openingElement.name.type === "JSXIdentifier" &&
+    BLOCK_ELEMENTS.has(openingElement.name.name) &&
+    !unconditionalClasses(jsxClassName(openingElement)).some((token) => INLINE_DISPLAY.test(token));
 }
 
 export default defineRule({
@@ -176,7 +195,7 @@ export default defineRule({
         const source = context.sourceCode;
         const children = meaningfulChildren(node.children, source);
         const child = children[0];
-        if (children.length !== 1 || child?.type !== "JSXElement" || isStretchedLayoutItem(node)) return;
+        if (children.length !== 1 || child?.type !== "JSXElement" || affectsLayout({ node, child }, source)) return;
 
         // Keep the child in JSX parsing context rather than exposing a generic arrow ambiguity.
         const canUnwrap =

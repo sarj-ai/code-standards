@@ -12,7 +12,7 @@ import { ruleTester } from "./_tester.js";
 
 const [styledOrDirect, bareDivWrapper] = DOCS.examples;
 const unwrappedCard = "const el = (\n  <main>\n    <Card title='Overview' />\n  </main>\n);";
-const unwrappedSiblings = "const el = <main><Card /><Footer /></main>;";
+const unwrappedSiblings = "const el = <main><section /><footer /></main>;";
 
 ruleTester().run("no-unnecessary-div-wrapper", rule, {
   valid: [
@@ -38,6 +38,11 @@ ruleTester().run("no-unnecessary-div-wrapper", rule, {
       "<div className='grid gap-3'>{open ? <Form /> : <div><Button /></div>}</div>",
       "<div className={cn('flex flex-col', tone)}>{open && <><div><Button /></div></>}</div>",
       "<div className='flex gap-4 items-stretch'><div><img src={src} /></div><Json /></div>",
+      "<Page><Header /><div><Button>Open</Button></div></Page>",
+      "<main><List />{viewer ? <div><Button>Open</Button></div> : <Actions />}</main>",
+      "<li><div><a href={url}>Ticket</a></div>{picker(ticket)}</li>",
+      "<><Header /><div><Button>Open</Button></div></>",
+      "<main><p>Intro</p><div><p className='inline-block'>Note</p></div></main>",
     ].map((element) => ({ filename: "src/panel.tsx", code: `const el = ${element};` })),
     { filename: "src/panel.test.tsx", code: bareDivWrapper.files[0].source },
   ],
@@ -48,6 +53,8 @@ ruleTester().run("no-unnecessary-div-wrapper", rule, {
       "<div className='md:flex'><div><Card /></div></div>",
       "<div className='flex flex-col' {...props}><div><Card /></div></div>",
       "<div className='flex flex-col'><Panel action={<div><Button /></div>} /></div>",
+      "<main><Header /><div><p className='text-sm'>Note</p></div></main>",
+      "<main>{/* Only child */}<div><Button /></div></main>",
     ].map((element) => ({
       filename: "src/panel.tsx",
       code: `const el = ${element};`,
@@ -70,14 +77,14 @@ ruleTester().run("no-unnecessary-div-wrapper", rule, {
     },
     {
       filename: "src/panel.tsx",
-      code: "const el = <section><div><Button onClick={send}>Send</Button></div><Footer /></section>;",
+      code: "const el = <section><div><form onSubmit={send}>Send</form></div><Footer /></section>;",
       errors: [
         {
           messageId: "unnecessaryDiv",
           suggestions: [
             {
               messageId: "unwrapDiv",
-              output: "const el = <section><Button onClick={send}>Send</Button><Footer /></section>;",
+              output: "const el = <section><form onSubmit={send}>Send</form><Footer /></section>;",
             },
           ],
         },
@@ -97,7 +104,7 @@ ruleTester().run("no-unnecessary-div-wrapper", rule, {
     },
     {
       filename: "src/panel.tsx",
-      code: "const el = <main><div><Card /></div><div><Footer /></div></main>;",
+      code: "const el = <main><div><section /></div><div><footer /></div></main>;",
       errors: [
         {
           messageId: "unnecessaryDiv",
@@ -182,20 +189,20 @@ it("applies native suggestions in one pass and preserves inline suppressions", a
   const fixture = join(root, "wrappers.tsx");
   const input = [
     "export const nested = <section><div><main><div><Card /></div></main></div></section>;",
-    "export const touching = <main><div><Card /></div><div><Footer /></div></main>;",
-    "export const separate = <main><div><Card /></div>\n  <div><Footer /></div></main>;",
+    "export const touching = <main><div><section /></div><div><footer /></div></main>;",
+    "export const separate = <main><div><section /></div>\n  <div><footer /></div></main>;",
     "export const attribute = <main><div><Widget extends Base /></div></main>;",
     "",
   ].join("\n");
   const output = [
     "export const nested = <section><main><Card /></main></section>;",
-    "export const touching = <main><Card /><Footer /></main>;",
-    "export const separate = <main><Card />\n  <Footer /></main>;",
+    "export const touching = <main><section /><footer /></main>;",
+    "export const separate = <main><section />\n  <footer /></main>;",
     "export const attribute = <main><Widget extends Base /></main>;",
     "",
   ].join("\n");
   const directiveSource = [
-    "export const view = <main><div><Card>{/* oxlint-disable-next-line */}</Card>\n</div> <div><Footer /></div></main>;",
+    "export const view = <main><div><section>{/* oxlint-disable-next-line */}</section>\n</div> <div><footer /></div></main>;",
     "export const nested = <main><div><section>\n  {/* oxlint-disable-next-line */}\n  <div><Card /></div>\n</section></div></main>;",
     "",
   ].join("\n");
