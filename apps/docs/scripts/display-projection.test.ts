@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import { validateCatalog, type Rule } from "../src/lib/catalog-validation.ts";
-import { assertRulesCurrent, renderProjection, ruleSha256 } from "../src/lib/display-projection.ts";
+import type { CliReference } from "../src/lib/cli.ts";
+import { assertCliCurrent, assertRulesCurrent, cliSha256, renderProjection, ruleSha256 } from "../src/lib/display-projection.ts";
+import { parseReference } from "../src/lib/parse-reference.ts";
 
 const raw: unknown = JSON.parse(await readFile(new URL("../../../packages/standards/src/sarj_standards/schemas/rule-catalog.v1.json", import.meta.url), "utf8"));
 const catalog = validateCatalog(raw);
@@ -65,4 +67,52 @@ await test("lets two pull requests that edit different rules merge", async () =>
   } finally {
     await rm(directory, { recursive: true });
   }
+});
+
+const rawCli: unknown = JSON.parse(
+  await readFile(new URL("../../../packages/standards/src/sarj_standards/configs/cli-reference.v1.json", import.meta.url), "utf8"),
+);
+const cliReference = parseReference(rawCli);
+const projectedCliSha = cliSha256(cliReference);
+
+await test("accepts a release-stamped CLI reference whose version and summary changed", () => {
+  const stamped: CliReference = {
+    ...cliReference,
+    version: "99.0.0",
+    summary: "Adopt, check, fix, diagnose, and update sarj-ai standards (v99.0.0).",
+  };
+  assert.equal(cliSha256(stamped), projectedCliSha);
+  assert.doesNotThrow(() => {
+    assertCliCurrent(stamped, projectedCliSha);
+  });
+});
+
+const firstCommand = cliReference.commands[0];
+assert.ok(firstCommand);
+const cliEdits: readonly (readonly [string, CliReference])[] = [
+  ["program", { ...cliReference, program: "other-cli" }],
+  ["epilog", { ...cliReference, epilog: "Edited epilog." }],
+  ["launcher.install", { ...cliReference, launcher: { ...cliReference.launcher, install: "uv tool install other" } }],
+  ["launcher.runLatest", { ...cliReference, launcher: { ...cliReference.launcher, runLatest: "uvx other" } }],
+  [
+    "command usage",
+    {
+      ...cliReference,
+      commands: [{ ...firstCommand, usage: `${firstCommand.usage} --extra` }, ...cliReference.commands.slice(1)],
+    },
+  ],
+  ["globalOptions", { ...cliReference, globalOptions: cliReference.globalOptions.slice(1) }],
+];
+for (const [change, edited] of cliEdits) {
+  await test(`rejects a CLI projection after ${change} changed`, () => {
+    assert.throws(() => {
+      assertCliCurrent(edited, projectedCliSha);
+    }, /stale for the CLI reference\./u);
+  });
+}
+
+await test("rejects a CLI reference with another schema version or an unknown key", () => {
+  assert.throws(() => parseReference({ ...cliReference, schemaVersion: 2 }), TypeError);
+  assert.throws(() => parseReference({ ...cliReference, extra: true }), TypeError);
+  assert.throws(() => parseReference({ ...cliReference, launcher: { ...cliReference.launcher, extra: true } }), TypeError);
 });

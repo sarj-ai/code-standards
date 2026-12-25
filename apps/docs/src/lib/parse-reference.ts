@@ -3,7 +3,7 @@ import { z } from "zod";
 import type { CliCommand, CliReference } from "./cli.ts";
 
 const TextSchema = z.string().min(1);
-const OptionSchema = z.object({
+const OptionSchema = z.strictObject({
   kind: z.enum(["option", "positional"]),
   names: z.array(z.string()),
   metavar: z.string().nullable(),
@@ -12,7 +12,7 @@ const OptionSchema = z.object({
   required: z.boolean(),
   repeatable: z.boolean(),
 });
-const CommandSchema: z.ZodType<CliCommand> = z.object({
+const CommandSchema: z.ZodType<CliCommand> = z.strictObject({
   name: TextSchema,
   path: z.array(z.string()),
   usage: TextSchema,
@@ -20,7 +20,7 @@ const CommandSchema: z.ZodType<CliCommand> = z.object({
   options: z.array(OptionSchema),
   commands: z.array(z.lazy(() => CommandSchema)),
 });
-const ReferenceSchema = z.object({
+const ReferenceSchema = z.strictObject({
   schemaVersion: z.literal(1),
   version: TextSchema,
   program: TextSchema,
@@ -28,7 +28,7 @@ const ReferenceSchema = z.object({
   epilog: z.string().nullable(),
   globalOptions: z.array(OptionSchema),
   commands: z.array(CommandSchema),
-  launcher: z.object({ install: TextSchema, runLatest: TextSchema }),
+  launcher: z.strictObject({ install: TextSchema, runLatest: TextSchema }),
 }) satisfies z.ZodType<CliReference>;
 
 export function parseReference(value: unknown): z.output<typeof ReferenceSchema> {
