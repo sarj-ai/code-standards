@@ -49,9 +49,6 @@ def _check(tmp_path: Path, body: str) -> list[Severity]:
         ("    async def _deliver(self, text):\n        self.sent.append(text)\n        return True\n", 0),
         ("    async def close(self):\n        self.closes += 1\n", 1),
         ("    async def close(self):\n        self.closes += 2\n", 0),
-        ("    async def close(self):\n        await asyncio.sleep(0)\n        self.closes += 1\n", 1),
-        ("    async def close(self):\n        await asyncio.sleep(1)\n        self.closes += 1\n", 0),
-        ("    async def close(self):\n        await asyncio.sleep(0)\n", 0),
         ("    async def send(self, text):\n        self.sent.append(self.result)\n        return True\n", 0),
         ("    async def send(self, text):\n        self.last = text.strip()\n        return True\n", 1),
         ("    async def send(self, text):\n        self.last = self.result\n        return True\n", 0),
@@ -101,6 +98,12 @@ def test_call_recorders(tmp_path: Path, body: str, count: int) -> None:
 _BUFFERED = "from abc import ABC, abstractmethod\nclass Buffered(ABC):\n    def __init__(self):\n        self.items = []\n    def read(self):\n        return self.items.pop()\n    @abstractmethod\n    async def close(self) -> None: ...\nclass Channel(Buffered): ...\n"
 
 
+@pytest.mark.parametrize("body", ["raise NotImplementedError", "raise NotImplementedError('read')", "return None"])
+def test_doubles_of_unimplemented_methods_are_reported(tmp_path: Path, body: str) -> None:
+    contract = _BUFFERED.replace("return self.items.pop()", body)
+    assert _check_buffered(tmp_path, contract, "Buffered", "super().__init__()", "") == 1
+
+
 @pytest.mark.parametrize("contract", ["Buffered", "Channel"])
 @pytest.mark.parametrize(
     ("init", "extra", "count"),
@@ -108,24 +111,29 @@ _BUFFERED = "from abc import ABC, abstractmethod\nclass Buffered(ABC):\n    def 
         ("super().__init__()", "", 0),
         ("pass", "", 1),
         ("super().__init__()", "    def read(self):\n        return None\n", 1),
+        ("pass", "    class Nested(list):\n        def __init__(self):\n            super().__init__()\n", 1),
     ],
-    ids=["keeps-state", "drops-state", "overrides-everything"],
+    ids=["keeps-state", "drops-state", "overrides-everything", "nested-class"],
 )
 def test_doubles_that_keep_inherited_behavior_are_skipped(
     tmp_path: Path, contract: str, init: str, extra: str, count: int
 ) -> None:
+    assert _check_buffered(tmp_path, _BUFFERED, contract, init, extra) == count
+
+
+def _check_buffered(tmp_path: Path, contracts: str, contract: str, init: str, extra: str) -> int:
     (tmp_path / "pyproject.toml").write_text("[project]\nname = 'app'\n")
     (tmp_path / "app").mkdir()
     (tmp_path / "tests").mkdir()
     (tmp_path / "app" / "__init__.py").write_text("")
     source = tmp_path / "app" / "buffered.py"
-    source.write_text(_BUFFERED)
+    source.write_text(contracts)
     target = tmp_path / "tests" / "test_buffered.py"
     target.write_text(
         f"from app.buffered import {contract}\nclass Recorder({contract}):\n    def __init__(self):\n        {init}\n"
         f"        self.closes = 0\n    async def close(self):\n        self.closes += 1\n{extra}"
     )
-    assert len(analyze([NoCallRecordingDouble.id], [target, source])) == count
+    return len(analyze([NoCallRecordingDouble.id], [target, source]))
 
 
 def test_postgres_backed_contracts_belong_to_sarj544(tmp_path: Path) -> None:

@@ -74,7 +74,7 @@ class NoCallRecordingDouble(ProjectRule):
             (
                 "Subclasses that override a private method of a concrete implementation, subclasses that call "
                 "super().__init__() and inherit an implemented method, and subclasses of a Psql* or "
-                "Postgres* store, keep real behavior and are skipped. `await asyncio.sleep(0)` counts as no behavior. Doubles that branch, await, compute results, keep dictionaries or delegate to another object hold "
+                "Postgres* store, keep real behavior and are skipped. Doubles that branch, await, compute results, keep dictionaries or delegate to another object hold "
                 "behavior a mock would have to be configured with and are not reported. SARJ544 owns doubles of "
                 "contracts with a PostgreSQL implementation. No autofix."
             ),
@@ -221,26 +221,9 @@ def _override_only(method: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
 def _body(method: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.stmt]:
     match method.body:
         case [ast.Expr(value=ast.Constant(value=str())), *rest]:
-            body = rest
+            return rest
         case body:
-            pass
-    return [statement for statement in body if not _yields_to_event_loop(statement)]
-
-
-def _yields_to_event_loop(statement: ast.stmt) -> bool:
-    match statement:
-        case ast.Expr(
-            value=ast.Await(
-                value=ast.Call(
-                    func=ast.Attribute(value=ast.Name(id="asyncio"), attr="sleep"),
-                    args=[ast.Constant(value=0)],
-                    keywords=[],
-                )
-            )
-        ):
-            return True
-        case _:
-            return False
+            return body
 
 
 def _keeps_inherited_behavior(node: ast.ClassDef, contract: SymbolRef, indexes: ProjectIndexSet) -> bool:
@@ -250,7 +233,9 @@ def _keeps_inherited_behavior(node: ast.ClassDef, contract: SymbolRef, indexes: 
         and isinstance(call.value, ast.Call)
         and isinstance(call.value.func, ast.Name)
         and call.value.func.id == "super"
-        for call in walk_ast(node)
+        for method in node.body
+        if isinstance(method, ast.FunctionDef) and method.name == "__init__"
+        for call in walk_ast(method)
     )
     overridden = {item.name for item in node.body if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)}
     return calls_super_init and any(
@@ -277,11 +262,20 @@ def _implemented(method: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
         and (name.id if isinstance(name, ast.Name) else name.attr) == "abstractmethod"
         for name in method.decorator_list
     )
-    return not abstract and not all(
-        isinstance(statement, ast.Pass)
-        or (isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant))
-        for statement in method.body
-    )
+    return not abstract and not all(_unimplemented(statement) for statement in method.body)
+
+
+def _unimplemented(statement: ast.stmt) -> bool:
+    match statement:
+        case (
+            ast.Pass()
+            | ast.Expr(value=ast.Constant())
+            | ast.Return(value=None | ast.Constant(value=None))
+            | ast.Raise(exc=ast.Name(id="NotImplementedError") | ast.Call(func=ast.Name(id="NotImplementedError")))
+        ):
+            return True
+        case _:
+            return False
 
 
 def _self_name(statement: ast.Assign | ast.AnnAssign) -> str | None:
