@@ -58,7 +58,7 @@ _PRESERVED_COMMENT = re.compile(
 )
 _STRING_CONTINUATION_GAP = re.compile(r"(?=(?P<gap>'[ \t\r\n\f\v]+'))")
 _CONCURRENTLY = re.compile(r"\s+CONCURRENTLY\b", re.IGNORECASE)
-_UNNAMED_INDEX = re.compile(r"\s+ON\b", re.IGNORECASE)
+_UNNAMED_INDEX = re.compile(r"\s+ON(?![\w$])", re.IGNORECASE)
 _PROCEDURAL_SQL = re.compile(r"\b(?:DO|FUNCTION|PROCEDURE)\b", re.IGNORECASE)
 
 
@@ -234,7 +234,8 @@ def _guard_edit(masked: str, uncommented: str, match: re.Match[str]) -> TextEdit
             return None
         if concurrently := _CONCURRENTLY.match(masked, end):
             end = concurrently.end()
-    return TextEdit(end, end, " IF EXISTS" if keywords.upper().startswith("DROP") else " IF NOT EXISTS")
+    guard = " IF EXISTS" if keywords.upper().startswith("DROP") else " IF NOT EXISTS"
+    return TextEdit(end - 1, end, f"{masked[end - 1]}{guard}")
 
 
 def _ddl_statement(masked: str, position: int) -> bool:

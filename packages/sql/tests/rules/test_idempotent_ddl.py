@@ -444,6 +444,7 @@ ALTER TABLE orders ADD note TEXT;
         ),
         ('CREATE TABLE "lines" (id INT);', 'CREATE TABLE IF NOT EXISTS "lines" (id INT);'),
         ('CREATE INDEX "on" ON orders (total);', 'CREATE INDEX IF NOT EXISTS "on" ON orders (total);'),
+        ("CREATE INDEX on$total ON orders (total);", "CREATE INDEX IF NOT EXISTS on$total ON orders (total);"),
         ('DROP INDEX CONCURRENTLY "orders_total";', 'DROP INDEX CONCURRENTLY IF EXISTS "orders_total";'),
     ],
 )
@@ -469,6 +470,15 @@ def test_expanded_safe_fixes_converge(source: str, guarded: str) -> None:
 def test_diagnostics_without_a_proven_safe_fix_preserve_source(source: str) -> None:
     assert len(_check(source)) == 1
     assert fix_source(Path("db/migrations/001.sql"), source, rule_ids=["idempotent-ddl"]) == source
+
+
+def test_guard_can_be_added_next_to_a_removed_comment() -> None:
+    fixed = fix_source(
+        Path("db/migrations/001.sql"),
+        "DROP TABLE/**/orders;",
+        rule_ids=["idempotent-ddl", "no-migration-comments"],
+    )
+    assert fixed.split() == ["DROP", "TABLE", "IF", "EXISTS", "orders;"]
 
 
 def test_copy_input_cannot_become_executable_ddl() -> None:
