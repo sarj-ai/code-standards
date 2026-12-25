@@ -20,7 +20,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Set as AbstractSet
+    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
@@ -69,7 +69,7 @@ class PreferInjectedDependencyOverMonkeypatch(Rule):
             "Setting `argv` on a `sys` module imported at module level, through pytest's monkeypatch to a list display is allowed, like the environment; other `sys` attributes and the dotted-string form are reported. An entry point that already accepts its arguments is not recognized.",
             "Patches on a test-owned types.SimpleNamespace, bound only by namespace calls in the same test or test class, are allowed.",
             "Untyped handles are recognized only on pytest tests or fixtures; directly parametrized values are excluded.",
-            "A nested function that captures a monkeypatch handle from an outer scope is not inferred.",
+            "A nested function that patches through a handle captured from its test is reported, unless the outer function rebinds that handle; handles built with MonkeyPatch() and nested class bodies are not followed.",
             "Instance ownership, collaborator contracts, and active consumer lookups are not inferred; justified scoped patches need a local suppression.",
         ),
         examples={
@@ -213,10 +213,12 @@ class PreferInjectedDependencyOverMonkeypatch(Rule):
 
 
 def _patches_owned_namespace(call: ast.Call, imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]) -> bool:
-    function = _enclosing_scope(call, parents)
-    if not call.args or not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+    if not call.args:
         return False
     target = call.args[0]
+    function = _binding_scope(call, target, parents)
+    if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        return False
     parameters = [argument.arg for argument in _arguments(function.args)]
     if isinstance(target, ast.Name) and target.id not in parameters:
         definitions = [node for node in _lexical_body_nodes(function) if target.id in _bound_targets(node)]
@@ -264,6 +266,14 @@ def _is_namespace(value: ast.expr | None, imports: ImportIndex, parents: Mapping
         and imports.resolves(value.func, sources=_TYPES, symbol="SimpleNamespace")
         and not _import_shadowed(value.func, parents, {})
     )
+
+
+def _binding_scope(call: ast.Call, target: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> ast.AST | None:
+    scope = _enclosing_scope(call, parents)
+    if isinstance(target, ast.Name):
+        while scope is not None and target.id not in _scope_bindings(scope):
+            scope = _enclosing_scope(scope, parents)
+    return scope
 
 
 def _enclosing_scope(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> ast.AST | None:
@@ -405,7 +415,13 @@ def _attribute_mutations(
     nodes = tuple(_lexical_body_nodes(function))
     handles = set(parameters)
     handles |= _direct_aliases(nodes, handles, parameters)
-    return [
+    rebound = {name for node in nodes for name in _bound_targets(node)} & parameters
+    captured = [
+        call
+        for call in _nested_calls(nodes, handles - rebound)
+        if isinstance(call.func, ast.Attribute) and call.func.attr in _ATTRIBUTE_MUTATIONS
+    ]
+    return captured + [
         node
         for node in nodes
         if isinstance(node, ast.Call)
@@ -420,6 +436,25 @@ def _attribute_mutations(
         )
         and not _parameter_rebound_before(node, node.func.value.id, nodes, parameters)
     ]
+
+
+def _nested_calls(nodes: tuple[ast.AST, ...], handles: AbstractSet[str]) -> Iterator[ast.Call]:
+    for scope in nodes:
+        if not isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda)):
+            continue
+        captured = handles - _scope_bindings(scope)
+        if not captured:
+            continue
+        body = tuple(_lexical_nodes([scope.body] if isinstance(scope, ast.Lambda) else scope.body))
+        for node in body:
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and isinstance(node.func.value, ast.Name)
+                and node.func.value.id in captured
+            ):
+                yield node
+        yield from _nested_calls(body, captured)
 
 
 def _creates_monkeypatch(call: ast.Call, imports: ImportIndex) -> bool:
@@ -647,7 +682,11 @@ def _alias_binding(node: ast.AST, handles: AbstractSet[str]) -> tuple[str, str] 
 
 
 def _lexical_body_nodes(function: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> Iterator[ast.AST]:
-    pending: list[ast.AST] = list(reversed(function.body))
+    yield from _lexical_nodes(function.body)
+
+
+def _lexical_nodes(body: Sequence[ast.AST]) -> Iterator[ast.AST]:
+    pending: list[ast.AST] = list(reversed(body))
     while pending:
         node = pending.pop()
         yield node
