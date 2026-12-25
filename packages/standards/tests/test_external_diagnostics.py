@@ -2052,6 +2052,44 @@ def test_deptry_keeps_unchanged_same_project_maintenance_imports(tmp_path: Path,
     assert reports[0].diagnostics == ()
 
 
+@pytest.mark.parametrize(
+    ("dependency", "settings", "source", "expected"),
+    [
+        pytest.param("Pydantic-AI-Slim[openai]>=2", "", "import pydantic_ai\n", [], id="known-name"),
+        pytest.param("google-cloud-tasks", "", "from google.cloud import tasks_v2\n", [], id="namespace-prefix"),
+        pytest.param("google-cloud-tasks", "", "", ["DEP002"], id="unused"),
+        pytest.param(
+            "google-genai",
+            '[tool.deptry.package_module_name_map]\ngoogle-genai = ["genai_fork"]\n',
+            "import genai_fork\n",
+            [],
+            id="project-entry-wins",
+        ),
+        pytest.param(
+            "google-genai",
+            '[tool.deptry.package_module_name_map]\nunlisted-tool = "other_name"\n',
+            "import google.genai\nimport other_name\n",
+            [],
+            id="project-entry-kept",
+        ),
+    ],
+)
+def test_deptry_knows_import_names_of_distributions_outside_its_environment(
+    tmp_path: Path, dependency: str, settings: str, source: str, expected: list[str]
+) -> None:
+    dependencies = [dependency, "unlisted-tool"] if "unlisted-tool" in settings else [dependency]
+    _write(
+        tmp_path / "pyproject.toml",
+        f'[project]\nname = "application"\nversion = "1"\ndependencies = {json.dumps(dependencies)}\n{settings}',
+    )
+    selected = _write(tmp_path / "application/main.py", source)
+
+    reports = _analyze([selected], tmp_path, _RealTools(), "deptry")
+
+    assert [report.completion for report in reports] == [Completion.COMPLETE]
+    assert [item.code for item in reports[0].diagnostics] == expected
+
+
 def test_deptry_uv_build_default_stub_package_ownership(tmp_path: Path) -> None:
     _write(
         tmp_path / "pyproject.toml",

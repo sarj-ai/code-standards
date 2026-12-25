@@ -23,9 +23,12 @@ import threading
 from time import monotonic
 import tokenize
 import tomllib
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Annotated, ClassVar, Final, Literal, NamedTuple, Protocol
 import zipfile
 
+from packaging.requirements import InvalidRequirement, Requirement
+from packaging.utils import canonicalize_name
 from pathspec import PathSpec
 from pydantic import BaseModel, ConfigDict, Field, RootModel, StrictInt, StringConstraints
 from sarj_rule_contracts import RuleEngine, RuleSelection
@@ -152,6 +155,26 @@ _BASEDPYRIGHT_BASELINE_DISCARD_RE: Final = re.compile(
 _DEPTRY_ANNOTATION_RE: Final = re.compile(
     r"^::warning file=(?P<file>.*?),line=(?P<line>[1-9][0-9]*)"
     r"(?:,col=(?P<column>[1-9][0-9]*))?,title=(?P<code>DEP00[123])::(?P<message>.*)$"
+)
+_DEPTRY_IMPORT_NAMES: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "google-api-core": "google",
+        "google-auth": "google",
+        "google-genai": "google",
+        "grpcio": "grpc",
+        "pillow": "PIL",
+        "proto-plus": "proto",
+        "protobuf": "google",
+        "pydantic-ai-slim": "pydantic_ai",
+        "pyjwt": "jwt",
+        "python-dateutil": "dateutil",
+        "python-docx": "docx",
+        "python-dotenv": "dotenv",
+        "pyyaml": "yaml",
+    }
+)
+_DEPTRY_NAMESPACE_PREFIXES: Final[Mapping[str, str]] = MappingProxyType(
+    {"google-cloud-": "google", "livekit-": "livekit", "opentelemetry-": "opentelemetry"}
 )
 _ANALYSIS_DEADLINE = timedelta(seconds=300)
 _SAMPLES_PER_LIMIT: Final = 60
@@ -3335,11 +3358,15 @@ def _deptry_argv(project: Path, scoped_files: Sequence[str]) -> tuple[str, ...]:
     config_args = ("--config", str(project / "pyproject.toml")) if (project / "pyproject.toml").is_file() else ()
     first_party = _deptry_first_party_modules(project)
     first_party_args = tuple(value for module in first_party for value in ("--known-first-party", module))
+    executable = _project_analyzer(project, "deptry")
+    reads_installed_metadata = executable != "deptry"
+    import_names = "" if reads_installed_metadata else _deptry_import_names(project)
     return (
-        _project_analyzer(project, "deptry"),
+        executable,
         *_deptry_scan_roots(project, scoped_files),
         *config_args,
         *first_party_args,
+        *(("--package-module-name-map", import_names) if import_names else ()),
         "--ignore",
         "DEP004,DEP005",
         "--github-output",
@@ -3347,6 +3374,42 @@ def _deptry_argv(project: Path, scoped_files: Sequence[str]) -> tuple[str, ...]:
         "DEP001,DEP002,DEP003",
         "--no-ansi",
     )
+
+
+def _deptry_import_names(project: Path) -> str:
+    try:
+        parsed: object = tomllib.loads((project / "pyproject.toml").read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return ""
+    document = manifest.as_table(parsed)
+    declared = manifest.table_field(document, "project")
+    groups = (
+        manifest.list_field(declared, "dependencies"),
+        *manifest.table_field(declared, "optional-dependencies").values(),
+        *manifest.table_field(document, "dependency-groups").values(),
+    )
+    known: dict[str, str] = {}
+    for specification in (item for group in groups if is_object_list(group) for item in group):
+        if not isinstance(specification, str):
+            continue
+        with contextlib.suppress(InvalidRequirement):
+            name = Requirement(specification).name
+            if (module := _deptry_import_name(name)) is not None:
+                known[name] = module
+    if not known:
+        return ""
+    settings = manifest.table_field(manifest.table_field(document, "tool"), "deptry")
+    for name, modules in manifest.table_field(settings, "package_module_name_map").items():
+        names = modules if is_object_list(modules) else [modules]
+        known[name] = "|".join(str(module) for module in names)
+    return ",".join(f"{name}={modules}" for name, modules in sorted(known.items()))
+
+
+def _deptry_import_name(distribution: str) -> str | None:
+    name = canonicalize_name(distribution)
+    if (module := _DEPTRY_IMPORT_NAMES.get(name)) is not None:
+        return module
+    return next((root for prefix, root in _DEPTRY_NAMESPACE_PREFIXES.items() if name.startswith(prefix)), None)
 
 
 def _deptry_scan_roots(project: Path, scoped_files: Sequence[str]) -> tuple[str, ...]:
