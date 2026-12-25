@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
 import json
+from os.path import normpath
 from pathlib import Path, PurePosixPath
 import re
 from types import MappingProxyType
@@ -74,6 +75,9 @@ _NON_ENVIRONMENT_STEMS = frozenset(
 )
 
 _CONVENTIONAL_STEM = "terraform"
+_DEMONSTRATION_DIR_NAMES = frozenset({"example", "examples", "test", "tests"})
+_TEST_SUFFIXES = (".tftest.hcl", ".tftest.json")
+_LOCAL_SOURCE_RE = re.compile(r'\bsource"?\s*[=:]\s*"(\.{1,2}(?:/[^"]*)?)"')
 
 
 class _ScalarType(StrEnum):
@@ -387,6 +391,10 @@ def _suppressed(path: Path, source: str, diagnostic: Diagnostic) -> bool:
 class _InputFiles:
     def __init__(self, sources: Mapping[Path, str] | None = None) -> None:
         self.sources = None if sources is None else {path.absolute(): text for path, text in sources.items()}
+        self._below: dict[Path, list[Path]] = {}
+        for path in sorted(self.sources or ()):
+            for ancestor in path.parents:
+                self._below.setdefault(ancestor, []).append(path)
 
     def read(self, path: Path) -> str | None:
         return _read_text(path) if self.sources is None else self.sources.get(path.absolute())
@@ -398,11 +406,7 @@ class _InputFiles:
         if self.sources is None:
             return sorted(directory.glob(pattern))
         directory = directory.absolute()
-        return sorted(
-            path
-            for path in self.sources
-            if path.is_relative_to(directory) and path.relative_to(directory).full_match(pattern)
-        )
+        return [path for path in self._below.get(directory, ()) if path.relative_to(directory).full_match(pattern)]
 
     def directories(self, directory: Path) -> list[Path]:
         if self.sources is None:
@@ -411,8 +415,8 @@ class _InputFiles:
         return sorted(
             {
                 directory / path.relative_to(directory).parts[0]
-                for path in self.sources
-                if path.is_relative_to(directory) and len(path.relative_to(directory).parts) > 1
+                for path in self._below.get(directory, ())
+                if len(path.relative_to(directory).parts) > 1
             }
         )
 
@@ -1129,22 +1133,48 @@ class UnreachableDefault:
 
 
 def unreachable_defaults(root: Path, sources: Mapping[PurePosixPath, str]) -> tuple[UnreachableDefault, ...]:
-    texts = {root / path: text for path, text in sources.items()}
+    texts = {(root / path).absolute(): text for path, text in sources.items()}
     files = _InputFiles(texts)
-    roots = {
-        _find_root(path, files)
-        for path, text in texts.items()
-        if path.name.endswith((_TFVARS_SUFFIX, _TFVARS_JSON_SUFFIX)) and not _excluded_input(path, text)
-    }
+    inputs: dict[Path, set[Path]] = {}
+    for path in texts:
+        if (
+            path.name.endswith((_TFVARS_SUFFIX, _TFVARS_JSON_SUFFIX))
+            and (owner := _owning_root(path, files)) is not None
+        ):
+            inputs.setdefault(owner, set()).add(path)
+    reused = _reused_folders(texts)
     return tuple(
         found
-        for directory in sorted(item for item in roots if item is not None)
-        for found in _root_unreachable_defaults(_analyze_root(directory, files), files)
+        for directory in sorted(inputs.keys() - reused)
+        if _is_environment_set(directory, inputs[directory])
+        for found in _root_unreachable_defaults(_analyze_root(directory, files), files, inputs[directory])
     )
 
 
-def _root_unreachable_defaults(analysis: _RootAnalysis, files: _InputFiles) -> Iterator[UnreachableDefault]:
-    if not analysis.declarations_complete or analysis.blind or len(analysis.files) < _MIN_ENVIRONMENTS:
+def _owning_root(path: Path, files: _InputFiles) -> Path | None:
+    return next((parent for parent in path.parents if _has_tf_files(parent, files)), None)
+
+
+def _reused_folders(texts: Mapping[Path, str]) -> set[Path]:
+    called: set[Path] = set()
+    for path, text in texts.items():
+        if path.name.endswith((".tf", ".tf.json", *_TEST_SUFFIXES)):
+            sources: list[str] = _LOCAL_SOURCE_RE.findall(text)
+            called.update(Path(normpath(path.parent / source)) for source in sources)
+    tested = {path.parent for path in texts if path.name.endswith(_TEST_SUFFIXES)}
+    return called | tested | {folder.parent for folder in tested}
+
+
+def _is_environment_set(root: Path, inputs: Collection[Path]) -> bool:
+    return not any(part.lower() in _DEMONSTRATION_DIR_NAMES for path in inputs for part in path.relative_to(root).parts)
+
+
+def _root_unreachable_defaults(
+    analysis: _RootAnalysis, files: _InputFiles, inputs: Collection[Path]
+) -> Iterator[UnreachableDefault]:
+    known = {path for paths in analysis.files.values() for path in paths}
+    unread = {path for path in inputs if path not in known and not _is_non_environment(_stem_environment(path.name))}
+    if unread or not analysis.declarations_complete or analysis.blind or len(analysis.files) < _MIN_ENVIRONMENTS:
         return
     for path in (*files.glob(analysis.root, "*.tf"), *files.glob(analysis.root, "*.tf.json")):
         for block in terraform_blocks(path, files.read(path) or ""):
@@ -1157,17 +1187,24 @@ def _is_unreachable_default(block: Block, analysis: _RootAnalysis) -> bool:
     assigned = analysis.values.get(block.labels[0], {})
     if default is None or set(assigned) != set(analysis.files):
         return False
-    values = {_comparable(value.text) for value in assigned.values()}
+    declared = block.attribute("type")
+    is_set = declared is not None and declared.value.strip().startswith("set(")
+    unused = _comparable(default.value, is_set=is_set)
+    values = {_comparable(value.text, is_set=is_set) for value in assigned.values()}
+    if unused is None or None in values:
+        return False
     nullable = block.attribute("nullable")
     null_means_default = nullable is not None and _canonical(nullable.value) == _BOOL_SCALARS["false"]
     if null_means_default and _KEYWORD_SCALARS["null"] in values:
         return False
-    return len(values) > 1 and _comparable(default.value) not in values
+    return len(values) > 1 and unused not in values
 
 
-def _comparable(text: str) -> _Canon | str:
+def _comparable(text: str, *, is_set: bool) -> _Canon | frozenset[object] | None:
     canon = _canonical(text)
-    return " ".join(text.split()) if canon is None else canon
+    if is_set and canon is not None and isinstance(canon.value, tuple):
+        return frozenset(canon.value)
+    return canon
 
 
 def remove_stale_assignments(sources: Mapping[Path, str], *, selected: Collection[Path]) -> dict[Path, str]:

@@ -1185,7 +1185,10 @@ def _iac_project_report(root: Path, *, staged: bool, rule_ids: frozenset[str], r
         except (OSError, ValueError) as exc:
             issues.append(ExecutionIssue(_IAC_OUTPUTS_TOOL, "environment-input-incomplete", str(exc)))
     if NoUnreachableEnvironmentDefault.id in rule_ids:
-        native.extend(NoUnreachableEnvironmentDefault.check_project(root, source_text))
+        try:
+            native.extend(NoUnreachableEnvironmentDefault.check_project(root, {**source_text, **selected.tests}))
+        except (OSError, ValueError, RecursionError) as exc:
+            issues.append(ExecutionIssue(_IAC_OUTPUTS_TOOL, "environment-default-incomplete", str(exc)))
     documents: dict[Path, SourceDocument | PythonSourceDocument | None] = {
         root / path: SourceDocument(root / path, source) for path, source in source_text.items()
     }

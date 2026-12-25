@@ -52,6 +52,14 @@ def test_reports_only_defaults_that_no_environment_uses(subtests: pytest.Subtest
         ("collection", hosts, 'hosts = ["a"]\n', 'hosts = [\n  "b",\n]\n', True),
         ("collection-default-in-use", hosts.replace("[]", '["a"]'), 'hosts = [\n  "a",\n]\n', 'hosts = ["b"]\n', False),
         (
+            "set-order",
+            hosts.replace("list(", "set(").replace("[]", '["a", "b"]'),
+            'hosts = ["b", "a"]\n',
+            'hosts = ["c"]\n',
+            False,
+        ),
+        ("template", _DECLARATION, 'host = "${local.x}"\n', _PROD, False),
+        (
             "null-means-default",
             _DECLARATION.replace("  type ", "  nullable = false\n  type "),
             "host = null\n",
@@ -70,13 +78,16 @@ def test_reports_only_defaults_that_no_environment_uses(subtests: pytest.Subtest
             assert _lines(declaration, dev, prod) == ([1] if reported else [])
 
 
-@pytest.mark.parametrize(
-    ("path", "text"),
-    [
-        pytest.param("envs.json", '{"dev": {}, "prod": {}, "staging": {}}', id="environment-without-inputs"),
-        pytest.param("terraform.tfvars", 'host = "local"\n', id="auto-loaded-baseline"),
-        pytest.param("main_override.tf", "locals { size = 3 }\n", id="override-file"),
-    ],
-)
-def test_skips_roots_whose_environments_are_not_fully_known(path: str, text: str) -> None:
-    assert _lines(_DECLARATION, _DEV, _PROD, {PurePosixPath(path): text}) == []
+def test_skips_roots_where_the_default_may_be_in_use(subtests: pytest.Subtests) -> None:
+    for case, path, text in [
+        ("generated-environment", "env/staging/terraform.tfvars", "# generated, do not edit\n"),
+        ("deeply-nested-environment", "env/eu/west/live/staging.tfvars", 'region = "eu"\n'),
+        ("example-inputs", "examples/small.tfvars", 'host = "small"\n'),
+        ("called-as-module", "other/main.tf", 'module "copy" {\n  source = "../"\n}\n'),
+        ("terraform-test", "tests/plan.tftest.hcl", 'run "plan" {}\n'),
+        ("environment-without-inputs", "envs.json", '{"dev": {}, "prod": {}, "staging": {}}'),
+        ("auto-loaded-baseline", "terraform.tfvars", 'host = "local"\n'),
+        ("override-file", "main_override.tf", "locals { size = 3 }\n"),
+    ]:
+        with subtests.test(case):
+            assert _lines(_DECLARATION, _DEV, _PROD, {PurePosixPath(path): text}) == []
