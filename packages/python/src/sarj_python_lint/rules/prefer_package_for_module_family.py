@@ -15,6 +15,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import import_statements
 from sarj_python_lint.rules._paths import GeneratedPathFacts, is_test_path, is_test_support_path
 
 
@@ -216,14 +217,16 @@ def _directory_edges(project: ProjectIndexSet, units: Mapping[str, SourceUnit]) 
 
 
 def _imported_modules(unit: SourceUnit) -> Iterator[str]:
-    for reference in unit.imports.values():
-        yield reference.module
-        if reference.name:
-            yield f"{reference.module}.{reference.name}"
-    if unit.tree is not None:
-        for node in unit.tree.body:
-            if isinstance(node, ast.Import):
-                yield from (alias.name for alias in node.names)
+    if unit.tree is None or unit.module is None:
+        return
+    parents = unit.module.split(".")
+    for node in import_statements(unit.tree):
+        if isinstance(node, ast.Import):
+            yield from (alias.name for alias in node.names)
+            continue
+        source = ".".join([*(parents[: -node.level] if node.level else ()), *filter(None, [node.module])])
+        yield source
+        yield from (f"{source}.{alias.name}" for alias in node.names)
 
 
 def _largest_component(members: AbstractSet[str], edges: Mapping[str, set[str]]) -> int:

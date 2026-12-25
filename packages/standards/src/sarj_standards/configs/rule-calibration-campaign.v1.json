@@ -5535,9 +5535,9 @@
       "task": "rule-audit/python/prefer-package-for-module-family",
       "family": "python",
       "ruleId": "prefer-package-for-module-family",
-      "state": "pending",
-      "evidence": "Both readers confirmed all eight import-cohesive families and 29 member diagnostics on the full pinned consumer corpus. The project index abstains on four unindexed flat scripts from a ninth prototype family.",
-      "outcome": "Promote to ERROR after the warning release."
+      "state": "complete",
+      "evidence": "Both readers confirmed all eight import-cohesive families and 29 member diagnostics on the full pinned consumer corpus. The project index abstains on four unindexed flat scripts from a ninth prototype family. Counting imports in with, try, if and function bodies added one further family of three modules, whose command line entry imports inside a with block; both sets of findings were inspected with no false positive.",
+      "outcome": "Enforced at ERROR."
     },
     {
       "task": "rule-audit/python/prefer-result-over-caught-builtin-error",
