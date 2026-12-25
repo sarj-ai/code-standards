@@ -303,7 +303,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-stringified-nominal-id": RulePrefilter("prod"),
         "no-stringified-optional": RulePrefilter("prod"),
         "no-swallowed-asyncio-cancellation": RulePrefilter("prod", ((False, ("CancelledError",)),)),
-        "no-swallowed-exception": RulePrefilter("prod", ((False, ("except", "suppress")),)),
+        "no-swallowed-exception": RulePrefilter("prod", ((False, ("except",)), (False, ("try",)))),
         "no-sys-path-mutation": RulePrefilter(None, ((False, ("sys",)),)),
         "no-task-spawn-in-constructor": RulePrefilter("prod"),
         "no-test-method-grafting": RulePrefilter("test"),
