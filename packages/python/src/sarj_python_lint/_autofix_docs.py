@@ -5,7 +5,7 @@ from functools import cached_property
 from io import BytesIO, StringIO
 import re
 import tokenize
-from typing import TYPE_CHECKING, final
+from typing import TYPE_CHECKING, Final, final
 
 from sarj_rule_contracts import TextEdit
 
@@ -24,6 +24,8 @@ _TRIPLE_QUOTE_WIDTH = 3
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rule_base import Diagnostic
 
@@ -71,6 +73,7 @@ _FRAME_NAMES = frozenset(
 _ARGUMENT_LABEL = re.compile(r"^[ \t]*\*{0,2}[A-Za-z_]\w*(?P<label>[ \t]*\([^)]+\))[ \t]*:")
 _RESULT_LABEL = re.compile(r"^(?P<indent>[ \t]*)[^:]+:[ \t]*(?P<description>.*?)(?P<newline>\r?\n)?$")
 _NAME_PROSE = re.compile(r"[A-Za-z]+(?:[ \t]+[A-Za-z]+)*\.?")
+_MODULE_FILLER: Final = frozenset({"a", "an", "the", "module", "package", "file", "src"})
 
 
 def _empty_or_name_restatement(name: str, docstring: str) -> bool:
@@ -80,6 +83,18 @@ def _empty_or_name_restatement(name: str, docstring: str) -> bool:
         and _NAME_PROSE.fullmatch(prose) is not None
         and prose.removesuffix(".").lower().split() == split_identifier(name)
     )
+
+
+def _restates_module_name(path: Path, docstring: str) -> bool:
+    prose = docstring.strip()
+    if not prose:
+        return True
+    name = path.parent.name if path.stem == "__init__" else path.stem
+    named = split_identifier(name.replace("-", "_"))
+    if not named or not name.isascii() or _NAME_PROSE.fullmatch(prose) is None:
+        return False
+    words = prose.removesuffix(".").lower().split()
+    return named in (words, [word for word in words if word not in _MODULE_FILLER])
 
 
 def frame_metadata_observed(context: PythonFileContext) -> bool:
@@ -260,11 +275,12 @@ class DocstringFixes:
         if module_docstring_may_escape(self.context):
             return []
         docstring = ast.get_docstring(tree, clean=False) or ""
-        if diagnostic.code == "SARJ420" and not self._may_remove_unnecessary_module(expression, docstring):
-            return []
-        if has_legal_notice(docstring):
-            return []
-        if not self._module_header_preserved(expression):
+        removable = (
+            self._may_remove_unnecessary_module(expression, docstring)
+            if diagnostic.code == "SARJ420"
+            else _restates_module_name(self.context.path, docstring)
+        )
+        if not removable or has_legal_notice(docstring) or not self._module_header_preserved(expression):
             return []
         return self._remove(tree, expression)
 

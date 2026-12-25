@@ -155,6 +155,7 @@ _ADDED_TEXT: Final[Mapping[str, str]] = {
     "sarj-iac-lint:no-ignored-declared-attribute": ". Read the plan ",
     "sarj-iac-lint:no-string-absence-sentinel": " Change every caller and reader together:",
     "sarj-iac-lint:require-cloud-sql-encrypted-connections": ". First ",
+    "sarj-iac-lint:require-namespace-pod-security-level": ". If pods already run there, ",
     "sarj-python-lint:no-empty-string-absence-default": " and is checked for absence at ",
     "sarj-python-lint:no-guarded-flag-pair": " Because `",
     "sarj-python-lint:no-model-dump-revalidate": " That skips the source's",
@@ -329,7 +330,9 @@ def analyze(
         return AnalysisReport(root, Completion.FAILED, Conclusion.INCONCLUSIVE, (tool,))
 
     sources = SourceCatalog() if revision is None else _RevisionSources(revision)
-    iac_contracts = _iac_contracts(root, staged=staged, enabled=use_guard_contracts and revision is None)
+    iac_contracts = _iac_contracts(
+        root, staged=staged, enabled=use_guard_contracts and revision is None, has_sources=bool(routed.iac)
+    )
     reports = tuple(
         report
         for report in (
@@ -1119,11 +1122,14 @@ class _GuardContractsFailed:
 type _PreparedIAC = _NoGuardContracts | _GuardContractsReady | _GuardContractsFailed
 
 
-def _iac_contracts(root: Path, *, staged: bool, enabled: bool = True) -> _PreparedIAC:
+def _iac_contracts(root: Path, *, staged: bool, enabled: bool, has_sources: bool) -> _PreparedIAC:
     if not enabled:
         return _NoGuardContracts()
+    from . import repository_process  # ruff: ignore[import-outside-top-level] -- load the IaC contract adapter only during native analysis.
     from .iac_guard_contracts import CoreIAC  # ruff: ignore[import-outside-top-level] -- load the IaC contract adapter only during native analysis.
 
+    if staged and not has_sources and repository_process.has_guard_proof(root):
+        return _NoGuardContracts()
     try:
         contracts = CoreIAC(root, staged=staged).prepare()
         return _NoGuardContracts() if contracts is None else _GuardContractsReady(contracts)

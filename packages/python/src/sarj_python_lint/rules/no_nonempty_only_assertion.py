@@ -44,7 +44,7 @@ _GUARD: Final = _HEAD + (
 @final
 class NoNonemptyOnlyAssertion(Rule):
     id = "no-nonempty-only-assertion"
-    code = "SARJ812"
+    code = "SARJ813"
     documentation = RuleDocumentation(
         default_level=Severity.WARNING,
         summary="Assert what a collection or text holds, not only that it is not empty.",

@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from sarj_standards.libs.diagnostics.baseline import Budget
     from sarj_standards.libs.linting import autofix
     from sarj_standards.libs.linting.external import UpstreamRules
+    from sarj_standards.libs.linting.old_file_fixes import RefusedFile
     from sarj_standards.libs.linting.policy import Policy
     from sarj_standards.libs.linting.pytest_coverage import CoverageInput
     from sarj_standards.libs.repository import rule_catalog_artifact
@@ -1412,7 +1413,7 @@ def _check_selected_rules(args: _Args, root: Path, scope: _CheckScope) -> int:
 
 def _check_text_output(args: _Args, root: Path, scope: _CheckScope) -> int:
     if scope.report is not None:
-        return _print_canonical_report(root, scope.report, staged=True)
+        return _print_canonical_report(root, scope.report, staged=True, staged_names=scope.staged_names)
     if args.staged and not args.files:
         check_options: dict[str, bool] = {"trusted": args.trust_repository_code, "staged": True}
         if scope.react_doctor_triggered:
@@ -1423,6 +1424,7 @@ def _check_text_output(args: _Args, root: Path, scope: _CheckScope) -> int:
             jobs=args.jobs,
             python_type_check=args.python_type_check,
             typescript=args.typescript,
+            staged_names=scope.staged_names,
             **check_options,
         )
     if scope.pull_request_scoped:
@@ -1462,6 +1464,7 @@ def _check_text_output(args: _Args, root: Path, scope: _CheckScope) -> int:
         jobs=args.jobs,
         python_type_check=args.python_type_check,
         typescript=args.typescript,
+        staged_names=scope.staged_names,
         **check_options,
     )
 
@@ -1475,6 +1478,7 @@ class _CheckScope:
     missing_fix_tools: tuple[str, ...] = ()
     unproven_guards: bool = False
     report: AnalysisReport | None = None
+    staged_names: frozenset[str] | None = None
 
 
 def _select_check_scope(args: _Args, root: Path, scope: _CheckScope) -> int | None:
@@ -1507,6 +1511,7 @@ def _select_staged_check(args: _Args, root: Path, scope: _CheckScope) -> int | N
     try:
         changes = _staged_changes(root, environment=scope.git_environment)
         staged_names = _change_names(changes)
+        scope.staged_names = frozenset(_repository_relative_names(root, staged_names))
         scope.react_doctor_triggered = _react_doctor_triggered_by(
             staged_names, policy=Policy.from_manifest(root, _declared_manifest(args))
         )
@@ -1692,6 +1697,7 @@ def _run_canonical_check(
     jobs: int = 1,
     python_type_check: bool = True,
     typescript: bool = True,
+    staged_names: frozenset[str] | None = None,
 ) -> int:
     report = _canonical_report(
         root,
@@ -1704,7 +1710,7 @@ def _run_canonical_check(
         python_type_check=python_type_check,
         typescript=typescript,
     )
-    return _print_canonical_report(root, report, staged=staged)
+    return _print_canonical_report(root, report, staged=staged, staged_names=staged_names)
 
 
 def _canonical_report(
@@ -1734,7 +1740,9 @@ def _canonical_report(
     )
 
 
-def _print_canonical_report(root: Path, report: AnalysisReport, *, staged: bool) -> int:
+def _print_canonical_report(
+    root: Path, report: AnalysisReport, *, staged: bool, staged_names: frozenset[str] | None
+) -> int:
     from sarj_standards.libs.diagnostics import to_text  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.diagnostics only when this selected operation executes.
     from sarj_standards.libs.diagnostics.staged import (  # ruff: ignore[import-outside-top-level] -- keep CLI startup cheap
         passing_staged_text,
@@ -1747,7 +1755,9 @@ def _print_canonical_report(root: Path, report: AnalysisReport, *, staged: bool)
     rendered = (
         passing_staged_text(
             report,
-            staged_names=frozenset(_repository_relative_names(root, staged_file_names(root))),
+            staged_names=frozenset(_repository_relative_names(root, staged_file_names(root)))
+            if staged_names is None
+            else staged_names,
             max_diagnostics=_TEXT_DIAGNOSTIC_LIMIT,
         )
         if staged and report.ok
@@ -2930,8 +2940,7 @@ def _apply_safe_fixes(
 
         return autofix.FixResult(2, (), unproven_guards=isinstance(exc, UnprovenGuardsError))
     _report_refused_modules(root, result.refused_modules)
-    for refused in result.refused_files:
-        print(f"not fixed: {refused.path.relative_to(root.resolve())}: {refused.reason}", file=sys.stderr)
+    _report_refused_files(root, result.refused_files)
     _report_kept_declarations(root, result.kept_declarations)
     return result
 
@@ -2942,6 +2951,11 @@ def _report_refused_modules(root: Path, modules: Sequence[Path]) -> None:
     for module in modules:
         name = module.relative_to(root.resolve()).as_posix()
         print(f"not fixed: Terraform module {name}: {autofix.REFUSED_MODULE}", file=sys.stderr)
+
+
+def _report_refused_files(root: Path, files: Sequence[RefusedFile]) -> None:
+    for refused in files:
+        print(f"not fixed: {refused.path.relative_to(root.resolve())}: {refused.reason}", file=sys.stderr)
 
 
 def _report_kept_declarations(root: Path, declarations: Sequence[KeptDeclaration]) -> None:
@@ -3258,8 +3272,9 @@ def _fix_diagnostic_baseline(root: Path, files: Sequence[str], rule: str) -> int
         return 2
     print(f"Fixed {result.files} file(s) and removed {result.removed} accepted diagnostic(s).")
     _report_refused_modules(root, result.refused_modules)
+    _report_refused_files(root, result.refused_files)
     _report_kept_declarations(root, result.kept_declarations)
-    return 1 if result.refused_modules else 0
+    return 1 if result.refused_modules or result.refused_files else 0
 
 
 def _show_diagnostic_baseline(args: _Args) -> int:

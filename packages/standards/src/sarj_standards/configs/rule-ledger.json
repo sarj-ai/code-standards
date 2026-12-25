@@ -287,6 +287,7 @@
       "prefer-class-row",
       "prefer-collection-comprehension",
       "prefer-configured-cloud-scope",
+      "prefer-connection-execute",
       "prefer-constant-time-secret-compare",
       "prefer-contextvar-token-with",
       "prefer-coordinated-state-owner",
@@ -543,9 +544,11 @@
       "require-kubernetes-object-reference",
       "require-load-balancing-scheme",
       "require-log-metric-reference",
+      "require-namespace-pod-security-level",
       "require-namespace-reference",
       "require-precise-variable-type",
       "require-prevent-destroy-on-irreplaceable",
+      "require-uptime-check-create-first",
       "service-account-member",
       "shared-pod-labels",
       "single-promql-condition",
@@ -1304,7 +1307,8 @@
       "SARJ809",
       "SARJ810",
       "SARJ811",
-      "SARJ812"
+      "SARJ812",
+      "SARJ813"
     ],
     "sql": [
       "SARJ101",
@@ -1422,7 +1426,9 @@
       "SARJ272",
       "SARJ273",
       "SARJ274",
-      "SARJ275"
+      "SARJ275",
+      "SARJ276",
+      "SARJ277"
     ],
     "text": [
       "SARJ300",

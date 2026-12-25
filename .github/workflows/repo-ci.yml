@@ -9,9 +9,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  # A completed runner can occasionally remain stuck in GitHub's finalizer.
-  # The newest main revision supersedes it and must be able to make progress.
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
 jobs:

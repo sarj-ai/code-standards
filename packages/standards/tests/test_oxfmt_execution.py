@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from pydantic import BaseModel
 import pytest
@@ -16,7 +16,7 @@ from sarj_standards.libs.linting.process import ProcessCapabilities, ProcessOutp
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from pydantic import JsonValue
 
@@ -197,7 +197,7 @@ def test_the_real_formatter_ignores_every_skipped_file(tmp_path: Path, name: str
     (tmp_path / name).write_text("{}\n", encoding="utf-8")
     command = oxfmt.write_command([name], project=tmp_path, root=tmp_path)
 
-    assert not oxfmt.may_format(tmp_path / name, tmp_path)
+    assert oxfmt.formattable([tmp_path / name], tmp_path) == ()
     completed = subprocess.run(command.argv, cwd=command.cwd, check=True, capture_output=True, text=True)
 
     assert "No files found matching the given patterns." in completed.stdout + completed.stderr
@@ -234,6 +234,127 @@ def test_commits_without_formattable_files_need_no_formatter(tmp_path: Path) -> 
     [report] = check([*skipped, *formatted])
     assert report.completion is Completion.FAILED
     assert report.issues[0].kind == "missing-dependency"
+
+
+_MOSTLY_IGNORED: Final = (
+    "**/*", "!**/", "!package.json", "!scripts/typescript/**", "!products/*/apps/**", "**/*.config.ts", "!oxfmt.config.mts",
+)  # fmt: skip
+
+
+def _policy_project(root: Path, patterns: Sequence[str]) -> None:
+    shutil.copyfile(STRICT, root / "oxfmt.strict.mts")
+    seed = oxfmt.OxfmtSeed("prettier", {"ignorePatterns": [*patterns]})
+    (root / "oxfmt.config.mts").write_text(oxfmt.render_config(seed), encoding="utf-8")
+
+
+def test_files_that_the_repository_config_ignores_need_no_formatter(tmp_path: Path) -> None:
+    _policy_project(tmp_path, _MOSTLY_IGNORED)
+    ignored = [".github/workflows/python-checks.yml", "cloudbuild/build.yaml", "diagnostic-baseline.json", "docs/a.md"]
+
+    assert lifecycle.oxfmt_write_commands(tmp_path, ignored) == []
+    assert (
+        oxfmt.reports(
+            [str(tmp_path / name) for name in ignored],
+            (),
+            root=tmp_path,
+            runner=external.DEFAULT_EXECUTOR,
+            trust=TrustMode.TRUSTED,
+        )
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    "name",
+    ["package.json", "python/package.json", "scripts/typescript/a.ts", "products/x/apps/web/a.yml", "oxfmt.config.mts"],
+)
+def test_files_that_the_repository_config_includes_still_need_the_formatter(tmp_path: Path, name: str) -> None:
+    _policy_project(tmp_path, _MOSTLY_IGNORED)
+
+    reports = oxfmt.reports(
+        [str(tmp_path / name)], (), root=tmp_path, runner=external.DEFAULT_EXECUTOR, trust=TrustMode.TRUSTED
+    )
+
+    assert [issue.kind for report in reports for issue in report.issues] == ["missing-dependency"]
+
+
+def test_changed_formatter_settings_still_need_the_formatter(tmp_path: Path) -> None:
+    _policy_project(tmp_path, ["**/*"])
+    settings = (tmp_path / "oxfmt.config.mts", tmp_path / "oxfmt.strict.mts")
+
+    assert oxfmt.formattable([*settings, tmp_path / "docs.yml"], tmp_path) == settings
+
+
+def test_settings_that_are_not_utf8_still_need_the_formatter(tmp_path: Path) -> None:
+    _policy_project(tmp_path, ["**/*"])
+    config = tmp_path / "oxfmt.config.mts"
+    config.write_bytes(config.read_bytes() + b"// \xe9\n")
+
+    assert oxfmt.formattable([tmp_path / "docs.yml"], tmp_path) == (tmp_path / "docs.yml",)
+
+
+def test_a_path_through_an_ignored_folder_is_still_formatted(tmp_path: Path) -> None:
+    _policy_project(tmp_path, ["**/*", "!src/**"])
+
+    [command] = lifecycle.oxfmt_write_commands(tmp_path, ["docs/../src/a.ts"])
+
+    assert command.argv[-1] == "src/a.ts"
+
+
+@pytest.mark.parametrize(
+    ("entrypoint", "policy_suffix"),
+    [
+        ('export default createConfig({ ignorePatterns: ["**/*"] });', "\n// edited"),
+        ('const all = "**/*";\nexport default createConfig({ ignorePatterns: [all] });', ""),
+        ('export default createConfig({ ignorePatterns: ["**/*", ...more] });', ""),
+        ("export default createConfig({ ignorePatterns: [\"**/*\", '!d\\\\ocs.yml'] });", ""),
+        ('export default createConfig({ ignorePatterns: ["docs/**"] });', ""),
+        ('export default createConfig({ ignorePatterns: ["**/*", 1] });', ""),
+        ("export default createConfig();", ""),
+    ],
+)
+def test_an_unproven_exclusion_still_needs_the_formatter(tmp_path: Path, entrypoint: str, policy_suffix: str) -> None:
+    (tmp_path / "oxfmt.strict.mts").write_text(STRICT.read_text(encoding="utf-8") + policy_suffix, encoding="utf-8")
+    source = f'import {{ createConfig }} from "./oxfmt.strict.mts";\n\n{entrypoint}\n'
+    (tmp_path / "oxfmt.config.mts").write_text(source, encoding="utf-8")
+
+    assert oxfmt.formattable([tmp_path / "docs.yml"], tmp_path) == (tmp_path / "docs.yml",)
+
+
+@needs_oxfmt
+@pytest.mark.parametrize(
+    "patterns",
+    [
+        _MOSTLY_IGNORED,
+        ("**", "!"),
+        ("*", "!/a.ts"),
+        ("**/*", "!a.ts"),
+        ("**/*", "!A.TS"),
+        ("**/*", "!nested/**/a.ts"),
+        ("**/*", "!nested/*/a.ts"),
+        ("**/*", "!{nested/deep,other}/a.ts"),
+        ("**/*", "!nest\\ed/deep/a.ts"),
+        ("**/*", "![mn]ested/deep/*.ts"),
+        ("**/*", "!nested/"),
+        ("!a.ts", "**/*"),
+    ],
+    ids=" ".join,
+)
+def test_every_file_that_the_real_formatter_formats_is_sent_to_it(tmp_path: Path, patterns: tuple[str, ...]) -> None:
+    _install(tmp_path)
+    _policy_project(tmp_path, patterns)
+    names = ("a.ts", "nested/a.ts", "nested/deep/a.ts", "nested/deep/er/a.ts", "other/a.ts", "scripts/typescript/a.ts")
+    for name in names:
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text("export const a=1", encoding="utf-8")
+
+    report = oxfmt.analyze(names, project=tmp_path, root=tmp_path)
+
+    assert report.completion is Completion.COMPLETE, report.issues
+    sent = {
+        path.relative_to(tmp_path).as_posix() for path in oxfmt.formattable([tmp_path / n for n in names], tmp_path)
+    }
+    assert {diagnostic.location.path for diagnostic in report.diagnostics} <= sent
 
 
 def test_a_directory_named_like_a_source_file_is_still_formatted(tmp_path: Path) -> None:

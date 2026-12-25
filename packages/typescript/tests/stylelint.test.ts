@@ -404,3 +404,16 @@ describe("@sarj/no-literal-color-outside-token", () => {
     expect(await count(css)).toBe(0);
   });
 });
+
+describe("managed CSS compatibility", () => {
+  it.each([
+    ["Tailwind plugin before an import", '@import "tailwindcss";\n@plugin "@tailwindcss/typography";\n@import "tw-animate-css";\n'],
+    ["chained negation, which outranks one list", ".a:not(.b):not(.c) { color: inherit; }\n"],
+  ])("accepts %s", async (_label, css) => {
+    expect(await warnings(css)).toEqual([]);
+  });
+
+  it("still reports an import after a style rule", async () => {
+    expect(await warnings('.a { color: inherit; }\n@import "late.css";\n')).toContain("no-invalid-position-at-import-rule");
+  });
+});

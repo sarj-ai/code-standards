@@ -58,7 +58,7 @@ def test_reports_an_assertion_that_only_checks_for_something(tmp_path: Path, con
     assert (diagnostic.line, diagnostic.col, diagnostic.code, diagnostic.severity, diagnostic.fixes) == (
         3,
         5,
-        "SARJ812",
+        "SARJ813",
         Severity.WARNING,
         (),
     )
@@ -180,7 +180,7 @@ def test_ignores_helpers_doubles_and_tests_of_many_inputs(tmp_path: Path, source
     ],
 )
 def test_reports_in_every_kind_of_collected_test(tmp_path: Path, source: str) -> None:
-    assert [diagnostic.code for diagnostic in _analyze(tmp_path, source)] == ["SARJ812"]
+    assert [diagnostic.code for diagnostic in _analyze(tmp_path, source)] == ["SARJ813"]
 
 
 def test_ignores_production_code(tmp_path: Path) -> None:

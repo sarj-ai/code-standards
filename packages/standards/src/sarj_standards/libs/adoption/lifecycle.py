@@ -436,12 +436,16 @@ def _directive_paths_file(command: Command, *, paths: Sequence[str]) -> Generato
 def oxfmt_write_commands(root: Path, paths: Sequence[str]) -> list[Command]:
     from sarj_standards.libs.linting import oxfmt  # ruff: ignore[import-outside-top-level] -- oxfmt imports this module.
 
-    projects: dict[Path, list[str]] = {}
+    projects: dict[Path, list[Path]] = {}
     for path in paths:
         project = oxfmt.project_for(Path(path), root)
-        if project is not None and oxfmt.may_format(root / path, project):
-            projects.setdefault(project, []).append(path)
-    return [oxfmt.write_command(scoped, project=project, root=root) for project, scoped in sorted(projects.items())]
+        if project is not None:
+            projects.setdefault(project, []).append(Path(os.path.normpath(root.resolve() / path)))
+    return [
+        oxfmt.write_command([str(path) for path in scoped], project=project, root=root)
+        for project, candidates in sorted(projects.items())
+        if (scoped := oxfmt.formattable(candidates, project))
+    ]
 
 
 def shell_format_commands(root: Path, paths: Iterable[str] | None = None) -> list[Command]:
