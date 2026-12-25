@@ -369,6 +369,16 @@ def test_respects_pytest_configuration(tmp_path: Path, name: str, config: str) -
         pytest.param("item.add_marker(pytest.mark.anyio)", 0, id="adds-anyio-mark"),
         pytest.param("item.add_marker(marker=pytest.mark.asyncio(loop_scope='session'))", 0, id="adds-marker-keyword"),
         pytest.param("def pytest_pyfunc_call(pyfuncitem):\n    return None\n", 0, id="custom-pyfunc-call"),
+        pytest.param(
+            "def pytest_asyncio_loop_factories(item):\n    return {'virtual-time': VirtualTimeLoop}\n",
+            0,
+            id="custom-loop-factories",
+        ),
+        pytest.param(
+            "@pytest.fixture(scope='session')\ndef event_loop_policy():\n    return CustomPolicy()\n",
+            0,
+            id="custom-loop-policy",
+        ),
         pytest.param("(", 0, id="malformed-conftest"),
         pytest.param("item.get_closest_marker('slow')", 1, id="unrelated-mark"),
     ],
