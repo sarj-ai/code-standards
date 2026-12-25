@@ -50,15 +50,17 @@ if [[ -n "$not_started" ]]; then
   echo "::error::Required checks never started: ${not_started//$'\n'/, }"
   exit 1
 fi
-if [[ ",$targets," == *,standards,* ]]; then
+released=$(git diff --name-only -G'^version = |^  "version": ' "$head^" "$head" -- \
+  ':(glob)packages/*/pyproject.toml' ':(glob)packages/*/package.json')
+if [[ $'\n'"$released"$'\n' == *$'\n'packages/standards/pyproject.toml$'\n'* ]]; then
   git fetch --quiet "$remote" main
-  published_by_this_stamp=()
-  while read -r target; do
-    published_by_this_stamp+=(":(exclude)packages/$target")
-  done < <(tr ',' '\n' <<<"$targets")
+  not_waiting_for=(':(exclude,glob)packages/*/src/**/rules/_*')
+  while read -r manifest; do
+    not_waiting_for+=(":(exclude)${manifest%/*}")
+  done <<<"$released"
   stamp_base=$(git merge-base "$head" FETCH_HEAD)
   unpublished_rules=$(git diff --name-only --no-renames --diff-filter=A "$stamp_base" FETCH_HEAD -- \
-    ':(glob)packages/*/src/**/rules/*' "${published_by_this_stamp[@]}")
+    ':(glob)packages/*/src/**/rules/*' "${not_waiting_for[@]}")
   if [[ -n "$unpublished_rules" ]]; then
     echo "::error::Standards would need rules that this stamp does not publish: ${unpublished_rules//$'\n'/, }. The next run stamps the new main."
     exit 1
