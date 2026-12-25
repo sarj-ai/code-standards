@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import shlex
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- only its exception types are used.
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 from sarj_standards.libs.adoption import manifest, packagemanager
 from sarj_standards.libs.adoption.lifecycle import TYPESCRIPT_CAPABILITY
@@ -18,7 +18,7 @@ from . import (
     shell_format,
     terraform_inputs,
 )
-from .devops_tools import NativeToolMissingError, checked_tool
+from .devops_tools import NATIVE_TOOLS_SETUP, NativeToolMissingError, NativeToolVersionError, checked_tool
 from .guard_history import undownloaded_history
 from .policy import Policy
 
@@ -27,9 +27,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
     from .runner import GroupedPaths
-
-
-_NATIVE_SETUP: Final = "code-standards setup --tools-only"
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,13 +132,13 @@ def _security_tools(root: Path, grouped: GroupedPaths, capabilities: frozenset[s
 
 
 def _native_tool(name: str) -> MissingTool:
-    return MissingTool(name, "on this machine", _NATIVE_SETUP)
+    return MissingTool(name, "on this machine", NATIVE_TOOLS_SETUP)
 
 
 def _is_absent(name: str, root: Path, *, version: str | None) -> bool:
     try:
         checked_tool(name, root=root, expected_version=version)
-    except NativeToolMissingError:
+    except NativeToolMissingError, NativeToolVersionError:
         return True
     except OSError, ValueError, subprocess.SubprocessError:
         return False
