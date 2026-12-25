@@ -1,3 +1,4 @@
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
@@ -52,13 +53,14 @@ def run_bounded_query(
     limit: timedelta,
     wall_limit: timedelta,
 ) -> subprocess.CompletedProcess[bytes]:
-    with TemporaryFile() as source:
-        source.write(stdin or b"")
-        source.seek(0)
+    with nullcontext() if stdin is None else TemporaryFile() as source:
+        if source is not None and stdin is not None:
+            source.write(stdin)
+            source.seek(0)
         with subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed argv from the caller and shell stays disabled.
             argv,
             env=environment,
-            stdin=None if stdin is None else source,
+            stdin=source,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
         ) as process:

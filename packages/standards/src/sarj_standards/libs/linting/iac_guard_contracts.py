@@ -632,7 +632,7 @@ class CoreIAC:
         try:
             return read()
         except subprocess.TimeoutExpired as stopped:
-            if stopped.timeout >= _GIT_WALL_LIMIT.total_seconds():
+            if stopped.timeout >= 2 * _GIT_LIMIT.total_seconds():
                 raise
             return read()
 

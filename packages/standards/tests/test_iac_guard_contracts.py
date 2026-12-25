@@ -783,7 +783,7 @@ def _adopted(root: Path, source: str = _ORIGINAL, *, others: Mapping[str, str] |
     _commit(root, "Adopt guard contracts")
 
 
-def _slow_git(monkeypatch: pytest.MonkeyPatch, *, slow_reads: int) -> None:
+def _slow_git(monkeypatch: pytest.MonkeyPatch, *, slow_reads: int, stopped_after: float = 10) -> None:
     remaining = iter(range(slow_reads))
 
     def starved(
@@ -795,7 +795,7 @@ def _slow_git(monkeypatch: pytest.MonkeyPatch, *, slow_reads: int) -> None:
         wall_limit: timedelta,
     ) -> subprocess.CompletedProcess[bytes]:
         if "log" in argv and next(remaining, None) is not None:
-            raise subprocess.TimeoutExpired(argv, limit.total_seconds())
+            raise subprocess.TimeoutExpired(argv, stopped_after)
         return run_bounded_query(argv, environment=environment, stdin=stdin, limit=limit, wall_limit=wall_limit)
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- only an intercepted process call reproduces a Git timeout without waiting for it.
@@ -813,6 +813,14 @@ def test_one_slow_git_read_does_not_fail_the_analysis(tmp_path: Path, monkeypatc
 def test_git_that_stays_slow_still_fails_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _adopted(tmp_path)
     _slow_git(monkeypatch, slow_reads=2)
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        CoreIAC(tmp_path).prepare()
+
+
+def test_git_that_waited_long_for_a_cpu_is_not_tried_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _adopted(tmp_path)
+    _slow_git(monkeypatch, slow_reads=1, stopped_after=25)
 
     with pytest.raises(subprocess.TimeoutExpired):
         CoreIAC(tmp_path).prepare()
