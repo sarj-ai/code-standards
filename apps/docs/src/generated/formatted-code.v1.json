@@ -28548,7 +28548,7 @@
       "optionsSchemaSource": null
     },
     "python:no-nullable-tenant-scope": {
-      "sourceSha256": "6468af2a5d29a7334c5b2085f15e2fdbe884aaf750eaec52d732fe95f3355594",
+      "sourceSha256": "938aff49c219ef5f85731597b5be71a550e940ef4f49499e7c34edec3dd27522",
       "examples": [
         {
           "expectedCount": 0,
