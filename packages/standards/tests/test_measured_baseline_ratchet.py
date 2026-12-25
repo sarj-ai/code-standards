@@ -158,6 +158,24 @@ def test_deleting_a_method_keeps_the_accepted_row_of_its_class(
     assert _visible(other_module, accepted) == (other_module,)
 
 
+def test_a_smaller_new_finding_never_takes_the_row_of_a_finding_that_still_matches_it() -> None:
+    accepted, added = _stubbed_double(5), _stubbed_double(2)
+    budget = _budget(accepted)
+    base = _report(accepted)
+    scope = baseline.KnownChangedLines(frozenset({accepted.location.path}), {accepted.location.path: frozenset({90})})
+
+    for order in ((added, accepted), (accepted, added)):
+        tool = ToolReport("sarj-python-lint", Completion.COMPLETE, diagnostics=order)
+        report = AnalysisReport.from_tools(Path(), (tool,))
+        visible = api._without_baselined_diagnostics(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+            report, budget, changed_scope=scope, base_analysis=lambda _paths: base
+        )
+        assert visible.diagnostics == (added,)
+        assert baseline.within_budget(order, baseline.Budget(budget, None), alternates=baseline_alternates) == (
+            accepted,
+        )
+
+
 def test_rows_written_by_earlier_releases_keep_matching_and_ratchet() -> None:
     written = "f0fd6bbd7c656d356dd2ae9ed54d4fc2e62836fec6e8c03de369d25a2366bfc2"
     filtered = api._without_baselined_diagnostics(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.

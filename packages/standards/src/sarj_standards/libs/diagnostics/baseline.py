@@ -6,7 +6,6 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
 from hashlib import sha256
-from itertools import chain
 import json
 from operator import itemgetter
 import os
@@ -559,20 +558,40 @@ def _required_text(entry: dict[str, object], key: str, index: int) -> str:
     return value
 
 
+class AcceptedRows:
+    def __init__(self, counts: Mapping[str, int], findings: Iterable[Diagnostic]) -> None:
+        self._remaining = Counter(counts)
+        self._written_for = Counter(item.fingerprint for item in findings if item.fingerprint is not None)
+
+    def row_for(self, item: Diagnostic, alternates: Callable[[Diagnostic], Iterable[str]] | None) -> str | None:
+        if item.fingerprint is not None:
+            self._written_for[item.fingerprint] -= 1
+            if self.available(item.fingerprint):
+                return item.fingerprint
+        if alternates is None:
+            return None
+        return next((row for row in alternates(item) if self._remaining[row] > self._written_for[row]), None)
+
+    def available(self, row: str) -> bool:
+        return self._remaining[row] > 0
+
+    def spend(self, row: str) -> None:
+        self._remaining[row] -= 1
+
+
 def within_budget(
     diagnostics: Iterable[Diagnostic],
     budget: Budget,
     *,
     alternates: Callable[[Diagnostic], Iterable[str]] | None = None,
 ) -> tuple[Diagnostic, ...]:
-    remaining = dict(budget.counts)
+    findings = tuple(diagnostics)
+    rows = AcceptedRows(budget.counts, findings)
     retained: list[Diagnostic] = []
-    for item in diagnostics:
-        candidates = chain((item.fingerprint,), () if alternates is None else alternates(item))
-        fingerprint = next((value for value in candidates if value is not None and remaining.get(value, 0) > 0), None)
-        if fingerprint is not None:
+    for item in findings:
+        if (row := rows.row_for(item, alternates)) is not None:
             retained.append(item)
-            remaining[fingerprint] -= 1
+            rows.spend(row)
     return tuple(retained)
 
 

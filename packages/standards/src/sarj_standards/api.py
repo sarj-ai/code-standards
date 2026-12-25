@@ -1095,7 +1095,16 @@ def _without_baselined_diagnostics(
 ) -> AnalysisReport:
     if not counts:
         return report
-    remaining = dict(counts)
+    rows = diagnostic_baseline.AcceptedRows(
+        counts,
+        (
+            item
+            for tool in report.tools
+            if not tool.policy_failed
+            for item in tool.diagnostics
+            if diagnostic_baseline.is_baselineable(item)
+        ),
+    )
     compatibility = ComplexityBaselineResolver(report.root, provenance) if provenance is not None else None
     existing = (
         _base_findings(report, counts, changed_scope, base_analysis)
@@ -1112,17 +1121,12 @@ def _without_baselined_diagnostics(
         at_base = fingerprint is not None and existing[fingerprint] > 0
         if fingerprint is not None and at_base:
             existing[fingerprint] -= 1
-        budget = 0 if fingerprint is None else remaining.get(fingerprint, 0)
-        if budget < 1:
-            alternate = next((value for value in baseline_alternates(diagnostic) if remaining.get(value, 0) > 0), None)
-            if alternate is not None:
-                fingerprint, budget = alternate, remaining[alternate]
-        if budget < 1 and compatibility is not None:
-            fingerprint = compatibility.resolve(diagnostic)
-            budget = 0 if fingerprint is None else remaining.get(fingerprint, 0)
-        if budget < 1 or fingerprint is None:
+        row = rows.row_for(diagnostic, baseline_alternates)
+        if row is None and compatibility is not None:
+            row = compatibility.resolve(diagnostic)
+        if row is None or not rows.available(row):
             return not at_base
-        remaining[fingerprint] = budget - 1
+        rows.spend(row)
         return False
 
     def filter_tool(item: ToolReport) -> ToolReport:
