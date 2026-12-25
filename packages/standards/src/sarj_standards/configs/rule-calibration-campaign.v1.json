@@ -6736,6 +6736,14 @@
       "state": "pending",
       "evidence": "Run on every tracked Python file of three consumer repositories (6,997 files) and this repository (1,947 files): 23 findings (0, 0 and 23), all read: each is a synchronous test under pytest-asyncio auto mode whose entire body is an undecorated zero-argument inner coroutine executed by a bare asyncio.run call. Zero false positives; one Hypothesis-decorated test and packages without auto mode stayed silent. Applying the safe autofix across all 23 sites parses cleanly, leaves 0 findings on a second pass, and preserves test collection and behaviour.",
       "outcome": "Introduce at WARNING with a safe autofix. Evaluate error promotion after consumers are clean."
+    },
+    {
+      "task": "rule-audit/python/no-bare-mock-call-assertion",
+      "family": "python",
+      "ruleId": "no-bare-mock-call-assertion",
+      "state": "pending",
+      "evidence": "Run on every Python file of three consumer repositories (7,013 files) and this repository (1,961 files): 18 findings (9, 5 and 4; 0 here), all read: each is an argument-free assert_called_once or assert_awaited_once statement on a mock whose arguments the same test never reads. Zero false positives; statements whose mock has an assert_*_with call or a call_args, await_args or mock_calls read in the same test stayed silent. In a trial rewrite of four sites, run against six deliberate faults in the code under test, the argument assertions caught every fault the bare ones caught and two more (a wrong argument each).",
+      "outcome": "Introduce at WARNING without an autofix: the expected arguments are not derivable. Evaluate error promotion after consumers are clean."
     }
   ]
 }
