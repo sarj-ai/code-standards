@@ -6,7 +6,6 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
 from hashlib import sha256
-from itertools import chain
 import json
 from operator import itemgetter
 import os
@@ -559,21 +558,44 @@ def _required_text(entry: dict[str, object], key: str, index: int) -> str:
     return value
 
 
+def accepted_positions(
+    findings: Sequence[Diagnostic],
+    counts: Mapping[str, int],
+    *,
+    earlier: frozenset[int] = frozenset(),
+    own_rows: Callable[[Diagnostic], Iterable[str]],
+    alternates: Callable[[Diagnostic], Iterable[str]],
+) -> frozenset[int]:
+    remaining = Counter(counts)
+    accepted: set[int] = set()
+
+    def take(positions: Iterable[int], rows: Callable[[Diagnostic], Iterable[str]]) -> None:
+        for position in positions:
+            row = next((value for value in rows(findings[position]) if remaining[value] > 0), None)
+            if row is not None:
+                remaining[row] -= 1
+                accepted.add(position)
+
+    everything = frozenset(range(len(findings)))
+    take(sorted(everything), own_rows)
+    take(sorted(earlier - accepted), alternates)
+    take(sorted(everything - earlier - accepted), alternates)
+    return frozenset(accepted)
+
+
+def _own_row(finding: Diagnostic) -> tuple[str, ...]:
+    return () if finding.fingerprint is None else (finding.fingerprint,)
+
+
 def within_budget(
     diagnostics: Iterable[Diagnostic],
     budget: Budget,
     *,
     alternates: Callable[[Diagnostic], Iterable[str]] | None = None,
 ) -> tuple[Diagnostic, ...]:
-    remaining = dict(budget.counts)
-    retained: list[Diagnostic] = []
-    for item in diagnostics:
-        candidates = chain((item.fingerprint,), () if alternates is None else alternates(item))
-        fingerprint = next((value for value in candidates if value is not None and remaining.get(value, 0) > 0), None)
-        if fingerprint is not None:
-            retained.append(item)
-            remaining[fingerprint] -= 1
-    return tuple(retained)
+    findings = tuple(diagnostics)
+    accepted = accepted_positions(findings, budget.counts, own_rows=_own_row, alternates=alternates or _own_row)
+    return tuple(item for position, item in enumerate(findings) if position in accepted)
 
 
 def render(

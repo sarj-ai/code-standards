@@ -90,6 +90,21 @@ def test_position_only_changes_reuse_exact_provenance_budget(tmp_path: Path, own
     assert (tmp_path / "diagnostic-baseline.json").read_bytes() == subject.baseline
 
 
+def test_a_function_that_moves_to_the_former_lines_of_its_twin_leaves_the_twin_accepted(tmp_path: Path) -> None:
+    twins = _function("first") + _function("second")
+    height = len(_function().splitlines())
+    subject = _subject(tmp_path, "".join(f"X{index} = {index}\n" for index in range(height)) + twins)
+    _git(tmp_path, "add", "-A")
+    _git(tmp_path, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-qm", "adopt")
+    subject.target.write_text(twins, encoding="utf-8")
+    _git(tmp_path, "add", "app.py")
+
+    policy = api.Standards(tmp_path).analyze([str(subject.target)], staged=True, rules=_RULES)
+
+    assert policy.diagnostics == ()
+    assert policy.issues == ()
+
+
 def test_exact_legacy_fingerprint_is_required(tmp_path: Path) -> None:
     source = _function()
     subject = _subject(tmp_path, source)

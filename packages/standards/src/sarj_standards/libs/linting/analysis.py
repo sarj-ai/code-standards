@@ -104,6 +104,8 @@ _RULE_MEASURES: Final[Mapping[str, re.Pattern[str]]] = {
     "oxlint:max-statements": re.compile(r"has too many statements \((\d+)\)"),
     "oxlint:oxc/no-barrel-file": re.compile(r"^Barrel file detected, (\d+) modules are loaded"),
     "sarj-iac-lint:expression-complexity": re.compile(r" complexity (\d+) exceeds "),
+    "sarj-python-lint:no-unimplemented-test-double": re.compile(r"` stubs (\d+) methods with "),
+    "sarj-python-lint:no-wide-interface": re.compile(r"` declares (\d+) operations;"),
     "sarj-python-lint:pytest-test-size-budget": re.compile(r"` has (\d+) statements;"),
 }
 _FORMER_MESSAGES: Final[Mapping[str, str]] = {
