@@ -4212,7 +4212,7 @@
       "optionsSchemaSource": null
     },
     "iac:service-account-member": {
-      "sourceSha256": "3b3e54ec23a88ba7747bb2cf4d185a965ce3c0af6de2d9014f406b118094e8d4",
+      "sourceSha256": "cb0fc96a9a5b147189aa434c31537e16f2545a7ba0d37162b168d73122d40994",
       "examples": [
         {
           "expectedCount": 1,
