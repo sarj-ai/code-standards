@@ -36,6 +36,7 @@ REFUSED_MODULE: Final = (
     "change the plan; review and fix them by hand"
 )
 _DECLARATION_CODE: Final = "SARJ224"
+_GIT_STATUS_PREFIX_LENGTH: Final = len("XY ")
 
 
 class _Rule(Protocol):
@@ -371,6 +372,11 @@ def fix_baselined(
     transaction.assert_expected(root, ledger, original_ledger)
     if not plan.changes:
         return BaselineFixResult(0, 0, plan.refused_modules, plan.kept_declarations)
+    if scope.moves_blocks and (edited := _uncommitted(root, scope.compared)):
+        msg = (
+            f"rules that compare modules read the last commit; commit or undo these changes first: {', '.join(edited)}"
+        )
+        raise ValueError(msg)
 
     changed = [str(change.path) for change in plan.changes]
     compared = scope.compared if scope.moves_blocks else changed
@@ -450,6 +456,28 @@ def _declaration_scope(policy: Policy, rule: str, paths: Sequence[str], accepted
         [path for path in paths if Path(path).parent in modules],
         moves_blocks=True,
     )
+
+
+def _uncommitted(root: Path, paths: Sequence[str]) -> tuple[str, ...]:
+    from sarj_standards.libs.staged_git import isolated_environment  # ruff: ignore[import-outside-top-level] -- only a declaration move compares files with the last commit.
+
+    from .external import DEFAULT_EXECUTOR, process_request  # ruff: ignore[import-outside-top-level] -- only a declaration move compares files with the last commit.
+
+    if (git := shutil.which("git")) is None:
+        msg = "Git is required to compare Terraform files with the last commit"
+        raise ValueError(msg)
+    options = ("--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignored=matching")
+    status = DEFAULT_EXECUTOR.run(
+        process_request(
+            (git, "--no-optional-locks", "--literal-pathspecs", "status", *options, "--", *paths),
+            cwd=root,
+            environment=isolated_environment(),
+        )
+    )
+    if status.returncode:
+        msg = "Git could not compare the Terraform files with the last commit"
+        raise ValueError(msg)
+    return tuple(entry[_GIT_STATUS_PREFIX_LENGTH:] for entry in status.stdout.split("\0") if entry)
 
 
 def _held_lines(

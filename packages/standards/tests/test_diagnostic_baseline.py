@@ -143,7 +143,14 @@ def _accept_module(root: Path, files: Mapping[str, str], *, others: tuple[Diagno
     ledger = root / "diagnostic-baseline.json"
     ledger.write_text(_policy_baseline((*initial.diagnostics, *others)), encoding="utf-8")
     (root / MANIFEST_NAME).write_text(_manifest(ledger.name).render(), encoding="utf-8")
+    _commit(root)
     return root / "app"
+
+
+def _commit(root: Path) -> None:
+    identity = ("-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false")
+    subprocess.run(("git", "add", "--all"), cwd=root, check=True)
+    subprocess.run(("git", *identity, "commit", "--quiet", "--message", "module"), cwd=root, check=True)
 
 
 def _texts(module: Path) -> dict[str, str]:
@@ -188,6 +195,23 @@ def test_baseline_fix_keeps_declarations_of_a_file_with_an_accepted_finding_of_a
 
     assert "app/main.tf: variable zone: it or its file has another accepted finding" in capsys.readouterr().err
     assert _texts(module) == files
+
+
+def test_baseline_fix_moves_nothing_while_a_module_file_differs_from_the_last_commit(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    module = _accept_module(git_root, {"main.tf": _ZONE, "variables.tf": "", "other.tf": ""})
+    (module / "other.tf").write_text("locals {}\n", encoding="utf-8")
+    edited = _texts(module)
+    command = ["--root", str(git_root), "baseline", "fix", "--rule", _DECLARATIONS, "app"]
+
+    assert cli_main(command) == 2
+
+    assert "commit or undo these changes first: app/other.tf" in capsys.readouterr().err
+    assert _texts(module) == edited
+    _commit(git_root)
+    assert cli_main(command) == 0
+    assert _texts(module) == {"main.tf": "", "variables.tf": _ZONE, "other.tf": "locals {}\n"}
 
 
 def test_baseline_fix_undoes_a_move_that_brings_another_finding_to_a_file(git_root: Path) -> None:
