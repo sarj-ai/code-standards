@@ -1235,7 +1235,9 @@ def _keeps_a_person_approval(consumer: Consumer, pull: Mapping[str, object], run
         )
         for login in approvers
     ) and pull_approval.can_merge_without_a_new_base(
-        _github_text(endpoint, pull_approval.MERGE_STATE_PROJECTION, runner)
+        pull_approval.settled_merge_state(
+            lambda: _github_text(endpoint, pull_approval.MERGE_STATE_PROJECTION, runner), wait=time.sleep
+        )
     )
     if kept:
         progress(consumer, f"keeping {endpoint}: a person approved its head, and a rebuild would drop the approval")

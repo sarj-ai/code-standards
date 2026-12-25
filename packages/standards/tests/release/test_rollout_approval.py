@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, TypedDict, Unpack
 
 import pytest
 
-from sarj_standards.libs.release import rollout
+from sarj_standards.libs.release import pull_approval, rollout
 
 
 if TYPE_CHECKING:
@@ -109,7 +109,7 @@ def _reviews(*reviews: dict[str, str | None]) -> subprocess.CompletedProcess[str
     return subprocess.CompletedProcess((), 0, json.dumps(reviews), "")
 
 
-@pytest.mark.parametrize("merge_state", ["clean", "blocked", "unstable", "unknown"])
+@pytest.mark.parametrize("merge_state", ["clean", "blocked", "unstable"])
 def test_a_moved_base_keeps_the_pr_a_person_approved(merge_state: str) -> None:
     result = rollout.status_one(_CONSUMER, _VERSION, _GitHub(merge_state, _reviews(_review("COMMENTED"), _review())))
 
@@ -216,3 +216,20 @@ def test_a_login_cannot_change_the_permission_lookup() -> None:
     github = _GitHub("clean", _reviews(_review(author="a/b?c")), permissions={"a%2Fb%3Fc": _permission("write")})
 
     assert rollout.status_one(_CONSUMER, _VERSION, github).state is rollout.OutcomeState.PR_OPEN
+
+
+@pytest.mark.parametrize(
+    ("answers", "settled", "waits"),
+    [
+        (["clean"], "clean", 0),
+        (["unknown", "unknown", "behind"], "behind", 2),
+        (["unknown", "unknown", "unknown", "unknown"], "unknown", 3),
+    ],
+)
+def test_a_merge_state_github_still_computes_is_read_again(answers: list[str], settled: str, waits: int) -> None:
+    remaining = iter(answers)
+    waited: list[float] = []
+
+    assert pull_approval.settled_merge_state(lambda: f"{next(remaining)}\n", wait=waited.append) == settled
+    assert waited == [5.0] * waits
+    assert pull_approval.can_merge_without_a_new_base(settled) is (settled == "clean")
