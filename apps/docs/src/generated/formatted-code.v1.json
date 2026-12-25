@@ -3609,7 +3609,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-cloud-sql-encrypted-connections": {
-      "sourceSha256": "c555491b3871d2ad8a54c9f100905e6705560e49265aab1b5834b9ef71de25cd",
+      "sourceSha256": "42cc6340df75d99a43c6aba3601655dbea6c7bb755a73f54adcf9ccf3910dd9d",
       "examples": [
         {
           "expectedCount": 0,
