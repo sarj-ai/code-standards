@@ -8,15 +8,18 @@ import sys
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint._file_context import PythonFileContext
+from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
+    Fix,
     ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
+    TextEdit,
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._ast_index import import_statements
@@ -25,6 +28,7 @@ from sarj_python_lint.rules._domain_boundaries import NEW_TYPE_ORIGINS
 from sarj_python_lint.rules._nominal_project import NominalScope, nominal_constructor_names, nominal_factory_call
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
+from sarj_python_lint.rules._suppression_comments import scan_comments
 
 
 if TYPE_CHECKING:
@@ -53,6 +57,10 @@ _EXAMPLE = (
     'from typing import NewType\n\nUserId = NewType("UserId", str)\nOrgId = NewType("OrgId", str)\n\n'
     "def user_key(organization: OrgId) -> UserId:\n    return UserId(organization)\n"
 )
+_REWRAP_EXAMPLE = (
+    'from typing import NewType\n\nUserId = NewType("UserId", str)\n\n'
+    "def user_key(user: UserId) -> UserId:\n    return UserId(user)\n"
+)
 
 
 @final
@@ -68,11 +76,11 @@ class NoNominalRebrand(ProjectRule):
         ),
         remediation="Keep the declared nominal type, or validate and translate the value at the domain boundary.",
         category=RuleCategory.CORRECTNESS,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             "Checks direct declarations using typing.NewType or typing_extensions.NewType with supported builtin carriers, uuid.UUID or a same-module class. Both declarations must resolve in current or accessible first-party source.",
-            "Checks explicitly annotated parameters, locals and direct class fields. Type inference, re-exports, nested nominal declarations, inherited fields, unknown carriers and ambiguous bindings are outside the source proof.",
-            "Outside tests, also reports wrapping a value whose first-party parameter, field, local or call annotation already declares the same NewType, including through `Annotated` aliases; optional sources are left to SARJ782.",
+            "Reads the source type from first-party parameter, local, field and return annotations, including optional ones, or from a nested NewType call. A builtin conversion to the shared carrier, such as `str(value)`, does not hide the source type of a relabelled value. Unannotated third-party values, unknown carriers and ambiguous bindings are skipped.",
+            "Outside tests, also reports wrapping a value whose first-party parameter, field, local or call annotation already declares the same NewType, including through `Annotated` aliases; optional sources are left to SARJ782. The fix removes the wrap when the declaring annotation is in the same file the call holds no comment and it is not inside an f-string field.",
         ),
         examples={
             "organization-key-is-used-as-user-key": RuleExample(
@@ -82,6 +90,25 @@ class NoNominalRebrand(ProjectRule):
                 focus_path="app/identities.py",
                 expected_count=1,
                 public=True,
+            ),
+            "user-key-is-wrapped-again": RuleExample(
+                title="Pass an existing user key unchanged",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/identities.py": _REWRAP_EXAMPLE},
+                focus_path="app/identities.py",
+                expected_count=1,
+                public=True,
+                fixed_files={"app/identities.py": _REWRAP_EXAMPLE.replace("UserId(user)", "user")},
+                scenario="redundant-wrap",
+            ),
+            "existing-user-key-is-passed-through": RuleExample(
+                title="Return the user key that the caller already holds",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/identities.py": _REWRAP_EXAMPLE.replace("UserId(user)", "user")},
+                focus_path="app/identities.py",
+                expected_count=0,
+                public=True,
+                scenario="redundant-wrap",
             ),
             "user-key-is-created-from-raw-input": RuleExample(
                 title="Introduce a user key from its raw carrier",
@@ -109,11 +136,14 @@ class NoNominalRebrand(ProjectRule):
             if len(call.args) != 1 or call.keywords or context.suppressions.is_suppressed(call.lineno, self.code):
                 continue
             [value] = call.args
-            if not isinstance(value, ast.Name | ast.Attribute):
+            if not isinstance(value, ast.Name | ast.Attribute | ast.Call | ast.Await):
                 continue
             message = bindings.rebrand_message(call.func, value)
+            fixes: tuple[Fix, ...] = ()
             if message is None and not is_test_path(context.path):
                 message = bindings.rewrap_message(call.func, value)
+                if message is not None:
+                    fixes = _unwrap_fix(context, call, value)
             if message is None:
                 continue
             findings.append(
@@ -124,9 +154,57 @@ class NoNominalRebrand(ProjectRule):
                     self.code,
                     message,
                     severity=Severity.ERROR,
+                    fixes=fixes,
                 )
             )
         return findings
+
+
+def _unwrap_fix(context: PythonFileContext, call: ast.Call, value: ast.expr) -> tuple[Fix, ...]:
+    text = ast.get_source_segment(context.source, value)
+    end_line, end_col = call.end_lineno, call.end_col_offset
+    if text is None or end_line is None or end_col is None or value.lineno != value.end_lineno:
+        return ()
+    preceding = context.source_lines[call.lineno - 1].encode()[: call.col_offset].decode()
+    following = context.source_lines[end_line - 1].encode()[end_col:].decode()
+    if (
+        _joins_a_word(preceding[-1:])
+        or _joins_a_word(following[:1])
+        or _in_formatted_field(context, call)
+        or (
+            end_line > call.lineno
+            and any(call.lineno <= comment.line < end_line for comment in scan_comments(context.source))
+        )
+    ):
+        return ()
+    return (
+        Fix(
+            "Pass the value unchanged",
+            AutofixPolicy.SAFE,
+            python_source_hash(context.source),
+            (
+                TextEdit(
+                    call.lineno,
+                    call.col_offset + 1,
+                    end_line,
+                    end_col + 1,
+                    f"({text})" if isinstance(value, ast.Await) else text,
+                ),
+            ),
+        ),
+    )
+
+
+def _in_formatted_field(context: PythonFileContext, node: ast.AST) -> bool:
+    while (parent := context.parents.get(node)) is not None and not isinstance(parent, ast.stmt):
+        if isinstance(parent, ast.FormattedValue | ast.Interpolation):
+            return True
+        node = parent
+    return False
+
+
+def _joins_a_word(character: str) -> bool:
+    return character == "_" or character.isalnum()
 
 
 @dataclass(frozen=True, slots=True)
@@ -270,24 +348,46 @@ class _NominalBindings:
                     return True
         return False
 
-    def rebrand_message(self, constructor: ast.expr, value: ast.Name | ast.Attribute) -> str | None:
-        if not self._possible_constructor(constructor):
+    def rebrand_message(self, constructor: ast.expr, value: ast.expr) -> str | None:
+        if (target := self._constructor_brand(constructor)) is None:
             return None
-        target = self.brand(constructor, constructor, runtime=True)
-        if target is None or (source := self.annotation_brand(value)) is None:
-            return None
-        if source.declaration is target.declaration or source.carrier != target.carrier:
+        match value:
+            case ast.Call(func=ast.Name(id=name) as cast, args=[inner], keywords=[]) if (
+                target.carrier == f"builtins.{name}" and self.origins.builtin(cast, name, cast)
+            ):
+                source = self._source_brand(inner)
+            case _:
+                source = self._source_brand(value)
+        if source is None or source.carrier != target.carrier or _same_declaration(source, target):
             return None
         return (
             f"`{target.declaration.id}` would relabel a `{source.declaration.id}` value. "
             "Validate and translate it at the domain boundary."
         )
 
-    def rewrap_message(self, constructor: ast.expr, value: ast.Name | ast.Attribute) -> str | None:
+    def _source_brand(self, value: ast.expr) -> _Brand | None:
+        declared = (
+            self.annotation_brand(value)
+            if isinstance(value, ast.Name | ast.Attribute)
+            else self._constructed_brand(value)
+        )
+        return declared or self._sources.possible_brand(value)
+
+    def _constructed_brand(self, value: ast.expr) -> _Brand | None:
+        return self._constructor_brand(value.func) if isinstance(value, ast.Call) else None
+
+    def _constructor_brand(self, constructor: ast.expr) -> _Brand | None:
         if not self._possible_constructor(constructor):
             return None
-        target = self.brand(constructor, constructor, runtime=True)
-        if target is None or not self._sources.carries(value, target.declaration):
+        return self.brand(constructor, constructor, runtime=True)
+
+    def rewrap_message(self, constructor: ast.expr, value: ast.expr) -> str | None:
+        if (target := self._constructor_brand(constructor)) is None:
+            return None
+        constructed = self._constructed_brand(value)
+        if not (constructed is not None and _same_declaration(constructed, target)) and not self._sources.carries(
+            value, target.declaration
+        ):
             return None
         return f"`{ast.unparse(value)}` is already a `{target.declaration.id}`; pass it unchanged."
 
@@ -394,7 +494,9 @@ class _NominalBindings:
         if isinstance(value, ast.Name):
             binding = self.origins.provenance.runtime_binding(value.id, value)
             if isinstance(binding, ast.arg):
-                return binding.annotation
+                arguments = self.context.parents.get(binding)
+                unpacked = isinstance(arguments, ast.arguments) and binding in {arguments.vararg, arguments.kwarg}
+                return None if unpacked else binding.annotation
             declaration = self.context.parents.get(binding) if binding is not None else None
             return declaration.annotation if isinstance(declaration, ast.AnnAssign) else None
         if not isinstance(value.value, ast.Name):
@@ -442,6 +544,14 @@ class _NominalBindings:
         ):
             return True
         return self.origins.qualified(target, target) in _SAFE_INSTANCE_DECORATORS
+
+
+def _same_declaration(source: _Brand, target: _Brand) -> bool:
+    return (source.declaration_path, source.declaration.id, source.declaration.lineno) == (
+        target.declaration_path,
+        target.declaration.id,
+        target.declaration.lineno,
+    )
 
 
 def _declared_brand(origins: AnnotationOrigins, binding: ast.Name, declaration_path: Path) -> _Brand | None:
