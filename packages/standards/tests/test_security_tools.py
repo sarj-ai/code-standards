@@ -102,7 +102,11 @@ def _analyze(root: Path, path: Path, run: LegacyProcessFake, *capabilities: str)
 
 @pytest.mark.parametrize(
     ("audit", "severity"),
-    [("unpinned-uses", Severity.ERROR), ("template-injection", Severity.ERROR), ("dangerous-triggers", Severity.WARNING)],
+    [
+        ("unpinned-uses", Severity.ERROR),
+        ("excessive-permissions", Severity.ERROR),
+        ("dangerous-triggers", Severity.WARNING),
+    ],
 )
 def test_zizmor_blocks_only_calibrated_audits(tmp_path: Path, audit: str, severity: Severity) -> None:
     path = _write(tmp_path / "workflow.yml", "on: push\n")
