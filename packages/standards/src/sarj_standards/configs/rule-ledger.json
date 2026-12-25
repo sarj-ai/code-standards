@@ -646,6 +646,7 @@
       "no-nested-next-dynamic",
       "no-non-exhaustive-union-branch",
       "no-none-passthrough-parameter",
+      "no-null-and-undefined-comparison",
       "no-nullable-dependency-fallback",
       "no-numeric-search-param-coercion",
       "no-offset-pagination",

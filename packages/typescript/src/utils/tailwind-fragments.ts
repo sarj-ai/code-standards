@@ -33,7 +33,7 @@ export function isClassFnCall(node: ESTree.CallExpression): boolean {
 
 export function isNestedInsideClassContext(node: ESTree.CallExpression): boolean {
   let current: Node | null | undefined = node.parent;
-  while (current !== null && current !== undefined) {
+  while (current != null) {
     const inClassNameAttr =
       current.type === "JSXAttribute" &&
       current.name.type === "JSXIdentifier" &&
@@ -99,7 +99,7 @@ function collectInto(
   objectKeys: boolean,
   out: ClassFragment[],
 ): void {
-  if (rawNode === null || rawNode === undefined) return;
+  if (rawNode == null) return;
   const node = unwrapExpression(rawNode);
   switch (node.type) {
     case "JSXExpressionContainer":
@@ -159,7 +159,7 @@ function collectTemplateFragments(
 ): void {
   if (node.expressions.length === 0) {
     const cooked = node.quasis[0]?.value.cooked;
-    if (cooked !== undefined && cooked !== null) out.push({ node, value: cooked });
+    if (cooked != null) out.push({ node, value: cooked });
     return;
   }
   for (const quasi of node.quasis) {

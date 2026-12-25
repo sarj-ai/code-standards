@@ -669,7 +669,7 @@ export function nullTolerantAst<Ast>(file: TsrsFile): Ast {
     for (const [key, value] of Object.entries(file.ast)) {
       if (key.startsWith("is") && typeof value === "function") {
         const guard = value as (node: unknown) => boolean;
-        guards[key] = (node: unknown) => node !== undefined && node !== null && guard(node);
+        guards[key] = (node: unknown) => node != null && guard(node);
       }
     }
     wrapped = guards;

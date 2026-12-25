@@ -104,6 +104,7 @@ import { NO_NEGATIVE_ONLY_HTTP_STATUS_ASSERTION_DOCUMENTATION } from "./no-negat
 import { NO_NESTED_NEXT_DYNAMIC_DOCUMENTATION } from "./no-nested-next-dynamic.js";
 import { NO_NON_EXHAUSTIVE_UNION_BRANCH_DOCUMENTATION } from "./no-non-exhaustive-union-branch.js";
 import { NO_NONE_PASSTHROUGH_PARAMETER_DOCUMENTATION } from "./no-none-passthrough-parameter.js";
+import { NO_NULL_AND_UNDEFINED_COMPARISON_DOCUMENTATION } from "./no-null-and-undefined-comparison.js";
 import { NO_NULLABLE_DEPENDENCY_FALLBACK_DOCUMENTATION } from "./no-nullable-dependency-fallback.js";
 import { NO_NUMERIC_SEARCH_PARAM_COERCION_DOCUMENTATION } from "./no-numeric-search-param-coercion.js";
 import { NO_OFFSET_PAGINATION_DOCUMENTATION } from "./no-offset-pagination.js";
@@ -413,6 +414,7 @@ export const RULE_DOCUMENTATION = {
   "no-nested-next-dynamic": NO_NESTED_NEXT_DYNAMIC_DOCUMENTATION,
   "no-non-exhaustive-union-branch": NO_NON_EXHAUSTIVE_UNION_BRANCH_DOCUMENTATION,
   "no-none-passthrough-parameter": NO_NONE_PASSTHROUGH_PARAMETER_DOCUMENTATION,
+  "no-null-and-undefined-comparison": NO_NULL_AND_UNDEFINED_COMPARISON_DOCUMENTATION,
   "no-nullable-dependency-fallback": NO_NULLABLE_DEPENDENCY_FALLBACK_DOCUMENTATION,
   "no-numeric-search-param-coercion": NO_NUMERIC_SEARCH_PARAM_COERCION_DOCUMENTATION,
   "no-offset-pagination": NO_OFFSET_PAGINATION_DOCUMENTATION,

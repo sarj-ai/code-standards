@@ -356,7 +356,7 @@ function isStaticStringMapEntriesNode(node: Node, source: SourceCode, seen: Set<
     const tuple = unwrapExpression(entry);
     if (tuple.type !== "ArrayExpression" || tuple.elements.length !== 2) return false;
     const [key] = tuple.elements;
-    return key !== null && key !== undefined && key.type !== "SpreadElement" && isNonEmptyStaticString(key);
+    return key != null && key.type !== "SpreadElement" && isNonEmptyStaticString(key);
   });
 }
 
@@ -537,7 +537,7 @@ function hasBuiltinErrorAnnotation(variable: TsVariable, source: SourceCode): bo
   if (def === undefined || extra !== undefined) return false;
   const nameNode = def.name as (Identifier & { typeAnnotation?: ESTree.TSTypeAnnotation | null }) | null | undefined;
   const annotation = nameNode?.typeAnnotation;
-  if (annotation === undefined || annotation === null) return false;
+  if (annotation == null) return false;
   return isBuiltinErrorTypeNode(annotation.typeAnnotation, shadowedBuiltinErrors(source));
 }
 

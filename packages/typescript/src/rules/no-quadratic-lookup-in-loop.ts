@@ -147,8 +147,7 @@ function isUnshadowedGlobal(node: Node, name: string, sourceCode: Readonly<Sourc
 
 function isInsideNode(child: Node, container: Node | null | undefined): boolean {
   return (
-    container !== null &&
-    container !== undefined &&
+    container != null &&
     container.range[0] <= child.range[0] &&
     child.range[1] <= container.range[1]
   );

@@ -148,7 +148,7 @@ function awaitedCallee(statement: Node): Node | null {
     const declarator = statement.declarations.at(-1);
     if (declarator !== undefined && !patternAwaits(declarator.id)) expression = declarator.init;
   }
-  const awaited = expression === null || expression === undefined ? null : unwrapExpression(expression);
+  const awaited = expression == null ? null : unwrapExpression(expression);
   if (awaited?.type !== "AwaitExpression") return null;
   const call = unwrapExpression(awaited.argument);
   return call.type === "CallExpression" && !call.optional ? unwrapExpression(call.callee) : null;

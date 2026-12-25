@@ -67,7 +67,7 @@ function reportOpenRecords(
   visitorKeys: VisitorKeys,
   report: (candidate: Node) => boolean,
 ): void {
-  if (node === null || node === undefined || report(node)) return;
+  if (node == null || report(node)) return;
   forEachAstChild(node, visitorKeys, (child) => {
     reportOpenRecords(child, visitorKeys, report);
   });

@@ -1036,6 +1036,9 @@
     "@sarj/no-ambient-locale-format": {
       "level": "warn"
     },
+    "@sarj/no-null-and-undefined-comparison": {
+      "level": "warn"
+    },
     "@sarj/no-overlapping-state-reset-timer": {
       "level": "error"
     },

@@ -511,7 +511,7 @@ export default defineRule({
         if (excess === null) return;
         candidates.forEach(({ node }, i) => {
           const fields = excess[i];
-          if (fields !== null && fields !== undefined) context.report({ node, messageId: "excess", data: { fields } });
+          if (fields != null) context.report({ node, messageId: "excess", data: { fields } });
         });
       },
     };

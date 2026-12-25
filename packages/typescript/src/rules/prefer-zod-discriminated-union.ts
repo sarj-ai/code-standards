@@ -73,7 +73,7 @@ function moduleScope(module: RelativeModule, depth: number): Scope {
 function exportedValue(path: string, name: string, depth: number): Located | undefined {
   const module = depth > MAX_DEPTH ? null : relativeModule(path);
   const local = module?.exports.get(name);
-  if (module === null || module === undefined || local === undefined) return undefined;
+  if (module == null || local === undefined) return undefined;
   return typeof local === "string" ? localValue(module, local, depth) : exportedValue(local.path, local.imported, depth + 1);
 }
 

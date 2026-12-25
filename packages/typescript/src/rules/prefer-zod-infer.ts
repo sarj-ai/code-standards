@@ -28,7 +28,7 @@ const NAME = "prefer-zod-infer";
 
 /** Absent optional AST field: undefined in TS-ESTree, null in Oxlint. */
 function absent(value: unknown) {
-  return value === undefined || value === null;
+  return value == null;
 }
 
 /** Chained methods that preserve a schema's inferred shape. */

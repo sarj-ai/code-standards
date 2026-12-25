@@ -82,7 +82,7 @@ export default defineRule({
         if (results === null) return;
         candidates.forEach((candidate, i) => {
           const missing = results[i];
-          if (missing === null || missing === undefined) return;
+          if (missing == null) return;
           context.report({
             node: candidate.node,
             messageId: "nonExhaustiveBranch",
