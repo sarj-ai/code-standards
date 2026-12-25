@@ -52,7 +52,16 @@ _GIT_FIELD_COUNT: Final = 3
 _HEX_DIGITS: Final = frozenset("0123456789abcdef")
 _TERRAFORM_SUFFIXES: Final = (".tf", ".tf.json", ".tfvars", ".tfvars.json")
 _TEST_SUFFIXES: Final = (".tftest.hcl", ".tftest.json")
-_OTHER_CALLER_SUFFIXES: Final = ("terragrunt.hcl", "terragrunt.hcl.json", ".tofu", ".tofu.json")
+_OTHER_CALLER_SUFFIXES: Final = (
+    "terragrunt.hcl",
+    "terragrunt.hcl.json",
+    ".tofu",
+    ".tofu.json",
+    ".tfcomponent.hcl",
+    ".tfcomponent.json",
+    ".tfstack.hcl",
+    ".tfstack.json",
+)
 _DISK_CACHE_SCHEMA: Final = 1
 _DISK_CACHE_NAME: Final = "iac-module-outputs-v1.json"
 _MAX_CACHE_ENTRIES: Final = 32

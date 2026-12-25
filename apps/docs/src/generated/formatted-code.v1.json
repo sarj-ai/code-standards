@@ -3046,7 +3046,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-unused-module-default": {
-      "sourceSha256": "729e38b6b6b13ab3763df6c9373fa19d60099ccb8c08bcf38828665a2194f3c5",
+      "sourceSha256": "e0ec1805a898aea01d8504d125a5696af8269239f157c7dc63f84cea8b4ce4d7",
       "examples": [
         {
           "expectedCount": 1,

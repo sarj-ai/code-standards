@@ -60,12 +60,12 @@ class NoUnusedModuleDefault(Rule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             "Uses the complete selected Git HEAD/index module graph, including unchanged callers. Only modules that a module block in the repository calls by relative path are checked; roots with a backend are not. A called module that is also applied on its own without a backend block needs a reasoned suppression.",
-            "Terragrunt files and OpenTofu's .tofu files are not read as callers. The automatic fix does nothing in a repository that has them.",
+            "Terragrunt files, Terraform Stacks and OpenTofu's .tofu files are not read as callers. The automatic fix does nothing in a repository that has them. Files that Git ignores are not read either.",
             "Callers in other repositories are not visible. A module published for them needs a reasoned suppression.",
             "Inputs with nullable = false are skipped: a caller that passes null gets the default.",
             "Terraform override files and arguments without a declaration make the graph incomplete: the run reports that instead of findings.",
             "Modules that a *.tftest.hcl or *.tftest.json file may run are skipped: a test may rely on the default.",
-            "The automatic fix deletes a default that fits on one line. It leaves the edit to the author when a comment or the description talks about a default or an optional value, when the variable has a comment inside or nothing but the default, when a null default marks a map of objects as optional, and in modules that configure a provider, hold tfvars files, read their own source, run a provisioner or are generated.",
+            "The automatic fix deletes a default that fits on one line. It leaves the edit to the author when a comment or the description talks about a default or an optional value, when the variable has a comment inside or nothing but the default, when another rule would then report the module, and in modules that configure a provider, hold tfvars files, read their own source, run a provisioner or are generated.",
         ),
         examples={
             "every-caller-sets-it": RuleExample(

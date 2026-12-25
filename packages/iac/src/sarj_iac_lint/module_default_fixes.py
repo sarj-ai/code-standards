@@ -1,3 +1,4 @@
+from collections import Counter
 from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, Final
@@ -6,9 +7,11 @@ from sarj_rule_contracts import TextEdit, apply_edits
 
 from sarj_iac_lint._hcl import comment_locations, physical_lines, tokens
 from sarj_iac_lint.declaration_fixes import observes_source
+from sarj_iac_lint.rules import REGISTRY
 from sarj_iac_lint.rules.no_restated_comment import has_generated_header
 from sarj_iac_lint.rules.no_unused_module_default import unused_module_defaults
-from sarj_iac_lint.terraform import is_terraform, terraform_blocks
+from sarj_iac_lint.session_rules import SESSION_RULES
+from sarj_iac_lint.terraform import TerraformSession, is_terraform, terraform_blocks
 
 
 if TYPE_CHECKING:
@@ -24,7 +27,6 @@ _STATES_THE_DEFAULT: Final = re.compile(r"\b(?:default|omit|optional|unset|fall(
 _COMMENT_LINE: Final = re.compile(r"\s*(?:#|//)")
 _ASSIGNMENT: Final = re.compile(r"(?P<name>[ \t]*[\w-]+)(?P<space>[ \t]*)=(?P<value>[^\r\n]*)(?:\r?\n)")
 _HEREDOC: Final = re.compile(r"[ \t]*<<-?([\w-]+)[ \t]*")
-_MAP_OF_OBJECTS: Final = ("map", "(", "object")
 _VALUE_FILES: Final = (".tfvars", ".tfvars.json")
 
 
@@ -42,9 +44,8 @@ def remove_unused_defaults(
     for path in sorted({path for path, _ in names} & set(selected)):
         if not _editable_module(root, path, sources):
             continue
-        source = sources[path]
-        fixed = _without_defaults(source, path, {name for owner, name in names if owner == path})
-        if fixed != source:
+        fixed = _quiet_fix(root, path, {**sources, **changes}, sorted(name for owner, name in names if owner == path))
+        if fixed != sources[path]:
             changes[path] = fixed
     return changes
 
@@ -85,6 +86,35 @@ def _has_unlisted_files(root: Path, path: PurePosixPath, sources: Mapping[PurePo
     )
 
 
+def _quiet_fix(root: Path, path: PurePosixPath, sources: Mapping[PurePosixPath, str], names: Sequence[str]) -> str:
+    source = sources[path]
+    module = {
+        root / member: text for member, text in sources.items() if member.parent == path.parent and is_terraform(member)
+    }
+    fixed = _without_defaults(source, path, names)
+    if fixed == source or not (_findings({**module, root / path: fixed}) - (before := _findings(module))):
+        return fixed
+    kept: list[str] = []
+    for name in names:
+        if not _findings({**module, root / path: _without_defaults(source, path, [*kept, name])}) - before:
+            kept.append(name)
+    return _without_defaults(source, path, kept)
+
+
+def _findings(module: Mapping[Path, str]) -> Counter[tuple[str, Path, str]]:
+    session = TerraformSession(module)
+    rules = [
+        session_rule(session=session) if (session_rule := SESSION_RULES.get(name)) is not None else rule()
+        for name, rule in REGISTRY.items()
+    ]
+    return Counter(
+        (finding.code, path, finding.message)
+        for path, text in module.items()
+        for rule in rules
+        for finding in rule.check(path, text)
+    )
+
+
 def _without_defaults(source: str, path: PurePosixPath, names: Collection[str]) -> str:
     lines = physical_lines(source, keepends=True)
     commented = {line for line, _column in comment_locations(source)}
@@ -95,19 +125,9 @@ def _without_defaults(source: str, path: PurePosixPath, names: Collection[str]) 
             for block in terraform_blocks(path, source)
             if block.type == "variable" and block.labels[0] in names
             if len(block.attributes) > 1 and commented.isdisjoint(range(block.line, block.end_line + 1))
-            if not _explains_the_default(block, lines) and not _marks_an_optional_map(block)
+            if not _explains_the_default(block, lines)
             for edit in _default_edits(block, lines)
         ],
-    )
-
-
-def _marks_an_optional_map(block: Block) -> bool:
-    kind, default = block.attribute("type"), block.attribute("default")
-    return (
-        kind is not None
-        and default is not None
-        and tokens(default.value) == ("null",)
-        and tokens(kind.value)[: len(_MAP_OF_OBJECTS)] == _MAP_OF_OBJECTS
     )
 
 
@@ -177,6 +197,8 @@ def _aligned_end(attribute: Attribute, value: str, lines: Sequence[str]) -> int 
 def _explains_the_default(block: Block, lines: Sequence[str]) -> bool:
     description = block.attribute("description")
     first = block.line - 1
+    if first > 1 and not lines[first - 1].strip():
+        first -= 1
     if first > 0 and lines[first - 1].rstrip().endswith("*/"):
         return True
     while first > 0 and _COMMENT_LINE.match(lines[first - 1]) is not None:

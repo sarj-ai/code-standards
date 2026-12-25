@@ -107,7 +107,7 @@ def test_a_tracked_caller_missing_on_disk_keeps_the_default(repository: Path, *,
     assert autofix.fix_paths(repository, (str(repository / "child/variables.tf"),), staged=staged) == ()
 
 
-@pytest.mark.parametrize("name", ["terragrunt.hcl", "main.tofu"])
+@pytest.mark.parametrize("name", ["terragrunt.hcl", "main.tofu", "main.tfcomponent.hcl"])
 def test_callers_of_other_tools_keep_the_default(repository: Path, name: str) -> None:
     (repository / name).write_text("")
     assert autofix.fix_paths(repository, (str(repository / "child/variables.tf"),), staged=True) == ()

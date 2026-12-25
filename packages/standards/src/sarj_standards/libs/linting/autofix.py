@@ -708,7 +708,7 @@ def _module_default_changes(
         members = {
             folder / name: (folder / name).read_bytes() for folder, names in directories.items() for name in names
         }
-    except OSError, ValueError, subprocess.SubprocessError:
+    except OSError, RecursionError, ValueError, subprocess.SubprocessError:
         return module
     for relative, source in fixes.items():
         change = changes[root / relative]
