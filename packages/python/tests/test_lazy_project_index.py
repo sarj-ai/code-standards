@@ -239,6 +239,22 @@ def test_project_index_build_loads_unrelated_sources_lazily(tmp_path: Path) -> N
     assert "class Unrelated" in restored_unrelated.source
 
 
+def test_a_staged_file_sees_callers_in_a_repository_over_50_mb(tmp_path: Path) -> None:
+    _write_project(
+        tmp_path,
+        {
+            "app/greeting.py": "def _greet(name, tone='kind'):\n    return name, tone\n\n\n_greet('Sara', 'dry')\n",
+            "tests/test_greeting.py": "from app.greeting import _greet\n\n_greet('Omar')\n",
+        },
+    )
+    filler = tmp_path / "filler"
+    filler.mkdir()
+    for index in range(100):
+        with (filler / f"part_{index}.py").open("wb") as sparse:
+            sparse.truncate(500_000)
+    assert analyze(["no-unused-private-default"], [tmp_path / "app/greeting.py"]) == []
+
+
 def test_scoped_subclass_and_consumer_queries_skip_unrelated_units(tmp_path: Path) -> None:
     files: dict[str, str] = {
         "app/__init__.py": "",
