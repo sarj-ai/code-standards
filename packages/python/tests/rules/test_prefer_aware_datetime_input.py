@@ -1,9 +1,13 @@
+from dataclasses import replace
 from pathlib import Path
 
+import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
-from sarj_python_lint.rule_base import Severity
+from sarj_python_lint._fixes import apply_fixes
+from sarj_python_lint.autofix import fix_source
+from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules.prefer_aware_datetime_input import PreferAwareDatetimeInput
 
 
@@ -381,3 +385,87 @@ def test_skips_dependencies_declared_through_aliases_and_ends_on_recursive_ones(
         ),
     }
     assert _analyze(tmp_path, files) == ["routes.py:19"]
+
+
+def test_reports_endpoints_registered_with_add_api_route(tmp_path: Path) -> None:
+    files = {
+        "app/__init__.py": "",
+        "app/routes.py": (
+            "from datetime import datetime\n\n"
+            "from fastapi import APIRouter\n\n\n"
+            "class Calls:\n"
+            "    def __init__(self) -> None:\n"
+            "        self.router = APIRouter()\n"
+            '        self.router.add_api_route("/calls", self.list_calls, methods=["GET"])\n'
+            '        self.router.add_api_route("/old", endpoint=old_calls)\n\n'
+            "    async def list_calls(self, since: datetime) -> None: ...\n\n"
+            "    async def window(self, since: datetime) -> None: ...\n\n\n"
+            "async def old_calls(until: datetime) -> None: ...\n"
+        ),
+    }
+    assert _analyze(tmp_path, files) == ["routes.py:12", "routes.py:17"]
+
+
+_ROUTE = '\nrouter = APIRouter()\n\n\n@router.get("/jobs")\nasync def jobs(at: {annotation}) -> None: ...\n'
+
+
+@pytest.mark.parametrize(
+    ("imports", "fixed_imports", "annotation", "fixed"),
+    [
+        (
+            "from pydantic import BaseModel",
+            "from pydantic import AwareDatetime, BaseModel",
+            "datetime | None",
+            "AwareDatetime | None",
+        ),
+        (
+            "from pydantic import AwareDatetime as Instant",
+            "from pydantic import AwareDatetime as Instant",
+            "list[datetime]",
+            "list[Instant]",
+        ),
+        (
+            "import pydantic",
+            "import pydantic",
+            "Annotated[datetime, Query()]",
+            "Annotated[pydantic.AwareDatetime, Query()]",
+        ),
+    ],
+)
+def test_suggests_the_aware_type_once(
+    tmp_path: Path, imports: str, fixed_imports: str, annotation: str, fixed: str
+) -> None:
+    header = "from datetime import datetime\nfrom typing import Annotated\nfrom fastapi import APIRouter, Query\n"
+    source = f"{header}{imports}\n{_ROUTE.format(annotation=annotation)}"
+    path = tmp_path / "routes.py"
+    path.write_text(source)
+    [diagnostic] = analyze([PreferAwareDatetimeInput.id], [path])
+    [fix] = diagnostic.fixes
+    assert fix.safety is AutofixPolicy.SUGGESTION
+    repaired = apply_fixes(source, (replace(fix, safety=AutofixPolicy.SAFE),))
+    assert repaired == f"{header}{fixed_imports}\n{_ROUTE.format(annotation=fixed)}"
+    path.write_text(repaired)
+    assert analyze([PreferAwareDatetimeInput.id], [path]) == []
+    assert fix_source(path, source, rule_ids=[PreferAwareDatetimeInput.id]) == source
+
+
+@pytest.mark.parametrize(
+    ("imports", "annotation"),
+    [
+        ("", "datetime"),
+        ("from pydantic import AfterValidator", "Annotated[datetime, AfterValidator(abs)]"),
+        ("from pydantic import BaseModel", "dict[datetime, datetime]"),
+        ("from pydantic import BaseModel", "'datetime'"),
+        ("from pydantic import BaseModel\nAwareDatetime = str", "datetime"),
+        ("from pydantic import BaseModel\ntype Moment = datetime", "Moment"),
+    ],
+    ids=["no-pydantic-import", "validator", "two-datetimes", "quoted", "name-taken", "alias"],
+)
+def test_reports_without_a_suggestion_when_the_rewrite_is_unclear(
+    tmp_path: Path, imports: str, annotation: str
+) -> None:
+    header = "from datetime import datetime\nfrom typing import Annotated\nfrom fastapi import APIRouter\n"
+    path = tmp_path / "routes.py"
+    path.write_text(f"{header}{imports}\n{_ROUTE.format(annotation=annotation)}")
+    [diagnostic] = analyze([PreferAwareDatetimeInput.id], [path])
+    assert diagnostic.fixes == ()

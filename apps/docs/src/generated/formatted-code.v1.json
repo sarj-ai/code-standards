@@ -33584,7 +33584,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-aware-datetime-input": {
-      "sourceSha256": "c63ae72ea0d1cfd7c0780e91c86d25bb0711890a18af78fc4a24d424ad1b4885",
+      "sourceSha256": "1ab254b3b26be3a83015ee314399ad1df3e93f1d33282aae7b1157df5223b909",
       "examples": [
         {
           "expectedCount": 0,

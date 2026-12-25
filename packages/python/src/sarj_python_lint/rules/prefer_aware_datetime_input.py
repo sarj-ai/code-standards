@@ -6,13 +6,16 @@ from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
     ExampleOutcome,
+    Fix,
     ProjectRule,
     RuleCategory,
     RuleDocumentation,
     RuleExample,
     Severity,
+    TextEdit,
 )
 from sarj_python_lint.rules import _annotation_semantics
+from sarj_python_lint.rules._abc_import_edit import missing_from_import
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._declared_contracts import (
@@ -23,6 +26,7 @@ from sarj_python_lint.rules._declared_contracts import (
 )
 from sarj_python_lint.rules._model_scope import parse_annotation, union_members
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._scalar_rewrites import annotation_fix
 
 
 if TYPE_CHECKING:
@@ -128,11 +132,12 @@ class PreferAwareDatetimeInput(ProjectRule):
             "deliberate wall-clock value paired with a separate time zone."
         ),
         category=RuleCategory.CORRECTNESS,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SUGGESTION,
         limitations=(
             (
                 "Checks functions decorated with `<router>.get/post/put/patch/delete/head/options/api_route` "
-                "called with a path. Reports a parameter whose annotation (through Optional, unions, `Annotated`, "
+                "called with a path, and functions or methods of the same module registered by name through "
+                "`add_api_route`. Reports a parameter whose annotation (through Optional, unions, `Annotated`, "
                 "type aliases and list, tuple, set, Sequence, dict or Mapping items) includes `datetime.datetime`, "
                 "and the fields of each Pydantic model the route takes, alone or in such a collection, recursing "
                 "up to three levels into fields typed the same way. A field is reported at its deepest declaration "
@@ -147,6 +152,11 @@ class PreferAwareDatetimeInput(ProjectRule):
                 "class, or a datetime annotated with `BeforeValidator`, `WrapValidator` or `PlainValidator`, is skipped, since "
                 "that validator may attach or require a time zone before parsing. An `after` validator is trusted "
                 "only when its first-party function calls `.replace(tzinfo=...)` with a zone."
+            ),
+            (
+                "A suggestion, never applied by a bulk fix, writes `AwareDatetime` where the reported annotation names "
+                "`datetime` once and carries no validator. The module must already import from Pydantic. Check first "
+                "that every client sends an offset."
             ),
         ),
         examples={
@@ -174,10 +184,11 @@ class PreferAwareDatetimeInput(ProjectRule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.tree is None or context.generated or is_test_path(context.path):
             return []
+        registered = _registered_endpoints(context)
         routes = [
             function
             for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
-            if any(_route_decorator(decorator) for decorator in function.decorator_list)
+            if function.name in registered or any(_route_decorator(decorator) for decorator in function.decorator_list)
         ]
         if not routes:
             return []
@@ -192,11 +203,70 @@ class PreferAwareDatetimeInput(ProjectRule):
         ordered = sorted(findings, key=lambda node: (node.lineno, node.col_offset))
         return [
             Diagnostic(
-                context.path, node.lineno, node.col_offset + 1, self.code, findings[node], severity=Severity.ERROR
+                context.path,
+                node.lineno,
+                node.col_offset + 1,
+                self.code,
+                findings[node],
+                severity=Severity.ERROR,
+                fixes=_aware_fix(node, context),
             )
             for node in ordered
             if not context.suppressions.is_suppressed(node.lineno, self.code)
         ]
+
+
+def _aware_fix(node: ast.arg | ast.AnnAssign, context: PythonFileContext) -> tuple[Fix, ...]:
+    if node.annotation is None or (name := _aware_name(node, context)) is None:
+        return ()
+    nodes = list(walk_ast(node.annotation))
+    naive = [
+        item
+        for item in nodes
+        if isinstance(item, ast.Name | ast.Attribute)
+        and context.imports.resolves(item, sources=_DATETIME, symbol="datetime")
+    ]
+    if len(naive) != 1 or any(
+        isinstance(item, ast.Call) and (terminal_name(item.func) or "").endswith("Validator") for item in nodes
+    ):
+        return ()
+    title = "Use AwareDatetime once you have confirmed every client sends an offset"
+    return annotation_fix(naive[0], name.text, name.imports, context, title)
+
+
+class _AwareName(NamedTuple):
+    text: str
+    imports: tuple[TextEdit, ...] = ()
+
+
+def _aware_name(node: ast.arg | ast.AnnAssign, context: PythonFileContext) -> _AwareName | None:
+    for statement in () if context.tree is None else context.tree.body:
+        if not isinstance(statement, ast.Import | ast.ImportFrom) or statement.lineno >= node.lineno:
+            continue
+        for alias in statement.names:
+            text = alias.asname or alias.name
+            if isinstance(statement, ast.Import):
+                text = f"{text}.AwareDatetime"
+            if context.imports.resolves(
+                ast.parse(text, mode="eval").body, sources=frozenset({"pydantic"}), symbol="AwareDatetime"
+            ):
+                return _AwareName(text)
+    edit = missing_from_import("pydantic", "AwareDatetime", context, before_line=node.lineno)
+    return None if edit is None else _AwareName("AwareDatetime", (edit,))
+
+
+def _registered_endpoints(context: PythonFileContext) -> frozenset[str]:
+    endpoints: set[str] = set()
+    for call in context.nodes(ast.Call):
+        if not isinstance(call.func, ast.Attribute) or call.func.attr != "add_api_route":
+            continue
+        for endpoint in (*call.args[1:2], *(item.value for item in call.keywords if item.arg == "endpoint")):
+            match endpoint:
+                case ast.Name(id=name) | ast.Attribute(value=ast.Name(id="self"), attr=name):
+                    endpoints.add(name)
+                case _:
+                    continue
+    return frozenset(endpoints)
 
 
 def _route_decorator(decorator: ast.expr) -> bool:
