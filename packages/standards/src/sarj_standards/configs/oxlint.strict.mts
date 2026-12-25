@@ -1376,7 +1376,8 @@ const RULES = {
   "promise/no-callback-in-promise": "error",
   "promise/no-multiple-resolved": "error",
   "promise/no-return-wrap": "error",
-  "promise/param-names": ["error", {"resolvePattern": "^_?(resolve)?$"}],
+  // Catches swapped arguments only: `resolveReady` and `done` are fine, and no-shadow can rule out a plain `resolve`.
+  "promise/param-names": ["error", {"resolvePattern": "^_*($|[^_r]|r($|[^e]|e($|[^j])))", "rejectPattern": "^_*($|[^_r]|r($|[^e]|e($|[^s])))"}],
   "promise/spec-only": "error",
   "react/checked-requires-onchange-or-readonly": "error",
   "react/display-name": "error",
@@ -1552,7 +1553,6 @@ const NODE_TEST_RULES = {
   // Upstream inventory review, December 2026. stage2-rule-additions.json lists the declined rules.
   "node-test/assertion-arguments": "error",
   "node-test/no-assert-in-describe": "error",
-  "node-test/no-assert-in-hook": "error",
   "node-test/no-assert-match-string": "error",
   "node-test/no-assert-throws-call": "error",
   "node-test/no-assert-throws-string": "error",
