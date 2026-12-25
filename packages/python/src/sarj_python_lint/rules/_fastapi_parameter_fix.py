@@ -106,6 +106,12 @@ class ParameterFixes:
             and {id(route.decorator) for route in self._routes} == set(map(id, self._function.decorator_list))
             and name not in inventory.reads
             and name not in inventory.external_bindings
+            and not self._read_as_attribute(name)
+        )
+
+    def _read_as_attribute(self, name: str) -> bool:
+        return not isinstance(self._context.parents[self._function], ast.FunctionDef | ast.AsyncFunctionDef) and any(
+            node.attr == name for node in self._context.nodes(ast.Attribute)
         )
 
     def _in_every_path(self, parameter: ast.arg) -> bool:
@@ -133,7 +139,7 @@ class ParameterFixes:
     def _default_edit(
         self, parameter: ast.arg, annotation: ast.expr, default: ast.expr, annotated: str
     ) -> TextEdit | None:
-        marker = self._marker(default)
+        marker = self._marker(parameter, default)
         if (
             marker is None
             or self._before_type(parameter, annotation) != ":"
@@ -149,7 +155,7 @@ class ParameterFixes:
             annotation, default, f"{annotated}[{self._text(annotation)}, {split.metadata}]{suffix}"
         )
 
-    def _marker(self, node: ast.expr) -> _Marker | None:
+    def _marker(self, parameter: ast.arg, node: ast.expr) -> _Marker | None:
         if (
             not isinstance(node, ast.Call)
             or not self._stable_expression(node.func)
@@ -157,7 +163,12 @@ class ParameterFixes:
         ):
             return None
         module, _, name = qualified.rpartition(".")
-        return _Marker(name, node) if module in _MARKER_MODULES and name in _FIELDS | _DEPENDENCIES else None
+        if module not in _MARKER_MODULES or name not in _FIELDS | _DEPENDENCIES:
+            return None
+        return _Marker(name, node) if name == "Path" or not self._in_a_path(parameter) else None
+
+    def _in_a_path(self, parameter: ast.arg) -> bool:
+        return any(route.path is not None and parameter.arg in path_parameters(route.path) for route in self._routes)
 
     def _split(self, parameter: ast.arg, marker: _Marker, annotation: ast.expr) -> _Split | None:
         call = marker.call

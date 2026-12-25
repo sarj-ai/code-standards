@@ -89,6 +89,7 @@ def test_unproven_parameters_stay(subtests: pytest.Subtests) -> None:
         ("suppression", "\n    a: int = Query(1),  # type: ignore[assignment]\n"),
         ("parenthesized-default", "a: int = (Query(1))"),
         ("parenthesized-type", "a: (int) = Query(1)"),
+        ("dependency-on-a-path-name", "call_id: UUID = Depends(get_service)"),
         ("nullable-path", "call_id: str | None"),
         ("path-marker-outside-the-route", "a: str = Path(...)"),
         ("schema-erasing-type", "a: dict[str, str] = Body(...)"),
@@ -131,6 +132,18 @@ def test_unproven_modules_stay(subtests: pytest.Subtests) -> None:
     ]:
         with subtests.test(case=case):
             assert _fixed(source) == source
+
+
+def test_method_called_through_its_class_stays() -> None:
+    source = (
+        f"{_IMPORTS}\n\nclass Api:\n"
+        '    @router.get("/calls/{call_id}", status_code=200)\n'
+        "    def one(call_id: str, _user: Service = Depends(get_service)) -> str: ...\n\n"
+        '    @router.get("/calls", status_code=200)\n'
+        "    def many() -> list[str]:\n"
+        '        return [Api.one("a")]\n'
+    )
+    assert _fixed(source) == source
 
 
 def test_local_provider_in_an_enclosing_function_stays() -> None:
