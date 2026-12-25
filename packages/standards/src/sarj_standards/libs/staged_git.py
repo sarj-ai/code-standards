@@ -1,16 +1,18 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
 import os
 from pathlib import Path
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- bounded read-only Git context queries validate a hook index before source tools run.
+import tempfile
 from typing import TYPE_CHECKING, Final
 
 from .filesystem import is_link_like
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Generator, Iterable, Mapping
 
 
 _GIT_READ_OPTIONS = ("--no-replace-objects", "--no-lazy-fetch", "--no-optional-locks")
@@ -51,6 +53,40 @@ def staged_environment(root: Path) -> dict[str, str]:
         message = "cannot validate the active Git index; no staged source was changed"
         raise ValueError(message) from exc
     return environment
+
+
+@contextmanager
+def index_after_staging(root: Path, paths: Iterable[Path]) -> Generator[None]:
+    environment = staged_environment(root)
+    gitdir = _git_path(root, "--absolute-git-dir", environment)
+    active = Path(environment.get("GIT_INDEX_FILE", gitdir / "index"))
+    supplied = os.environ.get("GIT_INDEX_FILE")  # ruff: ignore[banned-api] -- restore the hook's own index selection afterwards.
+    with tempfile.NamedTemporaryFile(dir=gitdir, prefix="index-after-fixes-") as copy:
+        shutil.copyfile(active, copy.name)
+        _stage_into(root, {**environment, "GIT_INDEX_FILE": copy.name}, paths)
+        os.environ["GIT_INDEX_FILE"] = copy.name  # ruff: ignore[banned-api] -- every staged reader selects its index through Git's own variable.
+        try:
+            staged_environment(root)
+            yield
+        finally:
+            os.environ.pop("GIT_INDEX_FILE", None)  # ruff: ignore[banned-api] -- the copied index is gone after the check.
+            if supplied is not None:
+                os.environ["GIT_INDEX_FILE"] = supplied  # ruff: ignore[banned-api] -- the hook's index stays selected.
+
+
+def _stage_into(root: Path, environment: Mapping[str, str], paths: Iterable[Path]) -> None:
+    if (executable := shutil.which("git")) is None:
+        message = "Git is required to stage into a copied index"
+        raise OSError(message)
+    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed Git argv; it changes only the copied index and adds unreferenced blobs.
+        (executable, "update-index", "-z", "--stdin"),
+        cwd=root,
+        env=environment,
+        input=b"".join(os.fsencode(path.relative_to(root.resolve())) + b"\0" for path in paths),
+        check=True,
+        capture_output=True,
+        timeout=60,
+    )
 
 
 def _validated_index(root: Path, supplied: str, environment: dict[str, str]) -> Path:

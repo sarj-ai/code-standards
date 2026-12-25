@@ -12,6 +12,7 @@ from sarj_standards.api import Standards
 import sarj_standards.cli.main as cli
 from sarj_standards.libs.adoption import lifecycle
 from sarj_standards.libs.diagnostics import AnalysisReport, Completion, ExecutionIssue, ToolReport
+from sarj_standards.libs.staged_git import staged_environment
 
 
 _LINTER = "Oxlint (fixture: .)"
@@ -51,14 +52,18 @@ def _plan_commands(monkeypatch: pytest.MonkeyPatch, *planned: _Planned) -> None:
 
 
 def _record_analysis(
-    monkeypatch: pytest.MonkeyPatch, *, crash: bool = False, oxlint: ToolReport | None = None
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    crash: bool = False,
+    only_beside: bool = False,
+    oxlint: ToolReport | None = None,
 ) -> list[bool]:
     beside_fixes: list[bool] = []
     analyze = Standards.analyze
 
     def recorded(self: Standards, *arguments: Sequence[str], **options: bool) -> AnalysisReport:
         beside_fixes.append(threading.current_thread() is not threading.main_thread())
-        if crash:
+        if crash and (beside_fixes[-1] or not only_beside):
             message = "source changed while it was read"
             raise RuntimeError(message)
         report = analyze(self, *arguments, **options)
@@ -98,9 +103,9 @@ def test_staged_check_reuses_only_an_analysis_that_no_fix_disturbed(
 @pytest.mark.parametrize(
     ("planned", "analyses"),
     [
-        pytest.param([_Planned(_LINTER, _WRITE_NEW_BYTES)], [True], id="oxlint-changes-a-file"),
+        pytest.param([_Planned(_LINTER, _WRITE_NEW_BYTES)], [True, False], id="oxlint-changes-a-file"),
         pytest.param(
-            [_Planned("Ruff format", _WRITE_NEW_BYTES), _Planned(_LINTER, "")], [], id="ruff-changed-a-file-before"
+            [_Planned("Ruff format", _WRITE_NEW_BYTES), _Planned(_LINTER, "")], [False], id="ruff-changed-a-file-before"
         ),
     ],
 )
@@ -112,13 +117,16 @@ def test_a_changed_file_needs_review_whatever_the_parallel_analysis_did(
     analyses: list[bool],
 ) -> None:
     _plan_commands(monkeypatch, *planned)
-    recorded = _record_analysis(monkeypatch, crash=True)
+    recorded = _record_analysis(monkeypatch, crash=True, only_beside=True)
     capsys.readouterr()
 
     assert cli.main(["--root", str(repository), "check", "--staged", "--fix"]) == 1
 
     assert recorded == analyses
-    assert "Safe fixes applied." in capsys.readouterr().err
+    output = capsys.readouterr()
+    assert "Safe fixes applied." in output.err
+    assert "module.py" in output.err
+    assert output.out.count("LIB008") == 1
 
 
 def test_an_oxlint_failure_from_beside_the_fix_is_checked_again(
@@ -166,3 +174,80 @@ def test_a_crash_of_an_undisturbed_analysis_is_not_hidden(repository: Path, monk
         cli.main(["--root", str(repository), "check", "--staged", "--fix"])
 
     assert recorded == [True, False]
+
+
+def _git(root: Path, *arguments: str) -> str:
+    return subprocess.run(("git", *arguments), cwd=root, check=True, capture_output=True, text=True, env={}).stdout
+
+
+@pytest.mark.parametrize("hook_index", [False, True])
+def test_findings_after_a_fix_are_reported_without_staging_the_fix(
+    repository: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], *, hook_index: bool
+) -> None:
+    if hook_index:
+        monkeypatch.setenv("GIT_INDEX_FILE", str(repository / ".git/index"))
+    selected = staged_environment(repository)
+    staged = _git(repository, "ls-files", "--stage")
+    _plan_commands(monkeypatch, _Planned("Ruff format", _WRITE_NEW_BYTES))
+    capsys.readouterr()
+
+    assert cli.main(["--root", str(repository), "check", "--staged", "--fix"]) == 1
+
+    output = capsys.readouterr()
+    assert output.out.count("LIB008") == 1
+    assert "the fixes left the findings above" in output.out
+    assert "Safe fixes applied." in output.err
+    assert _git(repository, "ls-files", "--stage") == staged
+    assert staged_environment(repository) == selected
+    assert not list((repository / ".git").glob("index-*"))
+
+
+def test_a_fix_that_moves_an_accepted_finding_does_not_bring_it_back(
+    repository: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    accepted = "def read(items: list[int] = []) -> list[int]:\n    return items\n"
+    (repository / "requirements-pending.in").unlink()
+    (repository / "module.py").write_text(accepted)
+    with (repository / ".sarj-standards.toml").open("a") as adopted:
+        adopted.write('\n[baseline]\ndiagnostics = "diagnostic-baseline.json"\n')
+    assert cli.main(["--root", str(repository), "baseline", "update"]) == 0
+    _git(repository, "add", "--all")
+    _git(repository, "-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", "accepted")
+    (repository / "module.py").write_text(f"import json\nimport re\n\n{accepted}")
+    _git(repository, "add", "--all")
+    _plan_commands(
+        monkeypatch,
+        _Planned(
+            "Ruff format",
+            f"from pathlib import Path; Path('module.py').write_text({accepted + chr(10) * 2 + 'LIMIT = 1' + chr(10)!r})",
+        ),
+    )
+    capsys.readouterr()
+
+    assert cli.main(["--root", str(repository), "check", "--staged", "--fix"]) == 1
+
+    assert ": error " not in capsys.readouterr().out
+
+
+def test_a_file_another_hook_rewrites_during_the_check_is_not_judged(
+    repository: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _plan_commands(monkeypatch, _Planned("Ruff format", _WRITE_NEW_BYTES))
+    analyze = Standards.analyze
+
+    def rewritten(self: Standards, *arguments: Sequence[str], **options: bool) -> AnalysisReport:
+        report = analyze(self, *arguments, **options)
+        (repository / "module.py").write_text("value = 1\n")
+        return report
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- another hook rewrites the fixed file while the real analysis runs.
+        Standards, "analyze", rewritten
+    )
+    capsys.readouterr()
+
+    assert cli.main(["--root", str(repository), "check", "--staged", "--fix"]) == 1
+
+    output = capsys.readouterr()
+    assert "LIB008" not in output.out
+    assert "the fixed files were not checked" in output.err
+    assert "Safe fixes applied." in output.err
