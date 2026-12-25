@@ -70,7 +70,7 @@ ZIZMOR_RULES: Final = frozenset(
         "use-trusted-publishing",
     }
 )
-ZIZMOR_ERROR_RULES: Final = frozenset({"artipacked", "github-app", "unpinned-uses"})
+ZIZMOR_ERROR_RULES: Final = frozenset({"artipacked", "github-app", "template-injection", "unpinned-uses"})
 ZIZMOR_ONLINE_ONLY: Final = frozenset(
     {"impostor-commit", "known-vulnerable-actions", "ref-confusion", "ref-version-mismatch", "stale-action-refs"}
 )
