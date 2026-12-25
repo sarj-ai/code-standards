@@ -85,7 +85,7 @@ def _iac(rule_id: str) -> SelectedRule:
     if rule_id == "no-unreachable-environment-default":
         return SelectedRule(selected_rule.spec, _unreachable_environment_defaults)
     if rule_id == "no-unused-module-default":
-        return SelectedRule(selected_rule.spec, _unused_module_defaults)
+        return SelectedRule(selected_rule.spec, _unused_module_defaults, _module_default_fix)
     if rule_id == "no-delayed-module-reads":
         return SelectedRule(selected_rule.spec, _delayed_module_reads)
     if rule_id not in {"no-unused-module-outputs", "no-unused-module-inputs"}:
@@ -135,6 +135,13 @@ def _unused_module_defaults(root: Path, _focus: Path) -> list[ExampleFinding]:
         ExampleFinding(d.path, d.line, d.col, d.code, d.message)
         for d in NoUnusedModuleDefault.check_project(root, _terraform_sources(root))
     ]
+
+
+def _module_default_fix(root: Path, path: Path, source: str) -> str:
+    from sarj_iac_lint.module_default_fixes import remove_unused_defaults  # ruff: ignore[import-outside-top-level] -- the example's complete authored source set supplies the project proof boundary.
+
+    fixes = remove_unused_defaults(root, (sources := _terraform_sources(root)), selected=tuple(sources))
+    return fixes.get(PurePosixPath(path.relative_to(root).as_posix()), source)
 
 
 def _delayed_module_reads(root: Path, _focus: Path) -> list[ExampleFinding]:

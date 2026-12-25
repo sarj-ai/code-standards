@@ -7,7 +7,6 @@ from pathlib import Path
 import stat
 import sys
 import tempfile
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Annotated
 
 from sarj_rule_contracts import NewlinePolicy, RuleId, fix_file, iter_source_files
@@ -19,27 +18,9 @@ from sarj_iac_lint.autofix import GUARD_REMOVAL_RULES, fix_source
 from sarj_iac_lint.json_boundary import is_object_mapping, parse_json
 from sarj_iac_lint.rule_base import DefaultLevel, Diagnostic, is_suppressed
 from sarj_iac_lint.rules import REGISTRY
-from sarj_iac_lint.rules.conditional_resource_presence import ConditionalResourcePresence
-from sarj_iac_lint.rules.no_coupled_bool_payload_variables import NoCoupledBoolPayloadVariables
-from sarj_iac_lint.rules.no_environment_conditional import NoEnvironmentConditional
-from sarj_iac_lint.rules.no_hardcoded_deployment_location import NoHardcodedDeploymentLocation
-from sarj_iac_lint.rules.no_literal_key_option_bag import NoLiteralKeyOptionBag
-from sarj_iac_lint.rules.no_nullable_boolean_variable import NoNullableBooleanVariable
-from sarj_iac_lint.rules.no_plaintext_secret_env import NoPlaintextSecretEnv
-from sarj_iac_lint.rules.no_reserved_serverless_env_name import NoReservedServerlessEnvName
-from sarj_iac_lint.rules.no_string_absence_sentinel import NoStringAbsenceSentinel
 from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks, guard_blocks
-from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
-from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
-from sarj_iac_lint.rules.require_bounded_terraform_version import RequireBoundedTerraformVersion
-from sarj_iac_lint.rules.require_closed_string_enum_validation import RequireClosedStringEnumValidation
-from sarj_iac_lint.rules.require_kubernetes_object_reference import RequireKubernetesObjectReference
-from sarj_iac_lint.rules.require_log_metric_reference import RequireLogMetricReference
-from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceReference
-from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
-from sarj_iac_lint.rules.shared_pod_labels import SharedPodLabels
-from sarj_iac_lint.rules.unstable_sorted_instance_identity import UnstableSortedInstanceIdentity
+from sarj_iac_lint.session_rules import SESSION_RULES
 from sarj_iac_lint.terraform import TerraformSession, is_terraform, is_terraform_override, terraform_blocks
 
 
@@ -71,29 +52,6 @@ SKIP_DIR_NAMES = frozenset(
 _SCANNED_SUFFIXES = frozenset({".tf", ".hcl", ".tfvars", ".yaml", ".yml", ".json"})
 
 _MAX_FILE_BYTES = 500_000
-_SESSION_RULES = MappingProxyType(
-    {
-        ConditionalResourcePresence.id: ConditionalResourcePresence,
-        NoCoupledBoolPayloadVariables.id: NoCoupledBoolPayloadVariables,
-        NoEnvironmentConditional.id: NoEnvironmentConditional,
-        NoHardcodedDeploymentLocation.id: NoHardcodedDeploymentLocation,
-        NoLiteralKeyOptionBag.id: NoLiteralKeyOptionBag,
-        NoNullableBooleanVariable.id: NoNullableBooleanVariable,
-        NoPlaintextSecretEnv.id: NoPlaintextSecretEnv,
-        NoReservedServerlessEnvName.id: NoReservedServerlessEnvName,
-        NoStringAbsenceSentinel.id: NoStringAbsenceSentinel,
-        PreferWriteOnlySecret.id: PreferWriteOnlySecret,
-        RequireBoundedTerraformVersion.id: RequireBoundedTerraformVersion,
-        OptionalResourceReference.id: OptionalResourceReference,
-        RequireKubernetesObjectReference.id: RequireKubernetesObjectReference,
-        RequireLogMetricReference.id: RequireLogMetricReference,
-        RequireNamespaceReference.id: RequireNamespaceReference,
-        RequireClosedStringEnumValidation.id: RequireClosedStringEnumValidation,
-        RequirePreciseVariableType.id: RequirePreciseVariableType,
-        SharedPodLabels.id: SharedPodLabels,
-        UnstableSortedInstanceIdentity.id: UnstableSortedInstanceIdentity,
-    }
-)
 
 
 def _expand_paths(paths: Sequence[Path]) -> list[Path]:
@@ -146,7 +104,7 @@ def _check(
                 rules.append(NoTerraformGuardBlocks(guard_contracts))
             elif name == NoTerraformComments.id:
                 rules.append(NoTerraformComments(module_summaries=module_summaries))
-            elif (session_rule := _SESSION_RULES.get(name)) is not None:
+            elif (session_rule := SESSION_RULES.get(name)) is not None:
                 rules.append(session_rule(session=session))
             else:
                 rules.append(REGISTRY[RuleId(name)]())

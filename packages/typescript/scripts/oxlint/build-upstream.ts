@@ -242,6 +242,9 @@ for (const [alias, name, subpath] of PLUGINS) {
   const queryAdapter = alias === "@tanstack/query" && rules.includes("infinite-query-property-order")
     ? `import { localInfiniteQueryPropertyOrder } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-infinite-query-property-order.ts"))};\nrules["infinite-query-property-order"]=localInfiniteQueryPropertyOrder(rules["infinite-query-property-order"]);\nimport { localPreferQueryOptions } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-prefer-query-options.ts"))};\nrules["prefer-query-options"]=localPreferQueryOptions(rules["prefer-query-options"]);\nimport { localStableQueryClient } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-stable-query-client.ts"))};\nrules["stable-query-client"]=localStableQueryClient(rules["stable-query-client"]);`
     : "";
+  const testingLibraryAdapter = alias === "testing-library" && rules.includes("prefer-presence-queries")
+    ? `import { localPresenceQueries } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-presence-queries.ts"))};\nrules["prefer-presence-queries"]=localPresenceQueries(rules["prefer-presence-queries"]);`
+    : "";
   const result = await build({
     stdin: {
       contents: [
@@ -249,6 +252,7 @@ for (const [alias, name, subpath] of PLUGINS) {
         conversion,
         effectsAdapter,
         queryAdapter,
+        testingLibraryAdapter,
         `export default {meta:${JSON.stringify({ name: upstream.name, version: upstream.version })},rules};`,
       ].join("\n"),
       resolveDir: sourceRoot,

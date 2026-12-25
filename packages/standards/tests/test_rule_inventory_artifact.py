@@ -160,4 +160,7 @@ def test_sync_is_idempotent(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> 
 
     assert first.message == "updated: rule-inventory.v1.json"
     assert second.status == 0
-    assert destination.read_text(encoding="utf-8") == rule_inventory_artifact.render(tmp_path)
+    rendered = destination.read_text(encoding="utf-8")
+    assert rendered == rule_inventory_artifact.render(tmp_path)
+    assert json.loads(rendered) == inventory
+    assert len(rendered.splitlines()) == len(rule_inventory_artifact.build(tmp_path)["rules"]) + 2
