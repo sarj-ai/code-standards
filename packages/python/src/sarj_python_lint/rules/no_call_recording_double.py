@@ -21,6 +21,7 @@ from sarj_python_lint.rules.no_recording_store import sql_store
 
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rules._project_index import ProjectIndexSet, SymbolRef
 
 
 _RECORDERS = frozenset({"append", "extend"})
@@ -71,8 +72,9 @@ class NoCallRecordingDouble(ProjectRule):
                 "an enum member, or a literal collection or constructor call built only from fixed values."
             ),
             (
-                "Subclasses that override a private method of a concrete implementation, and subclasses of a Psql* or "
-                "Postgres* store, keep real behavior and are skipped. Doubles that branch, await, compute results, keep dictionaries or delegate to another object hold "
+                "Subclasses that override a private method of a concrete implementation, subclasses that call "
+                "super().__init__() and inherit an implemented method, and subclasses of a Psql* or "
+                "Postgres* store, keep real behavior and are skipped. `await asyncio.sleep(0)` counts as no behavior. Doubles that branch, await, compute results, keep dictionaries or delegate to another object hold "
                 "behavior a mock would have to be configured with and are not reported. SARJ544 owns doubles of "
                 "contracts with a PostgreSQL implementation. No autofix."
             ),
@@ -125,6 +127,7 @@ class NoCallRecordingDouble(ProjectRule):
                 contract is None
                 or contract.symbol.name.startswith(("Psql", "Postgres"))
                 or sql_store(indexes, unit, node.bases[0]) is not None
+                or _keeps_inherited_behavior(node, contract.symbol, indexes)
                 or context.suppressions.is_suppressed(node.lineno, self.code)
             ):
                 continue
@@ -218,9 +221,67 @@ def _override_only(method: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
 def _body(method: ast.FunctionDef | ast.AsyncFunctionDef) -> list[ast.stmt]:
     match method.body:
         case [ast.Expr(value=ast.Constant(value=str())), *rest]:
-            return rest
+            body = rest
         case body:
-            return body
+            pass
+    return [statement for statement in body if not _yields_to_event_loop(statement)]
+
+
+def _yields_to_event_loop(statement: ast.stmt) -> bool:
+    match statement:
+        case ast.Expr(
+            value=ast.Await(
+                value=ast.Call(
+                    func=ast.Attribute(value=ast.Name(id="asyncio"), attr="sleep"),
+                    args=[ast.Constant(value=0)],
+                    keywords=[],
+                )
+            )
+        ):
+            return True
+        case _:
+            return False
+
+
+def _keeps_inherited_behavior(node: ast.ClassDef, contract: SymbolRef, indexes: ProjectIndexSet) -> bool:
+    calls_super_init = any(
+        isinstance(call, ast.Attribute)
+        and call.attr == "__init__"
+        and isinstance(call.value, ast.Call)
+        and isinstance(call.value.func, ast.Name)
+        and call.value.func.id == "super"
+        for call in walk_ast(node)
+    )
+    overridden = {item.name for item in node.body if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)}
+    return calls_super_init and any(
+        method.name not in overridden and _implemented(method)
+        for symbol in (contract, *indexes.ancestors(contract))
+        for method in _methods(symbol, indexes)
+    )
+
+
+def _methods(symbol: SymbolRef, indexes: ProjectIndexSet) -> list[ast.FunctionDef | ast.AsyncFunctionDef]:
+    unit = indexes.source_unit(symbol.module)
+    return [
+        item
+        for node in (unit.tree.body if unit is not None and unit.tree is not None else ())
+        if isinstance(node, ast.ClassDef) and node.name == symbol.name
+        for item in node.body
+        if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)
+    ]
+
+
+def _implemented(method: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    abstract = any(
+        isinstance(name, ast.Name | ast.Attribute)
+        and (name.id if isinstance(name, ast.Name) else name.attr) == "abstractmethod"
+        for name in method.decorator_list
+    )
+    return not abstract and not all(
+        isinstance(statement, ast.Pass)
+        or (isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant))
+        for statement in method.body
+    )
 
 
 def _self_name(statement: ast.Assign | ast.AnnAssign) -> str | None:
