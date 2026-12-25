@@ -388,7 +388,7 @@ def _stays_quiet_without(
         lines[line - 1] = lines[line - 1][: column - 1].rstrip()
     with lifted_suppressions(exceptions.keys()):
         return all(
-            _positions(rule, rule.check_context(FreshContext(context.path, source, context.session))) == found
+            _positions(rule, rule.check_context(FreshContext(context.path, source, context.session))) <= found
             for source in (context.source, "\n".join(lines))
         )
 

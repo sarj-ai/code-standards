@@ -269,6 +269,20 @@ def test_preserves_used_suppressed_and_nonphysical_separator_sources(module: Pat
     assert fix_source(module, source, rule_ids=[]) == source
 
 
+_VISIBLE_SARJ542 = (
+    "class UnknownFlagError(LookupError):\n"
+    "    def __init__(self, key: str) -> None:\n"
+    "        self.key = key\n"
+    "        super().__init__(f'feature flag {key} is not in this catalog')\n"
+    "\n\n"
+    "def entry(entries: dict[str, bool], key: str) -> bool:\n"
+    "    try:\n"
+    "        return entries[key]\n"
+    "    except KeyError:\n"
+    "        raise UnknownFlagError(key) from None\n"
+)
+
+
 @pytest.mark.parametrize(
     ("path", "source", "unused_lines"),
     [
@@ -303,6 +317,12 @@ def test_preserves_used_suppressed_and_nonphysical_separator_sources(module: Pat
             "    return caps\n",
             [],
             id="comment-itself-keeps-the-rule-quiet",
+        ),
+        pytest.param(
+            "app/seeds.py",
+            _VISIBLE_SARJ542 + "\n\nTOTAL = 3  # sarj-noqa: SARJ542 -- left over\n",
+            [_VISIBLE_SARJ542.count("\n") + 3],
+            id="dead-next-to-a-visible-finding-of-the-same-rule",
         ),
     ],
 )
