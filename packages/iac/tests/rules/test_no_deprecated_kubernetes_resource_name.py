@@ -12,6 +12,10 @@ def _messages(source: str, path: str = "main.tf") -> list[str]:
     return [finding.message for finding in NoDeprecatedKubernetesResourceName().check(Path(path), source)]
 
 
+def analyze_levels(source: str) -> list[DefaultLevel]:
+    return [finding.severity for finding in NoDeprecatedKubernetesResourceName().check(Path("main.tf"), source)]
+
+
 def _block(kind: str, name: str) -> str:
     return f'{kind} "{name}" "app" {{\n  metadata {{\n    name = "app"\n  }}\n}}\n'
 
@@ -120,13 +124,18 @@ _RELEASE_NOTE_DATA_SOURCES = [
 ]
 
 
-def test_reports_exactly_the_names_of_the_release_notes() -> None:
+@pytest.mark.parametrize(
+    ("kind", "expected"), [("resource", _RELEASE_NOTE_RESOURCES), ("data", _RELEASE_NOTE_DATA_SOURCES)]
+)
+def test_reports_exactly_the_names_of_the_release_notes(kind: str, expected: list[str]) -> None:
     names = sorted({*_RELEASE_NOTE_RESOURCES, "manifest", "env", "labels", "node_taint", "secret_v1", "pod_v1"})
-    for kind, expected in (("resource", _RELEASE_NOTE_RESOURCES), ("data", _RELEASE_NOTE_DATA_SOURCES)):
-        source = "".join(_block(kind, f"kubernetes_{name}").replace('"app"', f'"{name}"') for name in names)
-        findings = NoDeprecatedKubernetesResourceName().check(Path("main.TF"), source)
-        assert [finding.message.split()[0].removeprefix("kubernetes_") for finding in findings] == sorted(expected)
-        assert {finding.severity for finding in findings} == {DefaultLevel.WARNING}
+    source = "".join(_block(kind, f"kubernetes_{name}").replace('"app"', f'"{name}"') for name in names)
+    reported = [message.split()[0].removeprefix("kubernetes_") for message in _messages(source, "main.TF")]
+    assert reported == sorted(expected)
+
+
+def test_reports_at_warning_level() -> None:
+    assert analyze_levels(_block("resource", "kubernetes_service")) == [DefaultLevel.WARNING]
 
 
 def test_reports_a_block_whose_labels_are_not_quoted() -> None:
