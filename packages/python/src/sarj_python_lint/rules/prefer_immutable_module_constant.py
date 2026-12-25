@@ -89,7 +89,7 @@ _SET_READING_METHODS = frozenset(
 _PRIVATE_MAPPING = """\
 import os
 
-_ROLE_LABELS = {"admin": "Administrator", "member": "Member"}
+_ROLE_LABELS = {"admin": "Can edit", "member": "Can view"}
 
 
 def label() -> str:
@@ -100,7 +100,7 @@ from collections.abc import Mapping
 import os
 from typing import Final
 
-_ROLE_LABELS: Final[Mapping[str, str]] = {"admin": "Administrator", "member": "Member"}
+_ROLE_LABELS: Final[Mapping[str, str]] = {"admin": "Can edit", "member": "Can view"}
 
 
 def label() -> str:
