@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from importlib.resources import files
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -13,7 +14,7 @@ from typing import TYPE_CHECKING, ClassVar, Final, Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from sarj_standards.libs.adoption import lifecycle
-from sarj_standards.libs.adoption.configs import BIOME_CONFIG_NAMES
+from sarj_standards.libs.adoption.configs import BIOME_CONFIG_NAMES, OXFMT_ENTRYPOINT
 from sarj_standards.libs.diagnostics import (
     AnalyzerId,
     Completion,
@@ -70,6 +71,10 @@ PRETTIER_CONFIG_NAMES: Final = (
     ".prettierrc.mts", "prettier.config.mts", ".prettierrc.cjs", "prettier.config.cjs", ".prettierrc.cts",
     "prettier.config.cts", ".prettierrc.toml",
 )  # fmt: skip
+_POLICY_NAME: Final = "oxfmt.strict.mts"
+_IGNORES_EVERY_FILE: Final = frozenset({"*", "**", "**/*"})
+_PATTERN_SYNTAX: Final = re.compile(r"[*?\[\]{}]")
+_SPANS_FOLDERS: Final = re.compile(r"\*\*|[\[{]")
 _EMPTY_SELECTION: Final = re.compile(r"Finished in \d+ms on 0 files using \d+ threads\.\n?")
 _NO_FILES: Final = "No files found matching the given patterns."
 _FILE_TYPE_INCLUDE: Final = re.compile(r"(?P<prefix>.*/)?\*\.(?P<extension>[A-Za-z0-9]+)")
@@ -208,11 +213,7 @@ def selected_owners(
         (
             owner,
             tuple(
-                sorted(
-                    path
-                    for path in paths
-                    if may_format(path, owner) and not _covered_by_other_owner(path, owner, operands)
-                )
+                sorted(path for path in formattable(paths, owner) if not _covered_by_other_owner(path, owner, operands))
             ),
         )
         for owner, paths in sorted(operands.items())
@@ -220,9 +221,68 @@ def selected_owners(
     return tuple((owner, scoped) for owner, scoped in selected if scoped)
 
 
-def may_format(path: Path, project: Path) -> bool:
-    skipped = path.suffix.lower() in _NEVER_FORMATTED_SUFFIXES or path.name in _NEVER_FORMATTED_NAMES
-    return not skipped or path.is_dir() or _maps_other_file_types(project)
+def formattable(paths: Iterable[Path], project: Path) -> tuple[Path, ...]:
+    if _maps_other_file_types(project):
+        return tuple(paths)
+    reincluded = _reincluded_patterns(project)
+    return tuple(
+        path
+        for path in paths
+        if path.is_dir()
+        or (
+            path.suffix.lower() not in _NEVER_FORMATTED_SUFFIXES
+            and path.name not in _NEVER_FORMATTED_NAMES
+            and (reincluded is None or _may_be_reincluded(path, project, reincluded))
+        )
+    )
+
+
+def _reincluded_patterns(project: Path) -> tuple[str, ...] | None:
+    entrypoint = project / OXFMT_ENTRYPOINT
+    if config_path(project) != entrypoint or not _uses_the_shipped_policy(project):
+        return None
+    literal = _entrypoint_literal(entrypoint)
+    if literal is None or "\\" in literal:
+        return None
+    try:
+        options = _static_options(literal)
+    except SyntaxError, ValueError:
+        return None
+    patterns = _strings(options.get("ignorePatterns")) if isinstance(options, dict) else []
+    ignoring_everything = [index for index, pattern in enumerate(patterns) if pattern in _IGNORES_EVERY_FILE]
+    if not ignoring_everything:
+        return None
+    return tuple(
+        pattern.removeprefix("!").rstrip()
+        for pattern in patterns[ignoring_everything[-1] + 1 :]
+        if pattern.startswith("!") and not pattern.rstrip().endswith("/")
+    )
+
+
+def _uses_the_shipped_policy(project: Path) -> bool:
+    policy = project / _POLICY_NAME
+    return (
+        policy.is_file() and policy.read_bytes() == files("sarj_standards.configs").joinpath(_POLICY_NAME).read_bytes()
+    )
+
+
+def _may_be_reincluded(path: Path, project: Path, patterns: Sequence[str]) -> bool:
+    if not path.is_relative_to(project):
+        return True
+    parts = tuple(part.casefold() for part in path.relative_to(project).parts)
+    return any(_may_match(parts, pattern.casefold()) for pattern in patterns)
+
+
+def _may_match(parts: tuple[str, ...], pattern: str) -> bool:
+    segments = pattern.removeprefix("/").split("/")
+    if "/" not in pattern:
+        return not pattern or _PATTERN_SYNTAX.search(pattern) is not None or pattern in parts
+    for index, segment in enumerate(segments):
+        if _SPANS_FOLDERS.search(segment) or segment in {"", ".", ".."}:
+            return True
+        if index >= len(parts) or (_PATTERN_SYNTAX.search(segment) is None and segment != parts[index]):
+            return False
+    return True
 
 
 def _maps_other_file_types(project: Path) -> bool:
@@ -348,16 +408,20 @@ def _existing_coverage(root: Path) -> dict[str, JsonValue]:
 
 
 def _entrypoint_options(entrypoint: Path) -> JsonValue:
+    if (literal := _entrypoint_literal(entrypoint)) is None:
+        msg = "handcrafted oxfmt.config.mts must be migrated to the shared style by hand"
+        raise ValueError(msg)
+    return _static_options(literal)
+
+
+def _entrypoint_literal(entrypoint: Path) -> str | None:
     text = entrypoint.read_text(encoding="utf-8")
     match = re.fullmatch(
         r"\s*import \{ createConfig \} from [\"\']\./oxfmt\.strict\.mts[\"\'];?\s*(?://[^\r\n\u2028\u2029]*[\r\n\u2028\u2029]\s*)*export default createConfig\((?P<options>\{.*\})?\);?\s*",
         text,
         re.DOTALL,
     )
-    if match is None:
-        msg = "handcrafted oxfmt.config.mts must be migrated to the shared style by hand"
-        raise ValueError(msg)
-    return _static_options(match["options"] or "{}")
+    return None if match is None else match["options"] or "{}"
 
 
 def matches_shared_config(root: Path, seed: OxfmtSeed) -> bool:
