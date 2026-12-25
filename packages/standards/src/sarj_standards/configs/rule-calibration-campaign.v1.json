@@ -6704,6 +6704,14 @@
       "state": "pending",
       "evidence": "Run on every tracked TypeScript and JavaScript file of three consumer repositories: 88 findings (70, 8 and 10), all read: each compares the same plain local identifier strictly to both null and undefined in an adjacent || or && pair. An independent syntax scanner finds 82 of them (the other 6 are additional pairs inside multi-term chains or .mjs files). Zero false positives; member accesses, shadowed undefined bindings, and document.all/HTMLAllCollection values stay silent. Applying the autofixer across all 88 consumer sites plus 54 sites in this repository leaves 0 findings and is idempotent on a second pass.",
       "outcome": "Introduce at WARNING with a safe autofix for local bindings. Evaluate error promotion after consumers and this repository are clean."
+    },
+    {
+      "task": "rule-audit/typescript/no-busy-label-in-closing-action",
+      "family": "typescript",
+      "ruleId": "no-busy-label-in-closing-action",
+      "state": "pending",
+      "evidence": "Run on every tracked TypeScript and TSX file of three consumer repositories (4,332 files total): 5 findings (5, 0 and 0) on current branches and 12 findings on an earlier snapshot, all inspected: every match is an AlertDialogAction whose disabled prop and conditional label or indicator share the same pending flag without calling preventDefault(). Zero false positives across all three repositories and zero findings after converting those dialogs to controlled buttons.",
+      "outcome": "Introduce at WARNING with no autofix because dialog close timing and error handling belong to the component. Evaluate error promotion after consumers are clean."
     }
   ]
 }
