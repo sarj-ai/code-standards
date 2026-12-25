@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from importlib import import_module
 from pathlib import Path, PurePosixPath
 import shutil
+import sys
 from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
 from repo_standards.repository import GitIdentity
@@ -20,7 +21,7 @@ from .policy import Policy
 
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Collection, Generator
 
     from sarj_iac_lint.declaration_fixes import KeptDeclaration
 
@@ -34,6 +35,8 @@ REFUSED_MODULE: Final = (
     "its .tf files read other files, run a provisioner or use an external data source, so an edit to them could "
     "change the plan; review and fix them by hand"
 )
+_DECLARATION_CODE: Final = "SARJ224"
+_GIT_STATUS_PREFIX_LENGTH: Final = len("XY ")
 
 
 class _Rule(Protocol):
@@ -106,6 +109,7 @@ class BaselineFixResult:
     files: int
     removed: int
     refused_modules: tuple[Path, ...] = ()
+    kept_declarations: tuple[KeptDeclaration, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -339,7 +343,7 @@ def fix_baselined(
     *,
     selector: str,
     source: str,
-    analyze: Callable[[Sequence[str]], AnalysisReport],
+    analyze: Callable[[Sequence[str], tuple[str, ...] | None], AnalysisReport],
 ) -> BaselineFixResult:
     from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- baseline handling is needed only for this explicit fix.
 
@@ -351,34 +355,75 @@ def fix_baselined(
     ledger = root / adopted.diagnostic_baseline
     transaction.validate_targets(root, (ledger,))
     original_ledger = ledger.read_bytes()
-    plan = _baselined_plan(Policy.from_manifest(root, adopted), paths, ledger=ledger, selector=selector, source=source)
+    scope = _baselined_scope(
+        Policy.from_manifest(root, adopted), paths, ledger=ledger, selector=selector, source=source
+    )
+    held = (
+        _held_lines(root, ledger, scope, analyze(scope.compared, None), source=source) if scope.moves_blocks else None
+    )
+    plan = _plan(
+        root,
+        scope.policy,
+        runner.group_paths(scope.candidates, policy=scope.policy),
+        staged=False,
+        terraform=False,
+        held=held,
+    )
     transaction.assert_expected(root, ledger, original_ledger)
     if not plan.changes:
-        return BaselineFixResult(0, 0, plan.refused_modules)
+        return BaselineFixResult(0, 0, plan.refused_modules, plan.kept_declarations)
+    if scope.moves_blocks and (edited := _uncommitted(root, scope.compared)):
+        msg = (
+            f"rules that compare modules read the last commit; commit or undo these changes first: {', '.join(edited)}"
+        )
+        raise ValueError(msg)
 
     changed = [str(change.path) for change in plan.changes]
-    before = _rule_counts(root, changed, analyze(changed), selector=selector, source=source)
+    compared = scope.compared if scope.moves_blocks else changed
+    rules = None if scope.moves_blocks else (selector,)
+    before = _finding_counts(root, compared, analyze(compared, rules), selector=selector, source=source)
     with _applied_plan(root, plan, extra=(ledger,)) as mutation:
         if mutation.before[ledger].contents != original_ledger:
             msg = f"diagnostic baseline changed while planning: {ledger}"
             raise OSError(msg)
-        after = _rule_counts(root, changed, analyze(changed), selector=selector, source=source)
+        after = _finding_counts(root, compared, analyze(compared, rules), selector=selector, source=source)
         for change in plan.changes:
             transaction.assert_expected(root, change.path, change.replacement)
         if introduced := after - before:
-            msg = f"the fix would leave {introduced.total()} new {selector} finding(s); fix these files by hand"
+            names = ", ".join(sorted({f"{finding.path}: {finding.rule}" for finding in introduced}))
+            msg = f"the fix would leave {introduced.total()} new finding(s) ({names}); fix these files by hand"
             raise ValueError(msg)
         remaining = {
-            fingerprint: after[fingerprint] for fingerprint, count in before.items() if after[fingerprint] < count
+            finding.fingerprint: after[finding]
+            for finding, count in before.items()
+            if finding.rule == scope.rule and after[finding] < count
         }
         transaction.assert_expected(root, ledger, original_ledger)
         pruned = baseline.prune_resolved(ledger, remaining)
         if pruned.removed:
             mutation.write_text(ledger, pruned.contents)
-    return BaselineFixResult(len(changed), pruned.removed, plan.refused_modules)
+    return BaselineFixResult(len(changed), pruned.removed, plan.refused_modules, plan.kept_declarations)
 
 
-def _baselined_plan(policy: Policy, paths: Sequence[str], *, ledger: Path, selector: str, source: str) -> _FixPlan:
+@dataclass(frozen=True, slots=True)
+class _BaselinedScope:
+    policy: Policy
+    rule: str
+    candidates: Sequence[str]
+    compared: Sequence[str]
+    moves_blocks: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _Finding:
+    path: str
+    rule: str
+    fingerprint: str
+
+
+def _baselined_scope(
+    policy: Policy, paths: Sequence[str], *, ledger: Path, selector: str, source: str
+) -> _BaselinedScope:
     from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- load ledger selection only for baselined fixes.
 
     namespace, _, rule = selector.partition(":")
@@ -393,12 +438,76 @@ def _baselined_plan(policy: Policy, paths: Sequence[str], *, ledger: Path, selec
     candidates = [path for path in engine.paths if policy.relative(path) in historical]
     other_rules = frozenset(f"{namespace}:{name}" for name in engine.codes if name != rule)
     scoped = replace(policy, excluded_rules=policy.excluded_rules | other_rules)
-    return _plan(policy.root, scoped, runner.group_paths(candidates, policy=scoped), staged=False, terraform=False)
+    if engine.codes[rule] == _DECLARATION_CODE:
+        return _declaration_scope(scoped, rule, engine.paths, candidates)
+    return _BaselinedScope(scoped, rule, candidates, candidates, moves_blocks=False)
 
 
-def _rule_counts(
+def _declaration_scope(policy: Policy, rule: str, paths: Sequence[str], accepted: Sequence[str]) -> _BaselinedScope:
+    from sarj_iac_lint.declaration_fixes import target_paths  # ruff: ignore[import-outside-top-level] -- only a declaration move also edits files without the finding.
+
+    sources = set(map(Path, accepted))
+    wanted = target_paths(sources) | sources
+    modules = {path.parent for path in sources}
+    return _BaselinedScope(
+        policy,
+        rule,
+        [path for path in paths if Path(path) in wanted],
+        [path for path in paths if Path(path).parent in modules],
+        moves_blocks=True,
+    )
+
+
+def _uncommitted(root: Path, paths: Sequence[str]) -> tuple[str, ...]:
+    from sarj_standards.libs.staged_git import isolated_environment  # ruff: ignore[import-outside-top-level] -- only a declaration move compares files with the last commit.
+
+    from .external import DEFAULT_EXECUTOR, process_request  # ruff: ignore[import-outside-top-level] -- only a declaration move compares files with the last commit.
+
+    if (git := shutil.which("git")) is None:
+        msg = "Git is required to compare Terraform files with the last commit"
+        raise ValueError(msg)
+    options = ("--porcelain", "-z", "--no-renames", "--untracked-files=all", "--ignored=matching")
+    status = DEFAULT_EXECUTOR.run(
+        process_request(
+            (git, "--no-optional-locks", "--literal-pathspecs", "status", *options, "--", *paths),
+            cwd=root,
+            environment=isolated_environment(),
+        )
+    )
+    if status.returncode:
+        msg = "Git could not compare the Terraform files with the last commit"
+        raise ValueError(msg)
+    return tuple(entry[_GIT_STATUS_PREFIX_LENGTH:] for entry in status.stdout.split("\0") if entry)
+
+
+def _held_lines(
+    root: Path, ledger: Path, scope: _BaselinedScope, report: AnalysisReport, *, source: str
+) -> dict[Path, Collection[int]]:
+    from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- only baselined fixes read accepted rows.
+
+    held: dict[Path, set[int]] = {Path(path): set() for path in scope.candidates}
+    whole = {
+        root / row.path
+        for row in baseline.matching_rows(ledger, selectors=frozenset(), paths=frozenset())
+        if row.source != source
+    }
+    for diagnostic in report.iter_diagnostics():
+        path = root / diagnostic.location.path
+        if path not in held or (diagnostic.source == source and diagnostic.rule_id == scope.rule):
+            continue
+        region, position = diagnostic.location.region, diagnostic.location.position
+        if region is not None:
+            held[path].update(range(region.start.line + 1, region.end.line + 2))
+        elif position is not None:
+            held[path].add(position.line + 1)
+        else:
+            whole.add(path)
+    return {path: range(1, sys.maxsize) if path in whole else lines for path, lines in held.items()}
+
+
+def _finding_counts(
     root: Path, paths: Sequence[str], report: AnalysisReport, *, selector: str, source: str
-) -> Counter[str]:
+) -> Counter[_Finding]:
     from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- only baselined fixes compare findings.
 
     problems = [issue.message for issue in report.issues]
@@ -408,7 +517,7 @@ def _rule_counts(
         raise ValueError(msg)
     selected = {Path(path).relative_to(root).as_posix() for path in paths}
     return Counter(
-        diagnostic.fingerprint
+        _Finding(diagnostic.location.path, diagnostic.rule_id or diagnostic.code, diagnostic.fingerprint)
         for diagnostic in report.iter_diagnostics()
         if diagnostic.source == source
         and diagnostic.location.path in selected
@@ -445,7 +554,15 @@ def _applied_plan(
         raise
 
 
-def _plan(root: Path, policy: Policy, grouped: runner.GroupedPaths, *, staged: bool, terraform: bool) -> _FixPlan:
+def _plan(
+    root: Path,
+    policy: Policy,
+    grouped: runner.GroupedPaths,
+    *,
+    staged: bool,
+    terraform: bool,
+    held: Mapping[Path, Collection[int]] | None = None,
+) -> _FixPlan:
     guarded = _guarded_repository(root, staged=staged) if grouped.iac else False
     module = _declaration_inputs(root, grouped.iac, policy=policy, staged=staged, terraform=terraform)
     if module.inputs:
@@ -459,7 +576,7 @@ def _plan(root: Path, policy: Policy, grouped: runner.GroupedPaths, *, staged: b
     kept: tuple[KeptDeclaration, ...] = ()
     if module.inputs:
         refused = _refuse_observed_sources(changes, module.inputs)
-        kept = _project_changes(changes, module.inputs, policy=policy, guarded=guarded)
+        kept = _project_changes(changes, module.inputs, policy=policy, guarded=guarded, held=held or {})
         if terraform:
             refused |= _format_terraform(changes, module.inputs, policy=policy)
     module = _environment_input_changes(root, changes, module, policy=policy, staged=staged)
@@ -596,7 +713,12 @@ def _refuse_observed_sources(changes: dict[Path, _Change], inputs: Mapping[Path,
 
 
 def _project_changes(
-    changes: dict[Path, _Change], inputs: Mapping[Path, bytes], *, policy: Policy, guarded: bool
+    changes: dict[Path, _Change],
+    inputs: Mapping[Path, bytes],
+    *,
+    policy: Policy,
+    guarded: bool,
+    held: Mapping[Path, Collection[int]],
 ) -> tuple[KeptDeclaration, ...]:
     from sarj_iac_lint.declaration_fixes import plan_consolidation  # ruff: ignore[import-outside-top-level] -- only selected Terraform project fixes need module facts.
 
@@ -609,7 +731,7 @@ def _project_changes(
             raise OSError(message)
         sources[path] = change.replacement.decode(_encoding(path, change.original))
     selected = tuple(path for path in changes if path in sources and _allows_declaration_fix(policy, path))
-    plan = plan_consolidation(sources, selected=selected, keep_guards=guarded)
+    plan = plan_consolidation(sources, selected=selected, keep_guards=guarded, held=held)
     for path, source in plan.changes.items():
         original = changes[path].original
         changes[path] = _Change(path, original, source.encode(_encoding(path, original)))
@@ -691,7 +813,7 @@ def _requires_module_proof(path: Path, *, policy: Policy) -> bool:
 def _allows_declaration_fix(policy: Policy, path: Path) -> bool:
     return policy.allows_path(path) and policy.allows_rule(
         Diagnostic(
-            "SARJ224",
+            _DECLARATION_CODE,
             "",
             Severity.INFO,
             "sarj-iac-lint",

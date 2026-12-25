@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from pydantic import JsonValue
+    from sarj_iac_lint.declaration_fixes import KeptDeclaration
 
     from sarj_standards.libs.adoption import doctor, lifecycle, manifest, service, upgrade
     from sarj_standards.libs.diagnostics import AnalysisReport, Diagnostic, ExecutionIssue, ToolReport
@@ -2757,9 +2758,7 @@ def _apply_safe_fixes(
     _report_refused_modules(root, result.refused_modules)
     for refused in result.refused_files:
         print(f"not fixed: {refused.path.relative_to(root.resolve())}: {refused.reason}", file=sys.stderr)
-    for kept in result.kept_declarations:
-        where = kept.path.relative_to(root.resolve()).as_posix()
-        print(f"not moved (SARJ224): {where}: {kept.name}: {kept}", file=sys.stderr)
+    _report_kept_declarations(root, result.kept_declarations)
     return result
 
 
@@ -2769,6 +2768,12 @@ def _report_refused_modules(root: Path, modules: Sequence[Path]) -> None:
     for module in modules:
         name = module.relative_to(root.resolve()).as_posix()
         print(f"not fixed: Terraform module {name}: {autofix.REFUSED_MODULE}", file=sys.stderr)
+
+
+def _report_kept_declarations(root: Path, declarations: Sequence[KeptDeclaration]) -> None:
+    for kept in declarations:
+        where = kept.path.relative_to(root.resolve()).as_posix()
+        print(f"not moved (SARJ224): {where}: {kept.name}: {kept}", file=sys.stderr)
 
 
 def _emit_fix_failure(args: _Args, root: Path, status: int) -> int:
@@ -3066,13 +3071,20 @@ def _fix_diagnostic_baseline(root: Path, files: Sequence[str], rule: str) -> int
     try:
         paths = _selected_paths(root, files)
         selector = f"{namespace}:{name}"
-        analyze = partial(Standards(root).analyze, mode=AnalysisMode.CORPUS, rules=(selector,))
-        result = autofix.fix_baselined(root, paths, selector=selector, source=source, analyze=analyze)
+        standards = Standards(root)
+        result = autofix.fix_baselined(
+            root,
+            paths,
+            selector=selector,
+            source=source,
+            analyze=lambda names, rules: standards.analyze(names, mode=AnalysisMode.CORPUS, rules=rules),
+        )
     except (OSError, SyntaxError, UnicodeError, ValueError) as exc:
         print(f"error: cannot fix baselined diagnostics: {exc}", file=sys.stderr)
         return 2
     print(f"Fixed {result.files} file(s) and removed {result.removed} accepted diagnostic(s).")
     _report_refused_modules(root, result.refused_modules)
+    _report_kept_declarations(root, result.kept_declarations)
     return 1 if result.refused_modules else 0
 
 
