@@ -929,6 +929,13 @@ def _invoke_oxlint(
             environment=environment,
             request=request,
         )
+    except subprocess.TimeoutExpired as exc:
+        message = (
+            f"TimeoutExpired: Oxlint timed out after {exc.timeout:.0f} seconds on {file_count} file(s); its limits are "
+            f"{_ANALYSIS_DEADLINE.total_seconds():g} seconds without waiting for a CPU and {_TIMEOUT.total_seconds():g} "
+            "in all"
+        )
+        report = ToolReport("oxlint", Completion.FAILED, issues=(ExecutionIssue("oxlint", "tool-failure", message),))
     except (OSError, TypeError, ValueError, RecursionError, subprocess.SubprocessError) as exc:
         message = redact_message(f"{type(exc).__name__}: {exc}", root)
         report = ToolReport("oxlint", Completion.FAILED, issues=(ExecutionIssue("oxlint", "tool-failure", message),))

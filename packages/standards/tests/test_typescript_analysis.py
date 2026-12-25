@@ -13,7 +13,16 @@ import pytest
 
 from sarj_standards.libs.adoption import lifecycle
 from sarj_standards.libs.adoption.manifest import MANIFEST_NAME, ExclusionOverride, Manifest
-from sarj_standards.libs.diagnostics import Completion, Diagnostic, Location, Severity, TrustMode, baseline
+from sarj_standards.libs.diagnostics import (
+    AnalysisReport,
+    Completion,
+    Diagnostic,
+    Location,
+    Severity,
+    TrustMode,
+    baseline,
+)
+from sarj_standards.libs.diagnostics.unfinished import unfinished_steps_text
 from sarj_standards.libs.linting import autofix, external, oxlint, oxlint_directives
 from sarj_standards.libs.linting.external import UpstreamRules, analyze_external
 from sarj_standards.libs.linting.policy import Policy
@@ -248,6 +257,26 @@ def test_later_projects_fail_once_the_aggregate_deadline_passes(
     assert timeouts == [300.0]
     assert [report.completion for report in oxlint_reports] == [Completion.COMPLETE, Completion.FAILED]
     assert oxlint_reports[1].issues[0].kind == "aggregate-timeout"
+
+
+def test_a_stopped_oxlint_names_its_seconds_and_not_its_files(tmp_path: Path) -> None:
+    web = _typescript_project(tmp_path / "web")
+    for number in range(200):
+        (web / f"src/a-rather-long-component-name-{number}.ts").write_text("export {};\n", encoding="utf-8")
+
+    def respond(request: ProcessRequest) -> ProcessOutput:
+        if _tool(request) == "oxfmt":
+            return ProcessOutput(0, "", "")
+        raise subprocess.TimeoutExpired(request.argv, 899.6)
+
+    reports = analyze_external(
+        [str(tmp_path)], root=tmp_path, trust=TrustMode.TRUSTED, runner=_Executor(respond), capabilities=_CAPABILITIES
+    )
+
+    text = unfinished_steps_text(AnalysisReport.from_tools(tmp_path, reports))
+    assert reports[0].completion is Completion.FAILED
+    assert "timed out after 900 seconds" in text
+    assert "a-rather-long-component-name" not in text
 
 
 def test_oxfmt_covers_selected_directories_once_and_requires_a_config_per_project(tmp_path: Path) -> None:
