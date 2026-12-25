@@ -39,9 +39,7 @@ _SELECT = re.compile(r"\bSELECT\b", re.IGNORECASE)
 _FROM = re.compile(r"\bFROM\b", re.IGNORECASE)
 _ORDER_BY = re.compile(r"\bORDER\s+BY\b", re.IGNORECASE)
 _GROUPED_OR_DISTINCT = re.compile(r"\b(?:GROUP\s+BY|SELECT\s+DISTINCT)\b", re.IGNORECASE)
-_WITH_TIES = re.compile(
-    r"\s*(?:FETCH\b[\s\S]*?\b|LIMIT\s+\S+(?:\s*(?:,|\bOFFSET\b)\s*\S+)?\s+)WITH\s+TIES\b", re.IGNORECASE
-)
+_WITH_TIES = re.compile(r"\s*(?:FETCH\b[\s\S]*?\b|LIMIT\s+[^\s,]+\s+)WITH\s+TIES\b", re.IGNORECASE)
 _UNSTABLE_ITEM = re.compile(
     r"(?:random|rand|newid|uuid|now|clock_timestamp)\s*\([^)]*\)|[-+]?\d+(?:\.\d+)?|null",
     re.IGNORECASE,

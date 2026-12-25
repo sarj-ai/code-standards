@@ -234,7 +234,6 @@ def test_skips_sql_that_is_not_fully_reconstructable(source: str) -> None:
         "SELECT id FROM task ORDER BY created_at DESC FETCH FIRST 5 ROWS WITH TIES",
         "SELECT id FROM (SELECT id FROM task ORDER BY created_at DESC LIMIT {limit:UInt32} WITH TIES) ORDER BY id",
         "SELECT id FROM task ORDER BY created_at DESC LIMIT %(limit)s WITH TIES",
-        "SELECT id FROM task ORDER BY created_at DESC LIMIT 10, 20 WITH TIES",
     ],
     ids=[
         "unbounded",
@@ -243,7 +242,6 @@ def test_skips_sql_that_is_not_fully_reconstructable(source: str) -> None:
         "fetch-with-ties",
         "clickhouse-limit-with-ties",
         "clickhouse-bound-limit-with-ties",
-        "clickhouse-offset-limit-with-ties",
     ],
 )
 def test_skips_queries_without_a_stable_bounded_row_selection_contract(query: str) -> None:
@@ -268,10 +266,13 @@ def test_rejects_pseudo_tiebreakers(query: str) -> None:
     [
         "SELECT id FROM (SELECT id FROM task ORDER BY created_at LIMIT 5) ORDER BY id LIMIT 3 WITH TIES",
         "SELECT id FROM task ORDER BY created_at LIMIT 5 UNION ALL SELECT id FROM job ORDER BY id LIMIT 3 WITH TIES",
+        "SELECT id FROM task ORDER BY created_at LIMIT 10, 20 WITH TIES",
+        "SELECT id FROM task ORDER BY created_at LIMIT 10,20 WITH TIES",
+        "SELECT id FROM task ORDER BY created_at LIMIT 20 OFFSET 10 WITH TIES",
     ],
-    ids=["outer-query", "later-union-branch"],
+    ids=["outer-query", "later-union-branch", "offset", "unspaced-offset", "offset-keyword"],
 )
-def test_ties_kept_by_another_limit_do_not_excuse_this_one(query: str) -> None:
+def test_with_ties_does_not_excuse_an_unstable_boundary_elsewhere(query: str) -> None:
     assert len(_check(f"QUERY = {query!r}\n")) == 1
 
 
