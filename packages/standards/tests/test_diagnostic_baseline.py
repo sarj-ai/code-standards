@@ -749,6 +749,33 @@ def test_string_absence_warning_keeps_its_former_fingerprint(git_root: Path, sou
     assert finding.fingerprint == diagnostic_fingerprint(finding, anchor=former_message)
 
 
+@pytest.mark.parametrize(
+    ("settings", "former_message"),
+    [
+        ("", 'has no settings.ip_configuration ssl_mode; set ssl_mode = "ENCRYPTED_ONLY"'),
+        ("settings {\n ip_configuration {\n }\n }\n", 'has no ssl_mode; set ssl_mode = "ENCRYPTED_ONLY"'),
+        (
+            'settings {\n ip_configuration {\n ssl_mode = "ENCRYPTED_ONLY"\n ipv4_enabled = true\n }\n }\n',
+            "hard-codes a public IPv4 address; drive ipv4_enabled from a variable that defaults to false",
+        ),
+    ],
+)
+def test_cloud_sql_error_keeps_its_former_fingerprint(git_root: Path, settings: str, former_message: str) -> None:
+    path = git_root / "main.tf"
+    path.write_text(f'resource "google_sql_database_instance" "main" {{\n{settings}}}\n', encoding="utf-8")
+
+    (finding,) = (
+        api.Standards(git_root)
+        .analyze([str(path)], mode=api.AnalysisMode.RAW, rules=["iac:require-cloud-sql-encrypted-connections"])
+        .diagnostics
+    )
+
+    assert ". First " in finding.message
+    assert finding.fingerprint == diagnostic_fingerprint(
+        finding, anchor=f'google_sql_database_instance "main" {former_message}'
+    )
+
+
 def test_mocked_terraform_test_can_be_ratcheted_without_hiding_new_files(tmp_path: Path) -> None:
     test_source = """override_module {
   target = module.fixture
