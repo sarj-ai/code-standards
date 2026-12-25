@@ -47184,7 +47184,7 @@
       "optionsSchemaSource": null
     },
     "text:workflow-pull-request-concurrency": {
-      "sourceSha256": "49aac1f0dced1d1965e6980fe2aab1d0f5dbc5fa5e263eca4c86460af564bd4a",
+      "sourceSha256": "a4c2e2453a7bbc391115dca6cd2c57fafbc5f1dd3d91053ab639593fb9997125",
       "examples": [
         {
           "expectedCount": 0,
