@@ -5,7 +5,7 @@ from functools import cached_property
 from io import BytesIO, StringIO
 import re
 import tokenize
-from typing import TYPE_CHECKING, final
+from typing import TYPE_CHECKING, Final, final
 
 from sarj_rule_contracts import TextEdit
 
@@ -13,7 +13,7 @@ from sarj_python_lint._autofix_inert import inert_private_scope
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules import REGISTRY
 from sarj_python_lint.rules._closed_helpers import dynamic_namespace
-from sarj_python_lint.rules._comments import has_legal_notice, split_identifier
+from sarj_python_lint.rules._comments import has_legal_notice, restates, split_identifier
 from sarj_python_lint.rules._docstrings import ARG_SECTIONS, docstring_expression, section_ranges
 from sarj_python_lint.rules._prose_budget import groups
 from sarj_python_lint.rules._suppression_comments import scan_comments_or_none
@@ -24,6 +24,8 @@ _TRIPLE_QUOTE_WIDTH = 3
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rule_base import Diagnostic
 
@@ -71,6 +73,8 @@ _FRAME_NAMES = frozenset(
 _ARGUMENT_LABEL = re.compile(r"^[ \t]*\*{0,2}[A-Za-z_]\w*(?P<label>[ \t]*\([^)]+\))[ \t]*:")
 _RESULT_LABEL = re.compile(r"^(?P<indent>[ \t]*)[^:]+:[ \t]*(?P<description>.*?)(?P<newline>\r?\n)?$")
 _NAME_PROSE = re.compile(r"[A-Za-z]+(?:[ \t]+[A-Za-z]+)*\.?")
+_MODULE_FILLER: Final = frozenset({"a", "an", "the", "of", "for", "in", "and", "module", "package", "file"})
+_NAMING_PATH_PARTS = 3
 
 
 def _empty_or_name_restatement(name: str, docstring: str) -> bool:
@@ -80,6 +84,17 @@ def _empty_or_name_restatement(name: str, docstring: str) -> bool:
         and _NAME_PROSE.fullmatch(prose) is not None
         and prose.removesuffix(".").lower().split() == split_identifier(name)
     )
+
+
+def _restates_path(path: Path, docstring: str) -> bool:
+    prose = docstring.strip()
+    if not prose:
+        return True
+    if _NAME_PROSE.fullmatch(prose) is None:
+        return False
+    words = [word for word in prose.removesuffix(".").lower().split() if word not in _MODULE_FILLER]
+    names = (part.replace("-", "_") for part in path.with_suffix("").parts[-_NAMING_PATH_PARTS:])
+    return restates(words, {word for name in names for word in split_identifier(name)})
 
 
 def frame_metadata_observed(context: PythonFileContext) -> bool:
@@ -260,11 +275,12 @@ class DocstringFixes:
         if module_docstring_may_escape(self.context):
             return []
         docstring = ast.get_docstring(tree, clean=False) or ""
-        if diagnostic.code == "SARJ420" and not self._may_remove_unnecessary_module(expression, docstring):
-            return []
-        if has_legal_notice(docstring):
-            return []
-        if not self._module_header_preserved(expression):
+        removable = (
+            self._may_remove_unnecessary_module(expression, docstring)
+            if diagnostic.code == "SARJ420"
+            else _restates_path(self.context.path, docstring)
+        )
+        if not removable or has_legal_notice(docstring) or not self._module_header_preserved(expression):
             return []
         return self._remove(tree, expression)
 

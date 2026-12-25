@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from sarj_python_lint.autofix import fix_source
+from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rules.redundant_module_docstring import RedundantModuleDocstring
+
+
+if TYPE_CHECKING:
+    import pytest
+
+
+_RULES = ["redundant-module-docstring", "no-unnecessary-docstring"]
+_TAIL = "VALUE = 1\n"
+_EXPLAINING = (
+    ("scripts/release.py", "A failed wait does not prove the job stopped. Recovery is an operator action."),
+    ("tests/check_rules.py", "Requires promtool on PATH."),
+    ("app/numbers.py", "Speak digits as words: the model reads plain digits badly."),
+    ("app/opening.py", "Detect the measured pitch transition in plain speech."),
+    ("app/service.py", "Service entry points."),
+    ("app/service.py", "Not a service."),
+    ("app/service.py", "Service without the app."),
+    ("app/service.py", "Service; app."),
+    ("app/service.py", "Service 2."),
+    ("app/service.py", "Service.\n\nApp."),
+    ("app/service.py", "Service `app`."),
+    ("app/service.py", "خدمة."),
+    ("app/service.py", "Deprecated service."),
+    ("app/license.py", "License."),
+    ("payments/a/b/c/service.py", "Payments service."),
+)
+_RESTATING = (
+    ("app/service.py", ""),
+    ("app/service.py", "Service"),
+    ("app/service.py", "The service module."),
+    ("src/utils/__init__.py", "src utils package."),
+    ("audio-codec/pcm_stream.py", "PCM stream for the audio codec."),
+    ("app/services/models.py", "Models of the app services."),
+)
+
+
+def test_module_docstring_that_explains_something_is_reported_and_kept(subtests: pytest.Subtests) -> None:
+    for name, docstring in _EXPLAINING:
+        with subtests.test(name=name, docstring=docstring):
+            source = f'"""{docstring}"""\n{_TAIL}'
+            findings = RedundantModuleDocstring().check(Path(name), source)
+            assert [finding.severity for finding in findings] == [Severity.ERROR]
+            assert fix_source(Path(name), source, rule_ids=_RULES) == source
+
+
+def test_module_docstring_that_repeats_its_path_is_deleted(subtests: pytest.Subtests) -> None:
+    for name, docstring in _RESTATING:
+        with subtests.test(name=name, docstring=docstring):
+            source = f'"""{docstring}"""\n{_TAIL}'
+            assert fix_source(Path(name), source, rule_ids=_RULES) == _TAIL
+
+
+def test_module_docstring_fix_ignores_folders_above_the_named_ones() -> None:
+    source = f'"""Platform service."""\n{_TAIL}'
+    relative = Path("src/app/service.py")
+    assert fix_source(relative, source, rule_ids=_RULES) == source
+    assert fix_source(Path("/work/platform") / relative, source, rule_ids=_RULES) == source

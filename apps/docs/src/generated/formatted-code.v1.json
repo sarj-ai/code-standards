@@ -40718,7 +40718,7 @@
       "optionsSchemaSource": null
     },
     "python:redundant-module-docstring": {
-      "sourceSha256": "a2ad3457d4950facccb12819a4f13a853fb7e7fdbc5390e3e2c970597cdcd9a3",
+      "sourceSha256": "9b14f8630ac30dcfc5050e08b1c75cf5d69136d1482d36d1a91976c5d4f373a4",
       "examples": [
         {
           "expectedCount": 0,
@@ -40743,12 +40743,7 @@
               "source": "\"\"\"Service entry points.\n\nCoordinates requests.\n\"\"\"\n\nVALUE = 1\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "app/service.py",
-              "source": "VALUE = 1\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "app/service.py",
           "id": "module-prose",
           "outcome": "reject",
