@@ -46,6 +46,12 @@ class _Prefix:
     complete: bool
 
 
+@dataclass(frozen=True, slots=True)
+class LockedProvider:
+    address: str
+    version: str
+
+
 class _Inputs:
     def __init__(self, root: Path, project: Path) -> None:
         self.root = root
@@ -118,8 +124,10 @@ def governing_lock(root: Path, project: Path) -> Path | None:
     return next((lock for directory in directories if (lock := directory / LOCK_FILE).is_file()), None)
 
 
-def locked_providers(lock: Path) -> frozenset[tuple[str, str]]:
-    return frozenset((locked[1], locked[2]) for locked in _LOCKED_PROVIDER.finditer(lock.read_text(encoding="utf-8")))
+def locked_providers(lock: Path) -> frozenset[LockedProvider]:
+    return frozenset(
+        LockedProvider(locked[1], locked[2]) for locked in _LOCKED_PROVIDER.finditer(lock.read_text(encoding="utf-8"))
+    )
 
 
 def may_lack_installed_inputs(project: Path) -> bool:
@@ -134,7 +142,7 @@ def may_lack_installed_inputs(project: Path) -> bool:
         return True
     called = {f"{key}.{name}".removeprefix(".") for key, directory in modules.items() for name in calls[directory]}
     return not called <= modules.keys() or any(
-        not Path(state, "providers", address, version).is_dir() for address, version in providers
+        not Path(state, "providers", provider.address, provider.version).is_dir() for provider in providers
     )
 
 
