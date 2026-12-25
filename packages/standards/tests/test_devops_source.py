@@ -271,6 +271,61 @@ def test_terraform_missing_inputs_include_init_hint(
         parse_terraform(payload, tmp_path, cwd=cwd)
 
 
+_NO_PACKAGE = (
+    "registry.terraform.io/hashicorp/{0}: there is no package for registry.terraform.io/hashicorp/{0} 3.3.2 "
+    "cached in .terraform/providers"
+)
+_WRONG_CHECKSUM = (
+    "registry.terraform.io/hashicorp/{0}: the cached package for registry.terraform.io/hashicorp/{0} 3.3.2 "
+    "(in .terraform/providers) does not match any of the checksums recorded in the dependency lock file"
+)
+
+
+def _several(*problems: str) -> str:
+    return "missing or corrupted provider plugins:" + "".join(f"\n  - {problem}" for problem in problems)
+
+
+def _rejected(summary: str, place: dict[str, object] | None = None) -> str:
+    diagnostic = {"severity": "error", "summary": summary, "detail": "", "range": place}
+    return json.dumps({"format_version": "1.0", "valid": False, "error_count": 1, "diagnostics": [diagnostic]})
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        pytest.param(_NO_PACKAGE.format("null"), id="one"),
+        pytest.param(_several(_NO_PACKAGE.format("null"), _NO_PACKAGE.format("random")), id="several"),
+    ],
+)
+def test_providers_that_are_not_installed_are_no_error_in_the_code(tmp_path: Path, summary: str) -> None:
+    with pytest.raises(ValueError, match=r"lock file are not installed; run `terraform -chdir=iac init -backend=fal"):
+        parse_terraform(_rejected(summary), tmp_path, cwd=tmp_path / "iac")
+
+
+@pytest.mark.parametrize(
+    "summary",
+    [
+        pytest.param(_WRONG_CHECKSUM.format("null"), id="checksum"),
+        pytest.param(_several(_NO_PACKAGE.format("null"), _WRONG_CHECKSUM.format("random")), id="absent-and-checksum"),
+        pytest.param("Inconsistent dependency lock file", id="outdated-lock"),
+    ],
+)
+def test_a_lock_file_that_cannot_match_stays_an_error(tmp_path: Path, summary: str) -> None:
+    [finding] = parse_terraform(_rejected(summary), tmp_path, cwd=tmp_path / "iac")
+
+    assert finding.message == summary
+    assert finding.severity is Severity.ERROR
+
+
+def test_a_finding_inside_a_file_is_never_taken_for_an_absent_provider(tmp_path: Path) -> None:
+    _file(tmp_path, "main.tf")
+    place: dict[str, object] = {"filename": "main.tf", "start": {"line": 1, "column": 1}}
+
+    [finding] = parse_terraform(_rejected(_NO_PACKAGE.format("null"), place), tmp_path)
+
+    assert finding.location.path == "main.tf"
+
+
 def test_terraform_validate_report_includes_chdir_init_hint(tmp_path: Path) -> None:
     _file(tmp_path, "iac/prod/main.tf", 'module "app" {\n  source = "./app"\n}\n')
     payload = json.dumps(

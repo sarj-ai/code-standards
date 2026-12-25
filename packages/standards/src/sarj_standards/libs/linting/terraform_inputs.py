@@ -23,6 +23,7 @@ _FILE_FUNCTION: Final = re.compile(
 _LOCAL_SOURCE: Final = re.compile(r"""(?m)^\s*"?source"?\s*[=:]\s*"(\.\.?/[^"]*)\"""")
 _LOCALS_BLOCK: Final = re.compile(r"(?m)^locals\s*\{[ \t]*$")
 _LOCAL_REFERENCE: Final = re.compile(r"local\.([A-Za-z_][A-Za-z0-9_-]*)")
+_LOCKED_PROVIDER: Final = re.compile(r"""(?m)^provider\s+"([^"\s]+)"\s*\{\s*version\s*=\s*"([^"\s]+)\"""")
 _MAX_FILES: Final = 20_000
 _MAX_DEPTH: Final = 8
 _SOURCE_SUFFIXES: Final = (".tf", ".tf.json")
@@ -108,6 +109,19 @@ def project_inputs(root: Path, project: Path) -> tuple[str, ...]:
                 pending.extend(directory / match[1] for match in _LOCAL_SOURCE.finditer(text))
                 _scan(inputs, text, directory, depth=0)
     return tuple(f"terraform-input={name}:{identity}" for name, identity in sorted(inputs.files.items()))
+
+
+def may_lack_installed_inputs(project: Path) -> bool:
+    state = project / ".terraform"
+    if not state.exists():
+        return True
+    try:
+        lock = (project / ".terraform.lock.hcl").read_text(encoding="utf-8")
+    except OSError, UnicodeError:
+        return False
+    return any(
+        not Path(state, "providers", locked[1], locked[2]).is_dir() for locked in _LOCKED_PROVIDER.finditer(lock)
+    )
 
 
 def tflint_plugin_inputs() -> Iterator[str]:
