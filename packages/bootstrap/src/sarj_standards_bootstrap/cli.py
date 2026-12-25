@@ -7,6 +7,7 @@ import platform as platform_module
 import re
 import secrets
 import shutil
+import signal
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- Windows cannot replace the current process; cold cache provisioning runs fixed uv argv.
 import sys
 import time
@@ -28,6 +29,8 @@ _PYTHON_DOWNLOADS: Final = "https://raw.githubusercontent.com/astral-sh/uv/5fa93
 _VERSION: Final = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
 _QUEUE_FULL_EXIT: Final = 75
 _MISSING_TOOLS_EXIT: Final = 69
+_SIGNAL_EXIT_BASE: Final = 128
+_KILLED_EXITS: Final = frozenset({137, 143})
 _TOOLS_ONLY: Final = "--tools-only"
 _TOOL_CHECK_STOP_SECONDS: Final = 2
 _CACHE_SCHEMA: Final = 1
@@ -189,6 +192,69 @@ def execute(exact_command: Sequence[str], environment: Mapping[str, str], *, pla
     )
 
 
+class _SignalRelay:
+    def __init__(self) -> None:
+        self._process: subprocess.Popen[bytes] | None = None
+        self._waiting: list[int] = []
+        self.sent: set[int] = set()
+
+    def __call__(self, number: int, _frame: object) -> None:
+        if self._process is None:
+            self._waiting.append(number)
+            return
+        self.sent.add(number)
+        if number not in {signal.SIGINT, signal.SIGQUIT} or not _in_terminal_foreground():
+            self._process.send_signal(number)
+
+    def attach(self, process: subprocess.Popen[bytes]) -> None:
+        self._process = process
+        for number in self._waiting:
+            self(number, None)
+
+
+def _in_terminal_foreground() -> bool:
+    try:
+        terminal = os.open("/dev/tty", os.O_RDONLY | os.O_NOCTTY)
+    except OSError:
+        return False
+    try:
+        return os.tcgetpgrp(terminal) == os.getpgrp()
+    except OSError:
+        return False
+    finally:
+        os.close(terminal)
+
+
+def supervise(exact_command: Sequence[str], environment: Mapping[str, str]) -> NoReturn:
+    if os.name != "posix":
+        execute(exact_command, environment)
+    relay = _SignalRelay()
+    for number in (signal.SIGHUP, signal.SIGINT, signal.SIGQUIT, signal.SIGTERM):
+        if signal.getsignal(number) is not signal.SIG_IGN:
+            signal.signal(number, relay)
+    signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    process = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed argv; no consumer shell.
+        tuple(exact_command), env=environment, close_fds=False
+    )
+    relay.attach(process)
+    status = process.wait()
+    if status >= 0 and status not in _KILLED_EXITS:
+        raise SystemExit(status)
+    ended_by = -status if status < 0 else status - _SIGNAL_EXIT_BASE
+    if ended_by not in relay.sent:
+        sys.stderr.write(
+            f"Not checked: the check was killed by {signal.Signals(ended_by).name} before it finished, so your code was "
+            "not judged and the output above is incomplete. Often the machine ran out of memory. "
+            "Run the same command again.\n"
+        )
+        raise SystemExit(_SIGNAL_EXIT_BASE + ended_by)
+    if status >= 0:
+        raise SystemExit(status)
+    signal.signal(ended_by, signal.SIG_DFL)
+    os.kill(os.getpid(), ended_by)
+    raise SystemExit(_SIGNAL_EXIT_BASE + ended_by)
+
+
 def run(arguments: Sequence[str], *, cwd: Path) -> NoReturn:
     parsed = explicit_root(arguments, cwd=cwd)
     explicit = parsed.root
@@ -219,7 +285,7 @@ def run(arguments: Sequence[str], *, cwd: Path) -> NoReturn:
                 check_slot(environment, while_waiting=tool_check),
             ):
                 tool_check.stop()
-                execute(exact_command, environment)
+                supervise(exact_command, environment)
         execute(exact_command, environment)
     except QueueFullError, MissingToolsError:
         raise

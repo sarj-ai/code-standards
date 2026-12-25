@@ -147,9 +147,7 @@ def _contended_metadata(
         yield process
 
 
-def test_workspaces_share_the_slot_until_the_exec_replacement_exits(
-    tmp_path: Path, environment: dict[str, str]
-) -> None:
+def test_workspaces_share_the_slot_until_the_check_exits(tmp_path: Path, environment: dict[str, str]) -> None:
     first, second = tmp_path / "first", tmp_path / "second"
     with _launch(first, environment) as one:
         _started(first)
@@ -1018,3 +1016,103 @@ def test_non_linux_disables_fast_hook_and_burst_headroom(
             check_slot({**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "0"}),
         ):
             pytest.fail("Non-Linux host must fail closed to regular slots")
+
+
+_REPORTS_ITS_PID = """\
+from pathlib import Path
+import os
+Path('pid.tmp').write_text(str(os.getpid()))
+Path('pid.tmp').rename('pid')
+"""
+
+
+def _check_pid(root: Path) -> int:
+    _appeared(root / "pid")
+    return int((root / "pid").read_text(encoding="utf-8"))
+
+
+@pytest.fixture
+def reporting_environment(tmp_path: Path, environment: dict[str, str]) -> dict[str, str]:
+    (tmp_path / "uvx").write_text(f"#!{sys.executable}\n{_REPORTS_ITS_PID}{PROBE}", encoding="utf-8")
+    return environment
+
+
+@pytest.mark.parametrize("number", [signal.SIGKILL, signal.SIGTERM, signal.SIGSEGV])
+def test_a_killed_check_says_the_code_was_not_judged(
+    tmp_path: Path, reporting_environment: dict[str, str], number: signal.Signals
+) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    with _launch(first, reporting_environment) as process:
+        _started(first)
+        os.kill(_check_pid(first), number)
+        _, stderr = process.communicate(timeout=10)
+        assert process.returncode == 128 + number
+        assert f"Not checked: the check was killed by {number.name}" in stderr
+        assert "your code was not judged" in stderr
+        with _launch(second, reporting_environment):
+            _started(second)
+
+
+def test_a_check_that_reports_its_own_kill_is_not_judged_either(tmp_path: Path, environment: dict[str, str]) -> None:
+    (tmp_path / "uvx").write_text("#!/bin/sh\nexit 137\n", encoding="utf-8")
+    with _launch(tmp_path / "work", environment) as process:
+        _, stderr = process.communicate(timeout=10)
+
+    assert process.returncode == 137
+    assert "Not checked" in stderr
+
+
+@pytest.mark.parametrize("status", [0, 1, 2])
+def test_a_finished_check_keeps_its_own_answer(tmp_path: Path, environment: dict[str, str], status: int) -> None:
+    (tmp_path / "uvx").write_text(f"#!/bin/sh\necho finding\nexit {status}\n", encoding="utf-8")
+    with _launch(tmp_path / "work", environment) as process:
+        stdout, stderr = process.communicate(timeout=10)
+
+    assert (process.returncode, stdout, stderr) == (status, "finding\n", "")
+
+
+def test_a_caller_that_ignores_child_exits_still_gets_the_real_answer(
+    tmp_path: Path, environment: dict[str, str]
+) -> None:
+    (tmp_path / "uvx").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
+    root = tmp_path / "work"
+    root.mkdir()
+    (root / ".sarj-standards.toml").write_text('schema = 4\nbundle = "9.8.7"\n', encoding="utf-8")
+    launcher = (
+        "import signal; signal.signal(signal.SIGCHLD, signal.SIG_IGN); "
+        "import sarj_standards_bootstrap as b; raise SystemExit(b.main(('check',)))"
+    )
+    completed = subprocess.run([sys.executable, "-c", launcher], cwd=root, env=environment, check=False)
+
+    assert completed.returncode == 1
+
+
+@pytest.mark.parametrize("number", [signal.SIGHUP, signal.SIGQUIT, signal.SIGTERM])
+def test_stopping_the_launcher_stops_the_check(
+    tmp_path: Path, reporting_environment: dict[str, str], number: signal.Signals
+) -> None:
+    root = tmp_path / "work"
+    with _launch(root, reporting_environment) as process:
+        _started(root)
+        check = _check_pid(root)
+        process.send_signal(number)
+        _, stderr = process.communicate(timeout=10)
+
+    assert process.returncode == -number
+    assert "Not checked" not in stderr
+    with pytest.raises(ProcessLookupError):
+        os.kill(check, 0)
+
+
+def test_an_interrupted_launcher_interrupts_the_check(tmp_path: Path, reporting_environment: dict[str, str]) -> None:
+    root = tmp_path / "work"
+    with _launch(root, {**reporting_environment, "PYTHONUNBUFFERED": "1"}) as process:
+        _started(root)
+        check = _check_pid(root)
+        process.send_signal(signal.SIGINT)
+        _, stderr = process.communicate(timeout=10)
+
+    assert process.returncode in {-signal.SIGINT, 130}
+    assert "Not checked" not in stderr
+    with pytest.raises(ProcessLookupError):
+        os.kill(check, 0)
