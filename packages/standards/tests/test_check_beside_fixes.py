@@ -1,6 +1,7 @@
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -12,7 +13,8 @@ from sarj_standards.api import Standards
 import sarj_standards.cli.main as cli
 from sarj_standards.libs.adoption import lifecycle
 from sarj_standards.libs.diagnostics import AnalysisReport, Completion, ExecutionIssue, ToolReport
-from sarj_standards.libs.staged_git import staged_environment
+from sarj_standards.libs.linting import repository_process
+from sarj_standards.libs.staged_git import index_after_staging, staged_environment
 
 
 _LINTER = "Oxlint (fixture: .)"
@@ -251,3 +253,48 @@ def test_a_file_another_hook_rewrites_during_the_check_is_not_judged(
     assert "LIB008" not in output.out
     assert "the fixed files were not checked" in output.err
     assert "Safe fixes applied." in output.err
+
+
+def test_the_copied_index_holds_a_fix_of_the_same_size_and_second(repository: Path) -> None:
+    module = repository / "module.py"
+    second = 1_700_000_000
+    os.utime(module, (second, second))
+    _git(repository, "update-index", "--refresh")
+    module.write_text("value = 2\n")
+    os.utime(module, (second, second))
+    os.utime(repository / ".git/index", (second, second))
+
+    with index_after_staging(repository.resolve(), [module.resolve()]):
+        copy = staged_environment(repository)["GIT_INDEX_FILE"]
+        staged = subprocess.run(
+            ("git", "show", ":module.py"), cwd=repository, check=True, capture_output=True, env={"GIT_INDEX_FILE": copy}
+        ).stdout
+
+    assert staged == b"value = 2\n"
+
+
+@pytest.mark.parametrize(("age_limit", "kept"), [(-60, False), (86_400, True)])
+def test_only_an_old_index_copy_of_a_killed_check_is_removed(repository: Path, *, age_limit: int, kept: bool) -> None:
+    abandoned = repository / ".git/index-after-fixes-killed"
+    abandoned.write_bytes(b"")
+
+    with index_after_staging(
+        repository.resolve(), [(repository / "module.py").resolve()], abandoned_after_seconds=age_limit
+    ):
+        assert abandoned.exists() is kept
+
+
+def test_a_serial_check_after_fixes_starts_no_second_process(
+    repository: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def refuse(_root: Path) -> None:
+        pytest.fail("a serial check started a process")
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- fail if the serial check starts the parallel repository process.
+        repository_process, "started", refuse
+    )
+    _plan_commands(monkeypatch, _Planned("Ruff format", _WRITE_NEW_BYTES))
+    capsys.readouterr()
+
+    assert cli.main(["--root", str(repository), "check", "--staged", "--fix", "--jobs", "1"]) == 1
+    assert capsys.readouterr().out.count("LIB008") == 1

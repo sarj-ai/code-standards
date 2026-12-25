@@ -1308,7 +1308,7 @@ def _check_after_fixes(args: _Args, root: Path, scope: _CheckScope, changed: Seq
         typescript=args.typescript,
     )
     try:
-        report = after_fixes.report_as_if_staged(root, changed, analyze)
+        report = after_fixes.report_as_if_staged(root, changed, analyze, parallel=args.jobs != 1)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         print(f"code-standards: the fixed files were not checked: {exc}. The retry checks them.", file=sys.stderr)
         return _emit_fix_review_required(args, root)

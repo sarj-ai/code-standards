@@ -1,4 +1,5 @@
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from pathlib import Path
 
 from sarj_standards.libs.diagnostics import AnalysisReport, initial_import
@@ -7,12 +8,14 @@ from sarj_standards.libs.staged_git import index_after_staging
 from . import repository_process
 
 
-def report_as_if_staged(root: Path, changed: Sequence[Path], analyze: Callable[[], AnalysisReport]) -> AnalysisReport:
+def report_as_if_staged(
+    root: Path, changed: Sequence[Path], analyze: Callable[[], AnalysisReport], *, parallel: bool
+) -> AnalysisReport:
     if initial_import.locks_index():
         message = "an initial import only checks the exact staged tree"
         raise ValueError(message)
     fixed = _observe(changed)
-    with index_after_staging(root, changed), repository_process.started(root):
+    with index_after_staging(root, changed), repository_process.started(root) if parallel else nullcontext():
         report = analyze()
     if _observe(changed) != fixed:
         message = "another process changed them during the check"

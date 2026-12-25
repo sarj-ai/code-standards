@@ -6,6 +6,7 @@ from pathlib import Path
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- bounded read-only Git context queries validate a hook index before source tools run.
 import tempfile
+import time
 from typing import TYPE_CHECKING, Final
 
 from .filesystem import is_link_like
@@ -15,6 +16,8 @@ if TYPE_CHECKING:
     from collections.abc import Generator, Iterable, Mapping
 
 
+_INDEX_COPY_PREFIX: Final = "index-after-fixes-"
+_ABANDONED_COPY_SECONDS: Final = 86_400
 _GIT_READ_OPTIONS = ("--no-replace-objects", "--no-lazy-fetch", "--no-optional-locks")
 _SAFE_ENVIRONMENT: Final = frozenset(
     {"HOME", "LANG", "LC_ALL", "LC_CTYPE", "PATH", "SYSTEMDRIVE", "SYSTEMROOT", "TMPDIR", "XDG_CONFIG_HOME"}
@@ -56,13 +59,16 @@ def staged_environment(root: Path) -> dict[str, str]:
 
 
 @contextmanager
-def index_after_staging(root: Path, paths: Iterable[Path]) -> Generator[None]:
+def index_after_staging(
+    root: Path, paths: Iterable[Path], *, abandoned_after_seconds: int = _ABANDONED_COPY_SECONDS
+) -> Generator[None]:
     environment = staged_environment(root)
     gitdir = _git_path(root, "--absolute-git-dir", environment)
     active = Path(environment.get("GIT_INDEX_FILE", gitdir / "index"))
     supplied = os.environ.get("GIT_INDEX_FILE")  # ruff: ignore[banned-api] -- restore the hook's own index selection afterwards.
-    with tempfile.NamedTemporaryFile(dir=gitdir, prefix="index-after-fixes-") as copy:
-        shutil.copyfile(active, copy.name)
+    _remove_abandoned_copies(gitdir, older_than=time.time() - abandoned_after_seconds)
+    with tempfile.NamedTemporaryFile(dir=gitdir, prefix=_INDEX_COPY_PREFIX) as copy:
+        shutil.copy2(active, copy.name)
         _stage_into(root, {**environment, "GIT_INDEX_FILE": copy.name}, paths)
         os.environ["GIT_INDEX_FILE"] = copy.name  # ruff: ignore[banned-api] -- every staged reader selects its index through Git's own variable.
         try:
@@ -72,6 +78,12 @@ def index_after_staging(root: Path, paths: Iterable[Path]) -> Generator[None]:
             os.environ.pop("GIT_INDEX_FILE", None)  # ruff: ignore[banned-api] -- the copied index is gone after the check.
             if supplied is not None:
                 os.environ["GIT_INDEX_FILE"] = supplied  # ruff: ignore[banned-api] -- the hook's index stays selected.
+
+
+def _remove_abandoned_copies(gitdir: Path, *, older_than: float) -> None:
+    for copy in gitdir.glob(f"{_INDEX_COPY_PREFIX}*"):
+        if copy.lstat().st_ctime < older_than:
+            copy.unlink(missing_ok=True)
 
 
 def _stage_into(root: Path, environment: Mapping[str, str], paths: Iterable[Path]) -> None:
