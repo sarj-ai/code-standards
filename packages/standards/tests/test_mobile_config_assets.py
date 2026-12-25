@@ -163,6 +163,8 @@ def test_detekt_fails_closed_and_leaves_formatting_to_ktlint() -> None:
     assert _table(potential_bugs, "UnreachableCode")["active"] is True
     assert _table(style, "DataClassShouldBeImmutable")["active"] is True
     assert _table(style, "OptionalUnit")["active"] is False
+    assert _table(style, "UnnecessaryAnnotationUseSiteTarget")["active"] is False
+    assert _table(potential_bugs, "UnusedUnaryOperator")["active"] is False
     for duplicate in ("MaxLineLength", "NewLineAtEndOfFile", "TrailingWhitespace", "WildcardImport"):
         assert _table(style, duplicate)["active"] is False
 

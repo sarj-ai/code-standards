@@ -3771,7 +3771,7 @@
         ]
       }
     ],
-    "reason": "Allow empty arrows produced by the unicorn/no-useless-undefined autofix."
+    "reason": "Allow empty arrows, which state a deliberate no-op callback."
   },
   "@typescript-eslint/no-empty-object-type": {
     "kind": "native",
