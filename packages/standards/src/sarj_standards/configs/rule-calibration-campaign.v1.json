@@ -1840,6 +1840,14 @@
       "outcome": "Promote the leading None-guard form in private async methods with direct caller-owned effect calls. The error-tier census scored 4/4 and 44 released findings stay advisory."
     },
     {
+      "task": "rule-audit/python/no-nonempty-only-assertion",
+      "family": "python",
+      "ruleId": "no-nonempty-only-assertion",
+      "state": "pending",
+      "evidence": "Run on every Python test file of three consumer repositories and this repository: 8 findings (2, 6 and 0; 0 here), all read by the author and by an independent reviewer: each asserts only that a length is positive (`len(x) > 0` or `len(x) >= 1`) and the test never reads the value again. A first version also reported `x != []` and counted a read anywhere in the test: 29 findings (12, 7 and 0; 10 here). Comparisons with an empty literal were dropped, because most were presence checks on filtered log lines or the second half of a reported / not reported pair. Parametrized tests were dropped, because three shared lower bounds here cover cases with one and with two findings. Assertions in test doubles are not reported (4 argument checks in fakes), a guard in front of a later read stays silent (3 sites), and so does a value that an earlier assertion found empty (1 site, a list of keepalive times whose size depends on timing; the reviewer judged that finding wrong).",
+      "outcome": "Introduce at WARNING without an autofix: the expected contents are not derivable. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/no-nonlocal-statement",
       "family": "python",
       "ruleId": "no-nonlocal-statement",

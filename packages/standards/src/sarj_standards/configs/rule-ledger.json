@@ -182,6 +182,7 @@
       "no-nominal-rebrand",
       "no-nominal-wrap-of-raw-field",
       "no-none-passthrough-parameter",
+      "no-nonempty-only-assertion",
       "no-nonlocal-statement",
       "no-nullable-collaborator",
       "no-nullable-dependency-fallback",
@@ -1306,7 +1307,8 @@
       "SARJ809",
       "SARJ810",
       "SARJ811",
-      "SARJ812"
+      "SARJ812",
+      "SARJ813"
     ],
     "sql": [
       "SARJ101",
