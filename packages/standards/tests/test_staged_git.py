@@ -147,6 +147,25 @@ def test_nonmerge_staged_selection_retains_deletions(tmp_path: Path) -> None:
     assert staged_file_names(tmp_path, include_deleted=False) == []
 
 
+def test_staged_selection_reads_each_kind_of_change(tmp_path: Path) -> None:
+    _repository(tmp_path)
+    for name in ("old name.txt", "removed.txt", "edited.txt", "typed.txt"):
+        (tmp_path / name).write_text(f"{name}\n" * 5, encoding="utf-8")
+    _git(tmp_path, "add", "--all")
+    _git(tmp_path, "commit", "-qm", "base")
+    _git(tmp_path, "mv", "old name.txt", "new name.txt")
+    _git(tmp_path, "rm", "--cached", "removed.txt")
+    (tmp_path / "edited.txt").write_text("edited\n", encoding="utf-8")
+    (tmp_path / "typed.txt").unlink()
+    (tmp_path / "typed.txt").symlink_to("edited.txt")
+    (tmp_path / "added.txt").write_text("added\n", encoding="utf-8")
+    _git(tmp_path, "add", "added.txt", "edited.txt", "typed.txt")
+
+    kept = ["added.txt", "edited.txt", "new name.txt", "typed.txt"]
+    assert sorted(staged_file_names(tmp_path, include_deleted=False)) == kept
+    assert sorted(staged_file_names(tmp_path)) == sorted([*kept, "removed.txt"])
+
+
 @pytest.mark.parametrize("relative", [False, True], ids=("absolute", "relative-to-selected-root"))
 def test_staged_context_accepts_only_the_selected_worktree_index(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, relative: bool

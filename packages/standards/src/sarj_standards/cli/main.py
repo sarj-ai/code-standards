@@ -20,7 +20,7 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import] -- repository co
 import sys
 import tempfile
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Annotated, Final, NoReturn
+from typing import TYPE_CHECKING, Annotated, Final, NamedTuple, NoReturn
 
 import typer
 
@@ -74,6 +74,8 @@ _INVALID_DOCTOR_IDS = frozenset(
         "doctor.package-json.invalid",
     }
 )
+_KEPT_STATUSES: Final = "ACMRT"
+_TWO_PATH_STATUSES: Final = "CR"
 _HOOK_INSTALL_IDS: Final = frozenset(
     {
         "doctor.hooks.precommit-install",
@@ -1378,13 +1380,12 @@ def _select_staged_check(args: _Args, root: Path, scope: _CheckScope) -> int | N
     )
 
     try:
-        staged_names = staged_file_names(root, environment=scope.git_environment)
+        changes = _staged_changes(root, environment=scope.git_environment)
+        staged_names = _change_names(changes)
         scope.react_doctor_triggered = _react_doctor_triggered_by(
             staged_names, policy=Policy.from_manifest(root, _declared_manifest(args))
         )
-        staged = _safe_staged_paths(
-            root, staged_file_names(root, include_deleted=False, environment=scope.git_environment)
-        )
+        staged = _safe_staged_paths(root, _change_names(changes, include_deleted=False))
     except (OSError, subprocess.SubprocessError) as exc:
         if args.output_format != "text":
             return _emit_analysis_report(args, root, _machine_input_error(root, f"cannot read staged files: {exc}"))
@@ -2349,9 +2350,22 @@ def _emit_staged_adoption_health(args: _Args, root: Path, drifted: Sequence[doct
     return _emit_analysis_report(args, root, report)
 
 
+class _StagedChange(NamedTuple):
+    status: str
+    name: str
+
+
 def staged_file_names(
     root: Path, *, include_deleted: bool = True, environment: Mapping[str, str] | None = None
 ) -> list[str]:
+    return _change_names(_staged_changes(root, environment=environment), include_deleted=include_deleted)
+
+
+def _change_names(changes: Iterable[_StagedChange], *, include_deleted: bool = True) -> list[str]:
+    return list(dict.fromkeys(change.name for change in changes if include_deleted or change.status in _KEPT_STATUSES))
+
+
+def _staged_changes(root: Path, *, environment: Mapping[str, str] | None = None) -> list[_StagedChange]:
     from sarj_standards.libs.staged_git import (  # ruff: ignore[import-outside-top-level] -- defer staged_git off CLI startup
         staged_environment,
     )
@@ -2360,20 +2374,20 @@ def staged_file_names(
     if git is None:
         msg = "git is required for --staged"
         raise OSError(msg)
-    command = [git, "diff", "--cached", "--name-only", "-z"]
-    if not include_deleted:
-        command.append("--diff-filter=ACMRT")
     completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed argv, no shell.
-        command,
+        [git, "diff", "--cached", "--name-status", "-z"],
         cwd=root,
         check=True,
         capture_output=True,
         env=staged_environment(root) if environment is None else environment,
     )
-    names = [part.decode("utf-8", errors="surrogateescape") for part in completed.stdout.split(b"\0") if part]
-    names = list(dict.fromkeys(names))
-    if not names:
-        return names
+    fields = iter(completed.stdout.decode("utf-8", errors="surrogateescape").split("\0"))
+    changes: list[_StagedChange] = []
+    while status := next(fields):
+        path = next(fields)
+        changes.append(_StagedChange(status[0], next(fields) if status[0] in _TWO_PATH_STATUSES else path))
+    if not changes:
+        return changes
     selected_environment = staged_environment(root) if environment is None else environment
     merge_head_path = (
         subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed argv, no shell.
@@ -2389,9 +2403,9 @@ def staged_file_names(
     try:
         merge_heads = Path(merge_head_path).read_text(encoding="ascii").splitlines()
     except FileNotFoundError:
-        return names
+        return changes
     if len(merge_heads) != 1 or re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", merge_heads[0]) is None:
-        return names
+        return changes
 
     merge_head = merge_heads[0]
     unmerged = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed argv, no shell.
@@ -2402,7 +2416,7 @@ def staged_file_names(
         env=selected_environment,
     )
     if unmerged.stdout:
-        return names
+        return changes
     base = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed argv, no shell.
         [git, "merge-base", "--all", "HEAD", merge_head],
         cwd=root,
@@ -2412,7 +2426,7 @@ def staged_file_names(
     )
     bases = base.stdout.decode("ascii").splitlines()
     if base.returncode != 0 or len(bases) != 1:
-        return names
+        return changes
 
     def changed_names(*arguments: str) -> set[str]:
         result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed argv, no shell.
@@ -2426,7 +2440,7 @@ def staged_file_names(
 
     own_changes = changed_names(bases[0], "HEAD")
     differs_from_incoming = changed_names("--cached", merge_head)
-    return [name for name in names if name in own_changes or name in differs_from_incoming]
+    return [change for change in changes if change.name in own_changes or change.name in differs_from_incoming]
 
 
 def _changed_file_paths(root: Path, base: str) -> list[str]:

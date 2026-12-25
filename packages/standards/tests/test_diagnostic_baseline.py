@@ -1146,6 +1146,45 @@ def test_changed_scope_ignores_reported_paths_that_are_not_staged(git_root: Path
     ) == baseline.KnownChangedLines(frozenset({"app.py"}), {"app.py": frozenset({2})})
 
 
+@pytest.mark.parametrize("unreadable", ["../outside.py", "package"])
+def test_changed_scope_reads_the_patch_again_when_a_reported_path_is_not_a_file_in_the_repository(
+    git_root: Path, unreadable: str
+) -> None:
+    (git_root.parent / "outside.py").write_text("outside\n", encoding="utf-8")
+    (git_root / "package").mkdir()
+    for name in ("app.py", "package/other.py"):
+        (git_root / name).write_text("old\n", encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    subprocess.run(("git", "commit", "-qm", "base"), cwd=git_root, check=True)
+    for name in ("app.py", "package/other.py"):
+        (git_root / name).write_text("old\nnew\n", encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+
+    assert baseline.changed_line_scope(
+        git_root, staged=True, paths=("app.py", unreadable)
+    ) == baseline.KnownChangedLines(frozenset({"app.py"}), {"app.py": frozenset({2})})
+
+
+def test_changed_scope_ignores_a_rename_that_only_the_reported_paths_reveal(git_root: Path) -> None:
+    lines = [f"line {number}\n" for number in range(20)]
+    (git_root / "old.py").write_text("".join(lines), encoding="utf-8")
+    for number in range(3):
+        (git_root / f"before-{number}").write_text(f"before {number}\n", encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    subprocess.run(("git", "commit", "-qm", "base"), cwd=git_root, check=True)
+    subprocess.run(("git", "config", "diff.renameLimit", "2"), cwd=git_root, check=True)
+    (git_root / "new.py").write_text("".join((*lines, "added\n")), encoding="utf-8")
+    for number in range(3):
+        (git_root / f"before-{number}").unlink()
+        (git_root / f"after-{number}").write_text(f"unrelated {number}\n", encoding="utf-8")
+    subprocess.run(("git", "add", "--all"), cwd=git_root, check=True)
+    subprocess.run(("git", "rm", "-q", "--cached", "old.py"), cwd=git_root, check=True)
+
+    scope = baseline.changed_line_scope(git_root, staged=True, paths=("new.py", "old.py"))
+
+    assert scope == baseline.KnownChangedLines(frozenset({"new.py"}), {"new.py": frozenset(range(1, 22))})
+
+
 def test_changed_scope_is_unavailable_when_a_changed_source_object_is_missing(git_root: Path) -> None:
     (git_root / "app.py").write_text("old\n", encoding="utf-8")
     subprocess.run(("git", "add", "."), cwd=git_root, check=True)
