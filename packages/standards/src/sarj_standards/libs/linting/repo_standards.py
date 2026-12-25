@@ -125,11 +125,17 @@ def _markdown_comes_from_the_merged_branch(root: Path, environment: Mapping[str,
 def _markdown_equals_the_automatic_merge(root: Path, environment: Mapping[str, str], merged: str) -> bool:
     if _COMMIT_ID.fullmatch(merged) is None:
         return False
-    automatic = _git(root, environment, "merge-tree", "--write-tree", "--no-messages", "HEAD", merged)
+    automatic = _git(
+        root, environment, "merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "HEAD", merged
+    )
     if automatic.returncode not in {0, 1}:
         return False
-    tree = automatic.stdout.partition(b"\n")[0].decode("ascii")
-    written_by_hand = _git(root, environment, "diff-index", "--cached", "--quiet", tree, "--", *_MARKDOWN_PATHS)
+    tree, *conflicts = automatic.stdout.split(b"\0")
+    if any(path.lower().endswith((b".md", b".mdx")) for path in conflicts):
+        return False
+    written_by_hand = _git(
+        root, environment, "diff-index", "--cached", "--quiet", tree.decode("ascii"), "--", *_MARKDOWN_PATHS
+    )
     return written_by_hand.returncode == 0
 
 
@@ -137,7 +143,7 @@ def _git(root: Path, environment: Mapping[str, str], *arguments: str) -> subproc
     if (git := shutil.which("git")) is None:
         message = "Git is required to read a merge"
         raise OSError(message)
-    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed Git argv; it leaves the index and the worktree alone.
+    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed Git argv; it writes at most unreferenced objects, never the index or the worktree.
         (git, *_GIT_READ_OPTIONS, *arguments),
         cwd=root,
         env=environment,

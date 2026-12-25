@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 import json
 import subprocess
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 import pytest
 from repo_standards.core.engine import baseline_from_report
@@ -1045,11 +1045,30 @@ class _MergeFixture:
         return report.policy_failed
 
 
+type _Fate = Literal["deleted", "renamed", "rewritten"]
+
+
 @pytest.fixture
 def conflicted_merge(tmp_path: Path) -> _MergeFixture:
-    root = tmp_path
+    return _start_merge(tmp_path)
+
+
+def _change_page(fixture: _MergeFixture, side: str, fate: _Fate | None) -> None:
+    match fate:
+        case "deleted":
+            fixture.git("rm", "-q", "old.md")
+        case "renamed":
+            fixture.git("mv", "old.md", f"{side}-old.md")
+        case "rewritten":
+            fixture.write("old", 600 if side == "dev" else 300)
+        case None:
+            pass
+
+
+def _start_merge(root: Path, *, dev: _Fate | None = None, feature: _Fate | None = None) -> _MergeFixture:
     fixture = _MergeFixture(root)
     fixture.write("guide", 5)
+    fixture.write("old", 100)
     (root / "both.md").write_text("# both\n\nfirst\n\nmiddle\n\nlast\n", encoding="utf-8")
     baseline = _typed_policy_repository(root, include_warnings=True, rule_id=_MARKDOWN_GROWTH_RULE)
     with (root / ".repo-standards/repository.toml").open("a", encoding="utf-8") as manifest:
@@ -1066,10 +1085,12 @@ def conflicted_merge(tmp_path: Path) -> _MergeFixture:
     fixture.git("switch", "-qc", "dev")
     (root / "code.txt").write_text("dev\n", encoding="utf-8")
     (root / "both.md").write_text("# both\n\ndev\n\nmiddle\n\nlast\n", encoding="utf-8")
+    _change_page(fixture, "dev", dev)
     fixture.commit(guide=400)
     fixture.git("switch", "-q", "feature")
     (root / "code.txt").write_text("feature\n", encoding="utf-8")
     (root / "both.md").write_text("# both\n\nfirst\n\nmiddle\n\nfeature\n", encoding="utf-8")
+    _change_page(fixture, "feature", feature)
     fixture.commit(own=5)
     fixture.git("merge", "-q", "dev", status=1)
     (root / "code.txt").write_text("resolved\n", encoding="utf-8")
@@ -1095,6 +1116,18 @@ def test_markdown_written_in_the_merge_still_stops_it(
     assert conflicted_merge.is_stopped()
     assert main(["--root", str(conflicted_merge.root), "check", "--staged"]) == 1
     assert _MARKDOWN_GROWTH_RULE in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("dev", "feature"),
+    [
+        pytest.param("rewritten", "rewritten", id="conflict-markers"),
+        pytest.param("renamed", "renamed", id="both-renames-kept"),
+        pytest.param("rewritten", "deleted", id="deleted-page-restored"),
+    ],
+)
+def test_a_markdown_conflict_resolved_by_hand_still_stops_the_merge(tmp_path: Path, dev: _Fate, feature: _Fate) -> None:
+    assert _start_merge(tmp_path, dev=dev, feature=feature).is_stopped()
 
 
 def test_the_same_markdown_outside_a_merge_still_stops_the_commit(conflicted_merge: _MergeFixture) -> None:
