@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -116,6 +117,31 @@ def test_a_replaced_binary_is_asked_and_refused(tmp_path: Path, pinned: _Terrafo
             checked_tool("terraform", root=_worktree(tmp_path, name))
 
     assert len(pinned.asked) == 3
+
+
+def test_a_binary_overwritten_with_the_same_size_and_time_is_asked_again(tmp_path: Path, pinned: _Terraform) -> None:
+    checked_tool("terraform", root=_worktree(tmp_path, "first"))
+    before = pinned.binary.stat()
+    pinned.binary.write_bytes(_NATIVE)
+    os.utime(pinned.binary, ns=(before.st_atime_ns, before.st_mtime_ns))
+    assert pinned.binary.stat().st_mtime_ns == before.st_mtime_ns
+    pinned.answer = "Terraform v1.0.0\n"
+
+    with pytest.raises(NativeToolError, match=r"terraform 1\.0\.0 is installed"):
+        checked_tool("terraform", root=_worktree(tmp_path, "second"))
+
+
+def test_a_binary_beside_python_is_asked_in_every_worktree(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    folder = tmp_path / "venv" / "bin"
+    terraform = _terraform_at(folder, monkeypatch)
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- the lookup beside the running Python is the behavior under test.
+        sys, "executable", str(folder / "python")
+    )
+
+    checked_tool("terraform", root=_worktree(tmp_path, "first"))
+    checked_tool("terraform", root=_worktree(tmp_path, "second"))
+
+    assert len(terraform.asked) == 2
 
 
 def test_a_query_that_never_answered_is_not_remembered(tmp_path: Path, pinned: _Terraform) -> None:

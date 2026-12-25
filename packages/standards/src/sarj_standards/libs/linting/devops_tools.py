@@ -757,6 +757,10 @@ def _is_versioned_immutable_path(path: Path, version: str) -> bool:
     venv_bin = Path(sys.executable).parent.resolve()
     if path.parent == venv_bin:
         return _is_native_binary_file(path)
+    return _is_versioned_install(path, version)
+
+
+def _is_versioned_install(path: Path, version: str) -> bool:
     parts = path.parts
     for index, part in enumerate(parts[:-2]):
         if part == "installs" and parts[index + 2] == version:
@@ -790,7 +794,7 @@ def _attest(
     binary_version = _binary_version_key(tool, before) if binary_versions_cached else None
     if binary_version is None or not _binary_version_is_known(binary_version):
         _query_exact_version(tool, before, root=root, runner=runner)
-        if binary_version is not None:
+        if binary_version is not None and binary_version == _binary_version_key(tool, before):
             _remember_binary_version(binary_version, tool)
     cacheable = version_pinned and before is not None and before.inode != 0
     return _Attested(
@@ -824,11 +828,18 @@ def _binary_version_key(tool: NativeTool, identity: _ExecutableIdentity | None) 
         or tool.name not in _TOOLS_WITH_ONE_VERSION_PER_BINARY
         or identity.inode == 0
         or not os.access(identity.path, os.X_OK)
-        or not _is_versioned_immutable_path(identity.path, tool.version)
+        or not _is_versioned_install(identity.path, tool.version)
     ):
         return None
     payload = json.dumps(
-        [tool.name, tool.version, tool.version_args, _identity_to_dict(identity)], separators=(",", ":")
+        [
+            tool.name,
+            tool.version,
+            tool.version_args,
+            _identity_to_dict(identity),
+            identity.path.stat().st_ctime_ns,
+        ],
+        separators=(",", ":"),
     )
     return sha256(payload.encode("utf-8")).hexdigest()
 
