@@ -282,8 +282,12 @@ def test_a_terraform_commit_with_a_changed_manifest_hides_no_finding(
     output = capsys.readouterr()
     assert ("LIB008" in output.out) is planted
     assert "cannot apply safe fixes: immutable guard contract manifest was changed" in output.err
+    assert "SARJ222" in output.out
+    assert "SARJ222 findings above may be guards that are already accepted" in output.out
     subprocess.run(("sh", "-c", _restore_command(output.err)), cwd=root, check=True)
-    assert "immutable guard" not in _checked(root, capsys)
+    repaired = _checked(root, capsys)
+    assert "immutable guard" not in repaired
+    assert "SARJ222" not in repaired
 
 
 def _checked(root: Path, capsys: pytest.CaptureFixture[str]) -> str:
