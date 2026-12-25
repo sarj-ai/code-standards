@@ -31217,7 +31217,7 @@
       "optionsSchemaSource": null
     },
     "python:no-single-arm-class-match": {
-      "sourceSha256": "39d0362741a1b6f47fe5f4eb3db8cda1348814fd346d46f59bbe3492c8c9871b",
+      "sourceSha256": "16815eb0e9465a482a244583f4baf99a1144eccb5647d7ecd4d96fae523984cb",
       "examples": [
         {
           "expectedCount": 0,
@@ -31242,7 +31242,12 @@
               "source": "from app.adapters import FallbackAdapter, wire_marker\n\n\ndef attach(adapter: object) -> None:\n    match adapter:\n        case FallbackAdapter():\n            wire_marker(adapter)\n        case _:\n            pass\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "dispatcher.py",
+              "source": "from app.adapters import FallbackAdapter, wire_marker\n\n\ndef attach(adapter: object) -> None:\n    if isinstance(adapter, FallbackAdapter):\n        wire_marker(adapter)\n"
+            }
+          ],
           "focusPath": "dispatcher.py",
           "id": "single-arm-wildcard-match",
           "outcome": "reject",
@@ -31253,7 +31258,7 @@
       "optionsSchemaSource": null
     },
     "python:no-single-class-wildcard-match": {
-      "sourceSha256": "d2d1a73a229662564c8ffc050cee4f2fd3bb6f47e581cb06bac314864ef36876",
+      "sourceSha256": "7da7c600c707fa08aa7adb4aee240ba3df2a419ffa3a36d8dcccdc475ade100d",
       "examples": [
         {
           "expectedCount": 0,
@@ -31278,7 +31283,12 @@
               "source": "from app.adapters import FallbackAdapter\n\n\ndef describe(adapter: object) -> str:\n    match adapter:\n        case FallbackAdapter():\n            return adapter.name\n        case _:\n            return \"default\"\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "dispatcher.py",
+              "source": "from app.adapters import FallbackAdapter\n\n\ndef describe(adapter: object) -> str:\n    if isinstance(adapter, FallbackAdapter):\n        return adapter.name\n    return \"default\"\n"
+            }
+          ],
           "focusPath": "dispatcher.py",
           "id": "single-class-wildcard-match",
           "outcome": "reject",

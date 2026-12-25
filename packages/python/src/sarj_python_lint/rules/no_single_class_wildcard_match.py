@@ -19,8 +19,13 @@ from sarj_python_lint.rule_base import (
     TextEdit,
 )
 from sarj_python_lint.rules._ast_index import children
-from sarj_python_lint.rules._comments import comment_line_numbers
-from sarj_python_lint.rules.no_match_for_early_return import string_continuation_lines
+from sarj_python_lint.rules._class_match_edits import (
+    ClassMatchEdit,
+    comment_lines,
+    edit_is_safe,
+    lines_inside_strings,
+    written,
+)
 from sarj_python_lint.rules.prefer_match_type_dispatch import body_terminates
 
 
@@ -91,7 +96,7 @@ class NoSingleClassWildcardMatch(Rule):
             "Keep `match` when there are two or more class arms, subpatterns, or an `as` capture."
         ),
         category=RuleCategory.STYLE,
-        autofix=AutofixPolicy.SUGGESTION,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             (
                 "Reports a two-arm `match` whose first arm is a plain class pattern (or OR of plain class patterns) "
@@ -110,12 +115,23 @@ class NoSingleClassWildcardMatch(Rule):
                 "assignment, each kept arm body starts on its own line without a leading function or class definition, "
                 "and no comment sits on the `match`, `case`, or dropped `pass` lines."
             ),
+            (
+                "The edit is applied when `isinstance` is the builtin, the arm has no guard and names one class or only "
+                "builtin ones, a `case _:` exists, a fallback does not affect the statement after it, and "
+                "BasedPyright has no accepted errors for the file, which it matches by column. Without a `case _:`, or "
+                "with a guard, the class may cover the whole type of the subject, and the type checker then rejects "
+                "the `isinstance` call. It stays a suggestion next to another check of the same subject (SARJ080), "
+                "where Ruff or another rule would then report the new code (SIM102, SIM103, SIM110, PLR5501, PERF401, "
+                "PLR1711, RET503, TRY004, TRY300, SARJ032, SARJ430, SARJ520, SARJ592, SARJ598, SARJ615), and where a comment follows the last arm "
+                "at a deeper indentation."
+            ),
         ),
         examples={
             "single-class-wildcard-match": RuleExample(
                 title="A terminating single-class arm with a wildcard fallback",
                 outcome=ExampleOutcome.MATCH,
                 files={_PATH: _MATCHED},
+                fixed_files={_PATH: _GUARDED},
                 focus_path=_PATH,
                 expected_count=1,
                 public=True,
@@ -300,12 +316,12 @@ def _build_fix(statement: ast.Match, matched: _WildcardMatch, context: PythonFil
     if (
         not source_lines[end - 1].endswith("\n")
         or margin.strip()
-        or (header := _build_header(statement, matched, margin, newline)) is None
+        or (header := _build_header(statement, matched, margin, newline, context.source)) is None
     ):
         return ()
 
-    comments = comment_line_numbers(context.source)
-    inside_strings = frozenset(string_continuation_lines(context.source))
+    comments = comment_lines(context.source)
+    inside_strings = lines_inside_strings(context.source)
 
     match matched.shape:
         case _WildcardShape.TERMINATING:
@@ -331,22 +347,28 @@ def _build_fix(statement: ast.Match, matched: _WildcardMatch, context: PythonFil
 
     if replacement is None:
         return ()
+    class_arm, fallback = (case.body for case in statement.cases)
+    edit = (
+        ClassMatchEdit(statement, header, class_arm, fallback)
+        if matched.shape is _WildcardShape.TERMINATING
+        else ClassMatchEdit(statement, header, fallback)
+    )
     return (
         Fix(
             "Replace single-class wildcard match with `if isinstance(...)`",
-            AutofixPolicy.SUGGESTION,
+            AutofixPolicy.SAFE if edit_is_safe(edit, context) else AutofixPolicy.SUGGESTION,
             python_source_hash(context.source),
             (TextEdit(statement.lineno, 1, end + 1, 1, replacement),),
         ),
     )
 
 
-def _build_header(statement: ast.Match, matched: _WildcardMatch, margin: str, newline: str) -> str | None:
+def _build_header(statement: ast.Match, matched: _WildcardMatch, margin: str, newline: str, source: str) -> str | None:
     subject = statement.subject
     if isinstance(subject, ast.NamedExpr):
         if isinstance(subject.value, ast.NamedExpr):
             return None
-        prefix = f"{margin}{subject.target.id} = {ast.unparse(subject.value)}{newline}"
+        prefix = f"{margin}{subject.target.id} = {written(subject.value, source)}{newline}"
         subject_expr = subject.target.id
     else:
         current: ast.expr = subject
@@ -363,9 +385,16 @@ def _build_header(statement: ast.Match, matched: _WildcardMatch, margin: str, ne
             condition = f"not {condition}"
         case _WildcardShape.TERMINATING:
             if (guard := statement.cases[0].guard) is not None:
-                rendered = ast.unparse(guard)
+                rendered = written(guard, source)
                 match guard:
-                    case ast.BoolOp(op=ast.Or()) | ast.IfExp() | ast.Lambda():
+                    case (
+                        ast.BoolOp(op=ast.Or())
+                        | ast.IfExp()
+                        | ast.Lambda()
+                        | ast.NamedExpr()
+                        | ast.Yield()
+                        | ast.YieldFrom()
+                    ):
                         rendered = f"({rendered})"
                     case _:
                         pass

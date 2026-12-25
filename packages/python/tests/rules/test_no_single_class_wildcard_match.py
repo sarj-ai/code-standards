@@ -7,7 +7,6 @@ from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
-from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules.no_single_class_wildcard_match import NoSingleClassWildcardMatch
 from sarj_python_lint.rules.prefer_match_type_dispatch import PreferMatchTypeDispatch
@@ -238,12 +237,10 @@ def test_suggests_isinstance_guard(before: str, after: str) -> None:
     source = _function(before)
     (finding,) = NoSingleClassWildcardMatch().check(_PATH, source)
     (fix,) = finding.fixes
-    assert fix.safety is AutofixPolicy.SUGGESTION
     fixed = apply_fixes(source, [replace(fix, safety=AutofixPolicy.SAFE)])
     assert fixed == _function(after)
     assert NoSingleClassWildcardMatch().check(_PATH, fixed) == []
     assert PreferMatchTypeDispatch().check(_PATH, fixed) == []
-    assert fix_source(_PATH, source, rule_ids=["no-single-class-wildcard-match"]) == source
 
 
 def test_reports_without_a_suggestion(subtests: pytest.Subtests) -> None:
