@@ -38,7 +38,7 @@ class PreferEmailFieldType(ProjectRule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Checks bare str and optional str fields in source-proven Pydantic models and settings whose final name token is email.",
+            "Checks bare str and optional str fields in source-proven Pydantic models and settings whose name ends in email or email_address.",
             "Existing semantic aliases and Annotated metadata are accepted. Tests, generated files and records outside Pydantic are excluded.",
             "EmailStr needs the email-validator dependency and can normalize the value. Preserve the wire contract where the producer uses a different format.",
         ),
@@ -82,7 +82,7 @@ class PreferEmailFieldType(ProjectRule):
             Diagnostic(context.path, field.lineno, field.col_offset + 1, self.code, _MESSAGE, severity=Severity.ERROR)
             for model in declared_value_models(contracts)
             for name, field in contracts.model_fields(model).items()
-            if name.lower().rsplit("_", 1)[-1] == "email"
+            if f"_{name.lower()}".endswith(("_email", "_email_address"))
             and not context.suppressions.is_suppressed(field.lineno, self.code)
             and plain_str(field.annotation, origins, contracts)
         ]
