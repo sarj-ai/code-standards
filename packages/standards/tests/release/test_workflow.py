@@ -808,6 +808,16 @@ def test_every_pypi_publish_job_fetches_its_verifier_before_it_downloads_or_uplo
     }
 
 
+@pytest.mark.parametrize("target", ["bootstrap", "contracts", "python", "sql", "iac", "standards"])
+def test_a_failed_verifier_fetch_stops_the_pypi_publish_job(target: str) -> None:
+    step = next(step for step in _steps("release.yml", f"publish-{target}") if "prepare-pypi" in str(step.get("run")))
+
+    assert step == {
+        "name": "Fetch the PyPI verifier before anything is uploaded",
+        "run": "uv run --script .github/scripts/verify_registry_publication.py prepare-pypi",
+    }
+
+
 def test_every_pypi_publish_job_verifies_exact_bytes_and_attestations() -> None:
     workflow = (REPO_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8")
 

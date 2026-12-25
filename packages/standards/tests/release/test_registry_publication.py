@@ -646,3 +646,14 @@ def test_the_prepared_attestation_tool_is_the_one_that_verifies(
     tool = prepared.removesuffix(" --version")
     assert tool != prepared
     assert verified.startswith(f"{tool} verify pypi ")
+
+
+def test_a_failed_verifier_fetch_is_an_error(
+    verifier: PublicationVerifier, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    uvx = tmp_path / "uvx"
+    uvx.write_text("#!/bin/sh\nexit 2\n", encoding="utf-8")
+    uvx.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:/usr/bin:/bin")
+
+    assert verifier.main(["prepare-pypi"]) != 0
