@@ -1,7 +1,8 @@
 import ast
 from dataclasses import dataclass
+from itertools import takewhile
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint._repository_words import files_with_any_word
@@ -20,6 +21,8 @@ if TYPE_CHECKING:
 
 
 _WORD = re.compile(r"\w+")
+_ABSENCE: Final = re.compile(r"default|omit|optional|unless|given|missing|absent|left out|leave", re.IGNORECASE)
+_FILE_EXEMPTION: Final = re.compile(r"#\s*(?:ruff|flake8)\s*:\s*noqa", re.IGNORECASE)
 
 
 type Function = ast.FunctionDef | ast.AsyncFunctionDef
@@ -36,21 +39,17 @@ def names_used_in_repository(context: PythonFileContext, names: tuple[str, ...])
     files = files_with_any_word(context.path, names)
     if files is None:
         return wanted
-    own = context.path.resolve()
-    return names_reached(context.tree, wanted).union(
-        *(_names_used_in_file(path, wanted) for path in files if path.resolve() != own)
-    )
+    return names_reached(context.tree, wanted).union(*(_names_used_in_file(path, wanted) for path in files))
 
 
 def _names_used_in_file(path: Path, names: frozenset[str]) -> frozenset[str]:
     if path.suffix != ".py":
         return names
     try:
-        source = read_python_source(path)
-        tree = ast.parse(source)
+        tree = ast.parse(read_python_source(path))
     except OSError, SyntaxError, ValueError, RecursionError:
         return names
-    return names if names.isdisjoint(_WORD.findall(source)) else names_reached(tree, names)
+    return names_reached(tree, names)
 
 
 def names_reached(tree: ast.Module | None, names: frozenset[str]) -> frozenset[str]:
@@ -85,23 +84,39 @@ def build_fix(
 
 
 def _is_settled(function: Function, options: Sequence[UnusedDefault], context: PythonFileContext) -> bool:
-    own_lines = range(function.lineno, (function.end_lineno or function.lineno) + 1)
-    comments = comment_line_numbers(context.source)
-    prose = [
-        *(context.source_lines[line - 1] for line in comments.intersection(own_lines)),
-        ast.get_docstring(function, clean=False) or "",
-    ]
     return (
-        all(
-            option.parameter.annotation is not None
-            and not any(isinstance(node, ast.Name) for node in walk_ast(option.default))
-            and option.parameter.lineno not in comments
-            and (option.default.end_lineno or 0) not in comments
-            for option in options
-        )
-        and not any("default" in text.lower() for text in prose)
+        all(_is_plain(option) for option in options)
+        and not _prose_explains_defaults(function, options, context)
+        and _FILE_EXEMPTION.search(context.source) is None
         and not has_accepted_type_errors(context.path)
     )
+
+
+def _is_plain(option: UnusedDefault) -> bool:
+    annotation = option.parameter.annotation
+    if annotation is None or any(isinstance(node, ast.Name | ast.Lambda) for node in walk_ast(option.default)):
+        return False
+    return not _is_none(option.default) or any(_is_none(node) for node in walk_ast(annotation))
+
+
+def _is_none(node: ast.AST) -> bool:
+    return isinstance(node, ast.Constant) and node.value is None
+
+
+def _prose_explains_defaults(function: Function, options: Sequence[UnusedDefault], context: PythonFileContext) -> bool:
+    comments = comment_line_numbers(context.source)
+    if not comments.isdisjoint(range(function.lineno, function.body[0].lineno)):
+        return True
+    above = takewhile(comments.__contains__, range(function.lineno - 1, 0, -1))
+    inside = comments.intersection(range(function.lineno, (function.end_lineno or function.lineno) + 1))
+    prose = "\n".join(
+        (
+            *(context.source_lines[line - 1].partition("#")[2] for line in (*above, *inside)),
+            ast.get_docstring(function, clean=False) or "",
+        )
+    )
+    named = {option.parameter.arg for option in options}
+    return _ABSENCE.search(prose) is not None or not named.isdisjoint(_WORD.findall(prose))
 
 
 def _deletion(parameter: ast.arg, default: ast.expr, context: PythonFileContext) -> TextEdit | None:

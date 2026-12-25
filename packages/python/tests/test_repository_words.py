@@ -31,23 +31,37 @@ def test_finds_whole_words_in_tracked_and_new_files(repository: Path) -> None:
     (repository / "build").mkdir()
     (repository / "build" / "new.txt").write_text("call _greet now", encoding="utf-8")
     (repository / "near.py").write_text("_greeting()\nmy_greet()\n", encoding="utf-8")
-    assert _found(repository, "_greet") == ["app.py", "build/new.txt"]
-    assert _found(repository, "_greet", "_greeting") == ["app.py", "build/new.txt", "near.py"]
+    (repository / "code.py").write_text(r"run('x = 1\n_greet()')", encoding="utf-8")
+    assert _found(repository, "_greet") == ["build/new.txt", "code.py"]
+    assert _found(repository, "_greet", "_greeting") == ["build/new.txt", "code.py", "near.py"]
     assert _found(repository, "_absent") == []
 
 
 def test_leaves_out_ignored_files(repository: Path) -> None:
     (repository / ".gitignore").write_text("cache.py\n", encoding="utf-8")
     (repository / "cache.py").write_text("_greet()\n", encoding="utf-8")
-    assert _found(repository, "_greet") == ["app.py"]
+    assert _found(repository, "_greet") == []
+    _git(repository, "add", "-f", "cache.py")
+    assert _found(repository, "_greet") == ["cache.py"]
 
 
-def test_finds_a_use_that_is_only_staged(repository: Path) -> None:
+def test_no_answer_when_a_match_differs_from_its_staged_version(repository: Path) -> None:
     other = repository / "other.py"
     other.write_text("_greet()\n", encoding="utf-8")
     _git(repository, "add", "other.py")
-    other.write_text("pass\n", encoding="utf-8")
-    assert _found(repository, "_greet") == ["app.py", "other.py"]
+    other.write_text("# _greet\n", encoding="utf-8")
+    assert _found(repository, "_greet") is None
+    _git(repository, "add", "other.py")
+    assert _found(repository, "_greet") == ["other.py"]
+
+
+def test_no_answer_with_nested_repositories_or_submodules(repository: Path) -> None:
+    inner = repository / "inner"
+    inner.mkdir()
+    _git(inner, "init", "-q")
+    assert files_with_any_word(inner / "app.py", ("_greet",)) is None
+    (repository / ".gitmodules").write_text("", encoding="utf-8")
+    assert _found(repository, "_greet") is None
 
 
 def test_ignores_the_git_variables_of_a_hook(
@@ -57,14 +71,15 @@ def test_ignores_the_git_variables_of_a_hook(
     _git(elsewhere, "init", "-q")
     monkeypatch.setenv("GIT_DIR", str(elsewhere / ".git"))
     monkeypatch.setenv("GIT_WORK_TREE", str(elsewhere))
-    assert _found(repository, "_greet") == ["app.py"]
+    (repository / "other.py").write_text("_greet()\n", encoding="utf-8")
+    assert _found(repository, "_greet") == ["other.py"]
 
 
 def test_searches_every_file_of_a_folder_git_does_not_manage(tmp_path: Path) -> None:
     root = tmp_path.resolve()
     (root / ".git").mkdir()
-    (root / "app.py").write_text("_greet()\n", encoding="utf-8")
-    assert _found(root, "_greet") == ["app.py"]
+    (root / "other.py").write_text("_greet()\n", encoding="utf-8")
+    assert _found(root, "_greet") == ["other.py"]
 
 
 def test_no_answer_without_a_repository_or_a_plain_word(

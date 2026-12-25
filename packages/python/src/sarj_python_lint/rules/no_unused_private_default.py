@@ -83,8 +83,13 @@ class NoUnusedPrivateDefault(ProjectRule):
             (
                 "`--fix` searches every file that Git tracks or would add for the name, and applies the edit when no other "
                 "file reaches the function and the defaults are literals of annotated parameters. It leaves the edit "
-                "to you when a default names something, a comment stands on its lines, the function's text speaks of "
-                "a default, the file has accepted BasedPyright errors, or the file is outside a Git repository."
+                "to you when a comment or docstring of the function explains the parameter, a default names something, "
+                "`None` is missing from the annotation, or the file has accepted type errors or a file-wide `noqa`."
+            ),
+            (
+                "`--fix` also leaves the edit to you outside a Git repository, in nested repositories, next to submodules, "
+                "and when another file that has the name differs from its staged version. Ignored files and names "
+                "built at run time are not seen."
             ),
             (
                 "No edit is offered for a default in parentheses, on a later line than the `=`, with a comment on its "

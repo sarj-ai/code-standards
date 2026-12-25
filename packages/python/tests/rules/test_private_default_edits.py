@@ -56,6 +56,13 @@ def test_leaves_unclear_defaults_to_the_author(root: Path, subtests: pytest.Subt
         ("tone: str = 'kind'", "tone: str = 'kind',  # noqa: E501\n"),
         ("    return", "    '''The tone defaults to kind.'''\n    return"),
         ("    return", "    # By default, kind.\n    return"),
+        ("    return", "    '''Kind if omitted.'''\n    return"),
+        ("    return", "    # tone is friendly\n    return"),
+        ("def _greet", "# Kind unless told otherwise.\ndef _greet"),
+        ("def _greet", "# ruff: noqa: FBT002\n\ndef _greet"),
+        ("name: str, tone", "\n    name: str,\n    # matches the greeting\n    tone"),
+        ("tone: str = 'kind'", "tone: str = None"),
+        ("tone: str = 'kind'", "tone: Callable[[], int] = lambda: 0"),
     ]:
         with subtests.test(after):
             source = _SOURCE.replace(before, after)
