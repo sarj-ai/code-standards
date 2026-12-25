@@ -16,7 +16,7 @@ _HEADER_SCAN_LINES = 20
 
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable, Mapping, Sequence
+    from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
 
 
 def physical_lines(source: str, *, keepends: bool = False) -> list[str]:
@@ -650,6 +650,12 @@ class Block:
 
     def child(self, block_type: str) -> Block | None:
         return next((b for b in self.blocks if b.type == block_type), None)
+
+
+def nested_attributes(block: Block) -> Iterator[Attribute]:
+    yield from block.attributes
+    for child in block.blocks:
+        yield from nested_attributes(child)
 
 
 @dataclass(frozen=True, slots=True)

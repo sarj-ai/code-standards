@@ -546,6 +546,7 @@
       "require-namespace-reference",
       "require-precise-variable-type",
       "require-prevent-destroy-on-irreplaceable",
+      "require-uptime-check-create-first",
       "service-account-member",
       "shared-pod-labels",
       "single-promql-condition",
@@ -1422,7 +1423,8 @@
       "SARJ273",
       "SARJ274",
       "SARJ275",
-      "SARJ276"
+      "SARJ276",
+      "SARJ277"
     ],
     "text": [
       "SARJ300",
