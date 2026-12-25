@@ -832,7 +832,7 @@ def test_repository_baseline_does_not_suggest_the_diagnostic_baseline_command(
     _commit(tmp_path)
     capsys.readouterr()
 
-    main(["--root", str(tmp_path), "analyze", ".github/scripts/app.test.mts"])
+    main(["--root", str(tmp_path), "analyze"])
 
     output = capsys.readouterr().out
     assert "code-standards baseline: repo-standards: 1 existing finding(s)" in output

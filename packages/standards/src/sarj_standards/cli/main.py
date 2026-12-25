@@ -1658,6 +1658,11 @@ def cmd_analyze(args: _Args) -> int:
         prepared_only=args.prepared_only,
         python_type_check=args.python_type_check,
         typescript=args.typescript,
+        repository_wide=args.staged
+        or args.external
+        or not args.files
+        or not all((root / path).is_file() for path in args.files)
+        or any(".repo-standards" in Path(path).parts for path in args.files),
     )
     return _emit_analysis_report(args, root, report)
 

@@ -49,6 +49,7 @@ class StandardsAnalyzeOptions(TypedDict, total=False):
     prepared_only: bool
     python_type_check: bool
     typescript: bool
+    repository_wide: bool
 
 
 class NativeAnalyzeOptions(TypedDict, total=False):
