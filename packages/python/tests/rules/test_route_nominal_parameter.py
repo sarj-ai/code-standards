@@ -236,8 +236,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Path
 
-from app import ids
-from app.ids import ShipmentId
+from app.ids import DepotId, ShipmentId
 
 
 class Routes:
@@ -251,7 +250,7 @@ class Routes:
             await self.client.move(
                 ShipmentId(
                     shipment_id
-                ), ids.DepotId(depot_id)
+                ), DepotId(depot_id)
             )
             await self.client.log("é", ShipmentId(shipment_id))
             return note
@@ -262,8 +261,8 @@ class Routes:
         routes.replace("Annotated[str,", "Annotated[ShipmentId,")
         .replace("ShipmentId(\n                    shipment_id\n                )", "shipment_id")
         .replace("ShipmentId(shipment_id)", "shipment_id")
-        .replace("depot_id: UUID", "depot_id: ids.DepotId")
-        .replace("ids.DepotId(depot_id)", "depot_id")
+        .replace("depot_id: UUID", "depot_id: DepotId")
+        .replace("DepotId(depot_id)", "depot_id")
     )
     assert _analyze(tmp_path, _fixed(tmp_path, routes)) == []
 
@@ -335,4 +334,65 @@ def test_no_fix_when_a_class_attribute_shadows_the_newtype(tmp_path: Path, shado
 )
 def test_no_fix_when_the_handler_rebinds_the_parameter(tmp_path: Path, rebinding: str) -> None:
     routes = _ROUTE.replace("    return Ship", f"    {rebinding}\n    return Ship")
+    assert _fixed(tmp_path, routes) == routes
+
+
+_DEPOT = """\
+from fastapi import APIRouter
+
+from app.ids import DepotId
+{imported}
+router = APIRouter()
+
+
+{owner}
+    {shadow}
+
+    @router.get("/depots/{{depot}}")
+    def show(depot: UUID) -> DepotId:
+        return DepotId(depot)
+"""
+
+
+@pytest.mark.parametrize(
+    ("imported", "owner", "shadow"),
+    [
+        pytest.param("from uuid import UUID", "class Routes:", "UUID = str", id="class-attribute"),
+        pytest.param("from uuid import UUID", "def build() -> None:", "UUID = str", id="local"),
+        pytest.param("from uuid import UUID", "def build() -> None:", "from app.compat import UUID", id="local-import"),
+        pytest.param("from uuid import UUID", "class Routes[UUID]:", "pass", id="type-parameter"),
+        pytest.param(
+            "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from uuid import UUID\n"
+            "else:\n    from app.compat import UUID",
+            "class Routes:",
+            "pass",
+            id="type-checking",
+        ),
+    ],
+)
+def test_no_fix_when_the_carrier_is_shadowed(tmp_path: Path, imported: str, owner: str, shadow: str) -> None:
+    routes = _DEPOT.format(imported=imported, owner=owner, shadow=shadow)
+    assert _fixed(tmp_path, routes) == routes
+
+
+@pytest.mark.parametrize(
+    "shadow", ["str = Annotated[int, 1]", "def str() -> None: ...", "class str: ...", "if router:\n    str = int"]
+)
+def test_no_fix_when_a_builtin_carrier_is_shadowed(tmp_path: Path, shadow: str) -> None:
+    routes = _ROUTE.replace("router = APIRouter()\n", f"router = APIRouter()\n{shadow}\n")
+    assert _fixed(tmp_path, routes) == routes
+
+
+def test_fixes_a_uuid_handler_inside_a_builder(tmp_path: Path) -> None:
+    routes = _DEPOT.format(imported="from uuid import UUID", owner="def build() -> None:", shadow="pass")
+    assert _fixed(tmp_path, routes) == routes.replace("depot: UUID", "depot: DepotId").replace(
+        "return DepotId(depot)", "return depot"
+    )
+
+
+def test_no_fix_for_a_dotted_newtype(tmp_path: Path) -> None:
+    routes = _ROUTE.replace("from app.ids import ShipmentId", "from app import ids").replace(
+        "ShipmentId", "ids.ShipmentId"
+    )
+    assert len(_analyze(tmp_path, routes)) == 1
     assert _fixed(tmp_path, routes) == routes

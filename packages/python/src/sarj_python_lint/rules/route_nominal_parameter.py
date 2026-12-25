@@ -187,8 +187,8 @@ class PreferNominalRouteParameter(ProjectRule):
             ),
             (
                 "The fix needs the carrier written in the signature, no default value, only route decorators, a handler "
-                "the file does not otherwise use, and a NewType bound at module level above the handler. A carrier "
-                "behind a type alias is reported only, because the alias can have other users."
+                "the file does not otherwise use, and a NewType bound by its own name at module level above the handler. "
+                "A carrier behind a type alias is reported only, because the alias can have other users."
             ),
         ),
         examples={
@@ -321,7 +321,6 @@ def _fixes(context: PythonFileContext, bindings: _NominalBindings, item: _Wrappe
     if (
         _has_default(item.function.args, item.parameter)
         or _used_elsewhere(context, item.function)
-        or _rebound(bindings, item)
         or not _names_resolve(context, bindings, item)
         or (declaration := _declaration_edit(context, item)) is None
     ):
@@ -372,29 +371,46 @@ def _used_elsewhere(context: PythonFileContext, function: ast.FunctionDef | ast.
     )
 
 
-def _rebound(bindings: _NominalBindings, item: _Wrapped) -> bool:
+def _names_resolve(context: PythonFileContext, bindings: _NominalBindings, item: _Wrapped) -> bool:
     provenance = bindings.origins.provenance
-    return any(
-        provenance.runtime_binding(item.parameter.arg, wrap.args[0]) is not item.parameter for wrap in item.wraps
+    return (
+        all(provenance.runtime_binding(item.parameter.arg, wrap.args[0]) is item.parameter for wrap in item.wraps)
+        and _carrier_resolves(context, bindings, item)
+        and _constructor_resolves(context, bindings, item)
     )
 
 
-def _names_resolve(context: PythonFileContext, bindings: _NominalBindings, item: _Wrapped) -> bool:
+def _carrier_resolves(context: PythonFileContext, bindings: _NominalBindings, item: _Wrapped) -> bool:
+    origins, carrier = bindings.origins, item.carrier.node
+    root = root_name(carrier)
+    if root is None or root in _BUILTIN_CARRIERS:
+        return root is not None and origins.builtin(carrier, root, carrier)
+    return origins.qualified(carrier, carrier) == "uuid.UUID" and _bound_above(
+        context, item.function, origins.binding(root, carrier)
+    )
+
+
+def _constructor_resolves(context: PythonFileContext, bindings: _NominalBindings, item: _Wrapped) -> bool:
     signature, constructor = item.carrier.node, item.wraps[0].func
-    provenance = bindings.origins.provenance
-    root = root_name(constructor)
     in_signature = bindings.brand(constructor, signature)
     in_body = bindings.brand(constructor, signature, runtime=True)
-    if root is None or any(
-        brand is None or brand.declaration is not item.brand.declaration for brand in (in_signature, in_body)
-    ):
-        return False
-    binding = provenance.runtime_binding(root, signature)
+    return (
+        isinstance(constructor, ast.Name)
+        and in_signature is not None
+        and in_body is not None
+        and in_signature.declaration is in_body.declaration is item.brand.declaration
+        and _bound_above(context, item.function, bindings.origins.provenance.runtime_binding(constructor.id, signature))
+    )
+
+
+def _bound_above(
+    context: PythonFileContext, function: ast.FunctionDef | ast.AsyncFunctionDef, binding: ast.AST | None
+) -> bool:
     statement = context.parents.get(binding) if binding is not None else None
     return (
         isinstance(statement, ast.stmt)
         and context.parents.get(statement) is context.tree
-        and (statement.end_lineno or statement.lineno) < item.function.lineno
+        and (statement.end_lineno or statement.lineno) < function.lineno
     )
 
 
