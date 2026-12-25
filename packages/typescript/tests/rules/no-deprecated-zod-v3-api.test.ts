@@ -16,6 +16,14 @@ it.each([
   });
 });
 
+it("keeps the result and type of an array when .nonempty() becomes .min(1)", () => {
+  const before = z.array(z.string()).nonempty("Add a tag");
+  const after: typeof before = z.array(z.string()).min(1, "Add a tag");
+
+  expect(after.safeParse([])).toEqual(before.safeParse([]));
+  expect(after.parse(["a"])).toEqual(before.parse(["a"]));
+});
+
 ruleTester().run("no-deprecated-zod-v3-api", rule, {
   valid: [
     {
@@ -44,6 +52,13 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
         import { z } from "zod";
         const Base = z.looseObject({ id: z.string() });
         export const Extended = Base.extend({ name: z.string({ error: "Required" }) });
+      `,
+    },
+    {
+      filename: "src/legacy.ts",
+      code: `
+        import { z } from "zod/v3";
+        export const TagsSchema = z.object({ email: z.string().email(), tags: z.array(z.string()).nonempty() }).strict();
       `,
     },
     {
@@ -204,7 +219,41 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
         import { z } from "zod";
         export const TagsSchema = z.array(z.string()).nonempty();
       `,
+      output: `
+        import { z } from "zod";
+        export const TagsSchema = z.array(z.string()).min(1);
+      `,
+      errors: [{ messageId: "deprecatedNonempty" }],
+    },
+    ...[
+      "(z.array(z.string()).nonempty)()",
+      "(z.array(z.string()).nonempty)!()",
+      "(z.string().nonempty)()",
+      "(z.object({}).strict)()",
+      "(z.object({})).strict()",
+    ].map((schema) => ({
+      filename: "src/user.ts",
+      code: `
+        import { z } from "zod";
+        export const ValueSchema = ${schema};
+      `,
       output: null,
+      errors: [{ messageId: schema.includes("strict") ? "deprecatedObjectMethod" : "deprecatedNonempty" }],
+    })),
+    {
+      filename: "src/mixed.ts",
+      code: `
+        import { z } from "zod";
+        import { z as z3 } from "zod/v3";
+        export const TagsSchema = z.array(z.string()).nonempty();
+        export const OldTagsSchema = z3.array(z3.string().email()).nonempty();
+      `,
+      output: `
+        import { z } from "zod";
+        import { z as z3 } from "zod/v3";
+        export const TagsSchema = z.array(z.string()).min(1);
+        export const OldTagsSchema = z3.array(z3.string().email()).nonempty();
+      `,
       errors: [{ messageId: "deprecatedNonempty" }],
     },
     {
