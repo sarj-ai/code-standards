@@ -92,6 +92,11 @@ class StoreMethodRepeatsEntity(Rule):
                 "unambiguous and lists the rest with a reason; add `--write` to apply them, and `--method OLD=NEW` to pick a "
                 "name that other classes already use."
             ),
+            (
+                "A bare `get`, `create`, `insert`, `upsert`, `update` or `delete` is also checked by SARJ556, which asks "
+                "for the matching `_many` method. Where the store has no bulk form, a qualifier such as `get_by_id` "
+                "satisfies both rules."
+            ),
         ),
         examples={
             "store-method-repeats-entity": RuleExample(
