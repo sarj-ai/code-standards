@@ -10,7 +10,7 @@ import { format as prettierFormat, type Plugin } from "prettier";
 import type { ExampleFile, Rule, RuleExample } from "../src/lib/catalog.ts";
 import type { CliCommand } from "../src/lib/cli.ts";
 import { validateCatalog } from "../src/lib/catalog-validation.ts";
-import { renderProjection, ruleSha256, sha256 } from "../src/lib/display-projection.ts";
+import { cliSha256, renderProjection, ruleSha256 } from "../src/lib/display-projection.ts";
 import { parseReference } from "../src/lib/parse-reference.ts";
 import { record, text } from "./_json.ts";
 import { normalize, prefetchPythonExamples } from "./format-python-examples.ts";
@@ -431,7 +431,7 @@ else {
 
   const docsProjection = {
     schemaVersion: 1,
-    cliSha256: sha256(cliSource),
+    cliSha256: cliSha256(cli),
     formatterVersions: {
       prettier: await installedVersion("prettier"),
       prettierPluginSh: await installedVersion("prettier-plugin-sh"),
