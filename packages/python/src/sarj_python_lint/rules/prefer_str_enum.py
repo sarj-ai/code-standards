@@ -1301,7 +1301,7 @@ def _typing_namespace_exposed(node: ast.AST, parent: ast.AST | None, namespaces:
     return isinstance(root, ast.Name) and root.id in namespaces
 
 
-def _enum_like_class_ids(tree: ast.Module, *, node_index: NodeIndex | None = None) -> frozenset[int]:
+def _enum_like_class_ids(tree: ast.Module, *, node_index: NodeIndex | None) -> frozenset[int]:
     enum_names = set(_ENUM_BASE_NAMES)
     enum_modules = {"enum"}
     assignments: list[tuple[str, ast.expr]] = []
@@ -1398,7 +1398,7 @@ def _module_raw_string_aliases(tree: ast.Module) -> frozenset[str]:
 
 
 def _module_proven_raw_string_aliases(
-    tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None = None
+    tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None
 ) -> frozenset[str]:
     assignments: dict[str, list[ast.expr]] = {}
     for statement in tree.body:
@@ -1460,9 +1460,7 @@ def _opaque_names(
     return _close_over_assignments(func, base, child_nodes=child_nodes)
 
 
-def _class_method_owned_attributes(
-    tree: ast.Module, *, node_index: NodeIndex | None = None
-) -> dict[int, frozenset[str]]:
+def _class_method_owned_attributes(tree: ast.Module, *, node_index: NodeIndex | None) -> dict[int, frozenset[str]]:
     result: dict[int, frozenset[str]] = {}
     for cls in (node for node in walk_ast(tree, index=node_index) if isinstance(node, ast.ClassDef)):
         attributes: set[str] = set()
@@ -1482,7 +1480,7 @@ def _class_method_closed_attributes(
     raw_string_aliases: frozenset[str],
     *,
     imports: ImportIndex | None,
-    node_index: NodeIndex | None = None,
+    node_index: NodeIndex | None,
 ) -> dict[int, frozenset[str]]:
     result: dict[int, frozenset[str]] = {}
     for cls in (node for node in walk_ast(tree, index=node_index) if isinstance(node, ast.ClassDef)):
@@ -1504,7 +1502,7 @@ def _dynamically_constrained_names(
     func: ast.FunctionDef | ast.AsyncFunctionDef,
     closed_collections: frozenset[str],
     *,
-    child_nodes: ChildNodes = children,
+    child_nodes: ChildNodes,
 ) -> frozenset[str]:
     result: set[str] = set()
     stack: list[ast.AST] = list(func.body)
@@ -1529,7 +1527,7 @@ def _dynamically_constrained_names(
 
 
 def _fallback_consumed_names(
-    func: ast.FunctionDef | ast.AsyncFunctionDef, *, child_nodes: ChildNodes = children
+    func: ast.FunctionDef | ast.AsyncFunctionDef, *, child_nodes: ChildNodes
 ) -> frozenset[str]:
     open_names: set[str] = set()
     stack: list[ast.AST] = list(func.body)
@@ -1571,7 +1569,7 @@ def _statements_read_key(statements: Sequence[ast.stmt], key: str) -> bool:
 
 
 def _literal_typed_names(
-    func: ast.FunctionDef | ast.AsyncFunctionDef, alias_names: frozenset[str], *, child_nodes: ChildNodes = children
+    func: ast.FunctionDef | ast.AsyncFunctionDef, alias_names: frozenset[str], *, child_nodes: ChildNodes
 ) -> frozenset[str]:
     names: set[str] = set()
     args = func.args
@@ -1597,7 +1595,7 @@ def _explicitly_open_literal_union_names(
     func: ast.FunctionDef | ast.AsyncFunctionDef,
     raw_string_aliases: frozenset[str],
     *,
-    child_nodes: ChildNodes = children,
+    child_nodes: ChildNodes,
 ) -> frozenset[str]:
     names: set[str] = set()
     args = func.args
@@ -1652,7 +1650,7 @@ def _closed_comprehension_targets(
     raw_string_aliases: frozenset[str],
     *,
     imports: ImportIndex | None,
-    child_nodes: ChildNodes = children,
+    child_nodes: ChildNodes,
 ) -> dict[int, frozenset[str]]:
     annotations: dict[str, ast.expr] = {
         arg.arg: arg.annotation
@@ -1681,7 +1679,7 @@ def _closed_comprehension_targets(
 
 
 def _close_over_assignments(
-    func: ast.FunctionDef | ast.AsyncFunctionDef, seed: frozenset[str], *, child_nodes: ChildNodes = children
+    func: ast.FunctionDef | ast.AsyncFunctionDef, seed: frozenset[str], *, child_nodes: ChildNodes
 ) -> frozenset[str]:
     edges: list[tuple[str, frozenset[str]]] = []
     for target, value in _local_bindings(func, child_nodes=child_nodes):
@@ -1709,9 +1707,7 @@ def _is_valid_url_group(value: ast.expr) -> bool:
     )
 
 
-def _function_shadowed_names(
-    func: ast.FunctionDef | ast.AsyncFunctionDef, *, child_nodes: ChildNodes = children
-) -> set[str]:
+def _function_shadowed_names(func: ast.FunctionDef | ast.AsyncFunctionDef, *, child_nodes: ChildNodes) -> set[str]:
     arguments = [*func.args.posonlyargs, *func.args.args, *func.args.kwonlyargs]
     if func.args.vararg is not None:
         arguments.append(func.args.vararg)
@@ -1722,9 +1718,7 @@ def _function_shadowed_names(
     }
 
 
-def _local_bindings(
-    func: ast.FunctionDef | ast.AsyncFunctionDef, *, child_nodes: ChildNodes = children
-) -> list[_LocalBinding]:
+def _local_bindings(func: ast.FunctionDef | ast.AsyncFunctionDef, *, child_nodes: ChildNodes) -> list[_LocalBinding]:
     bindings: list[_LocalBinding] = []
     stack: list[ast.AST] = list(func.body)
     while stack:
@@ -1752,7 +1746,7 @@ def _foreign_typed_names(
     *,
     imports: ImportIndex | None,
     type_parameters: frozenset[str],
-    child_nodes: ChildNodes = children,
+    child_nodes: ChildNodes,
 ) -> frozenset[str]:
     names: set[str] = set()
     args = func.args
@@ -1802,9 +1796,9 @@ def _uses_type_parameter(annotation: ast.expr | None, names: frozenset[str], imp
 
 def _is_foreign_annotation(
     annotation: ast.expr | None,
-    raw_string_aliases: frozenset[str] = frozenset(),
+    raw_string_aliases: frozenset[str],
     *,
-    imports: ImportIndex | None = None,
+    imports: ImportIndex | None,
 ) -> bool:
     if annotation is None:
         return False
@@ -1874,7 +1868,7 @@ def _wire_bound_names(
     literal_funcs: frozenset[str],
     module_func_names: frozenset[str],
     *,
-    child_nodes: ChildNodes = children,
+    child_nodes: ChildNodes,
 ) -> frozenset[str]:
     names: set[str] = set()
     local_shadows = {
@@ -2135,7 +2129,7 @@ def _unsafe_attribute_collection_uses(tree: ast.AST, *, node_index: NodeIndex | 
 
 
 def _propagate_collection_alias_uses(
-    tree: ast.AST, unsafe: dict[str, set[str]], *, node_index: NodeIndex | None = None
+    tree: ast.AST, unsafe: dict[str, set[str]], *, node_index: NodeIndex | None
 ) -> None:
     aliases = _collection_owner_aliases(tree, node_index=node_index)
     for _round in range(len(aliases)):
@@ -2658,7 +2652,7 @@ def _collect_enum_bindings(
     enum_modules: set[str],
     assignments: list[tuple[str, ast.expr]],
     *,
-    node_index: NodeIndex | None = None,
+    node_index: NodeIndex | None,
 ) -> None:
     for node in walk_ast(tree, index=node_index):
         match node:
@@ -2736,7 +2730,7 @@ def _collect_method_owned_attributes(
     methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef],
     attributes: set[str],
     *,
-    child_nodes: ChildNodes = children,
+    child_nodes: ChildNodes,
 ) -> None:
     for method in methods:
         stack: list[ast.AST] = list(method.body)

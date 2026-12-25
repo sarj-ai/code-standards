@@ -839,7 +839,7 @@ def _prepared_reports(
     receipts: Sequence[Path],
     targets: Sequence[str],
     *,
-    trust: TrustMode = TrustMode.SAFE,
+    trust: TrustMode,
 ) -> tuple[ToolReport, ...]:
     if not receipts and not targets:
         return ()
@@ -1210,7 +1210,7 @@ def _grouped_analysis(
     jobs: int,
     sql_pass: EmbeddedSQLPass,
     policy: Policy,
-    repository: Callable[[], tuple[ToolReport, ...]] | None = None,
+    repository: Callable[[], tuple[ToolReport, ...]] | None,
 ) -> AnalysisReport:
     def external_then_sql() -> tuple[ToolReport, ...]:
         reports = external()
@@ -1617,7 +1617,7 @@ def _engine_for_diagnostic(item: Diagnostic) -> RuleEngine | None:
     }.get(item.source)
 
 
-def _policy_report(root: Path, selected: Sequence[str], *, python_paths: Sequence[str] = ()) -> ToolReport:
+def _policy_report(root: Path, selected: Sequence[str], *, python_paths: Sequence[str]) -> ToolReport:
     findings = check_selected_library_policy(root, selected, python_paths=python_paths)
     documents: dict[Path, SourceDocument] = {}
     diagnostics: list[Diagnostic] = []

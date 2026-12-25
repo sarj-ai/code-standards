@@ -71,9 +71,9 @@ def _paired_analysis(
     capsys: pytest.CaptureFixture[str],
     *,
     paths: Sequence[str] = (),
-    receipts: Sequence[Path] = (),
+    receipts: Sequence[Path],
     targets: Sequence[str] = (),
-    prepared_only: bool = False,
+    prepared_only: bool,
 ) -> dict[str, JsonValue]:
     documents: list[dict[str, JsonValue]] = []
     arguments = ["--root", str(fixture.root), "analyze", "--format", "json"]

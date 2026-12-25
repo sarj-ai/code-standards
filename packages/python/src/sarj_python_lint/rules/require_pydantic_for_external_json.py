@@ -245,7 +245,7 @@ def _functions(
 
 
 def _module_summaries(
-    tree: ast.Module, imports: ImportIndex, source_lines: Sequence[str], *, node_index: NodeIndex | None = None
+    tree: ast.Module, imports: ImportIndex, source_lines: Sequence[str], *, node_index: NodeIndex | None
 ) -> _ModuleSummaries:
     binding_counts = _suite_binding_counts(tree.body)
     schema_names = _marshmallow_schema_names(tree, imports, binding_counts)
@@ -286,9 +286,7 @@ def _module_summaries(
     return replace(summaries, wrapper_factories=_wrapper_factory_summaries(tree, imports, summaries))
 
 
-def _response_callables(
-    tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None = None
-) -> _ResponseCallables:
+def _response_callables(tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None) -> _ResponseCallables:
     rebound_names = _module_rebound_names(tree)
     module_declarations: dict[str, list[ast.FunctionDef | ast.AsyncFunctionDef]] = {}
     for statement in tree.body:
@@ -529,7 +527,7 @@ def _returns_http_response(function: ast.FunctionDef | ast.AsyncFunctionDef, imp
 
 
 def _http_client_attribute_names(
-    tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None = None
+    tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None
 ) -> frozenset[_OwnedName]:
     owned_attributes: set[_OwnedName] = set()
     for class_node in nodes(tree, ast.ClassDef, index=node_index):
@@ -688,7 +686,7 @@ _ValidationHistory = dict[str, tuple[tuple[_Position, bool], ...]]
 def _validated_names(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     imports: ImportIndex,
-    module_validator_names: frozenset[str] = frozenset(),
+    module_validator_names: frozenset[str],
 ) -> _ValidationHistory:
     validation_calls = _direct_validation_calls(function, imports)
     if not validation_calls:
@@ -1138,9 +1136,7 @@ def _fixed_record_call_receiver(node: ast.Call) -> ast.expr | None:
     return node.func.value
 
 
-def _unique_bindings(
-    scope: tuple[ast.AST, ...], *, excluded_names: frozenset[str] = frozenset()
-) -> dict[str, ast.expr]:
+def _unique_bindings(scope: tuple[ast.AST, ...], *, excluded_names: frozenset[str]) -> dict[str, ast.expr]:
     candidates: dict[str, list[ast.expr]] = {}
     for node in scope:
         if isinstance(node, ast.Assign):
@@ -1272,7 +1268,7 @@ def _is_http_response_call(
     typed_clients: Collection[str],
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     *,
-    shadowed_names: frozenset[str] = frozenset(),
+    shadowed_names: frozenset[str],
 ) -> bool:
     if any(imports.resolves(call.func, sources=_HTTP_MODULES, symbol=method) for method in _HTTP_METHODS):
         return True

@@ -568,7 +568,7 @@ def _number_words(text: str) -> int | None:
     return total + current
 
 
-def _enum_class_ids(tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None = None) -> frozenset[int]:
+def _enum_class_ids(tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None) -> frozenset[int]:
     aliases = _enum_aliases(tree, imports)
     classes = [node for node in walk_ast(tree, index=node_index) if isinstance(node, ast.ClassDef)]
     enum_names = set(aliases)
@@ -636,7 +636,7 @@ def _has_wildcard_import(tree: ast.Module) -> bool:
     )
 
 
-def _builtins_frozenset_mutated(tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None = None) -> bool:
+def _builtins_frozenset_mutated(tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None) -> bool:
     return any(
         isinstance(node, ast.Attribute)
         and isinstance(node.ctx, (ast.Store, ast.Del))

@@ -315,7 +315,7 @@ def _walk(node: Node, *, depth: int = 0) -> list[Node]:
 
 
 def _make_source(
-    source: str, variables: Mapping[str, str] | None = None, depth: int = 0, *, preserve_empty: bool = False
+    source: str, variables: Mapping[str, str] | None, depth: int = 0, *, preserve_empty: bool = False
 ) -> str:
     if depth >= _MAX_DEPTH:
         msg = "Make variable expansion exceeds analysis bound"
@@ -343,9 +343,7 @@ def _make_source(
     return "".join(result)
 
 
-def _make_variable_source(
-    name: str, variables: Mapping[str, str] | None, depth: int, *, preserve_empty: bool = False
-) -> str:
+def _make_variable_source(name: str, variables: Mapping[str, str] | None, depth: int, *, preserve_empty: bool) -> str:
     if name.lstrip().startswith(("shell ", "eval ")):
         return "$(embedded_make_program)"
     if variables is not None and name in variables:

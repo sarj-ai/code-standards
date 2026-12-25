@@ -1494,7 +1494,7 @@ def _selected_react_doctor_projects(
     return _ReactDoctorSelection(project, projects)
 
 
-def _react_doctor_root(root: Path, *, adopted: manifest.Manifest | None = None) -> Path | None:
+def _react_doctor_root(root: Path, *, adopted: manifest.Manifest | None) -> Path | None:
     if adopted is None:
         adopted = manifest.load(root)
     candidate = root if adopted is None else (root / adopted.typescript_dest).resolve()
@@ -2426,7 +2426,7 @@ def _nearest_configured_python_project(
     root: Path,
     *,
     names: Sequence[str],
-    has_tool: Callable[[Path, Sequence[str]], bool] = _pyproject_has_tool,
+    has_tool: Callable[[Path, Sequence[str]], bool],
 ) -> Path | None:
     current = start
     while current.is_relative_to(root):
@@ -2841,10 +2841,10 @@ def _invoke_unchecked(
     root: Path,
     runner: ProcessExecutor,
     parser: ProtocolParser,
-    execution_parser: RuleExecutionParser | None = None,
-    validator: ProtocolValidator | None = None,
-    file_count: int | None = None,
-    input_bytes: bytes | None = None,
+    execution_parser: RuleExecutionParser | None,
+    validator: ProtocolValidator | None,
+    file_count: int | None,
+    input_bytes: bytes | None,
 ) -> ToolReport:
     output = runner.run(process_request(argv, cwd=cwd, input_bytes=input_bytes, max_input_bytes=_MAX_STDOUT_BYTES))
     if output.returncode not in {0, 1}:
@@ -3309,7 +3309,7 @@ def _react_doctor_location(
     return Location(relative_path, position=start)
 
 
-def _ruff_argv(files: Sequence[str], *, config: Path | None = None) -> tuple[str, ...]:
+def _ruff_argv(files: Sequence[str], *, config: Path | None) -> tuple[str, ...]:
     return ("ruff", "check", "--output-format", "json", *ruff_config_arguments(config), "--", *files)
 
 
@@ -3467,8 +3467,8 @@ def _prepare_inputs(
     files: Sequence[str],
     root: Path,
     *,
-    policy: Policy | None = None,
-    grouped: GroupedPaths | None = None,
+    policy: Policy | None,
+    grouped: GroupedPaths | None,
 ) -> _PreparedInputs:
     repository = root.resolve()
     contained = tuple(_contained_path(item, repository) for item in files)

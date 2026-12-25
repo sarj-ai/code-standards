@@ -897,7 +897,7 @@ def _runs_commit_message_check(value: object) -> bool:
     )
 
 
-def _is_canonical_precommit_commit_message(value: object, *, root: Path, runner_prefix: str | None = None) -> bool:
+def _is_canonical_precommit_commit_message(value: object, *, root: Path, runner_prefix: str | None) -> bool:
     if not isinstance(value, str):
         return False
     try:
@@ -930,7 +930,7 @@ def canonical_staged_command(root: Path | None = None) -> str:
     return f"{launcher.repository_command()} check --staged --fix --trust-repository-code"
 
 
-def _canonical_commit_message_command(root: Path | None = None, *, runner_prefix: str | None = None) -> str:
+def _canonical_commit_message_command(root: Path | None, *, runner_prefix: str | None) -> str:
     if root is not None and (root / "packages" / "standards" / "pyproject.toml").is_file():
         return "uv run --no-config --project packages/standards --frozen code-standards commit-message {1}"
     prefix = launcher.repository_command() if runner_prefix is None else runner_prefix
@@ -988,7 +988,7 @@ def _replace_lefthook_run(text: str, *, old: str, new: str) -> str | None:
     return f"{text[: match.start()]}{match.group('prefix')}{new}{text[match.end() :]}"
 
 
-def _jobs_run_staged_check(value: object, seen: set[int] | None = None, *, depth: int = 0) -> bool:
+def _jobs_run_staged_check(value: object, seen: set[int] | None, *, depth: int) -> bool:
     if not is_object_list(value):
         return False
     if depth > _MAX_JOB_DEPTH:

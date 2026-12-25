@@ -199,7 +199,7 @@ def _structural_code_tokens(code: str) -> set[str]:
 
 
 def _numbered_walkthrough_lines(
-    tree: ast.Module, standalone: Sequence[PositionedComment], *, node_index: NodeIndex | None = None
+    tree: ast.Module, standalone: Sequence[PositionedComment], *, node_index: NodeIndex | None
 ) -> frozenset[int]:
     owners = [*nodes(tree, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef, index=node_index)]
 
@@ -379,7 +379,7 @@ def _action_assignments(
     lines: Sequence[str],
     tree: ast.Module,
     *,
-    node_index: NodeIndex | None = None,
+    node_index: NodeIndex | None,
 ) -> dict[int, ast.Assign | ast.AnnAssign]:
     action_lines = {
         line + 1

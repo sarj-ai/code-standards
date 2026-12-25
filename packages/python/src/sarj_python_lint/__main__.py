@@ -782,7 +782,7 @@ def _apply_baseline(
 
 
 def _run_check(
-    rule: Sequence[str], files: Sequence[Path], baseline: Path | None, update_baseline: Path | None, *, jobs: int = 1
+    rule: Sequence[str], files: Sequence[Path], baseline: Path | None, update_baseline: Path | None, *, jobs: int
 ) -> int:
     try:
         diags = analyze(rule, files, jobs=jobs)

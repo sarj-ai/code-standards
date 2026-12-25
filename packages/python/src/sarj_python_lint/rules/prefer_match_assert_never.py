@@ -844,7 +844,7 @@ def _subject_annotations(
     context: PythonFileContext,
     contracts: DeclaredContracts,
     *,
-    anchor: ast.stmt | None = None,
+    anchor: ast.stmt | None,
     depth: int = 0,
 ) -> list[DeclaredAnnotation]:
     if depth >= _MAX_ALIAS_DEPTH or contracts.unit is None:

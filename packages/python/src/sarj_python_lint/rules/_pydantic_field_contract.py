@@ -435,9 +435,7 @@ def _is_attribute_mutator(node: ast.expr, context: PythonFileContext) -> bool:
     ) or context.imports.resolved_symbol(node, sources=frozenset({"builtins"})) in names
 
 
-def _escaped_imports(
-    context: PythonFileContext, modules: frozenset[str], symbols: frozenset[str] | None = None
-) -> bool:
+def _escaped_imports(context: PythonFileContext, modules: frozenset[str], symbols: frozenset[str] | None) -> bool:
     for node in context.nodes(ast.Name, ast.Attribute):
         if not isinstance(node.ctx, ast.Load) or not _sensitive_import_root(node, context, modules):
             continue

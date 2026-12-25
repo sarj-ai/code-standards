@@ -238,7 +238,7 @@ def _compose_selected(project: tuple[Path, ...], scopes: tuple[Path, ...], *, po
 
 
 def _actionlint_report(
-    root: Path, paths: tuple[Path, ...], runner: ProcessExecutor, *, shared_shellcheck: bool = False
+    root: Path, paths: tuple[Path, ...], runner: ProcessExecutor, *, shared_shellcheck: bool
 ) -> ToolReport:
     shellcheck_path = ""
     if not shared_shellcheck:

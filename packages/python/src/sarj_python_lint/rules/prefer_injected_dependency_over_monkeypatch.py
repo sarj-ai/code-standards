@@ -281,9 +281,7 @@ def _operation(call: ast.Call) -> str:
     return func.attr
 
 
-def _patch_calls(
-    tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None = None
-) -> list[tuple[ast.Call, str]]:
+def _patch_calls(tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None) -> list[tuple[ast.Call, str]]:
     calls: list[tuple[ast.Call, str]] = []
     parents = parent_map(tree, index=node_index)
     bindings: dict[ast.AST, set[str]] = {}

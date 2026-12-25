@@ -313,7 +313,7 @@ class _InlineRegexCall:
     op_name: str
 
 
-def _iter_functions(tree: ast.Module, *, node_index: NodeIndex | None = None) -> Iterator[_Function]:
+def _iter_functions(tree: ast.Module, *, node_index: NodeIndex | None) -> Iterator[_Function]:
     yield from nodes(tree, *_FUNCTION_NODES, index=node_index)
 
 
@@ -748,7 +748,7 @@ def _is_safe_callee(
     )
 
 
-def _unsafe_bindings(tree: ast.Module, *, node_index: NodeIndex | None = None) -> frozenset[str]:
+def _unsafe_bindings(tree: ast.Module, *, node_index: NodeIndex | None) -> frozenset[str]:
     module_imports = {id(statement) for statement in tree.body if isinstance(statement, (ast.Import, ast.ImportFrom))}
     names = {
         alias.asname or alias.name.partition(".")[0]
@@ -765,7 +765,7 @@ def _unsafe_bindings(tree: ast.Module, *, node_index: NodeIndex | None = None) -
     return frozenset(names)
 
 
-def _has_re_attribute_mutation(tree: ast.Module, *, node_index: NodeIndex | None = None) -> bool:
+def _has_re_attribute_mutation(tree: ast.Module, *, node_index: NodeIndex | None) -> bool:
     module_names = {
         alias.asname or "re"
         for statement in tree.body
@@ -805,7 +805,7 @@ def _message(name: str, candidate: _Candidate) -> str:
     )
 
 
-def _collect_pattern_bindings(tree: ast.Module, names: set[str], *, node_index: NodeIndex | None = None) -> None:
+def _collect_pattern_bindings(tree: ast.Module, names: set[str], *, node_index: NodeIndex | None) -> None:
     names.update(
         candidate.name
         for candidate in walk_ast(tree, index=node_index)

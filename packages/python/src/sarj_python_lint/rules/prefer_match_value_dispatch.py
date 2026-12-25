@@ -624,7 +624,7 @@ def _blocking_target(context: PythonFileContext) -> bool:
     return not context.dynamic_namespace and context.session.python_target.has_declared_minimum(context.path, (3, 10))
 
 
-def _terminal_sibling_dispatches(tree: ast.Module, *, node_index: NodeIndex | None = None) -> list[list[ast.If]]:
+def _terminal_sibling_dispatches(tree: ast.Module, *, node_index: NodeIndex | None) -> list[list[ast.If]]:
     candidates: list[list[ast.If]] = []
     for node in walk_ast(tree, index=node_index):
         for field in _statement_lists(node):
@@ -678,7 +678,7 @@ def _expanded_values(expression: ast.Compare, constants: Mapping[str, _Literal])
             return None
 
 
-def _module_constants(tree: ast.Module, *, node_index: NodeIndex | None = None) -> dict[str, _Literal]:
+def _module_constants(tree: ast.Module, *, node_index: NodeIndex | None) -> dict[str, _Literal]:
     bindings: Counter[str] = Counter()
     for node in walk_ast(tree, index=node_index):
         match node:

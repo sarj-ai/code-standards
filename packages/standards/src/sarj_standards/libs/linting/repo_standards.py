@@ -161,7 +161,7 @@ def _rejected_warning_fingerprints(ratchet: RatchetComparison | None) -> frozens
     )
 
 
-def _baseline_includes_warnings(root: Path, *, staged: bool, environment: Mapping[str, str] | None = None) -> bool:
+def _baseline_includes_warnings(root: Path, *, staged: bool, environment: Mapping[str, str] | None) -> bool:
     git = shutil.which("git")
     if git is not None:
         variables = isolated_environment() if environment is None else environment
@@ -353,7 +353,7 @@ def _selected_paths_present(
     paths: tuple[Path, ...],
     *,
     staged: bool,
-    environment: Mapping[str, str] | None = None,
+    environment: Mapping[str, str] | None,
 ) -> frozenset[Path]:
     git = shutil.which("git")
     if git is None or not paths:

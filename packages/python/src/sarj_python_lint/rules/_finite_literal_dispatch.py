@@ -485,7 +485,7 @@ def _statement_escapes(
     return None if None in escapes else False
 
 
-def _rejection_statement(node: ast.AST, context: PythonFileContext, depth: int = 0) -> bool | None:
+def _rejection_statement(node: ast.AST, context: PythonFileContext, depth: int) -> bool | None:
     match node:
         case ast.Raise():
             return True

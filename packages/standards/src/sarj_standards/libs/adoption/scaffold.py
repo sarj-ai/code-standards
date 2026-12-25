@@ -1780,7 +1780,7 @@ def _merged_npm_overrides(
     overrides: Overrides | None,
     *,
     client: PackageManager,
-    package: _PackageMigration = _PackageMigration(),  # ruff: ignore[function-call-in-parameter-default] -- immutable tuple.
+    package: _PackageMigration,
     peers: bool = True,
 ) -> str | None:
     parsed = parse_json(text)
@@ -2306,7 +2306,7 @@ def _precommit_check_block(runner_prefix: str, *, item_indent: int = 2) -> str:
     )
 
 
-def _precommit_hook(runner_prefix: str, *, hook_indent: int = 6) -> str:
+def _precommit_hook(runner_prefix: str, *, hook_indent: int) -> str:
     item = " " * hook_indent
     field = " " * (hook_indent + 2)
     return (
@@ -2332,7 +2332,7 @@ def _precommit_commit_message_block(runner_prefix: str, *, item_indent: int = 2)
     )
 
 
-def _precommit_commit_message_hook(runner_prefix: str, *, hook_indent: int = 6) -> str:
+def _precommit_commit_message_hook(runner_prefix: str, *, hook_indent: int) -> str:
     item = " " * hook_indent
     field = " " * (hook_indent + 2)
     return (

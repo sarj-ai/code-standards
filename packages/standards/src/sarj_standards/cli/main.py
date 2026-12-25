@@ -694,7 +694,7 @@ def _prepare_update_manifest(root: Path, *, check: bool) -> bool | None:
 
 
 def _update_preflight(
-    plan: upgrade.UpgradePlan, preflight_findings: Sequence[doctor.Finding], *, preserve_baselines: bool = False
+    plan: upgrade.UpgradePlan, preflight_findings: Sequence[doctor.Finding], *, preserve_baselines: bool
 ) -> bool:
     from sarj_standards.libs.adoption import upgrade  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.adoption only when this selected operation executes.
 
@@ -2510,7 +2510,7 @@ def _safe_scope_path(root: Path, raw: str) -> Path | None:
 
 
 def _unstaged_versions(
-    root: Path, staged_paths: Iterable[str], *, environment: Mapping[str, str] | None = None
+    root: Path, staged_paths: Iterable[str], *, environment: Mapping[str, str] | None
 ) -> tuple[str, ...]:
     if not (root / ".git").exists():
         return ()
@@ -3355,7 +3355,7 @@ def _react_doctor_baseline_report(
 
 
 def _eligible_baseline_diagnostics(
-    reports: Sequence[AnalysisReport], selectors: Sequence[str], *, budget: Budget | None = None
+    reports: Sequence[AnalysisReport], selectors: Sequence[str], *, budget: Budget | None
 ) -> tuple[Diagnostic, ...]:
     from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.diagnostics only when this selected operation executes.
     from sarj_standards.libs.linting.analysis import baseline_alternates  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.linting.analysis only when this selected operation executes.
