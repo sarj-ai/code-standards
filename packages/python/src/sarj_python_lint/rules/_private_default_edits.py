@@ -21,7 +21,10 @@ if TYPE_CHECKING:
 
 
 _WORD = re.compile(r"\w+")
-_ABSENCE: Final = re.compile(r"default|omit|optional|unless|given|missing|absent|left out|leave", re.IGNORECASE)
+_ABSENCE: Final = re.compile(
+    r"default|omit|optional|unless|given|missing|absent|left out|leave|not set|passed|provided|specified|noqa|ignore",
+    re.IGNORECASE,
+)
 _FILE_EXEMPTION: Final = re.compile(r"#\s*(?:ruff|flake8)\s*:\s*noqa", re.IGNORECASE)
 
 
@@ -96,7 +99,15 @@ def _is_plain(option: UnusedDefault) -> bool:
     annotation = option.parameter.annotation
     if annotation is None or any(isinstance(node, ast.Name | ast.Lambda) for node in walk_ast(option.default)):
         return False
-    return not _is_none(option.default) or any(_is_none(node) for node in walk_ast(annotation))
+    return not _is_none(option.default) or _accepts_none(annotation)
+
+
+def _accepts_none(annotation: ast.expr) -> bool:
+    match annotation:
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            return _accepts_none(left) or _accepts_none(right)
+        case _:
+            return _is_none(annotation)
 
 
 def _is_none(node: ast.AST) -> bool:
@@ -105,9 +116,12 @@ def _is_none(node: ast.AST) -> bool:
 
 def _prose_explains_defaults(function: Function, options: Sequence[UnusedDefault], context: PythonFileContext) -> bool:
     comments = comment_line_numbers(context.source)
-    if not comments.isdisjoint(range(function.lineno, function.body[0].lineno)):
+    last = max((option.default.end_lineno or option.default.lineno for option in options), default=function.lineno)
+    if not comments.isdisjoint(range(function.lineno, max(function.body[0].lineno, last + 1))):
         return True
-    above = takewhile(comments.__contains__, range(function.lineno - 1, 0, -1))
+    above = takewhile(
+        lambda line: line in comments or not context.source_lines[line - 1].strip(), range(function.lineno - 1, 0, -1)
+    )
     inside = comments.intersection(range(function.lineno, (function.end_lineno or function.lineno) + 1))
     prose = "\n".join(
         (

@@ -88,8 +88,8 @@ class NoUnusedPrivateDefault(ProjectRule):
             ),
             (
                 "`--fix` also leaves the edit to you outside a Git repository, in nested repositories, next to submodules, "
-                "and when another file that has the name differs from its staged version. Ignored files and names "
-                "built at run time are not seen."
+                "and when another file that has the name differs from its staged version. Ignored files, "
+                "untracked repositories inside this one and names built at run time are not seen."
             ),
             (
                 "No edit is offered for a default in parentheses, on a later line than the `=`, with a comment on its "

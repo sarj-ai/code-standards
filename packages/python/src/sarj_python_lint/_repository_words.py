@@ -47,7 +47,7 @@ def _git(git: str, root: Path, arguments: Sequence[str]) -> Sequence[str]:
     environment = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}  # ruff: ignore[banned-api] -- a hook's Git variables would redirect the search to another index.
     command = [
         str(Path(git).resolve()),
-        *("--literal-pathspecs", "-c", "core.fsmonitor=false", "-c", "submodule.recurse=false"),
+        *("--literal-pathspecs", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "submodule.recurse=false"),
         *arguments,
     ]
     completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed arguments search the enclosing repository.
