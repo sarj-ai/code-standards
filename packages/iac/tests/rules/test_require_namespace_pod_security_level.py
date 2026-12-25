@@ -121,3 +121,86 @@ def test_reports_each_namespace_at_its_line() -> None:
         (1, "kubernetes_namespace_v1.jobs"),
         (14, "kubernetes_namespace_v1.db"),
     ]
+
+
+_CREATED = '  namespace        = "operator"\n  create_namespace = true\n'
+_HELM_MESSAGE = (
+    "helm_release.operator creates its namespace without a pod-security.kubernetes.io/enforce label; add a "
+    'kubernetes_labels resource for kind "Namespace" in this file whose metadata.name reads the namespace of this '
+    'release, with "restricted", or "baseline" when a pod needs more'
+)
+
+
+def _release(arguments: str = _CREATED) -> str:
+    return f'resource "helm_release" "operator" {{\n  chart = "operator"\n{arguments}}}\n'
+
+
+def _labels(name: str, labels: str = '{ "pod-security.kubernetes.io/enforce" = "restricted" }') -> str:
+    return (
+        'resource "kubernetes_labels" "operator_namespace" {\n  api_version = "v1"\n  kind        = "Namespace"\n'
+        f"  metadata {{\n    name = {name}\n  }}\n  labels = {labels}\n}}\n"
+    )
+
+
+_OWN = _labels("helm_release.operator.namespace")
+_UNLEVELLED = {
+    "alone": "",
+    "other-release": _labels("helm_release.other.namespace"),
+    "release-with-longer-name": _labels("helm_release.operator_two.namespace"),
+    "other-attribute": _labels("helm_release.operator.name"),
+    "other-name": _labels('"operators"'),
+    "other-label": _labels("helm_release.operator.namespace", '{ team = "voice" }'),
+    "warn-only": _labels("helm_release.operator.namespace", '{ "pod-security.kubernetes.io/warn" = "restricted" }'),
+    "other-kind": _OWN.replace('"Namespace"', '"ConfigMap"'),
+    "lower-case-kind": _OWN.replace('"Namespace"', '"namespace"'),
+    "no-kind": _OWN.replace('  kind        = "Namespace"\n', ""),
+    "no-labels": _OWN.split("  labels")[0] + "}\n",
+    "no-metadata-name": _OWN.replace("    name = helm_release.operator.namespace\n", ""),
+    "data": _OWN.replace("resource", "data"),
+    "labels-of-another-type": _OWN.replace("kubernetes_labels", "kubernetes_annotations"),
+    "unrelated-namespace": _namespace(_ENFORCED),
+}
+_LEVELLED = {
+    "labelled-by-reference": _release() + _OWN,
+    "labelled-by-indexed-reference": _release("  count = 1\n" + _CREATED)
+    + _labels("helm_release.operator[0].namespace"),
+    "labelled-by-name": _labels('"operator"') + _release(),
+    "labels-unread": _release() + _labels("helm_release.operator.namespace", "merge(local.labels, {})"),
+    "labelled-by-same-local": _release("  namespace = local.operators\n  create_namespace = true\n")
+    + _labels("local.operators"),
+    "namespace-resource": _release(
+        "  namespace = kubernetes_namespace_v1.operator.metadata[0].name\n  create_namespace = true\n"
+    ),
+    "built-in-namespace": _release('  namespace = "kube-system"\n  create_namespace = true\n'),
+    "create-false": _release('  namespace = "operator"\n  create_namespace = false\n'),
+    "create-variable": _release('  namespace = "operator"\n  create_namespace = var.create\n'),
+    "no-create": _release('  namespace = "operator"\n'),
+    "no-namespace": _release("  create_namespace = true\n"),
+    "data-source": _release().replace("resource", "data"),
+    "other-resource": _release().replace("helm_release", "helm_chart"),
+    "one-label": _release().replace(' "operator" {', " {"),
+}
+_NAMED_LIKE_A_NAMESPACE_RESOURCE = (
+    "var.kubernetes_namespace",
+    '"kubernetes_namespace"',
+    "data.kubernetes_namespace_v1.operator.metadata[0].name",
+)
+
+
+def test_reports_release_that_creates_a_namespace_without_a_level(subtests: pytest.Subtests) -> None:
+    for case, other in _UNLEVELLED.items():
+        with subtests.test(case):
+            (finding,) = _findings(_release() + other)
+            assert (finding.message, finding.line, finding.severity) == (_HELM_MESSAGE, 1, DefaultLevel.WARNING)
+
+
+def test_reports_release_whose_namespace_is_only_named_like_a_namespace_resource(subtests: pytest.Subtests) -> None:
+    for namespace in _NAMED_LIKE_A_NAMESPACE_RESOURCE:
+        with subtests.test(namespace):
+            assert len(_findings(_release(f"  namespace = {namespace}\n  create_namespace = true\n"))) == 1
+
+
+def test_accepts_release_whose_namespace_has_a_level_or_is_not_created(subtests: pytest.Subtests) -> None:
+    for case, source in _LEVELLED.items():
+        with subtests.test(case):
+            assert _findings(source) == []
