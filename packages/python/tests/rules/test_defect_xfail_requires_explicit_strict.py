@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.defect_xfail_requires_explicit_strict import DefectXfailRequiresExplicitStrict
 
@@ -841,3 +842,38 @@ def test_envelope():
     assert envelope() == {}
 """
     assert len(_check(src)) == 1
+
+
+_PIN = '@pytest.mark.xfail(reason="BUG: wrong order")\n'
+_TEST = "def test_order():\n    assert order() == 1\n"
+
+
+def test_leaves_a_pin_alone_when_the_test_may_run_more_than_once(subtests: pytest.Subtests) -> None:
+    for case, body in [
+        (
+            "autouse fixture with params",
+            '@pytest.fixture(params=["pg", "sqlite"], autouse=True)\ndef backend(request): ...\n\n' + _PIN + _TEST,
+        ),
+        ("requested fixture", _PIN + _TEST.replace("()", "(backend)", 1)),
+        ("used fixture", '@pytest.mark.usefixtures("backend")\n' + _PIN + _TEST),
+        ("stored parametrize marker", _PIN + "@each_backend\n" + _TEST),
+        ("module marker", 'pytestmark = pytest.mark.parametrize("n", [1, 2])\n\n' + _PIN + _TEST),
+        ("nondeterministic module marker", "pytestmark = pytest.mark.network\n\n" + _PIN + _TEST),
+        ("generated tests", "def pytest_generate_tests(metafunc): ...\n\n" + _PIN + _TEST),
+        (
+            "class marker",
+            '@pytest.mark.parametrize("n", [1, 2])\nclass TestOrder:\n    '
+            + _PIN
+            + "    def test_order(self):\n        assert order() == 1\n",
+        ),
+    ]:
+        with subtests.test(case):
+            source = "import pytest\n\n" + body
+            assert len(_check(source)) == 1
+            assert fix_source(Path(TEST_PATH), source, rule_ids=[DefectXfailRequiresExplicitStrict.id]) == source
+
+
+def test_makes_a_pin_strict_when_the_test_runs_once() -> None:
+    source = "import pytest\n\n" + _PIN + _TEST
+    fixed = fix_source(Path(TEST_PATH), source, rule_ids=[DefectXfailRequiresExplicitStrict.id])
+    assert fixed == source.replace('"BUG: wrong order"', "'BUG: wrong order', strict=True")

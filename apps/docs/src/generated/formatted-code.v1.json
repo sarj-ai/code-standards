@@ -21066,7 +21066,7 @@
       "optionsSchemaSource": null
     },
     "python:defect-xfail-requires-explicit-strict": {
-      "sourceSha256": "24e50b56a08999918b9735dd7961e220748e03f695a7190cfebd882d9efe6fbf",
+      "sourceSha256": "8a4162349c6053cd2bd558c0c8bbce2813a54470484d18162311ad72d70d5764",
       "examples": [
         {
           "expectedCount": 1,
@@ -21910,7 +21910,7 @@
       "optionsSchemaSource": null
     },
     "python:inline-single-use-fixture": {
-      "sourceSha256": "032affdbbd1168b693ab6d7251fd4a9c5c81c565896094834b15a530db24efcc",
+      "sourceSha256": "5e57a8bcdafa63f145e6da6d1d6170f53597f42ce96c97f2178a8ec1c6ec34df",
       "examples": [
         {
           "expectedCount": 1,
@@ -21958,12 +21958,7 @@
               "source": "import pytest\n\n\n@pytest.fixture\ndef order():\n    return {\"id\": 1, \"total\": 0}\n\n\ndef test_empty_order_has_no_total(order):\n    assert order[\"total\"] == 0\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "tests/test_orders.py",
-              "source": "def test_empty_order_has_no_total():\n    order = {\"id\": 1, \"total\": 0}\n    assert order[\"total\"] == 0\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "tests/test_orders.py",
           "id": "fixture-used-once",
           "outcome": "reject",
@@ -26958,7 +26953,7 @@
       "optionsSchemaSource": null
     },
     "python:no-hand-run-coroutine-test": {
-      "sourceSha256": "cf200cd6b56d7b4a645d03c775d34a25abaa8afea6204105390d948b09f15fc1",
+      "sourceSha256": "46f15eda7d250ebe223cbfb22a3c866b738cff0bf44194a347f1c266f59d49d6",
       "examples": [
         {
           "expectedCount": 1,
@@ -29703,7 +29698,7 @@
       "optionsSchemaSource": null
     },
     "python:no-provably-dead-mock-configuration": {
-      "sourceSha256": "737a5defd5c754ad84e3ca4819dfd9f023943c62ba1197cc81caee876b2a3e37",
+      "sourceSha256": "0d7de4b590fde5722fabf64d6ce71b19954639ef0b6b96b9467eda2aa076f982",
       "examples": [
         {
           "expectedCount": 0,
@@ -34525,7 +34520,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-dataclass-slots": {
-      "sourceSha256": "5959d5231a0005efdc70b67e0bedf0acf556cd00b83019a475b626a4896c27db",
+      "sourceSha256": "7508550673a4271bebe5d0e9bb303debbc096ae4b512a4b64264aa34264963a1",
       "examples": [
         {
           "expectedCount": 0,
@@ -40660,7 +40655,7 @@
       "optionsSchemaSource": null
     },
     "python:pytest-large-table-as-cases": {
-      "sourceSha256": "e3763333604e16cae621703770625fdca462e887e72dc9a32cb274ce3fe37d24",
+      "sourceSha256": "30598c08757fa63e51ecfe36b38d90caaad5e4e8d529dbd4e54f6506cebb7cfd",
       "examples": [
         {
           "expectedCount": 1,

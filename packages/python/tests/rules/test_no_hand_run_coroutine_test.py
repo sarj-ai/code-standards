@@ -385,3 +385,38 @@ def test_respects_pytest_configuration(tmp_path: Path, name: str, config: str) -
 )
 def test_respects_conftest_hooks(tmp_path: Path, conftest: str, findings: int) -> None:
     assert len(_analyze(tmp_path, conftest=conftest)) == findings
+
+
+@pytest.mark.parametrize(
+    ("source", "conftest"),
+    [
+        pytest.param(
+            _HAND_RUN.replace(
+                "        assert await", "        task = asyncio.create_task(poll())\n        assert await"
+            ),
+            "",
+            id="task-may-outlive-the-coroutine",
+        ),
+        pytest.param(
+            _HAND_RUN.replace("test_reply()", "test_reply(queue)"),
+            "import pytest\n\n@pytest.fixture\nasync def queue(): ...\n",
+            id="async-fixture-in-conftest",
+        ),
+        pytest.param(
+            _HAND_RUN.replace(
+                "def test_reply()", "@pytest.fixture\nasync def queue(): ...\n\n\ndef test_reply(queue)"
+            ).replace("import asyncio\n", "import asyncio\nimport pytest\n"),
+            "",
+            id="async-fixture-in-the-module",
+        ),
+    ],
+)
+def test_reports_without_a_fix_when_the_event_loop_matters(tmp_path: Path, source: str, conftest: str) -> None:
+    [finding] = _analyze(tmp_path, source, conftest=conftest)
+    assert finding.fixes == ()
+
+
+def test_fixes_a_test_that_requests_a_sync_fixture(tmp_path: Path) -> None:
+    conftest = "import pytest\n\n@pytest.fixture\ndef queue(): ...\n"
+    [finding] = _analyze(tmp_path, _HAND_RUN.replace("test_reply()", "test_reply(queue)"), conftest=conftest)
+    assert len(finding.fixes) == 1

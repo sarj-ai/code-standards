@@ -42,6 +42,7 @@ from sarj_python_lint.rules import (
 )
 from sarj_python_lint.rules._annotation_semantics import bit_or_members
 from sarj_python_lint.rules._ast_index import object_list
+from sarj_python_lint.rules._ast_names import root_name
 from sarj_python_lint.rules._closed_helpers import dynamic_namespace
 from sarj_python_lint.rules._comments import has_legal_notice
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
@@ -91,6 +92,7 @@ _CONSTANT_TRUE_DEPTH_LIMIT = 32
 _INERT_DEFAULT_NODE_LIMIT: Final = 128
 _MAX_FIX_PASSES: Final = 256
 _TRIPLE_QUOTE_LENGTH: Final = 3
+_REPEATED_TEST_WORDS: Final = ("pytestmark", "pytest_generate_tests", "params=")
 _PURE_STRING_TRANSFORMS: Final[Mapping[str, str]] = {
     "strip": "stripped_value",
     "lower": "lowered_value",
@@ -899,6 +901,8 @@ def _mock_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
     for assignment in source.context.nodes(ast.Assign, ast.AnnAssign):
         if not _at(assignment, diagnostic):
             continue
+        if _may_run_after_the_assertion(source, diagnostic):
+            return []
         call_edits = _mock_constructor_fix(source, assignment, diagnostic)
         if call_edits:
             return call_edits
@@ -909,6 +913,19 @@ def _mock_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
             case _:
                 continue
     return []
+
+
+def _may_run_after_the_assertion(source: _Source, diagnostic: Diagnostic) -> bool:
+    unused = re.match(r"`([^`.]+)\.\w+` is configured here, but", diagnostic.message)
+    return unused is not None and any(
+        isinstance(assignment.value, ast.Call)
+        and root_name(assignment.value.func) == "mocker"
+        and any(
+            isinstance(target, ast.Name) and target.id == unused[1]
+            for target in (assignment.targets if isinstance(assignment, ast.Assign) else [assignment.target])
+        )
+        for assignment in source.context.nodes(ast.Assign, ast.AnnAssign)
+    )
 
 
 def _mock_constructor_fix(
@@ -1161,19 +1178,26 @@ def _xfail_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
         ):
             continue
         owner = source.context.parents.get(call)
-        if not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)) or call not in owner.decorator_list:
-            continue
-        if any(
-            isinstance(decorator, ast.Call)
-            and isinstance(decorator.func, ast.Attribute)
-            and decorator.func.attr == "parametrize"
-            for decorator in owner.decorator_list
+        if (
+            not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef))
+            or call not in owner.decorator_list
+            or not _runs_once(owner, source.context)
         ):
             continue
         return _replace_call_keywords(
             source, call, [*call.keywords, ast.keyword(arg="strict", value=ast.Constant(value=True))]
         )
     return []
+
+
+def _runs_once(test: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
+    arguments = test.args
+    return (
+        isinstance(context.parents.get(test), ast.Module)
+        and len(test.decorator_list) == 1
+        and not any((arguments.posonlyargs, arguments.args, arguments.vararg, arguments.kwonlyargs, arguments.kwarg))
+        and not any(name in context.source for name in _REPEATED_TEST_WORDS)
+    )
 
 
 def _replace_call_keywords(source: _Source, call: ast.Call, keywords: list[ast.keyword]) -> list[TextEdit]:
@@ -1746,7 +1770,6 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ752": _native_fix,
     "SARJ765": _native_fix,
     "SARJ790": _native_fix,
-    "SARJ797": _native_fix,
     "SARJ802": _native_fix,
     "SARJ807": _native_fix,
     "SARJ805": _native_fix,

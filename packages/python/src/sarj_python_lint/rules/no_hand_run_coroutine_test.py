@@ -19,6 +19,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_index import children as iter_children, walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._pytest import collected_tests
+from sarj_python_lint.rules._pytest_config import conftest_trees
 
 
 if TYPE_CHECKING:
@@ -34,6 +35,7 @@ _MARK_READERS: Final = frozenset({"get_closest_marker", "iter_markers", "iter_ma
 _MARK_COLLECTIONS: Final = frozenset({"keywords", "own_markers"})
 _ASYNC_TEST_HOOKS: Final = frozenset({"event_loop_policy", "pytest_asyncio_loop_factories", "pytest_pyfunc_call"})
 _FRAME_INTROSPECTION: Final = frozenset({"locals", "vars", "dir", "currentframe", "_getframe", "super"})
+_TASK_STARTERS: Final = frozenset({"call_at", "call_later", "call_soon", "create_task", "ensure_future"})
 _NESTED_SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 _STRING_STARTS: Final = frozenset({tokenize.FSTRING_START, tokenize.TSTRING_START})
 _STRING_ENDS: Final = frozenset({tokenize.FSTRING_END, tokenize.TSTRING_END})
@@ -140,7 +142,9 @@ class NoHandRunCoroutineTest(Rule):
             (
                 "Safe autofix converts the test to `async def` and dedents the inner body. It is withheld when "
                 "comments sit on the dropped `async def` or `asyncio.run(...)` lines, when the inner body contains "
-                "multiline string continuations or uneven indentation, and leaves an unused `import asyncio` to Ruff F401."
+                "multiline string continuations or uneven indentation, when it starts a task or callback that may outlive "
+                "it, or when the test requests an `async def` fixture of the module or a `conftest.py`, whose own tasks "
+                "would then run during the test. Tasks started inside the tested code are not visible. The fix leaves an unused `import asyncio` to Ruff F401."
             ),
         ),
         examples={
@@ -513,7 +517,12 @@ def _build_fix(
     tokens: _SourceTokens,
 ) -> tuple[Fix, ...]:
     test, inner, call_stmt = candidate
-    if inner.end_lineno is None or call_stmt.end_lineno is None:
+    if (
+        inner.end_lineno is None
+        or call_stmt.end_lineno is None
+        or _starts_a_task(inner)
+        or _requests_an_async_fixture(test, context)
+    ):
         return ()
     body_start_line = _statement_start_line(inner.body[0])
     header_end_line = _def_header_end_line(lines, inner.lineno, body_start_line)
@@ -543,6 +552,24 @@ def _build_fix(
                 _tail_delete_edit(lines, inner.end_lineno, call_stmt.end_lineno),
             ),
         ),
+    )
+
+
+def _starts_a_task(inner: ast.AsyncFunctionDef) -> bool:
+    return any(
+        (isinstance(node, ast.Name) and node.id in _TASK_STARTERS)
+        or (isinstance(node, ast.Attribute) and node.attr in _TASK_STARTERS)
+        for node in walk_ast(inner)
+    )
+
+
+def _requests_an_async_fixture(test: ast.FunctionDef, context: PythonFileContext) -> bool:
+    requested = _parameter_names(test.args)
+    config = context.session.pytest_config.nearest(context.path)
+    return bool(requested) and any(
+        tree is None
+        or any(isinstance(node, ast.AsyncFunctionDef) and node.name in requested for node in walk_ast(tree))
+        for tree in (context.tree, *conftest_trees(context.path, config))
     )
 
 

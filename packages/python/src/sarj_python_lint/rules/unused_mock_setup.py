@@ -99,7 +99,7 @@ class UnusedMockSetup(Rule):
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Safe fixes remove only proven inert standalone configuration assignments; proven inert constructor keywords are removed while preserving the constructor, binding and annotation. Commented and annotated configuration writes remain review-only.",
+            "Safe fixes remove only proven inert standalone configuration assignments; proven inert constructor keywords are removed while preserving the constructor, binding and annotation. Commented and annotated configuration writes remain review-only, as does the setup of a `mocker` mock that is only proven unused by a never-called assertion: later code can still reach the patched name.",
             "Only non-generated test paths and stable local names unconditionally initialized from unittest.mock or an unshadowed pytest-mock fixture before configuration are analyzed. Dotted stores, auto-children, configured return-value chains, replacement or unpacked options, dynamic namespace access, and direct constructor-root or builtin namespace mutation are excluded. Unseen external mutations are not resolved.",
             "Only same-block overwrites and exact-path terminal never-called assertions are checked; uncertain evaluation, native setter/iteration effects, custom hash/equality, control flow, reads, and terminal receiver escapes are excluded. Configuration values require literal/native primitive provenance.",
         ),
