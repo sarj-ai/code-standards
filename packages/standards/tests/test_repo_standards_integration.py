@@ -1016,8 +1016,9 @@ _MARKDOWN_GROWTH_RULE = "repository/documentation/markdown-word-growth"
 
 
 class _MergeFixture:
-    def __init__(self, root: Path) -> None:
+    def __init__(self, root: Path, rule: str) -> None:
         self.root = root
+        self.rule = rule
 
     def git(self, *arguments: str, status: int = 0) -> None:
         completed = subprocess.run(
@@ -1037,11 +1038,16 @@ class _MergeFixture:
     def write(self, name: str, words: int) -> None:
         (self.root / f"{name}.md").write_text(f"# {name}\n\n" + "word " * words + "\n", encoding="utf-8")
 
+    def write_migration(self, version: str) -> None:
+        (self.root / f"migrations/{version}.sql").write_text(
+            f"-- migrate:up\nSELECT '{version}';\n-- migrate:down\n", encoding="utf-8"
+        )
+
     def is_stopped(self) -> bool:
         report = repo_standards.analyze(self.root, staged=True)
         assert report is not None
         assert not report.issues
-        assert [item.code for item in report.diagnostics] == [_MARKDOWN_GROWTH_RULE] * report.policy_failed
+        assert [item.code for item in report.diagnostics] == [self.rule] * report.policy_failed
         return report.policy_failed
 
 
@@ -1065,12 +1071,19 @@ def _change_page(fixture: _MergeFixture, side: str, fate: _Fate | None) -> None:
             pass
 
 
-def _start_merge(root: Path, *, dev: _Fate | None = None, feature: _Fate | None = None) -> _MergeFixture:
-    fixture = _MergeFixture(root)
+def _start_merge(
+    root: Path,
+    *,
+    dev: _Fate | None = None,
+    feature: _Fate | None = None,
+    rule: str = _MARKDOWN_GROWTH_RULE,
+    own_migration: str | None = None,
+) -> _MergeFixture:
+    fixture = _MergeFixture(root, rule)
     fixture.write("guide", 5)
     fixture.write("old", 100)
     (root / "both.md").write_text("# both\n\nfirst\n\nmiddle\n\nlast\n", encoding="utf-8")
-    baseline = _typed_policy_repository(root, include_warnings=True, rule_id=_MARKDOWN_GROWTH_RULE)
+    baseline = _typed_policy_repository(root, include_warnings=True, rule_id=rule)
     with (root / ".repo-standards/repository.toml").open("a", encoding="utf-8") as manifest:
         manifest.write("[documentation]\nentrypoints = ['guide.md']\nmaximum_added_words = 150\n")
     (root / "code.txt").write_text("base\n", encoding="utf-8")
@@ -1086,11 +1099,17 @@ def _start_merge(root: Path, *, dev: _Fate | None = None, feature: _Fate | None 
     (root / "code.txt").write_text("dev\n", encoding="utf-8")
     (root / "both.md").write_text("# both\n\ndev\n\nmiddle\n\nlast\n", encoding="utf-8")
     _change_page(fixture, "dev", dev)
+    (root / "migrations").mkdir()
+    for version in ("20260101000001_first", "20260101000002_second"):
+        fixture.write_migration(version)
     fixture.commit(guide=400)
     fixture.git("switch", "-q", "feature")
     (root / "code.txt").write_text("feature\n", encoding="utf-8")
     (root / "both.md").write_text("# both\n\nfirst\n\nmiddle\n\nfeature\n", encoding="utf-8")
     _change_page(fixture, "feature", feature)
+    if own_migration is not None:
+        (root / "migrations").mkdir()
+        fixture.write_migration(own_migration)
     fixture.commit(own=5)
     dev_commit = (root / ".git/refs/heads/dev").read_text(encoding="ascii").strip()
     fixture.git("merge", "-q", dev_commit, status=1)
@@ -1142,3 +1161,37 @@ def test_an_unreadable_merge_still_stops_the_commit(conflicted_merge: _MergeFixt
     (conflicted_merge.root / ".git/MERGE_HEAD").write_text(merge_head, encoding="ascii")
 
     assert conflicted_merge.is_stopped()
+
+
+def test_migrations_of_the_merged_branch_do_not_stop_the_merge(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    fixture = _start_merge(tmp_path, rule=_MIGRATION_CONSOLIDATION_RULE)
+
+    assert not fixture.is_stopped()
+    assert main(["--root", str(fixture.root), "check", "--staged"]) == 0
+    assert _MIGRATION_CONSOLIDATION_RULE not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("version", ["20260101000003_new", "20260101000001_first"])
+def test_a_migration_written_in_the_merge_still_stops_it(tmp_path: Path, version: str) -> None:
+    fixture = _start_merge(tmp_path, rule=_MIGRATION_CONSOLIDATION_RULE)
+    (fixture.root / f"migrations/{version}.sql").write_text(
+        "-- migrate:up\nSELECT 'by hand';\n-- migrate:down\n", encoding="utf-8"
+    )
+    fixture.git("add", ".")
+
+    assert fixture.is_stopped()
+
+
+def test_the_same_migrations_outside_a_merge_still_stop_the_commit(tmp_path: Path) -> None:
+    fixture = _start_merge(tmp_path, rule=_MIGRATION_CONSOLIDATION_RULE)
+    (fixture.root / ".git/MERGE_HEAD").unlink()
+
+    assert fixture.is_stopped()
+
+
+def test_a_migration_version_used_by_both_branches_still_stops_the_merge(tmp_path: Path) -> None:
+    fixture = _start_merge(tmp_path, rule=_MIGRATION_CONSOLIDATION_RULE, own_migration="20260101000001_other")
+
+    assert fixture.is_stopped()
