@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from sarj_iac_lint.declaration_fixes import consolidate_declarations
+from sarj_iac_lint.declaration_fixes import KeepReason, consolidate_declarations, plan_consolidation
 
 
 def _sources() -> dict[Path, str]:
@@ -39,18 +39,103 @@ def test_missing_or_unselected_destination_is_never_created_or_written(target: s
     assert Path(target) not in consolidate_declarations(sources, selected=tuple(sources))
 
 
+_REGION = 'variable "region" { type = string }\n'
+_ZONE = 'variable "zone" { type = string }\n'
+_VALUE = 'output "value" { value = var.region }\n'
+_THIS = 'resource "terraform_data" "this" {}\n'
+_PROJECT = 'variable "project" { type = string }\n'
+
+
 @pytest.mark.parametrize(
-    "comment",
+    ("source", "left"),
     [
-        "# SPDX-License-Identifier: MIT",
-        "# tflint-ignore: terraform_typed_variables",
-        "# rationale",
-        "/* owned metadata */",
+        pytest.param(f"# This\n{_THIS}\n{_REGION}", f"# This\n{_THIS}", id="on-another-block"),
+        pytest.param(f"# About the file\n\n{_THIS}\n{_REGION}", f"# About the file\n\n{_THIS}", id="on-the-file"),
+        pytest.param(f"{_THIS}\n{_REGION}\n# This\nlocals {{}}\n", f"{_THIS}\n# This\nlocals {{}}\n", id="on-the-next"),
     ],
 )
-def test_comments_and_functional_metadata_refuse_movement(comment: str) -> None:
-    sources = {Path("main.tf"): f'{comment}\nvariable "region" {{ type = string }}\n', Path("variables.tf"): "\n"}
+def test_a_comment_about_something_else_does_not_hold_a_declaration(source: str, left: str) -> None:
+    sources = {Path("main.tf"): source, Path("variables.tf"): _PROJECT}
+    fixed = consolidate_declarations(sources, selected=tuple(sources))
+    assert fixed == {Path("main.tf"): left, Path("variables.tf"): f"{_PROJECT}\n{_REGION}"}
+    assert consolidate_declarations(sources | fixed, selected=tuple(sources)) == {}
+
+
+def test_a_comment_inside_a_declaration_moves_with_it() -> None:
+    region = 'variable "region" {\n  # Inside\n  type = string # beside\n}\n'
+    sources = {Path("main.tf"): f"{_THIS}\n{region}", Path("variables.tf"): _PROJECT}
+    fixed = consolidate_declarations(sources, selected=tuple(sources))
+    assert fixed == {Path("main.tf"): _THIS, Path("variables.tf"): f"{_PROJECT}\n{region}"}
+
+
+def test_a_declaration_with_a_comment_beside_it_stays(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        ("directly-above", f"{_THIS}\n# Rationale\n{_REGION}"),
+        ("each-with-its-own", f"# The region\n{_REGION}\n# The zone\n{_ZONE}"),
+        ("group", f"{_THIS}\n# About both\n{_REGION}\n{_ZONE}"),
+        ("with-the-next-resource", f"# Status page\n{_REGION}\n{_THIS}"),
+        ("licence", f"# SPDX-License-Identifier: MIT\n{_REGION}"),
+        ("heading", f"{_THIS}\n# Inputs\n\n{_REGION}"),
+        ("block-comment", f"{_THIS}\n/* a\n\nb */\n{_REGION}"),
+        ("directly-below", f"{_THIS}\n{_REGION}# About the region\n\nlocals {{}}\n"),
+        ("at-the-end", f"{_THIS}\n{_REGION}# About the region\n"),
+        ("after-the-brace", f'{_THIS}\nvariable "region" {{ type = string }} # beside\n'),
+        ("suppressed", f'{_THIS}\nvariable "region" {{ # sarj-noqa: SARJ224 -- kept here\n}}\n'),
+    ]:
+        with subtests.test(case):
+            sources = {Path("main.tf"): source, Path("variables.tf"): _PROJECT, Path("outputs.tf"): ""}
+            assert consolidate_declarations(sources, selected=tuple(sources)) == {}
+
+
+def test_a_file_with_headings_neither_gives_nor_takes_while_it_holds_misplaced_blocks() -> None:
+    sources = {
+        Path("main.tf"): f"{_THIS}\n{_REGION}",
+        Path("variables.tf"): f'output "o" {{}}\n\n# Network\n\n{_PROJECT}',
+        Path("outputs.tf"): "",
+    }
     assert consolidate_declarations(sources, selected=tuple(sources)) == {}
+
+
+def test_a_crlf_comment_on_the_last_line_without_a_newline_is_the_same_comment() -> None:
+    target = 'variable "p" { type = string } # last'
+    sources = {
+        Path("main.tf"): f"{_THIS}\n{_REGION}".replace("\n", "\r\n"),
+        Path("variables.tf"): f"{_PROJECT}\n{target}".replace("\n", "\r\n"),
+    }
+    fixed = consolidate_declarations(sources, selected=tuple(sources))
+    assert fixed[Path("variables.tf")].endswith(f"{target}\r\n\r\n{_REGION[:-1]}\r\n")
+
+
+def test_a_target_with_sections_takes_no_declaration(subtests: pytest.Subtests) -> None:
+    for case, target, accepts in [
+        ("file-comment", f"# All inputs of this module\n\n{_PROJECT}", True),
+        ("comment-on-an-earlier-block", f"# The zone\n{_ZONE}\n{_PROJECT}", True),
+        ("comment-on-the-last-block", f"{_PROJECT}\n# Deprecated\n{_ZONE}", False),
+        (
+            "line-drawing",
+            f"{_PROJECT}\n# \u2500\u2500 Network \u2500\u2500\n{_ZONE}\n{_PROJECT.replace('project', 'last')}",
+            False,
+        ),
+        ("comment-on-the-last-group", f"# Deprecated: both\n{_ZONE}{_PROJECT}", False),
+        ("heading", f"{_PROJECT}\n# Network\n\n{_ZONE}", False),
+        ("banner", f"{_PROJECT}\n# --- Network ---\n{_ZONE}", False),
+        ("last-comment", f"{_PROJECT}\n# The end\n", False),
+        ("only-a-comment", "# This module has no inputs\n", False),
+        ("generated", f"# Code generated by tool. DO NOT EDIT.\n{_PROJECT}", False),
+    ]:
+        with subtests.test(case):
+            sources = {Path("main.tf"): f"{_THIS}\n{_REGION}", Path("variables.tf"): target}
+            fixed = consolidate_declarations(sources, selected=tuple(sources))
+            assert fixed == ({Path("main.tf"): _THIS, Path("variables.tf"): f"{target}\n{_REGION}"} if accepts else {})
+
+
+def test_no_double_blank_line_is_left_where_declarations_stood() -> None:
+    sources = {
+        Path("main.tf"): f"{_REGION}\n{_THIS}\n{_ZONE}\n{_VALUE}\nlocals {{}}\n",
+        Path("variables.tf"): _PROJECT,
+        Path("outputs.tf"): "",
+    }
+    assert consolidate_declarations(sources, selected=tuple(sources))[Path("main.tf")] == f"{_THIS}\nlocals {{}}\n"
 
 
 @pytest.mark.parametrize("override", ["override.tf", "custom_override.tf", "custom_override.tf.json"])
@@ -147,15 +232,17 @@ def test_an_archive_of_files_prevents_movement(attribute: str) -> None:
     assert consolidate_declarations(sources, selected=tuple(sources)) == {}
 
 
-def test_substantive_validations_and_output_conditions_are_not_moved() -> None:
-    sources = {
-        Path(
-            "main.tf"
-        ): 'variable "region" {\n type = string\n validation {\n condition = var.region != ""\n error_message = "An existing safeguard."\n }\n}\noutput "guarded" {\n value = var.region\n precondition {\n condition = var.region != ""\n error_message = "Preserve output safety."\n }\n}\n',
-        Path("variables.tf"): "\n",
-        Path("outputs.tf"): "\n",
-    }
-    assert consolidate_declarations(sources, selected=tuple(sources)) == {}
+@pytest.mark.parametrize("keep_guards", [False, True])
+def test_guards_move_unchanged_unless_a_guard_list_names_files(*, keep_guards: bool) -> None:
+    region = 'variable "region" {\n type = string\n validation {\n condition = var.region != ""\n error_message = "An existing safeguard."\n }\n}\n'
+    guarded = 'output "guarded" {\n value = var.region\n precondition {\n condition = var.region != ""\n error_message = "Preserve output safety."\n }\n}\n'
+    sources = {Path("main.tf"): region + guarded + _ZONE, Path("variables.tf"): "", Path("outputs.tf"): ""}
+    fixed = consolidate_declarations(sources, selected=tuple(sources), keep_guards=keep_guards)
+    assert fixed == (
+        {Path("main.tf"): region + guarded, Path("variables.tf"): _ZONE}
+        if keep_guards
+        else {Path("main.tf"): "", Path("variables.tf"): f"{region}\n{_ZONE}", Path("outputs.tf"): guarded}
+    )
 
 
 def test_shared_physical_lines_json_and_tfvars_remain_reviewed() -> None:
@@ -173,3 +260,57 @@ def test_mixed_line_endings_are_refused_and_other_modules_are_untouched() -> Non
     assert consolidate_declarations(sources, selected=tuple(sources)) == {}
     sources = {Path("main.tf"): 'variable "region" { type = string }\n', Path("child/variables.tf"): "\n"}
     assert consolidate_declarations(sources, selected=tuple(sources)) == {}
+
+
+@pytest.mark.parametrize(
+    ("others", "reason"),
+    [
+        ({}, KeepReason.NO_TARGET),
+        ({"variables.tf": "", "override.tf": ""}, KeepReason.OVERRIDE),
+        ({"variables.tf": _REGION}, KeepReason.DECLARED_TWICE),
+        ({"variables.tf": "", "hash.tf": 'locals { own = filesha256("main.tf") }\n'}, KeepReason.OBSERVED),
+        ({"variables.tf": f"{_PROJECT}\r\n"}, KeepReason.LINE_ENDINGS),
+        ({"variables.tf": "# No inputs\n"}, KeepReason.TARGET_SECTIONS),
+    ],
+)
+def test_every_declaration_that_stays_has_a_reason(others: dict[str, str], reason: KeepReason) -> None:
+    sources = {Path("main.tf"): f"{_THIS}\n{_REGION}"} | {Path(name): text for name, text in others.items()}
+    plan = plan_consolidation(sources, selected=tuple(sources))
+    assert plan.changes == {}
+    assert [(kept.path, kept.name, kept.reason) for kept in plan.kept] == [(Path("main.tf"), "variable region", reason)]
+
+
+def test_the_reason_names_the_file_to_fix_too() -> None:
+    sources = {Path("main.tf"): _REGION, Path("variables.tf"): ""}
+    plan = plan_consolidation(sources, selected=(Path("main.tf"),))
+    assert [str(kept) for kept in plan.kept] == [
+        "variables.tf is not among the files to fix; run `code-standards check --fix` on both files"
+    ]
+
+
+def test_line_endings_matter_only_between_the_files_of_one_move() -> None:
+    sources = {
+        Path("main.tf"): f"{_THIS}\n{_REGION}",
+        Path("variables.tf"): _PROJECT,
+        Path("outputs.tf"): 'output "o" {}\r\n',
+        Path("other.tf"): f'{_ZONE}\noutput "p" {{}}\n'.replace("\n", "\r\n"),
+    }
+    plan = plan_consolidation(sources, selected=tuple(sources))
+    assert plan.changes[Path("variables.tf")] == f"{_PROJECT}\n{_REGION}"
+    assert plan.changes[Path("outputs.tf")] == 'output "o" {}\r\n\r\noutput "p" {}\r\n'
+    assert [(kept.name, kept.reason) for kept in plan.kept] == [("variable zone", KeepReason.LINE_ENDINGS)]
+
+
+def test_a_permanent_reason_comes_before_one_the_author_can_fix() -> None:
+    guarded = 'variable "g" {\n  validation {\n    condition = true\n    error_message = "x"\n  }\n}\n'
+    sources = {Path("main.tf"): guarded, Path("variables.tf"): _PROJECT.replace("\n", "\r\n")}
+    plan = plan_consolidation(sources, selected=tuple(sources), keep_guards=True)
+    assert [kept.reason for kept in plan.kept] == [KeepReason.GUARDED]
+
+
+def test_a_canonical_file_with_comments_says_why_it_gives_nothing() -> None:
+    sources = {Path("variables.tf"): f'# The zone\n{_ZONE}\noutput "o" {{}}\n', Path("outputs.tf"): ""}
+    plan = plan_consolidation(sources, selected=tuple(sources))
+    assert [str(kept) for kept in plan.kept] == [
+        "variables.tf has comments that may cover several blocks; move it by hand"
+    ]

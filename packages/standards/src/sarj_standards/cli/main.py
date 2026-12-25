@@ -2743,6 +2743,9 @@ def _apply_safe_fixes(
     _report_refused_modules(root, result.refused_modules)
     for refused in result.refused_files:
         print(f"not fixed: {refused.path.relative_to(root.resolve())}: {refused.reason}", file=sys.stderr)
+    for kept in result.kept_declarations:
+        where = kept.path.relative_to(root.resolve()).as_posix()
+        print(f"not moved (SARJ224): {where}: {kept.name}: {kept}", file=sys.stderr)
     return result
 
 
