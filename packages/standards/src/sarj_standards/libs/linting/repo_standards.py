@@ -59,15 +59,19 @@ _MANIFEST = Path(".repo-standards/repository.toml")
 _ADOPTED = Path(".sarj-standards.toml")
 _BASELINE = Path(".repo-standards/baseline.json")
 _MAKEFILE_GROWTH_RULE = "repository/artifacts/makefile-growth"
+_MARKDOWN_GROWTH_RULE = "repository/documentation/markdown-word-growth"
 _COMPARISON_RULES = frozenset(
     {
         _MAKEFILE_GROWTH_RULE,
         "repository/artifacts/migration-consolidation",
         "repository/documentation/generated-sources",
         "repository/documentation/local-links",
-        "repository/documentation/markdown-word-growth",
+        _MARKDOWN_GROWTH_RULE,
     }
 )
+_MARKDOWN_PATHS = (":(top,icase)*.md", ":(top,icase)*.mdx")
+_MERGE_TIMEOUT_SECONDS = 60
+_COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 _MAX_EVENT_BYTES = 1024 * 1024
 _GIT_READ_OPTIONS = ("--no-replace-objects", "--no-lazy-fetch", "--no-optional-locks")
 
@@ -102,10 +106,48 @@ def analyze(root: Path, *, staged: bool) -> ToolReport | None:
             as_of=datetime.now(UTC).date(),
         )
     )
-    return _tool_report(report)
+    growth = frozenset(item.fingerprint for item in report.diagnostics if str(item.rule_id) == _MARKDOWN_GROWTH_RULE)
+    if staged and growth and _markdown_comes_from_the_merged_branch(root, environment):
+        return _tool_report(report, from_merged_branch=growth)
+    return _tool_report(report, from_merged_branch=frozenset())
 
 
-def _tool_report(report: RepositoryAnalysisReport) -> ToolReport:
+def _markdown_comes_from_the_merged_branch(root: Path, environment: Mapping[str, str]) -> bool:
+    try:
+        merge_head = _git(root, environment, "rev-parse", "--path-format=absolute", "--git-path", "MERGE_HEAD")
+        merge_head.check_returncode()
+        merged = Path(os.fsdecode(merge_head.stdout.removesuffix(b"\n"))).read_text(encoding="ascii").splitlines()
+        return len(merged) == 1 and _markdown_equals_the_automatic_merge(root, environment, merged[0])
+    except OSError, ValueError, subprocess.SubprocessError:
+        return False
+
+
+def _markdown_equals_the_automatic_merge(root: Path, environment: Mapping[str, str], merged: str) -> bool:
+    if _COMMIT_ID.fullmatch(merged) is None:
+        return False
+    automatic = _git(root, environment, "merge-tree", "--write-tree", "--no-messages", "HEAD", merged)
+    if automatic.returncode not in {0, 1}:
+        return False
+    tree = automatic.stdout.partition(b"\n")[0].decode("ascii")
+    written_by_hand = _git(root, environment, "diff-index", "--cached", "--quiet", tree, "--", *_MARKDOWN_PATHS)
+    return written_by_hand.returncode == 0
+
+
+def _git(root: Path, environment: Mapping[str, str], *arguments: str) -> subprocess.CompletedProcess[bytes]:
+    if (git := shutil.which("git")) is None:
+        message = "Git is required to read a merge"
+        raise OSError(message)
+    return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed Git argv; it leaves the index and the worktree alone.
+        (git, *_GIT_READ_OPTIONS, *arguments),
+        cwd=root,
+        env=environment,
+        check=False,
+        capture_output=True,
+        timeout=_MERGE_TIMEOUT_SECONDS,
+    )
+
+
+def _tool_report(report: RepositoryAnalysisReport, *, from_merged_branch: frozenset[str]) -> ToolReport:
     issues = tuple(
         ExecutionIssue(
             "repo-standards",
@@ -121,7 +163,7 @@ def _tool_report(report: RepositoryAnalysisReport) -> ToolReport:
         else frozenset[str]()
     )
     known -= frozenset(item.fingerprint for item in report.diagnostics if not _is_baselineable(item))
-    new_warnings = _rejected_warning_fingerprints(report.ratchet)
+    new_warnings = _rejected_warning_fingerprints(report.ratchet) - from_merged_branch
     diagnostics = tuple(
         _diagnostic(
             item,
@@ -132,6 +174,7 @@ def _tool_report(report: RepositoryAnalysisReport) -> ToolReport:
             else (),
         )
         for item in report.diagnostics
+        if item.fingerprint not in from_merged_branch
     )
     return ToolReport(
         "repo-standards",
@@ -342,7 +385,7 @@ def _comparison_base(root: Path) -> str | None:
 
 
 def _validated_revision(value: str) -> str:
-    if re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", value) is None:
+    if _COMMIT_ID.fullmatch(value) is None:
         msg = "repository comparison base must be a full lowercase Git commit ID"
         raise ValueError(msg)
     return value
