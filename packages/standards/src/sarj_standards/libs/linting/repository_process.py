@@ -5,8 +5,14 @@ from dataclasses import dataclass
 import multiprocessing
 from multiprocessing.connection import Connection
 from pathlib import Path
+from typing import Final
 
 from sarj_standards.libs.diagnostics import ToolReport
+
+from .process import raise_if_cancelled
+
+
+_CANCELLATION_POLL_SECONDS: Final = 0.1
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,7 +31,15 @@ def started(root: Path) -> Generator[None]:
     process = context.Process(target=_send_report, args=(sender, root), daemon=True)
     process.start()
     sender.close()
-    token = _STARTED.set(_RepositoryProcess(root, receiver.recv))
+
+    ready: Callable[[], object] = receiver.recv
+
+    def receive() -> object:
+        while not receiver.poll(_CANCELLATION_POLL_SECONDS):
+            raise_if_cancelled(None)
+        return ready()
+
+    token = _STARTED.set(_RepositoryProcess(root, receive))
     try:
         with receiver:
             yield
