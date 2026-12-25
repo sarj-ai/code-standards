@@ -80,6 +80,7 @@ from sarj_python_lint.rules.no_frozen_after_validator_field_write import (
 from sarj_python_lint.rules.no_generic_json_parser import NoGenericJsonParser
 from sarj_python_lint.rules.no_generic_single_export_module import NoGenericSingleExportModule
 from sarj_python_lint.rules.no_guarded_flag_pair import NoGuardedFlagPair
+from sarj_python_lint.rules.no_hand_run_coroutine_test import NoHandRunCoroutineTest
 from sarj_python_lint.rules.no_hidden_constructor_fallback import (
     NoHiddenConstructorFallback,
 )
@@ -487,6 +488,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoUnusedPrivateDefault.id: NoUnusedPrivateDefault,
         NoSingleArmClassMatch.id: NoSingleArmClassMatch,
         NoSingleClassWildcardMatch.id: NoSingleClassWildcardMatch,
+        NoHandRunCoroutineTest.id: NoHandRunCoroutineTest,
         PytestLargeTableAsCases.id: PytestLargeTableAsCases,
         NoAppImportPerTestCase.id: NoAppImportPerTestCase,
         PreferContextvarTokenWith.id: PreferContextvarTokenWith,

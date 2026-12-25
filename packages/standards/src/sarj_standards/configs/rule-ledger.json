@@ -141,6 +141,7 @@
       "no-generic-json-parser",
       "no-generic-single-export-module",
       "no-guarded-flag-pair",
+      "no-hand-run-coroutine-test",
       "no-hidden-constructor-fallback",
       "no-http-exception-in-services",
       "no-http-exception-not-found",
@@ -1295,7 +1296,8 @@
       "SARJ806",
       "SARJ807",
       "SARJ808",
-      "SARJ809"
+      "SARJ809",
+      "SARJ810"
     ],
     "sql": [
       "SARJ101",

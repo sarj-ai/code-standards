@@ -196,6 +196,9 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-future-annotations-py314": RulePrefilter(None, ((False, ("__future__",)), (False, ("annotations",)))),
         "no-gather-first-exception-reraise": RulePrefilter("prod", ((False, ("return_exceptions",)),)),
         "no-guarded-flag-pair": RulePrefilter("prod", ((False, ("raise",)),)),
+        "no-hand-run-coroutine-test": RulePrefilter(
+            "test", ((False, ("asyncio",)), (False, ("async",)), (False, ("run",)))
+        ),
         "no-hidden-constructor-fallback": RulePrefilter("prod"),
         "no-http-exception-in-services": RulePrefilter("prod", ((False, ("HTTPException",)), (False, ("raise",)))),
         "no-http-exception-not-found": RulePrefilter(None, ((False, ("HTTPException",)),)),

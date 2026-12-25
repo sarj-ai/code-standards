@@ -51,6 +51,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-hand-run-coroutine-test"),
+        module="sarj_python_lint.rules.no_hand_run_coroutine_test",
+        class_name="NoHandRunCoroutineTest",
+        code="SARJ810",
+        description="Write an `async def` test directly instead of wrapping a coroutine in `asyncio.run(...)`.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("pytest-large-table-as-cases"),
         module="sarj_python_lint.rules.pytest_large_table_as_cases",
         class_name="PytestLargeTableAsCases",

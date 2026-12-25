@@ -6720,6 +6720,14 @@
       "state": "pending",
       "evidence": "Run on every tracked TypeScript and TSX file of three consumer repositories (4,332 files total): 5 findings (5, 0 and 0) on current branches and 12 findings on an earlier snapshot, all inspected: every match is an AlertDialogAction whose disabled prop and conditional label or indicator share the same pending flag without calling preventDefault(). Zero false positives across all three repositories and zero findings after converting those dialogs to controlled buttons.",
       "outcome": "Introduce at WARNING with no autofix because dialog close timing and error handling belong to the component. Evaluate error promotion after consumers are clean."
+    },
+    {
+      "task": "rule-audit/python/no-hand-run-coroutine-test",
+      "family": "python",
+      "ruleId": "no-hand-run-coroutine-test",
+      "state": "pending",
+      "evidence": "Run on every tracked Python file of three consumer repositories (6,997 files) and this repository (1,947 files): 23 findings (0, 0 and 23), all read: each is a synchronous test under pytest-asyncio auto mode whose entire body is an undecorated zero-argument inner coroutine executed by a bare asyncio.run call. Zero false positives; one Hypothesis-decorated test and packages without auto mode stayed silent. Applying the safe autofix across all 23 sites parses cleanly, leaves 0 findings on a second pass, and preserves test collection and behaviour.",
+      "outcome": "Introduce at WARNING with a safe autofix. Evaluate error promotion after consumers are clean."
     }
   ]
 }
