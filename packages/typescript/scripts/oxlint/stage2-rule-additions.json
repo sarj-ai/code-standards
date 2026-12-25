@@ -1756,7 +1756,7 @@
       "level": "error"
     },
     "testing-library/prefer-presence-queries": {
-      "level": "warn"
+      "level": "error"
     },
     "testing-library/prefer-query-by-disappearance": {
       "level": "error"
