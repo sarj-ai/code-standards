@@ -16,7 +16,7 @@ from sarj_rule_contracts import RuleId, iter_source_files
 import typer
 
 from sarj_python_lint import __version__
-from sarj_python_lint._collector import analysis, retained_allocations
+from sarj_python_lint._collector import analysis, retained_allocations, watch_project
 from sarj_python_lint._filesystem import atomic_write_text
 from sarj_python_lint._prepared_sources import PreparedSourceInputs
 from sarj_python_lint._source import read_python_source
@@ -277,6 +277,7 @@ def _prepare_project(
         )
     )
     session.project = indexes
+    watch_project(indexes)
     for rule in project_rules:
         rule.prepare(indexes)
 

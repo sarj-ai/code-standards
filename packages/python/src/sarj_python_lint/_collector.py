@@ -4,10 +4,13 @@ from contextlib import contextmanager
 import gc
 import threading
 from typing import TYPE_CHECKING, Final, final
+from weakref import ReferenceType, ref
 
 
 if TYPE_CHECKING:
     from collections.abc import Generator
+
+    from sarj_python_lint.rules._project_index import ProjectIndexSet
 
 
 _WORKER_THRESHOLD: Final = 200_000
@@ -22,6 +25,15 @@ class _Collector:
         self._froze = False
         self._loading = 0
         self._was_enabled = False
+        self._project: ReferenceType[ProjectIndexSet] | None = None
+
+    def watch_project(self, project: ProjectIndexSet) -> None:
+        self._project = ref(project)
+
+    def _free_finished_project(self) -> None:
+        if self._project is not None and self._project() is not None:
+            gc.collect()
+        self._project = None
 
     def start_worker(self) -> None:
         with self._lock:
@@ -33,6 +45,7 @@ class _Collector:
     def analysis(self) -> Generator[None]:
         with self._lock:
             if self._analyses == 0:
+                self._free_finished_project()
                 self._may_freeze = gc.get_freeze_count() == 0
             self._analyses += 1
         try:
@@ -67,3 +80,4 @@ _COLLECTOR = _Collector()
 analysis = _COLLECTOR.analysis
 start_worker = _COLLECTOR.start_worker
 retained_allocations = _COLLECTOR.retained_allocations
+watch_project = _COLLECTOR.watch_project
