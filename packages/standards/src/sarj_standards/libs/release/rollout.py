@@ -3513,6 +3513,7 @@ def _provision_mise(
     if has_mise_config or workflow_tools:
         prepared["MISE_YES"] = "1"
         prepared["MISE_TRUSTED_CONFIG_PATHS"] = str(repo.resolve())
+        prepared.setdefault("MISE_HTTP_RETRIES", adoption_lifecycle.MISE_RETRIES_OVER_ONE_MINUTE)
         if has_mise_config:
             installed = runner.run(("mise", "install"), cwd=repo, env=prepared, check=False)
             if installed.returncode != 0:

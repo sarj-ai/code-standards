@@ -2360,6 +2360,17 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         assert environment["MISE_YES"] == "1"
         assert environment["MISE_TRUSTED_CONFIG_PATHS"] == str(tmp_path.resolve())
 
+    @pytest.mark.parametrize(("configured", "expected"), [({}, "8"), ({"MISE_HTTP_RETRIES": "0"}, "0")])
+    def test_tool_installs_outlast_a_short_download_outage_unless_configured(
+        self, tmp_path: Path, configured: dict[str, str], expected: str
+    ) -> None:
+        _write(tmp_path / ".mise.toml", '[tools]\nnode = "24"\n')
+        runner = FakeRunner([(0, "mise installed")])
+
+        environment, _ = rollout.provision_consumer_tools(tmp_path, tmp_path / "outside/bin", runner, configured)
+
+        assert environment["MISE_HTTP_RETRIES"] == expected
+
     def test_corepack_shims_do_not_modify_the_global_node_installation(self, tmp_path: Path) -> None:
         _write(tmp_path / "package.json", '{"packageManager":"yarn@4.9.2"}\n')
         shim_directory = tmp_path / "isolated-bin"
