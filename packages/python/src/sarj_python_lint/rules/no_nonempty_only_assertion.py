@@ -11,7 +11,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import children, walk as walk_ast
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._pytest import collected_tests
 
@@ -147,7 +147,7 @@ def _runs_for_many_inputs(test: _Function) -> bool:
 
 
 def _own_asserts(node: ast.AST) -> Iterator[ast.Assert]:
-    for child in ast.iter_child_nodes(node):
+    for child in children(node):
         match child:
             case ast.Assert():
                 yield child
