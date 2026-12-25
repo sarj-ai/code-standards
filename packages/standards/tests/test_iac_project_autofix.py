@@ -165,7 +165,10 @@ def test_the_staged_cli_says_why_a_declaration_stays(tmp_path: Path, capsys: pyt
 
     main(["--root", str(tmp_path), "check", "--staged", "--fix", "--trust-repository-code"])
 
-    assert "not moved (SARJ224): service.tf:4: variables.tf is not among the files to fix" in capsys.readouterr().err
+    assert (
+        "not moved (SARJ224): service.tf: variable zone: variables.tf is not among the files to fix"
+        in capsys.readouterr().err
+    )
     assert fixture.source.read_bytes() == before
 
 
@@ -174,14 +177,14 @@ def test_a_repository_with_guard_contracts_keeps_validations_in_their_file(tmp_p
     guard = 'variable "value" {\n  type = string\n  validation {\n    condition     = var.value != ""\n    error_message = "Required."\n  }\n}\n'
     (tmp_path / "guarded.tf").write_text(guard)
     _guard_contract(tmp_path, "guarded.tf")
-    (tmp_path / "guarded.tf").write_text(f'{guard}\n# The zone\nvariable "zone" {{ type = string }}\n')
+    (tmp_path / "guarded.tf").write_text(f'{guard}\nvariable "zone" {{ type = string }}\n')
     _git(tmp_path, "add", ".")
 
     plan = autofix.apply_native_fixes(tmp_path, (str(tmp_path / "guarded.tf"), str(fixture.target)), staged=True)
 
     assert (tmp_path / "guarded.tf").read_text() == guard
-    assert fixture.target.read_text().endswith('\n\n# The zone\nvariable "zone" { type = string }\n')
-    assert [(kept.path.name, kept.line) for kept in plan.kept_declarations] == [("guarded.tf", 1)]
+    assert fixture.target.read_text().endswith('\n\nvariable "zone" { type = string }\n')
+    assert [(kept.path.name, kept.name) for kept in plan.kept_declarations] == [("guarded.tf", "variable value")]
 
 
 def _guard_contract(root: Path, *paths: str) -> None:

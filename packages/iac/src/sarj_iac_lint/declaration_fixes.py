@@ -43,8 +43,7 @@ _SOURCE_READS = frozenset(
     }
 )
 _TARGETS: Final[Mapping[str, str]] = {"variable": "variables.tf", "output": "outputs.tf"}
-_SECTION_LINE = re.compile(r"[-=#*~_]{3,}")
-_FILE_COMMENT = re.compile(r"\b(?:copyright|spdx|licen[cs]e|tflint-ignore-file)\b", re.IGNORECASE)
+_SECTION_LINE = re.compile(r"([^\w\s])\1{2,}|[\u2500-\u257f]{2,}|^\W*[-=~*_]{2,}\W*$", re.MULTILINE)
 _TEMPLATE_READ = re.compile(rf"\b(?:{'|'.join(sorted(_SOURCE_READS))}|provider)\b")
 
 
@@ -58,23 +57,11 @@ class _FileRead:
 class _Gap:
     after_previous: bool
     alone: bool
-    first_line: int
     leading: str
 
-
-@dataclass(frozen=True, slots=True)
-class _Candidate:
-    block: Block
-    first_line: int
-    target: Path
-
-
-@dataclass(frozen=True, slots=True)
-class _Run:
-    items: tuple[_Candidate, ...]
-    comment: str
-    clear: bool
-    heads_file: bool
+    @property
+    def has_comment(self) -> bool:
+        return self.alone or bool(self.leading)
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,18 +76,18 @@ class KeepReason(StrEnum):
     DECLARED_TWICE = "the module declares a variable or an output twice"
     OBSERVED = "the module may read its own .tf files or run a command, so a move could change the plan"
     NO_TARGET = "the module has no {target}; create an empty one, then fix both files together"
-    TARGET_NOT_SELECTED = "{target} is not among the files to fix; stage or name it too"
+    TARGET_NOT_SELECTED = "{target} is not among the files to fix; run `code-standards check --fix` on both files"
     TARGET_SECTIONS = "{target} is generated or has comments that head a section, so its end may be the wrong place"
     GUARDED = "it has a validation or condition, and this repository lists those by file"
-    LINE_ENDINGS = "its line endings differ from those of {target}"
+    LINE_ENDINGS = "the files to change have different line endings"
     SHARED_LINE = "it shares a line with something else"
-    UNCLEAR_COMMENT = "a comment next to it may be about more than this block; move both by hand"
+    COMMENTED = "a comment above or below may be about it; move both by hand"
 
 
 @dataclass(frozen=True, slots=True)
 class KeptDeclaration:
     path: Path
-    line: int
+    name: str
     reason: KeepReason
     target: str = ""
 
@@ -150,26 +137,44 @@ def plan_consolidation(
 
 
 def _module_plan(sources: Mapping[Path, str], selected: frozenset[Path], *, keep_guards: bool) -> Consolidation:
-    parsed = {path: terraform_blocks(path, source) for path, source in sources.items()}
     misplaced = _misplaced_lines(sources, selected)
     if not misplaced:
         return Consolidation({}, ())
+    parsed = {path: terraform_blocks(path, sources[path]) for path in misplaced}
+    if any(is_terraform_override(path) for path in sources):
+        return Consolidation({}, _kept_module(parsed, misplaced, KeepReason.OVERRIDE))
+    involved = "".join(sources.get(path, "") for path in misplaced.keys() | _target_paths(misplaced))
+    if (newline := _line_ending(involved)) is None:
+        return Consolidation({}, _kept_module(parsed, misplaced, KeepReason.LINE_ENDINGS))
+    parsed = {path: terraform_blocks(path, source) for path, source in sources.items()}
     if (reason := _module_refusal(parsed)) is not None:
-        return Consolidation(
-            {},
-            tuple(KeptDeclaration(path, line, reason) for path, lines in misplaced.items() for line in sorted(lines)),
-        )
-    targets = {path: _target_refusal(path, sources, selected, parsed) for path in _target_paths(misplaced)}
+        return Consolidation({}, _kept_module(parsed, misplaced, reason))
+    targets = {path: _target_refusal(path, sources, selected, parsed, misplaced) for path in _target_paths(misplaced)}
     plans = {
-        path: _source_plan(_Source(path, sources[path], parsed[path]), sources, targets, lines, keep_guards=keep_guards)
+        path: _source_plan(_Source(path, sources[path], parsed[path]), targets, lines, keep_guards=keep_guards)
         for path, lines in misplaced.items()
     }
-    updated = _apply_moves(sources, {path: plan.moves for path, plan in plans.items() if plan.moves})
+    updated = _apply_moves(sources, {path: plan.moves for path, plan in plans.items() if plan.moves}, newline=newline)
     after = {**sources, **updated}
     if _block_shapes(sources) != _block_shapes(after) or _comment_counts(sources) != _comment_counts(after):
         message = "Terraform declaration movement changed the module's semantic structure"
         raise ValueError(message)
     return Consolidation(updated, tuple(kept for plan in plans.values() for kept in plan.kept))
+
+
+def _kept_module(
+    parsed: Mapping[Path, tuple[Block, ...]], misplaced: Mapping[Path, Collection[int]], reason: KeepReason
+) -> tuple[KeptDeclaration, ...]:
+    return tuple(
+        KeptDeclaration(path, _name(block), reason)
+        for path, lines in misplaced.items()
+        for block in parsed[path]
+        if block.line in lines and block.type in _TARGETS
+    )
+
+
+def _name(block: Block) -> str:
+    return f"{block.type} {block.labels[0]}"
 
 
 def _misplaced_lines(sources: Mapping[Path, str], selected: frozenset[Path]) -> dict[Path, frozenset[int]]:
@@ -187,8 +192,6 @@ def _misplaced(path: Path, source: str) -> frozenset[int]:
 
 
 def _module_refusal(parsed: Mapping[Path, tuple[Block, ...]]) -> KeepReason | None:
-    if any(is_terraform_override(path) for path in parsed):
-        return KeepReason.OVERRIDE
     if not _unique_interfaces(parsed):
         return KeepReason.DECLARED_TWICE
     if observes_source(parsed):
@@ -201,13 +204,17 @@ def _target_paths(paths: Iterable[Path]) -> frozenset[Path]:
 
 
 def _target_refusal(
-    path: Path, sources: Mapping[Path, str], selected: frozenset[Path], parsed: Mapping[Path, tuple[Block, ...]]
+    path: Path,
+    sources: Mapping[Path, str],
+    selected: frozenset[Path],
+    parsed: Mapping[Path, tuple[Block, ...]],
+    misplaced: Mapping[Path, Collection[int]],
 ) -> KeepReason | None:
     if path not in sources:
         return KeepReason.NO_TARGET
     if path not in selected:
         return KeepReason.TARGET_NOT_SELECTED
-    if not _takes_more_blocks(sources[path], parsed[path]):
+    if not _takes_more_blocks(sources[path], parsed[path], loses_blocks=path in misplaced):
         return KeepReason.TARGET_SECTIONS
     return None
 
@@ -218,7 +225,10 @@ def _block_shapes(sources: Mapping[Path, str]) -> Counter[_Shape]:
 
 def _comment_counts(sources: Mapping[Path, str]) -> Counter[str]:
     return Counter(
-        comment for path, source in sources.items() if path.suffix == ".tf" for comment in comment_texts(source)
+        comment.rstrip("\r")
+        for path, source in sources.items()
+        if path.suffix == ".tf"
+        for comment in comment_texts(source)
     )
 
 
@@ -232,13 +242,13 @@ def _unique_interfaces(parsed: Mapping[Path, tuple[Block, ...]]) -> bool:
     return all(count == 1 for count in declarations.values())
 
 
-def _takes_more_blocks(source: str, blocks: tuple[Block, ...]) -> bool:
+def _takes_more_blocks(source: str, blocks: tuple[Block, ...], *, loses_blocks: bool) -> bool:
     gaps = _gaps(source, blocks)
     if gaps is None or has_generated_header(source):
         return False
-    if not blocks:
-        return not comment_texts(source)
-    return not any(gap.after_previous or gap.alone or _heads_section(gap.leading) for gap in gaps[1:])
+    if loses_blocks or not blocks:
+        return not any(gap.has_comment for gap in gaps)
+    return not gaps[-2].leading and not any(gap.alone or _heads_section(gap.leading) for gap in gaps[1:])
 
 
 def _heads_section(comment: str) -> bool:
@@ -247,72 +257,45 @@ def _heads_section(comment: str) -> bool:
 
 def _source_plan(
     source: _Source,
-    sources: Mapping[Path, str],
     targets: Mapping[Path, KeepReason | None],
     misplaced: Collection[int],
     *,
     keep_guards: bool,
 ) -> _SourcePlan:
-    if (gaps := _gaps(source.text, source.blocks)) is None:
-        return _SourcePlan(
-            (), tuple(KeptDeclaration(source.path, line, KeepReason.SHARED_LINE) for line in sorted(misplaced))
-        )
+    gaps = _gaps(source.text, source.blocks)
+    commented = _commented(source.blocks, gaps or (), misplaced)
     moves: list[_Move] = []
     kept: list[KeptDeclaration] = []
-    for run in _runs(source, gaps, misplaced):
-        reasons = [_block_refusal(source, item, sources, targets, keep_guards=keep_guards) for item in run.items]
-        comment_moves = run.clear and _comment_can_move(run, reasons, len(source.blocks))
-        for item, refused in zip(run.items, reasons, strict=True):
-            reason = refused or (None if comment_moves else KeepReason.UNCLEAR_COMMENT)
-            if reason is None:
-                moves.append(_Move(item.target, item.first_line, item.block.end_line))
-            else:
-                kept.append(KeptDeclaration(source.path, item.block.line, reason, item.target.name))
+    for block in source.blocks:
+        if block.line not in misplaced or block.type not in _TARGETS:
+            continue
+        target = source.path.with_name(_TARGETS[block.type])
+        named = target
+        if gaps is None or not _stands_alone(source.text, block, source.blocks):
+            reason = KeepReason.SHARED_LINE
+        elif keep_guards and block.blocks:
+            reason = KeepReason.GUARDED
+        elif block.line in commented:
+            reason = KeepReason.COMMENTED
+        elif (reason := targets.get(source.path)) is not None:
+            named = source.path
+        else:
+            reason = targets[target]
+        if reason is None:
+            moves.append(_Move(target, block.line - 1, block.end_line))
+        else:
+            kept.append(KeptDeclaration(source.path, _name(block), reason, named.name))
     return _SourcePlan(tuple(moves), tuple(kept))
 
 
-def _block_refusal(
-    source: _Source,
-    candidate: _Candidate,
-    sources: Mapping[Path, str],
-    targets: Mapping[Path, KeepReason | None],
-    *,
-    keep_guards: bool,
-) -> KeepReason | None:
-    if (reason := targets[candidate.target]) is not None:
-        return reason
-    if keep_guards and candidate.block.blocks:
-        return KeepReason.GUARDED
-    if not _compatible_lines(source=source.text, target=sources[candidate.target]):
-        return KeepReason.LINE_ENDINGS
-    return None if _stands_alone(source.text, candidate.block, source.blocks) else KeepReason.SHARED_LINE
-
-
-def _runs(source: _Source, gaps: Sequence[_Gap], misplaced: Collection[int]) -> list[_Run]:
-    runs: list[_Run] = []
-    items: list[_Candidate] = []
-    comment, clear, heads_file = "", True, False
-    for index, (block, gap) in enumerate(zip((*source.blocks, None), gaps, strict=True)):
-        moves = block is not None and block.line in misplaced
-        if items and (not moves or gap.leading or gap.alone):
-            runs.append(_Run(tuple(items), comment, clear=clear and not gap.after_previous, heads_file=heads_file))
-            items = []
-        if block is None or not moves:
-            continue
-        if not items:
-            comment, clear, heads_file = gap.leading, not gap.alone, index == 0
-        items.append(_Candidate(block, gap.first_line, source.path.with_name(_TARGETS[block.type])))
-    return runs
-
-
-def _comment_can_move(run: _Run, reasons: Sequence[KeepReason | None], blocks: int) -> bool:
-    return not run.comment or (
-        not any(reasons)
-        and len({item.target for item in run.items}) == 1
-        and _FILE_COMMENT.search(run.comment) is None
-        and not _heads_section(run.comment)
-        and (not run.heads_file or len(run.items) == blocks)
-    )
+def _commented(blocks: Sequence[Block], gaps: Sequence[_Gap], misplaced: Collection[int]) -> frozenset[int]:
+    lines: set[int] = set()
+    covered = False
+    for block, above, below in zip(blocks, gaps, gaps[1:], strict=False):
+        covered = block.line in misplaced and (covered or above.has_comment)
+        if covered or below.after_previous:
+            lines.add(block.line)
+    return frozenset(lines)
 
 
 def _gaps(source: str, blocks: tuple[Block, ...]) -> tuple[_Gap, ...] | None:
@@ -331,10 +314,12 @@ def _gap(lines: Sequence[str], comments: Collection[int], end: int, start: int) 
     while start < len(lines) and first > end and first - 1 in comments:
         first -= 1
     others = [index for index in range(end, first) if index in comments]
-    return _Gap(end > 0 and end in others, bool(others), first, "".join(lines[first:start]))
+    return _Gap(end > 0 and end in others, bool(others), "".join(lines[first:start]))
 
 
-def _apply_moves(sources: Mapping[Path, str], moves: Mapping[Path, Sequence[_Move]]) -> dict[Path, str]:
+def _apply_moves(
+    sources: Mapping[Path, str], moves: Mapping[Path, Sequence[_Move]], *, newline: str
+) -> dict[Path, str]:
     updated: dict[Path, str] = {}
     fragments: dict[Path, list[str]] = defaultdict(list)
     for path, changes in moves.items():
@@ -343,7 +328,7 @@ def _apply_moves(sources: Mapping[Path, str], moves: Mapping[Path, Sequence[_Mov
             fragments[move.target].append("".join(lines[move.first : move.last]))
         updated[path] = _without(lines, changes)
     for target, bodies in fragments.items():
-        updated[target] = _append_blocks(updated.get(target, sources[target]), bodies)
+        updated[target] = _append_blocks(updated.get(target, sources[target]), bodies, newline)
     return updated
 
 
@@ -364,8 +349,7 @@ def _without(lines: Sequence[str], moves: Sequence[_Move]) -> str:
     return "".join(kept)
 
 
-def _append_blocks(content: str, bodies: Sequence[str]) -> str:
-    newline = "\r\n" if "\r\n" in content or ("\n" not in content and any("\r\n" in body for body in bodies)) else "\n"
+def _append_blocks(content: str, bodies: Sequence[str], newline: str) -> str:
     for body in bodies:
         if content and not content.endswith(newline * 2):
             content += newline if content.endswith(newline) else newline * 2
@@ -451,13 +435,11 @@ def _reads_nothing_else(template: Path) -> bool:
         return False
 
 
-def _compatible_lines(*, source: str, target: str) -> bool:
-    endings = {"crlf" if "\r\n" in value else "lf" for value in (source, target) if "\n" in value}
-    return len(endings) <= 1 and all(
-        "\r" not in value.replace("\r\n", "") and "\n" not in value.replace("\r\n", "")
-        for value in (source, target)
-        if "\r" in value
-    )
+def _line_ending(text: str) -> str | None:
+    bare = text.replace("\r\n", "")
+    if "\r" in bare or ("\r\n" in text and "\n" in bare):
+        return None
+    return "\r\n" if "\r\n" in text else "\n"
 
 
 def _stands_alone(source: str, block: Block, siblings: tuple[Block, ...]) -> bool:

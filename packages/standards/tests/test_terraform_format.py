@@ -145,7 +145,7 @@ def test_a_module_that_hashes_itself_keeps_every_file_while_another_moves_declar
 
     assert {path: path.read_bytes() for path in refused.iterdir()} == before
     assert (result.changed, result.refused_modules) == ((fixed / "main.tf", fixed / "variables.tf"), (refused,))
-    assert [(kept.path, kept.line) for kept in result.kept_declarations] == [(refused / "main.tf", 1)]
+    assert [(kept.path, kept.name) for kept in result.kept_declarations] == [(refused / "main.tf", "variable region")]
     assert 'variable "region"' in (fixed / "variables.tf").read_text()
 
 
