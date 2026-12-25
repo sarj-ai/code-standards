@@ -155,7 +155,7 @@ def test_native_repository_gate_keeps_new_review_rules_nonblocking(
     assert shell_checks.check(tmp_path, tool="shellcheck") == status
     output = capsys.readouterr().out
     assert ".github/scripts/job.sh:" in output
-    assert rule in output
+    assert f"{'error' if status else 'warning'} {rule}" in output
 
 
 @pytest.mark.parametrize(

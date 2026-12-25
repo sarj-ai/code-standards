@@ -16,20 +16,23 @@ if [[ "${STATIC_EVENT:-}" == pull_request && "${STATIC_BASE:-}" =~ ^[0-9a-f]{40}
     exit 0
   fi
 fi
-run_check Ruff uv run ruff check src/ tests/ &
-ruff_pid=$!
-run_check 'Ruff release helpers' uv run ruff check ../../.github/scripts/*.py &
-ruff_helpers_pid=$!
-run_check Typecheck uv run basedpyright src/ tests/ ../../.github/scripts/*.py &
-types_pid=$!
-run_check ShellCheck uv run python -m sarj_standards.libs.repository.shell_checks --root ../.. --tool shellcheck &
-shellcheck_pid=$!
-run_check ShellFormat uv run python -m sarj_standards.libs.repository.shell_checks --root ../.. --tool shfmt &
-shellformat_pid=$!
+pids=()
+labels=()
+start() {
+  run_check "$@" &
+  pids+=("$!")
+  labels+=("$1")
+}
+start Ruff uv run ruff check src/ tests/
+start 'Ruff release helpers' uv run ruff check ../../.github/scripts/*.py
+start Typecheck uv run basedpyright src/ tests/ ../../.github/scripts/*.py
+start ShellCheck uv run python -m sarj_standards.libs.repository.shell_checks --root ../.. --tool shellcheck
+start ShellFormat uv run python -m sarj_standards.libs.repository.shell_checks --root ../.. --tool shfmt
 result=0
-wait "$ruff_pid" || result=1
-wait "$ruff_helpers_pid" || result=1
-wait "$types_pid" || result=1
-wait "$shellcheck_pid" || result=1
-wait "$shellformat_pid" || result=1
+for index in "${!pids[@]}"; do
+  wait "${pids[index]}" || {
+    result=1
+    printf '::error::Failed: %s\n' "${labels[index]}"
+  }
+done
 exit "$result"

@@ -791,10 +791,18 @@ def test_parallel_static_gate_propagates_every_background_failure(tmp_path: Path
             timeout=30,
         )
 
-    result = run_step(steps[0])
+    result = static = run_step(steps[0])
     if result.returncode == 0:
         result = run_step(steps[1])
     assert result.returncode == (0 if failed == "none" else 1), result.stderr
+    named = {
+        "ruff": "Ruff",
+        "ruff-helpers": "Ruff release helpers",
+        "types": "Typecheck",
+        "shellcheck": "ShellCheck",
+        "shfmt": "ShellFormat",
+    }
+    assert static.stdout.splitlines() == ([f"::error::Failed: {named[failed]}"] if failed in named else [])
     assert len(summary.read_text().splitlines()) == 5
     checks = (tmp_path / "checks.log").read_text().splitlines()
     assert checks.count("dogfood") == (1 if failed in {"none", "dogfood"} else 0)
