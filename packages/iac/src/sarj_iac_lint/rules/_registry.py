@@ -69,6 +69,7 @@ from sarj_iac_lint.rules.require_namespace_pod_security_level import RequireName
 from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceReference
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.require_prevent_destroy import RequirePreventDestroyOnIrreplaceable
+from sarj_iac_lint.rules.require_uptime_check_create_first import RequireUptimeCheckCreateFirst
 from sarj_iac_lint.rules.service_account_member import ServiceAccountMember
 from sarj_iac_lint.rules.shared_pod_labels import SharedPodLabels
 from sarj_iac_lint.rules.single_promql_condition import SinglePromqlCondition
@@ -153,6 +154,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoEscapedJson.id: NoEscapedJson,
         NoSilentPrefixRemoval.id: NoSilentPrefixRemoval,
         NoDeprecatedKubernetesResourceName.id: NoDeprecatedKubernetesResourceName,
+        RequireUptimeCheckCreateFirst.id: RequireUptimeCheckCreateFirst,
         NoIgnoredRenderedFile.id: NoIgnoredRenderedFile,
         NoCloudArmorCaptureGroup.id: NoCloudArmorCaptureGroup,
         WorkloadIdentityDisplayNameLength.id: WorkloadIdentityDisplayNameLength,

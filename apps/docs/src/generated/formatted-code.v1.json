@@ -4175,6 +4175,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-uptime-check-create-first": {
+      "sourceSha256": "f24ac0b50643259fd9ae8688fa5080f599f0d50dd8f7ef5e57877d2995c3361a",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_monitoring_uptime_check_config\" \"api\" {\n  display_name = \"API\"\n  timeout      = \"10s\"\n  http_check {\n    path = \"/health\"\n  }\n  monitored_resource {\n    type   = \"uptime_url\"\n    labels = { host = var.api_host }\n  }\n  lifecycle {\n    create_before_destroy = true\n  }\n}\n\nresource \"google_monitoring_alert_policy\" \"api\" {\n  display_name = \"API down\"\n  combiner     = \"OR\"\n  conditions {\n    display_name = \"Uptime check fails\"\n    condition_threshold {\n      filter          = \"metric.labels.check_id = \\\"${google_monitoring_uptime_check_config.api.uptime_check_id}\\\"\"\n      comparison      = \"COMPARISON_GT\"\n      threshold_value = 1\n      duration        = \"300s\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "ordered-check",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The alert moves to the new check before the old one is deleted"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_monitoring_uptime_check_config\" \"api\" {\n  display_name = \"API\"\n  timeout      = \"10s\"\n  http_check {\n    path = \"/health\"\n  }\n  monitored_resource {\n    type   = \"uptime_url\"\n    labels = { host = var.api_host }\n  }\n}\n\nresource \"google_monitoring_alert_policy\" \"api\" {\n  display_name = \"API down\"\n  combiner     = \"OR\"\n  conditions {\n    display_name = \"Uptime check fails\"\n    condition_threshold {\n      filter          = \"metric.labels.check_id = \\\"${google_monitoring_uptime_check_config.api.uptime_check_id}\\\"\"\n      comparison      = \"COMPARISON_GT\"\n      threshold_value = 1\n      duration        = \"300s\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "replaced-check",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A new host replaces the check while the alert still reads the old one"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:service-account-member": {
       "sourceSha256": "3b3e54ec23a88ba7747bb2cf4d185a965ce3c0af6de2d9014f406b118094e8d4",
       "examples": [
