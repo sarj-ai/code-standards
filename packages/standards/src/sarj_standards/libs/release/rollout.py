@@ -63,7 +63,7 @@ from sarj_standards.libs.adoption.configs import (
 from sarj_standards.libs.diagnostics import baseline as diagnostic_baseline
 from sarj_standards.libs.json_boundary import parse_json, parse_json_documents, parse_unique_json
 from sarj_standards.libs.linting import directive_formatter, native_byte_bridge, oxlint, oxlint_directives
-from sarj_standards.libs.release import base_movement, metadata_verification, retirement
+from sarj_standards.libs.release import base_movement, metadata_verification, pull_approval, retirement
 from sarj_standards.libs.release.verification_process import BaseWatch
 from sarj_standards.libs.repository import ledger as rule_ledger, rule_catalog_artifact
 from sarj_standards.libs.result import Failure, Result, Success
@@ -908,7 +908,7 @@ def pull_request(consumer: Consumer, version: str, runner: CommandRunner) -> dic
             "--head",
             rollout_branch(version),
             "--json",
-            "state,mergedAt,url,headRefName,baseRefName,headRefOid,body,isCrossRepository,headRepository,headRepositoryOwner",
+            "number,mergeable,state,mergedAt,url,headRefName,baseRefName,headRefOid,body,isCrossRepository,headRepository,headRepositoryOwner",
             "--limit",
             "2",
         )
@@ -1190,8 +1190,11 @@ def _managed_status(consumer: Consumer, version: str, runner: CommandRunner) -> 
         )
     if VERIFICATION_FAILED_MARKER in str(pull.get("body", "")):
         return failed_verification_outcome(consumer, pull, runner)
-    if pull.get("mergedAt") is None and (provenance := open_pull_commit_provenance(consumer, pull, runner)) is not None:
-        return provenance
+    if (
+        pull.get("mergedAt") is None
+        and (unsettled := _unsettled_provenance(consumer, version, pull, runner)) is not None
+    ):
+        return unsettled
     if pull.get("mergedAt") is None and not pull_body_describes_head(pull):
         return Outcome(
             consumer,
@@ -1203,6 +1206,38 @@ def _managed_status(consumer: Consumer, version: str, runner: CommandRunner) -> 
     url = pull_request_url(str(pull.get("url", "")))
     result = RolloutMerged(url) if pull.get("mergedAt") else PullRequestOpen(url)
     return Outcome(consumer, result)
+
+
+def _unsettled_provenance(
+    consumer: Consumer, version: str, pull: Mapping[str, object], runner: CommandRunner
+) -> Outcome | None:
+    provenance = open_pull_commit_provenance(consumer, pull, runner)
+    base_moved = provenance is not None and provenance.state is OutcomeState.MISSING
+    if not base_moved or not _keeps_a_person_approval(consumer, pull, runner):
+        return provenance
+    adopted = includes_release(manifest_version(base_manifest(consumer, runner) or ""), version)
+    return provenance if adopted else None
+
+
+def _keeps_a_person_approval(consumer: Consumer, pull: Mapping[str, object], runner: CommandRunner) -> bool:
+    if (number := pull_approval.conflict_free_pull_number(pull)) is None:
+        return False
+    reviews = runner.run(
+        (
+            "gh",
+            "api",
+            f"repos/{consumer.repository}/pulls/{number}/reviews?per_page={pull_approval.REVIEW_PAGE_SIZE}",
+            "--jq",
+            pull_approval.REVIEW_PROJECTION,
+        ),
+        check=False,
+    )
+    kept = reviews.returncode == 0 and pull_approval.approved_by_a_member(
+        reviews.stdout, head_sha=str(pull.get("headRefOid"))
+    )
+    if kept:
+        progress(consumer, f"keeping PR {number}: a person approved its head, and a rebuild would drop the approval")
+    return kept
 
 
 def status(version: str, consumers: Sequence[Consumer], runner: CommandRunner, *, jobs: int = 1) -> tuple[Outcome, ...]:
