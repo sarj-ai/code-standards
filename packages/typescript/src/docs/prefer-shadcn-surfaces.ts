@@ -21,6 +21,7 @@ export const PREFER_SHADCN_SURFACES_DOCUMENTATION = {
   limitations: [
     "The rule checks intrinsic containers with static border, radius, and padding classes. A recommendation requires an installed runtime export.",
     "Exact classes and recognized Skeleton or Separator markup are covered by prefer-shadcn-composites.",
+    "Inline bordered boxes such as a labeled switch frame are controls, so only their fully rounded form is reported.",
     "The class signature does not establish the container's semantic role. Tests, stories, generated files, and the shared UI implementation are excluded.",
   ],
   examples: [
