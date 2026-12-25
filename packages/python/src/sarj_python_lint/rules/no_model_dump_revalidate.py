@@ -86,8 +86,8 @@ class NoModelDumpRevalidate(Rule):
             ),
             (
                 "`from_attributes` reads attributes, not serialized values. It differs from a dump when the source has a "
-                "field serializer, `exclude` or `exclude_if`, or a nested model where the target declares a dict. Align "
-                "the field types or keep one named conversion function. A source that is already the target's class is "
+                "serializer, `exclude` or `exclude_if`, or a nested model where the target declares a dict, and when the "
+                "target forbids extra fields, because extra attributes are ignored. Align the field types or keep one named conversion function. A source that is already the target's class is "
                 "returned without validation, so to run validators again after an update, validate the dump of the "
                 "`model_copy(...)` itself."
             ),
@@ -178,7 +178,7 @@ def _message(call: ast.Call, receiver: ast.expr, trip: _RoundTrip, head: str, co
             return None
         return (
             f"{head}; use `{target}.model_validate({origin}, from_attributes=True)`. That skips the source's "
-            "serializers and excludes, and returns an instance of the target unchanged."
+            "serializers and excludes, and a source that is already the target's class is returned without validation."
         )
     if _guards_validation(call, context):
         return None

@@ -309,7 +309,7 @@ def test_projection_advice_added_later_keeps_the_recorded_row() -> None:
         "SARJ771",
         "`Target.model_validate` re-validates `source.model_dump()`; use "
         "`Target.model_validate(source, from_attributes=True)`. That skips the source's serializers "
-        "and excludes, and returns an instance of the target unchanged.",
+        "and excludes, and a source that is already the target's class is returned without validation.",
         Severity.ERROR,
         "sarj-python-lint",
         Location("app/report.py"),
