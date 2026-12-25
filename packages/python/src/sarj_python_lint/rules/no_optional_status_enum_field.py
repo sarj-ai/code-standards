@@ -82,8 +82,8 @@ class NoOptionalStatusEnumField(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             (
-                "Fields are annotated public attributes of same-file Pydantic models and settings and standard-library "
-                "dataclasses whose name is exactly `status` or `state`; prefixed names such as `task_status` are not inspected."
+                "Fields are annotated public attributes of same-file Pydantic models and settings, standard-library "
+                "dataclasses and `NamedTuple` records whose name is exactly `status` or `state`; prefixed names such as `task_status` are not inspected."
             ),
             (
                 "Classes whose name contains Update, Patch, Filter, Query, Search, Params, Args, Input, Upsert, "
@@ -152,12 +152,15 @@ def _fields(context: PythonFileContext) -> Iterator[ast.AnnAssign]:
         node
         for node in context.nodes(ast.ClassDef)
         if node.name not in models
-        and any(
-            context.module_imports.resolved_qualified_name(
-                decorator.func if isinstance(decorator, ast.Call) else decorator
+        and (
+            any(context.module_imports.resolved_qualified_name(base) == "typing.NamedTuple" for base in node.bases)
+            or any(
+                context.module_imports.resolved_qualified_name(
+                    decorator.func if isinstance(decorator, ast.Call) else decorator
+                )
+                == "dataclasses.dataclass"
+                for decorator in node.decorator_list
             )
-            == "dataclasses.dataclass"
-            for decorator in node.decorator_list
         )
     )
     for cls in classes:

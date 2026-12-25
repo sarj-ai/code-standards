@@ -28640,7 +28640,7 @@
       "optionsSchemaSource": null
     },
     "python:no-optional-status-enum-field": {
-      "sourceSha256": "9f792f560e979c373dfbc048c21d6494b883da44ffb7bf458596560858aba5bc",
+      "sourceSha256": "ea998e032b49a4e0e921d79c7dad42a522425d64962c252a4eee4c88036cefc4",
       "examples": [
         {
           "expectedCount": 0,

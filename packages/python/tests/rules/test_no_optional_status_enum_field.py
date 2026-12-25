@@ -12,7 +12,7 @@ from sarj_python_lint.rules.no_optional_status_enum_field import NoOptionalStatu
 
 _PATH = Path("app/models.py")
 _HEAD = (
-    "from dataclasses import dataclass\nfrom enum import Enum, StrEnum\nfrom typing import Annotated, Optional\n"
+    "from dataclasses import dataclass\nfrom enum import Enum, StrEnum\nfrom typing import Annotated, NamedTuple, Optional\n"
     "from pydantic import BaseModel, Field\nfrom pydantic_settings import BaseSettings\nfrom app.kinds import RunStatus\n"
     "class Phase(StrEnum):\n    A = 'a'\nclass Mode(Enum):\n    A = 1\nclass Sub(Phase):\n    pass\n"
 )
@@ -37,6 +37,7 @@ def _lines(source: str, path: Path = _PATH) -> list[int]:
         pytest.param("class A(BaseModel):\n    status: Optional[app.kinds.RunStatus] = None\n", id="attribute-type"),
         pytest.param("@dataclass\nclass A:\n    status: Phase | None = None\n", id="dataclass"),
         pytest.param("class A(BaseSettings):\n    status: Phase | None = None\n", id="settings"),
+        pytest.param("class A(NamedTuple):\n    status: Phase | None\n", id="named-tuple"),
     ],
 )
 def test_reports(body: str) -> None:
@@ -46,33 +47,27 @@ def test_reports(body: str) -> None:
     assert not found[0].fixes
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        pytest.param("class A(BaseModel):\n    status: Phase\n", id="required"),
-        pytest.param("class A(BaseModel):\n    status: Phase = Phase.A\n", id="member-default"),
-        pytest.param("class A(BaseModel):\n    status: str | None = None\n", id="plain-string"),
-        pytest.param("class A(BaseModel):\n    status: Other | None = None\n", id="unknown-type"),
-        pytest.param("class A(BaseModel):\n    kind: Phase | None = None\n", id="other-name"),
-        pytest.param("class A(BaseModel):\n    call_status: Phase | None = None\n", id="prefixed-name"),
-        pytest.param("class RetryEvidence(BaseModel):\n    status: Phase | None = None\n", id="evidence-model"),
-        pytest.param("class A(BaseModel):\n    statuses: Phase | None = None\n", id="plural-name"),
-        pytest.param("class A(BaseModel):\n    _status: Phase | None = None\n", id="private"),
-        pytest.param("class A:\n    status: Phase | None = None\n", id="plain-class"),
-        pytest.param(
-            "class RunStatus:\n    pass\nclass A(BaseModel):\n    status: RunStatus | None = None\n",
-            id="local-non-enum",
-        ),
-        pytest.param("class UpdateA(BaseModel):\n    status: Phase | None = None\n", id="update-model"),
-        pytest.param("class CallFilter(BaseModel):\n    status: Phase | None = None\n", id="filter-model"),
-        pytest.param(
-            "class A(BaseModel):\n    status: Phase | None = None  # sarj-noqa: SARJ682 -- wire contract\n",
-            id="suppressed",
-        ),
-    ],
-)
-def test_near_misses(body: str) -> None:
-    assert not _lines(_HEAD + body)
+def test_near_misses(subtests: pytest.Subtests) -> None:
+    for case, body in [
+        ("required", "class A(BaseModel):\n    status: Phase\n"),
+        ("member-default", "class A(BaseModel):\n    status: Phase = Phase.A\n"),
+        ("plain-string", "class A(BaseModel):\n    status: str | None = None\n"),
+        ("unknown-type", "class A(BaseModel):\n    status: Other | None = None\n"),
+        ("other-name", "class A(BaseModel):\n    kind: Phase | None = None\n"),
+        ("prefixed-name", "class A(BaseModel):\n    call_status: Phase | None = None\n"),
+        ("evidence-model", "class RetryEvidence(BaseModel):\n    status: Phase | None = None\n"),
+        ("plural-name", "class A(BaseModel):\n    statuses: Phase | None = None\n"),
+        ("private", "class A(BaseModel):\n    _status: Phase | None = None\n"),
+        ("plain-class", "class A:\n    status: Phase | None = None\n"),
+        ("required-named-tuple", "class A(NamedTuple):\n    status: Phase\n"),
+        ("partial-named-tuple", "class CallQuery(NamedTuple):\n    status: Phase | None\n"),
+        ("local-non-enum", "class RunStatus:\n    pass\nclass A(BaseModel):\n    status: RunStatus | None = None\n"),
+        ("update-model", "class UpdateA(BaseModel):\n    status: Phase | None = None\n"),
+        ("filter-model", "class CallFilter(BaseModel):\n    status: Phase | None = None\n"),
+        ("suppressed", "class A(BaseModel):\n    status: Phase | None = None  # sarj-noqa: SARJ682 -- wire contract\n"),
+    ]:
+        with subtests.test(case):
+            assert not _lines(_HEAD + body)
 
 
 def test_deep_union_does_not_recurse() -> None:
