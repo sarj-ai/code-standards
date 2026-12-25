@@ -234,6 +234,19 @@ class NativeToolMissingError(NativeToolError):
     pass
 
 
+class NativeToolVersionError(NativeToolError):
+    pass
+
+
+class _VersionMismatchError(NativeToolError):
+    pass
+
+
+class _MiseKilledError(NativeToolError):
+    pass
+
+
+NATIVE_TOOLS_SETUP: Final = "code-standards setup --tools-only"
 MISE_REFS: Final = MappingProxyType({spec.tool.name: spec.mise_ref for spec in _MANAGED_TOOL_SPECS})
 
 
@@ -673,6 +686,8 @@ def _partition_candidates(candidates: tuple[str | None, ...], *, skip_shims: boo
     direct: list[str] = []
     shims: list[str] = []
     for candidate in dict.fromkeys(item for item in candidates if item is not None):
+        if _is_mise_itself(Path(candidate)):
+            continue
         if skip_shims and _is_mise_shim(Path(candidate)):
             shims.append(candidate)
         else:
@@ -706,7 +721,9 @@ def _try_direct_candidates(
             )
             return Success(replace(attested, disk_identity=disk_id, candidates=candidate_snapshot))
         except (OSError, NativeToolError) as error:
-            if first_error is None:
+            if first_error is None or (
+                isinstance(first_error, _VersionMismatchError) and not isinstance(error, _VersionMismatchError)
+            ):
                 first_error = error
     return Failure(_NoCandidate() if first_error is None else _CandidateError(first_error))
 
@@ -722,16 +739,12 @@ def _resolve_managed_fallback(
 ) -> _Attested:
     try:
         installed = _mise_tool(tool, root=root, runner=runner)
-    except NativeToolMissingError:
+    except (NativeToolMissingError, _MiseKilledError) as lookup:
         match _try_direct_candidates(tool, shim_candidates, root=root, runner=runner, candidate_snapshot=()):
             case Success(value=attested):
                 return replace(attested, disk_identity=None)
             case Failure(error=shim_miss):
-                if isinstance(miss, _CandidateError):
-                    raise miss.error from None
-                if isinstance(shim_miss, _CandidateError):
-                    raise shim_miss.error from None
-                raise
+                raise _fallback_error(lookup, miss, shim_miss) from None
     attested = _attest(
         installed.tool,
         root=root,
@@ -747,8 +760,24 @@ def _resolve_managed_fallback(
     )
 
 
+def _fallback_error(
+    lookup: NativeToolMissingError | _MiseKilledError, *misses: _CandidateMiss
+) -> OSError | NativeToolError:
+    errors = [miss.error for miss in misses if isinstance(miss, _CandidateError)]
+    unanswered = next((error for error in errors if not isinstance(error, _VersionMismatchError)), None)
+    if unanswered is not None:
+        return unanswered
+    if not errors or isinstance(lookup, _MiseKilledError):
+        return lookup
+    return NativeToolVersionError(f"{errors[0]}; run `{NATIVE_TOOLS_SETUP}`")
+
+
 def _is_mise_shim(path: Path) -> bool:
     return path.parent.name == "shims" and (path.parent.parent / "installs").is_dir()
+
+
+def _is_mise_itself(path: Path) -> bool:
+    return path.resolve().stem == "mise"
 
 
 def _is_versioned_immutable_path(path: Path, version: str) -> bool:
@@ -816,7 +845,7 @@ def _query_exact_version(
     actual = _version(tool, output.stderr if tool.version_stderr else output.stdout)
     if output.returncode or actual != tool.version:
         msg = f"{tool.name} {actual} is installed; exact version {tool.version} is required"
-        raise NativeToolError(msg)
+        raise NativeToolError(msg) if output.returncode or actual == "unknown" else _VersionMismatchError(msg)
     if _executable_identity(tool.executable) != before:
         msg = f"{tool.name} changed during its version query; attest it again"
         raise NativeToolError(msg)
@@ -915,7 +944,7 @@ def installed_compose_version(root: Path, *, runner: ProcessExecutor = DEFAULT_E
 
 def _mise_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor) -> _MiseInstall:
     if (mise := shutil.which("mise")) is None:
-        msg = f"{tool.name} {tool.version} is missing; run explicit setup to install pinned native tools"
+        msg = f"{tool.name} {tool.version} is missing; run `{NATIVE_TOOLS_SETUP}`"
         raise NativeToolMissingError(msg)
     output = _version_output(
         (mise, "--no-config", "--no-env", "--no-hooks", "where", f"{MISE_REFS[tool.name]}@{tool.version}"),
@@ -923,8 +952,11 @@ def _mise_tool(tool: NativeTool, *, root: Path, runner: ProcessExecutor) -> _Mis
         runner=runner,
     )
     lines = output.stdout.strip().splitlines()
+    if output.returncode < 0:
+        msg = f"mise was killed while it looked for {tool.name} {tool.version}"
+        raise _MiseKilledError(msg)
     if output.returncode:
-        msg = f"mise has no installed {tool.name} {tool.version}; run explicit setup"
+        msg = f"{tool.name} {tool.version} is missing; run `{NATIVE_TOOLS_SETUP}`"
         raise NativeToolMissingError(msg)
     if len(lines) != 1 or not Path(lines[0]).is_absolute():
         msg = f"mise has no unambiguous installed {tool.name} {tool.version}; run explicit setup"
