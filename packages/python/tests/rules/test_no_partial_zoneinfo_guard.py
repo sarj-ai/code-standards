@@ -241,6 +241,23 @@ def test_fix_keeps_a_raising_validator_to_the_missing_error() -> None:
             id="second-handler",
         ),
         pytest.param(
+            _guarded("return ZoneInfo(name)", "(ZoneInfoNotFoundError, (ValueError))"), id="parenthesised-last-error"
+        ),
+        pytest.param(
+            _guarded("return ZoneInfo(name)", "(ValueError), (ZoneInfoNotFoundError)"), id="parenthesised-bare-errors"
+        ),
+        pytest.param(_guarded("return ZoneInfo(name)", "((ZoneInfoNotFoundError),)"), id="one-parenthesised-error"),
+        pytest.param(
+            _IMPORTS + "from contextlib import suppress\n\n"
+            "def resolve(name: str):\n"
+            "    with suppress(ValueError):\n"
+            "        try:\n"
+            "            return ZoneInfo(name)\n"
+            "        except ZoneInfoNotFoundError:\n"
+            "            return None\n",
+            id="enclosing-with",
+        ),
+        pytest.param(
             "OSError = LookupError\n" + _guarded("return ZoneInfo(name)", "ZoneInfoNotFoundError"),
             id="shadowed-builtin",
         ),

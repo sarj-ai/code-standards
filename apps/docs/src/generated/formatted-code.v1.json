@@ -28848,7 +28848,7 @@
       "optionsSchemaSource": null
     },
     "python:no-partial-zoneinfo-guard": {
-      "sourceSha256": "bc054b702552da71fb2ad7298b8f937606b4e1cb22400f2ae9f3a1802743b712",
+      "sourceSha256": "c36317eba1fb4809f9cf87e26f754b152fc56d698f58c995e490b36110b7d465",
       "examples": [
         {
           "expectedCount": 0,

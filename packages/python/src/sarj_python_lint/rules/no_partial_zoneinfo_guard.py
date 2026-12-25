@@ -120,7 +120,7 @@ class NoPartialZoneinfoGuard(Rule):
         limitations=(
             "Only a `try` whose body calls `zoneinfo.ZoneInfo` with a non-literal argument and that has a handler for `ZoneInfoNotFoundError`, `KeyError` or `LookupError` is checked.",
             "A missing `ValueError` is accepted when every handler raises, because the `ValueError` then escapes like the handler's own error.",
-            "The fix adds the missing errors only when the lookup is the whole `try` body, its argument is a name or attribute, one handler without `as` covers it and no other `try` encloses it.",
+            "The fix adds the missing errors only when the lookup is the whole `try` body, its argument is a name or attribute, one handler without `as` covers it and no other `try` or `with` encloses it.",
         ),
         examples={
             "fallback-misses-malformed-and-long-names": RuleExample(
@@ -211,7 +211,7 @@ def _guard_fix(
 ) -> tuple[Fix, ...]:
     if (
         not _only_looks_up(statement.body, call)
-        or _inside_try(statement, context.parents)
+        or _inside_handler(statement, context.parents)
         or not all(imports.builtin_is_unshadowed(failure.value) for failure in missing)
     ):
         return ()
@@ -222,8 +222,10 @@ def _guard_fix(
             return ()
     added = "".join(f", {failure.value}" for failure in missing)
     match caught:
-        case ast.Tuple(elts=[*_, last]):
+        case ast.Tuple(elts=[*_, previous, last]) if "(" not in _between(previous, last, context.source):
             edits = (_insertion(last.end_lineno, last.end_col_offset, added),)
+        case ast.Tuple():
+            return ()
         case _:
             edits = (
                 _insertion(caught.lineno, caught.col_offset, "("),
@@ -237,6 +239,13 @@ def _guard_fix(
             edits=edits,
         ),
     )
+
+
+def _between(previous: ast.expr, following: ast.expr, source: str) -> str:
+    lines = source.encode("utf-8").split(b"\n")[(previous.end_lineno or previous.lineno) - 1 : following.lineno]
+    lines[-1] = lines[-1][: following.col_offset]
+    lines[0] = lines[0][previous.end_col_offset :]
+    return b"\n".join(lines).decode("utf-8")
 
 
 def _insertion(line: int | None, column: int | None, text: str) -> TextEdit:
@@ -259,12 +268,12 @@ def _only_looks_up(body: Sequence[ast.stmt], call: ast.Call) -> bool:
             return False
 
 
-def _inside_try(statement: ast.Try, parents: Mapping[ast.AST, ast.AST]) -> bool:
+def _inside_handler(statement: ast.Try, parents: Mapping[ast.AST, ast.AST]) -> bool:
     node: ast.AST = statement
     while (parent := parents.get(node)) is not None and not isinstance(
         parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda
     ):
-        if isinstance(parent, ast.Try | ast.TryStar):
+        if isinstance(parent, ast.Try | ast.TryStar | ast.With | ast.AsyncWith):
             return True
         node = parent
     return False
