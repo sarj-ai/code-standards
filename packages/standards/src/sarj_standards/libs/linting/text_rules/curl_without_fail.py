@@ -112,7 +112,7 @@ def _unchecked_lines(source: str) -> Iterator[int]:
         yield from _heredoc_script_lines(node)
 
 
-def _heredoc_script_lines(node: dict[str, JsonValue]) -> Iterator[int]:
+def _heredoc_script_lines(node: Mapping[str, JsonValue]) -> Iterator[int]:
     match node:
         case {"Hdoc": {"Pos": {"Line": int(first_line)}, "Parts": [{"Type": "Lit", "Value": str(script)}]}} if (
             "curl" in script and _SHELL_SHEBANG.match(script)
