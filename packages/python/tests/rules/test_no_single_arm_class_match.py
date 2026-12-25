@@ -7,7 +7,6 @@ from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
-from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules.no_single_arm_class_match import NoSingleArmClassMatch
 
@@ -178,11 +177,9 @@ def test_suggests_isinstance_if(before: str, after: str) -> None:
     source = _function(before)
     (finding,) = NoSingleArmClassMatch().check(_PATH, source)
     (fix,) = finding.fixes
-    assert fix.safety is AutofixPolicy.SUGGESTION
     fixed = apply_fixes(source, [replace(fix, safety=AutofixPolicy.SAFE)])
     assert fixed == _function(after)
     assert NoSingleArmClassMatch().check(_PATH, fixed) == []
-    assert fix_source(_PATH, source, rule_ids=["no-single-arm-class-match"]) == source
 
 
 def test_reports_without_a_suggestion(subtests: pytest.Subtests) -> None:
@@ -231,3 +228,33 @@ def test_reports_without_a_suggestion(subtests: pytest.Subtests) -> None:
         with subtests.test(case):
             (finding,) = NoSingleArmClassMatch().check(_PATH, _function(body))
             assert finding.fixes == ()
+
+
+def _suggested(source: str) -> str:
+    (finding,) = NoSingleArmClassMatch().check(_PATH, source)
+    return apply_fixes(source, [replace(fix, safety=AutofixPolicy.SAFE) for fix in finding.fixes])
+
+
+def test_copies_the_guard_as_written() -> None:
+    source = _function(
+        "    match value:\n        case FallbackAdapter() if value.kind != 'a' and value.n > 0x10:\n            wire(value)\n        case _:\n            pass\n"
+    )
+
+    assert "if isinstance(value, FallbackAdapter) and value.kind != 'a' and value.n > 0x10:\n" in _suggested(source)
+
+
+@pytest.mark.parametrize("guard", ["yield 1", "yield call(1)", "yield (1, 2)", "yield from call(1)"])
+def test_keeps_yield_guards_in_parentheses(guard: str) -> None:
+    source = _function(
+        f"    match value:\n        case FallbackAdapter() if ({guard}):\n            wire(value)\n        case _:\n            pass\n"
+    )
+
+    assert f"FallbackAdapter) and ({guard}):\n" in _suggested(source)
+
+
+def test_chained_walrus_subjects_have_no_edit() -> None:
+    chained = _function(
+        "    match (first := (second := value)):\n        case FallbackAdapter():\n            wire(first, second)\n        case _:\n            pass\n"
+    )
+
+    assert _suggested(chained) == chained

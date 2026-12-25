@@ -17,8 +17,13 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
-from sarj_python_lint.rules._comments import comment_line_numbers
-from sarj_python_lint.rules.no_match_for_early_return import string_continuation_lines
+from sarj_python_lint.rules._class_match_edits import (
+    ClassMatchEdit,
+    comment_lines,
+    edit_is_safe,
+    lines_inside_strings,
+    written,
+)
 
 
 if TYPE_CHECKING:
@@ -74,7 +79,7 @@ class NoSingleArmClassMatch(Rule):
             "there are two or more real arms, subpatterns, or an `as` capture."
         ),
         category=RuleCategory.STYLE,
-        autofix=AutofixPolicy.SUGGESTION,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             (
                 "Reports a `match` with one plain class arm (or an OR of plain class arms) without subpatterns "
@@ -93,12 +98,23 @@ class NoSingleArmClassMatch(Rule):
                 "walrus assignment, the arm body starts on its own line without a leading function or class "
                 "definition, and no comment sits on the `match`, `case`, or `case _: pass` lines."
             ),
+            (
+                "The edit is applied when `isinstance` is the builtin, the arm has no guard and names one class or only "
+                "builtin ones, a `case _:` exists, a fallback does not affect the statement after it, and "
+                "BasedPyright has no accepted errors for the file, which it matches by column. Without a `case _:`, or "
+                "with a guard, the class may cover the whole type of the subject, and the type checker then rejects "
+                "the `isinstance` call. It stays a suggestion next to another check of the same subject (SARJ080), "
+                "where Ruff or another rule would then report the new code (SIM102, SIM103, SIM110, PLR5501, PERF401, "
+                "PLR1711, RET503, TRY004, TRY300, SARJ032, SARJ430, SARJ520, SARJ592, SARJ598, SARJ615), and where a comment follows the last arm "
+                "at a deeper indentation."
+            ),
         ),
         examples={
             "single-arm-wildcard-match": RuleExample(
                 title="A single class arm followed by `case _: pass`",
                 outcome=ExampleOutcome.MATCH,
                 files={_PATH: _MATCHED},
+                fixed_files={_PATH: _IF_CHECK},
                 focus_path=_PATH,
                 expected_count=1,
                 public=True,
@@ -204,11 +220,11 @@ def _build_fix(statement: ast.Match, class_expr: str, context: PythonFileContext
         end is None
         or body_end is None
         or not _has_fixable_header(arm, first_stmt)
-        or (subject_parts := _subject_parts(statement.subject)) is None
+        or (subject_parts := _subject_parts(statement.subject, context.source)) is None
     ):
         return ()
 
-    comments = comment_line_numbers(context.source)
+    comments = comment_lines(context.source)
     if not comments.isdisjoint(range(statement.lineno, first_stmt.lineno)) or not comments.isdisjoint(
         range(body_end + 1, end + 1)
     ):
@@ -219,11 +235,13 @@ def _build_fix(statement: ast.Match, class_expr: str, context: PythonFileContext
         return ()
 
     newline = "\r\n" if source_lines[statement.lineno - 1].endswith("\r\n") else "\n"
-    header = _format_header(body_result.margin, subject_parts, class_expr, arm.guard, newline)
+    guard = None if arm.guard is None else _format_guard(arm.guard, context.source)
+    header = _format_header(body_result.margin, subject_parts, class_expr, guard, newline)
+    safe = edit_is_safe(ClassMatchEdit(statement, header, arm.body), context)
     return (
         Fix(
             "Replace single-arm class match with `if isinstance(...)`",
-            AutofixPolicy.SUGGESTION,
+            AutofixPolicy.SAFE if safe else AutofixPolicy.SUGGESTION,
             python_source_hash(context.source),
             (TextEdit(statement.lineno, 1, end + 1, 1, header + "".join(body_result.lines)),),
         ),
@@ -239,9 +257,11 @@ def _has_fixable_header(arm: ast.match_case, first_stmt: ast.stmt) -> bool:
     )
 
 
-def _subject_parts(subject: ast.expr) -> _SubjectParts | None:
+def _subject_parts(subject: ast.expr, source: str) -> _SubjectParts | None:
     if isinstance(subject, ast.NamedExpr):
-        return _SubjectParts(subject.target.id, ast.unparse(subject.value))
+        if isinstance(subject.value, ast.NamedExpr):
+            return None
+        return _SubjectParts(subject.target.id, written(subject.value, source))
     current: ast.expr = subject
     while isinstance(current, ast.Attribute):
         current = current.value
@@ -271,7 +291,7 @@ def _dedent_arm_body(
     if not _valid_indentation(margin, case_indent, body_indent):
         return None
 
-    inside_strings = frozenset(string_continuation_lines(source))
+    inside_strings = lines_inside_strings(source)
     dedented: list[str] = []
     for line_no, line in enumerate(source_lines[first_stmt.lineno - 1 : body_end], start=first_stmt.lineno):
         if line_no in inside_strings or not line.strip():
@@ -323,7 +343,7 @@ def _format_header(
     margin: str,
     subject_parts: _SubjectParts,
     class_expr: str,
-    guard: ast.expr | None,
+    guard: str | None,
     newline: str,
 ) -> str:
     prefix = (
@@ -333,14 +353,14 @@ def _format_header(
     )
     condition = f"isinstance({subject_parts.expr}, {class_expr})"
     if guard is not None:
-        condition = f"{condition} and {_format_guard(guard)}"
+        condition = f"{condition} and {guard}"
     return f"{prefix}{margin}if {condition}:{newline}"
 
 
-def _format_guard(guard: ast.expr) -> str:
-    rendered = ast.unparse(guard)
+def _format_guard(guard: ast.expr, source: str) -> str:
+    rendered = written(guard, source)
     match guard:
-        case ast.BoolOp(op=ast.Or()) | ast.IfExp() | ast.Lambda():
+        case ast.BoolOp(op=ast.Or()) | ast.IfExp() | ast.Lambda() | ast.NamedExpr() | ast.Yield() | ast.YieldFrom():
             return f"({rendered})"
         case _:
             return rendered

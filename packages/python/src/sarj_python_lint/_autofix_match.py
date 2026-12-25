@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple, final
 
 from sarj_rule_contracts import TextEdit
 
+from sarj_python_lint._type_baseline import has_accepted_type_errors
 from sarj_python_lint.rules._comments import owned_statement_lists
 from sarj_python_lint.rules.prefer_match_type_dispatch import body_terminates
 
@@ -21,8 +22,6 @@ if TYPE_CHECKING:
 _STEP: Final = 4
 _MIN_BRANCHES: Final = 2
 _MODERN: Final = (3, 10)
-_MAX_ANCESTORS: Final = 24
-_TYPE_BASELINES: Final = (".basedpyright/baseline.json", ".basedpyright-baseline.json")
 _LINE_LIMITS: Final = (79, 88, 100, 120)
 _ELSE: Final = re.compile(r"else[ \t]*(?=:)")
 _PRAGMA: Final = re.compile(
@@ -102,7 +101,7 @@ class MatchFixes:
             return []
         end = self._last_line(ladder)
         movable = self._movable(ladder, cases.headers, range(root.lineno, end + 1))
-        if not movable or exhausts(cases.covered) or self._has_accepted_type_errors:
+        if not movable or exhausts(cases.covered) or has_accepted_type_errors(self._context.path):
             return []
         return [self._edit(ladder, cases, end)]
 
@@ -130,21 +129,6 @@ class MatchFixes:
         return bool(self._context.nodes(ast.Match)) or self._context.session.python_target.has_declared_minimum(
             self._context.path, _MODERN
         )
-
-    @cached_property
-    def _has_accepted_type_errors(self) -> bool:
-        path = self._context.path.absolute()
-        for parent in list(path.parents)[:_MAX_ANCESTORS]:
-            entry = f'"./{path.relative_to(parent).as_posix()}"'
-            for name in _TYPE_BASELINES:
-                try:
-                    if entry in (parent / name).read_text(encoding="utf-8"):
-                        return True
-                except OSError, UnicodeError:
-                    continue
-            if (parent / ".git").exists():
-                break
-        return False
 
     @cached_property
     def _tokens(self) -> tuple[tokenize.TokenInfo, ...]:
