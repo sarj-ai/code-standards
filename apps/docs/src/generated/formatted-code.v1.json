@@ -3932,6 +3932,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-namespace-pod-security-level": {
+      "sourceSha256": "c6168194e6a9701272d6c057744d90331f7ae072c47c99041c95defc2e825644",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_namespace_v1\" \"jobs\" {\n  metadata {\n    name = \"jobs\"\n    labels = {\n      \"pod-security.kubernetes.io/enforce\" = \"restricted\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "labelled-namespace",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The namespace enforces the restricted level"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_namespace_v1\" \"jobs\" {\n  metadata {\n    name = \"jobs\"\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "unlabelled-namespace",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A namespace has no enforce label"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-namespace-reference": {
       "sourceSha256": "1fb7f5f6bb04098cbc725c077cbfb7984dc333f9daa40070887eea64a795b2bf",
       "examples": [
