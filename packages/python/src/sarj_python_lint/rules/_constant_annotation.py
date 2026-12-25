@@ -3,17 +3,18 @@ from dataclasses import dataclass
 import re
 from typing import TYPE_CHECKING, Final, final
 
-from sarj_python_lint._file_context import PythonFileContext
-from sarj_python_lint._fixes import apply_fixes, python_source_hash
+from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import AutofixPolicy, Fix, TextEdit
 from sarj_python_lint.rules._abc_import_edit import missing_abc_import, missing_typing_import
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._enum_resolver import ClassResolver
-from sarj_python_lint.rules.prefer_literal_mapping_value import PreferLiteralMappingValue
+from sarj_python_lint.rules._enum_resolver import ClassResolver, ResolvedClass
+from sarj_python_lint.rules.prefer_literal_mapping_value import fixed_tokens
 
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+    from sarj_python_lint._file_context import PythonFileContext
 
 
 _ABC_SOURCES: Final = frozenset({"collections.abc", "typing"})
@@ -66,7 +67,9 @@ class ConstantAnnotations:
         if statement.value is None or (items := self._mapping_items(statement.value)) is None:
             return ()
         match statement:
-            case ast.Assign(targets=[ast.Name() as target]) if self._plain_target(target):
+            case ast.Assign(targets=[ast.Name() as target], value=ast.Dict() as value) if self._plain_target(
+                target
+            ) and not fixed_tokens(value):
                 edits = (_insertion(target, f": Final[Mapping[{items}]]"),)
             case ast.AnnAssign(target=ast.Name() as target, annotation=ast.Subscript() as annotation, simple=1) if (
                 self._builtin("dict") and self._wrappable(annotation) and ast.unparse(annotation) == f"dict[{items}]"
@@ -78,27 +81,21 @@ class ConstantAnnotations:
         if not self._settled(target.id, statement) or mapping_import is None or final_import is None:
             return ()
         imports = _merged(mapping_import.edits, final_import.edits)
-        return self._typed(target.id, items, (*imports, *edits))
+        return self._built(target.id, (*imports, *edits))
 
     def subscripted_final(self, statement: ast.AnnAssign) -> tuple[Fix, ...]:
-        target = statement.target
-        if (
-            not isinstance(target, ast.Name)
-            or statement.value is None
-            or (items := self._mapping_items(statement.value)) is None
-            or not self._settled(target.id, statement)
-            or (added := self._mapping_import(statement)) is None
-        ):
+        match statement:
+            case ast.AnnAssign(target=ast.Name(id=name), value=ast.Dict() as value) if not fixed_tokens(value):
+                items = self._mapping_items(value)
+            case _:
+                return ()
+        if items is None or not self._settled(name, statement) or (added := self._mapping_import(statement)) is None:
             return ()
-        return self._typed(target.id, items, (*added.edits, _insertion(statement.annotation, f"[Mapping[{items}]]")))
+        return self._built(name, (*added.edits, _insertion(statement.annotation, f"[Mapping[{items}]]")))
 
     def _settled(self, name: str, statement: ast.stmt) -> bool:
         lines = self._context.source_lines[statement.lineno - 1 : statement.end_lineno]
         return not self._opaque and self._bound_once(name) and _TYPE_COMMENT.search("\n".join(lines)) is None
-
-    def _typed(self, name: str, items: str, edits: tuple[TextEdit, ...]) -> tuple[Fix, ...]:
-        fixes = self._built(name, edits)
-        return () if items.endswith(", str") and self._erases_tokens(fixes) else fixes
 
     def _built(self, name: str, edits: tuple[TextEdit, ...]) -> tuple[Fix, ...]:
         return (
@@ -109,11 +106,6 @@ class ConstantAnnotations:
                 edits,
             ),
         )
-
-    def _erases_tokens(self, fixes: tuple[Fix, ...]) -> bool:
-        rule = PreferLiteralMappingValue()
-        edited = PythonFileContext(self._context.path, apply_fixes(self._context.source, fixes))
-        return len(rule.check_context(edited)) > len(rule.check_context(self._context))
 
     def _bound_once(self, name: str) -> bool:
         inventory = self._context.binding_inventory
@@ -235,7 +227,7 @@ class ConstantAnnotations:
         if self._classes is None:
             self._classes = ClassResolver(self._context)
         declared = self._classes.runtime_reference(receiver, self._classes.local, receiver)
-        return declared is not None and self._classes.is_enum(declared) and _plain_member(declared.node, field)
+        return declared is not None and self._classes.is_enum(declared) and _plain_member(declared, field)
 
     def _builtin_name(self, name: str) -> str | None:
         return name if name in _LITERAL_TYPES and self._builtin(name) else None
@@ -268,16 +260,18 @@ def _replacement(node: ast.expr, text: str) -> TextEdit:
     )
 
 
-def _plain_member(declaration: ast.ClassDef, field: str) -> bool:
+def _plain_member(declared: ResolvedClass, field: str) -> bool:
     values = [
         statement.value
-        for statement in declaration.body
+        for statement in declared.node.body
         if isinstance(statement, ast.Assign)
         and any(isinstance(target, ast.Name) and target.id == field for target in statement.targets)
     ]
     match values:
-        case [ast.Constant()] | [ast.Call(func=ast.Name(id="auto") | ast.Attribute(attr="auto"), args=[])]:
+        case [ast.Constant()]:
             return not field.startswith("_")
+        case [ast.Call(func=function, args=[], keywords=[])]:
+            return not field.startswith("_") and declared.facts.qualified(function, function) == "enum.auto"
         case _:
             return False
 

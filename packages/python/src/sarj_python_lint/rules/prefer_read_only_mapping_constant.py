@@ -142,7 +142,8 @@ class PreferReadOnlyMappingConstant(ProjectRule):
                 "`from __future__ import annotations`), or when the module neither binds nor reads the name and has an "
                 "import at its top, so that a runtime import from `collections.abc` can be added. Module-level `Final` fixes apply only to private non-exported "
                 "`_NAME` constants; `ClassVar` fixes require an unsubclassed `@final` or private class with no bases "
-                "other than `object`. Bare inferred `Final = {...}`, single-use `Dict`/`typing` imports that would "
+                "other than `object`. A private bare `Final = {...}` gets `Mapping[K, V]` when literals and enum members "
+                "of the same file prove K and V; tuples and fixed tokens that need a `Literal`, single-use `Dict`/`typing` imports that would "
                 "become unused, comments inside the replaced head span, wildcard or dynamic namespaces, and modules "
                 "inspecting `__annotations__` or `get_type_hints` remain manual."
             ),

@@ -253,15 +253,18 @@ class PreferImmutableModuleConstant(Rule):
 class _ConstantFixes:
     def __init__(self, context: PythonFileContext, tree: ast.Module) -> None:
         self._context = context
-        self._tree = tree
+        self._exported = exported_names(tree)
+        self._annotations: ConstantAnnotations | None = None
 
     def of(self, statement: ast.stmt, name: str, kind: str) -> tuple[Fix, ...]:
         if not isinstance(statement, ast.Assign | ast.AnnAssign):
             return ()
-        annotations = ConstantAnnotations(self._context)
+        if self._annotations is None:
+            self._annotations = ConstantAnnotations(self._context)
+        annotations = self._annotations
         if kind != "dict" or self._written(name):
             return annotations.bare_final(statement)
-        if name.startswith("_") and name not in exported_names(self._tree):
+        if name.startswith("_") and name not in self._exported:
             return annotations.final_mapping(statement)
         return ()
 

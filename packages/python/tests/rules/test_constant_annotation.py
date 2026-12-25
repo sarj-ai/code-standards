@@ -115,7 +115,7 @@ def test_type_checking_import_is_enough_when_annotations_are_lazy() -> None:
 
 _ENUM = (
     "from collections.abc import Mapping\nfrom enum import Enum\nimport typing\nfrom typing import Final\n\n\n"
-    "class Kind(Enum):\n    ONE = 1\n    TWO = 2\n    ODD = nonmember(3)\n    RUN = lambda: 1\n    AGE: int = 5\n\n    @property\n    def label(self): ...\n\n\n"
+    "class Kind(Enum):\n    ONE = 1\n    TWO = 2\n    ODD = nonmember(3)\n    RUN = lambda: 1\n    OWN = auto()\n    AGE: int = 5\n\n    @property\n    def label(self): ...\n\n\n"
     "class Config:\n    kind: Kind = Kind.ONE\n\n\nCONFIG = Config()\n"
 )
 
@@ -143,6 +143,7 @@ _ENUM = (
         ("{Kind.MISSING: 'x'}", None),
         ("{Kind.ODD: 'x'}", None),
         ("{Kind.RUN: 'x'}", None),
+        ("{Kind.OWN: 'x'}", None),
         ("{Kind.AGE: 'x'}", None),
         ("{'a': CONFIG.kind}", None),
         ("{other.ONE: 'x'}", None),
@@ -193,3 +194,19 @@ def test_types_wider_than_the_literals_are_left_alone(declaration: str) -> None:
 def test_import_that_shares_its_last_line_is_left_alone() -> None:
     source = "from typing import (\n    Any,\n    Literal,\n); OTHER = [\n    1,\n]\nNAMES = [1]\n"
     assert fix_source(_PATH, source, rule_ids=[_CONSTANT]) == source
+
+
+def test_two_token_mappings_that_feed_one_slot_are_left_for_review() -> None:
+    source = (
+        "from typing import Final\n\n_A = {1: 'sms', 2: 'voice'}\n_B = {1: 'email', 2: 'push'}\n\n\n"
+        "def channel(code: int, *, new: bool) -> str:\n    if new:\n        return _B[code]\n    return _A[code]\n"
+    )
+    assert fix_source(_PATH, source, rule_ids=[_CONSTANT, _MAPPING]) == source
+
+
+def test_enum_auto_values_are_members() -> None:
+    source = (
+        "from collections.abc import Mapping\nfrom enum import Enum, auto\nfrom typing import Final\n\n\n"
+        "class Kind(Enum):\n    ONE = auto()\n\n\n_RATES = {Kind.ONE: 1}\n"
+    )
+    assert _fixed(source, _CONSTANT) == source.replace("_RATES =", "_RATES: Final[Mapping[Kind, int]] =")
