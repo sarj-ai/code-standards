@@ -130,7 +130,7 @@ def test_a_terraform_commit_names_the_download_instead_of_failing_its_fixes(tmp_
     clone = _grown_partial_clone(tmp_path)
     before = (clone / "main.tf").read_bytes()
 
-    with pytest.raises(ValueError, match="Terraform guards were not judged") as stopped:
+    with pytest.raises(ValueError, match=r"missing.*; the Terraform guards were not judged") as stopped:
         autofix.run(clone, [str(clone / "main.tf")], trusted=False, typescript=False)
 
     assert (clone / "main.tf").read_bytes() == before

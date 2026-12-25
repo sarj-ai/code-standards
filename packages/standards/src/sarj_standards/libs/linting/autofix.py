@@ -660,7 +660,8 @@ def _guarded_repository(root: Path, *, staged: bool) -> bool:
 
         if (history := undownloaded_history(root, manifest.load(root), staged=staged)) is None:
             raise
-        raise ValueError(history.explanation) from exc
+        message = f"{exc}; {history.explanation}"
+        raise ValueError(message) from exc
 
 
 def _declaration_inputs(
