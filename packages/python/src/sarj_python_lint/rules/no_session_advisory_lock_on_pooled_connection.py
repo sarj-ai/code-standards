@@ -63,15 +63,6 @@ _TRANSACTION_SCOPED = (
     "        cursor = await connection.execute('SELECT pg_try_advisory_xact_lock(%s)', (key,))\n"
     "        yield (await cursor.fetchone())[0] is True\n"
 )
-_FIXED = (
-    "from contextlib import asynccontextmanager\n"
-    "@asynccontextmanager\n"
-    "async def tick_lock(pool, key):\n"
-    "    async with pool.connection() as connection, connection.transaction():\n"
-    "        cursor = await connection.execute('SELECT pg_try_advisory_xact_lock(%s)', (key,))\n"
-    "        acquired = (await cursor.fetchone())[0]\n"
-    "        yield acquired\n"
-)
 _CLOSED_UNLESS_CLEAN = (
     "from contextlib import asynccontextmanager\n"
     "@asynccontextmanager\n"
@@ -110,7 +101,7 @@ class NoSessionAdvisoryLockOnPooledConnection(Rule):
             "`finally` unless it is known to hold no lock, or take it on a dedicated unpooled connection."
         ),
         category=RuleCategory.CORRECTNESS,
-        autofix=AutofixPolicy.SAFE,
+        autofix=AutofixPolicy.SUGGESTION,
         limitations=(
             (
                 "Checks string literals passed as the first argument of `.execute()`, `.fetch()`, `.fetchrow()` or "
@@ -126,13 +117,14 @@ class NoSessionAdvisoryLockOnPooledConnection(Rule):
                 "passed in from a caller, and locks taken through helper calls are not traced."
             ),
             (
-                "Fixes only a `with pool.connection()` block that tries the lock, reads the result, yields it, and "
+                "Suggests an edit only for a `with pool.connection()` block that tries the lock, reads the result, yields it, and "
                 "unlocks the same key in `finally`. It leaves blocks with comments in the `try`, files that read the "
                 "result column by the name of the lock function, and files that mention `autocommit`."
             ),
             (
-                "The fix cannot see a pool that another file configures with `autocommit`. There it opens a "
-                "transaction that stays open across the `yield`, so `idle_in_transaction_session_timeout` applies."
+                "The edit is not applied automatically, because the rule cannot see a pool that another file configures "
+                "with `autocommit`. There it opens a transaction that stays open across the `yield`, so "
+                "`idle_in_transaction_session_timeout` applies."
             ),
             "Tests and generated files are excluded, because test doubles and probes carry lock SQL deliberately.",
         ),
@@ -144,7 +136,6 @@ class NoSessionAdvisoryLockOnPooledConnection(Rule):
                 focus_path="app/scheduler_store.py",
                 expected_count=1,
                 public=True,
-                fixed_files={"app/scheduler_store.py": _FIXED},
             ),
             "transaction-scoped-lock": RuleExample(
                 title="A transaction-scoped lock ends with the transaction",
@@ -291,7 +282,7 @@ def _build_fix(statement: ast.With | ast.AsyncWith, lock: ast.Call, context: Pyt
             return (
                 Fix(
                     "Hold the lock for one transaction",
-                    AutofixPolicy.SAFE,
+                    AutofixPolicy.SUGGESTION,
                     python_source_hash(context.source),
                     (
                         _edit(_end(bound), _end(bound), f", {connection}.transaction()"),

@@ -342,10 +342,15 @@ def test_the_suggested_edits_change_what_the_program_does() -> None:
 
     reading = Reading()
 
-    assert json.dumps(reading.model_dump(mode="json", exclude={"level"})) != reading.model_dump_json(exclude={"level"})
-    assert json.loads(reading.model_dump_json())["level"] is None
+    assert json.dumps(reading.model_dump(mode="json", include={"name"})) == r'{"name": "\u0633\u0627\u0631\u0629"}'
+    assert reading.model_dump_json(include={"name"}) == '{"name":"سارة"}'
+    assert json.dumps(reading.model_dump(include={"level"})) == '{"level": NaN}'
+    assert reading.model_dump_json(include={"level"}) == '{"level":null}'
     with pytest.raises(ValidationError, match="taken"):
         Reading.model_validate(json.loads('{"taken": "2026-01-01"}'))
     assert Reading.model_validate_json('{"taken": "2026-01-01"}').taken == date(2026, 1, 1)
+    with pytest.raises(json.JSONDecodeError) as decoding:
+        Reading.model_validate(json.loads("broken input"))
+    assert "broken input" not in str(decoding.value)
     with pytest.raises(ValidationError, match="broken input"):
         Reading.model_validate_json("broken input")

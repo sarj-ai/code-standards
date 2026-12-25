@@ -31251,7 +31251,7 @@
       "optionsSchemaSource": null
     },
     "python:no-session-advisory-lock-on-pooled-connection": {
-      "sourceSha256": "ae2c15c52ea01771b583e886827bddb28ad2e392a9fbebf0f1ea6d7d7ad19b21",
+      "sourceSha256": "2192deaef8b069553a3829495103f8c407d689bea867dd48d94a0c56271e5118",
       "examples": [
         {
           "expectedCount": 1,
@@ -31261,12 +31261,7 @@
               "source": "from contextlib import asynccontextmanager\n\n\n@asynccontextmanager\nasync def tick_lock(pool, key):\n    async with pool.connection() as connection:\n        cursor = await connection.execute(\"SELECT pg_try_advisory_lock(%s)\", (key,))\n        acquired = (await cursor.fetchone())[0]\n        try:\n            yield acquired\n        finally:\n            if acquired:\n                await connection.execute(\"SELECT pg_advisory_unlock(%s)\", (key,))\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "app/scheduler_store.py",
-              "source": "from contextlib import asynccontextmanager\n\n\n@asynccontextmanager\nasync def tick_lock(pool, key):\n    async with pool.connection() as connection, connection.transaction():\n        cursor = await connection.execute(\n            \"SELECT pg_try_advisory_xact_lock(%s)\", (key,)\n        )\n        acquired = (await cursor.fetchone())[0]\n        yield acquired\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "app/scheduler_store.py",
           "id": "session-lock-on-pooled-connection",
           "outcome": "reject",
