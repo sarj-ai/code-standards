@@ -22928,7 +22928,7 @@
       "optionsSchemaSource": null
     },
     "python:no-call-recording-double": {
-      "sourceSha256": "62c1bb659ed7b5e047c144baceeff9706864e70b13b6035823edb865e22f2358",
+      "sourceSha256": "18a4e77d045f994db2a46b27b5ed4d00a4c0f26e07729949d96967ba67677552",
       "examples": [
         {
           "expectedCount": 0,
