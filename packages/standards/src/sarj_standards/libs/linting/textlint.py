@@ -34,7 +34,6 @@ from sarj_standards.libs.linting.devops_programs import (
     ShellParser,
     block_embeds_program,
     execution_blocks,
-    parse_shell,
 )
 from sarj_standards.libs.linting.shell_ast import make_shell_parser
 from sarj_standards.libs.linting.shell_code_lines import shell_code_lines
@@ -1249,9 +1248,7 @@ def _physical_lines(source: str, *, keepends: bool = False, lf_only: bool = Fals
     return [line.removesuffix("\n").removesuffix("\r") for line in lines]
 
 
-def _allows_text_fix(
-    path: Path, source: str, base: Path, *, comment_facts: _MarkdownCommentFacts | None = None
-) -> bool:
+def _allows_text_fix(path: Path, source: str, base: Path, *, comment_facts: _MarkdownCommentFacts | None) -> bool:
     relative = _relative(path.resolve(), base)
     if (
         any(fnmatch(relative, pattern) for pattern in _text_policy(base).excluded)
@@ -1276,7 +1273,7 @@ def _hidden_heading_edits(
     lines: Sequence[str],
     offsets: list[int],
     *,
-    comment_facts: _MarkdownCommentFacts | None = None,
+    comment_facts: _MarkdownCommentFacts | None,
 ) -> list[TextEdit]:
     edits: list[TextEdit] = []
     for finding in _markdown_hidden_comment_findings(path, source, comment_facts=comment_facts):
@@ -1521,8 +1518,8 @@ def _workflow_embedded_program_findings(
     relative: str,
     source: str,
     *,
-    shell_parser: ShellParser = parse_shell,
-    execution: _ExecutionFacts | None = None,
+    shell_parser: ShellParser,
+    execution: _ExecutionFacts | None,
 ) -> list[Finding]:
     findings = {
         (block.line, block.end_line, block.end_column): Finding(

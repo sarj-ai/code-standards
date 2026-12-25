@@ -714,7 +714,7 @@ def _unspecced_calls(
     pytest_mocker: dict[ast.Call, str],
     facts: _FileFacts,
     *,
-    node_index: NodeIndex | None = None,
+    node_index: NodeIndex | None,
 ) -> list[_UnspeccedCall]:
     hits: list[_UnspeccedCall] = []
     for node in nodes(tree, ast.Call, index=node_index):

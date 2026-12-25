@@ -794,7 +794,7 @@ def _method_calls(
     bindings: Mapping[str, _Symbol],
     context: PythonFileContext,
     *,
-    await_result: bool = False,
+    await_result: bool,
 ) -> list[_Call]:
     calls: list[_Call] = []
     symbols = {**bindings, "self": _SELF}

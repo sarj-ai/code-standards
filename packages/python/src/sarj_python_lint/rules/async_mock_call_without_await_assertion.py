@@ -488,7 +488,7 @@ def _negated_operator(operator: ast.cmpop) -> ast.cmpop | None:
 
 
 def _comparison_states(
-    left: ast.expr, operator: ast.cmpop, right: ast.expr, states: frozenset[str], *, builtin_len: bool = False
+    left: ast.expr, operator: ast.cmpop, right: ast.expr, states: frozenset[str], *, builtin_len: bool
 ) -> set[_Reference]:
     result: set[_Reference] = set()
     for node, comparison, expected in ((left, operator, right), (right, _reversed_operator(operator), left)):

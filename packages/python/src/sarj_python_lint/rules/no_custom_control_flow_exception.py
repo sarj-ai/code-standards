@@ -1025,7 +1025,7 @@ def _builtin_base(
     context: PythonFileContext,
     provenance: ResourceProvenance,
     *,
-    allowed: frozenset[str] = _BUILTIN_BASES,
+    allowed: frozenset[str],
 ) -> bool:
     if isinstance(base, ast.Name) and base.id in allowed and context.imports.builtin_is_unshadowed(base.id):
         return True

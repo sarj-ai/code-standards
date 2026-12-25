@@ -242,7 +242,7 @@ def _decorators_before(
     statements: Sequence[ast.stmt],
     *,
     before_line: int,
-    inherited: _FixtureDecorators = _NO_FIXTURE_DECORATORS,
+    inherited: _FixtureDecorators,
 ) -> _FixtureDecorators:
     return next(_decorator_states(statements, inherited, {None: before_line}))[1]
 

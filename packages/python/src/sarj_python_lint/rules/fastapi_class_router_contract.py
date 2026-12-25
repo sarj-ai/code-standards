@@ -146,7 +146,7 @@ def _router_construction_findings(
     index: FastapiIndex,
     parents: Mapping[ast.AST, ast.AST],
     *,
-    node_index: NodeIndex | None = None,
+    node_index: NodeIndex | None,
 ) -> list[Diagnostic]:
     findings: list[Diagnostic] = []
     for call in (node for node in walk_ast(tree, index=node_index) if isinstance(node, ast.Call)):

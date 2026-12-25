@@ -263,7 +263,7 @@ def _is_cli_command_decorator(dec: ast.expr) -> bool:
             return False
 
 
-def _method_node_ids(tree: ast.AST, *, node_index: NodeIndex | None = None) -> frozenset[int]:
+def _method_node_ids(tree: ast.AST, *, node_index: NodeIndex | None) -> frozenset[int]:
     return frozenset(
         id(child)
         for node in nodes(tree, ast.ClassDef, index=node_index)
@@ -272,7 +272,7 @@ def _method_node_ids(tree: ast.AST, *, node_index: NodeIndex | None = None) -> f
     )
 
 
-def _externally_owned_method_node_ids(tree: ast.AST, *, node_index: NodeIndex | None = None) -> frozenset[int]:
+def _externally_owned_method_node_ids(tree: ast.AST, *, node_index: NodeIndex | None) -> frozenset[int]:
     return frozenset(
         id(child)
         for node in nodes(tree, ast.ClassDef, index=node_index)
@@ -284,7 +284,7 @@ def _externally_owned_method_node_ids(tree: ast.AST, *, node_index: NodeIndex | 
     )
 
 
-def _protocol_method_names(tree: ast.AST, *, node_index: NodeIndex | None = None) -> frozenset[str]:
+def _protocol_method_names(tree: ast.AST, *, node_index: NodeIndex | None) -> frozenset[str]:
     return frozenset(
         child.name
         for node in nodes(tree, ast.ClassDef, index=node_index)
@@ -472,7 +472,7 @@ def _shares_one_stem(arg_names: Sequence[str], suffix: re.Pattern[str]) -> bool:
     return len(stems) == 1 and bool(next(iter(stems)))
 
 
-def _value_referenced_names(tree: ast.AST, *, node_index: NodeIndex | None = None) -> frozenset[str]:
+def _value_referenced_names(tree: ast.AST, *, node_index: NodeIndex | None) -> frozenset[str]:
     call_funcs = {id(node.func) for node in nodes(tree, ast.Call, index=node_index)}
     names = {
         node.id
@@ -487,7 +487,7 @@ def _value_referenced_names(tree: ast.AST, *, node_index: NodeIndex | None = Non
     return frozenset(names)
 
 
-def _overload_stub_names(tree: ast.AST, *, node_index: NodeIndex | None = None) -> frozenset[str]:
+def _overload_stub_names(tree: ast.AST, *, node_index: NodeIndex | None) -> frozenset[str]:
     return frozenset(
         node.name
         for node in nodes(tree, ast.FunctionDef, ast.AsyncFunctionDef, index=node_index)

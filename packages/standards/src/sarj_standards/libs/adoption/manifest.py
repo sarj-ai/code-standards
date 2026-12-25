@@ -827,7 +827,7 @@ def _rule_selectors(
     table: Mapping[str, object],
     key: str,
     *,
-    discard_removed: bool = False,
+    discard_removed: bool,
 ) -> tuple[str, ...]:
     from sarj_standards.libs.rules import (  # ruff: ignore[import-outside-top-level] -- avoid a manifest/rules import cycle.
         oxlint_ids,
@@ -1003,7 +1003,7 @@ def _exclusion_overrides(
     root: Path,
     table: Mapping[str, object],
     *,
-    discard_removed: bool = False,
+    discard_removed: bool,
 ) -> tuple[ExclusionOverride, ...]:
     values = list_field(table, "overrides")
     overrides: list[ExclusionOverride] = []

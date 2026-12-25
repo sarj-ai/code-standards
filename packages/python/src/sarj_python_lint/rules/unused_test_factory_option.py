@@ -263,8 +263,8 @@ def _factory_findings(
     lines: Sequence[str],
     code: str,
     *,
-    node_index: NodeIndex | None = None,
-    strict: bool = False,
+    node_index: NodeIndex | None,
+    strict: bool,
 ) -> list[Diagnostic]:
     findings: list[Diagnostic] = []
     calls = _direct_calls(tree, function, node_index=node_index)
@@ -376,9 +376,7 @@ def _bound_calls(function: ast.FunctionDef, calls: Sequence[ast.Call]) -> list[d
     return bound
 
 
-def _direct_calls(
-    tree: ast.Module, function: ast.FunctionDef, *, node_index: NodeIndex | None = None
-) -> list[ast.Call]:
+def _direct_calls(tree: ast.Module, function: ast.FunctionDef, *, node_index: NodeIndex | None) -> list[ast.Call]:
     name = function.name
     if has_member_import(tree, name, node_index=node_index) or not _has_unambiguous_factory_name(
         tree, name, node_index=node_index
@@ -399,7 +397,7 @@ def _direct_calls(
     return calls
 
 
-def _has_unambiguous_factory_name(tree: ast.Module, name: str, *, node_index: NodeIndex | None = None) -> bool:
+def _has_unambiguous_factory_name(tree: ast.Module, name: str, *, node_index: NodeIndex | None) -> bool:
     if (
         sum(
             node.name == name

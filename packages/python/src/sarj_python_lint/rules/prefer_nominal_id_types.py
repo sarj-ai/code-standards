@@ -1816,7 +1816,7 @@ def _type_facts(
     imports: ImportIndex,
     seed: _TypeFacts | None = None,
     *,
-    node_index: NodeIndex | None = None,
+    node_index: NodeIndex | None,
 ) -> _TypeFacts:
     raw_aliases: dict[str, str] = dict(seed.raw_aliases) if seed is not None else {}
     nominal_aliases: dict[str, str] = dict(seed.nominal_aliases) if seed is not None else {}
@@ -1849,7 +1849,7 @@ def _collect_type_aliases(
     nominal_targets: set[str],
     shadowed: frozenset[str],
     *,
-    node_index: NodeIndex | None = None,
+    node_index: NodeIndex | None,
 ) -> None:
     bindings = _binding_counts(tree, node_index=node_index)
     for statement in tree.body:
@@ -1935,9 +1935,7 @@ def _carrier(annotation: ast.expr, imports: ImportIndex, facts: _TypeFacts) -> _
     return _subscript_carrier(annotation, imports, facts)
 
 
-def _carrier_shadowed_names(
-    tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None = None
-) -> frozenset[str]:
+def _carrier_shadowed_names(tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None) -> frozenset[str]:
     shadowed = _escaped_provider_names(tree, imports, node_index=node_index)
     for node in nodes(tree, ast.TypeVar, ast.ParamSpec, ast.TypeVarTuple, ast.Attribute, ast.Call, index=node_index):
         match node:
@@ -2203,7 +2201,7 @@ def _module_facts(
 
 
 def _unambiguous_exports(
-    tree: ast.Module, imports: ImportIndex, facts: _TypeFacts, *, node_index: NodeIndex | None = None
+    tree: ast.Module, imports: ImportIndex, facts: _TypeFacts, *, node_index: NodeIndex | None
 ) -> _TypeFacts:
     assignments: dict[str, list[_AliasAssignment]] = {}
     for statement in tree.body:
@@ -2269,7 +2267,7 @@ def _imported_facts(
     *,
     requested: str | None = None,
     include_annotations: bool = False,
-    node_index: NodeIndex | None = None,
+    node_index: NodeIndex | None,
 ) -> _TypeFacts:
     raw: dict[str, str] = {}
     nominal: dict[str, str] = {}
@@ -2300,7 +2298,7 @@ def _requested_imports(local: str, symbol: str | None, needed: AbstractSet[str])
 
 
 def _needed_carrier_names(
-    tree: ast.Module, imports: ImportIndex, *, include_annotations: bool, node_index: NodeIndex | None = None
+    tree: ast.Module, imports: ImportIndex, *, include_annotations: bool, node_index: NodeIndex | None
 ) -> set[str]:
     expressions: list[ast.expr] = []
     for statement in tree.body:

@@ -396,7 +396,7 @@ def _body_terminates(body: Sequence[ast.stmt]) -> bool:
             return False
 
 
-def _has_local_import(tree: ast.Module, *, node_index: NodeIndex | None = None) -> bool:
+def _has_local_import(tree: ast.Module, *, node_index: NodeIndex | None) -> bool:
     module_imports = {id(statement) for statement in tree.body if isinstance(statement, (ast.Import, ast.ImportFrom))}
     return any(
         isinstance(node, (ast.Import, ast.ImportFrom)) and id(node) not in module_imports

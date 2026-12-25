@@ -114,7 +114,7 @@ def _query_roots(
     parents: Mapping[ast.AST, ast.AST],
     *,
     context: PythonFileContext,
-    node_index: NodeIndex | None = None,
+    node_index: NodeIndex | None,
 ) -> frozenset[int]:
     binding_counts: dict[tuple[int, str], int] = {}
     binding_values: dict[tuple[int, str], ast.expr] = {}
@@ -197,7 +197,7 @@ def _source_local_receiver(call: ast.Call, context: PythonFileContext) -> bool:
 
 
 def _postgres_sql_constructors(
-    tree: ast.Module, parents: Mapping[ast.AST, ast.AST], *, node_index: NodeIndex | None = None
+    tree: ast.Module, parents: Mapping[ast.AST, ast.AST], *, node_index: NodeIndex | None
 ) -> frozenset[_ConstructorImport]:
     constructors: set[_ConstructorImport] = set()
     for node in nodes(tree, ast.Import, ast.ImportFrom, index=node_index):
@@ -451,7 +451,7 @@ def _count_query_bindings(
     count: Callable[[ast.AST, str], None],
     wildcard_scopes: set[int],
     *,
-    node_index: NodeIndex | None = None,
+    node_index: NodeIndex | None,
 ) -> None:
     for name in nodes(tree, ast.Name, index=node_index):
         if isinstance(name.ctx, (ast.Store, ast.Del)):
@@ -480,7 +480,7 @@ def _query_binding_values(
     parents: Mapping[ast.AST, ast.AST],
     binding_values: dict[tuple[int, str], ast.expr],
     *,
-    node_index: NodeIndex | None = None,
+    node_index: NodeIndex | None,
 ) -> None:
     for assignment in nodes(tree, ast.Assign, ast.AnnAssign, index=node_index):
         target: ast.expr | None = None
@@ -760,7 +760,7 @@ def _count_import_bindings(
     count: Callable[[ast.AST, str], None],
     wildcard_scopes: set[int],
     *,
-    node_index: NodeIndex | None = None,
+    node_index: NodeIndex | None,
 ) -> None:
     for imported in nodes(tree, ast.Import, ast.ImportFrom, index=node_index):
         owner = _scope(imported, parents)

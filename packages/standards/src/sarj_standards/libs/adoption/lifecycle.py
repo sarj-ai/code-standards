@@ -520,7 +520,7 @@ def execute(commands: Iterable[Command], *, stdout_to_stderr: bool = False) -> i
     return 0
 
 
-def _capture_hook_transaction(root: Path, *, lefthook: bool = False) -> transaction.FileTransaction:
+def _capture_hook_transaction(root: Path, *, lefthook: bool) -> transaction.FileTransaction:
     if lefthook:
         from sarj_standards.libs.repository import hooks as repository_hooks  # ruff: ignore[import-outside-top-level] -- load the selected manager's resolved hook ownership only for Lefthook installation.
 

@@ -106,8 +106,8 @@ def _wait_for_slot(
     wait: Wait,
     ticket_path: Path,
     *,
-    fast: bool = False,
-    while_waiting: Callable[[], None] | None = None,
+    fast: bool,
+    while_waiting: Callable[[], None] | None,
 ) -> Generator[None]:
     while True:
         with ExitStack() as stack:
@@ -371,7 +371,7 @@ def _slot_index(name: str, prefix: str) -> int | None:
     return int(raw_index) if raw_index.isascii() and raw_index.isdigit() else None
 
 
-def _occupied_slots(directory: Path, prefix: str = HEAVY_SLOT_PREFIX) -> int:
+def _occupied_slots(directory: Path, prefix: str) -> int:
     import fcntl  # ruff: ignore[import-outside-top-level] -- POSIX admission path only.
 
     occupied = 0
@@ -398,7 +398,7 @@ def _live_queue_position(
     directory: Path,
     ticket_path: Path,
     *,
-    matcher: Callable[[str], bool] = _is_heavy_ticket,
+    matcher: Callable[[str], bool],
 ) -> int:
     position = 1
     for path in sorted(directory.glob("wait-*.lock")):

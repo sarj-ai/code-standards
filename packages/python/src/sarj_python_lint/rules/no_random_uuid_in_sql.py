@@ -127,7 +127,7 @@ class NoRandomUuidInSql(Rule):
         return diags
 
 
-def _is_offending_sql(value: str, *, sql_shaped: bool = False) -> bool:
+def _is_offending_sql(value: str, *, sql_shaped: bool) -> bool:
     masked = strip_sql_noise(value)
     matches = tuple(_RANDOM_UUID_RE.finditer(masked))
     if not matches or not (sql_shaped or _SQL_SHAPE_RE.search(masked)):

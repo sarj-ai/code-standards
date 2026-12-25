@@ -125,7 +125,7 @@ def _message(count: int) -> str:
 
 
 def _tables_with_unnameable_cases(
-    tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None = None
+    tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None
 ) -> list[_UnnameableTable]:
     hits: list[_UnnameableTable] = []
     for node in _decorator_calls(tree, node_index=node_index):
@@ -153,7 +153,7 @@ def _tables_with_unnameable_cases(
     return hits
 
 
-def _decorator_calls(tree: ast.Module, *, node_index: NodeIndex | None = None) -> list[ast.Call]:
+def _decorator_calls(tree: ast.Module, *, node_index: NodeIndex | None) -> list[ast.Call]:
     return [
         dec
         for node in nodes(tree, *_DECORATED_NODES, index=node_index)

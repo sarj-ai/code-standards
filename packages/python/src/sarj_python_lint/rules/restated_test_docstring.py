@@ -407,7 +407,7 @@ def _class_bindings_before(
     return frozenset(bound)
 
 
-def _consumed_docstring_owners(tree: ast.Module, *, node_index: NodeIndex | None = None) -> set[int]:
+def _consumed_docstring_owners(tree: ast.Module, *, node_index: NodeIndex | None) -> set[int]:
     bindings: dict[str, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | None] = {}
     binding_counts: dict[str, int] = {}
     consumed: set[int] = set()
@@ -471,7 +471,7 @@ def _consume_scope_docstrings(
     binding_counts: Mapping[str, int],
     consumed: set[int],
     *,
-    node_index: NodeIndex | None = None,
+    node_index: NodeIndex | None,
 ) -> None:
     for scope in walk_ast(tree, index=node_index):
         if isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):

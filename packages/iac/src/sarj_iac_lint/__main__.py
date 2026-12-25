@@ -432,7 +432,7 @@ def _run_check(
     update_baseline: Path | None,
     *,
     exit_zero: bool,
-    fix: bool = False,
+    fix: bool,
 ) -> int:
     if fix and (unknown := set(rule) - REGISTRY.keys()):
         sys.stderr.write(f"error: unknown rule(s): {', '.join(sorted(unknown))}\n")

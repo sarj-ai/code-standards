@@ -105,8 +105,8 @@ def _supported_declaration(
     model: DeclaredClass,
     contracts: DeclaredContracts,
     *,
-    allow_record_options: bool = False,
-    allow_model_config: bool = False,
+    allow_record_options: bool,
+    allow_model_config: bool,
 ) -> bool:
     owner = model.declaration
     tree = model.unit.tree

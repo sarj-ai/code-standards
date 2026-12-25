@@ -289,7 +289,7 @@ def _ordered_relation[T: (int | float, str, bytes)](left: T, right: T, op: ast.c
             return None
 
 
-def _exempt_nodes(tree: ast.Module, *, node_index: NodeIndex | None = None) -> set[ast.AST]:
+def _exempt_nodes(tree: ast.Module, *, node_index: NodeIndex | None) -> set[ast.AST]:
     exempt: set[ast.AST] = set()
     for node in walk_ast(tree, index=node_index):
         if isinstance(node, ast.Match):
@@ -321,9 +321,7 @@ def _always_fails(stmt: ast.stmt) -> bool:
     return isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) and _called_method(stmt.value) == _FAIL
 
 
-def _tautologies(
-    tree: ast.Module, exempt: AbstractSet[ast.AST], *, node_index: NodeIndex | None = None
-) -> list[_Tautology]:
+def _tautologies(tree: ast.Module, exempt: AbstractSet[ast.AST], *, node_index: NodeIndex | None) -> list[_Tautology]:
     found: list[_Tautology] = []
     for node in walk_ast(tree, index=node_index):
         if not isinstance(node, ast.Assert) or node in exempt:

@@ -239,7 +239,7 @@ def _client_parameters(arguments: ast.arguments, imports: ImportIndex | None = N
     ]
 
 
-def _injected(annotation: ast.expr, default: ast.expr | None, imports: ImportIndex | None = None) -> bool:
+def _injected(annotation: ast.expr, default: ast.expr | None, imports: ImportIndex | None) -> bool:
     if default is not None and _is_injector_call(default, imports):
         return True
     pending: list[ast.expr] = [annotation]

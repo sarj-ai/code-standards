@@ -140,7 +140,7 @@ class NoDuplicateTestRecordFactory(ProjectRule):
 
 
 def _project_factories(
-    project: ProjectIndexSet, *, record_names: tuple[str, ...] = ()
+    project: ProjectIndexSet, *, record_names: tuple[str, ...]
 ) -> Mapping[SymbolRef, tuple[str, ...]]:
     if (cached := _PROJECT_FACTORIES.get(project)) is not None:
         return cached

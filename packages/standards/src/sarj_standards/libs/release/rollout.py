@@ -2452,7 +2452,7 @@ def _apply_one(  # ruff: ignore[too-many-locals] - one transaction binds verific
     dry_run: bool,
     preserve_baselines: bool,
     report: Callable[[str], None],
-    enable_repository_rules: Sequence[str] = (),
+    enable_repository_rules: Sequence[str],
 ) -> Outcome:
     report("checking current adoption")
     existing = status_one(consumer, version, runner)
@@ -3405,9 +3405,9 @@ def _apply_consumers(
     runner: CommandRunner,
     *,
     dry_run: bool,
-    preserve_baselines: bool = False,
-    jobs: int = 1,
-    enable_repository_rules: Sequence[str] = (),
+    preserve_baselines: bool,
+    jobs: int,
+    enable_repository_rules: Sequence[str],
 ) -> tuple[Outcome, ...]:
     return map_consumers(
         consumers,
@@ -4055,7 +4055,7 @@ def _update_consumer_baselines(
     *,
     environment: Mapping[str, str],
     failures: list[str],
-    preserve_baselines: bool = False,
+    preserve_baselines: bool,
 ) -> dict[Path, bytes]:
     if bootstrap is None and consumer.baseline_update and not preserve_baselines:
         baseline_update = runner.run(
