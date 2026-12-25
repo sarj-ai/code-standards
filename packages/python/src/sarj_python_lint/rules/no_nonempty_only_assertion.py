@@ -56,7 +56,7 @@ class NoNonemptyOnlyAssertion(Rule):
         remediation=(
             "Compare the whole value (`assert found == [...]`), or its exact length when the elements have no value "
             "equality. When the size depends on timing or sampling, keep the lower bound and assert a property of "
-            "the elements in the same test, or assert that the value was empty before the action."
+            "the elements in the same test."
         ),
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.NONE,
@@ -72,8 +72,9 @@ class NoNonemptyOnlyAssertion(Rule):
                 "Stays silent when the same expression is read on a later line of the test function, which covers a "
                 "non-empty guard in front of `all(...)`, a loop or an index; whether that later read checks anything "
                 "is not judged, so a second weak assertion on the value also silences the first. Stays silent too "
-                "when an earlier assertion of the test says the same expression was empty (`assert not x`, "
-                "`len(x) == 0`): the test is about the change. An expression that contains a call is never matched "
+                "when an assertion anywhere in the test function says the same expression is empty (`assert not x`, "
+                "`len(x) == 0`): the test is about the change, and the size afterwards can depend on timing. A "
+                "before / after test whose result is fully known stays silent as well. An expression that contains a call is never matched "
                 "with another statement. A test function that itself carries a `<marker>.parametrize(...)` or "
                 "`given(...)` decorator is not reported: there the lower bound can be all that the inputs share. "
                 "A parametrized class, an alias of the decorator and a parametrized fixture are not recognised."
@@ -197,7 +198,7 @@ def _explained(subject: ast.expr, statement: ast.Assert, test: _Function) -> boo
     end = statement.end_lineno or statement.lineno
     return any(
         (isinstance(node, type(subject)) and node.lineno > end and ast.dump(node) == wanted)
-        or (isinstance(node, ast.Assert) and node.lineno < statement.lineno and _says_empty(node.test, wanted))
+        or (isinstance(node, ast.Assert) and _says_empty(node.test, wanted))
         for node in walk_ast(test)
     )
 
@@ -206,7 +207,12 @@ def _says_empty(condition: ast.expr, wanted: str) -> bool:
     match condition:
         case ast.UnaryOp(op=ast.Not(), operand=operand):
             return ast.dump(operand) == wanted
-        case ast.Compare(left=left, ops=[ast.Eq()], comparators=[ast.Constant(value=0)]):
-            return (argument := _len_argument(left)) is not None and ast.dump(argument) == wanted
+        case ast.Compare(left=left, ops=[ast.Eq()], comparators=[ast.Constant(value=int(value))]):
+            return (
+                value == 0
+                and not isinstance(value, bool)
+                and (argument := _len_argument(left)) is not None
+                and ast.dump(argument) == wanted
+            )
         case _:
             return False
