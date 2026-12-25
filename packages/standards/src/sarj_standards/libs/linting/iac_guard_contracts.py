@@ -6,6 +6,7 @@ from dataclasses import (
     asdict,  # ruff: ignore[banned-api] -- serialize canonical guard contract dataclass entries to JSON.
     dataclass,
 )
+from datetime import timedelta
 from functools import cache, cached_property, lru_cache, partial
 from itertools import batched, groupby
 import json
@@ -20,6 +21,8 @@ from sarj_standards.libs.adoption.manifest import MANIFEST_NAME, as_table, load,
 from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.staged_git import isolated_environment, staged_environment
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
+
+from .cpu_wait import run_without_counting_cpu_wait
 
 
 if TYPE_CHECKING:
@@ -36,6 +39,8 @@ _LIMIT = 500_000
 _SHOWN_OID = 12
 _MAX_RELOCATIONS = 8
 _MAX_HISTORY = 500
+_GIT_LIMIT = timedelta(seconds=10)
+_GIT_WALL_LIMIT = timedelta(minutes=2)
 _WORKTREE = "worktree"
 _PENDING = "pending"
 _PROMOTION_PARENT_COUNT = 2
@@ -617,13 +622,12 @@ class CoreIAC:
             message = "guard contract provenance requires Git"
             raise ValueError(message)
         read = partial(
-            subprocess.run,
+            run_without_counting_cpu_wait,
             [git, "--no-replace-objects", "--no-lazy-fetch", "--literal-pathspecs", "-C", str(self.root), *arguments],
-            input=stdin,
-            env=self.environment,
-            capture_output=True,
-            check=False,
-            timeout=10,
+            environment=self.environment,
+            stdin=stdin,
+            limit=_GIT_LIMIT,
+            wall_limit=_GIT_WALL_LIMIT,
         )
         try:
             return read()

@@ -17,6 +17,7 @@ from sarj_standards.libs.adoption.manifest import Manifest, as_table, load
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.linting import repository_process
 from sarj_standards.libs.linting.analysis import analyze as analyze_core
+from sarj_standards.libs.linting.cpu_wait import run_without_counting_cpu_wait
 from sarj_standards.libs.linting.iac_guard_contracts import CONTRACT_PATH, CoreIAC
 from sarj_standards.libs.staged_git import isolated_environment
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
@@ -24,6 +25,7 @@ from sarj_standards.libs.typed_containers import is_object_list, is_object_mappi
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from datetime import timedelta
     from pathlib import Path
 
     from sarj_iac_lint.guard_contracts import GuardContract
@@ -782,24 +784,24 @@ def _adopted(root: Path, source: str = _ORIGINAL, *, others: Mapping[str, str] |
 
 
 def _slow_git(monkeypatch: pytest.MonkeyPatch, *, slow_reads: int) -> None:
-    run = subprocess.run
     remaining = iter(range(slow_reads))
 
     def starved(
-        command: Sequence[str],
+        argv: Sequence[str],
         *,
-        env: dict[str, str],
-        timeout: float,
-        input: bytes | None,  # ruff: ignore[builtin-parameter-shadowing] -- mirrors the subprocess.run keyword.
-        capture_output: bool,
-        check: bool,
+        environment: Mapping[str, str],
+        stdin: bytes | None,
+        limit: timedelta,
+        wall_limit: timedelta,
     ) -> subprocess.CompletedProcess[bytes]:
-        if "log" in command and next(remaining, None) is not None:
-            raise subprocess.TimeoutExpired(command, timeout)
-        return run(command, env=env, timeout=timeout, input=input, capture_output=capture_output, check=check)
+        if "log" in argv and next(remaining, None) is not None:
+            raise subprocess.TimeoutExpired(argv, limit.total_seconds())
+        return run_without_counting_cpu_wait(
+            argv, environment=environment, stdin=stdin, limit=limit, wall_limit=wall_limit
+        )
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- only an intercepted process call reproduces a Git timeout without waiting for it.
-        "sarj_standards.libs.linting.iac_guard_contracts.subprocess.run", starved
+        "sarj_standards.libs.linting.iac_guard_contracts.run_without_counting_cpu_wait", starved
     )
 
 

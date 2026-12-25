@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import timedelta
 import os
 from pathlib import Path
 import subprocess
@@ -13,7 +14,7 @@ import pytest
 from sarj_standards import api
 from sarj_standards.libs.diagnostics import TrustMode
 from sarj_standards.libs.linting import external
-from sarj_standards.libs.linting.cpu_wait import CpuWaitClock
+from sarj_standards.libs.linting.cpu_wait import CpuWaitClock, run_without_counting_cpu_wait
 from sarj_standards.libs.linting.external import DEFAULT_EXECUTOR
 from sarj_standards.libs.linting.process import ProcessOutput, ProcessRequest
 
@@ -26,13 +27,15 @@ _SECOND = 1_000_000_000
 _CPUS = 8
 _BURN_TWO_CPU_SECONDS = "import time\nwhile time.process_time() < 2: pass\nprint('finished')"
 _BURN_FOREVER = "while True: pass"
+_BURN_AT_LOW_PRIORITY = "import os, time\nos.nice(10)\nwhile time.process_time() < 0.3: pass\nprint('finished')"
 
 
-def _thread(proc: Path, pid: int, *, running: float, waiting: float, children: str = "") -> None:
+def _thread(proc: Path, pid: int, *, running: float, waiting: float, children: str = "", state: str = "S") -> None:
     task = proc / str(pid) / "task" / str(pid)
     task.mkdir(parents=True, exist_ok=True)
     (task / "schedstat").write_text(f"{int(running * _SECOND)} {int(waiting * _SECOND)} 1\n", encoding="ascii")
     (task / "children").write_text(children, encoding="ascii")
+    (task / "stat").write_text(f"{pid} (a) R (b)) {state} 1 1\n", encoding="ascii")
 
 
 def _ticks_per_second() -> int:
@@ -94,6 +97,32 @@ def test_a_waiting_child_counts_while_its_parent_sleeps(tmp_path: Path) -> None:
     assert clock.refresh(110.0) == pytest.approx(6)
 
 
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [pytest.param("R", 10, id="queued for a CPU"), pytest.param("S", 0, id="asleep"), pytest.param("D", 0, id="disk")],
+)
+def test_a_thread_that_is_still_queued_counts_before_the_kernel_records_it(
+    tmp_path: Path, state: str, expected: float
+) -> None:
+    clock = _clock(tmp_path)
+    _thread(tmp_path, 7, running=0, waiting=0, state=state)
+    _machine(tmp_path, busy=80)
+
+    assert clock.refresh(110.0) == pytest.approx(expected)
+
+
+def test_a_wait_the_kernel_records_later_is_counted_once(tmp_path: Path) -> None:
+    clock = _clock(tmp_path)
+    _thread(tmp_path, 7, running=0, waiting=0, state="R")
+    _machine(tmp_path, busy=80)
+    clock.refresh(110.0)
+
+    _thread(tmp_path, 7, running=6, waiting=14)
+    _machine(tmp_path, busy=160)
+
+    assert clock.refresh(120.0) == pytest.approx(14)
+
+
 def test_a_system_without_scheduler_statistics_reports_no_waiting(tmp_path: Path) -> None:
     clock = CpuWaitClock.start(7, 5, 100.0, proc=tmp_path, cpus=frozenset({0}))
     assert clock.refresh(110.0) == 0
@@ -147,6 +176,42 @@ def test_a_starved_endless_process_is_stopped_at_the_wall_limit(tmp_path: Path) 
         DEFAULT_EXECUTOR.run(endless)
 
     assert 2 <= round(stopped.value.timeout, 6) <= 4
+
+
+def _run_bounded(
+    code: str, *, stdin: bytes | None = None, wall: timedelta = timedelta(minutes=1)
+) -> subprocess.CompletedProcess[bytes]:
+    return run_without_counting_cpu_wait(
+        (sys.executable, "-c", code), environment={}, stdin=stdin, limit=timedelta(seconds=1), wall_limit=wall
+    )
+
+
+@pytest.mark.usefixtures("crowded_cpu")
+def test_a_short_query_that_gets_no_cpu_still_answers() -> None:
+    with pytest.raises(subprocess.TimeoutExpired):
+        subprocess.run(
+            (sys.executable, "-c", _BURN_AT_LOW_PRIORITY), env={}, capture_output=True, check=True, timeout=1
+        )
+
+    assert _run_bounded(_BURN_AT_LOW_PRIORITY).stdout == b"finished\n"
+
+
+@pytest.mark.parametrize("code", ["import time; time.sleep(30)", _BURN_FOREVER], ids=["hung", "endless"])
+def test_a_query_that_never_answers_is_stopped(code: str) -> None:
+    started = time.monotonic()
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        _run_bounded(code, wall=timedelta(seconds=3))
+
+    assert time.monotonic() - started < 10
+
+
+def test_a_bounded_query_keeps_input_output_and_exit_code() -> None:
+    echo = "import sys, time; time.sleep(0.2); sys.stdout.buffer.write(sys.stdin.buffer.read()); sys.exit('no')"
+
+    answer = _run_bounded(echo, stdin=b"\xff\0" * 200_000)
+
+    assert (answer.returncode, answer.stdout, answer.stderr.strip()) == (1, b"\xff\0" * 200_000, b"no")
 
 
 @pytest.fixture
