@@ -68,8 +68,9 @@ class DefectXfailRequiresExplicitStrict(Rule):
             (
                 "Safe fixes add a missing literal strict=True only where the test runs once: the marker is the only decorator "
                 "of a module-level function without parameters, in a file that mentions no `pytestmark`, "
-                "`pytest_generate_tests` or fixture `params`. With several runs, one passing case would fail the suite. "
-                "An autouse fixture with `params` in a `conftest.py` is not visible to the fixer."
+                "`autouse`, `pytest_generate_tests` or fixture `params`, where no `conftest.py` up to the pytest "
+                "configuration defines the last two and that configuration sets no `usefixtures`. With several runs, one "
+                "passing case would fail the suite. Fixtures of plugins or imported from another module are not visible."
             ),
             "Only markers resolved through an unambiguous pytest or pytest.mark import are analyzed.",
             "Only xfail reasons that explicitly identify a defect are analyzed.",

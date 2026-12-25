@@ -855,6 +855,10 @@ def test_leaves_a_pin_alone_when_the_test_may_run_more_than_once(subtests: pytes
             '@pytest.fixture(params=["pg", "sqlite"], autouse=True)\ndef backend(request): ...\n\n' + _PIN + _TEST,
         ),
         ("requested fixture", _PIN + _TEST.replace("()", "(backend)", 1)),
+        (
+            "autouse fixture that requests another",
+            "@pytest.fixture(autouse=True)\ndef use_backend(backend): ...\n\n" + _PIN + _TEST,
+        ),
         ("used fixture", '@pytest.mark.usefixtures("backend")\n' + _PIN + _TEST),
         ("stored parametrize marker", _PIN + "@each_backend\n" + _TEST),
         ("module marker", 'pytestmark = pytest.mark.parametrize("n", [1, 2])\n\n' + _PIN + _TEST),
@@ -877,3 +881,25 @@ def test_makes_a_pin_strict_when_the_test_runs_once() -> None:
     source = "import pytest\n\n" + _PIN + _TEST
     fixed = fix_source(Path(TEST_PATH), source, rule_ids=[DefectXfailRequiresExplicitStrict.id])
     assert fixed == source.replace('"BUG: wrong order"', "'BUG: wrong order', strict=True")
+
+
+def test_leaves_a_pin_alone_when_another_file_repeats_the_test(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    source = "import pytest\n\n" + _PIN + _TEST
+    path = tmp_path / "test_order.py"
+    for case, name, text, fixed in [
+        (
+            "fixture with params",
+            "conftest.py",
+            "import pytest\n\n@pytest.fixture(params=[1, 2])\ndef n(): ...\n",
+            False,
+        ),
+        ("generated tests", "conftest.py", "def pytest_generate_tests(metafunc): ...\n", False),
+        ("unreadable conftest", "conftest.py", "def broken(:\n", False),
+        ("configured fixtures", "pytest.ini", "[pytest]\nusefixtures = backend\n", False),
+        ("plain conftest", "conftest.py", "import pytest\n\n@pytest.fixture\ndef n(): ...\n", True),
+    ]:
+        with subtests.test(case):
+            (tmp_path / name).write_text(text, encoding="utf-8")
+            result = fix_source(path, source, rule_ids=[DefectXfailRequiresExplicitStrict.id])
+            assert (result != source) is fixed
+            (tmp_path / name).unlink()

@@ -41,13 +41,14 @@ from sarj_python_lint.rules import (
     prefer_or_pattern as pattern_rule,
 )
 from sarj_python_lint.rules._annotation_semantics import bit_or_members
-from sarj_python_lint.rules._ast_index import object_list
+from sarj_python_lint.rules._ast_index import object_list, walk
 from sarj_python_lint.rules._ast_names import root_name
 from sarj_python_lint.rules._closed_helpers import dynamic_namespace
 from sarj_python_lint.rules._comments import has_legal_notice
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import closed_enum_class
 from sarj_python_lint.rules._finite_literal_dispatch import declared_literal_values, parameter_annotation
+from sarj_python_lint.rules._pytest_config import conftest_trees
 from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
 
@@ -92,7 +93,7 @@ _CONSTANT_TRUE_DEPTH_LIMIT = 32
 _INERT_DEFAULT_NODE_LIMIT: Final = 128
 _MAX_FIX_PASSES: Final = 256
 _TRIPLE_QUOTE_LENGTH: Final = 3
-_REPEATED_TEST_WORDS: Final = ("pytestmark", "pytest_generate_tests", "params=")
+_REPEATED_TEST: Final = re.compile(r"\b(?:autouse|pytestmark|pytest_generate_tests)\b|\bparams\s*=")
 _PURE_STRING_TRANSFORMS: Final[Mapping[str, str]] = {
     "strip": "stripped_value",
     "lower": "lowered_value",
@@ -1192,11 +1193,22 @@ def _xfail_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
 
 def _runs_once(test: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
     arguments = test.args
+    config = context.session.pytest_config.nearest(context.path)
     return (
         isinstance(context.parents.get(test), ast.Module)
         and len(test.decorator_list) == 1
         and not any((arguments.posonlyargs, arguments.args, arguments.vararg, arguments.kwonlyargs, arguments.kwarg))
-        and not any(name in context.source for name in _REPEATED_TEST_WORDS)
+        and _REPEATED_TEST.search(context.source) is None
+        and (config is None or not config.uses_fixtures)
+        and not any(tree is None or _repeats_tests(tree) for tree in conftest_trees(context.path, config))
+    )
+
+
+def _repeats_tests(conftest: ast.Module) -> bool:
+    return any(
+        (isinstance(node, ast.keyword) and node.arg == "params")
+        or (isinstance(node, ast.FunctionDef) and node.name == "pytest_generate_tests")
+        for node in walk(conftest)
     )
 
 

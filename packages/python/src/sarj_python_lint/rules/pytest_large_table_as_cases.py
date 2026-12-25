@@ -39,9 +39,7 @@ _PYTEST_WITH_SUBTESTS = (9, 1)
 _BUILTINS = frozenset(dir(builtins))
 _PARAMETRIZE = "pytest.mark.parametrize"
 _PER_CASE_HOOKS = frozenset({"setup_function", "teardown_function", "setup_method", "teardown_method"})
-_CONFTEST_HOOKS = frozenset(
-    {"pytest_runtest_call", "pytest_runtest_protocol", "pytest_runtest_setup", "pytest_runtest_teardown"}
-)
+_CONFTEST_HOOKS = ("pytest_fixture_setup", "pytest_pyfunc_call", "pytest_runtest_")
 _INFERRED_TYPES = frozenset({"bool", "bytes", "float", "int", "object", "str", "tuple"})
 _INVARIANT_BUILDERS = frozenset({"dict", "frozenset", "list", "set"})
 _CASE = "case"
@@ -127,7 +125,7 @@ class PytestLargeTableAsCases(Rule):
             f"Reports synchronous default-collected tests whose only decorator is one parametrize with a literal table of at least {_MIN_ROWS} rows, whose only parameters are the table's columns, and whose body is at most {_MAX_STATEMENTS} straight-line statements.",
             "The nearest pyproject.toml must require pytest 9.1 or later. Pytest 9.0 added the subtests fixture but fails under pytest-xdist when a row value, such as an enum member, cannot be serialized.",
             "Tests with loops, branches, nested functions, attribute or item assignment, returns or awaits are not reported. Neither are modules or classes with autouse fixtures, setup or teardown functions, or pytestmark, or decorated classes.",
-            "The fix is withheld when a conftest.py up to the pytest configuration holds an autouse fixture or a per-test hook, or when that configuration sets `usefixtures`: these would run once for the whole table. A pytest-timeout limit then covers the whole table. Autouse fixtures of plugins or imported from another module are not visible to the rule. Suppress the finding when a row needs state they reset.",
+            "The fix is withheld when a conftest.py up to the pytest configuration holds an autouse fixture or a per-test hook, or when that configuration sets `usefixtures`: these would run once for the whole table. A pytest-timeout limit then covers the whole table. Autouse fixtures and hooks of plugins or imported from another module are not visible to the rule. Suppress the finding when a row needs state they reset.",
             "Tables built at runtime and rows carrying marks are not reported.",
             "The fix keeps literal row ids as subtest names. It is withheld for other ids, for comments it would move, for names the table and the test share, for a name assigned inside a with statement that later statements could read, for assignment expressions, for multi-line strings in the body, and for column annotations that hold the only use of a name in the module, such as an import.",
             "After the fix the table is evaluated when the test runs, not at import. The fix is withheld when the module binds or deletes a name used in the table again below the test; changes made to such an object elsewhere are not detected.",
@@ -227,7 +225,7 @@ def _runs_each_case_alone(context: PythonFileContext) -> bool:
 
 def _hooks_into_each_case(conftest: ast.Module) -> bool:
     return any(
-        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name in _CONFTEST_HOOKS
+        isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith(_CONFTEST_HOOKS)
         for node in walk_ast(conftest)
     )
 

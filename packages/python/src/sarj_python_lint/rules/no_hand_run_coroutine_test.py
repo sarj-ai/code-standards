@@ -35,7 +35,18 @@ _MARK_READERS: Final = frozenset({"get_closest_marker", "iter_markers", "iter_ma
 _MARK_COLLECTIONS: Final = frozenset({"keywords", "own_markers"})
 _ASYNC_TEST_HOOKS: Final = frozenset({"event_loop_policy", "pytest_asyncio_loop_factories", "pytest_pyfunc_call"})
 _FRAME_INTROSPECTION: Final = frozenset({"locals", "vars", "dir", "currentframe", "_getframe", "super"})
-_TASK_STARTERS: Final = frozenset({"call_at", "call_later", "call_soon", "create_task", "ensure_future"})
+_TASK_STARTERS: Final = frozenset(
+    {
+        "Task",
+        "call_at",
+        "call_later",
+        "call_soon",
+        "call_soon_threadsafe",
+        "create_task",
+        "ensure_future",
+        "start_server",
+    }
+)
 _NESTED_SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 _STRING_STARTS: Final = frozenset({tokenize.FSTRING_START, tokenize.TSTRING_START})
 _STRING_ENDS: Final = frozenset({tokenize.FSTRING_END, tokenize.TSTRING_END})
@@ -142,9 +153,10 @@ class NoHandRunCoroutineTest(Rule):
             (
                 "Safe autofix converts the test to `async def` and dedents the inner body. It is withheld when "
                 "comments sit on the dropped `async def` or `asyncio.run(...)` lines, when the inner body contains "
-                "multiline string continuations or uneven indentation, when it starts a task or callback that may outlive "
-                "it, or when the test requests an `async def` fixture of the module or a `conftest.py`, whose own tasks "
-                "would then run during the test. Tasks started inside the tested code are not visible. The fix leaves an unused `import asyncio` to Ruff F401."
+                "multiline string continuations or uneven indentation, when the module starts a task or callback "
+                "that may outlive the coroutine, or when the module or a `conftest.py` defines an `async def` fixture, "
+                "whose own tasks would then run during the test. Tasks started inside the tested code, and async fixtures "
+                "of plugins or imported from another module, are not visible. The fix leaves an unused `import asyncio` to Ruff F401."
             ),
         ),
         examples={
@@ -520,8 +532,9 @@ def _build_fix(
     if (
         inner.end_lineno is None
         or call_stmt.end_lineno is None
-        or _starts_a_task(inner)
-        or _requests_an_async_fixture(test, context)
+        or context.tree is None
+        or _starts_a_task(context.tree)
+        or _has_async_fixtures(context.tree, context)
     ):
         return ()
     body_start_line = _statement_start_line(inner.body[0])
@@ -555,21 +568,25 @@ def _build_fix(
     )
 
 
-def _starts_a_task(inner: ast.AsyncFunctionDef) -> bool:
+def _starts_a_task(tree: ast.Module) -> bool:
     return any(
         (isinstance(node, ast.Name) and node.id in _TASK_STARTERS)
         or (isinstance(node, ast.Attribute) and node.attr in _TASK_STARTERS)
-        for node in walk_ast(inner)
+        for node in walk_ast(tree)
     )
 
 
-def _requests_an_async_fixture(test: ast.FunctionDef, context: PythonFileContext) -> bool:
-    requested = _parameter_names(test.args)
+def _has_async_fixtures(tree: ast.Module, context: PythonFileContext) -> bool:
     config = context.session.pytest_config.nearest(context.path)
-    return bool(requested) and any(
-        tree is None
-        or any(isinstance(node, ast.AsyncFunctionDef) and node.name in requested for node in walk_ast(tree))
-        for tree in (context.tree, *conftest_trees(context.path, config))
+    return any(
+        module is None or any(_is_async_fixture(node) for node in walk_ast(module))
+        for module in (tree, *conftest_trees(context.path, config))
+    )
+
+
+def _is_async_fixture(node: ast.AST) -> bool:
+    return isinstance(node, ast.AsyncFunctionDef) and any(
+        "fixture" in ast.unparse(decorator) for decorator in node.decorator_list
     )
 
 

@@ -272,6 +272,7 @@ def test_needs_a_pytest_with_the_subtests_fixture(tmp_path: Path, requirement: s
         ("tests/conftest.py", "import pytest\n\n@pytest.fixture(autouse=True)\ndef clean(): ...\n"),
         ("conftest.py", "import pytest\n\n@pytest.fixture(autouse=True)\ndef clean(): ...\n"),
         ("conftest.py", "def pytest_runtest_setup(item): ...\n"),
+        ("conftest.py", "def pytest_pyfunc_call(pyfuncitem): ...\n"),
         ("conftest.py", "def broken(:\n"),
         ("pytest.ini", "[pytest]\nusefixtures = clean\n"),
     ],
@@ -282,6 +283,9 @@ def test_reports_without_a_fix_when_other_files_prepare_each_case(tmp_path: Path
     assert _fixed(tmp_path, _TABLE + _CHECK) is None
 
 
+@pytest.mark.filterwarnings("error::SyntaxWarning")
 def test_fixes_beside_a_conftest_that_prepares_nothing(tmp_path: Path) -> None:
-    (tmp_path / "conftest.py").write_text("import pytest\n\n@pytest.fixture\ndef clean(): ...\n", encoding="utf-8")
+    (tmp_path / "conftest.py").write_text(
+        "import pytest\n\nDIGITS = '\\d'\n\n@pytest.fixture\ndef clean(): ...\n", encoding="utf-8"
+    )
     assert _fixed(tmp_path, _TABLE + _CHECK) is not None

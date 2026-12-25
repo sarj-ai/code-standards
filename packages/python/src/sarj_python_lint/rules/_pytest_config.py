@@ -2,6 +2,7 @@ import ast
 from configparser import ConfigParser, Error as ConfigParserError
 import tomllib
 from typing import TYPE_CHECKING, Final, NamedTuple, final
+from warnings import catch_warnings, simplefilter
 
 from sarj_python_lint.json_boundary import is_object_mapping
 
@@ -42,8 +43,11 @@ def conftest_trees(path: Path, config: PytestConfig | None) -> Iterator[ast.Modu
         conftest = directory / "conftest.py"
         if conftest.is_file():
             try:
-                yield ast.parse(conftest.read_text(encoding="utf-8"))
-            except OSError, UnicodeError, SyntaxError:
+                with catch_warnings():
+                    simplefilter("ignore", SyntaxWarning)
+                    tree = ast.parse(conftest.read_text(encoding="utf-8"))
+                yield tree
+            except OSError, UnicodeError, SyntaxError, MemoryError, RecursionError:
                 yield None
         if config is not None and directory == config.directory:
             return

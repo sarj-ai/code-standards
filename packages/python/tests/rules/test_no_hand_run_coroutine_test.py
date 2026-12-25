@@ -409,6 +409,19 @@ def test_respects_conftest_hooks(tmp_path: Path, conftest: str, findings: int) -
             "",
             id="async-fixture-in-the-module",
         ),
+        pytest.param(
+            _HAND_RUN.replace("test_reply()", "test_reply(client)"),
+            "import pytest\n\n@pytest.fixture\nasync def worker(): ...\n\n@pytest.fixture\ndef client(worker): ...\n",
+            id="async-fixture-behind-a-sync-one",
+        ),
+        pytest.param(
+            _HAND_RUN.replace("test_reply()", "test_reply(queue)"),
+            "import pytest\n\n@pytest.fixture(name='queue')\nasync def _queue(): ...\n",
+            id="renamed-async-fixture",
+        ),
+        pytest.param(
+            _HAND_RUN + "\n\ndef start():\n    return asyncio.create_task(poll())\n", "", id="helper-starts-a-task"
+        ),
     ],
 )
 def test_reports_without_a_fix_when_the_event_loop_matters(tmp_path: Path, source: str, conftest: str) -> None:
