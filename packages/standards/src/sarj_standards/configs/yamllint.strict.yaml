@@ -25,9 +25,8 @@ rules:
     require-numeral-before-decimal: true
     forbid-nan: true
     forbid-inf: true
-  indentation:
-    spaces: 2
-    indent-sequences: true
+  # oxfmt owns YAML layout, and it indents wrapped flow mappings in a way this rule rejects.
+  indentation: disable
   key-duplicates:
     forbid-duplicated-merge-keys: true
   line-length: disable

@@ -34,25 +34,21 @@ _SERVER_FUNCTIONS = frozenset(
         "current_setting",
         "pg_backend_pid",
         "pg_blocking_pids",
+        "pg_cancel_backend",
+        "pg_stat_clear_snapshot",
+        "pg_stat_force_next_flush",
+        "pg_terminate_backend",
         "statement_timestamp",
         "transaction_timestamp",
     }
 )
 
 
-def reads_only_server_state(sql: str) -> bool:
+def uses_only_server_state(sql: str) -> bool:
     from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
-    from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- same deferral.
 
-    try:
-        statements = parse_postgres(sql)
-    except SqlglotError, RecursionError:
+    if (query := _only_query(sql)) is None:
         return False
-    match statements:
-        case [exp.Query() as query]:
-            pass
-        case _:
-            return False
     unsafe = (
         exp.Command,
         exp.Delete,
@@ -74,6 +70,37 @@ def reads_only_server_state(sql: str) -> bool:
     if tables:
         return all(_is_catalog(table) for table in tables)
     return any(_asks_the_server(function) for function in query.find_all(exp.Func))
+
+
+def only_locks_rows(sql: str) -> bool:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+
+    match _only_query(sql):
+        case exp.Select(expressions=[exp.Literal()]) as query:
+            pass
+        case _:
+            return False
+    return (
+        query.find(exp.Lock) is not None
+        and query.find(exp.With, exp.Subquery, exp.Into, exp.Dot, exp.Operator, exp.Command) is None
+        and sum(1 for _ in query.find_all(exp.Select)) == 1
+        and all(isinstance(function, (exp.Any, exp.Cast, exp.Connector)) for function in query.find_all(exp.Func))
+    )
+
+
+def _only_query(sql: str) -> exp.Query | None:
+    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- defer sqlglot import until SQL is parsed.
+    from sqlglot.errors import SqlglotError  # ruff: ignore[import-outside-top-level] -- same deferral.
+
+    try:
+        statements = parse_postgres(sql)
+    except SqlglotError, RecursionError:
+        return None
+    match statements:
+        case [exp.Query() as query]:
+            return query
+        case _:
+            return None
 
 
 def _asks_the_server(function: exp.Func) -> bool:

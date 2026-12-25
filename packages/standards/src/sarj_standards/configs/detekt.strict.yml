@@ -332,7 +332,8 @@ naming:
   NoNameShadowing:
     active: true
   NonBooleanPropertyPrefixedWithIs:
-    active: true
+    # Reports observable booleans such as `isMuted: StateFlow<Boolean>`.
+    active: false
   ObjectPropertyNaming:
     active: true
     constantPattern: '[A-Za-z][_A-Za-z0-9]*'
@@ -384,6 +385,7 @@ potential-bugs:
       - 'kotlin.String'
   CastNullableToNonNullableType:
     active: true
+    excludes: ['**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidUnitTest/**', '**/androidInstrumentedTest/**', '**/jsTest/**', '**/iosTest/**']
   CastToNullableType:
     active: true
   Deprecation:
@@ -454,8 +456,10 @@ potential-bugs:
     active: true
   NullableToStringCall:
     active: true
+    excludes: ['**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidUnitTest/**', '**/androidInstrumentedTest/**', '**/jsTest/**', '**/iosTest/**']
   PropertyUsedBeforeDeclaration:
-    active: true
+    # Reports functions that read a property declared below them, which is safe.
+    active: false
   UnconditionalJumpStatementInLoop:
     active: true
   UnnecessaryNotNullCheck:
@@ -690,6 +694,8 @@ style:
     allowNonStandardGrouping: false
   UnnecessaryAbstractClass:
     active: true
+    # Dagger and Hilt modules are abstract classes by convention.
+    ignoreAnnotated: ['Module']
   UnnecessaryAnnotationUseSiteTarget:
     active: true
   UnnecessaryApply:
