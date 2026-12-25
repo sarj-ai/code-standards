@@ -563,6 +563,7 @@ def accepted_positions(
     counts: Mapping[str, int],
     *,
     earlier: frozenset[int] = frozenset(),
+    own_rows: Callable[[Diagnostic], Iterable[str]],
     alternates: Callable[[Diagnostic], Iterable[str]],
 ) -> frozenset[int]:
     remaining = Counter(counts)
@@ -576,7 +577,7 @@ def accepted_positions(
                 accepted.add(position)
 
     everything = frozenset(range(len(findings)))
-    take(sorted(everything), _own_row)
+    take(sorted(everything), own_rows)
     take(sorted(earlier - accepted), alternates)
     take(sorted(everything - earlier - accepted), alternates)
     return frozenset(accepted)
@@ -593,7 +594,7 @@ def within_budget(
     alternates: Callable[[Diagnostic], Iterable[str]] | None = None,
 ) -> tuple[Diagnostic, ...]:
     findings = tuple(diagnostics)
-    accepted = accepted_positions(findings, budget.counts, alternates=alternates or _own_row)
+    accepted = accepted_positions(findings, budget.counts, own_rows=_own_row, alternates=alternates or _own_row)
     return tuple(item for position, item in enumerate(findings) if position in accepted)
 
 

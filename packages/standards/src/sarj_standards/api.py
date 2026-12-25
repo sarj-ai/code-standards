@@ -1105,13 +1105,14 @@ def _without_baselined_diagnostics(
     findings = _acceptable_findings(report, changed_scope)
     earlier = _positions_at_base(findings, existing)
 
-    def alternates(diagnostic: Diagnostic) -> Iterator[str]:
-        yield from baseline_alternates(diagnostic)
+    def own_rows(diagnostic: Diagnostic) -> Iterator[str]:
+        if diagnostic.fingerprint is not None:
+            yield diagnostic.fingerprint
         if compatibility is not None and (row := compatibility.resolve(diagnostic)) is not None:
             yield row
 
     accepted = earlier | diagnostic_baseline.accepted_positions(
-        findings, counts, earlier=earlier, alternates=alternates
+        findings, counts, earlier=earlier, own_rows=own_rows, alternates=baseline_alternates
     )
     hidden = Counter(id(findings[position]) for position in accepted)
 
