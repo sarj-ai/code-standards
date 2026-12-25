@@ -2,6 +2,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from enum import StrEnum
 import re
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
 
 from sarj_iac_lint._hcl import (
@@ -43,6 +44,7 @@ _SOURCE_READS = frozenset(
     }
 )
 _TARGETS: Final[Mapping[str, str]] = {"variable": "variables.tf", "output": "outputs.tf"}
+_NOTHING_HELD: Final[Mapping[Path, Collection[int]]] = MappingProxyType({})
 _SECTION_LINE = re.compile(r"([^\w\s])\1{2,}|[\u2500-\u257f]{2,}|^\W*[-=~*_]{2,}\W*$", re.MULTILINE)
 _TEMPLATE_READ = re.compile(rf"\b(?:{'|'.join(sorted(_SOURCE_READS))}|provider)\b")
 
@@ -70,6 +72,7 @@ class _Source:
     path: Path
     text: str
     blocks: tuple[Block, ...]
+    held: Collection[int]
 
 
 class KeepReason(StrEnum):
@@ -81,6 +84,7 @@ class KeepReason(StrEnum):
     TARGET_SECTIONS = "{target} is generated or has comments that head a section, so its end may be the wrong place"
     SOURCE_SECTIONS = "{target} has comments that may cover several blocks; move it by hand"
     GUARDED = "it has a validation or condition, and this repository lists those by file"
+    OTHER_FINDING = "it has another finding, and the baseline may accept that one in this file only"
     LINE_ENDINGS = "the line endings differ between the files to change"
     SHARED_LINE = "it shares a line with something else"
     COMMENTED = "a comment above or below may be about it; move both by hand"
@@ -123,7 +127,11 @@ def consolidate_declarations(
 
 
 def plan_consolidation(
-    sources: Mapping[Path, str], *, selected: Collection[Path], keep_guards: bool = False
+    sources: Mapping[Path, str],
+    *,
+    selected: Collection[Path],
+    keep_guards: bool = False,
+    held: Mapping[Path, Collection[int]] = _NOTHING_HELD,
 ) -> Consolidation:
     modules: dict[Path, dict[Path, str]] = defaultdict(dict)
     for path, source in sources.items():
@@ -132,13 +140,19 @@ def plan_consolidation(
     kept: list[KeptDeclaration] = []
     with analysis_session(sources.values()):
         for module in modules.values():
-            plan = _module_plan(module, frozenset(selected), keep_guards=keep_guards)
+            plan = _module_plan(module, frozenset(selected), keep_guards=keep_guards, held=held)
             changed.update(plan.changes)
             kept.extend(plan.kept)
     return Consolidation(changed, tuple(kept))
 
 
-def _module_plan(sources: Mapping[Path, str], selected: frozenset[Path], *, keep_guards: bool) -> Consolidation:
+def _module_plan(
+    sources: Mapping[Path, str],
+    selected: frozenset[Path],
+    *,
+    keep_guards: bool,
+    held: Mapping[Path, Collection[int]],
+) -> Consolidation:
     misplaced = _misplaced_lines(sources, selected)
     if not misplaced:
         return Consolidation({}, ())
@@ -149,10 +163,14 @@ def _module_plan(sources: Mapping[Path, str], selected: frozenset[Path], *, keep
     if (reason := _module_refusal(parsed)) is not None:
         return Consolidation({}, _kept_module(parsed, misplaced, reason))
     newlines = _newlines(sources, parsed, misplaced)
-    targets = {path: _target_refusal(path, sources, selected, parsed, misplaced) for path in _target_paths(misplaced)}
+    targets = {path: _target_refusal(path, sources, selected, parsed, misplaced) for path in target_paths(misplaced)}
     plans = {
         path: _source_plan(
-            _Source(path, sources[path], parsed[path]), targets, newlines, lines, keep_guards=keep_guards
+            _Source(path, sources[path], parsed[path], held.get(path, ())),
+            targets,
+            newlines,
+            lines,
+            keep_guards=keep_guards,
         )
         for path, lines in misplaced.items()
     }
@@ -201,8 +219,18 @@ def _module_refusal(parsed: Mapping[Path, tuple[Block, ...]]) -> KeepReason | No
     return None
 
 
-def _target_paths(paths: Iterable[Path]) -> frozenset[Path]:
+def target_paths(paths: Iterable[Path]) -> frozenset[Path]:
     return frozenset(path.with_name(name) for path in paths for name in _TARGETS.values())
+
+
+def other_findings(sources: Mapping[Path, str]) -> dict[Path, frozenset[int]]:
+    from sarj_iac_lint.rules import REGISTRY  # ruff: ignore[import-outside-top-level] -- the registry imports a rule that uses this module.
+
+    rules = [rule() for name, rule in REGISTRY.items() if name != CanonicalTerraformDeclarations.id]
+    return {
+        path: frozenset(finding.line for rule in rules for finding in rule.check(path, source))
+        for path, source in sources.items()
+    }
 
 
 def _target_refusal(
@@ -280,8 +308,8 @@ def _source_plan(
         named = target
         if gaps is None or not _stands_alone(source.text, block, source.blocks):
             reason = KeepReason.SHARED_LINE
-        elif keep_guards and block.blocks:
-            reason = KeepReason.GUARDED
+        elif (reason := _tied_to_file(source, block, keep_guards=keep_guards)) is not None:
+            named = source.path
         elif block.line in commented:
             reason = KeepReason.COMMENTED
         elif (reason := targets.get(source.path)) is not None:
@@ -294,6 +322,13 @@ def _source_plan(
         else:
             kept.append(KeptDeclaration(source.path, _name(block), reason, named.name))
     return _SourcePlan(tuple(moves), tuple(kept))
+
+
+def _tied_to_file(source: _Source, block: Block, *, keep_guards: bool) -> KeepReason | None:
+    if keep_guards and block.blocks:
+        return KeepReason.GUARDED
+    held = any(line in source.held for line in range(block.line, block.end_line + 1))
+    return KeepReason.OTHER_FINDING if held else None
 
 
 def _commented(blocks: Sequence[Block], gaps: Sequence[_Gap], misplaced: Collection[int]) -> frozenset[int]:
@@ -449,7 +484,7 @@ def _newlines(
     misplaced: Mapping[Path, Collection[int]],
 ) -> dict[Path, str]:
     newlines: dict[Path, str] = {}
-    for target in _target_paths(misplaced):
+    for target in target_paths(misplaced):
         givers = [
             sources[path]
             for path, lines in misplaced.items()

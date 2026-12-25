@@ -129,6 +129,31 @@ def test_baseline_fix_names_a_refused_module_and_fixes_the_rest(
     assert [name for name, source in sources.items() if (git_root / name).read_bytes() != source] == ["plain/main.tf"]
 
 
+def test_baseline_fix_moves_accepted_declarations_without_other_accepted_findings(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rule = "iac:canonical-terraform-declarations"
+    zone = 'variable "zone" {\n  type = string\n}\n'
+    held = 'variable "name" {\n  # A note\n  type = string\n}\n'
+    (git_root / "app").mkdir()
+    (git_root / "app/main.tf").write_text(f"{held}\n{zone}")
+    (git_root / "app/variables.tf").write_text("")
+    initial = api.Standards(git_root).analyze(
+        ["app"], mode=api.AnalysisMode.RAW, rules=[rule, "iac:no-terraform-comments"]
+    )
+    ledger = git_root / "diagnostic-baseline.json"
+    ledger.write_text(_policy_baseline(initial.diagnostics), encoding="utf-8")
+    (git_root / MANIFEST_NAME).write_text(_manifest(ledger.name).render(), encoding="utf-8")
+
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", rule, "app"]) == 0
+
+    output = capsys.readouterr()
+    assert "Fixed 2 file(s) and removed 1 accepted diagnostic(s)." in output.out
+    assert "not moved (SARJ224): app/main.tf: variable name: it has another finding" in output.err
+    moved = {"main.tf": held.encode(), "variables.tf": zone.encode()}
+    assert {path.name: path.read_bytes() for path in (git_root / "app").iterdir()} == moved
+
+
 def test_baseline_fix_limits_edits_and_pruning(baselined_fix_workspace: Path) -> None:
     root = baselined_fix_workspace
     ledger = root / "diagnostic-baseline.json"

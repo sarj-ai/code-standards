@@ -34,6 +34,7 @@ REFUSED_MODULE: Final = (
     "its .tf files read other files, run a provisioner or use an external data source, so an edit to them could "
     "change the plan; review and fix them by hand"
 )
+_DECLARATION_CODE: Final = "SARJ224"
 
 
 class _Rule(Protocol):
@@ -106,6 +107,7 @@ class BaselineFixResult:
     files: int
     removed: int
     refused_modules: tuple[Path, ...] = ()
+    kept_declarations: tuple[KeptDeclaration, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -354,7 +356,7 @@ def fix_baselined(
     plan = _baselined_plan(Policy.from_manifest(root, adopted), paths, ledger=ledger, selector=selector, source=source)
     transaction.assert_expected(root, ledger, original_ledger)
     if not plan.changes:
-        return BaselineFixResult(0, 0, plan.refused_modules)
+        return BaselineFixResult(0, 0, plan.refused_modules, plan.kept_declarations)
 
     changed = [str(change.path) for change in plan.changes]
     before = _rule_counts(root, changed, analyze(changed), selector=selector, source=source)
@@ -375,7 +377,7 @@ def fix_baselined(
         pruned = baseline.prune_resolved(ledger, remaining)
         if pruned.removed:
             mutation.write_text(ledger, pruned.contents)
-    return BaselineFixResult(len(changed), pruned.removed, plan.refused_modules)
+    return BaselineFixResult(len(changed), pruned.removed, plan.refused_modules, plan.kept_declarations)
 
 
 def _baselined_plan(policy: Policy, paths: Sequence[str], *, ledger: Path, selector: str, source: str) -> _FixPlan:
@@ -391,9 +393,16 @@ def _baselined_plan(policy: Policy, paths: Sequence[str], *, ledger: Path, selec
         ledger, selectors=frozenset({f"{source}:{rule}", f"{source}:{engine.codes[rule]}"})
     )
     candidates = [path for path in engine.paths if policy.relative(path) in historical]
+    if engine.codes[rule] == _DECLARATION_CODE:
+        from sarj_iac_lint.declaration_fixes import target_paths  # ruff: ignore[import-outside-top-level] -- only a declaration move also edits files without the finding.
+
+        wanted = target_paths(map(Path, candidates)) | set(map(Path, candidates))
+        candidates = [path for path in engine.paths if Path(path) in wanted]
     other_rules = frozenset(f"{namespace}:{name}" for name in engine.codes if name != rule)
     scoped = replace(policy, excluded_rules=policy.excluded_rules | other_rules)
-    return _plan(policy.root, scoped, runner.group_paths(candidates, policy=scoped), staged=False, terraform=False)
+    return _plan(
+        policy.root, scoped, runner.group_paths(candidates, policy=scoped), staged=False, terraform=False, accepted=True
+    )
 
 
 def _rule_counts(
@@ -445,7 +454,15 @@ def _applied_plan(
         raise
 
 
-def _plan(root: Path, policy: Policy, grouped: runner.GroupedPaths, *, staged: bool, terraform: bool) -> _FixPlan:
+def _plan(
+    root: Path,
+    policy: Policy,
+    grouped: runner.GroupedPaths,
+    *,
+    staged: bool,
+    terraform: bool,
+    accepted: bool = False,
+) -> _FixPlan:
     guarded = _guarded_repository(root, staged=staged) if grouped.iac else False
     module = _declaration_inputs(root, grouped.iac, policy=policy, staged=staged, terraform=terraform)
     if module.inputs:
@@ -459,7 +476,7 @@ def _plan(root: Path, policy: Policy, grouped: runner.GroupedPaths, *, staged: b
     kept: tuple[KeptDeclaration, ...] = ()
     if module.inputs:
         refused = _refuse_observed_sources(changes, module.inputs)
-        kept = _project_changes(changes, module.inputs, policy=policy, guarded=guarded)
+        kept = _project_changes(changes, module.inputs, policy=policy, guarded=guarded, accepted=accepted)
         if terraform:
             refused |= _format_terraform(changes, module.inputs, policy=policy)
     module = _environment_input_changes(root, changes, module, policy=policy, staged=staged)
@@ -596,9 +613,9 @@ def _refuse_observed_sources(changes: dict[Path, _Change], inputs: Mapping[Path,
 
 
 def _project_changes(
-    changes: dict[Path, _Change], inputs: Mapping[Path, bytes], *, policy: Policy, guarded: bool
+    changes: dict[Path, _Change], inputs: Mapping[Path, bytes], *, policy: Policy, guarded: bool, accepted: bool
 ) -> tuple[KeptDeclaration, ...]:
-    from sarj_iac_lint.declaration_fixes import plan_consolidation  # ruff: ignore[import-outside-top-level] -- only selected Terraform project fixes need module facts.
+    from sarj_iac_lint.declaration_fixes import other_findings, plan_consolidation  # ruff: ignore[import-outside-top-level] -- only selected Terraform project fixes need module facts.
 
     sources = {path: raw.decode(_encoding(path, raw)) for path, raw in inputs.items()}
     for path, change in changes.items():
@@ -609,7 +626,8 @@ def _project_changes(
             raise OSError(message)
         sources[path] = change.replacement.decode(_encoding(path, change.original))
     selected = tuple(path for path in changes if path in sources and _allows_declaration_fix(policy, path))
-    plan = plan_consolidation(sources, selected=selected, keep_guards=guarded)
+    held = other_findings({path: sources[path] for path in selected}) if accepted else {}
+    plan = plan_consolidation(sources, selected=selected, keep_guards=guarded, held=held)
     for path, source in plan.changes.items():
         original = changes[path].original
         changes[path] = _Change(path, original, source.encode(_encoding(path, original)))
@@ -691,7 +709,7 @@ def _requires_module_proof(path: Path, *, policy: Policy) -> bool:
 def _allows_declaration_fix(policy: Policy, path: Path) -> bool:
     return policy.allows_path(path) and policy.allows_rule(
         Diagnostic(
-            "SARJ224",
+            _DECLARATION_CODE,
             "",
             Severity.INFO,
             "sarj-iac-lint",
