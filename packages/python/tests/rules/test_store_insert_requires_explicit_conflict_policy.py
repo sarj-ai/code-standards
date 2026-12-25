@@ -241,16 +241,126 @@ def test_static_value_braces_are_not_dynamic_sql_identifiers() -> None:
     assert len(StoreInsertRequiresExplicitConflictPolicy().check(P, source)) == 1
 
 
-def test_python_unique_violation_handler_does_not_replace_exact_exception() -> None:
-    source = _source("INSERT INTO item(id) VALUES(%s)")
-    source = source.replace(
-        "        await self.cursor.execute",
-        "        try:\n            await self.cursor.execute",
-    )
-    source += "        except UniqueViolation:\n            return\n"
-    findings = StoreInsertRequiresExplicitConflictPolicy().check(P, source)
-    assert len(findings) == 1
-    assert findings[0].severity.value == "warning"
+_EXECUTE = "        await self.cursor.execute"
+_IN_TRY = _source("INSERT INTO item(id) VALUES(%s)").replace(
+    _EXECUTE, "        try:\n            await self.cursor.execute"
+)
+
+
+@pytest.mark.parametrize(
+    ("imports", "caught"),
+    [
+        ("from psycopg.errors import UniqueViolation", "UniqueViolation"),
+        ("from psycopg.errors import UniqueViolation as Taken", "Taken as error"),
+        ("from psycopg import errors as psycopg_errors", "psycopg_errors.UniqueViolation"),
+        ("import psycopg", "psycopg.errors.UniqueViolation"),
+        ("from psycopg.errors import ForeignKeyViolation, UniqueViolation", "(ForeignKeyViolation, UniqueViolation)"),
+    ],
+)
+def test_unique_violation_handler_around_the_write_is_a_duplicate_policy(imports: str, caught: str) -> None:
+    source = f"{imports}\n{_IN_TRY}        except {caught}:\n            return\n"
+    assert StoreInsertRequiresExplicitConflictPolicy().check(P, source) == []
+
+
+@pytest.mark.parametrize(
+    ("imports", "handlers"),
+    [
+        ("", "        except UniqueViolation:\n            return\n"),
+        ("from app.errors import UniqueViolation", "        except UniqueViolation:\n            return\n"),
+        ("from psycopg.errors import IntegrityError", "        except IntegrityError:\n            return\n"),
+        ("from psycopg.errors import ForeignKeyViolation", "        except ForeignKeyViolation:\n            return\n"),
+        ("", "        except Exception:\n            return\n"),
+        ("", "        finally:\n            pass\n"),
+    ],
+)
+def test_other_handlers_do_not_declare_a_duplicate_policy(imports: str, handlers: str) -> None:
+    assert len(StoreInsertRequiresExplicitConflictPolicy().check(P, f"{imports}\n{_IN_TRY}{handlers}")) == 1
+
+
+def test_an_insert_inside_the_handler_is_outside_its_protection() -> None:
+    source = """from psycopg import AsyncCursor
+from psycopg.errors import UniqueViolation
+class ItemStore:
+    def __init__(self, cursor: AsyncCursor):
+        self.cursor = cursor
+    async def insert(self):
+        try:
+            await self.cursor.execute('SELECT 1')
+        except UniqueViolation:
+            await self.cursor.execute('INSERT INTO item(id) VALUES(%s)', (1,))
+        else:
+            await self.cursor.execute('INSERT INTO item(id) VALUES(%s)', (2,))
+"""
+    assert [finding.line for finding in StoreInsertRequiresExplicitConflictPolicy().check(P, source)] == [10, 12]
+
+
+_MANAGED = """from contextlib import asynccontextmanager, suppress
+from psycopg import AsyncCursor
+from psycopg.errors import UniqueViolation
+@asynccontextmanager
+async def explained():
+    try:
+        yield
+    except UniqueViolation as error:
+        raise ItemExistsError from error
+@asynccontextmanager
+async def unexplained():
+    try:
+        pass
+    except UniqueViolation:
+        pass
+    yield
+@asynccontextmanager
+async def recursive():
+    async with recursive():
+        yield
+async def undecorated():
+    try:
+        yield
+    except UniqueViolation:
+        pass
+class ItemStore:
+    def __init__(self, cursor: AsyncCursor):
+        self.cursor = cursor
+    async def insert(self, opened):
+        MANAGER:
+            await self.cursor.execute('INSERT INTO item(id) VALUES(%s)', (1,))
+"""
+
+
+def test_a_context_manager_declares_the_policy_only_when_it_catches_the_violation(subtests: pytest.Subtests) -> None:
+    for manager, expected in [
+        ("async with explained()", 0),
+        ("async with explained(), opened", 0),
+        ("with suppress(UniqueViolation)", 0),
+        ("async with unexplained()", 1),
+        ("async with recursive()", 1),
+        ("async with undecorated()", 1),
+        ("async with imported()", 1),
+        ("async with opened", 1),
+        ("with suppress(ValueError)", 1),
+    ]:
+        with subtests.test(manager=manager, expected=expected):
+            findings = StoreInsertRequiresExplicitConflictPolicy().check(P, _MANAGED.replace("MANAGER", manager))
+            assert len(findings) == expected
+
+
+def test_a_shared_query_stays_a_finding_when_one_execution_is_unhandled() -> None:
+    source = """from psycopg import AsyncCursor
+from psycopg.errors import UniqueViolation
+QUERY = 'INSERT INTO item(id) VALUES(%s)'
+class ItemStore:
+    def __init__(self, cursor: AsyncCursor):
+        self.cursor = cursor
+    async def handled(self):
+        try:
+            await self.cursor.execute(QUERY, (1,))
+        except UniqueViolation:
+            return
+    async def unhandled(self):
+        await self.cursor.execute(QUERY, (2,))
+"""
+    assert [finding.line for finding in StoreInsertRequiresExplicitConflictPolicy().check(P, source)] == [3]
 
 
 def _source_with_returning_composition(query: str) -> str:
@@ -278,9 +388,8 @@ def test_unresolved_insert_returning_fields_cannot_supply_conflict_policy(query:
     assert findings[0].severity.value == "warning"
 
 
-@pytest.mark.parametrize(
-    "query",
-    [
+def test_returning_fields_do_not_resolve_other_insert_policy_ambiguity(subtests: pytest.Subtests) -> None:
+    for query in [
         "INSERT INTO item(id) VALUES(%s) {suffix} RETURNING {fields}",
         "INSERT INTO {target}(id) VALUES(%s) RETURNING {fields}",
         "INSERT INTO item(id) VALUES({value}) RETURNING {fields}",
@@ -295,10 +404,9 @@ def test_unresolved_insert_returning_fields_cannot_supply_conflict_policy(query:
         ),
         "INSERT INTO item(id) VALUES(%s) ON CONFLICT DO NOTHING RETURNING {fields}",
         "INSERT INTO item(id) VALUES(%s) RETURNING (",
-    ],
-)
-def test_returning_fields_do_not_resolve_other_insert_policy_ambiguity(query: str) -> None:
-    assert StoreInsertRequiresExplicitConflictPolicy().check(P, _source_with_returning_composition(query)) == []
+    ]:
+        with subtests.test(query=query):
+            assert StoreInsertRequiresExplicitConflictPolicy().check(P, _source_with_returning_composition(query)) == []
 
 
 def test_nested_insert_returning_fields_use_the_nested_insert_boundary() -> None:
