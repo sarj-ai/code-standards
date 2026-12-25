@@ -27796,7 +27796,7 @@
       "optionsSchemaSource": null
     },
     "python:no-match-for-early-return": {
-      "sourceSha256": "a3316bb9c491d0daeab3ec9753330c10d37eaa77e99f7d52be808de3980c2e01",
+      "sourceSha256": "b8e0c0f981e77981f9d48278c5b5570657ec2bc9e9767a17328ad4c2f11f86ff",
       "examples": [
         {
           "expectedCount": 1,
