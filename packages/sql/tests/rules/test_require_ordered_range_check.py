@@ -168,6 +168,11 @@ _ADD_CHECK = (
             1,
         ),
         ((f"SELECT 1;\n-- migrate:down\n{_ADD_CHECK}",), 1),
+        (("-- +goose Up\nSELECT 1;\n-- +goose Down\nALTER TABLE session DROP COLUMN ended_at;",), 1),
+        (
+            (f"-- +goose Up\n{_ADD_CHECK}\n-- +goose Down\nALTER TABLE session DROP CONSTRAINT session_order;",),
+            0,
+        ),
         ((_ADD_CHECK.replace("TABLE session", "TABLE other"),), 1),
         (("ALTER TABLE session ADD CHECK (ended_at <= started_at);",), 1),
         (("ALTER TABLE session ADD CHECK (NOT (ended_at >= started_at));",), 1),
@@ -184,3 +189,24 @@ def test_reads_later_migrations(tmp_path: Path, later: tuple[str, ...], expected
         (migrations / f"{index:03}_session.sql").write_text(f"-- migrate:up\n{source}\n", encoding="utf-8")
 
     assert len(RequireOrderedRangeCheck().check(path, path.read_text(encoding="utf-8"))) == expected
+
+
+def test_ignores_the_rollback_of_the_same_goose_file() -> None:
+    source = (
+        "-- +goose Up\nCREATE TABLE session (id UUID PRIMARY KEY, started_at TIMESTAMPTZ, ended_at TIMESTAMPTZ);\n"
+        "-- +goose Down\nDROP TABLE session;\n"
+    )
+    assert len(RequireOrderedRangeCheck().check(_PATH, source)) == 1
+
+
+def test_ignores_a_rollback_file_beside_each_migration(tmp_path: Path) -> None:
+    path = tmp_path / "migrations" / "001_session" / "up.sql"
+    rollback = tmp_path / "migrations" / "002_note" / "down.sql"
+    for file, source in (
+        (path, "CREATE TABLE session (id UUID PRIMARY KEY, started_at TIMESTAMPTZ, ended_at TIMESTAMPTZ);"),
+        (rollback, "DROP TABLE session;"),
+    ):
+        file.parent.mkdir(parents=True)
+        file.write_text(source, encoding="utf-8")
+
+    assert len(RequireOrderedRangeCheck().check(path, path.read_text(encoding="utf-8"))) == 1

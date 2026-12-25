@@ -30,6 +30,8 @@ if TYPE_CHECKING:
 
 _ALTER = re.compile(r"\bALTER\s+TABLE\b", re.IGNORECASE)
 _DROP = re.compile(r"\bDROP\s+TABLE\b", re.IGNORECASE)
+_OTHER_DOWN_SECTION = re.compile(r"^[ \t]*--[ \t]*\+(?:goose|migrate)\s+down\b", re.IGNORECASE | re.MULTILINE)
+_DOWN_FILE = re.compile(r"(?:^|\.)down\.sql$", re.IGNORECASE)
 _MAX_LATER_FILES = 2_000
 _MAX_FILE_BYTES = 1_000_000
 
@@ -122,6 +124,8 @@ def _later_history(
 
 @lru_cache(maxsize=_MAX_LATER_FILES)
 def _table_statements(source: str) -> tuple[_TableStatement, ...]:
+    if (down := _OTHER_DOWN_SECTION.search(source)) is not None:
+        source = source[: down.start()]
     statements = [
         _TableStatement(start, tokens if table_actions(tokens) is not None else embedded_alter_tokens(tokens))
         for start, tokens in up_statements(source, _ALTER, mask_dollar_literals=False)
@@ -138,7 +142,7 @@ def _later_sources(path: Path) -> Iterator[str]:
         (order, candidate)
         for candidate in root.rglob("*.sql")
         if (order := natural_order(candidate.relative_to(root).as_posix())) > position
-        and not candidate.name.casefold().endswith(".down.sql")
+        and _DOWN_FILE.search(candidate.name) is None
     )
     for _, candidate in later[:_MAX_LATER_FILES]:
         try:

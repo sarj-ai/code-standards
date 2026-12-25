@@ -71,7 +71,8 @@ class RequireOrderedRangeCheck(Rule):
             (
                 "Later migrations under the same migrations directory satisfy it when they leave a CHECK that compares the "
                 "two columns directly, such as ended_at >= started_at, or drop a column or the table. Table renames and "
-                "SET SCHEMA are followed; column and constraint renames, dynamic SQL and files over 1 MB are not."
+                "SET SCHEMA are followed; column and constraint renames, a dropped column added again, dynamic SQL and files "
+                "over 1 MB are not. Whether the rest of the condition weakens the comparison is not verified."
             ),
         ),
         examples={
