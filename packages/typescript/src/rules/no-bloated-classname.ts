@@ -128,8 +128,7 @@ function isFalsyLiteralValue(
 ): boolean {
   return (
     value === false ||
-    value === null ||
-    value === undefined ||
+    value == null ||
     value === "" ||
     value === 0 ||
     value === 0n

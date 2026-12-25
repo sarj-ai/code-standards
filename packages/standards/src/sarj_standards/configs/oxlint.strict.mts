@@ -1047,6 +1047,7 @@ const RULES = {
   "@sarj/no-mutating-container-transform": "error",
   "@sarj/no-mutating-input-with-result": "warn",
   "@sarj/no-negative-only-http-status-assertion": "error",
+  "@sarj/no-null-and-undefined-comparison": "warn",
   "@sarj/no-nullable-dependency-fallback": "error",
   "@sarj/no-numeric-search-param-coercion": "warn",
   "@sarj/no-offset-pagination": "error",

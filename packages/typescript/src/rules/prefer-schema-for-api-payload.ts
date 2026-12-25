@@ -346,7 +346,7 @@ const isDirectLocalFileRead = (node: Node | null | undefined): boolean => {
 const isLocalFileRead = (node: Node | null | undefined): boolean => {
   let found = false;
   const visit = (current: Node | null | undefined): void => {
-    if (found || current === null || current === undefined) return;
+    if (found || current == null) return;
     if (isDirectLocalFileRead(current)) {
       found = true;
       return;

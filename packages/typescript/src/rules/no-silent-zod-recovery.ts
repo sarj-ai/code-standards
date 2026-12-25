@@ -64,7 +64,7 @@ function isRowSafeParseCall(node: Node, paramName: string, source: Readonly<Sour
 }
 
 function isEmptyArray(input: Node | null | undefined): boolean {
-  if (input === null || input === undefined) return false;
+  if (input == null) return false;
   const node = unwrapExpression(input);
   return node.type === "ArrayExpression" && node.elements.length === 0;
 }

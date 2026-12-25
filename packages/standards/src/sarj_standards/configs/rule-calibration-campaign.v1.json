@@ -6688,6 +6688,14 @@
       "state": "pending",
       "evidence": "Run on every tracked Python file of three consumer repositories: 83 findings (79, 3 and 1), all read: each match has one plain class arm (or OR of plain class arms) with no subpatterns or capture, and either no fallback or `case _: pass`. No false positive; zero overlap or conflict with SARJ080 or SARJ615 after applying all 83 suggestions, and a second pass finds 0. Two blind readers in opposite randomized order compared 30 production rewrites and unanimously preferred `if isinstance(...)` on 30 of 30. Eight findings in this repository are cleaned in the same change.",
       "outcome": "Introduce at WARNING with a suggested edit. Evaluate error promotion after consumers are clean."
+    },
+    {
+      "task": "rule-audit/typescript/no-null-and-undefined-comparison",
+      "family": "typescript",
+      "ruleId": "no-null-and-undefined-comparison",
+      "state": "pending",
+      "evidence": "Run on every tracked TypeScript and JavaScript file of three consumer repositories: 88 findings (70, 8 and 10), all read: each compares the same plain local identifier strictly to both null and undefined in an adjacent || or && pair. An independent syntax scanner finds 82 of them (the other 6 are additional pairs inside multi-term chains or .mjs files). Zero false positives; member accesses, shadowed undefined bindings, and document.all/HTMLAllCollection values stay silent. Applying the autofixer across all 88 consumer sites plus 54 sites in this repository leaves 0 findings and is idempotent on a second pass.",
+      "outcome": "Introduce at WARNING with a safe autofix for local bindings. Evaluate error promotion after consumers and this repository are clean."
     }
   ]
 }

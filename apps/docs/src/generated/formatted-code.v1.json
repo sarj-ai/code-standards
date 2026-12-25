@@ -9504,6 +9504,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-null-and-undefined-comparison": {
+      "sourceSha256": "5accfc1eabb781c0df1a6f1d02e9919f70aedbf54ec7bc9e726912ee0fc1b0d9",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/format.ts",
+              "source": "export function formatCount(count: number | null | undefined): string {\n  if (count == null) return \"—\";\n  return String(count);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/format.ts",
+          "id": "loose-null-check",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use == null and != null for nullish checks"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/format.ts",
+              "source": "export function formatCount(count: number | null | undefined): string {\n  if (count === null || count === undefined) return \"—\";\n  return String(count);\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/format.ts",
+              "source": "export function formatCount(count: number | null | undefined): string {\n  if (count == null) return \"—\";\n  return String(count);\n}\n"
+            }
+          ],
+          "focusPath": "src/format.ts",
+          "id": "redundant-null-and-undefined-check",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Replace strict null and undefined checks with == null"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-nullable-dependency-fallback": {
       "sourceSha256": "912cdaa6ca8bc8173f411bdf7afc73ff497c16ebff3d235bc9c3888a7ff68139",
       "examples": [

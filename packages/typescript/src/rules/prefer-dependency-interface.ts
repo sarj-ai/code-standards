@@ -41,7 +41,7 @@ function retainedDependency(node: ESTree.TSParameterProperty): RetainedDependenc
   if (!node.readonly || node.accessibility !== "private" || node.decorators.length !== 0 || parameter.type !== "Identifier") return null;
   const annotation = parameter.typeAnnotation;
   const reference = annotation?.typeAnnotation;
-  if (annotation === null || annotation === undefined || reference?.type !== "TSTypeReference" || reference.typeName.type !== "Identifier") return null;
+  if (annotation == null || reference?.type !== "TSTypeReference" || reference.typeName.type !== "Identifier") return null;
   const owner = emptyConstructorOwner(node);
   return owner === null ? null : { owner, name: parameter.name, annotation, typeName: reference.typeName };
 }

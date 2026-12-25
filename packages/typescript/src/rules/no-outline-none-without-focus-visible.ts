@@ -305,7 +305,7 @@ function staticAttributeString(node: ESTree.JSXOpeningElement, name: string): st
 
 function hasAncestorFocusWithinIndicator(openingElement: ESTree.JSXOpeningElement): boolean {
   let current: Node | null | undefined = openingElement.parent?.parent;
-  while (current !== null && current !== undefined) {
+  while (current != null) {
     if (
       current.type === "FunctionDeclaration" ||
       current.type === "FunctionExpression" ||

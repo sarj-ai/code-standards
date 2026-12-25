@@ -57,7 +57,7 @@ function resolveNode(
   node: Node | null | undefined,
   context: Ctx,
 ): Node | null {
-  if (node === null || node === undefined) return null;
+  if (node == null) return null;
   node = unwrapExpression(node);
   if (node.type !== "Identifier") return node;
 

@@ -92,7 +92,7 @@ function singleStaticArgument(node: ESTree.CallExpression): Node | null {
   if (isStaticStringNode(unwrapped)) return unwrapped;
   if (unwrapped.type === "ArrayExpression" && unwrapped.elements.length === 1) {
     const [element] = unwrapped.elements;
-    if (element !== null && element !== undefined && element.type !== "SpreadElement") {
+    if (element != null && element.type !== "SpreadElement") {
       const inner = unwrapExpression(element);
       if (isStaticStringNode(inner)) return inner;
     }

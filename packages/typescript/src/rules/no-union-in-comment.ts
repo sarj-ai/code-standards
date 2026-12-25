@@ -28,7 +28,7 @@ const LITERAL_G = new RegExp(LITERAL, "g");
 
 /** True when a type annotation is an unconstrained `string` after all. */
 function isBareString(node: ESTree.TSType | null | undefined): boolean {
-  if (node === undefined || node === null) return false;
+  if (node == null) return false;
   switch (node.type) {
     case "TSStringKeyword":
       return true;

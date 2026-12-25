@@ -204,10 +204,8 @@ function exportedReads(
     return false;
   const [first, second, nil] = node.elements;
   if (
-    first === null ||
-    first === undefined ||
-    second === null ||
-    second === undefined ||
+    first == null ||
+    second == null ||
     !providerRead(sourceCode, first, native) ||
     !providerRead(sourceCode, second, legacy)
   )

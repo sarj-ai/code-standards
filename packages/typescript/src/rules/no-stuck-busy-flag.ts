@@ -28,7 +28,7 @@ function contains(node: Node, found: (child: Node) => boolean, intoFunctions = f
 }
 
 function resets(node: Node | null | undefined, setter: string): boolean {
-  return node !== null && node !== undefined && contains(node, (child) => flagWrite(child, setter) === false);
+  return node != null && contains(node, (child) => flagWrite(child, setter) === false);
 }
 
 function rethrows(handler: ESTree.CatchClause | null): boolean {
@@ -75,7 +75,7 @@ function settlingFunction(call: ESTree.CallExpression, context: Context): boolea
   const definition = findVariable(context.sourceCode.getScope(call), call.callee.name)?.defs[0]?.node;
   const body = definition?.type === "FunctionDeclaration" ? definition.body
     : definition?.type === "VariableDeclarator" ? definition.init : null;
-  return body !== null && body !== undefined &&
+  return body != null &&
     contains(body, (child) => child.type === "TryStatement" && !rethrows(child.handler), true);
 }
 

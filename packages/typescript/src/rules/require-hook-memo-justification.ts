@@ -203,7 +203,7 @@ export default defineRule({
       const variable = findVariable(sourceCode.getScope(name), name.name);
       const definition = variable?.defs[0];
       const init = definition?.node.type === "VariableDeclarator" ? definition.node.init : null;
-      if (init !== null && init !== undefined) {
+      if (init != null) {
         const value = unwrapExpression(init);
         if (value.type === "CallExpression" && isImportedCall(sourceCode, value, MEMO_WRAPPERS, REACT_MODULES)) return true;
       }

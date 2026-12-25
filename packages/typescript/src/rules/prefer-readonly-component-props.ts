@@ -515,7 +515,7 @@ function hasInspectableType(typeNode: ESTree.TSType | undefined): boolean {
 }
 
 function containsJsx(node: Node | null | undefined, visitorKeys: VisitorKeys): boolean {
-  if (node === null || node === undefined) return false;
+  if (node == null) return false;
   if (node.type === "JSXElement" || node.type === "JSXFragment") return true;
   return forEachAstChild(node, visitorKeys, (child) => containsJsx(child, visitorKeys));
 }

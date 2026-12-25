@@ -99,7 +99,7 @@ export default defineRule({
         if (resolved === variable) return true;
         const definition = depth < 3 && resolved?.defs.length === 1 ? resolved.defs[0] : undefined;
         const init = definition?.node.type === "VariableDeclarator" ? definition.node.init : null;
-        return init !== null && init !== undefined && readsVariableWithin(init, variable, depth + 1);
+        return init != null && readsVariableWithin(init, variable, depth + 1);
       }
       return forEachOwnAstChild(node, (child) => readsVariableWithin(child, variable, depth));
     }

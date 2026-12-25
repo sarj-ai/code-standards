@@ -78,7 +78,7 @@ export function visitClassExpression(
   onFragment: (value: string, fragmentNode: Node) => void,
   objectKeys = false,
 ): void {
-  if (node === null || node === undefined) return;
+  if (node == null) return;
   switch (node.type) {
     case "Literal":
       if (typeof node.value === "string") onFragment(node.value, node);
@@ -194,8 +194,7 @@ function isFalsyLiteralValue(
 ): boolean {
   return (
     value === false ||
-    value === null ||
-    value === undefined ||
+    value == null ||
     value === "" ||
     value === 0 ||
     value === 0n
