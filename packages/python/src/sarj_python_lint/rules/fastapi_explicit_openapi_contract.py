@@ -9,6 +9,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, NamedTuple, override
 
 from sarj_python_lint.rule_base import (
+    AutofixPolicy,
     Diagnostic,
     DiagnosticSubject,
     ExampleOutcome,
@@ -25,7 +26,9 @@ from sarj_python_lint.rules._fastapi import (
     SCHEMA_MARKERS,
     FastapiIndex,
     Route,
+    path_parameters,
 )
+from sarj_python_lint.rules._fastapi_parameter_fix import ParameterFixes
 from sarj_python_lint.rules._fixed_record import builds_fixed_record
 from sarj_python_lint.rules._paths import is_test_path
 
@@ -35,7 +38,7 @@ _HTTP_STATUS_CLASS_WIDTH = 100
 
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
-    from sarj_python_lint.rule_base import DiagnosticSeverity
+    from sarj_python_lint.rule_base import DiagnosticSeverity, Fix
 
 
 class _FunctionParameter(NamedTuple):
@@ -43,7 +46,6 @@ class _FunctionParameter(NamedTuple):
     default: ast.expr | None
 
 
-_PATH_PARAMETER_RE = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)(?::[^}]+)?\}")
 _STATUS_RE = re.compile(r"HTTP_(\d{3})_[A-Z0-9_]+")
 _RAW_MAPPINGS = frozenset({"dict", "Dict", "Mapping", "MutableMapping"})
 _CONTAINERS = frozenset({"list", "List", "set", "Set", "tuple", "Tuple", "Sequence"})
@@ -75,6 +77,28 @@ async def get_onboarding_scenario_id(request: Request) -> OnboardingScenarioResp
         raise HTTPException(status_code=400, detail="No organization")
     return OnboardingScenarioResponse(scenario_id=None)
 """
+_PARAMETER_EXAMPLE = """\
+from typing import Annotated
+
+from fastapi import APIRouter, Header
+
+router = APIRouter()
+
+
+@router.get("/calls/{call_id}", status_code=200)
+async def read_call(call_id: str, locale: str | None = Header(default=None, max_length=8)) -> CallResponse: ...
+"""
+_FIXED_PARAMETER_EXAMPLE = """\
+from typing import Annotated
+
+from fastapi import APIRouter, Header, Path
+
+router = APIRouter()
+
+
+@router.get("/calls/{call_id}", status_code=200)
+async def read_call(call_id: Annotated[str, Path()], locale: Annotated[str | None, Header(max_length=8)] = None) -> CallResponse: ...
+"""
 _CONVERTER_PATTERNS = MappingProxyType(
     {
         "str": r"[^/]+",
@@ -92,6 +116,7 @@ class _Finding:
     message: str
     subject: DiagnosticSubject | None = None
     severity: DiagnosticSeverity = Severity.WARNING
+    fixes: tuple[Fix, ...] = ()
 
 
 class FastapiExplicitOpenapiContract(Rule):
@@ -110,6 +135,7 @@ class FastapiExplicitOpenapiContract(Rule):
         ),
         category=RuleCategory.CORRECTNESS,
         aliases=("fastapi-openapi-contract",),
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             "Hidden routes, WebSocket handlers, tests, generated files, documentation-source examples, and unrelated decorators are excluded.",
             "Dynamic response mappings are accepted when their contents cannot be resolved statically.",
@@ -123,6 +149,13 @@ class FastapiExplicitOpenapiContract(Rule):
                 "control flow are accepted when a closed response shape cannot be proven."
             ),
             "Imported dependency aliases are followed only through unique, nonsymlinked relative or same-package modules inside the detected checkout; traversal is bounded and ambiguity remains diagnostic.",
+            (
+                "The autofix covers parameter locations only. It moves a marker from the default into `Annotated`, and adds "
+                "`Path()` when the literal route path names the parameter. Other inferred parameters, comments inside "
+                "the parameter, types that are imported or aliased (except with `Depends`), defaults of another type, "
+                "a function that is used elsewhere in its file or has other decorators, and a required "
+                "parameter after an optional one are left for review."
+            ),
         ),
         examples={
             "undocumented-raised-status": RuleExample(
@@ -146,6 +179,14 @@ class FastapiExplicitOpenapiContract(Rule):
                 expected_count=0,
                 scenario="raised-status",
                 public=True,
+            ),
+            "parameter-locations": RuleExample(
+                title="Parameter locations move into Annotated",
+                outcome=ExampleOutcome.MATCH,
+                files={"api.py": _PARAMETER_EXAMPLE},
+                focus_path="api.py",
+                expected_count=2,
+                fixed_files={"api.py": _FIXED_PARAMETER_EXAMPLE},
             ),
             "missing-operation-metadata": RuleExample(
                 title="Visible operation without an explicit success status",
@@ -280,7 +321,7 @@ class FastapiExplicitOpenapiContract(Rule):
             routes = tuple(route for route in all_routes if not route.is_hidden)
             if not routes:
                 continue
-            findings.extend(_check_parameters(function, routes, index))
+            findings.extend(_check_parameters(function, routes, index, context))
             findings.extend(_check_return(function, routes, index))
             findings.extend(_check_raw_request(function, routes, index))
             findings.extend(_check_direct_responses(function, routes, index))
@@ -299,6 +340,7 @@ class FastapiExplicitOpenapiContract(Rule):
                 message=finding.message,
                 severity=finding.severity,
                 subject=finding.subject,
+                fixes=finding.fixes,
             )
             for finding in sorted(
                 findings, key=lambda finding: (finding.node.lineno, finding.node.col_offset, finding.message)
@@ -343,8 +385,9 @@ def _check_parameters(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     routes: tuple[Route, ...],
     index: FastapiIndex,
+    context: PythonFileContext,
 ) -> list[_Finding]:
-    contract = _ParameterContract(routes, index)
+    contract = _ParameterContract(routes, index, ParameterFixes(context, function, routes))
     for parameter, default in _function_parameters(function):
         contract.read(parameter, default)
     if not contract.has_dynamic_alias:
@@ -353,7 +396,8 @@ def _check_parameters(
 
 
 class _ParameterContract:
-    def __init__(self, routes: tuple[Route, ...], index: FastapiIndex) -> None:
+    def __init__(self, routes: tuple[Route, ...], index: FastapiIndex, fixes: ParameterFixes) -> None:
+        self.fixes: ParameterFixes = fixes
         self.routes: tuple[Route, ...] = routes
         self.index: FastapiIndex = index
         self.findings: list[_Finding] = []
@@ -370,7 +414,11 @@ class _ParameterContract:
         parts = self.index.annotated_parts(parameter.annotation)
         if parts is None:
             self.findings.append(
-                _Finding(parameter, f"[parameter] `{parameter.arg}` requires explicit Annotated metadata.")
+                _Finding(
+                    parameter,
+                    f"[parameter] `{parameter.arg}` requires explicit Annotated metadata.",
+                    fixes=self.fixes.of(parameter, default),
+                )
             )
             self.contract_markers[parameter.arg] = (None, parameter)
             return
@@ -438,7 +486,7 @@ class _ParameterContract:
         for route in self.routes:
             if route.path is None:
                 continue
-            for path_name in sorted(_path_parameters(route.path)):
+            for path_name in sorted(path_parameters(route.path)):
                 marker = self.contract_markers.get(path_name)
                 if marker is not None and marker[0] is None:
                     continue
@@ -450,11 +498,11 @@ class _ParameterContract:
 
 
 def _path_excludes_parameter(route: Route, name: str) -> bool:
-    if route.path is None or name in _path_parameters(route.path):
+    if route.path is None or name in path_parameters(route.path):
         return False
     prefix = route.inherited_prefix
     if isinstance(prefix, ast.Constant) and isinstance(prefix.value, str):
-        return name not in _path_parameters(prefix.value)
+        return name not in path_parameters(prefix.value)
     return prefix is None and not route.inherited_has_unpack
 
 
@@ -976,10 +1024,6 @@ def _response_codes(node: ast.Dict, index: FastapiIndex) -> set[int]:
     return codes
 
 
-def _path_parameters(path: str) -> set[str]:
-    return set(_PATH_PARAMETER_RE.findall(path))
-
-
 def _function_scopes(tree: ast.Module) -> dict[int, int]:
     scopes: dict[int, int] = {}
     stack: list[tuple[ast.AST, int]] = [(tree, 0)]
@@ -1009,7 +1053,7 @@ def _check_route_conflicts(routes: Sequence[tuple[int, Route]], parents: Mapping
         else:
             seen[key] = route
         bucket = dynamic.setdefault((scope, route.receiver, route.method), [])
-        if not _path_parameters(route.path):
+        if not path_parameters(route.path):
             for earlier, pattern in bucket:
                 if pattern.fullmatch(route.path) is not None:
                     findings.append(

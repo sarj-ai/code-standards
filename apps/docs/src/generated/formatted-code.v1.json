@@ -21279,7 +21279,7 @@
       "optionsSchemaSource": null
     },
     "python:fastapi-explicit-openapi-contract": {
-      "sourceSha256": "0f009831c769d7f3e4d308705c0315f5054cda48b2a9175d2a178896dcee507f",
+      "sourceSha256": "971f116d8a9720c0e947741a639d57dfe235e3c952e582321b3bd3b7114eb61d",
       "examples": [
         {
           "expectedCount": 0,
