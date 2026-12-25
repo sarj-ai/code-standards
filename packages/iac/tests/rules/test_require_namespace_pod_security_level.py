@@ -47,14 +47,28 @@ def test_reports_namespace_without_enforce_label(labels: str) -> None:
 @pytest.mark.parametrize(
     "labels",
     [
+        _ENFORCED.replace("/enforce", "/enforce-version"),
+        '    labels = {\n      note = "pod-security.kubernetes.io/enforce"\n    }\n',
+        '    labels = {\n      # "pod-security.kubernetes.io/enforce" = "baseline"\n      team = "voice"\n    }\n',
+    ],
+    ids=["version-only", "value", "comment"],
+)
+def test_reports_labels_that_only_mention_the_key(labels: str) -> None:
+    assert len(_findings(_namespace(labels))) == 1
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [
         _ENFORCED,
         _ENFORCED.replace("baseline", "privileged"),
         '    labels = merge(local.labels, { "pod-security.kubernetes.io/enforce" = var.level })\n',
         "    labels = local.namespace_labels\n",
         "    labels = merge(var.labels, { team = local.team })\n",
         "    labels = { for key, value in var.labels : key => value }\n",
+        '    labels = var.strict ? { team = "a" } : { team = "b" }\n',
     ],
-    ids=["baseline", "privileged", "merged-with-label", "local", "merge-unread", "for-expression"],
+    ids=["baseline", "privileged", "merged-with-label", "local", "merge-unread", "for-expression", "conditional"],
 )
 def test_accepts_named_level_and_unreadable_labels(labels: str) -> None:
     assert _findings(_namespace(labels)) == []
@@ -80,8 +94,13 @@ def test_ignores_other_blocks_and_broken_source(source: str) -> None:
     assert _findings(source) == []
 
 
-def test_ignores_files_that_are_not_terraform() -> None:
+def test_reads_only_terraform_files() -> None:
     assert _findings(_namespace(""), "main.tfvars") == []
+    assert len(_findings(_namespace(""), "main.TF")) == 1
+
+
+def test_ignores_resources_whose_name_only_starts_like_a_namespace() -> None:
+    assert _findings(_namespace("", "kubernetes_namespace_v2beta1")) == []
 
 
 def test_reports_each_namespace_at_its_line() -> None:

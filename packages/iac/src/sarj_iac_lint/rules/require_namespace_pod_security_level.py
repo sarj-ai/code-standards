@@ -41,9 +41,8 @@ def _names_no_level(block: Block) -> bool:
         return False
     if (labels := metadata.attribute("labels")) is None:
         return True
-    if _ENFORCE in labels.value:
-        return False
-    return object_members(tokens(labels.value)) is not None
+    members = object_members(tokens(labels.value))
+    return members is not None and _ENFORCE not in members
 
 
 @final
@@ -63,14 +62,18 @@ class RequireNamespacePodSecurityLevel(Rule):
             'Add `"pod-security.kubernetes.io/enforce" = "restricted"` to `metadata.labels`. Write `"baseline"` when '
             'a pod there cannot meet `restricted`, and `"privileged"` only for a namespace whose pods need host '
             "access, so that the choice can be read. Before the label reaches a namespace that already runs pods, "
-            "compare their specifications with the level: pods that run stay, and the next one that is created is "
-            "refused if it does not meet it."
+            "compare their specifications with the level: the pods that run are only tested and reported as warnings, "
+            "and a pod that is created later is rejected if it does not meet it."
         ),
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "The level is not judged: `privileged` is accepted like `restricted`.",
-            "Labels that are not an object literal, such as a `merge()` call or a local value, are accepted unread.",
+            (
+                "Labels that are not one readable object literal, such as a `merge()` call, a local value, a "
+                "conditional, `null` or a literal that repeats a key, are accepted unread."
+            ),
+            "A key that is built from an expression is not resolved, so that namespace is reported.",
             "A label that a separate `kubernetes_labels` resource adds is not seen, so that namespace is reported.",
             "Namespaces declared through `kubernetes_manifest`, Helm charts or YAML files are not read.",
             "Terraform JSON files, and files whose braces do not balance, are not read.",

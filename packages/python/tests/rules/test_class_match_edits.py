@@ -291,6 +291,21 @@ def test_leaves_the_edit_to_the_author(subtests: pytest.Subtests) -> None:
             "fallback-ends-in-another-block",
             _function(_FALLBACK.replace("return None", "with ready:\n            wire(1)") + "return value\n"),
         ),
+        *(
+            (
+                f"{name}-before-an-else",
+                wrapped(
+                    "for value in values:",
+                    f"if kept:\n{indent(_FALLBACK.replace('return None', last), '    ')}{after}:\n    wire(1)\n",
+                ),
+            )
+            for name, last, after in [
+                ("return", "return value", "else"),
+                ("return-elif", "return value", "elif ready"),
+                ("raise", "raise AppError(value)", "else"),
+                ("break", "break", "else"),
+            ]
+        ),
         ("two-matches-on-one-subject", _function(f"{_ONE_ARM}{_ONE_ARM.replace('Adapter', 'Other')}")),
     ]:
         with subtests.test(case):
