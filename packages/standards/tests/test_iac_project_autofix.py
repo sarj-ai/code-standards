@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 
 import pytest
+from sarj_iac_lint.terraform import terraform_blocks
 
 from sarj_standards.cli.main import main
 from sarj_standards.libs.adoption import manifest, transaction
@@ -172,19 +173,26 @@ def test_the_staged_cli_says_why_a_declaration_stays(tmp_path: Path, capsys: pyt
     assert fixture.source.read_bytes() == before
 
 
-def test_a_repository_with_guard_contracts_keeps_validations_in_their_file(tmp_path: Path) -> None:
+@pytest.mark.parametrize("staged", [False, True])
+def test_a_contracted_validation_moves_and_keeps_its_contract(tmp_path: Path, *, staged: bool) -> None:
     fixture = _repository(tmp_path)
     guard = 'variable "value" {\n  type = string\n  validation {\n    condition     = var.value != ""\n    error_message = "Required."\n  }\n}\n'
-    (tmp_path / "guarded.tf").write_text(guard)
+    guarded = tmp_path / "guarded.tf"
+    guarded.write_text(guard)
     _guard_contract(tmp_path, "guarded.tf")
-    (tmp_path / "guarded.tf").write_text(f'{guard}\nvariable "zone" {{ type = string }}\n')
+    files = (str(guarded), str(fixture.target))
+
+    plan = autofix.apply_native_fixes(tmp_path, files, staged=staged)
+
+    assert plan.kept_declarations == ()
+    assert not guarded.read_text()
+    assert fixture.target.read_text().endswith(f"\n\n{guard}")
     _git(tmp_path, "add", ".")
-
-    plan = autofix.apply_native_fixes(tmp_path, (str(tmp_path / "guarded.tf"), str(fixture.target)), staged=True)
-
-    assert (tmp_path / "guarded.tf").read_text() == guard
-    assert fixture.target.read_text().endswith('\n\nvariable "zone" { type = string }\n')
-    assert [(kept.path.name, kept.name) for kept in plan.kept_declarations] == [("guarded.tf", "variable value")]
+    contracts = CoreIAC(tmp_path, staged=staged).prepare()
+    moved = terraform_blocks(fixture.target, fixture.target.read_text())[-1]
+    assert contracts is not None
+    assert contracts.accepts(fixture.target, moved, moved.blocks[0])
+    assert autofix.fix_paths(tmp_path, files, staged=staged) == ()
 
 
 def _guard_contract(root: Path, *paths: str) -> None:

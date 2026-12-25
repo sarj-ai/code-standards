@@ -1,6 +1,8 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import partial
+from itertools import takewhile
 import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final
@@ -45,6 +47,9 @@ _SOURCE_READS = frozenset(
 )
 _TARGETS: Final[Mapping[str, str]] = {"variable": "variables.tf", "output": "outputs.tf"}
 _NOTHING_HELD: Final[Mapping[Path, Collection[int]]] = MappingProxyType({})
+_MODULE_FOLDERS = frozenset({"${path.module}", "${path.root}"})
+_CLIMB = re.compile(r"(?<![\w.])\.\.(?![\w.])")
+_FOLDER_CLIMB = re.compile(r"\$\{path\.(?:module|root)\}(?:/\.\.)+(?=/)")
 _SECTION_LINE = re.compile(r"([^\w\s])\1{2,}|[\u2500-\u257f]{2,}|^\W*[-=~*_]{2,}\W*$", re.MULTILINE)
 _TEMPLATE_READ = re.compile(rf"\b(?:{'|'.join(sorted(_SOURCE_READS))}|provider)\b")
 
@@ -83,7 +88,6 @@ class KeepReason(StrEnum):
     TARGET_NOT_SELECTED = "{target} is not among the files to fix; pass both files to the same command"
     TARGET_SECTIONS = "{target} is generated or has comments that head a section, so its end may be the wrong place"
     SOURCE_SECTIONS = "{target} has comments that may cover several blocks; move it by hand"
-    GUARDED = "it has a validation or condition, and this repository lists those by file"
     OTHER_FINDING = "it or its file has another accepted finding, and the baseline accepts that one in this file only"
     LINE_ENDINGS = "the line endings differ between the files to change"
     SHARED_LINE = "it shares a line with something else"
@@ -120,17 +124,14 @@ class _Move:
     last: int
 
 
-def consolidate_declarations(
-    sources: Mapping[Path, str], *, selected: Collection[Path], keep_guards: bool = False
-) -> dict[Path, str]:
-    return dict(plan_consolidation(sources, selected=selected, keep_guards=keep_guards).changes)
+def consolidate_declarations(sources: Mapping[Path, str], *, selected: Collection[Path]) -> dict[Path, str]:
+    return dict(plan_consolidation(sources, selected=selected).changes)
 
 
 def plan_consolidation(
     sources: Mapping[Path, str],
     *,
     selected: Collection[Path],
-    keep_guards: bool = False,
     held: Mapping[Path, Collection[int]] = _NOTHING_HELD,
 ) -> Consolidation:
     modules: dict[Path, dict[Path, str]] = defaultdict(dict)
@@ -140,7 +141,7 @@ def plan_consolidation(
     kept: list[KeptDeclaration] = []
     with analysis_session(sources.values()):
         for module in modules.values():
-            plan = _module_plan(module, frozenset(selected), keep_guards=keep_guards, held=held)
+            plan = _module_plan(module, frozenset(selected), held=held)
             changed.update(plan.changes)
             kept.extend(plan.kept)
     return Consolidation(changed, tuple(kept))
@@ -150,7 +151,6 @@ def _module_plan(
     sources: Mapping[Path, str],
     selected: frozenset[Path],
     *,
-    keep_guards: bool,
     held: Mapping[Path, Collection[int]],
 ) -> Consolidation:
     misplaced = _misplaced_lines(sources, selected)
@@ -170,7 +170,6 @@ def _module_plan(
             targets,
             newlines,
             lines,
-            keep_guards=keep_guards,
         )
         for path, lines in misplaced.items()
     }
@@ -284,8 +283,6 @@ def _source_plan(
     targets: Mapping[Path, KeepReason | None],
     newlines: Mapping[Path, str],
     misplaced: Collection[int],
-    *,
-    keep_guards: bool,
 ) -> _SourcePlan:
     gaps = _gaps(source.text, source.blocks)
     commented = _commented(source.blocks, gaps or (), misplaced)
@@ -298,7 +295,7 @@ def _source_plan(
         named = target
         if gaps is None or not _stands_alone(source.text, block, source.blocks):
             reason = KeepReason.SHARED_LINE
-        elif (reason := _tied_to_file(source, block, keep_guards=keep_guards)) is not None:
+        elif (reason := _tied_to_file(source, block)) is not None:
             named = source.path
         elif block.line in commented:
             reason = KeepReason.COMMENTED
@@ -314,9 +311,7 @@ def _source_plan(
     return _SourcePlan(tuple(moves), tuple(kept))
 
 
-def _tied_to_file(source: _Source, block: Block, *, keep_guards: bool) -> KeepReason | None:
-    if keep_guards and block.blocks:
-        return KeepReason.GUARDED
+def _tied_to_file(source: _Source, block: Block) -> KeepReason | None:
     held = any(line in source.held for line in range(block.line, block.end_line + 1))
     return KeepReason.OTHER_FINDING if held else None
 
@@ -391,7 +386,7 @@ def _append_blocks(content: str, bodies: Sequence[str], newline: str) -> str:
 
 
 def observes_source(parsed: Mapping[Path, tuple[Block, ...]]) -> bool:
-    return _observes(parsed, _may_read_terraform)
+    return _observes(parsed, partial(_may_read_terraform, climbs=_climbs(parsed)))
 
 
 def reads_files(parsed: Mapping[Path, tuple[Block, ...]]) -> bool:
@@ -399,15 +394,50 @@ def reads_files(parsed: Mapping[Path, tuple[Block, ...]]) -> bool:
 
 
 def _observes(parsed: Mapping[Path, tuple[Block, ...]], matters: Callable[[_FileRead, Path], bool]) -> bool:
+    texts = _local_texts(parsed)
     pending = [(path.parent, block) for path, blocks in parsed.items() for block in blocks]
     while pending:
         module, block = pending.pop()
         pending.extend((module, child) for child in block.blocks)
         if _runs_or_archives(block) or any(
-            matters(read, module) for attribute in block.attributes for read in _file_reads(attribute.value)
+            matters(_with_local_texts(read, texts), module)
+            for attribute in block.attributes
+            for read in _file_reads(attribute.value)
         ):
             return True
     return False
+
+
+def _climbs(parsed: Mapping[Path, tuple[Block, ...]]) -> bool:
+    pending = [block for blocks in parsed.values() for block in blocks]
+    while pending:
+        block = pending.pop()
+        pending.extend(block.blocks)
+        if any(
+            _CLIMB.search(_FOLDER_CLIMB.sub("", attribute.value))
+            for attribute in block.attributes
+            if (block.type, attribute.name) != ("module", "source")
+        ):
+            return True
+    return False
+
+
+def _local_texts(parsed: Mapping[Path, tuple[Block, ...]]) -> dict[str, str]:
+    return {
+        f"${{local.{attribute.name}}}": attribute.value[1:-1]
+        for blocks in parsed.values()
+        for block in blocks
+        if block.type == "locals"
+        for attribute in block.attributes
+        if attribute.value.startswith('"') and len(tokens(attribute.value)) == 1
+    }
+
+
+def _with_local_texts(read: _FileRead, texts: Mapping[str, str]) -> _FileRead:
+    if read.argument is None or not read.argument.startswith('"'):
+        return read
+    pieces = template_pieces(read.argument)
+    return _FileRead(read.function, "".join(texts.get(piece, piece) for piece in pieces))
 
 
 def _runs_or_archives(block: Block) -> bool:
@@ -432,8 +462,12 @@ def _file_reads(value: str) -> Iterator[_FileRead]:
                 yield _FileRead(part, parts[index + 2] if literal else None)
 
 
-def _may_read_terraform(read: _FileRead, module: Path) -> bool:
-    if read.argument is None or not _names_other_file(read.argument) or _links_to_terraform(module):
+def _may_read_terraform(read: _FileRead, module: Path, *, climbs: bool) -> bool:
+    if (
+        read.argument is None
+        or _links_to_terraform(module)
+        or (not _names_other_file(read.argument) and (climbs or not _names_other_folder(read.argument, module)))
+    ):
         return True
     location = _module_file(read.argument, module)
     return read.function == "templatefile" and (location is None or not _reads_nothing_else(location))
@@ -448,6 +482,18 @@ def _names_other_file(argument: str) -> bool:
         return False
     whole_name = len(pieces) == 1 or "/" in pieces[-1]
     return whole_name or (name.count(".") > 1 if name.endswith(".json") else "." in name[:-1])
+
+
+def _names_other_folder(argument: str, module: Path) -> bool:
+    if not argument.startswith('"') or "\\" in argument or "%{" in argument:
+        return False
+    pieces = ("." if piece in _MODULE_FOLDERS else piece for piece in template_pieces(argument))
+    fixed = "".join(takewhile(lambda piece: not piece.startswith("${"), pieces))
+    folders = fixed.removeprefix('"').split("/")[:-1]
+    if not folders or folders[-1] in {"", ".", ".."}:
+        return False
+    below = argument[:-1].rpartition(f"/{folders[-1]}/")[2].split("/")
+    return folders[-1] not in module.resolve().parts and not {".", ".."}.intersection(below)
 
 
 def _links_to_terraform(module: Path) -> bool:
