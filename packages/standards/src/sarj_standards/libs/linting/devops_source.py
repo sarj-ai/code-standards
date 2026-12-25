@@ -45,7 +45,11 @@ from sarj_standards.libs.linting.result_cache import (
     executable_identity,
     notice_outcomes,
 )
-from sarj_standards.libs.linting.terraform_inputs import project_inputs, tflint_plugin_inputs
+from sarj_standards.libs.linting.terraform_inputs import (
+    project_inputs,
+    providers_of_removed_resources,
+    tflint_plugin_inputs,
+)
 from sarj_standards.libs.linting.terraform_workspace import initialized_copy
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 from sarj_standards.libs.yaml_boundary import parse_yaml
@@ -57,6 +61,7 @@ if TYPE_CHECKING:
     from sarj_standards.libs.linting.devops_tools import NativeTool
     from sarj_standards.libs.linting.policy import Policy
 
+_UNUSED_PROVIDER: Final = re.compile(r"provider '([^']+)' is declared in required_providers but not used")
 SUPPORTED: Final = frozenset({"actionlint", "hadolint", "terraform", "tflint", "compose"})
 _ACTION_FORMAT: Final = "{{json .}}"
 _CONFIGS: Final = Path(__file__).resolve().parents[2] / "configs"
@@ -401,6 +406,8 @@ def parse_tflint(payload: str, root: Path, *, cwd: Path | None = None) -> tuple[
         if rule.get("severity") not in {"error", "warning", "info"}:
             message = "TFLint reported an unknown severity"
             raise ValueError(message)
+        if _provider_serves_a_removed_block(item, rule, (cwd or root) / str(region.get("filename", ""))):
+            continue
         if point.get("line") == 0 and point.get("column") == 0:
             name = _text(rule, "name")
             project = Location((cwd or root).relative_to(root).as_posix())
@@ -422,6 +429,15 @@ def parse_tflint(payload: str, root: Path, *, cwd: Path | None = None) -> tuple[
             )
         )
     return tuple(diagnostics)
+
+
+def _provider_serves_a_removed_block(
+    issue: Mapping[object, object], rule: Mapping[object, object], declaration: Path
+) -> bool:
+    if rule.get("name") != "terraform_unused_required_providers":
+        return False
+    unused = _UNUSED_PROVIDER.match(str(issue.get("message", "")))
+    return unused is not None and unused[1] in providers_of_removed_resources(declaration.parent)
 
 
 def parse_terraform(payload: str, root: Path, *, cwd: Path | None = None) -> tuple[Diagnostic, ...]:

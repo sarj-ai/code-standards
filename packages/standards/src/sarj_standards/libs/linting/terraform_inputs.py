@@ -27,6 +27,8 @@ _LOCALS_BLOCK: Final = re.compile(r"(?m)^locals\s*\{[ \t]*$")
 _LOCAL_REFERENCE: Final = re.compile(r"local\.([A-Za-z_][A-Za-z0-9_-]*)")
 _MODULE_CALL: Final = re.compile(r"""(?m)^[ \t]*module\s+"([^"\s]+)"\s*\{""")
 _LOCKED_PROVIDER: Final = re.compile(r"""(?m)^provider\s+"([^"\s]+)"\s*\{\s*version\s*=\s*"([^"\s]+)\"""")
+_REMOVED_BLOCK: Final = re.compile(r"(?ms)^removed[ \t]*\{[ \t]*$(.*?)^\}")
+_REMOVED_RESOURCE_PROVIDER: Final = re.compile(r"(?m)^[ \t]*from[ \t]*=[ \t]*([a-z][a-z0-9-]*)_[\w-]+\.")
 LOCK_FILE: Final = ".terraform.lock.hcl"
 _MAX_FILES: Final = 20_000
 _MAX_DEPTH: Final = 8
@@ -180,6 +182,15 @@ def _module_calls(directory: Path) -> frozenset[str]:
         call[1]
         for source in directory.glob("*.tf")
         for call in _MODULE_CALL.finditer(source.read_text(encoding="utf-8"))
+    )
+
+
+def providers_of_removed_resources(module: Path) -> frozenset[str]:
+    return frozenset(
+        provider[1]
+        for source in module.glob("*.tf")
+        for block in _REMOVED_BLOCK.finditer(source.read_text(encoding="utf-8"))
+        for provider in _REMOVED_RESOURCE_PROVIDER.finditer(block[1])
     )
 
 
