@@ -95,20 +95,32 @@ class NoDeprecatedKubernetesResourceName(Rule):
         default_level=DefaultLevel.WARNING,
         summary="Kubernetes resources and data sources use the provider's versioned names, such as kubernetes_service_v1.",
         rationale=(
-            "The hashicorp/kubernetes provider deprecated the names without an API version in 3.0, so every plan "
-            "prints a warning. The provider's newer state moves, imports and pod fields reach only the versioned names."
+            "The hashicorp/kubernetes provider deprecated the names without an API version in 3.0: from that version "
+            "each plan warns about them, and 4.0 gives new pod fields only to the versioned workload types. Each new "
+            "block under an old name adds a state move to that upgrade."
         ),
         remediation=(
-            "Rename the block to the versioned name in the message and keep the object in state: add a `moved` block "
-            "when the pinned provider's release notes support the move for that type (Terraform 1.8 or later), "
-            "otherwise a `removed` block with `destroy = false` for the old address and an `import` block for the new one."
+            "Write the versioned name in the message. For an object that is already in state, keep it there: add a "
+            "`moved` block when the pinned provider's release notes support the move for that type (Terraform 1.8 or "
+            "later), otherwise a `removed` block with `destroy = false` for the old address and an `import` block for "
+            "the new one."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only the names that the provider's 3.0 and 3.5 release notes list as deprecated are reported.",
             "`kubernetes_pod_security_policy` is not reported: it has no successor in the provider.",
-            "References to a deprecated address are not reported, only the block that declares it.",
+            (
+                "`kubernetes_horizontal_pod_autoscaler_v1` is accepted, though the message names only "
+                "`kubernetes_horizontal_pod_autoscaler_v2`."
+            ),
+            (
+                "`kubernetes_ingress`, `kubernetes_csi_driver` and `kubernetes_cron_job` manage beta API objects, so "
+                "their successors need more than a rename."
+            ),
+            "The provider version is not read: a root pinned below 3.0 is reported although its plans do not warn yet.",
+            "References to a deprecated address are not reported, only the top-level block that declares it.",
+            "Terraform JSON files, and files whose braces do not balance, are not read.",
         ),
         examples={
             "unversioned-service": RuleExample(
@@ -133,7 +145,7 @@ class NoDeprecatedKubernetesResourceName(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
-        if path.suffix.lower() != ".tf" or '"kubernetes_' not in source:
+        if path.suffix.lower() != ".tf" or "kubernetes_" not in source:
             return []
         try:
             top = balanced_blocks(source)
@@ -146,7 +158,7 @@ class NoDeprecatedKubernetesResourceName(Rule):
                 block.col,
                 self.code,
                 f"{block.labels[0]} is a deprecated provider name; write {_RESOURCES[block.labels[0]]} "
-                "and keep the object in state with a moved block, or removed plus import",
+                "and keep an existing object in state",
                 severity=DefaultLevel.WARNING,
             )
             for block in top

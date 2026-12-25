@@ -995,7 +995,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-deprecated-kubernetes-resource-name": {
-      "sourceSha256": "6f43ed4b53d24ee2965a7caf14a1734d8809b9ed234ea144644d85c4630282e2",
+      "sourceSha256": "2fd87e9592e1456c9ae2095203092ecabf25c4b53d1e8baa7f67dbd7bad64212",
       "examples": [
         {
           "expectedCount": 1,

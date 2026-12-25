@@ -4,6 +4,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
+from sarj_iac_lint.rule_base import DefaultLevel
 from sarj_iac_lint.rules.no_deprecated_kubernetes_resource_name import NoDeprecatedKubernetesResourceName
 
 
@@ -34,6 +35,8 @@ _CURRENT = (
     ("resource", "kubernetes_annotations"),
     ("resource", "kubernetes_pod_security_policy"),
     ("data", "kubernetes_deployment"),
+    ("data", "kubernetes_endpoints"),
+    ("data", "kubernetes_resource_quota"),
     ("data", "kubernetes_secret_v1"),
     ("ephemeral", "kubernetes_secret"),
 )
@@ -65,3 +68,66 @@ def test_reports_each_block_at_its_line() -> None:
     source += _block("resource", "kubernetes_secret")
     findings = NoDeprecatedKubernetesResourceName().check(Path("main.tf"), source)
     assert [finding.line for finding in findings] == [1, 11]
+
+
+_RELEASE_NOTE_RESOURCES = [
+    "api_service",
+    "certificate_signing_request",
+    "cluster_role",
+    "cluster_role_binding",
+    "config_map",
+    "cron_job",
+    "csi_driver",
+    "daemonset",
+    "default_service_account",
+    "deployment",
+    "endpoints",
+    "horizontal_pod_autoscaler",
+    "horizontal_pod_autoscaler_v2beta2",
+    "ingress",
+    "ingress_class",
+    "job",
+    "limit_range",
+    "mutating_webhook_configuration",
+    "namespace",
+    "network_policy",
+    "persistent_volume",
+    "persistent_volume_claim",
+    "pod",
+    "pod_disruption_budget",
+    "priority_class",
+    "replication_controller",
+    "resource_quota",
+    "role",
+    "role_binding",
+    "secret",
+    "service",
+    "service_account",
+    "stateful_set",
+    "storage_class",
+    "validating_webhook_configuration",
+]
+_RELEASE_NOTE_DATA_SOURCES = [
+    "config_map",
+    "ingress",
+    "namespace",
+    "persistent_volume_claim",
+    "pod",
+    "secret",
+    "service",
+    "service_account",
+    "storage_class",
+]
+
+
+def test_reports_exactly_the_names_of_the_release_notes() -> None:
+    names = sorted({*_RELEASE_NOTE_RESOURCES, "manifest", "env", "labels", "node_taint", "secret_v1", "pod_v1"})
+    for kind, expected in (("resource", _RELEASE_NOTE_RESOURCES), ("data", _RELEASE_NOTE_DATA_SOURCES)):
+        source = "".join(_block(kind, f"kubernetes_{name}").replace('"app"', f'"{name}"') for name in names)
+        findings = NoDeprecatedKubernetesResourceName().check(Path("main.TF"), source)
+        assert [finding.message.split()[0].removeprefix("kubernetes_") for finding in findings] == sorted(expected)
+        assert {finding.severity for finding in findings} == {DefaultLevel.WARNING}
+
+
+def test_reports_a_block_whose_labels_are_not_quoted() -> None:
+    assert len(_messages("resource kubernetes_service app {\n  metadata {}\n}\n")) == 1
