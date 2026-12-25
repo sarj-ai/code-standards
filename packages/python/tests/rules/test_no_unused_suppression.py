@@ -267,3 +267,69 @@ def test_bails_out_on_other_directives_and_leading_prose(module: Path, comment: 
 def test_preserves_used_suppressed_and_nonphysical_separator_sources(module: Path, source: str) -> None:
     assert fix_source(module, source, rule_ids=[_RULE]) == source
     assert fix_source(module, source, rule_ids=[]) == source
+
+
+_VISIBLE_SARJ542 = (
+    "class UnknownFlagError(LookupError):\n"
+    "    def __init__(self, key: str) -> None:\n"
+    "        self.key = key\n"
+    "        super().__init__(f'feature flag {key} is not in this catalog')\n"
+    "\n\n"
+    "def entry(entries: dict[str, bool], key: str) -> bool:\n"
+    "    try:\n"
+    "        return entries[key]\n"
+    "    except KeyError:\n"
+    "        raise UnknownFlagError(key) from None\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("path", "source", "unused_lines"),
+    [
+        pytest.param(
+            "tests/locks.py",
+            "async def waits(conn):\n"
+            "    await conn.execute('SELECT pg_backend_pid()')  # sarj-noqa: SARJ429 -- reads the server\n",
+            [2],
+            id="rule-accepts-the-line-after-asking",
+        ),
+        pytest.param(
+            "tests/locks.py",
+            "async def waits(conn):\n"
+            "    await conn.execute('INSERT INTO jobs (id) VALUES (1)')  # sarj-noqa: SARJ429 -- seeds a row\n",
+            [],
+            id="rule-asks-and-would-report",
+        ),
+        pytest.param(
+            "tests/locks.py",
+            "async def waits(conn):\n"
+            "    await conn.execute('SELECT pg_backend_pid()')  # sarj-noqa: SARJ429 -- reads the server\n"
+            "    await conn.execute('INSERT INTO jobs (id) VALUES (1)')  # sarj-noqa: SARJ429 -- seeds a row\n",
+            [2],
+            id="one-dead-one-alive",
+        ),
+        pytest.param(
+            "app/capacity.py",
+            "def organization_caps(rows):\n"
+            "    caps: dict[str, int] = {}\n"
+            "    for key, row in rows:  # sarj-noqa: SARJ430 -- keep the loop\n"
+            "        caps[key] = row.organization_cap\n"
+            "    return caps\n",
+            [],
+            id="comment-itself-keeps-the-rule-quiet",
+        ),
+        pytest.param(
+            "app/seeds.py",
+            _VISIBLE_SARJ542 + "\n\nTOTAL = 3  # sarj-noqa: SARJ542 -- left over\n",
+            [_VISIBLE_SARJ542.count("\n") + 3],
+            id="dead-next-to-a-visible-finding-of-the-same-rule",
+        ),
+    ],
+)
+def test_judges_a_code_by_what_its_rule_reports_without_it(
+    module: Path, path: str, source: str, unused_lines: list[int]
+) -> None:
+    target = module.parent / path
+    target.parent.mkdir()
+    target.write_text(source, encoding="utf-8")
+    assert [finding.line for finding in analyze([_RULE], [target])] == unused_lines

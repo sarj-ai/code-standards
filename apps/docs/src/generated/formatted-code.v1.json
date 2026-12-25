@@ -32778,7 +32778,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unused-suppression": {
-      "sourceSha256": "4c67ec977fbfd45146f25cb373382acbd46f3c65ae60d3474bcd0716788cc964",
+      "sourceSha256": "009affd9908ddc8bf34a728c7a49b3e16197467e8554c6d8f0b859938383dc79",
       "examples": [
         {
           "expectedCount": 1,

@@ -26,7 +26,7 @@ from sarj_python_lint.suppression_policy import PROTECTED_SUPPRESSION_CODES
 
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping, Sequence
+    from collections.abc import Generator, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint._analysis_session import AnalysisSession
@@ -47,6 +47,7 @@ _SARJ_NOQA_RE = re.compile(
 @final
 class _SuppressionUses(threading.local):
     current: set[tuple[int, str]] | None = None
+    lifted: AbstractSet[tuple[int, str]] = frozenset()
 
 
 _SUPPRESSION_USES: Final = _SuppressionUses()
@@ -67,6 +68,16 @@ def recorded_suppressions() -> Generator[set[tuple[int, str]]]:
         _SUPPRESSION_USES.current = outer
 
 
+@contextmanager
+def lifted_suppressions(lifted: AbstractSet[tuple[int, str]]) -> Generator[None]:
+    outer = _SUPPRESSION_USES.lifted
+    _SUPPRESSION_USES.lifted = lifted
+    try:
+        yield
+    finally:
+        _SUPPRESSION_USES.lifted = outer
+
+
 @final
 class SuppressionIndex:
     __slots__ = ("_comments", "_source_lines")
@@ -77,7 +88,11 @@ class SuppressionIndex:
 
     def is_suppressed(self, line: int, code: str) -> bool:
         normalized_code = code.upper()
-        if normalized_code in PROTECTED_SUPPRESSION_CODES or normalized_code not in self.codes(line):
+        if (
+            normalized_code in PROTECTED_SUPPRESSION_CODES
+            or normalized_code not in self.codes(line)
+            or (line, normalized_code) in _SUPPRESSION_USES.lifted
+        ):
             return False
         if (uses := _SUPPRESSION_USES.current) is not None:
             uses.add((line, normalized_code))
