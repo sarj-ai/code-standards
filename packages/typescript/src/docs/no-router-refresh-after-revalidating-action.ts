@@ -7,7 +7,7 @@ const client = (refresh: boolean) =>
   `"use client";\n${refresh ? 'import { useRouter } from "next/navigation";\n' : ""}import { deleteItem } from "./actions";\n\nexport function DeleteButton({ id }: { id: string }) {\n${refresh ? "  const router = useRouter();\n" : ""}  const onDelete = async () => {\n    await deleteItem(id);\n    toast("Deleted");\n${refresh ? "    router.refresh();\n" : ""}  };\n  return <button onClick={onDelete}>Delete</button>;\n}\n`;
 
 export const NO_ROUTER_REFRESH_AFTER_REVALIDATING_ACTION_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Do not call router.refresh() after awaiting a Server Action that always revalidates.",
   rationale:
     "When a Server Action calls revalidatePath, updateTag or one-argument revalidateTag, Next.js renders the current route into the action response and the client applies it. A following router.refresh() sends a second request and renders the same route again.",
