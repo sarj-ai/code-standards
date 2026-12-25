@@ -18,8 +18,78 @@ if TYPE_CHECKING:
     from sarj_python_lint.rule_base import Diagnostic, RuleExample
 
 
+_PYPROJECT = "[project]\nname = 'example'\nversion = '0.1.0'\n"
+
+
 def _check(source: str, path: str = "app/services/thing_service.py") -> list[Diagnostic]:
     return RequirePortForService().check(Path(path), textwrap.dedent(source))
+
+
+def _write_files(root: Path, files: dict[str, str]) -> dict[Path, str]:
+    written: dict[Path, str] = {}
+    for relative, content in files.items():
+        path = root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+        written[path] = content
+    return written
+
+
+def _check_project(
+    root: Path,
+    files: dict[str, str],
+    focus: str,
+    *,
+    include_pyproject: bool = True,
+    include_init: bool = True,
+) -> list[Diagnostic]:
+    if include_pyproject:
+        _write_files(root, {"pyproject.toml": _PYPROJECT})
+    if include_init:
+        _write_files(root, {"app/__init__.py": ""})
+    written = _write_files(root, files)
+    py_sources = {path: content for path, content in written.items() if path.suffix == ".py"}
+    rule = RequirePortForService()
+    rule.prepare(ProjectIndexSet.build(list(py_sources), py_sources))
+    focus_path = root / focus
+    return rule.check(focus_path, py_sources[focus_path])
+
+
+def _replace_service_bodies(read_body: str, write_body: str) -> str:
+    return _SERVICE.replace("return self.store.get(key)", read_body).replace("self.store.put(key, value)", write_body)
+
+
+def _service_with_methods(
+    methods: str,
+    *,
+    name: str = "ThingService",
+    init: str = "def __init__(self, store: ThingStore) -> None:\n    self.store = store",
+    prefix: str = "",
+) -> str:
+    body = textwrap.indent(textwrap.dedent(init).strip(), "    ")
+    rest = textwrap.indent(textwrap.dedent(methods).strip(), "    ")
+    head = f"{textwrap.dedent(prefix).strip()}\n\n" if prefix else ""
+    return f"{head}class {name}:\n{body}\n\n{rest}\n"
+
+
+def _cached_token_store(
+    prefix: str = "",
+    *,
+    name: str = "CachedTokenStore",
+    collaborator: str = "TokenStore",
+    call_inner: bool = False,
+) -> str:
+    methods = (
+        "def fetch(self) -> str:\n    return self.inner.fetch()\n\ndef invalidate(self) -> None:\n    self.inner.invalidate()"
+        if call_inner
+        else "def fetch(self) -> str: ...\n\ndef invalidate(self) -> None: ..."
+    )
+    return _service_with_methods(
+        methods,
+        name=name,
+        init=f"def __init__(self, inner: {collaborator}) -> None:\n    self.inner = inner",
+        prefix=prefix,
+    )
 
 
 _PUBLIC_EXAMPLES = RequirePortForService.public_examples()
@@ -27,13 +97,8 @@ _PUBLIC_EXAMPLES = RequirePortForService.public_examples()
 
 @pytest.mark.parametrize("example", tuple(_PUBLIC_EXAMPLES.values()), ids=tuple(_PUBLIC_EXAMPLES))
 def test_public_documentation_examples_are_executable(example: RuleExample, tmp_path: Path) -> None:
-    paths: list[Path] = []
-    for item_path, item_source in example.files.items():
-        path = tmp_path / item_path
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(item_source)
-        if path.suffix == ".py":
-            paths.append(path)
+    written = _write_files(tmp_path, dict(example.files))
+    paths = [path for path in written if path.suffix == ".py"]
     diagnostics = analyze([RequirePortForService.id], paths, root=tmp_path)
     assert len(diagnostics) == example.expected_count
 
@@ -107,39 +172,30 @@ def test_unrelated_aliased_base_does_not_manufacture_a_local_port() -> None:
 
 
 def test_one_method_service_with_production_consumer_and_test_subclass_needs_port(tmp_path: Path) -> None:
-    root = tmp_path / "project"
-    package = root / "app"
-    tests = root / "tests"
-    package.mkdir(parents=True)
-    tests.mkdir()
-    (root / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
-    (package / "__init__.py").write_text("")
-    definition = package / "extraction.py"
-    consumer = package / "executor.py"
-    fake = tests / "fakes.py"
-    definition.write_text(
-        "class DocumentExtractionService:\n"
-        "    def __init__(self, store: ObjectStore) -> None:\n"
-        "        self.store = store\n"
-        "    async def extract(self, task_id: str) -> None:\n"
-        "        await self.store.get(task_id)\n"
+    diagnostics = _check_project(
+        tmp_path / "project",
+        {
+            "app/extraction.py": (
+                "class DocumentExtractionService:\n"
+                "    def __init__(self, store: ObjectStore) -> None:\n"
+                "        self.store = store\n"
+                "    async def extract(self, task_id: str) -> None:\n"
+                "        await self.store.get(task_id)\n"
+            ),
+            "app/executor.py": (
+                "from app.extraction import DocumentExtractionService\n"
+                "class TaskExecutor:\n"
+                "    def __init__(self, extraction: DocumentExtractionService) -> None:\n"
+                "        self.extraction = extraction\n"
+            ),
+            "tests/fakes.py": (
+                "from app.extraction import DocumentExtractionService\n"
+                "class RecordingDocumentExtractionService(DocumentExtractionService):\n"
+                "    async def extract(self, task_id: str) -> None: ...\n"
+            ),
+        },
+        "app/extraction.py",
     )
-    consumer.write_text(
-        "from app.extraction import DocumentExtractionService\n"
-        "class TaskExecutor:\n"
-        "    def __init__(self, extraction: DocumentExtractionService) -> None:\n"
-        "        self.extraction = extraction\n"
-    )
-    fake.write_text(
-        "from app.extraction import DocumentExtractionService\n"
-        "class RecordingDocumentExtractionService(DocumentExtractionService):\n"
-        "    async def extract(self, task_id: str) -> None: ...\n"
-    )
-    loaded = {path: path.read_text() for path in (definition, consumer, fake)}
-    rule = RequirePortForService()
-    rule.prepare(ProjectIndexSet.build(list(loaded), loaded))
-
-    diagnostics = rule.check(definition, loaded[definition])
 
     assert len(diagnostics) == 1
     assert diagnostics[0].code == "SARJ071"
@@ -147,25 +203,21 @@ def test_one_method_service_with_production_consumer_and_test_subclass_needs_por
 
 
 def test_one_method_service_without_test_substitution_does_not_need_port(tmp_path: Path) -> None:
-    root = tmp_path / "project"
-    package = root / "app"
-    package.mkdir(parents=True)
-    (root / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
-    (package / "__init__.py").write_text("")
-    definition = package / "extraction.py"
-    consumer = package / "executor.py"
-    definition.write_text("class DocumentExtractionService:\n    def extract(self) -> None: ...\n")
-    consumer.write_text(
-        "from app.extraction import DocumentExtractionService\n"
-        "class TaskExecutor:\n"
-        "    def __init__(self, extraction: DocumentExtractionService) -> None:\n"
-        "        self.extraction = extraction\n"
+    diagnostics = _check_project(
+        tmp_path / "project",
+        {
+            "app/extraction.py": "class DocumentExtractionService:\n    def extract(self) -> None: ...\n",
+            "app/executor.py": (
+                "from app.extraction import DocumentExtractionService\n"
+                "class TaskExecutor:\n"
+                "    def __init__(self, extraction: DocumentExtractionService) -> None:\n"
+                "        self.extraction = extraction\n"
+            ),
+        },
+        "app/extraction.py",
     )
-    loaded = {path: path.read_text() for path in (definition, consumer)}
-    rule = RequirePortForService()
-    rule.prepare(ProjectIndexSet.build(list(loaded), loaded))
 
-    assert rule.check(definition, loaded[definition]) == []
+    assert diagnostics == []
 
 
 @pytest.mark.parametrize(
@@ -188,30 +240,21 @@ def test_one_method_service_without_test_substitution_does_not_need_port(tmp_pat
 def test_proven_concrete_service_substitution_needs_port(
     tmp_path: Path, consumer_body: str, substitute_body: str
 ) -> None:
-    root = tmp_path / "project"
-    package = root / "app"
-    tests = root / "tests"
-    package.mkdir(parents=True)
-    tests.mkdir()
-    (root / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
-    (package / "__init__.py").write_text("")
-    definition = package / "crm.py"
-    consumer = package / "consumer.py"
-    substitute = tests / "test_consumer.py"
-    definition.write_text(
-        "class ZohoCRMService:\n"
-        "    def __init__(self, dao: ZohoCRMDAO) -> None:\n"
-        "        self.dao = dao\n"
-        "    async def update_record(self) -> None: ...\n"
-        "    async def attach_call_to_record(self) -> None: ...\n"
+    diagnostics = _check_project(
+        tmp_path / "project",
+        {
+            "app/crm.py": (
+                "class ZohoCRMService:\n"
+                "    def __init__(self, dao: ZohoCRMDAO) -> None:\n"
+                "        self.dao = dao\n"
+                "    async def update_record(self) -> None: ...\n"
+                "    async def attach_call_to_record(self) -> None: ...\n"
+            ),
+            "app/consumer.py": f"from dataclasses import dataclass\nfrom app.crm import ZohoCRMService\n{consumer_body}",
+            "tests/test_consumer.py": f"from app.crm import ZohoCRMService\n{substitute_body}",
+        },
+        "app/crm.py",
     )
-    consumer.write_text(f"from dataclasses import dataclass\nfrom app.crm import ZohoCRMService\n{consumer_body}")
-    substitute.write_text(f"from app.crm import ZohoCRMService\n{substitute_body}")
-    loaded = {path: path.read_text() for path in (definition, consumer, substitute)}
-    rule = RequirePortForService()
-    rule.prepare(ProjectIndexSet.build(list(loaded), loaded))
-
-    diagnostics = rule.check(definition, loaded[definition])
 
     assert len(diagnostics) == 1
     assert diagnostics[0].code == "SARJ071"
@@ -315,53 +358,44 @@ def test_proven_concrete_service_substitution_needs_port(
 def test_shared_concrete_dependency_needs_port_only_when_a_test_replaces_an_operation(
     tmp_path: Path, substitute_body: str, expected: int
 ) -> None:
-    package = tmp_path / "app"
-    tests = tmp_path / "tests"
-    package.mkdir()
-    tests.mkdir()
-    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
-    (package / "__init__.py").write_text("")
-    definition = package / "settlement.py"
-    loaded = {
-        definition: "class Settlement:\n"
-        "    async def settle(self) -> bool: ...\n"
-        "    async def complete(self) -> bool: ...\n",
-        package / "consumers.py": "from app.settlement import Settlement\n"
-        "class Creator:\n"
-        "    def __init__(self, settlement: Settlement) -> None:\n"
-        "        self.settlement = settlement\n"
-        "class Retry:\n"
-        "    def __init__(self, settlement: Settlement) -> None:\n"
-        "        self.settlement = settlement\n",
-        tests / "test_consumers.py": f"from app.settlement import Settlement\n{substitute_body}",
-    }
-    for path, source in loaded.items():
-        path.write_text(source)
-    rule = RequirePortForService()
-    rule.prepare(ProjectIndexSet.build(list(loaded), loaded))
+    diagnostics = _check_project(
+        tmp_path,
+        {
+            "app/settlement.py": (
+                "class Settlement:\n"
+                "    async def settle(self) -> bool: ...\n"
+                "    async def complete(self) -> bool: ...\n"
+            ),
+            "app/consumers.py": (
+                "from app.settlement import Settlement\n"
+                "class Creator:\n"
+                "    def __init__(self, settlement: Settlement) -> None:\n"
+                "        self.settlement = settlement\n"
+                "class Retry:\n"
+                "    def __init__(self, settlement: Settlement) -> None:\n"
+                "        self.settlement = settlement\n"
+            ),
+            "tests/test_consumers.py": f"from app.settlement import Settlement\n{substitute_body}",
+        },
+        "app/settlement.py",
+    )
 
-    assert len(rule.check(definition, loaded[definition])) == expected
+    assert len(diagnostics) == expected
 
 
 def test_mock_spec_without_production_typed_consumer_does_not_need_port(tmp_path: Path) -> None:
-    root = tmp_path / "project"
-    package = root / "app"
-    tests = root / "tests"
-    package.mkdir(parents=True)
-    tests.mkdir()
-    (root / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
-    (package / "__init__.py").write_text("")
-    definition = package / "crm.py"
-    substitute = tests / "test_crm.py"
-    definition.write_text("class ZohoCRMService:\n    def update_record(self) -> None: ...\n")
-    substitute.write_text(
-        "from unittest import mock\nfrom app.crm import ZohoCRMService\nmock.Mock(spec=ZohoCRMService)\n"
+    diagnostics = _check_project(
+        tmp_path / "project",
+        {
+            "app/crm.py": "class ZohoCRMService:\n    def update_record(self) -> None: ...\n",
+            "tests/test_crm.py": (
+                "from unittest import mock\nfrom app.crm import ZohoCRMService\nmock.Mock(spec=ZohoCRMService)\n"
+            ),
+        },
+        "app/crm.py",
     )
-    loaded = {path: path.read_text() for path in (definition, substitute)}
-    rule = RequirePortForService()
-    rule.prepare(ProjectIndexSet.build(list(loaded), loaded))
 
-    assert rule.check(definition, loaded[definition]) == []
+    assert diagnostics == []
 
 
 @pytest.mark.parametrize(
@@ -445,38 +479,33 @@ def test_project_mock_specs_preserve_targets_paths_and_unit_replacement(
 
 
 def test_namespace_package_manager_with_mocked_consumer_needs_port(tmp_path: Path) -> None:
-    root = tmp_path / "project"
-    common = root / "common"
-    agent = root / "agent"
-    definition = common / "sarj" / "plt" / "common" / "integrations_manager.py"
-    consumer = agent / "sarj" / "plt" / "agent" / "tool_builder.py"
-    substitute = agent / "tests" / "test_tool_builder.py"
-    for path in (definition, consumer, substitute):
-        path.parent.mkdir(parents=True, exist_ok=True)
-    for project in (common, agent):
-        (project / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
-    definition.write_text(
-        "class IntegrationsManager:\n"
-        "    def __init__(self, store: CredentialStore) -> None:\n"
-        "        self.store = store\n"
-        "    def get_client(self) -> object: ...\n"
+    diagnostics = _check_project(
+        tmp_path / "project",
+        {
+            "common/pyproject.toml": _PYPROJECT,
+            "agent/pyproject.toml": _PYPROJECT,
+            "common/sarj/plt/common/integrations_manager.py": (
+                "class IntegrationsManager:\n"
+                "    def __init__(self, store: CredentialStore) -> None:\n"
+                "        self.store = store\n"
+                "    def get_client(self) -> object: ...\n"
+            ),
+            "agent/sarj/plt/agent/tool_builder.py": (
+                "from sarj.plt.common.integrations_manager import IntegrationsManager\n"
+                "class ToolBuilder:\n"
+                "    def __init__(self, manager: IntegrationsManager) -> None:\n"
+                "        self.manager = manager\n"
+            ),
+            "agent/tests/test_tool_builder.py": (
+                "from unittest import mock\n"
+                "from sarj.plt.common.integrations_manager import IntegrationsManager\n"
+                "manager = mock.Mock(spec=IntegrationsManager)\n"
+            ),
+        },
+        "common/sarj/plt/common/integrations_manager.py",
+        include_pyproject=False,
+        include_init=False,
     )
-    consumer.write_text(
-        "from sarj.plt.common.integrations_manager import IntegrationsManager\n"
-        "class ToolBuilder:\n"
-        "    def __init__(self, manager: IntegrationsManager) -> None:\n"
-        "        self.manager = manager\n"
-    )
-    substitute.write_text(
-        "from unittest import mock\n"
-        "from sarj.plt.common.integrations_manager import IntegrationsManager\n"
-        "manager = mock.Mock(spec=IntegrationsManager)\n"
-    )
-    loaded = {path: path.read_text() for path in (definition, consumer, substitute)}
-    rule = RequirePortForService()
-    rule.prepare(ProjectIndexSet.build(list(loaded), loaded))
-
-    diagnostics = rule.check(definition, loaded[definition])
 
     assert len(diagnostics) == 1
     assert "replaced in tests by a subclass or mock spec" in diagnostics[0].message
@@ -761,34 +790,24 @@ def test_explicit_object_base_still_fires() -> None:
 
 
 def test_external_base_with_same_tail_suppresses_project_evidence(tmp_path: Path) -> None:
-    root = tmp_path / "project"
-    package = root / "app"
-    package.mkdir(parents=True)
-    (root / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
-    (package / "__init__.py").write_text("")
-    definition = package / "tts.py"
-    definition.write_text(
-        "from framework import tts\n"
-        "class TTS(tts.TTS[str]):\n"
-        "    def synthesize(self, text: str): ...\n"
-        "    def stream(self): ...\n"
-    )
-    consumers: list[Path] = []
-    for name in ("first", "second"):
-        consumer = package / f"{name}.py"
-        consumer.write_text(
-            "from app.tts import TTS\n"
-            f"class {name.title()}:\n"
-            "    def __init__(self, tts: TTS) -> None:\n"
-            "        self.tts = tts\n"
-        )
-        consumers.append(consumer)
-    paths = [definition, *consumers]
-    loaded = {path: path.read_text() for path in paths}
-    rule = RequirePortForService()
-    rule.prepare(ProjectIndexSet.build(paths, loaded))
-
-    assert rule.check(definition, loaded[definition]) == []
+    files = {
+        "app/tts.py": (
+            "from framework import tts\n"
+            "class TTS(tts.TTS[str]):\n"
+            "    def synthesize(self, text: str): ...\n"
+            "    def stream(self): ...\n"
+        ),
+        **{
+            f"app/{name}.py": (
+                "from app.tts import TTS\n"
+                f"class {name.title()}:\n"
+                "    def __init__(self, tts: TTS) -> None:\n"
+                "        self.tts = tts\n"
+            )
+            for name in ("first", "second")
+        },
+    }
+    assert _check_project(tmp_path / "project", files, "app/tts.py") == []
 
 
 def test_generic_base_does_not_count_as_a_service_port() -> None:
@@ -1087,15 +1106,10 @@ def test_union_of_only_values_is_not_a_collaborator() -> None:
 def test_unannotated_parameter_is_not_a_collaborator() -> None:
     assert (
         _check(
-            """
-            class ThingService:
-                def __init__(self, store) -> None:
-                    self.store = store
-
-                def read(self) -> str: ...
-
-                def write(self) -> None: ...
-            """
+            _service_with_methods(
+                "def read(self) -> str: ...\n\ndef write(self) -> None: ...",
+                init="def __init__(self, store) -> None:\n    self.store = store",
+            )
         )
         == []
     )
@@ -1104,15 +1118,10 @@ def test_unannotated_parameter_is_not_a_collaborator() -> None:
 def test_collaborator_must_be_stored_on_self() -> None:
     assert (
         _check(
-            """
-            class ThingService:
-                def __init__(self, store: ThingStore) -> None:
-                    store.warm()
-
-                def read(self) -> str: ...
-
-                def write(self) -> None: ...
-            """
+            _service_with_methods(
+                "def read(self) -> str: ...\n\ndef write(self) -> None: ...",
+                init="def __init__(self, store: ThingStore) -> None:\n    store.warm()",
+            )
         )
         == []
     )
@@ -1340,52 +1349,15 @@ def test_class_without_init_is_exempt() -> None:
 
 
 def test_single_public_method_is_a_function_in_a_trenchcoat() -> None:
-    assert (
-        _check(
-            """
-            class ThingService:
-                def __init__(self, store: ThingStore) -> None:
-                    self.store = store
-
-                def read(self) -> str: ...
-            """
-        )
-        == []
-    )
+    assert _check(_service_with_methods("def read(self) -> str: ...")) == []
 
 
 def test_call_only_strategy_object_is_exempt() -> None:
-    assert (
-        _check(
-            """
-            class ThingService:
-                def __init__(self, store: ThingStore) -> None:
-                    self.store = store
-
-                def __call__(self) -> str: ...
-
-                def __repr__(self) -> str: ...
-            """
-        )
-        == []
-    )
+    assert _check(_service_with_methods("def __call__(self) -> str: ...\n\ndef __repr__(self) -> str: ...")) == []
 
 
 def test_private_methods_do_not_reach_the_floor() -> None:
-    assert (
-        _check(
-            """
-            class ThingService:
-                def __init__(self, store: ThingStore) -> None:
-                    self.store = store
-
-                def read(self) -> str: ...
-
-                def _helper(self) -> None: ...
-            """
-        )
-        == []
-    )
+    assert _check(_service_with_methods("def read(self) -> str: ...\n\ndef _helper(self) -> None: ...")) == []
 
 
 @pytest.mark.parametrize(
@@ -1395,19 +1367,7 @@ def test_private_methods_do_not_reach_the_floor() -> None:
 )
 def test_descriptors_and_factories_do_not_reach_the_floor(decorator: str) -> None:
     assert (
-        _check(
-            f"""
-            class ThingService:
-                def __init__(self, store: ThingStore) -> None:
-                    self.store = store
-
-                def read(self) -> str: ...
-
-                {decorator}
-                def other(self) -> str: ...
-            """
-        )
-        == []
+        _check(_service_with_methods(f"def read(self) -> str: ...\n\n{decorator}\ndef other(self) -> str: ...")) == []
     )
 
 
@@ -1435,65 +1395,17 @@ def test_async_public_methods_count() -> None:
 def test_class_named_after_a_port_defined_in_the_module_is_exempt() -> None:
     # litellm's `CachedOAuthTokenStore` beside `class OAuthTokenStore(Protocol)`:
     # structural conformance is still substitutability.
-    assert (
-        _check(
-            """
-            class TokenStore(Protocol):
-                def fetch(self) -> str: ...
-
-
-            class CachedTokenStore:
-                def __init__(self, inner: TokenStore) -> None:
-                    self.inner = inner
-
-                def fetch(self) -> str: ...
-
-                def invalidate(self) -> None: ...
-            """
-        )
-        == []
-    )
+    assert _check(_cached_token_store("class TokenStore(Protocol):\n    def fetch(self) -> str: ...")) == []
 
 
 def test_class_named_after_an_imported_port_is_exempt() -> None:
-    assert (
-        _check(
-            """
-            from app.ports import TokenStore
-
-
-            class CachedTokenStore:
-                def __init__(self, inner: TokenStore) -> None:
-                    self.inner = inner
-
-                def fetch(self) -> str: ...
-
-                def invalidate(self) -> None: ...
-            """
-        )
-        == []
-    )
+    assert _check(_cached_token_store("from app.ports import TokenStore")) == []
 
 
 def test_class_whose_suffix_is_not_in_scope_still_fires() -> None:
     assert (
         len(
-            _check(
-                """
-                from app.ports import SomethingElse
-
-
-                class CachedTokenStore:
-                    def __init__(self, inner: ThingDAO) -> None:
-                        self.inner = inner
-
-                    def fetch(self) -> str:
-                        return self.inner.fetch()
-
-                    def invalidate(self) -> None:
-                        self.inner.invalidate()
-                """
-            )
+            _check(_cached_token_store("from app.ports import SomethingElse", collaborator="ThingDAO", call_inner=True))
         )
         == 1
     )
@@ -1505,18 +1417,11 @@ def test_name_containing_a_service_tail_mid_word_is_silent() -> None:
     assert (
         len(
             _check(
-                """
-                from app.models import ThingService
-
-
-                class BigThingServiceRunner:
-                    def __init__(self, store: ThingStore) -> None:
-                        self.store = store
-
-                    def read(self) -> str: ...
-
-                    def write(self) -> None: ...
-                """
+                _service_with_methods(
+                    "def read(self) -> str: ...\n\ndef write(self) -> None: ...",
+                    name="BigThingServiceRunner",
+                    prefix="from app.models import ThingService",
+                )
             )
         )
         == 0
@@ -1526,24 +1431,7 @@ def test_name_containing_a_service_tail_mid_word_is_silent() -> None:
 def test_port_suffix_must_start_at_a_camel_case_boundary() -> None:
     # `ationService` is a suffix of `NotificationService` and is service-shaped, but it starts mid-word, so it is a coincidence rather than a qualified port name.
     assert (
-        len(
-            _check(
-                """
-                from app.legacy import ationService
-
-
-                class NotificationService:
-                    def __init__(self, store: ThingDAO) -> None:
-                        self.store = store
-
-                    def read(self) -> str:
-                        return self.store.get()
-
-                    def write(self) -> None:
-                        self.store.put()
-                """
-            )
-        )
+        len(_check("from app.legacy import ationService\n\n" + _SERVICE.replace("ThingService", "NotificationService")))
         == 1
     )
 
@@ -1551,91 +1439,22 @@ def test_port_suffix_must_start_at_a_camel_case_boundary() -> None:
 def test_uppercase_suffix_that_is_not_service_shaped_does_not_exempt() -> None:
     # `AO` starts at a capital and is in scope, but it is not a port name — this is the
     # conjunct that stops a partial token from acting as one.
-    assert (
-        len(
-            _check(
-                """
-                from app.legacy import AO
-
-
-                class PaymentDAO:
-                    def __init__(self, store: ThingDAO) -> None:
-                        self.store = store
-
-                    def read(self) -> str:
-                        return self.store.get()
-
-                    def write(self) -> None:
-                        self.store.put()
-                """
-            )
-        )
-        == 1
-    )
+    assert len(_check("from app.legacy import AO\n\n" + _SERVICE.replace("ThingService", "PaymentDAO"))) == 1
 
 
 def test_port_suffix_may_start_one_character_in() -> None:
     # `PTokenStore` qualifies `TokenStore` with a single letter; the suffix scan has to
     # start at index 1, not 2.
-    assert (
-        _check(
-            """
-            from app.ports import TokenStore
-
-
-            class PTokenStore:
-                def __init__(self, inner: TokenStore) -> None:
-                    self.inner = inner
-
-                def fetch(self) -> str: ...
-
-                def invalidate(self) -> None: ...
-            """
-        )
-        == []
-    )
+    assert _check(_cached_token_store("from app.ports import TokenStore", name="PTokenStore")) == []
 
 
 def test_the_whole_class_name_is_not_its_own_port() -> None:
     # The scan must stay on *proper* suffixes: a class is never exempted by itself.
-    assert (
-        len(
-            _check(
-                """
-                class TokenStore:
-                    def __init__(self, inner: ThingGateway) -> None:
-                        self.inner = inner
-
-                    def fetch(self) -> str:
-                        return self.inner.fetch()
-
-                    def invalidate(self) -> None:
-                        self.inner.invalidate()
-                """
-            )
-        )
-        == 1
-    )
+    assert len(_check(_cached_token_store(name="TokenStore", collaborator="ThingGateway", call_inner=True))) == 1
 
 
 def test_import_alias_binds_the_port_name() -> None:
-    assert (
-        _check(
-            """
-            from app.ports import Port as TokenStore
-
-
-            class CachedTokenStore:
-                def __init__(self, inner: TokenStore) -> None:
-                    self.inner = inner
-
-                def fetch(self) -> str: ...
-
-                def invalidate(self) -> None: ...
-            """
-        )
-        == []
-    )
+    assert _check(_cached_token_store("from app.ports import Port as TokenStore")) == []
 
 
 @pytest.mark.parametrize(
@@ -1965,16 +1784,18 @@ def test_unrelated_class_suppression_does_not_hide_the_advisory() -> None:
 
 
 def test_calls_in_statically_dead_branches_do_not_supply_behavioral_evidence() -> None:
-    source = _SERVICE.replace(
-        "return self.store.get(key)", "if False:\n            self.store.get(key)\n        return ''"
-    ).replace("self.store.put(key, value)", "if False:\n            self.store.put(key, value)")
+    source = _replace_service_bodies(
+        "if False:\n            self.store.get(key)\n        return ''",
+        "if False:\n            self.store.put(key, value)",
+    )
     assert _check(source) == []
 
 
 def test_calls_in_statically_dead_loops_do_not_supply_behavioral_evidence() -> None:
-    source = _SERVICE.replace(
-        "return self.store.get(key)", "while False:\n            self.store.get(key)\n        return ''"
-    ).replace("self.store.put(key, value)", "while False:\n            self.store.put(key, value)")
+    source = _replace_service_bodies(
+        "while False:\n            self.store.get(key)\n        return ''",
+        "while False:\n            self.store.put(key, value)",
+    )
     assert _check(source) == []
 
 
@@ -1991,8 +1812,7 @@ def test_calls_in_statically_dead_loops_do_not_supply_behavioral_evidence() -> N
     ids=["after-return", "after-raise", "short-circuited-boolean"],
 )
 def test_unreachable_calls_do_not_supply_behavioral_evidence(read_body: str, write_body: str) -> None:
-    source = _SERVICE.replace("return self.store.get(key)", read_body).replace("self.store.put(key, value)", write_body)
-    assert _check(source) == []
+    assert _check(_replace_service_bodies(read_body, write_body)) == []
 
 
 @pytest.mark.parametrize(
@@ -2022,8 +1842,7 @@ def test_unreachable_calls_do_not_supply_behavioral_evidence(read_body: str, wri
     ids=["with", "try", "empty-for", "after-break", "match"],
 )
 def test_unsupported_compound_suites_do_not_supply_behavioral_evidence(read_body: str, write_body: str) -> None:
-    source = _SERVICE.replace("return self.store.get(key)", read_body).replace("self.store.put(key, value)", write_body)
-    assert _check(source) == []
+    assert _check(_replace_service_bodies(read_body, write_body)) == []
 
 
 @pytest.mark.parametrize(
@@ -2035,23 +1854,21 @@ def test_unsupported_compound_suites_do_not_supply_behavioral_evidence(read_body
     ids=["nonterminating-while", "terminating-match"],
 )
 def test_unsupported_compound_before_a_call_makes_the_method_abstain(prefix: str) -> None:
-    source = _SERVICE.replace("return self.store.get(key)", f"{prefix}\n        return self.store.get(key)").replace(
-        "self.store.put(key, value)", f"{prefix}\n        self.store.put(key, value)"
+    source = _replace_service_bodies(
+        f"{prefix}\n        return self.store.get(key)", f"{prefix}\n        self.store.put(key, value)"
     )
     assert _check(source) == []
 
 
 def test_nested_static_boolean_short_circuit_does_not_supply_behavioral_evidence() -> None:
-    source = _SERVICE.replace("return self.store.get(key)", "return (0 or 1) or self.store.get(key)").replace(
-        "self.store.put(key, value)", "return (1 and 0) and self.store.put(key, value)"
+    source = _replace_service_bodies(
+        "return (0 or 1) or self.store.get(key)", "return (1 and 0) and self.store.put(key, value)"
     )
     assert _check(source) == []
 
 
 def test_chained_comparison_does_not_supply_unreachable_behavioral_evidence() -> None:
-    source = _SERVICE.replace("return self.store.get(key)", "return 0 > 1 > self.store.get(key)").replace(
-        "self.store.put(key, value)", "return 0 > 1 > self.store.put(key, value)"
-    )
+    source = _replace_service_bodies("return 0 > 1 > self.store.get(key)", "return 0 > 1 > self.store.put(key, value)")
     assert _check(source) == []
 
 
@@ -2070,14 +1887,14 @@ def test_chained_comparison_does_not_supply_unreachable_behavioral_evidence() ->
     ids=["comprehensions", "deferred-generators"],
 )
 def test_expression_level_loops_do_not_supply_behavioral_evidence(read_body: str, write_body: str) -> None:
-    source = _SERVICE.replace("return self.store.get(key)", read_body).replace("self.store.put(key, value)", write_body)
-    assert _check(source) == []
+    assert _check(_replace_service_bodies(read_body, write_body)) == []
 
 
 def test_calls_in_statically_true_branches_supply_behavioral_evidence() -> None:
-    source = _SERVICE.replace(
-        "return self.store.get(key)", "if True:\n            return self.store.get(key)\n        return ''"
-    ).replace("self.store.put(key, value)", "if True:\n            self.store.put(key, value)")
+    source = _replace_service_bodies(
+        "if True:\n            return self.store.get(key)\n        return ''",
+        "if True:\n            self.store.put(key, value)",
+    )
     assert len(_check(source)) == 1
 
 
@@ -2129,111 +1946,89 @@ _FACTORY_BOUNDARY = textwrap.dedent(
     """
 )
 
+
+def _factory_case(case_id: str, source: str, *, match: bool = False) -> EvaluationCase:
+    return EvaluationCase(
+        case_id, Language.PYTHON, source, ExpectedOutcome.MATCH if match else ExpectedOutcome.NO_MATCH
+    )
+
+
 _FACTORY_CASES = (
-    EvaluationCase("native-lookup", Language.PYTHON, _FACTORY_BOUNDARY, ExpectedOutcome.MATCH),
-    EvaluationCase(
+    _factory_case("native-lookup", _FACTORY_BOUNDARY, match=True),
+    _factory_case(
         "top-level-function-consumers",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.split("class Consumer:", 1)[0]
         + "\ndef receive(key: str) -> str:\n    return Coordinator(enabled=True).read(key)\n\ndef send(key: str, value: str) -> None:\n    Coordinator(enabled=True).write(key, value)\n",
-        ExpectedOutcome.MATCH,
+        match=True,
     ),
-    EvaluationCase(
+    _factory_case(
         "direct-factory-storage",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.replace("self.backend: Backend = backend", "self.backend: Backend = native_backend()"),
-        ExpectedOutcome.MATCH,
+        match=True,
     ),
-    EvaluationCase(
+    _factory_case(
         "unused-port-homonym",
-        Language.PYTHON,
         _FACTORY_BOUNDARY + "\nclass CoordinatorPort(Protocol):\n    def read(self, key: str) -> str: ...\n",
-        ExpectedOutcome.MATCH,
+        match=True,
     ),
-    EvaluationCase(
+    _factory_case(
         "one-consumed-operation",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.replace("Coordinator(enabled=True).write(key, value)", "Coordinator(enabled=True).read(key)"),
     ),
-    EvaluationCase(
+    _factory_case(
         "static-utility-is-not-second-operation",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.replace(
             "class Consumer:",
             "    @staticmethod\n    def inspect(key: str, value: str) -> None: ...\n\nclass Consumer:",
         ).replace("Coordinator(enabled=True).write(key, value)", "Coordinator(enabled=True).inspect(key, value)"),
     ),
-    EvaluationCase(
-        "unused-concrete-class",
-        Language.PYTHON,
-        _FACTORY_BOUNDARY.split("class Consumer:", 1)[0],
+    _factory_case("unused-concrete-class", _FACTORY_BOUNDARY.split("class Consumer:", 1)[0]),
+    _factory_case(
+        "unknown-api", _FACTORY_BOUNDARY.replace("self.backend: Backend = backend", "self.backend: Unknown = backend")
     ),
-    EvaluationCase(
-        "unknown-api",
-        Language.PYTHON,
-        _FACTORY_BOUNDARY.replace("self.backend: Backend = backend", "self.backend: Unknown = backend"),
-    ),
-    EvaluationCase(
+    _factory_case(
         "qualified-type-homonym",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.replace("self.backend: Backend = backend", "self.backend: external.Backend = backend"),
     ),
-    EvaluationCase(
-        "raw-object-api",
-        Language.PYTHON,
-        _FACTORY_BOUNDARY.replace("self.backend: Backend = backend", "self.backend: object = backend"),
+    _factory_case(
+        "raw-object-api", _FACTORY_BOUNDARY.replace("self.backend: Backend = backend", "self.backend: object = backend")
     ),
-    EvaluationCase(
+    _factory_case(
         "unresolved-value-origin",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.replace("backend: object = import_module('_native_backend')", "backend: object = OTHER"),
     ),
-    EvaluationCase(
+    _factory_case(
         "rebound-factory-value",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.replace(
             "self.backend: Backend = backend", "backend = OTHER\n        self.backend: Backend = backend"
         ),
     ),
-    EvaluationCase(
+    _factory_case(
         "overwritten-field",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.replace(
             "self.backend: Backend = backend", "self.backend: Backend = backend\n        self.backend = OTHER"
         ),
     ),
-    EvaluationCase(
+    _factory_case(
         "data-owner",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.replace(
             "class Coordinator:", "from dataclasses import dataclass\n@dataclass\nclass Coordinator:"
         ),
     ),
-    EvaluationCase(
-        "persistence-collaborator",
-        Language.PYTHON,
-        _FACTORY_BOUNDARY.replace("Backend", "BackendStore"),
-    ),
-    EvaluationCase(
-        "runtime-driver-handle",
-        Language.PYTHON,
-        _FACTORY_BOUNDARY.replace("Backend", "Connection"),
-    ),
-    EvaluationCase(
+    _factory_case("persistence-collaborator", _FACTORY_BOUNDARY.replace("Backend", "BackendStore")),
+    _factory_case("runtime-driver-handle", _FACTORY_BOUNDARY.replace("Backend", "Connection")),
+    _factory_case(
         "framework-implementation",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.replace("class Coordinator:", "from framework import Handler\nclass Coordinator(Handler):"),
     ),
-    EvaluationCase(
+    _factory_case(
         "constructor-shadowed-in-consumer",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.replace(
             "def receive(self, key: str)", "def receive(self, key: str, Coordinator: object)"
         ).replace("def send(self, key: str, value: str)", "def send(self, key: str, value: str, Coordinator: object)"),
     ),
-    EvaluationCase(
+    _factory_case(
         "constructor-import-shadowed-in-consumer",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.replace(
             "return Coordinator(enabled=True).read(key)",
             "from unrelated import Coordinator\n        return Coordinator(enabled=True).read(key)",
@@ -2242,9 +2037,8 @@ _FACTORY_CASES = (
             "from unrelated import Coordinator\n        Coordinator(enabled=True).write(key, value)",
         ),
     ),
-    EvaluationCase(
+    _factory_case(
         "constructor-rebound-in-consumer",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.replace(
             "return Coordinator(enabled=True).read(key)",
             "Coordinator = OTHER\n        return Coordinator(enabled=True).read(key)",
@@ -2253,64 +2047,47 @@ _FACTORY_CASES = (
             "Coordinator = OTHER\n        Coordinator(enabled=True).write(key, value)",
         ),
     ),
-    EvaluationCase(
+    _factory_case(
         "constructor-function-rebinding",
-        Language.PYTHON,
         _FACTORY_BOUNDARY + "\ndef Coordinator(*, enabled: bool) -> object:\n    return OTHER\n",
     ),
-    EvaluationCase(
+    _factory_case(
         "dormant-construction",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.replace(
             "return Coordinator(enabled=True).read(key)",
             "return 'value'\n        return Coordinator(enabled=True).read(key)",
         ),
     ),
-    EvaluationCase(
-        "exact-suppression",
-        Language.PYTHON,
-        _FACTORY_BOUNDARY.replace("class Coordinator:", "class Coordinator:  # sarj-noqa: SARJ071"),
+    _factory_case(
+        "exact-suppression", _FACTORY_BOUNDARY.replace("class Coordinator:", "class Coordinator:  # sarj-noqa: SARJ071")
     ),
-    EvaluationCase(
+    _factory_case(
         "wrong-suppression",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.replace("class Coordinator:", "class Coordinator:  # sarj-noqa: SARJ095"),
-        ExpectedOutcome.MATCH,
+        match=True,
     ),
-    EvaluationCase(
-        "module-rebinding",
-        Language.PYTHON,
-        _FACTORY_BOUNDARY + "\nCoordinator = OTHER\n",
-    ),
-    EvaluationCase(
+    _factory_case("module-rebinding", _FACTORY_BOUNDARY + "\nCoordinator = OTHER\n"),
+    _factory_case(
         "dead-conditional-consumer",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.replace(
             "return Coordinator(enabled=True).read(key)",
             "if False:\n            return Coordinator(enabled=True).read(key)\n        return ''",
         ),
     ),
-    EvaluationCase(
+    _factory_case(
         "inherited-public-protocol",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.replace(
             "class Coordinator:",
             "class Operations(Protocol):\n    def read(self, key: str) -> str: ...\n    def write(self, key: str, value: str) -> None: ...\n\nclass Coordinator(Operations):",
         ),
     ),
-    EvaluationCase(
+    _factory_case(
         "inherited-public-abc",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.replace("class Coordinator:", "from abc import ABC\nclass Coordinator(ABC):"),
     ),
-    EvaluationCase(
-        "malformed-input",
-        Language.PYTHON,
-        _FACTORY_BOUNDARY + "\nclass Broken(\n",
-    ),
-    EvaluationCase(
+    _factory_case("malformed-input", _FACTORY_BOUNDARY + "\nclass Broken(\n"),
+    _factory_case(
         "public-protocol-consumer",
-        Language.PYTHON,
         _FACTORY_BOUNDARY.replace(
             "class Consumer:",
             "class CoordinatorPort(Protocol):\n    def read(self, key: str) -> str: ...\n    def write(self, key: str, value: str) -> None: ...\n\ndef coordinator() -> CoordinatorPort:\n    return Coordinator(enabled=True)\n\nclass Consumer:",
@@ -2348,24 +2125,21 @@ def test_factory_boundary_needs_concrete_behavior_and_production_consumption(cas
 def test_factory_consumers_resolve_owned_namespace_without_guessing(
     tmp_path: Path, consumer_file: str, prefix: str, constructor: str, expected: int
 ) -> None:
-    package = tmp_path / "app"
-    native = package / "native"
-    native.mkdir(parents=True)
-    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
-    definition = native / "adapter.py"
-    consumer = package / consumer_file
     source, consumers = _FACTORY_BOUNDARY.split("class Consumer:", 1)
-    sources = {
-        definition: source,
-        consumer: prefix
-        + "class Consumer:"
-        + consumers.replace("Coordinator(enabled=True)", f"{constructor}(enabled=True)"),
-    }
-    for path, text in sources.items():
-        path.write_text(text)
-    rule = RequirePortForService()
-    rule.prepare(ProjectIndexSet.build(list(sources), sources))
-    assert len(rule.check(definition, source)) == expected
+    diagnostics = _check_project(
+        tmp_path,
+        {
+            "app/native/adapter.py": source,
+            f"app/{consumer_file}": (
+                prefix
+                + "class Consumer:"
+                + consumers.replace("Coordinator(enabled=True)", f"{constructor}(enabled=True)")
+            ),
+        },
+        "app/native/adapter.py",
+        include_init=False,
+    )
+    assert len(diagnostics) == expected
 
 
 _AUDIT_FACTORY_REBINDINGS = (
@@ -2509,11 +2283,35 @@ def test_constructor_local_annotation_import_cannot_borrow_module_class(tmp_path
 
 def _analyze_factory_source(source: str, root: Path) -> list[Diagnostic]:
     ast.parse(source)
-    (root / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
-    path = root / "app" / "routing.py"
-    path.parent.mkdir(exist_ok=True)
-    path.write_text(source)
-    return analyze([RequirePortForService.id], [path], root=root)
+    _write_files(root, {"pyproject.toml": _PYPROJECT, "app/routing.py": source})
+    return analyze([RequirePortForService.id], [root / "app/routing.py"], root=root)
+
+
+def _analyze_split_factory(
+    tmp_path: Path,
+    caller_prefix: str,
+    *,
+    constructor: str = "Coordinator",
+    provider_rel: str = "app/adapter.py",
+    provider_suffix: str = "",
+    caller_suffix: str = "",
+    extra_files: dict[str, str] | None = None,
+) -> list[Diagnostic]:
+    implementation, consumer = _FACTORY_BOUNDARY.split("class Consumer:", 1)
+    files: dict[str, str] = {
+        "pyproject.toml": _PYPROJECT,
+        provider_rel: implementation + provider_suffix,
+        "app/routing.py": caller_prefix
+        + "\nclass Consumer:"
+        + consumer.replace("Coordinator", constructor)
+        + caller_suffix,
+        **(extra_files or {}),
+    }
+    written = _write_files(tmp_path, files)
+    py_paths = [path for path in written if path.suffix == ".py"]
+    for path in py_paths:
+        ast.parse(written[path])
+    return analyze([RequirePortForService.id], py_paths, root=tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -2530,38 +2328,23 @@ def _analyze_factory_source(source: str, root: Path) -> list[Diagnostic]:
 def test_factory_constructor_imports_need_unique_owned_runtime_binding(
     imports: str, constructor: str, expected: int, tmp_path: Path
 ) -> None:
-    implementation, consumer = _FACTORY_BOUNDARY.split("class Consumer:", 1)
-    _analyze_factory_source("", tmp_path)
-    path = tmp_path / "app" / "adapter.py"
-    path.write_text(implementation)
-    caller = tmp_path / "app" / "routing.py"
-    caller.write_text(imports + "\nclass Consumer:" + consumer.replace("Coordinator", constructor))
-    assert len(analyze([RequirePortForService.id], [path, caller], root=tmp_path)) == expected
+    assert len(_analyze_split_factory(tmp_path, imports, constructor=constructor)) == expected
 
 
 def test_main_guard_consumer_is_a_program_not_library_boundary(tmp_path: Path) -> None:
-    implementation, consumer = _FACTORY_BOUNDARY.split("class Consumer:", 1)
-    _analyze_factory_source("", tmp_path)
-    path = tmp_path / "app" / "adapter.py"
-    path.write_text(implementation)
-    caller = tmp_path / "app" / "routing.py"
-    caller.write_text(
-        "from app.adapter import Coordinator\nclass Consumer:" + consumer + "\nif __name__ == '__main__':\n    pass\n"
+    assert not _analyze_split_factory(
+        tmp_path, "from app.adapter import Coordinator", caller_suffix="\nif __name__ == '__main__':\n    pass\n"
     )
-    assert not analyze([RequirePortForService.id], [path, caller], root=tmp_path)
 
 
 @pytest.mark.parametrize("duplicate_modules", [True, False])
 def test_constructor_evidence_isolated_across_projects(duplicate_modules: bool, tmp_path: Path) -> None:
-    paths: list[Path] = []
+    files: dict[str, str] = {}
     for index, package in enumerate(("app", "app" if duplicate_modules else "other")):
-        root = tmp_path / str(index)
-        root.mkdir()
-        (root / "pyproject.toml").write_text("[project]\nname = 'example'\nversion = '0.1.0'\n")
-        path = root / package / "adapter.py"
-        path.parent.mkdir()
-        path.write_text(_FACTORY_BOUNDARY)
-        paths.append(path)
+        files[f"{index}/pyproject.toml"] = _PYPROJECT
+        files[f"{index}/{package}/adapter.py"] = _FACTORY_BOUNDARY
+    written = _write_files(tmp_path, files)
+    paths = [path for path in written if path.suffix == ".py"]
     assert len(analyze([RequirePortForService.id], paths, root=tmp_path)) == (0 if duplicate_modules else 2)
 
 
@@ -2579,27 +2362,20 @@ def test_constructor_evidence_isolated_across_projects(duplicate_modules: bool, 
 def test_package_exports_cannot_prove_submodule_constructor(
     marker: str, export: str, imports: str, constructor: str, expected: int, *, tmp_path: Path
 ) -> None:
-    implementation, consumer = _FACTORY_BOUNDARY.split("class Consumer:", 1)
-    _analyze_factory_source("", tmp_path)
-    provider = tmp_path / "app" / "native.py"
-    provider.write_text(implementation)
-    package = tmp_path / "app" / "__init__.py"
-    package.write_text(marker + export)
-    caller = tmp_path / "app" / "routing.py"
-    caller.write_text(imports + "\nclass Consumer:" + consumer.replace("Coordinator", constructor))
-    for path in (provider, package, caller):
-        ast.parse(path.read_text())
-    assert len(analyze([RequirePortForService.id], [provider, package, caller], root=tmp_path)) == expected
+    diagnostics = _analyze_split_factory(
+        tmp_path,
+        imports,
+        constructor=constructor,
+        provider_rel="app/native.py",
+        extra_files={"app/__init__.py": marker + export},
+    )
+    assert len(diagnostics) == expected
 
 
 def test_provider_wildcard_import_cannot_prove_owned_collaborator_from_separate_consumer(tmp_path: Path) -> None:
-    implementation, consumer = _FACTORY_BOUNDARY.split("class Consumer:", 1)
-    _analyze_factory_source("", tmp_path)
-    provider = tmp_path / "app" / "adapter.py"
-    provider.write_text(implementation + "\nfrom external import *\n")
-    caller = tmp_path / "app" / "routing.py"
-    caller.write_text("from app.adapter import Coordinator\nclass Consumer:" + consumer)
-    assert not analyze([RequirePortForService.id], [provider, caller], root=tmp_path)
+    assert not _analyze_split_factory(
+        tmp_path, "from app.adapter import Coordinator", provider_suffix="\nfrom external import *\n"
+    )
 
 
 @pytest.mark.parametrize(
