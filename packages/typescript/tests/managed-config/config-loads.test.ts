@@ -16,7 +16,7 @@ const MODULES = join(PACKAGE_DIR, "node_modules");
 const FILES: Readonly<Record<string, string>> = {
   "package.json": `${JSON.stringify({ name: "consumer", private: true, type: "module" })}\n`,
   "tsconfig.json": `${JSON.stringify({
-    compilerOptions: { strict: true, target: "es2024", module: "nodenext", noEmit: true, skipLibCheck: true, types: [] },
+    compilerOptions: { strict: true, target: "es2024", module: "nodenext", noEmit: true, skipLibCheck: true, types: ["node"] },
     include: ["src", "tests", "vite.config.ts"],
   })}\n`,
   "oxlint.config.mts": [
@@ -81,6 +81,45 @@ const FILES: Readonly<Record<string, string>> = {
     "  }",
     "}",
     "",
+    'export type Stage = "demo" | "live" | "poc";',
+    "",
+    "export function toStage(value: string): Stage | undefined {",
+    '  return value === "live" || value === "poc" || value === "demo" ? value : undefined;',
+    "}",
+    "",
+    "export function stageLabel(stage: Stage | undefined): string {",
+    "  switch (stage) {",
+    '    case "live":',
+    '      return "Live";',
+    '    case "demo":',
+    '    case "poc":',
+    "    case undefined:",
+    "    default:",
+    '      return "Not live";',
+    "  }",
+    "}",
+    "",
+    "export const late = new Promise<never>((_, reject) => {",
+    "  setTimeout(() => {",
+    '    reject(new Error("late"));',
+    "  }, 1);",
+    "});",
+    "",
+    "export const ARABIC_MARKS = /[ً-ْٰ]/gu;",
+    "",
+  ].join("\n"),
+  "tests/agreed-forms.node.test.ts": [
+    'import assert from "node:assert/strict";',
+    'import { describe, it } from "node:test";',
+    "",
+    'describe("largest", () => {',
+    '  it("narrows a value it asserts", () => {',
+    "    const largest = [1, 2].find((value) => value > 1);",
+    "    assert.ok(largest !== undefined);",
+    "    assert.equal(largest.toFixed(0), \"2\");",
+    "  });",
+    "});",
+    "",
   ].join("\n"),
   "tests/agreed-forms.test.ts": [
     'import { expect, it, vi } from "vitest";',
@@ -88,6 +127,10 @@ const FILES: Readonly<Record<string, string>> = {
     'it("returns a new response for each call", () => {',
     '  const load = vi.fn<() => Response>().mockImplementation(() => new Response("ok"));',
     "  expect(load()).not.toBe(load());",
+    "});",
+    "",
+    'it("rejects a script URL", () => {',
+    '  expect(URL.parse("javascript:alert(1)")?.protocol).toBe("javascript:");',
     "});",
     "",
   ].join("\n"),
@@ -330,7 +373,7 @@ describe("the managed Oxlint config in a consumer", () => {
     expect(codesOf("dist/built.ts")).toEqual([]);
   });
 
-  it.each(["src/agreed-forms.ts", "tests/agreed-forms.test.ts"])("accepts the code its own rules and fixes recommend in %s", (path) => {
+  it.each(["src/agreed-forms.ts", "tests/agreed-forms.test.ts", "tests/agreed-forms.node.test.ts"])("accepts the code its own rules and fixes recommend in %s", (path) => {
     expect(codesOf(path)).toEqual([]);
   });
 

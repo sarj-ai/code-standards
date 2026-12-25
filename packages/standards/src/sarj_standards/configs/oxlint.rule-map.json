@@ -3848,7 +3848,14 @@
     },
     "options": [
       {
-        "ignoreVoid": false
+        "ignoreVoid": false,
+        "allowForKnownSafeCalls": [
+          {
+            "from": "package",
+            "name": ["describe", "it", "suite", "test"],
+            "package": "node:test"
+          }
+        ]
       }
     ]
   },
