@@ -32,6 +32,7 @@ _EXCLUDED_ASYNC_MARKS: Final = frozenset({"asyncio", "anyio", "trio"})
 _EXCLUDED_MARK_QUALIFIED: Final = frozenset(f"pytest.mark.{mark}" for mark in _EXCLUDED_ASYNC_MARKS)
 _MARK_READERS: Final = frozenset({"get_closest_marker", "iter_markers", "iter_markers_with_node"})
 _MARK_COLLECTIONS: Final = frozenset({"keywords", "own_markers"})
+_ASYNC_TEST_HOOKS: Final = frozenset({"event_loop_policy", "pytest_asyncio_loop_factories", "pytest_pyfunc_call"})
 _FRAME_INTROSPECTION: Final = frozenset({"locals", "vars", "dir", "currentframe", "_getframe", "super"})
 _NESTED_SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
 _STRING_STARTS: Final = frozenset({tokenize.FSTRING_START, tokenize.TSTRING_START})
@@ -132,8 +133,9 @@ class NoHandRunCoroutineTest(Rule):
             ),
             (
                 "Reports nothing when the test module or a `conftest.py` up to the pytest configuration reads "
-                "async markers, attaches async/unknown markers, or defines `pytest_pyfunc_call`. Fixtures defined in "
-                "other files that start their own event loop are not tracked."
+                "async markers, attaches async/unknown markers, or defines `pytest_pyfunc_call`, "
+                "`pytest_asyncio_loop_factories` or `event_loop_policy`. Fixtures defined in other files that start "
+                "their own event loop are not tracked."
             ),
             (
                 "Safe autofix converts the test to `async def` and dedents the inner body. It is withheld when "
@@ -478,7 +480,7 @@ def _hooks_control_async_tests(tree: ast.Module) -> bool:
 
 def _controls_async_tests(node: ast.AST) -> bool:
     match node:
-        case ast.FunctionDef(name="pytest_pyfunc_call") | ast.AsyncFunctionDef(name="pytest_pyfunc_call"):
+        case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name) if name in _ASYNC_TEST_HOOKS:
             return True
         case ast.Attribute(attr=attribute) if attribute in _MARK_COLLECTIONS:
             return True
