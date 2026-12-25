@@ -21066,7 +21066,7 @@
       "optionsSchemaSource": null
     },
     "python:defect-xfail-requires-explicit-strict": {
-      "sourceSha256": "63d00e9d6ebe6c30499ba51390094d6c4f334587831eb12ddc812fd4fa805a23",
+      "sourceSha256": "0e10d5222d09b6b5ca7b00c1a723f130d19a6667eae5573e8978fff37f8f5371",
       "examples": [
         {
           "expectedCount": 1,
@@ -26953,7 +26953,7 @@
       "optionsSchemaSource": null
     },
     "python:no-hand-run-coroutine-test": {
-      "sourceSha256": "1bed551bda4fa01c1985a66b772185fd3117956af069294b370f6ed2513174c4",
+      "sourceSha256": "b89771db9f2d5067625eb62b5a2179a6607cc21eaac1cd6b80abfdf226f77835",
       "examples": [
         {
           "expectedCount": 1,

@@ -156,7 +156,7 @@ class NoHandRunCoroutineTest(Rule):
                 "multiline string continuations or uneven indentation, when the module names a function that starts a task or callback, such as `create_task`, "
                 "that may outlive the coroutine, or when the module or a `conftest.py` defines an `async def` fixture, "
                 "whose own tasks would then run during the test. Tasks started inside the tested code, and async fixtures "
-                "of plugins or imported from another module, are not visible. The fix leaves an unused `import asyncio` to Ruff F401."
+                "of plugins, imported from another module or made through an alias, are not visible. The fix leaves an unused `import asyncio` to Ruff F401."
             ),
         ),
         examples={

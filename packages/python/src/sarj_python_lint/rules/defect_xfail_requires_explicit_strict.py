@@ -70,7 +70,7 @@ class DefectXfailRequiresExplicitStrict(Rule):
                 "of a module-level function without parameters, in a file that mentions no `pytestmark`, "
                 "`autouse`, `pytest_generate_tests` or fixture `params`, where no `conftest.py` up to the pytest "
                 "configuration defines the last two and that configuration sets no `usefixtures`. With several runs, one "
-                "passing case would fail the suite. Fixtures of plugins or imported from another module are not visible."
+                "passing case would fail the suite. Fixtures of plugins, imported from another module, or made through an alias or `partial` are not visible."
             ),
             "Only markers resolved through an unambiguous pytest or pytest.mark import are analyzed.",
             "Only xfail reasons that explicitly identify a defect are analyzed.",
