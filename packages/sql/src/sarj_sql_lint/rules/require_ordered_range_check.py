@@ -68,6 +68,7 @@ class RequireOrderedRangeCheck(Rule):
             "Checks CREATE TABLE definitions in authored PostgreSQL migrations; dumps, generated migrations, down migrations, ClickHouse/MySQL/SQLite files, and COPY input are excluded.",
             "Matches curated temporal pairs (started_at/ended_at, starts_at/ends_at, start_at/end_at, valid_from/valid_to, effective_from/effective_to, start_date/end_date) with temporal types and min_<stem>/max_<stem> pairs with compatible temporal or numeric types.",
             "A CHECK constraint in the same CREATE TABLE or a same-migration ALTER TABLE satisfies this rule when one inequality, BETWEEN or range constructor in it references both columns; the direction is not verified.",
+            "An EXCLUDE constraint or generated column that builds a range from the pair already rejects inverted rows but is not recognised; add the CHECK as well.",
             (
                 "Later migrations under the same migrations directory satisfy it when they leave a CHECK that compares the "
                 "two columns directly, such as ended_at >= started_at, or drop a column or the table. Table renames and "
