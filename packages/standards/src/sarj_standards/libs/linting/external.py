@@ -59,7 +59,7 @@ from sarj_standards.libs.staged_git import staged_environment
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 from sarj_standards.libs.yaml_boundary import parse_yaml
 
-from . import mobile_tools, oxlint, security_tools, stylelint
+from . import mobile_tools, oxlint, oxlint_overlay, security_tools, stylelint
 from .cpu_wait import CpuWaitClock
 from .execution_plan import RuffProjectPlan, ShellCheckFamilyPlan
 from .process import (
@@ -822,6 +822,9 @@ def _typescript_reports(
         return []
     try:
         commands, unowned = oxlint.select_oxlint_commands(root, files, label="analysis")
+        projects = {oxlint.config_directory(command) for command in commands}
+        if trust is TrustMode.TRUSTED and oxlint_overlay.remove_configs_of_killed_checks(projects, root=root):
+            commands, unowned = oxlint.select_oxlint_commands(root, files, label="analysis")
     except (OSError, TypeError, ValueError) as exc:
         message = redact_message(f"{type(exc).__name__}: {exc}", root)
         return [

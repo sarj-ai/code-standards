@@ -4,11 +4,9 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
-import json
 import os
 from pathlib import Path
 import re
-import tempfile
 import tomllib
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
@@ -37,6 +35,7 @@ from sarj_standards.libs.diagnostics import (
 )
 from sarj_standards.libs.filesystem import is_link_like
 
+from .oxlint_overlay import generated_config
 from .process import ProcessRequest
 
 
@@ -165,7 +164,6 @@ _MINIFIED_RE: Final = re.compile(r"\.min\.[cm]?js\Z")
 _PROJECT_SKIP_DIRS: Final = frozenset({".git", ".venv", "build", "dist", "node_modules", "target", "vendor"})
 _SKILL_ARTIFACT_ROOTS: Final = frozenset({".agents", ".claude"})
 _LOCK_NAMES: Final = tuple(name for name, _client in packagemanager.LOCKFILES)
-_SELECTED_CONFIG: Final = Path(__file__).parents[2] / "configs" / "oxlint-selected-config.mts"
 _CODE_RE: Final = re.compile(r"(?P<namespace>[^()]+)\((?P<rule>[^()]+)\)")
 _TYPE_CHECK_RE: Final = re.compile(r"TS[0-9]+")
 _TYPE_CHECK_CODE: Final = re.compile(r"typescript\((TS[1-9]\d*|tsconfig-error)\)")
@@ -436,25 +434,13 @@ def selected_config(command: Command, request: OxlintRequest, *, discover_ignore
         "jsPlugins": _js_plugins(argv),
         "aliases": dict(PLUGIN_ALIASES),
     }
-    with tempfile.NamedTemporaryFile(
-        "w",
-        encoding="utf-8",
-        prefix=".sarj-oxlint-",
-        suffix=".mts",
-        dir=command.cwd if config is None else config.parent,
-    ) as overlay:
-        export = "{ ...config, ignorePatterns: [] }" if discover_ignored else "config"
-        overlay.write(
-            f"import {{ createSelectedConfig }} from {json.dumps(_SELECTED_CONFIG.as_uri())};\n"
-            f"const config = await createSelectedConfig({json.dumps(payload)});\n"
-            f"export default {export};\n"
-        )
-        overlay.flush()
+    directory = command.cwd if config is None else config.parent
+    with generated_config(directory, payload, discover_ignored=discover_ignored) as overlay:
         if config is None:
             index = _executable_index(argv) + 1
-            argv[index:index] = ["-c", overlay.name]
+            argv[index:index] = ["-c", str(overlay)]
         else:
-            argv[argv.index("-c") + 1] = overlay.name
+            argv[argv.index("-c") + 1] = str(overlay)
         yield replace(command, argv=tuple(argv), prepare=None)
 
 
