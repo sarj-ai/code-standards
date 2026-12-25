@@ -17599,7 +17599,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"assumeAvailable\": {\n      \"description\": \"Assume supported shared UI primitives are available in this project.\",\n      \"type\": \"boolean\"\n    },\n    \"detectProjectPrimitives\": {\n      \"description\": \"Resolve project-owned UI primitives before recommending replacements.\",\n      \"type\": \"boolean\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-shadcn-surfaces": {
-      "sourceSha256": "75d2f25e76e209790afa24449c79bd3d8bf3f77634ef8c04d356d0e1d8c67524",
+      "sourceSha256": "f17f137f6550dd3b75ca1b5736ca69848bc7599d1f7eeabeb09188eba7b02540",
       "examples": [
         {
           "expectedCount": 1,
