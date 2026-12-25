@@ -64,7 +64,9 @@ function hasSpaceAtEdge(part: ClassPart, edge: "end" | "start"): boolean {
     return (text !== "" || value.expressions.length === 0) && hasSpaceAtEdge(text, edge);
   }
   const text = staticString(value);
-  return text !== null && hasSpaceAtEdge(text, edge);
+  if (text !== null) return hasSpaceAtEdge(text, edge);
+  const operand = concatOperands(value).at(edge === "start" ? 0 : -1);
+  return operand !== undefined && operand !== value && staticString(operand) !== "" && hasSpaceAtEdge(operand, edge);
 }
 
 function canBeEmpty(part: ClassPart): boolean {

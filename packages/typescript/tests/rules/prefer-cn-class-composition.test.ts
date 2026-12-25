@@ -26,6 +26,7 @@ ruleTester().run("prefer-cn-class-composition", rule, {
     { filename: "src/a.tsx", code: "const el = <span className={`flex ${size}${on ? ' on ' : ''}${unit}`} />;" },
     { filename: "src/a.tsx", code: "const el = <span className={`flex ${size}${on ? ` ${x}` : ''}${unit}`} />;" },
     { filename: "src/a.tsx", code: "const el = <span className={`flex ${size}${on ? `${x} b` : ''}`} />;" },
+    { filename: "src/a.tsx", code: "const el = <span className={`flex ${size}${on ? '' + x : ''}`} />;" },
     { filename: "src/a.tsx", code: "const el = <span className={`text-${'sm'}`} />;" },
     { filename: "src/a.tsx", code: "const el = <span className={'flex ' + prefix + suffix} />;" },
     { filename: "src/a.test.tsx", code: "const el = <span className={`size-4 ${x}`} />;" },
@@ -171,6 +172,8 @@ ruleTester().run("prefer-cn-class-composition", rule, {
       "`card ${size}${className && ` ${className}`}`",
       "`${on ? 'active ' : ''}${off ? 'disabled ' : ''}${base}`",
       "`card${on ? ' active' : ''}`",
+      "`${base}${className ? ' ' + className : ''}`",
+      "`${on ? size + ' ' : ''}${base}`",
     ].map((value) => ({
       filename: "src/a.tsx",
       code: `const el = <div className={${value}} />;`,
