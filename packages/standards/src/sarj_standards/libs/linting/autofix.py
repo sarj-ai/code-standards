@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from importlib import import_module
 from pathlib import Path, PurePosixPath
 import shutil
+import subprocess  # ruff: ignore[suspicious-subprocess-import] -- only its exception type is used.
 import sys
 from typing import TYPE_CHECKING, Final, Protocol, runtime_checkable
 
@@ -778,12 +779,12 @@ def _guarded_repository(root: Path, *, staged: bool) -> bool:
 
     try:
         return CoreIAC(root, staged=staged).prepare() is not None
-    except ValueError as exc:
+    except (ValueError, subprocess.SubprocessError) as exc:
         from .guard_history import undownloaded_history  # ruff: ignore[import-outside-top-level] -- only a failed guard proof asks what this clone lacks.
 
         if (history := undownloaded_history(root, manifest.load(root), staged=staged)) is None:
             raise UnprovenGuardsError(str(exc)) from exc
-        message = f"{exc}; {history.explanation}"
+        message = f"{exc}\n{history.explanation}"
         raise UnprovenGuardsError(message) from exc
 
 

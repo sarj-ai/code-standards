@@ -14,9 +14,9 @@ _GUARD_RULE: Final = "no-terraform-guard-blocks"
 def has_findings_to_fix(report: AnalysisReport) -> bool:
     if not report.issues:
         return any(tool.diagnostics for tool in report.tools)
-    if _has_unproven_guard_finding(report) and not _has_rejecting_finding(report, besides=_GUARD_RULE):
+    if _has_unproven_guard_finding(report) or _has_baseline_issue(report):
         return False
-    return _has_rejecting_finding(report) and not _has_baseline_issue(report)
+    return _has_rejecting_finding(report)
 
 
 def unfinished_steps_text(report: AnalysisReport) -> str:
@@ -28,7 +28,7 @@ def unfinished_steps_text(report: AnalysisReport) -> str:
     if _has_baseline_issue(report):
         findings = "Fix the baseline problem first: findings above may already be accepted."
     elif _has_unproven_guard_finding(report):
-        findings = "Fix the guard problem first: SARJ222 findings above may be guards that are already accepted."
+        findings = "Fix the guard problem first: SARJ222 findings above may include guards that are already accepted."
         if _has_rejecting_finding(report, besides=_GUARD_RULE):
             findings += " Fix the other findings too."
     elif _has_rejecting_finding(report):

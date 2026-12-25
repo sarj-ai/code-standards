@@ -194,7 +194,9 @@ class CoreIAC:
             message = "staged SARJ222 rule option is missing or malformed"
             raise ValueError(message)
 
-    def _original_revision(self, introductions: tuple[_Introduction, ...], current: str) -> str:
+    def _original_revision(
+        self, introductions: tuple[_Introduction, ...], current: str, *, promoted: bool = False
+    ) -> str:
         if len(introductions) > 1:
             message = "guard contract manifest was removed and reintroduced"
             raise ValueError(message)
@@ -202,6 +204,9 @@ class CoreIAC:
             return self._git("rev-parse", "--verify", "HEAD").strip()
         introduced = introductions[0]
         if self._blobs([f"{introduced.commit}:{CONTRACT_PATH}"]) != (current,):
+            if promoted:
+                message = "immutable guard contract manifest was changed on the merged branch after it was added there"
+                raise ValueError(message)
             message = (
                 f"immutable guard contract manifest was changed: {CONTRACT_PATH} is a fixed record and stays as it was "
                 "added, also when you remove a guard it lists. Restore it, then run the same command again: "
@@ -214,9 +219,14 @@ class CoreIAC:
         return introduced.parents[0]
 
     def _original_sources(
-        self, introductions: tuple[_Introduction, ...], current: str, paths: Sequence[str]
+        self,
+        introductions: tuple[_Introduction, ...],
+        current: str,
+        paths: Sequence[str],
+        *,
+        promoted: bool = False,
     ) -> _OriginalSources:
-        revision = self._original_revision(introductions, current)
+        revision = self._original_revision(introductions, current, promoted=promoted)
         modes = self._tree_modes(revision, paths)
         sources = {path: _OriginalSource(revision, modes[path]) for path in paths if path in modes}
         missing = tuple(path for path in paths if path not in sources)
@@ -226,7 +236,7 @@ class CoreIAC:
             message = "guard original must be a regular immutable Git blob"
             raise ValueError(message)
         imported = self._imported_contract_source(introductions[0], current)
-        sources.update(self._original_sources(self._introductions(imported), current, missing).by_path)
+        sources.update(self._original_sources(self._introductions(imported), current, missing, promoted=True).by_path)
         return _OriginalSources(revision, sources)
 
     def _imported_contract_source(self, introduced: _Introduction, current: str) -> str:
