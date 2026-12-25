@@ -1626,7 +1626,7 @@ const TESTING_LIBRARY_RULES = {
   "testing-library/no-wait-for-side-effects": "error",
   "testing-library/no-wait-for-snapshot": "error",
   "testing-library/prefer-find-by": "error",
-  "testing-library/prefer-presence-queries": "warn",
+  "testing-library/prefer-presence-queries": "error",
   "testing-library/prefer-query-by-disappearance": "error",
 } satisfies OxlintConfig["rules"];
 
