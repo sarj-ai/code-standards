@@ -144,6 +144,7 @@ from sarj_python_lint.rules.no_unique_violation_message_match import (
 )
 from sarj_python_lint.rules.no_unnecessary_docstring import NoUnnecessaryDocstring
 from sarj_python_lint.rules.no_unused_copy_result import NoUnusedCopyResult
+from sarj_python_lint.rules.no_unused_private_default import NoUnusedPrivateDefault
 from sarj_python_lint.rules.no_unused_suppression import NoUnusedSuppression
 from sarj_python_lint.rules.no_unused_underscored_keyword_parameter import NoUnusedUnderscoredKeywordParameter
 from sarj_python_lint.rules.no_unused_value_marker import NoUnusedValueMarker
@@ -481,6 +482,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         NoAsyncioMarkInAutoMode.id: NoAsyncioMarkInAutoMode,
         NoMatchForEarlyReturn.id: NoMatchForEarlyReturn,
+        NoUnusedPrivateDefault.id: NoUnusedPrivateDefault,
         PytestLargeTableAsCases.id: PytestLargeTableAsCases,
         NoAppImportPerTestCase.id: NoAppImportPerTestCase,
         PreferContextvarTokenWith.id: PreferContextvarTokenWith,

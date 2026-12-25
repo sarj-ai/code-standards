@@ -45,7 +45,7 @@ def executable_body(function: ast.FunctionDef) -> list[ast.stmt]:
 
 
 def closed_references(
-    context: PythonFileContext, function: ast.FunctionDef, provenance: ResourceProvenance
+    context: PythonFileContext, function: ast.FunctionDef | ast.AsyncFunctionDef, provenance: ResourceProvenance
 ) -> list[ast.Name] | None:
     if (
         context.parents.get(function) is not context.tree

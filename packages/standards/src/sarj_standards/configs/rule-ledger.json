@@ -258,6 +258,7 @@
       "no-unobserved-task-exception",
       "no-unscoped-async-client-factory",
       "no-unused-copy-result",
+      "no-unused-private-default",
       "no-unused-suppression",
       "no-unused-underscored-keyword-parameter",
       "no-unused-value-marker",
@@ -1286,7 +1287,8 @@
       "SARJ803",
       "SARJ804",
       "SARJ805",
-      "SARJ806"
+      "SARJ806",
+      "SARJ807"
     ],
     "sql": [
       "SARJ101",
