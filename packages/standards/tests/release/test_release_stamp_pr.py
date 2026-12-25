@@ -67,7 +67,16 @@ def _run(root: Path, rounds: list[list[str]], *, mergeable: str = "MERGEABLE", f
     tools.mkdir()
     for name, program in (
         ("gh", f"#!{sys.executable}\n{_GITHUB}"),
-        ("git", f'#!/bin/sh\n[ "$1" = push ] || exec "{git}" "$@"\n'),
+        (
+            "git",
+            f"""#!/bin/sh
+case $1 in
+  push) ;;
+  fetch) exec "{git}" fetch --quiet . current-main ;;
+  *) exec "{git}" "$@" ;;
+esac
+""",
+        ),
         ("sleep", "#!/bin/sh\n"),
     ):
         (tools / name).write_text(program)
@@ -117,3 +126,56 @@ def test_stamp_merges_once_every_required_check_has_started(repository: Path) ->
 def test_stamp_does_not_merge(repository: Path, rounds: list[list[str]], mergeable: str, failing: str) -> None:
     assert _run(repository, rounds, mergeable=mergeable, failing=failing) == 1
     assert "pr merge" not in _events(repository)
+
+
+def _git(root: Path, *command: str) -> None:
+    subprocess.run(["git", *command], cwd=root, check=True)
+
+
+def _stamp_while_main_adds(root: Path, stamped: tuple[str, ...], late: str) -> None:
+    manifests = [root / "packages" / target / "pyproject.toml" for target in stamped]
+    for manifest in manifests:
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text('version = "1"\n')
+    _git(root, "add", "packages")
+    _git(root, "commit", "--quiet", "-m", "packages")
+    main = root.parent / "main"
+    _git(root, "worktree", "add", "--quiet", "-b", "current-main", str(main))
+    (main / late).parent.mkdir(parents=True, exist_ok=True)
+    (main / late).write_text("late\n")
+    _git(main, "add", ".")
+    _git(main, "commit", "--quiet", "-m", "late")
+    for manifest in manifests:
+        manifest.write_text('version = "2"\n')
+
+
+@pytest.mark.parametrize(
+    "late",
+    [
+        "packages/iac/src/sarj_iac_lint/rules/no_new.py",
+        "packages/python/src/sarj_python_lint/rules/no_new.py",
+        "packages/sql/src/sarj_sql_lint/rules/no_new.py",
+        "packages/typescript/src/rules/no-new.ts",
+    ],
+)
+def test_standards_stamp_waits_for_a_linter_rule_merged_after_it(repository: Path, late: str) -> None:
+    _stamp_while_main_adds(repository, ("standards",), late)
+    assert _run(repository, [_REQUIRED]) == 1
+    assert "pr merge" not in _events(repository)
+
+
+@pytest.mark.parametrize(
+    ("stamped", "late"),
+    [
+        pytest.param(
+            ("iac", "standards"), "packages/iac/src/sarj_iac_lint/rules/no_new.py", id="stamp-publishes-the-linter"
+        ),
+        pytest.param(("standards",), "packages/iac/src/sarj_iac_lint/engine.py", id="no-new-rule"),
+        pytest.param(("standards",), "packages/iac/tests/rules/test_no_new.py", id="only-a-test"),
+        pytest.param(("python",), "packages/iac/src/sarj_iac_lint/rules/no_new.py", id="stamp-without-standards"),
+    ],
+)
+def test_stamp_merges_when_main_adds_nothing_it_lacks(repository: Path, stamped: tuple[str, ...], late: str) -> None:
+    _stamp_while_main_adds(repository, stamped, late)
+    assert _run(repository, [_REQUIRED]) == 0
+    assert _events(repository)[-1] == "pr merge"
