@@ -129,6 +129,11 @@ ruleTester().run("no-unnecessary-div-wrapper", rule, {
     },
     {
       filename: "src/panel.tsx",
+      code: `const el = ${"<div>".repeat(60)}<Button />${"</div>".repeat(60)};`,
+      errors: 60,
+    },
+    {
+      filename: "src/panel.tsx",
       code: "const el = <div><Widget extends Base /></div>;",
       errors: [{ messageId: "unnecessaryDiv", suggestions: [] }],
     },

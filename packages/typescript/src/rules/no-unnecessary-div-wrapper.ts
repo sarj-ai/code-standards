@@ -15,7 +15,8 @@ const NON_STRETCH_ALIGNMENT = /^(?:place-)?items-(?!stretch$)/u;
 const INLINE_DISPLAY = /(?:^|:)!?(?:inline(?:-|!?$)|contents!?$)/u;
 const BLOCK_ELEMENTS: ReadonlySet<string> = new Set([
   "address", "article", "aside", "blockquote", "details", "div", "dl", "fieldset", "figure", "footer", "form",
-  "h1", "h2", "h3", "h4", "h5", "h6", "header", "hr", "main", "nav", "ol", "p", "pre", "section", "table", "ul",
+  "h1", "h2", "h3", "h4", "h5", "h6", "header", "hgroup", "hr", "main",
+  "menu", "nav", "ol", "p", "pre", "search", "section", "table", "ul",
 ]);
 const TRANSPARENT_PARENT_TYPES: ReadonlySet<string> = new Set([
   "ConditionalExpression",
@@ -125,14 +126,18 @@ function meaningfulChildren(
   });
 }
 
-/** Whether the wrapper stops its parent stretching the child, or gives a possibly inline child its own row. */
-function affectsLayout({ node, child }: RemovableWrapper, sourceCode: SourceCode): boolean {
+/**
+ * Whether the wrapper stops its parent stretching the child, or gives a possibly inline child its own row.
+ * Enclosing reported wrappers are looked through, because they are removed together with this one.
+ */
+function affectsLayout(
+  { node, child }: RemovableWrapper,
+  reported: ReadonlySet<Node>,
+  sourceCode: SourceCode,
+): boolean {
   let hasSiblings = false;
   let parent: Node | null = node.parent;
-  while (
-    parent !== null &&
-    (TRANSPARENT_PARENT_TYPES.has(parent.type) || isRemovableWrapper(parent, sourceCode))
-  ) {
+  while (parent !== null && (TRANSPARENT_PARENT_TYPES.has(parent.type) || reported.has(parent))) {
     if (parent.type === "JSXFragment") hasSiblings ||= meaningfulChildren(parent.children, sourceCode).length > 1;
     parent = parentOf(parent);
   }
@@ -144,13 +149,6 @@ function affectsLayout({ node, child }: RemovableWrapper, sourceCode: SourceCode
     hasSiblings ||= meaningfulChildren(parent.children, sourceCode).length > 1;
   }
   return hasSiblings && !isBlockElement(child);
-}
-
-/** Enclosing wrappers are removed together, so a reported one gives its child no row. */
-function isRemovableWrapper(node: Node, sourceCode: SourceCode): boolean {
-  if (node.type !== "JSXElement") return false;
-  const child = wrappedChild(node, sourceCode);
-  return child !== null && !affectsLayout({ node, child }, sourceCode);
 }
 
 function isBlockElement({ openingElement }: ESTree.JSXElement): boolean {
@@ -176,6 +174,7 @@ export default defineRule({
   },
   createOnce(context) {
     const removable: RemovableWrapper[] = [];
+    const reported = new Set<Node>();
     let hasLintDirectives = false;
 
     function reportGroup(group: readonly RemovableWrapper[]): void {
@@ -204,6 +203,7 @@ export default defineRule({
     return {
       before() {
         removable.length = 0;
+        reported.clear();
         const file = { filename: context.filename, cwd: context.cwd };
         if (isTestFile(file) || isStoryFile(file) || isGeneratedFile(file, context.sourceCode.text)) return false;
         hasLintDirectives = context.sourceCode.getDisableDirectives().directives.length > 0;
@@ -213,7 +213,8 @@ export default defineRule({
         const { openingElement, closingElement, parent } = node;
         const source = context.sourceCode;
         const child = wrappedChild(node, source);
-        if (child === null || affectsLayout({ node, child }, source)) return;
+        if (child === null || affectsLayout({ node, child }, reported, source)) return;
+        reported.add(node);
 
         // Keep the child in JSX parsing context rather than exposing a generic arrow ambiguity.
         const canUnwrap =
