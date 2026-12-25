@@ -70,6 +70,7 @@ import noExplicitTypePredicate from "./rules/no-explicit-type-predicate.js";
 import noFatTryBlocks from "./rules/no-fat-try-blocks.js";
 import noFirstPartyModuleMock from "./rules/no-first-party-module-mock.js";
 import noFlakeMasking from "./rules/no-flake-masking.js";
+import noFormGetValuesInRender from "./rules/no-form-get-values-in-render.js";
 import noFrontendComments from "./rules/no-frontend-comments.js";
 import noGenericJsonParser from "./rules/no-generic-json-parser.js";
 import noGenericSingleExportModule from "./rules/no-generic-single-export-module.js";
@@ -381,6 +382,7 @@ const RULES = {
   "no-fat-try-blocks": noFatTryBlocks,
   "no-first-party-module-mock": noFirstPartyModuleMock,
   "no-flake-masking": noFlakeMasking,
+  "no-form-get-values-in-render": noFormGetValuesInRender,
   "no-frontend-comments": noFrontendComments,
   "no-generic-json-parser": noGenericJsonParser,
   "no-generic-single-export-module": noGenericSingleExportModule,

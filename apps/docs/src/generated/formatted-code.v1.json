@@ -7806,6 +7806,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-form-get-values-in-render": {
+      "sourceSha256": "cef0275c3bfbcdd52c137e900042ba688a84fbd1b3da2e1113430886e63db9ed",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "profile-form.tsx",
+              "source": "import { useForm, useWatch } from \"react-hook-form\";\n\nexport function ProfileForm({ save }: { save: (values: { name: string }) => void }) {\n  const { control, getValues, register } = useForm({ defaultValues: { name: \"\" } });\n  const name = useWatch({ control, name: \"name\" });\n  return (\n    <form\n      onSubmit={() => {\n        save(getValues());\n      }}\n    >\n      <input {...register(\"name\")} />\n      <p>{name}</p>\n    </form>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "profile-form.tsx",
+          "id": "accepts-watched-value",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The rendered value comes from useWatch"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "profile-form.tsx",
+              "source": "import { useForm, useWatch } from \"react-hook-form\";\n\nexport function ProfileForm() {\n  const { control, getValues, register } = useForm({ defaultValues: { name: \"\" } });\n  useWatch({ control });\n  const values = getValues();\n  return (\n    <form>\n      <input {...register(\"name\")} />\n      <p>{values.name}</p>\n    </form>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "profile-form.tsx",
+          "id": "rejects-read-in-render",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A compiled component keeps the first read"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-frontend-comments": {
       "sourceSha256": "b2272b652e514070e6691aaaa3f1211faaa84e5548572fb83a5947348a00b184",
       "examples": [
