@@ -306,9 +306,9 @@
       "task": "rule-audit/iac/no-silent-prefix-removal",
       "family": "iac",
       "ruleId": "no-silent-prefix-removal",
-      "state": "pending",
-      "evidence": "Seeded from uptime checks and environment values that cut https:// or a dataset path off with replace() and trimprefix(), which return the text unchanged when the prefix is missing. On three consumer heads (794 Terraform files) SARJ273 reports 7 calls in 5 files; each was read and all expect the prefix. The fixes return the same text. An eighth cut stands inside a string, which the rule does not read. Labeled near misses: character mapping, trimsuffix(), member and short name prefixes, regex searches, a leading slash, one address swapped for another, file contents, resource attributes, nested cuts for several schemes and calls guarded by startswith().",
-      "outcome": "Introduce at WARNING without autofix: the right fix is sometimes an output of the module that built the text."
+      "state": "complete",
+      "evidence": "Seeded from uptime checks and environment values that cut https:// or a dataset path off with replace() and trimprefix(), which return the text unchanged when the prefix is missing. On three consumer heads (794 Terraform files) SARJ273 reports 7 calls in 5 files; each was read and all expect the prefix. The fixes return the same text. An eighth cut stands inside a string, which the rule does not read. Labeled near misses: character mapping, trimsuffix(), member and short name prefixes, regex searches, a leading slash, one address swapped for another, file contents, resource attributes, nested cuts for several schemes and calls guarded by startswith(). A second run on 2026-12-25 over all native Terraform files of the three consumer heads, excluded folders included, reports nothing.",
+      "outcome": "ERROR without autofix: every reported call expected the prefix, all are fixed, and the right fix is sometimes an output of the module that built the text. Where both forms are valid, regex(\"^(?:https://)?(.+)$\", x)[0] or a startswith() test says so."
     },
     {
       "task": "rule-audit/iac/no-string-absence-sentinel",

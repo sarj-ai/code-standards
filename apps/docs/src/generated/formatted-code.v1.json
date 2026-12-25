@@ -2463,7 +2463,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-silent-prefix-removal": {
-      "sourceSha256": "632b6bac63ef2bcbc23b15ac1393673256a4502b65705a268b4b325a54bf7c1d",
+      "sourceSha256": "ec606c90fa56fd286f96d932dbdaa342a4113fe1fb2bbc9fd250a2fc2ce2227e",
       "examples": [
         {
           "expectedCount": 1,
