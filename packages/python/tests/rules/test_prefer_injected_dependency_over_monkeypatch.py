@@ -201,9 +201,8 @@ def test_allows_reversible_process_state_operations(call: str) -> None:
     )
 
 
-@pytest.mark.parametrize(
-    ("header", "call", "expected"),
-    [
+def test_allows_only_command_line_on_the_sys_module(subtests: pytest.Subtests) -> None:
+    for header, call, expected in [
         ("import sys", "monkeypatch.setattr(sys, 'argv', ['tool', 'sync'])", 0),
         ("import sys", "monkeypatch.setattr(sys, 'argv', ['tool', *arguments], raising=True)", 0),
         ("import sys as system", "monkeypatch.setattr(system, 'argv', ['tool'])", 0),
@@ -217,11 +216,10 @@ def test_allows_reversible_process_state_operations(call: str) -> None:
         ("import runtime as sys", "monkeypatch.setattr(sys, 'argv', ['tool'])", 1),
         ("from app import sys", "monkeypatch.setattr(sys, 'argv', ['tool'])", 1),
         ("", "monkeypatch.setattr(sys, 'argv', ['tool'])", 1),
-    ],
-)
-def test_allows_only_command_line_on_the_sys_module(header: str, call: str, expected: int) -> None:
-    source = f"{header}\ndef test_command(monkeypatch, arguments):\n    {call}\n"
-    assert len(_check(source)) == expected
+    ]:
+        with subtests.test(header=header, call=call, expected=expected):
+            source = f"{header}\ndef test_command(monkeypatch, arguments):\n    {call}\n"
+            assert len(_check(source)) == expected
 
 
 def test_shadowed_sys_module_is_reported() -> None:
@@ -294,6 +292,71 @@ def test_nested_scope_owns_its_own_fixture_handle() -> None:
             monkeypatch.setattr(service, "outer", fake)
     """)
     assert [(diagnostic.line, diagnostic.col) for diagnostic in diagnostics] == [(6, 9), (7, 5)]
+
+
+def test_nested_function_patches_through_the_handle_it_captures() -> None:
+    diagnostics = _check("""
+        import asyncio
+
+        def test_owner(monkeypatch):
+            async def scenario():
+                monkeypatch.setattr(host, "batcher", fake)
+                install = lambda: monkeypatch.setattr(host, "lane", fake)
+                def deeper():
+                    monkeypatch.delattr(host, "clock")
+            asyncio.run(scenario())
+    """)
+    assert [diagnostic.line for diagnostic in diagnostics] == [6, 7, 9]
+
+
+def test_nested_function_patches_through_a_captured_context_handle() -> None:
+    diagnostics = _check("""
+        def test_owner(monkeypatch):
+            with monkeypatch.context() as patched:
+                def install():
+                    patched.setattr(host, "batcher", fake)
+                install()
+    """)
+    assert [diagnostic.line for diagnostic in diagnostics] == [5]
+
+
+@pytest.mark.parametrize(
+    ("outer", "parameter", "inner"),
+    [
+        ("pass", "monkeypatch", "pass"),
+        ("pass", "", "monkeypatch = Patcher()"),
+        ("monkeypatch = Patcher()", "", "pass"),
+        ("pass", "", "monkeypatch.setenv('MODE', 'test')"),
+    ],
+    ids=["own-parameter", "own-local", "rebound-outside", "environment-only"],
+)
+def test_nested_function_without_the_tests_handle_is_ignored(outer: str, parameter: str, inner: str) -> None:
+    call = "" if "setenv" in inner else "monkeypatch.setattr(host, 'batcher', fake)"
+    assert (
+        _check(f"""
+        def test_owner(monkeypatch):
+            {outer}
+            def scenario({parameter}):
+                {inner}
+                {call}
+    """)
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    ("owned", "expected"), [("options = SimpleNamespace(timeout=1)", 0), ("options = load_options()", 1)]
+)
+def test_nested_function_may_patch_only_a_namespace_the_test_owns(owned: str, expected: int) -> None:
+    diagnostics = _check(f"""
+        from types import SimpleNamespace
+
+        def test_timeout(monkeypatch):
+            {owned}
+            def scenario():
+                monkeypatch.setattr(options, "timeout", 2)
+    """)
+    assert len(diagnostics) == expected
 
 
 @pytest.mark.parametrize("path", ["src/service.py", "app/testing_helpers.py"])

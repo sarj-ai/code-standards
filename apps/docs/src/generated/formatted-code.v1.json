@@ -34873,7 +34873,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-injected-dependency-over-monkeypatch": {
-      "sourceSha256": "478438cbd56db5c200ea67d18778f494f5cf5ea90ebfceed8429d1cc0c30f5c8",
+      "sourceSha256": "2588451e7578cbe55de14e9f98c76534860d080ea4ea76563944b6a9221cd9fd",
       "examples": [
         {
           "expectedCount": 0,
