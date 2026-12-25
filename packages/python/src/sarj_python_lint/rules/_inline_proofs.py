@@ -32,6 +32,7 @@ _GENERIC_TYPES = frozenset(
     {"Mapping", "MutableMapping", "Optional", "Sequence", "dict", "frozenset", "list", "set", "tuple"}
 )
 _RECORD_BASES = frozenset({"BaseModel", "NamedTuple", "TypedDict"})
+_INCOMPLETE_TYPES = _GENERIC_TYPES | _RECORD_BASES | {"Literal", "dataclass"}
 
 
 def builtin_instance(owner: ast.Name, context: PythonFileContext) -> bool:
@@ -81,10 +82,7 @@ def _rebinds(function: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> boo
 
 def _overridden(owner: ast.ClassDef, name: str, context: PythonFileContext) -> bool:
     bindings = context.binding_inventory.bindings
-    return any(
-        node is not owner and name in bindings.get(node, {}) and bool(node.bases)
-        for node in context.nodes(ast.ClassDef)
-    )
+    return any(node is not owner and name in bindings.get(node, {}) for node in context.nodes(ast.ClassDef))
 
 
 def declares_plain_data(context: PythonFileContext, value: ast.Call | ast.Await) -> bool:
@@ -145,7 +143,7 @@ class _PlainTypes:
             case [ast.Name() as target] if isinstance(alias := self._context.parents.get(target), ast.TypeAlias):
                 return not alias.type_params and self.covers(alias.value)
             case _:
-                return self._known(name)
+                return name.id not in _INCOMPLETE_TYPES and self._known(name)
 
     def _bindings(self, name: str) -> tuple[ast.AST, ...]:
         return tuple(

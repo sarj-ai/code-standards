@@ -104,6 +104,10 @@ def test_keeps_values_that_may_hold_a_resource(subtests: pytest.Subtests) -> Non
     for value, returns in [
         ("make()", "Session"),
         ("make()", "list[Session]"),
+        ("make()", "list"),
+        ("make()", "tuple | None"),
+        ("make()", "dict[str, list]"),
+        ("make()", "NamedTuple"),
         ("make()", "Iterator[str]"),
         ("make()", "object"),
         ("fetch()", "str"),
@@ -167,6 +171,7 @@ def test_keeps_a_method_lookup_that_may_reach_another_object(subtests: pytest.Su
     source = _source("self.tool('a')", "self.check('a', value)")
     for case, changed in [
         ("rebound", source.replace("        kept = [1]", "        self = source")),
+        ("mixin", f"{source}\nclass Mixin:\n    @property\n    def check(self):\n        pass\n"),
         ("overridden", f"{source}\nclass Other(Service):\n    @property\n    def check(self):\n        pass\n"),
     ]:
         with subtests.test(case):
