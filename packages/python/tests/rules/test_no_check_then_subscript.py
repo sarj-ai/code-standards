@@ -154,6 +154,68 @@ def test_skips_nullable_and_mutating_patterns(tmp_path: Path, source: str) -> No
     assert _run(tmp_path, source) == []
 
 
+_CHECKED_RETURN = "    if key in rows:\n        return rows[key]\n    return None\n"
+_CHECKED_ATTRIBUTE = "    if key in rows:\n        return rows[key].name\n    return None\n"
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("def read(body: Mapping[str, JsonValue] | None, key):\n    rows = body or {}\n" + _CHECKED_RETURN, 0),
+        ("def read(body: Mapping[str, str] | None, key):\n    rows = body or {}\n" + _CHECKED_RETURN, 1),
+        ("from app.rows import load\n\ndef read(key):\n    rows = load()\n" + _CHECKED_RETURN, 0),
+        ("from app.rows import load\n\ndef read(key):\n    rows = load()\n" + _CHECKED_ATTRIBUTE, 1),
+        ("def load() -> dict[str, str | None]: ...\n\ndef read(key):\n    rows = load()\n" + _CHECKED_RETURN, 0),
+        ("def load() -> dict[str, str]: ...\n\ndef read(key):\n    rows = load()\n" + _CHECKED_RETURN, 1),
+        ("def read(key):\n    rows = {'a': 1, 'b': 2}\n" + _CHECKED_RETURN, 1),
+        ("def read(key):\n    rows = rows or {}\n" + _CHECKED_RETURN, 1),
+        ("def read[T](rows: Mapping[str, T], key: str) -> T | None:\n" + _CHECKED_RETURN, 0),
+        ("def read[T: str](rows: Mapping[str, T], key: str) -> T | None:\n" + _CHECKED_RETURN, 1),
+        (
+            (
+                "class Pins:\n"
+                "    def __init__(self, admission=None) -> None:\n"
+                "        self.rows = dict(admission.rows) if admission is not None else {}\n\n"
+                "    def read(self, key):\n"
+                "        if key in self.rows:\n"
+                "            return self.rows[key]\n"
+                "        return self.load(key)\n"
+            ),
+            0,
+        ),
+        (
+            (
+                "class View(NamedTuple):\n"
+                "    rows: Mapping[str, str]\n\n"
+                "def view() -> View: ...\n\n"
+                "def read(key):\n"
+                "    seen = view()\n"
+                "    if key in seen.rows:\n"
+                "        return seen.rows[key]\n"
+                "    return None\n"
+            ),
+            1,
+        ),
+    ],
+    ids=[
+        "alias-of-nullable-parameter",
+        "alias-of-non-none-parameter",
+        "imported-call-returned",
+        "imported-call-dereferenced",
+        "local-call-nullable",
+        "local-call-non-none",
+        "literal-origin",
+        "self-referencing-origin",
+        "open-type-parameter",
+        "bounded-type-parameter",
+        "attribute-copied-from-another-object",
+        "attribute-typed-in-module",
+    ],
+)
+def test_follows_the_mapping_to_where_its_values_are_typed(tmp_path: Path, source: str, expected: int) -> None:
+    assert len(_run(tmp_path, source)) == expected
+
+
 @pytest.mark.parametrize(
     ("annotation", "expected"),
     [("", 0), (": Row", 0), (": dict", 0), (": dict[str, str]", 1)],

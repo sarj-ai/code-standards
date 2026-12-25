@@ -23096,7 +23096,7 @@
       "optionsSchemaSource": null
     },
     "python:no-check-then-subscript": {
-      "sourceSha256": "5da2a82ea0f45b0c39de2ed6384593726fcdd263b4ed41c52cec5b4b12fc255c",
+      "sourceSha256": "2c627cefeb1ff0dc60c09b00782978470e33419886679f4e03107e22121ed090",
       "examples": [
         {
           "expectedCount": 1,

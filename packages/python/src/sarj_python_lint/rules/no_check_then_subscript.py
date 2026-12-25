@@ -38,6 +38,7 @@ _OPAQUE_VALUE_TYPES: Final = frozenset({"Any", "object", "JsonValue", "JSONValue
 _MUTATING_METHODS: Final = frozenset({"pop", "popitem", "clear", "setdefault", "update"})
 _MAX_FIX_LINE_LENGTH: Final = 100
 _PAIR_LEN: Final = 2
+_MAX_ORIGIN_DEPTH: Final = 4
 _MIN_ASSIGN_BODY_LEN: Final = 2
 _SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
 _FALLBACK_BINDING_NAMES: Final = ("value", "found", "entry", "item")
@@ -61,6 +62,7 @@ class _MappingTypeInfo(NamedTuple):
     is_non_mapping: bool
     allows_none_value: bool
     provably_non_none_mapping: bool
+    is_declared_elsewhere: bool = False
 
 
 _UNKNOWN_MAPPING: Final = _MappingTypeInfo(
@@ -72,6 +74,9 @@ _NULLABLE_MAPPING: Final = _MappingTypeInfo(
 )
 _NON_NULL_MAPPING: Final = _MappingTypeInfo(
     is_non_mapping=False, allows_none_value=False, provably_non_none_mapping=True
+)
+_DECLARED_ELSEWHERE_MAPPING: Final = _MappingTypeInfo(
+    is_non_mapping=False, allows_none_value=False, provably_non_none_mapping=False, is_declared_elsewhere=True
 )
 
 
@@ -111,6 +116,11 @@ class NoCheckThenSubscript(Rule):
                 "`Any`, or `object`) and mappings that receive `d[...] = None` writes in the same scope, where "
                 "`k in d` distinguishes a missing key from an explicit `None` value. A string-literal key is reported "
                 "only when the annotation of `d` proves a non-`None` value type, because it may name a nullable field."
+            ),
+            (
+                "Follows an unannotated mapping to the parameter, function or class of the same module that types it. "
+                "When its type is declared in another module, the check is reported only if the branch dereferences "
+                "`d[k]` (an attribute, item or iteration), because the stored value may be `None`."
             ),
             (
                 "Automatic fixes apply only when `d` is provably a standard mapping with a non-`None` value "
@@ -190,6 +200,7 @@ def _check_if_node(
         type_info.is_non_mapping
         or type_info.allows_none_value
         or (not type_info.provably_non_none_mapping and _is_field_key(key_expr))
+        or _may_store_none(_infer_mapping_type(map_expr, scopes, context, module_annotations), uses, context)
     ):
         return None
     fixes: tuple[Fix, ...] = ()
@@ -306,6 +317,150 @@ def _collect_module_annotations(tree: ast.Module) -> dict[str, ast.expr]:
         if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
             annotations[stmt.target.id] = stmt.annotation
     return annotations
+
+
+def _may_store_none(inferred: _MappingTypeInfo, uses: Sequence[_SubscriptUse], context: PythonFileContext) -> bool:
+    return inferred.allows_none_value or (
+        inferred.is_declared_elsewhere and not any(_is_dereferenced(use.node, context) for use in uses)
+    )
+
+
+def _is_dereferenced(node: ast.Subscript, context: PythonFileContext) -> bool:
+    match context.parents.get(node):
+        case ast.Attribute() | ast.Starred():
+            return True
+        case ast.Subscript(value=value):
+            return value is node
+        case ast.For(iter=iterable) | ast.AsyncFor(iter=iterable) | ast.comprehension(iter=iterable):
+            return iterable is node
+        case _:
+            return False
+
+
+def _infer_mapping_type(
+    map_expr: ast.expr,
+    scopes: _EnclosingScopes,
+    context: PythonFileContext,
+    module_annotations: Mapping[str, ast.expr],
+    depth: int = 0,
+) -> _MappingTypeInfo:
+    if depth > _MAX_ORIGIN_DEPTH:
+        return _UNKNOWN_MAPPING
+    annotation = _find_annotation(map_expr, ast.unparse(map_expr), scopes.function, scopes.cls, module_annotations)
+    if annotation is not None:
+        return _classify_nullable_values(annotation, context)
+    match map_expr:
+        case ast.Name(id=name):
+            origins = _assigned_values(scopes.function, name)
+        case ast.Attribute(value=ast.Name(id="self")):
+            origins = _assigned_values(scopes.cls, ast.unparse(map_expr))
+        case ast.Attribute(value=ast.Name(id=owner), attr=attr):
+            return _classify_attribute(owner, attr, scopes, context, module_annotations)
+        case _:
+            origins = []
+    return _combine_origins(
+        [_classify_origin(origin, scopes, context, module_annotations, depth + 1) for origin in origins]
+    )
+
+
+def _assigned_values(scope: ast.AST | None, target_text: str) -> list[ast.expr]:
+    if scope is None:
+        return []
+    return [
+        node.value
+        for node in walk_ast(scope)
+        if isinstance(node, ast.Assign) and any(ast.unparse(target) == target_text for target in node.targets)
+    ]
+
+
+def _classify_attribute(
+    owner: str,
+    attr: str,
+    scopes: _EnclosingScopes,
+    context: PythonFileContext,
+    module_annotations: Mapping[str, ast.expr],
+) -> _MappingTypeInfo:
+    owner_annotation = _find_annotation(ast.Name(owner), owner, scopes.function, scopes.cls, module_annotations)
+    if owner_annotation is not None:
+        owner_types = {terminal_name(owner_annotation)}
+    else:
+        owner_types = {
+            _constructed_type(origin.func.id, context)
+            for origin in _assigned_values(scopes.function, owner)
+            if isinstance(origin, ast.Call) and isinstance(origin.func, ast.Name)
+        }
+    for cls in context.nodes(ast.ClassDef):
+        if cls.name in owner_types and (annotation := _class_attr_annotation(cls, attr)) is not None:
+            return _classify_nullable_values(annotation, context)
+    return _DECLARED_ELSEWHERE_MAPPING
+
+
+def _constructed_type(callee: str, context: PythonFileContext) -> str | None:
+    for node in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
+        if node.name == callee:
+            return None if node.returns is None else terminal_name(node.returns)
+    return callee
+
+
+def _classify_origin(
+    origin: ast.expr,
+    scopes: _EnclosingScopes,
+    context: PythonFileContext,
+    module_annotations: Mapping[str, ast.expr],
+    depth: int,
+) -> _MappingTypeInfo:
+    match origin:
+        case ast.BoolOp(values=branches):
+            pass
+        case ast.IfExp(body=body, orelse=orelse):
+            branches = [body, orelse]
+        case ast.Await(value=value) | ast.Call(func=ast.Name(id="dict"), args=[value], keywords=[]):
+            branches = [value]
+        case ast.Call(func=ast.Name(id=function_name)):
+            return _classify_returned_mapping(function_name, context)
+        case ast.Call():
+            return _DECLARED_ELSEWHERE_MAPPING
+        case ast.Name() | ast.Attribute():
+            return _infer_mapping_type(origin, scopes, context, module_annotations, depth)
+        case _:
+            return _UNKNOWN_MAPPING
+    return _combine_origins(
+        [_classify_origin(branch, scopes, context, module_annotations, depth) for branch in branches]
+    )
+
+
+def _combine_origins(origins: Sequence[_MappingTypeInfo]) -> _MappingTypeInfo:
+    if any(origin.allows_none_value for origin in origins):
+        return _NULLABLE_MAPPING
+    if any(origin.is_declared_elsewhere for origin in origins):
+        return _DECLARED_ELSEWHERE_MAPPING
+    return _UNKNOWN_MAPPING
+
+
+def _classify_returned_mapping(function_name: str, context: PythonFileContext) -> _MappingTypeInfo:
+    for node in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
+        if node.name == function_name:
+            return _UNKNOWN_MAPPING if node.returns is None else _classify_nullable_values(node.returns, context)
+    return _DECLARED_ELSEWHERE_MAPPING
+
+
+def _classify_nullable_values(annotation: ast.expr, context: PythonFileContext) -> _MappingTypeInfo:
+    inner = _unwrap_transparent(annotation)
+    match inner:
+        case ast.BinOp(op=ast.BitOr(), left=left, right=right):
+            return _combine_origins([_classify_nullable_values(side, context) for side in (left, right)])
+        case ast.Subscript(value=container, slice=ast.Tuple(elts=[_, value])) if terminal_name(
+            container
+        ) in _MAPPING_CONTAINERS and _names_open_type_parameter(value, context):
+            return _NULLABLE_MAPPING
+        case _:
+            return _NULLABLE_MAPPING if _classify_annotation(inner).allows_none_value else _UNKNOWN_MAPPING
+
+
+def _names_open_type_parameter(value: ast.expr, context: PythonFileContext) -> bool:
+    return isinstance(value, ast.Name) and any(
+        parameter.name == value.id and parameter.bound is None for parameter in context.nodes(ast.TypeVar)
+    )
 
 
 def _resolve_mapping_type(
