@@ -46,6 +46,7 @@ from sarj_standards.libs.linting.result_cache import (
     notice_outcomes,
 )
 from sarj_standards.libs.linting.terraform_inputs import project_inputs, tflint_plugin_inputs
+from sarj_standards.libs.linting.terraform_workspace import initialized_copy
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 from sarj_standards.libs.yaml_boundary import parse_yaml
 
@@ -166,6 +167,10 @@ def required_tools(
 
 def lacks_terraform_inputs(root: Path, project: Path) -> bool:
     report = _terraform_validation(root, project, (), DEFAULT_EXECUTOR)
+    return _reports_missing_inputs(_initialized_when_needed(report, root, project, (), DEFAULT_EXECUTOR))
+
+
+def _reports_missing_inputs(report: ToolReport) -> bool:
     return any(
         issue.message == message or issue.message.startswith(f"{message}; ")
         for issue in report.issues
@@ -563,7 +568,7 @@ def _terraform_reports(
     outcomes: list[bool] = []
 
     def validate(project: Path, project_paths: tuple[Path, ...]) -> ToolReport:
-        return cached_project(
+        report = cached_project(
             "terraform-validate",
             root,
             project,
@@ -573,6 +578,7 @@ def _terraform_reports(
             outcomes=outcomes,
             compute=lambda: _terraform_validation(root, project, project_paths, runner),
         )
+        return _initialized_when_needed(report, root, project, project_paths, runner)
 
     reports.extend(_per_project(projects, validate))
     notice_outcomes("terraform-validate", outcomes)
@@ -580,13 +586,40 @@ def _terraform_reports(
 
 
 def _terraform_validation(root: Path, project: Path, paths: tuple[Path, ...], runner: ProcessExecutor) -> ToolReport:
+    return _validate_terraform(root, project, paths, runner, directory=project, tool=None)
+
+
+def _initialized_when_needed(
+    report: ToolReport, root: Path, project: Path, paths: tuple[Path, ...], runner: ProcessExecutor
+) -> ToolReport:
+    if not _reports_missing_inputs(report):
+        return report
+    try:
+        tool = checked_tool("terraform", root=project, runner=runner)
+        with initialized_copy(root, project, tool=tool, runner=runner) as copy:
+            validated = _validate_terraform(root, project, paths, runner, directory=copy, tool=tool)
+    except OSError, ValueError, subprocess.SubprocessError:
+        return report
+    return validated if validated.completion is Completion.COMPLETE else report
+
+
+def _validate_terraform(
+    root: Path,
+    project: Path,
+    paths: tuple[Path, ...],
+    runner: ProcessExecutor,
+    *,
+    directory: Path,
+    tool: NativeTool | None,
+) -> ToolReport:
     return _json_tool(
         "terraform",
         ("validate", "-json", "-no-color"),
-        project,
+        directory,
         paths,
-        lambda payload, project_root: parse_terraform(payload, root, cwd=project_root),
+        lambda payload, _directory: parse_terraform(payload, root, cwd=project),
         runner=runner,
+        tool=tool,
     )
 
 

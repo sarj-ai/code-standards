@@ -490,6 +490,7 @@
       "no-coupled-bool-payload-variables",
       "no-dead-environment-input",
       "no-delayed-module-reads",
+      "no-deprecated-kubernetes-resource-name",
       "no-duplicate-deployment-literal",
       "no-environment-conditional",
       "no-escaped-json",
@@ -1416,7 +1417,8 @@
       "SARJ271",
       "SARJ272",
       "SARJ273",
-      "SARJ274"
+      "SARJ274",
+      "SARJ275"
     ],
     "text": [
       "SARJ300",
