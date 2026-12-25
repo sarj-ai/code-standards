@@ -45,7 +45,11 @@ from sarj_standards.libs.linting.result_cache import (
     executable_identity,
     notice_outcomes,
 )
-from sarj_standards.libs.linting.terraform_inputs import project_inputs, tflint_plugin_inputs
+from sarj_standards.libs.linting.terraform_inputs import (
+    project_inputs,
+    providers_of_removed_resources,
+    tflint_plugin_inputs,
+)
 from sarj_standards.libs.linting.terraform_workspace import initialized_copy
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 from sarj_standards.libs.yaml_boundary import parse_yaml
@@ -57,6 +61,7 @@ if TYPE_CHECKING:
     from sarj_standards.libs.linting.devops_tools import NativeTool
     from sarj_standards.libs.linting.policy import Policy
 
+_UNUSED_PROVIDER: Final = re.compile(r"provider '([^']+)' is declared in required_providers but not used")
 SUPPORTED: Final = frozenset({"actionlint", "hadolint", "terraform", "tflint", "compose"})
 _ACTION_FORMAT: Final = "{{json .}}"
 _CONFIGS: Final = Path(__file__).resolve().parents[2] / "configs"
@@ -695,7 +700,7 @@ def _tflint_report(root: Path, project: Path, paths: tuple[Path, ...], runner: P
             raise NativeToolError(message)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return _failed("tflint", error, len(paths))
-    return _json_tool(
+    report = _json_tool(
         "tflint",
         ("--config", config, "--format=json", "--call-module-type=local"),
         project,
@@ -704,6 +709,18 @@ def _tflint_report(root: Path, project: Path, paths: tuple[Path, ...], runner: P
         runner=runner,
         tool=tool,
     )
+    return replace(
+        report,
+        diagnostics=tuple(finding for finding in report.diagnostics if not _serves_a_removed_block(root, finding)),
+    )
+
+
+def _serves_a_removed_block(root: Path, finding: Diagnostic) -> bool:
+    if finding.rule_id != "terraform_unused_required_providers":
+        return False
+    unused = _UNUSED_PROVIDER.match(finding.message)
+    module = (root / finding.location.path).parent
+    return unused is not None and unused[1] in providers_of_removed_resources(module)
 
 
 def _compose_report(root: Path, paths: tuple[Path, ...], runner: ProcessExecutor, *, version: str | None) -> ToolReport:
