@@ -89,6 +89,7 @@ _DATETIME: Final = frozenset({"datetime"})
 _PYDANTIC: Final = frozenset({"pydantic", "pydantic.functional_validators"})
 _RAW_INPUT_MODES: Final = frozenset({"before", "wrap", "plain"})
 _RAW_INPUT_VALIDATORS: Final = frozenset({"BeforeValidator", "WrapValidator", "PlainValidator"})
+_VALIDATORS: Final = _RAW_INPUT_VALIDATORS | {"AfterValidator"}
 _MAX_ANNOTATION_TYPES: Final = 200
 _MAX_NESTING: Final = 3
 _COLLECTIONS: Final = frozenset(
@@ -136,8 +137,7 @@ class PreferAwareDatetimeInput(ProjectRule):
         limitations=(
             (
                 "Checks functions decorated with `<router>.get/post/put/patch/delete/head/options/api_route` "
-                "called with a path, and functions or methods of the same module registered by name through "
-                "`add_api_route`. Reports a parameter whose annotation (through Optional, unions, `Annotated`, "
+                "called with a path. Reports a parameter whose annotation (through Optional, unions, `Annotated`, "
                 "type aliases and list, tuple, set, Sequence, dict or Mapping items) includes `datetime.datetime`, "
                 "and the fields of each Pydantic model the route takes, alone or in such a collection, recursing "
                 "up to three levels into fields typed the same way. A field is reported at its deepest declaration "
@@ -184,11 +184,10 @@ class PreferAwareDatetimeInput(ProjectRule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.tree is None or context.generated or is_test_path(context.path):
             return []
-        registered = _registered_endpoints(context)
         routes = [
             function
             for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
-            if function.name in registered or any(_route_decorator(decorator) for decorator in function.decorator_list)
+            if any(_route_decorator(decorator) for decorator in function.decorator_list)
         ]
         if not routes:
             return []
@@ -219,15 +218,17 @@ class PreferAwareDatetimeInput(ProjectRule):
 def _aware_fix(node: ast.arg | ast.AnnAssign, context: PythonFileContext) -> tuple[Fix, ...]:
     if node.annotation is None or (name := _aware_name(node, context)) is None:
         return ()
-    nodes = list(walk_ast(node.annotation))
+    calls = [item for item in walk_ast(node.annotation) if isinstance(item, ast.Call)]
+    metadata = {inner for call in calls for inner in walk_ast(call)}
     naive = [
         item
-        for item in nodes
+        for item in walk_ast(node.annotation)
         if isinstance(item, ast.Name | ast.Attribute)
+        and item not in metadata
         and context.imports.resolves(item, sources=_DATETIME, symbol="datetime")
     ]
     if len(naive) != 1 or any(
-        isinstance(item, ast.Call) and (terminal_name(item.func) or "").endswith("Validator") for item in nodes
+        context.imports.resolved_symbol(call.func, sources=_PYDANTIC) in _VALIDATORS for call in calls
     ):
         return ()
     title = "Use AwareDatetime once you have confirmed every client sends an offset"
@@ -244,6 +245,8 @@ def _aware_name(node: ast.arg | ast.AnnAssign, context: PythonFileContext) -> _A
         if not isinstance(statement, ast.Import | ast.ImportFrom) or statement.lineno >= node.lineno:
             continue
         for alias in statement.names:
+            if alias.name == "*":
+                continue
             text = alias.asname or alias.name
             if isinstance(statement, ast.Import):
                 text = f"{text}.AwareDatetime"
@@ -253,20 +256,6 @@ def _aware_name(node: ast.arg | ast.AnnAssign, context: PythonFileContext) -> _A
                 return _AwareName(text)
     edit = missing_from_import("pydantic", "AwareDatetime", context, before_line=node.lineno)
     return None if edit is None else _AwareName("AwareDatetime", (edit,))
-
-
-def _registered_endpoints(context: PythonFileContext) -> frozenset[str]:
-    endpoints: set[str] = set()
-    for call in context.nodes(ast.Call):
-        if not isinstance(call.func, ast.Attribute) or call.func.attr != "add_api_route":
-            continue
-        for endpoint in (*call.args[1:2], *(item.value for item in call.keywords if item.arg == "endpoint")):
-            match endpoint:
-                case ast.Name(id=name) | ast.Attribute(value=ast.Name(id="self"), attr=name):
-                    endpoints.add(name)
-                case _:
-                    continue
-    return frozenset(endpoints)
 
 
 def _route_decorator(decorator: ast.expr) -> bool:
