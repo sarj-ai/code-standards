@@ -97,6 +97,12 @@ RULE_TESTER.run("require-pascal-case-zod-schema-name", rule, {
     { code: zod("const ZUser = z.object({});"), output: "import { z } from \"zod\"; const ZUserSchema = z.object({});", errors: [ERROR] },
     { code: zod("const User = z.object({});"), output: "import { z } from \"zod\"; const UserSchema = z.object({});", errors: [ERROR] },
     { code: zod("const schema = z.object({});"), errors: [ERROR] },
+    {
+      name: "keeps references to a type that shares the constant's name",
+      code: zod("const Planned = z.object({}); type Planned = z.infer<typeof Planned>; export function check(planned: Planned): boolean { return Planned.safeParse(planned).success; }"),
+      output: 'import { z } from "zod"; const PlannedSchema = z.object({}); type Planned = z.infer<typeof PlannedSchema>; export function check(planned: Planned): boolean { return PlannedSchema.safeParse(planned).success; }',
+      errors: [ERROR],
+    },
     { code: zod("const schema1 = z.string();"), output: "import { z } from \"zod\"; const Schema1Schema = z.string();", errors: [ERROR] },
     { code: zod("const numberSchemaOptional = z.number().optional();"), output: "import { z } from \"zod\"; const NumberSchemaOptionalSchema = z.number().optional();", errors: [ERROR] },
     { code: zod("const USER_SCHEMA = z.strictObject({});"), output: "import { z } from \"zod\"; const UserSchema = z.strictObject({});", errors: [ERROR] },

@@ -41,7 +41,6 @@ opt_in_rules:
   - discouraged_none_name
   - legacy_uigraphics_function
   - modifier_order
-  - prefer_asset_symbols
   - private_swiftui_state
   - quick_discouraged_focused_test
   - quick_discouraged_pending_test
