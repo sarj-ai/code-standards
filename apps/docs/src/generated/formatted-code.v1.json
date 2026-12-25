@@ -28210,7 +28210,7 @@
       "optionsSchemaSource": null
     },
     "python:no-nominal-rebrand": {
-      "sourceSha256": "08f4e01018df7cfd8f1d03b2a60331c66bab849f907b63226d540b3123cd5edc",
+      "sourceSha256": "337e6b8b288333586133268099043150e46835b273ba997224328fe38b827f9e",
       "examples": [
         {
           "expectedCount": 0,

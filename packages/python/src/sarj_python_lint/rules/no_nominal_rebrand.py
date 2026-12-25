@@ -79,8 +79,8 @@ class NoNominalRebrand(ProjectRule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             "Checks direct declarations using typing.NewType or typing_extensions.NewType with supported builtin carriers, uuid.UUID or a same-module class. Both declarations must resolve in current or accessible first-party source.",
-            "Reads the source type from first-party parameter, local, field and return annotations, including optional ones, or from a nested NewType call. A builtin conversion to the shared carrier, such as `str(value)`, does not hide the source type of a relabelled value. Unannotated third-party values, unknown carriers and ambiguous bindings are skipped.",
-            "Outside tests, also reports wrapping a value whose first-party parameter, field, local or call annotation already declares the same NewType, including through `Annotated` aliases; optional sources are left to SARJ782. The fix removes the wrap when the declaring annotation is in the same file the call holds no comment and it is not inside an f-string field.",
+            "Reads the source type from first-party parameter, local, field and return annotations, including optional ones, or from a nested NewType call. A builtin conversion to the shared carrier, such as `str(value)`, does not hide the source type of a relabelled value. Unannotated third-party values, a NewType built on another NewType, unknown carriers and ambiguous bindings are skipped.",
+            "Outside tests, also reports wrapping a value whose first-party parameter, field, local or call annotation already declares the same NewType, including through `Annotated` aliases; optional sources are left to SARJ782. The fix removes the wrap when the declaring annotation is in the same file, the call holds no comment, and it is not inside an f-string field.",
         ),
         examples={
             "organization-key-is-used-as-user-key": RuleExample(
