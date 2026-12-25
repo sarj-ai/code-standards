@@ -1,9 +1,12 @@
+import ast
 from pathlib import Path
 
 import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint._file_context import PythonFileContext
+from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
 from sarj_python_lint.rules.no_empty_nominal_id import NoEmptyNominalId
 
 
@@ -16,39 +19,39 @@ def test_documented_examples() -> None:
     verify_native_rule(NoEmptyNominalId, analyze)
 
 
-@pytest.mark.parametrize(
-    ("expr", "expected"),
-    [
-        pytest.param('AccountId("")', 1, id="empty-literal"),
-        pytest.param('Token("   ")', 1, id="whitespace-only-literal"),
-        pytest.param('AccountId(raw or "  ")', 1, id="or-whitespace-fallback"),
-        pytest.param('AccountId(raw if raw is not None else "")', 1, id="ternary-else-empty"),
-        pytest.param('AccountId("" if raw is None else raw)', 1, id="ternary-body-empty"),
-        pytest.param('AccountId(row.get("id", ""))', 1, id="mapping-get-empty-default"),
-        pytest.param('AccountId(getattr(obj, "id", ""))', 1, id="getattr-empty-default"),
-        pytest.param("AccountId(str())", 1, id="empty-str-call"),
-        pytest.param('AccountId(f"")', 1, id="empty-fstring"),
-        pytest.param('AccountId(row.pop("id", ""))', 1, id="mapping-pop-empty-default"),
-        pytest.param('AccountId((raw or "").strip())', 1, id="stripped-empty-fallback"),
-        pytest.param('AccountId(f"Account {raw}")', 1, id="fstring-display-text"),
-        pytest.param('AccountId("Account " + str(raw))', 1, id="concat-display-text"),
-        pytest.param('AccountId(f"acct_{raw}")', 0, id="fstring-no-whitespace"),
-        pytest.param('AccountId(row.get("id", "acct_1"))', 0, id="mapping-get-nonempty-default"),
-        pytest.param('AccountId(raw if raw is not None else "acct_1")', 0, id="ternary-nonempty"),
-        pytest.param('Token("bearer token")', 0, id="non-id-display-text-allowed"),
-        pytest.param('AccountId(os.getenv("ACCOUNT_ID", ""))', 1, id="os-getenv-empty-default"),
-        pytest.param('AccountId(os.getenv("ACCOUNT_ID", default=""))', 1, id="os-getenv-kw-empty-default"),
-        pytest.param('AccountId(row.get("id", default=""))', 1, id="mapping-get-kw-empty-default"),
-        pytest.param('AccountId("" + "   ")', 1, id="concat-empty-literals"),
-        pytest.param('AccountId((raw or "").strip("/"))', 1, id="stripped-with-chars-empty-fallback"),
-        pytest.param('AccountId(raw or "Savings Account")', 1, id="or-display-text-fallback"),
-        pytest.param('AccountId(raw if raw else "Savings Account")', 1, id="ternary-display-text-fallback"),
-    ],
-)
-def test_empty_and_fallback_sentinels(expr: str, expected: int) -> None:
-    source = _PREFIX + f"def load(raw: str | None, row: dict[str, str], obj: object) -> object:\n    return {expr}\n"
-    findings = NoEmptyNominalId().check(Path("app/accounts.py"), source)
-    assert len(findings) == expected
+def test_empty_and_fallback_sentinels(subtests: pytest.Subtests) -> None:
+    for case, expr, expected in [
+        ("empty-literal", 'AccountId("")', 1),
+        ("whitespace-only-literal", 'Token("   ")', 1),
+        ("or-whitespace-fallback", 'AccountId(raw or "  ")', 1),
+        ("ternary-else-empty", 'AccountId(raw if raw is not None else "")', 1),
+        ("ternary-body-empty", 'AccountId("" if raw is None else raw)', 1),
+        ("mapping-get-empty-default", 'AccountId(row.get("id", ""))', 1),
+        ("getattr-empty-default", 'AccountId(getattr(obj, "id", ""))', 1),
+        ("empty-str-call", "AccountId(str())", 1),
+        ("empty-fstring", 'AccountId(f"")', 1),
+        ("mapping-pop-empty-default", 'AccountId(row.pop("id", ""))', 1),
+        ("stripped-empty-fallback", 'AccountId((raw or "").strip())', 1),
+        ("fstring-display-text", 'AccountId(f"Account {raw}")', 1),
+        ("concat-display-text", 'AccountId("Account " + str(raw))', 1),
+        ("fstring-no-whitespace", 'AccountId(f"acct_{raw}")', 0),
+        ("mapping-get-nonempty-default", 'AccountId(row.get("id", "acct_1"))', 0),
+        ("ternary-nonempty", 'AccountId(raw if raw is not None else "acct_1")', 0),
+        ("non-id-display-text-allowed", 'Token("bearer token")', 0),
+        ("os-getenv-empty-default", 'AccountId(os.getenv("ACCOUNT_ID", ""))', 1),
+        ("os-getenv-kw-empty-default", 'AccountId(os.getenv("ACCOUNT_ID", default=""))', 1),
+        ("mapping-get-kw-empty-default", 'AccountId(row.get("id", default=""))', 1),
+        ("concat-empty-literals", 'AccountId("" + "   ")', 1),
+        ("stripped-with-chars-empty-fallback", 'AccountId((raw or "").strip("/"))', 1),
+        ("or-display-text-fallback", 'AccountId(raw or "Savings Account")', 1),
+        ("ternary-display-text-fallback", 'AccountId(raw if raw else "Savings Account")', 1),
+    ]:
+        with subtests.test(case):
+            source = (
+                _PREFIX + f"def load(raw: str | None, row: dict[str, str], obj: object) -> object:\n    return {expr}\n"
+            )
+            findings = NoEmptyNominalId().check(Path("app/accounts.py"), source)
+            assert len(findings) == expected
 
 
 def test_qualified_builtins_str_empty_sentinel() -> None:
@@ -61,3 +64,51 @@ def test_qualified_builtins_str_empty_sentinel() -> None:
     )
     findings = NoEmptyNominalId().check(Path("app/accounts.py"), source)
     assert len(findings) == 1
+
+
+def test_reading_loaded_module_names_keeps_the_constructor_known(subtests: pytest.Subtests) -> None:
+    for case, statement, expected in [
+        ("copied-names", "LOADED = [name for name in list(sys.modules) if name]", 1),
+        ("comprehension", "LOADED = [name for name in sys.modules]", 1),
+        ("membership", 'LOADED = "app" in sys.modules', 1),
+        ("absence", 'LOADED = "app" not in sys.modules', 1),
+        ("loop", "for name in sys.modules:\n    print(name)", 1),
+        ("module-write", 'sys.modules["app"].AccountId = str', 0),
+        ("module-objects", "LOADED = list(sys.modules.values())", 0),
+        ("alias", "LOADED = sys.modules", 0),
+        ("contained-table", "LOADED = sys.modules in loaded", 0),
+        ("shadowed-builtin", "def list(value): ...\nLOADED = list(sys.modules)", 0),
+        ("relative-import", "from .tools import same as list\nLOADED = list(sys.modules)", 0),
+        ("local-import", "def load():\n    from tools import list\n    return list(sys.modules)", 0),
+        (
+            "conditional-import",
+            "try:\n    from fast import list\nexcept ImportError:\n    from slow import list\nLOADED = list(sys.modules)",
+            0,
+        ),
+    ]:
+        with subtests.test(case):
+            source = f'import sys\n{_PREFIX}{statement}\nMISSING = AccountId("")\n'
+
+            assert len(NoEmptyNominalId().check(Path("app/accounts.py"), source)) == expected
+
+
+def test_replaceable_builtins_keep_the_namespace_dynamic(subtests: pytest.Subtests) -> None:
+    for case, setup in [
+        ("wildcard-import", "from tools import *"),
+        ("replaced-builtin", "import builtins\nbuiltins.list = same"),
+    ]:
+        with subtests.test(case):
+            source = f"import sys\n{setup}\nLOADED = list(sys.modules)\n"
+
+            assert PythonFileContext(Path("app/accounts.py"), source).dynamic_namespace
+
+
+def test_part_of_a_file_cannot_prove_a_builtin(subtests: pytest.Subtests) -> None:
+    for case, statement, expected in [
+        ("copied-names", "list(sys.modules)", True),
+        ("loop", "[n for n in sys.modules]", False),
+    ]:
+        with subtests.test(case):
+            context = PythonFileContext(Path("app/accounts.py"), f"import sys\nLOADED = {statement}\n")
+
+            assert dynamic_namespace_access(context.nodes(ast.AST), context.imports, context.parents) is expected
