@@ -4821,7 +4821,7 @@
       "family": "text",
       "ruleId": "workflow-pull-request-concurrency",
       "state": "pending",
-      "evidence": "Over 105 workflows in three consumer repositories and this one the rule reports 13 that run on pull requests without a concurrency group, so every push leaves the run for the previous commit going until it ends. All 13 were read and all are true; 61 other pull-request workflows there already declare a group. Workflow-level groups, a group on every runner job, triggers whose types leave out synchronize and reusable workflow calls abstain. The pinned zizmor reports the same workflows only under its pedantic persona, which the bundle does not run, and it also asks deploy workflows to cancel a running write.",
+      "evidence": "Over 105 workflows in three consumer repositories and this one the rule reports 13 that run on pull requests without a concurrency group, so every push leaves the run for the previous commit going until it ends. All 13 were read and all are true; 38 other pull-request workflows there already declare a group. Workflow-level groups, a group on every runner job, triggers whose types leave out synchronize and reusable workflow calls abstain. The pinned zizmor reports the same workflows only under its pedantic persona, which the bundle does not run, and it also asks deploy workflows to cancel a running write.",
       "outcome": "Ship SARJ334 at warning with no autofix, because the group expression depends on the workflow's other triggers. The two workflows in this repository get a group in the same change. Promotion to error is a separate change after a warning release."
     },
     {

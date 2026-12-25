@@ -46679,14 +46679,14 @@
       "optionsSchemaSource": null
     },
     "text:slack-event-text-in-mrkdwn": {
-      "sourceSha256": "babacd65bdb26f1410942969387b32a8fe6995be4eeda846fe6bcfeb62ef610e",
+      "sourceSha256": "0df39ab87b41e6f3ab9163f98462ea7dbc2fe562f07eec67633bdba51d921df5",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": ".github/workflows/notify.yml",
-              "source": "name: Notify\non: pull_request\nconcurrency: notify-${{ github.ref }}\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n        run: bash scripts/slack_payload.sh\n      - uses: slackapi/slack-github-action@v4\n        with:\n          webhook-type: incoming-webhook\n          webhook: ${{ secrets.SLACK_WEBHOOK }}\n          payload: ${{ steps.payload.outputs.payload }}\n"
+              "source": "name: Notify\non: pull_request\nconcurrency:\n  group: notify-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n        run: bash scripts/slack_payload.sh\n      - uses: slackapi/slack-github-action@v4\n        with:\n          webhook-type: incoming-webhook\n          webhook: ${{ secrets.SLACK_WEBHOOK }}\n          payload: ${{ steps.payload.outputs.payload }}\n"
             },
             {
               "path": "scripts/slack_payload.sh",
@@ -46705,7 +46705,7 @@
           "files": [
             {
               "path": ".github/workflows/notify.yml",
-              "source": "name: Notify\non: pull_request\nconcurrency: notify-${{ github.ref }}\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n        run: bash scripts/slack_payload.sh\n      - uses: slackapi/slack-github-action@v4\n        with:\n          webhook-type: incoming-webhook\n          webhook: ${{ secrets.SLACK_WEBHOOK }}\n          payload: ${{ steps.payload.outputs.payload }}\n"
+              "source": "name: Notify\non: pull_request\nconcurrency:\n  group: notify-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n        run: bash scripts/slack_payload.sh\n      - uses: slackapi/slack-github-action@v4\n        with:\n          webhook-type: incoming-webhook\n          webhook: ${{ secrets.SLACK_WEBHOOK }}\n          payload: ${{ steps.payload.outputs.payload }}\n"
             },
             {
               "path": "scripts/slack_payload.sh",
@@ -47033,7 +47033,7 @@
       "optionsSchemaSource": null
     },
     "text:workflow-pull-request-concurrency": {
-      "sourceSha256": "effe10f5a8f36d98b28b316e48a32004fb4df6164410a4d0c590c837370f60d4",
+      "sourceSha256": "49aac1f0dced1d1965e6980fe2aab1d0f5dbc5fa5e263eca4c86460af564bd4a",
       "examples": [
         {
           "expectedCount": 0,

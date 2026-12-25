@@ -91,6 +91,7 @@ class WorkflowPullRequestConcurrency(Rule):
         limitations=(
             "Checks only that the workflow, or each job that declares runs-on, has a concurrency key; the group expression and cancel-in-progress are not judged, because a run that writes must sometimes finish.",
             "Skips pull-request triggers whose types leave out synchronize, and jobs that call a reusable workflow.",
+            "An empty concurrency value, an empty types list and a trigger list that holds mappings are not reported.",
         ),
     )
 
@@ -116,6 +117,6 @@ class WorkflowPullRequestConcurrency(Rule):
                 path,
                 trigger.start_mark.line + 1,
                 _CODE,
-                f"This workflow runs on {scalar_text(trigger)} without a concurrency group; a push leaves the run for the previous commit going.",
+                f"This workflow runs on {scalar_text(trigger)} without a concurrency group, so a push leaves the run for the previous commit going; add a group per pull request.",
             )
         ]
