@@ -5439,6 +5439,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-busy-label-in-closing-action": {
+      "sourceSha256": "efb5468b5fc5f56badba6bc165fc4768db0e0a4679b18bdd3ea354fc298e66e2",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "delete-dialog.tsx",
+              "source": "import { AlertDialogAction } from \"@/components/ui/alert-dialog\";\n\nexport function DeleteAction({\n  isPending,\n  onDelete,\n}: {\n  isPending: boolean;\n  onDelete: () => void;\n}) {\n  return (\n    <AlertDialogAction disabled={isPending} onClick={onDelete}>\n      {isPending ? \"Deleting...\" : \"Delete\"}\n    </AlertDialogAction>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "delete-dialog.tsx",
+          "id": "closes-before-busy-label-shows",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Dialog closes on click before the busy label can appear"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "delete-dialog.tsx",
+              "source": "import type { MouseEvent } from \"react\";\nimport { AlertDialogAction } from \"@/components/ui/alert-dialog\";\n\nexport function DeleteAction({\n  isPending,\n  onDelete,\n}: {\n  isPending: boolean;\n  onDelete: () => Promise<void>;\n}) {\n  const handleDelete = (event: MouseEvent) => {\n    event.preventDefault();\n    void onDelete();\n  };\n  return (\n    <AlertDialogAction disabled={isPending} onClick={handleDelete}>\n      {isPending ? \"Deleting...\" : \"Delete\"}\n    </AlertDialogAction>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "delete-dialog.tsx",
+          "id": "prevents-default-before-async-work",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Prevent default close so the busy label and errors stay visible"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-client-server-action-error-inspection": {
       "sourceSha256": "1c77ab0ca7537be15b2d1fcc3550a42baaea18851961a6ccb7454b4a820318ce",
       "examples": [
