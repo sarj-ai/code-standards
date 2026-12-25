@@ -37,6 +37,7 @@ REFUSED_MODULE: Final = (
     "change the plan; review and fix them by hand"
 )
 _DECLARATION_CODE: Final = "SARJ224"
+_DEFAULT_RULE: Final = "no-unused-module-default"
 _GIT_STATUS_PREFIX_LENGTH: Final = len("XY ")
 
 
@@ -422,21 +423,23 @@ def fix_baselined(
     transaction.assert_expected(root, ledger, original_ledger)
     if not plan.changes:
         return BaselineFixResult(0, 0, plan.refused_modules, plan.kept_declarations)
-    if scope.moves_blocks and (edited := _uncommitted(root, scope.compared)):
+    compared = scope.compared if scope.moves_blocks else [str(change.path) for change in plan.changes]
+    if scope.reads_commit and (edited := _uncommitted(root, compared)):
         msg = (
             f"rules that compare modules read the last commit; commit or undo these changes first: {', '.join(edited)}"
         )
         raise ValueError(msg)
 
-    changed = [str(change.path) for change in plan.changes]
-    compared = scope.compared if scope.moves_blocks else changed
     rules = None if scope.moves_blocks else (selector,)
-    before = _finding_counts(root, compared, analyze(compared, rules), selector=selector, source=source)
+    report = analyze(compared, rules)
+    before = _finding_counts(root, compared, report, selector=selector, source=source)
     with _applied_plan(root, plan, extra=(ledger,)) as mutation:
         if mutation.before[ledger].contents != original_ledger:
             msg = f"diagnostic baseline changed while planning: {ledger}"
             raise OSError(msg)
-        after = _finding_counts(root, compared, analyze(compared, rules), selector=selector, source=source)
+        after = _finding_counts(
+            root, compared, analyze(compared, rules), selector=selector, source=source
+        ) - _resolved_defaults(root, report, plan.changes)
         for change in plan.changes:
             transaction.assert_expected(root, change.path, change.replacement)
         if introduced := after - before:
@@ -452,7 +455,7 @@ def fix_baselined(
         pruned = baseline.prune_resolved(ledger, remaining)
         if pruned.removed:
             mutation.write_text(ledger, pruned.contents)
-    return BaselineFixResult(len(changed), pruned.removed, plan.refused_modules, plan.kept_declarations)
+    return BaselineFixResult(len(plan.changes), pruned.removed, plan.refused_modules, plan.kept_declarations)
 
 
 @dataclass(frozen=True, slots=True)
@@ -462,6 +465,10 @@ class _BaselinedScope:
     candidates: Sequence[str]
     compared: Sequence[str]
     moves_blocks: bool
+
+    @property
+    def reads_commit(self) -> bool:
+        return self.moves_blocks or self.rule == _DEFAULT_RULE
 
 
 @dataclass(frozen=True, slots=True)
@@ -576,6 +583,26 @@ def _finding_counts(
     )
 
 
+def _resolved_defaults(root: Path, report: AnalysisReport, changes: Sequence[_Change]) -> Counter[_Finding]:
+    from sarj_iac_lint.module_default_fixes import lines_without_default  # ruff: ignore[import-outside-top-level] -- only accepted module defaults compare the edited declarations.
+
+    resolved: dict[str, frozenset[int]] = {}
+    for change in changes:
+        relative = PurePosixPath(change.path.relative_to(root).as_posix())
+        encoding = _encoding(change.path, change.original)
+        resolved[str(relative)] = lines_without_default(
+            relative, before=change.original.decode(encoding), after=change.replacement.decode(encoding)
+        )
+    return Counter(
+        _Finding(diagnostic.location.path, _DEFAULT_RULE, diagnostic.fingerprint)
+        for diagnostic in report.iter_diagnostics()
+        if diagnostic.rule_id == _DEFAULT_RULE
+        and diagnostic.fingerprint is not None
+        and diagnostic.location.position is not None
+        and diagnostic.location.position.line + 1 in resolved.get(diagnostic.location.path, frozenset())
+    )
+
+
 @contextmanager
 def _applied_plan(
     root: Path, plan: _FixPlan, *, extra: tuple[Path, ...] = ()
@@ -627,8 +654,9 @@ def _plan(
     if module.inputs:
         refused = _refuse_observed_sources(changes, module.inputs)
         kept = _project_changes(changes, module.inputs, policy=policy, guarded=guarded, held=held or {})
-        if terraform:
-            refused |= _format_terraform(changes, module.inputs, policy=policy)
+    module = _module_default_changes(root, changes, module, policy=policy, staged=staged)
+    if module.inputs and terraform:
+        refused |= _format_terraform(changes, module.inputs, policy=policy)
     module = _environment_input_changes(root, changes, module, policy=policy, staged=staged)
     return _FixPlan(
         tuple(change for change in changes.values() if change.original != change.replacement),
@@ -638,6 +666,95 @@ def _plan(
         tuple(sorted(refused)),
         kept,
     )
+
+
+def _module_default_changes(
+    root: Path, changes: dict[Path, _Change], module: _ModuleInputs, *, policy: Policy, staged: bool
+) -> _ModuleInputs:
+    selected = tuple(
+        path
+        for path, change in changes.items()
+        if path.suffix == ".tf"
+        and b"variable" in change.replacement
+        and b"default" in change.replacement
+        and policy.allows_rule(
+            Diagnostic(
+                "SARJ264",
+                "",
+                Severity.WARNING,
+                "sarj-iac-lint",
+                Location(policy.relative(path)),
+                _DEFAULT_RULE,
+            )
+        )
+    )
+    if not selected or not (root / ".git").exists():
+        return module
+    from sarj_iac_lint.module_default_fixes import remove_unused_defaults  # ruff: ignore[import-outside-top-level] -- only selected Terraform defaults need the complete module graph.
+
+    try:
+        context = _module_graph(root, changes, staged=staged)
+        editable = [
+            relative
+            for path in selected
+            if (relative := PurePosixPath(path.relative_to(root).as_posix())) in context.sources
+            and context.sources[relative] == context.worktree.get(relative)
+        ]
+        fixes = remove_unused_defaults(root, context.sources, selected=editable, worktree=context.worktree)
+        directories = {
+            folder: _terraform_names(folder)
+            for folder in {root / relative.parent for relative in fixes} - module.directories.keys()
+        }
+        members = {
+            folder / name: (folder / name).read_bytes() for folder, names in directories.items() for name in names
+        }
+    except OSError, RecursionError, ValueError, subprocess.SubprocessError:
+        return module
+    for relative, source in fixes.items():
+        change = changes[root / relative]
+        changes[change.path] = replace(change, replacement=source.encode(_encoding(change.path, change.original)))
+    return _ModuleInputs(
+        {**members, **module.inputs}, {**directories, **module.directories}, module.index or context.index
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class _ModuleGraph:
+    sources: Mapping[PurePosixPath, str]
+    worktree: Mapping[PurePosixPath, str]
+    index: GitIdentity | None
+
+
+def _module_graph(root: Path, changes: Mapping[Path, _Change], *, staged: bool) -> _ModuleGraph:
+    from repo_standards.repository import git_index_identity  # ruff: ignore[import-outside-top-level] -- pin the selected index before collecting contextual files.
+
+    from .iac_module_outputs import selected_sources, worktree_sources  # ruff: ignore[import-outside-top-level] -- reuse the exact tracked source boundary.
+
+    index = git_index_identity(root) if staged else None
+    snapshot = selected_sources(root, staged=True) if staged else None
+    worktree = worktree_sources(root)
+    if staged and git_index_identity(root) != index:
+        message = "Git index changed while collecting Terraform callers"
+        raise ValueError(message)
+    sources = worktree if snapshot is None else {**snapshot.sources, **snapshot.tests}
+    sources = {path: text for path, text in sources.items() if path.name != "envs.json"}
+    planned = {
+        PurePosixPath(path.relative_to(root).as_posix()): change
+        for path, change in changes.items()
+        if path.name.endswith((".tf", ".tf.json"))
+    }
+    return _ModuleGraph(_with_changes(sources, planned), _with_changes(worktree, planned), index)
+
+
+def _with_changes(
+    sources: Mapping[PurePosixPath, str], planned: Mapping[PurePosixPath, _Change]
+) -> dict[PurePosixPath, str]:
+    texts = dict(sources)
+    for path, change in planned.items():
+        encoding = _encoding(Path(path), change.original)
+        if texts.get(path) == change.original.decode(encoding):
+            texts[path] = change.replacement.decode(encoding)
+    return texts
 
 
 def _environment_input_changes(

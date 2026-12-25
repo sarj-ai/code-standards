@@ -1,0 +1,47 @@
+from types import MappingProxyType
+from typing import Final
+
+from sarj_iac_lint.rules.conditional_resource_presence import ConditionalResourcePresence
+from sarj_iac_lint.rules.no_coupled_bool_payload_variables import NoCoupledBoolPayloadVariables
+from sarj_iac_lint.rules.no_environment_conditional import NoEnvironmentConditional
+from sarj_iac_lint.rules.no_hardcoded_deployment_location import NoHardcodedDeploymentLocation
+from sarj_iac_lint.rules.no_literal_key_option_bag import NoLiteralKeyOptionBag
+from sarj_iac_lint.rules.no_nullable_boolean_variable import NoNullableBooleanVariable
+from sarj_iac_lint.rules.no_plaintext_secret_env import NoPlaintextSecretEnv
+from sarj_iac_lint.rules.no_reserved_serverless_env_name import NoReservedServerlessEnvName
+from sarj_iac_lint.rules.no_string_absence_sentinel import NoStringAbsenceSentinel
+from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
+from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
+from sarj_iac_lint.rules.require_bounded_terraform_version import RequireBoundedTerraformVersion
+from sarj_iac_lint.rules.require_closed_string_enum_validation import RequireClosedStringEnumValidation
+from sarj_iac_lint.rules.require_kubernetes_object_reference import RequireKubernetesObjectReference
+from sarj_iac_lint.rules.require_log_metric_reference import RequireLogMetricReference
+from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceReference
+from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
+from sarj_iac_lint.rules.shared_pod_labels import SharedPodLabels
+from sarj_iac_lint.rules.unstable_sorted_instance_identity import UnstableSortedInstanceIdentity
+
+
+SESSION_RULES: Final = MappingProxyType(
+    {
+        ConditionalResourcePresence.id: ConditionalResourcePresence,
+        NoCoupledBoolPayloadVariables.id: NoCoupledBoolPayloadVariables,
+        NoEnvironmentConditional.id: NoEnvironmentConditional,
+        NoHardcodedDeploymentLocation.id: NoHardcodedDeploymentLocation,
+        NoLiteralKeyOptionBag.id: NoLiteralKeyOptionBag,
+        NoNullableBooleanVariable.id: NoNullableBooleanVariable,
+        NoPlaintextSecretEnv.id: NoPlaintextSecretEnv,
+        NoReservedServerlessEnvName.id: NoReservedServerlessEnvName,
+        NoStringAbsenceSentinel.id: NoStringAbsenceSentinel,
+        PreferWriteOnlySecret.id: PreferWriteOnlySecret,
+        RequireBoundedTerraformVersion.id: RequireBoundedTerraformVersion,
+        OptionalResourceReference.id: OptionalResourceReference,
+        RequireKubernetesObjectReference.id: RequireKubernetesObjectReference,
+        RequireLogMetricReference.id: RequireLogMetricReference,
+        RequireNamespaceReference.id: RequireNamespaceReference,
+        RequireClosedStringEnumValidation.id: RequireClosedStringEnumValidation,
+        RequirePreciseVariableType.id: RequirePreciseVariableType,
+        SharedPodLabels.id: SharedPodLabels,
+        UnstableSortedInstanceIdentity.id: UnstableSortedInstanceIdentity,
+    }
+)
