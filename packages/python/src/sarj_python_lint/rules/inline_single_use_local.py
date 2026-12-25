@@ -64,7 +64,6 @@ _DATA_CALLS = frozenset(
         "hexdigest",
         "isoformat",
         "items",
-        "join",
         "keys",
         "loads",
         "lower",
@@ -313,7 +312,11 @@ def _fixes(context: PythonFileContext, finding: _Finding, comments: frozenset[in
         return ()
     if comments.intersection(range(assignment.lineno - 1, read.lineno + 1)) or context.dynamic_namespace:
         return ()
-    if _ruff_would_fold(context.parents.get(assignment), finding) or _ruff_would_simplify(context, finding):
+    if (
+        _ruff_would_fold(context.parents.get(assignment), finding)
+        or _ruff_would_collect(context, finding)
+        or _ruff_would_simplify(context, finding)
+    ):
         return ()
     if (
         isinstance(finding.consumer, ast.Raise)
@@ -419,15 +422,36 @@ def _ruff_would_fold(parent: ast.AST | None, finding: _Finding) -> bool:
             return False
 
 
+def _ruff_would_collect(context: PythonFileContext, finding: _Finding) -> bool:
+    match finding.consumer:
+        case ast.Expr(value=ast.Call(func=ast.Attribute(attr="append" | "add" | "discard" | "write"))):
+            pass
+        case ast.Assign(targets=[ast.Subscript()]):
+            pass
+        case _:
+            return False
+    body = [finding.assignment, finding.consumer]
+    parent = context.parents.get(finding.assignment)
+    if isinstance(parent, ast.If) and parent.body == body and not parent.orelse:
+        body = [parent]
+        parent = context.parents.get(parent)
+    return isinstance(parent, ast.For | ast.AsyncFor) and parent.body == body
+
+
 def _ruff_would_simplify(context: PythonFileContext, finding: _Finding) -> bool:
     parent = context.parents.get(finding.read)
     if isinstance(parent, ast.keyword):
         if parent.arg is None and isinstance(finding.assignment.value, ast.Dict):
             return True
         parent = context.parents.get(parent)
+    display = isinstance(finding.assignment.value, ast.List | ast.Tuple | ast.Set | ast.Dict)
+    if isinstance(parent, ast.BinOp | ast.Compare):
+        return display or (isinstance(parent, ast.Compare) and _views_keys(finding.assignment.value))
     if not isinstance(parent, ast.Call):
         return False
     outer = terminal_name(parent.func)
+    if display and outer == "join":
+        return True
     match finding.assignment.value:
         case ast.JoinedStr() | ast.BinOp() | ast.Call(func=ast.Attribute(attr="format") | ast.Name(id="str" | "repr")):
             return outer in LOG_METHODS or isinstance(parent.func, ast.Attribute)
@@ -440,6 +464,10 @@ def _ruff_would_simplify(context: PythonFileContext, finding: _Finding) -> bool:
             return (outer in _COLLECTIONS and inner in _COLLECTIONS) or outer in {"int", inner}
         case _:
             return False
+
+
+def _views_keys(value: ast.expr) -> bool:
+    return isinstance(value, ast.Call) and terminal_name(value.func) == "keys"
 
 
 def _prefix_unaffected(context: PythonFileContext, finding: _Finding) -> bool:

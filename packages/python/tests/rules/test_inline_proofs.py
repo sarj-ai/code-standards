@@ -8,7 +8,7 @@ from sarj_python_lint.autofix import fix_source
 _MODULE = """import os
 import re
 from dataclasses import dataclass
-from typing import NamedTuple
+from typing import Literal, NamedTuple
 
 PATTERN = re.compile("a")
 LIMIT = 3
@@ -25,12 +25,6 @@ class Reply:
 @dataclass
 class Session:
     client: Client
-
-class Closing(NamedTuple):
-    name: str
-
-    def __del__(self):
-        pass
 
 def publish(*values):
     pass
@@ -109,7 +103,6 @@ def test_inlines_after_lookups_the_value_cannot_change(subtests: pytest.Subtests
 def test_keeps_values_that_may_hold_a_resource(subtests: pytest.Subtests) -> None:
     for value, returns in [
         ("make()", "Session"),
-        ("make()", "Closing"),
         ("make()", "list[Session]"),
         ("make()", "Iterator[str]"),
         ("make()", "object"),
@@ -152,3 +145,53 @@ def test_keeps_a_method_result_when_the_instance_replaces_the_method() -> None:
     )
 
     assert _fix(source) == source
+
+
+def test_keeps_values_when_the_declared_type_may_be_something_else(subtests: pytest.Subtests) -> None:
+    for returns, change in [
+        ("Reply", "class Live(Reply):\n    client: Client"),
+        ("Reply", "def __del__(self):\n    pass"),
+        ("Reply", "class Outer:\n    class Reply:\n        client = 1"),
+        ("Sequence[int]", "class Sequence[T]:\n    pass"),
+        ("Mapping[str, int]", "from pool import Lease as Mapping"),
+        ("Path", "from fastapi import Path"),
+        ("Sample", "class BaseModel:\n    pass\n\nclass Sample(BaseModel):\n    text: str"),
+        ("str", "from pool import *"),
+    ]:
+        source = _source("make()", "other_result = publish(value)", returns) + f"\n{change}\n"
+        with subtests.test(returns, change=change):
+            assert _fix(source) == source
+
+
+def test_keeps_a_method_lookup_that_may_reach_another_object(subtests: pytest.Subtests) -> None:
+    source = _source("self.tool('a')", "self.check('a', value)")
+    for case, changed in [
+        ("rebound", source.replace("        kept = [1]", "        self = source")),
+        ("overridden", f"{source}\nclass Other(Service):\n    @property\n    def check(self):\n        pass\n"),
+    ]:
+        with subtests.test(case):
+            assert _fix(changed) == changed
+
+
+def test_keeps_shapes_ruff_would_ask_to_rewrite(subtests: pytest.Subtests) -> None:
+    for body in [
+        "for item in source:\n        value = clean(item)\n        kept.append(value)",
+        "for item in source:\n        if item:\n            value = clean(item)\n            kept.append(value)",
+        "for item in source:\n        value = clean(item)\n        table[item] = value",
+        "value = [source, source]\n    kept.append(','.join(value))",
+        "value = [source, source]\n    kept.append(1)\n    return LIMIT + value",
+        "value = [source]\n    return LIMIT in value",
+    ]:
+        source = (
+            "LIMIT = []\n\ndef clean(item) -> str:\n    pass\n\n"
+            f"def run(source):\n    kept = []\n    table = {{}}\n    {body}\n    return kept, table\n"
+        )
+        with subtests.test(body):
+            assert _fix(source) == source
+
+
+def test_shared_types_are_read_once() -> None:
+    aliases = "\n".join(f"type R{n} = dict[str, R{n + 1}] | list[R{n + 1}]" for n in range(60))
+    source = _source("make()", "other_result = publish(value)", "R0") + f"\n{aliases}\ntype R60 = str\n"
+
+    assert "publish(make())" in _fix(source)

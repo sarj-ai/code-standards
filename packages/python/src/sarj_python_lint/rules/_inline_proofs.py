@@ -1,6 +1,8 @@
 import ast
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Final, final
 
+from sarj_python_lint.rules._ast_index import walk
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._httpx_clients import stable_binding
 from sarj_python_lint.rules._runtime_names import RuntimeNames
@@ -12,29 +14,24 @@ if TYPE_CHECKING:
 
 OPAQUE_SCOPES = (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 NESTED_DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-_PLAIN_TYPES = frozenset(
-    {
-        "Decimal",
-        "Path",
-        "JsonArray",
-        "JsonObject",
-        "JsonValue",
-        "UUID",
-        "bool",
-        "bytes",
-        "complex",
-        "date",
-        "datetime",
-        "float",
-        "int",
-        "str",
-        "time",
-        "timedelta",
-    }
+_BUILTIN_TYPES = frozenset(
+    {"bool", "bytes", "complex", "dict", "float", "frozenset", "int", "list", "set", "str", "tuple"}
 )
-_PLAIN_CONTAINERS = frozenset(
+_IMPORTED_TYPES: Final[Mapping[str, frozenset[str]]] = {
+    "collections.abc": frozenset({"Mapping", "MutableMapping", "Sequence"}),
+    "dataclasses": frozenset({"dataclass"}),
+    "datetime": frozenset({"date", "datetime", "time", "timedelta"}),
+    "decimal": frozenset({"Decimal"}),
+    "pathlib": frozenset({"Path"}),
+    "pydantic": frozenset({"BaseModel", "JsonValue"}),
+    "typing": frozenset({"Literal", "Mapping", "MutableMapping", "NamedTuple", "Optional", "Sequence", "TypedDict"}),
+    "uuid": frozenset({"UUID"}),
+}
+_JSON_ALIASES = frozenset({"JsonArray", "JsonObject", "JsonValue"})
+_GENERIC_TYPES = frozenset(
     {"Mapping", "MutableMapping", "Optional", "Sequence", "dict", "frozenset", "list", "set", "tuple"}
 )
+_RECORD_BASES = frozenset({"BaseModel", "NamedTuple", "TypedDict"})
 
 
 def builtin_instance(owner: ast.Name, context: PythonFileContext) -> bool:
@@ -61,13 +58,33 @@ def own_method(node: ast.expr, context: PythonFileContext) -> ast.FunctionDef | 
         return None
     parent = context.parents.get(function)
     receiver = next(iter((*function.args.posonlyargs, *function.args.args)), None)
-    if not isinstance(parent, ast.ClassDef) or receiver is None or receiver.arg != owner:
+    if (
+        not isinstance(parent, ast.ClassDef)
+        or receiver is None
+        or receiver.arg != owner
+        or _rebinds(function, owner)
+        or _overridden(parent, name, context)
+    ):
         return None
     match context.binding_inventory.bindings.get(parent, {}).get(name, ()):
         case [ast.FunctionDef(decorator_list=[]) | ast.AsyncFunctionDef(decorator_list=[]) as method]:
             return None if replaces_attribute(name, context) else method
         case _:
             return None
+
+
+def _rebinds(function: ast.FunctionDef | ast.AsyncFunctionDef, name: str) -> bool:
+    return any(
+        isinstance(node, ast.Name) and node.id == name and not isinstance(node.ctx, ast.Load) for node in walk(function)
+    )
+
+
+def _overridden(owner: ast.ClassDef, name: str, context: PythonFileContext) -> bool:
+    bindings = context.binding_inventory.bindings
+    return any(
+        node is not owner and name in bindings.get(node, {}) and bool(node.bases)
+        for node in context.nodes(ast.ClassDef)
+    )
 
 
 def declares_plain_data(context: PythonFileContext, value: ast.Call | ast.Await) -> bool:
@@ -85,54 +102,92 @@ def declares_plain_data(context: PythonFileContext, value: ast.Call | ast.Await)
         isinstance(function, expected)
         and not function.decorator_list
         and function.returns is not None
-        and _plain_annotation(context, function.returns, frozenset())
+        and "__del__" not in context.source
+        and _PlainTypes(context).covers(function.returns)
     )
 
 
-def _plain_annotation(context: PythonFileContext, annotation: ast.expr, seen: frozenset[str]) -> bool:
-    match annotation:
-        case ast.Constant(value=None) | ast.Subscript(value=ast.Name(id="Literal")):
-            return True
-        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
-            return _plain_annotation(context, left, seen) and _plain_annotation(context, right, seen)
-        case ast.Name(id=name):
-            return name in seen or _plain_type(context, annotation, seen | {name})
-        case ast.Subscript(value=ast.Name(id=name), slice=arguments):
-            items = arguments.elts if isinstance(arguments, ast.Tuple) else [arguments]
-            return name in _PLAIN_CONTAINERS and all(
-                (isinstance(item, ast.Constant) and item.value is ...) or _plain_annotation(context, item, seen)
-                for item in items
-            )
-        case _:
-            return False
+@final
+class _PlainTypes:
+    def __init__(self, context: PythonFileContext) -> None:
+        self._context = context
+        self._visited: set[str] = set()
 
+    def covers(self, annotation: ast.expr) -> bool:
+        match annotation:
+            case ast.Constant(value=None):
+                return True
+            case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+                return self.covers(left) and self.covers(right)
+            case ast.Name(id=name):
+                if name in self._visited:
+                    return True
+                self._visited.add(name)
+                return self._named(annotation)
+            case ast.Subscript(value=ast.Name(id="Literal") as literal):
+                return self._known(literal)
+            case ast.Subscript(value=ast.Name(id=name) as container, slice=arguments):
+                items = arguments.elts if isinstance(arguments, ast.Tuple) else [arguments]
+                return (
+                    name in _GENERIC_TYPES
+                    and self._known(container)
+                    and all(
+                        (isinstance(item, ast.Constant) and item.value is ...) or self.covers(item) for item in items
+                    )
+                )
+            case _:
+                return False
 
-def _plain_type(context: PythonFileContext, name: ast.Name, seen: frozenset[str]) -> bool:
-    match context.binding_inventory.bindings.get(context.tree, {}).get(name.id, ()):
-        case [ast.ClassDef(type_params=[], keywords=[]) as record]:
-            return _plain_record(context, record, seen)
-        case [ast.Name() as target] if isinstance(alias := context.parents.get(target), ast.TypeAlias):
-            return not alias.type_params and _plain_annotation(context, alias.value, seen)
-        case [] | [ast.alias()]:
-            return name.id in _PLAIN_TYPES
-        case _:
-            return False
+    def _named(self, name: ast.Name) -> bool:
+        match self._bindings(name.id):
+            case [ast.ClassDef(type_params=[], keywords=[]) as record]:
+                return self._record(record)
+            case [ast.Name() as target] if isinstance(alias := self._context.parents.get(target), ast.TypeAlias):
+                return not alias.type_params and self.covers(alias.value)
+            case _:
+                return self._known(name)
 
-
-def _plain_record(context: PythonFileContext, record: ast.ClassDef, seen: frozenset[str]) -> bool:
-    bases = {terminal_name(base) for base in record.bases}
-    decorators = {
-        terminal_name(item.func if isinstance(item, ast.Call) else item) for item in record.decorator_list
-    } - {"final"}
-    return (not bases if decorators == {"dataclass"} else not decorators and len(bases) == 1) and (
-        bases <= {"BaseModel", "NamedTuple", "TypedDict"}
-        and all(
-            (isinstance(item, ast.AnnAssign) and _plain_annotation(context, item.annotation, seen))
-            or isinstance(item, ast.Pass)
-            or (isinstance(item, ast.Expr) and isinstance(item.value, ast.Constant))
-            for item in record.body
+    def _bindings(self, name: str) -> tuple[ast.AST, ...]:
+        return tuple(
+            node for scope in self._context.binding_inventory.bindings.values() for node in scope.get(name, ())
         )
-    )
+
+    def _known(self, name: ast.expr) -> bool:
+        if not isinstance(name, ast.Name):
+            return False
+        match self._bindings(name.id):
+            case []:
+                return name.id in _BUILTIN_TYPES and not self._context.has_wildcard_import
+            case [ast.alias(name=imported, asname=None) as alias]:
+                source = self._context.parents.get(alias)
+                return isinstance(source, ast.ImportFrom) and (
+                    imported in _JSON_ALIASES
+                    or (source.level == 0 and imported in _IMPORTED_TYPES.get(source.module or "", ()))
+                )
+            case _:
+                return False
+
+    def _record(self, record: ast.ClassDef) -> bool:
+        decorators = [item.func if isinstance(item, ast.Call) else item for item in record.decorator_list]
+        kinds = [item for item in decorators if terminal_name(item) != "final"]
+        subclassed = any(
+            terminal_name(base) == record.name for node in self._context.nodes(ast.ClassDef) for base in node.bases
+        )
+        match kinds, record.bases:
+            case ([ast.Name(id="dataclass") as kind], []) | ([], [ast.Name() as kind]):
+                known = self._known(kind) and kind.id in {"dataclass", *_RECORD_BASES}
+            case _:
+                return False
+        return (
+            known
+            and not subclassed
+            and all(
+                (isinstance(item, ast.AnnAssign) and self.covers(item.annotation))
+                or isinstance(item, ast.Pass)
+                or (isinstance(item, ast.Expr) and isinstance(item.value, ast.Constant))
+                for item in record.body
+            )
+        )
 
 
 def replaces_attribute(name: str, context: PythonFileContext) -> bool:
