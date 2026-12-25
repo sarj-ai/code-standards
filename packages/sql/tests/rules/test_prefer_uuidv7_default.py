@@ -242,6 +242,13 @@ END $sweep$;"""
         (_SWEEP,),
         (_LOOP_SWEEP,),
         ("ALTER TABLE job RENAME TO task;", _SWEEP),
+        ("CREATE TABLE job_new (LIKE job INCLUDING ALL);\nDROP TABLE job;\nALTER TABLE job_new RENAME TO job;", _SWEEP),
+        ("CREATE TABLE job_new (LIKE job INCLUDING ALL EXCLUDING DEFAULTS);\nDROP TABLE job;",),
+        (
+            "CREATE TABLE backup (LIKE job INCLUDING DEFAULTS);",
+            "ALTER TABLE job ALTER COLUMN id SET DEFAULT uuidv7();",
+        ),
+        ("CREATE TEMP TABLE staged (LIKE job INCLUDING DEFAULTS);\nDROP TABLE job;",),
     ],
 )
 def test_accepts_a_default_that_a_later_migration_replaces(
@@ -270,6 +277,11 @@ def test_accepts_a_default_that_a_later_migration_replaces(
         (_SWEEP.replace("EXECUTE ddl;", "-- EXECUTE ddl;"),),
         (_SWEEP.replace("DO $$", "CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $$"),),
         ("ALTER TABLE job SET SCHEMA audit;", _SWEEP),
+        (_SWEEP.replace("' '\n    )", "' '\n    ) FILTER (WHERE table_name <> 'job')"),),
+        (_SWEEP.replace("EXECUTE ddl;", "RAISE NOTICE 'EXECUTE ddl;';"),),
+        (_LOOP_SWEEP.replace("LOOP\n", "LOOP\n        CONTINUE WHEN col.table_name = 'job';\n"),),
+        ("CREATE TABLE job_new (LIKE job INCLUDING ALL);\nDROP TABLE job;\nALTER TABLE job_new RENAME TO job;",),
+        ("CREATE TABLE IF NOT EXISTS job_new (LIKE public.job INCLUDING DEFAULTS, note TEXT);", "DROP TABLE job;"),
     ],
 )
 def test_reports_a_default_that_no_later_migration_replaces(

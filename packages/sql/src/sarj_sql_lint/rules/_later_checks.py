@@ -1,11 +1,16 @@
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import lru_cache
 from itertools import starmap
 from operator import attrgetter
 import re
 from typing import TYPE_CHECKING, NamedTuple
 
-from sarj_sql_lint.rule_base import dollar_quoted_spans, in_dbmate_down_section, mask_sql_comments
+from sarj_sql_lint.rule_base import (
+    dollar_quoted_spans,
+    in_dbmate_down_section,
+    mask_sql_comments,
+    mask_sql_literals_and_comments,
+)
 from sarj_sql_lint.rules._constraint_analysis import (
     alter_table,
     consume,
@@ -44,7 +49,9 @@ _SWEEP_FILTER = re.compile(
     r"\s+AND\s+column_default\s*=\s*'(?P<old>\w+\(\))'\s*(?:;|LOOP\b)",
     re.IGNORECASE,
 )
-_EXECUTE = re.compile(r"\bEXECUTE\b", re.IGNORECASE)
+_EXECUTE = re.compile(r"\bEXECUTE\s+\w+\s*[;(]", re.IGNORECASE)
+_SWEEP_EXCEPTION = re.compile(r"\b(?:FILTER|CONTINUE|EXIT|RETURN)\b", re.IGNORECASE)
+_LIKE = re.compile(r"\bLIKE\b", re.IGNORECASE)
 _MAX_LATER_FILES = 2_000
 _MAX_FILE_BYTES = 1_000_000
 
@@ -61,6 +68,15 @@ class _DefaultSweep(NamedTuple):
     new: str
 
 
+class _DefaultCopy(NamedTuple):
+    start: int
+    source: str
+    target: str
+
+
+type _Event = _TableStatement | _DefaultSweep | _DefaultCopy
+
+
 class _AddedCheck(NamedTuple):
     name: str
     condition: Sequence[Token]
@@ -75,12 +91,29 @@ class _ColumnHistory:
     checks: set[str] = field(default_factory=set)
     dropped: bool = False
     retyped: bool = False
+    copies: list[_ColumnHistory] = field(default_factory=list)
 
-    def apply(self, event: _TableStatement | _DefaultSweep) -> None:
-        if isinstance(event, _TableStatement):
-            self._apply_statement(event.tokens)
-        elif self.table.partition(".")[0] == event.schema and self.default == event.old:
-            self.default = event.new
+    def apply(self, event: _Event) -> None:
+        for copy in self.copies:
+            copy.apply(event)
+        if self.dropped:
+            return
+        match event:
+            case _TableStatement():
+                self._apply_statement(event.tokens)
+            case _DefaultSweep():
+                if self.table.partition(".")[0] == event.schema and self.default == event.old:
+                    self.default = event.new
+            case _DefaultCopy():
+                if self.table == event.source:
+                    self.copies.append(replace(self, table=event.target, checks=set(), copies=[]))
+
+    def live_defaults(self) -> Iterator[str]:
+        if not self.dropped:
+            yield self.default
+            return
+        for copy in self.copies:
+            yield from copy.live_defaults()
 
     def _apply_statement(self, tokens: Sequence[Token]) -> None:
         if (dropped := drop_table(tokens)) is not None:
@@ -128,19 +161,23 @@ def is_retyped_or_dropped_later(path: Path, source: str, declaration: TableDef |
     return history.dropped or history.retyped
 
 
-def later_default(
+def later_defaults(
     path: Path, source: str, declaration: TableDef | AddedColumn, column: str, default: str
-) -> str | None:
-    history = _later_history(path, source, declaration, (column,), default=default)
-    return None if history.dropped else history.default
+) -> tuple[str, ...]:
+    return tuple(_later_history(path, source, declaration, (column,), default=default).live_defaults())
 
 
 def is_rollback(path: Path, source: str, offset: int) -> bool:
     return (
         _DOWN_FILE.search(path.name) is not None
         or in_dbmate_down_section(source, offset)
-        or ((down := _OTHER_DOWN_SECTION.search(source)) is not None and down.start() < offset)
+        or offset >= _other_down_start(source)
     )
+
+
+@lru_cache(maxsize=8)
+def _other_down_start(source: str) -> int:
+    return len(source) if (down := _OTHER_DOWN_SECTION.search(source)) is None else down.start()
 
 
 def _later_history(
@@ -160,7 +197,7 @@ def _later_history(
     for statement in following:
         history.apply(statement)
     for text in _later_sources(path):
-        if history.dropped:
+        if history.dropped and not history.copies:
             break
         for statement in _table_statements(text):
             history.apply(statement)
@@ -168,15 +205,15 @@ def _later_history(
 
 
 @lru_cache(maxsize=_MAX_LATER_FILES)
-def _table_statements(source: str) -> tuple[_TableStatement | _DefaultSweep, ...]:
-    if (down := _OTHER_DOWN_SECTION.search(source)) is not None:
-        source = source[: down.start()]
-    statements: list[_TableStatement | _DefaultSweep] = [
+def _table_statements(source: str) -> tuple[_Event, ...]:
+    source = source[: _other_down_start(source)]
+    statements: list[_Event] = [
         _TableStatement(start, tokens if table_actions(tokens) is not None else embedded_alter_tokens(tokens))
         for start, tokens in up_statements(source, _ALTER, mask_dollar_literals=False)
     ]
     statements.extend(starmap(_TableStatement, up_statements(source, _DROP, mask_dollar_literals=True)))
     statements.extend(_default_sweeps(source))
+    statements.extend(_default_copies(source))
     return tuple(sorted(statements, key=attrgetter("start")))
 
 
@@ -188,8 +225,41 @@ def _default_sweeps(source: str) -> Iterator[_DefaultSweep]:
             continue
         body = mask_sql_comments(source[start:end].strip("$"))
         statement, condition = _SWEEP_STATEMENT.search(body), _SWEEP_FILTER.search(body)
-        if statement is not None and condition is not None and _EXECUTE.search(body) is not None:
+        code = mask_sql_literals_and_comments(body)
+        if (
+            statement is not None
+            and condition is not None
+            and _EXECUTE.search(code) is not None
+            and _SWEEP_EXCEPTION.search(code) is None
+        ):
             yield _DefaultSweep(start, condition["schema"], condition["old"], statement["new"].lower())
+
+
+def _default_copies(source: str) -> Iterator[_DefaultCopy]:
+    for start, tokens in up_statements(source, _LIKE, mask_dollar_literals=True):
+        cursor = 2 if consume(tokens, 1, "UNLOGGED") else 1
+        if not consume(tokens, 0, "CREATE") or not consume(tokens, cursor, "TABLE"):
+            continue
+        cursor += 4 if sequence(tokens, cursor + 1, ("IF", "NOT", "EXISTS")) else 1
+        if (target := identifier(tokens, cursor)) is None:
+            continue
+        for index in range(target[1] + 1, len(tokens)):
+            if (
+                consume(tokens, index, "LIKE")
+                and tokens[index - 1].text in {"(", ","}
+                and (copied := identifier(tokens, index + 1)) is not None
+                and _copies_defaults(tokens, copied[1])
+            ):
+                yield _DefaultCopy(start, relation_key(copied[0]), relation_key(target[0]))
+
+
+def _copies_defaults(tokens: Sequence[Token], cursor: int) -> bool:
+    copied = False
+    while (included := consume(tokens, cursor, "INCLUDING")) or consume(tokens, cursor, "EXCLUDING"):
+        if consume(tokens, cursor + 1, "ALL") or consume(tokens, cursor + 1, "DEFAULTS"):
+            copied = included
+        cursor += 2
+    return copied
 
 
 def _later_sources(path: Path) -> Iterator[str]:

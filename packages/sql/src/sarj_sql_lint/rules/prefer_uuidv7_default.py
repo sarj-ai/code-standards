@@ -21,7 +21,7 @@ from sarj_sql_lint.rule_base import (
     source_location,
     sql_code_matches,
 )
-from sarj_sql_lint.rules._later_checks import is_rollback, later_default
+from sarj_sql_lint.rules._later_checks import is_rollback, later_defaults
 from sarj_sql_lint.rules._schema_invariants import (
     clean_column_key,
     column_source_offset,
@@ -64,8 +64,8 @@ def _replaced_defaults(path: Path, source: str, calls: list[int]) -> set[int]:
         index = bisect_left(calls, begin)
         if index == len(calls) or not _COLUMN_SEPARATORS.isdisjoint(source[begin : calls[index]]):
             continue
-        current = later_default(path, source, declaration, clean_column_key(column), default)
-        if current is None or PATTERN.search(current) is None:
+        live = later_defaults(path, source, declaration, clean_column_key(column), default)
+        if not any(PATTERN.search(text) for text in live):
             replaced.add(calls[index])
     return replaced
 
@@ -83,9 +83,9 @@ class PreferUuidv7Default(Rule):
         limitations=(
             "uuidv7() requires PostgreSQL 18 or an equivalent extension-provided function.",
             "PostgreSQL gen_random_uuid() and uuidv4(), and uuid-ossp uuid_generate_v4(), are covered.",
-            "A CREATE TABLE or ADD COLUMN default is accepted when later migrations under the same migrations directory leave the column without a random default, or drop the column or table. Table renames and SET SCHEMA are followed; column renames and files over 1 MB are not.",
+            "A CREATE TABLE or ADD COLUMN default is accepted when later migrations under the same migrations directory leave the column without a random default, or drop the column or table. Table renames and SET SCHEMA are followed, and so is a CREATE TABLE ... (LIKE ... INCLUDING DEFAULTS or ALL) copy once the original table is dropped; column renames and files over 1 MB are not.",
             "The only dynamic SQL followed is a DO block that runs ALTER TABLE %I.%I ALTER COLUMN %I SET DEFAULT for every information_schema.columns row with one table_schema and one column_default. Conditions around it are not evaluated.",
-            "Rollback sections and files are skipped: they restore defaults that an earlier migration declared, and the rule reports that declaration.",
+            "Rollback sections and down.sql files are skipped, because they restore an earlier schema.",
         ),
         examples={
             "random-uuid-default": RuleExample(
