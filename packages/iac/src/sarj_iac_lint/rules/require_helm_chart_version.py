@@ -38,7 +38,7 @@ class RequireHelmChartVersion(Rule):
     id = "require-helm-chart-version"
     code = "SARJ234"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="A helm_release that installs from a chart repository must pin the chart version.",
         rationale=(
             "Without `version`, the Helm provider installs the newest chart in the repository, so the next apply after "
@@ -90,7 +90,7 @@ class RequireHelmChartVersion(Rule):
                 block.col,
                 self.code,
                 "helm_release installs from a chart repository without a version; pin the reviewed chart version",
-                severity=DefaultLevel.WARNING,
+                severity=DefaultLevel.ERROR,
             )
             for block in top
             if (block.type, *block.labels[:1]) == ("resource", "helm_release") and _unpinned(block)

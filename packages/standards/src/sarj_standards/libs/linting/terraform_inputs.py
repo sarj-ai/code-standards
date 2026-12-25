@@ -25,6 +25,7 @@ _LOCALS_BLOCK: Final = re.compile(r"(?m)^locals\s*\{[ \t]*$")
 _LOCAL_REFERENCE: Final = re.compile(r"local\.([A-Za-z_][A-Za-z0-9_-]*)")
 _MODULE_CALL: Final = re.compile(r"""(?m)^[ \t]*module\s+"([^"\s]+)"\s*\{""")
 _LOCKED_PROVIDER: Final = re.compile(r"""(?m)^provider\s+"([^"\s]+)"\s*\{\s*version\s*=\s*"([^"\s]+)\"""")
+LOCK_FILE: Final = ".terraform.lock.hcl"
 _MAX_FILES: Final = 20_000
 _MAX_DEPTH: Final = 8
 _SOURCE_SUFFIXES: Final = (".tf", ".tf.json")
@@ -43,6 +44,12 @@ class _Template:
 class _Prefix:
     text: str
     complete: bool
+
+
+@dataclass(frozen=True, slots=True)
+class LockedProvider:
+    address: str
+    version: str
 
 
 class _Inputs:
@@ -112,19 +119,30 @@ def project_inputs(root: Path, project: Path) -> tuple[str, ...]:
     return tuple(f"terraform-input={name}:{identity}" for name, identity in sorted(inputs.files.items()))
 
 
+def governing_lock(root: Path, project: Path) -> Path | None:
+    directories = (project, *(parent for parent in project.parents if parent.is_relative_to(root)))
+    return next((lock for directory in directories if (lock := directory / LOCK_FILE).is_file()), None)
+
+
+def locked_providers(lock: Path) -> frozenset[LockedProvider]:
+    return frozenset(
+        LockedProvider(locked[1], locked[2]) for locked in _LOCKED_PROVIDER.finditer(lock.read_text(encoding="utf-8"))
+    )
+
+
 def may_lack_installed_inputs(project: Path) -> bool:
     state = project / ".terraform"
     if not state.exists():
         return True
     try:
-        lock = (project / ".terraform.lock.hcl").read_text(encoding="utf-8")
+        providers = locked_providers(project / LOCK_FILE)
         modules = _module_directories(project, state) or {"": project}
         calls = {directory: _module_calls(directory) for directory in set(modules.values())}
     except OSError, ValueError:
         return True
     called = {f"{key}.{name}".removeprefix(".") for key, directory in modules.items() for name in calls[directory]}
     return not called <= modules.keys() or any(
-        not Path(state, "providers", locked[1], locked[2]).is_dir() for locked in _LOCKED_PROVIDER.finditer(lock)
+        not Path(state, "providers", provider.address, provider.version).is_dir() for provider in providers
     )
 
 

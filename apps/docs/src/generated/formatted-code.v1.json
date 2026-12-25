@@ -994,6 +994,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-deprecated-kubernetes-resource-name": {
+      "sourceSha256": "e1df55bce0e580126fdb2908841c4a658f5ba92717962428d6204a315e0af5cc",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_service\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    selector = { app = \"api\" }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "unversioned-service",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A Service uses the deprecated name"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_service_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    selector = { app = \"api\" }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "versioned-service",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The Service names its API version"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-duplicate-deployment-literal": {
       "sourceSha256": "57eb00109556e902b32b5ab2aa805a91c668764fc3611c3c706dc926d0a9613a",
       "examples": [
@@ -3681,7 +3717,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-helm-chart-version": {
-      "sourceSha256": "36cb858384f99ae4c74431af73628327eb809200a8677d10b9d32e25dcccc65b",
+      "sourceSha256": "7d061ef029dfe7751d429b934a8d6a18922ddcbc6422ee542fc2edab34808c04",
       "examples": [
         {
           "expectedCount": 0,
@@ -23148,7 +23184,7 @@
       "optionsSchemaSource": null
     },
     "python:no-check-then-subscript": {
-      "sourceSha256": "2760725e38122e5eeb1ad003caa106abe79c504a0b8639b2b0a0ce559b19ee85",
+      "sourceSha256": "463cea01203661e66f1f055c6d2e91ea90d351e5c654253dce0b7fb5732046aa",
       "examples": [
         {
           "expectedCount": 1,
@@ -28044,7 +28080,7 @@
       "optionsSchemaSource": null
     },
     "python:no-model-dump-revalidate": {
-      "sourceSha256": "4d554ed0e705ff8f8142c011406cbb352be9e64f29fe2a4015d6a3504025f67a",
+      "sourceSha256": "02b697c87a2bbb439f57d5a18a012b602ced4eb031c0dd993748ce00eec100a7",
       "examples": [
         {
           "expectedCount": 0,
@@ -45313,7 +45349,7 @@
       "optionsSchemaSource": null
     },
     "sql:prefer-uuidv7-default": {
-      "sourceSha256": "56a79e891d0bdf5e2a31a7958491edd9e3709a4fd23439196328110d9f731194",
+      "sourceSha256": "fd2c63049ba91e27df131de8125ea381d6d65771759bbed7c5988b8ae9c75199",
       "examples": [
         {
           "expectedCount": 1,
@@ -45953,7 +45989,7 @@
       "optionsSchemaSource": null
     },
     "text:curl-without-fail": {
-      "sourceSha256": "5d27f66a1a4e406f55e0f05bc052c29d73c0f15d4d82ac34ac5e107f2da16002",
+      "sourceSha256": "12cb780fe96f675d7392f608c744d26447a11491d78bb907a646afa06c6fd7b1",
       "examples": [
         {
           "expectedCount": 0,

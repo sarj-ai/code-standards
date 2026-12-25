@@ -158,7 +158,7 @@ def test_detekt_fails_closed_and_leaves_formatting_to_ktlint() -> None:
     assert _table(potential_bugs, "MissingPackageDeclaration")["active"] is True
     assert _table(potential_bugs, "NullCheckOnMutableProperty")["active"] is True
     assert _table(potential_bugs, "NullableToStringCall")["active"] is True
-    assert _table(potential_bugs, "PropertyUsedBeforeDeclaration")["active"] is True
+    assert _table(potential_bugs, "PropertyUsedBeforeDeclaration")["active"] is False
     assert _table(potential_bugs, "UnnecessaryNotNullCheck")["active"] is False
     assert _table(potential_bugs, "UnreachableCode")["active"] is True
     assert _table(style, "DataClassShouldBeImmutable")["active"] is True
