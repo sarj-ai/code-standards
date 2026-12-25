@@ -58,6 +58,10 @@ def finite_literal_dispatches(context: PythonFileContext) -> list[tuple[ast.If |
     return findings
 
 
+def declared_literal_values(context: PythonFileContext, subject: ast.Name) -> frozenset[_FiniteValue] | None:
+    return _LiteralDomains(context).parameter_values(subject)
+
+
 def _partition_candidates(context: PythonFileContext) -> list[tuple[ast.If | ast.Match, ast.Name]]:
     candidates: list[tuple[ast.If | ast.Match, ast.Name]] = []
     for node in context.nodes(ast.If, ast.Match):
@@ -794,7 +798,7 @@ def _pattern_values(pattern: ast.pattern) -> frozenset[_FiniteValue] | None:
             return None
 
 
-def _parameter_annotation(context: PythonFileContext, subject: ast.Name) -> ast.expr | None:
+def parameter_annotation(context: PythonFileContext, subject: ast.Name) -> ast.expr | None:
     owner = context.parents.get(subject)
     while owner is not None:
         match owner:
@@ -843,7 +847,7 @@ class _LiteralDomains:
 
     def parameter_values(self, subject: ast.Name) -> frozenset[_FiniteValue] | None:
         context = self.context
-        annotation = _parameter_annotation(context, subject)
+        annotation = parameter_annotation(context, subject)
         if annotation is None or not _potential_domain(context, annotation):
             return None
         provenance = context.static_resource_provenance

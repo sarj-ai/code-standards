@@ -430,36 +430,28 @@ def test_rejecting_statement_prefix_precedes_later_publication(prefix: str, suff
     assert _check(_finite_wildcard(prefix + "\n" + suffix)) == []
 
 
-@pytest.mark.parametrize(
-    ("body", "expected"),
-    [
-        pytest.param("if assert_never(value):\n    return 2", 0, id="rejecting-if-without-later-sink"),
-        pytest.param("rejected = str(value)\nyield 2\nraise ValueError()", 1, id="ordinary-assignment"),
-        pytest.param("if bool(value):\n    pass\nyield 2\nraise ValueError()", 1, id="ordinary-if-test"),
-        pytest.param("yield 2\nstr(assert_never(value))", 1, id="publication-before-wrapped-rejection"),
-        pytest.param(
-            "yield 2\nstr(assert_never(value))\nraise ValueError()", 1, id="publication-before-rejection-and-raise"
-        ),
-        pytest.param("return 2\nstr(assert_never(value))", 1, id="return-before-unreachable-rejection"),
-        pytest.param("yield 2\nrejected = assert_never(value)", 1, id="publication-before-assignment-rejection"),
-        pytest.param("rejected = ((yield 2), assert_never(value))", 1, id="assignment-operand-publishes-first"),
-        pytest.param("str(((yield 2), assert_never(value)))", 1, id="wrapped-expression-operand-publishes-first"),
-        pytest.param("rejected: assert_never(value) = 0\nyield 2", 1, id="deferred-local-annotation"),
-        pytest.param(
+def test_statement_prefix_proof_preserves_productive_and_deferred_paths(subtests: pytest.Subtests) -> None:
+    for case, body, expected in [
+        ("rejecting-if-without-later-sink", "if assert_never(value):\n    return 2", 0),
+        ("ordinary-assignment", "rejected = str(value)\nyield 2\nraise ValueError()", 1),
+        ("ordinary-if-test", "if bool(value):\n    pass\nyield 2\nraise ValueError()", 1),
+        ("publication-before-wrapped-rejection", "yield 2\nstr(assert_never(value))", 1),
+        ("publication-before-rejection-and-raise", "yield 2\nstr(assert_never(value))\nraise ValueError()", 1),
+        ("return-before-unreachable-rejection", "return 2\nstr(assert_never(value))", 1),
+        ("publication-before-assignment-rejection", "yield 2\nrejected = assert_never(value)", 1),
+        ("assignment-operand-publishes-first", "rejected = ((yield 2), assert_never(value))", 1),
+        ("wrapped-expression-operand-publishes-first", "str(((yield 2), assert_never(value)))", 1),
+        ("deferred-local-annotation", "rejected: assert_never(value) = 0\nyield 2", 1),
+        (
+            "deferred-function-parameter-annotation",
             "def inner(argument: assert_never(value)):\n    return argument\nyield 2",
             1,
-            id="deferred-function-parameter-annotation",
         ),
-        pytest.param(
-            "def inner() -> assert_never(value):\n    return 0\nyield 2",
-            1,
-            id="deferred-function-return-annotation",
-        ),
-        pytest.param("type Result = assert_never(value)\nyield 2", 1, id="deferred-type-alias"),
-    ],
-)
-def test_statement_prefix_proof_preserves_productive_and_deferred_paths(body: str, expected: int) -> None:
-    assert len(_check(_finite_wildcard(body))) == expected
+        ("deferred-function-return-annotation", "def inner() -> assert_never(value):\n    return 0\nyield 2", 1),
+        ("deferred-type-alias", "type Result = assert_never(value)\nyield 2", 1),
+    ]:
+        with subtests.test(case):
+            assert len(_check(_finite_wildcard(body))) == expected
 
 
 def test_assignment_to_a_shadowed_rejection_function_remains_productive() -> None:
@@ -608,290 +600,234 @@ def test_only_reachable_returns_escape_finite_rejection(body: str, expected: int
     assert len(_check(source)) == expected
 
 
-@pytest.mark.parametrize(
-    ("source", "expected"),
-    [
-        pytest.param(
+def test_eager_rejection_precedes_observable_escape(subtests: pytest.Subtests) -> None:
+    for case, source, expected in [
+        (
+            "eager-list-reject-first",
             _wildcard_case("raise ValueError([assert_never(value) for item in (0,)], (yield 2))\n"),
             0,
-            id="eager-list-reject-first",
         ),
-        pytest.param(
+        (
+            "eager-list-yield-first",
             _wildcard_case("raise ValueError((yield 2), [assert_never(value) for item in (0,)])\n"),
             1,
-            id="eager-list-yield-first",
         ),
-        pytest.param(
+        (
+            "eager-set-reject-first",
             _wildcard_case("raise ValueError({assert_never(value) for item in (0,)}, (yield 2))\n"),
             0,
-            id="eager-set-reject-first",
         ),
-        pytest.param(
+        (
+            "eager-set-yield-first",
             _wildcard_case("raise ValueError((yield 2), {assert_never(value) for item in (0,)})\n"),
             1,
-            id="eager-set-yield-first",
         ),
-        pytest.param(
+        (
+            "eager-dict-reject-first",
             _wildcard_case("raise ValueError({item: assert_never(value) for item in (0,)}, (yield 2))\n"),
             0,
-            id="eager-dict-reject-first",
         ),
-        pytest.param(
+        (
+            "eager-dict-yield-first",
             _wildcard_case("raise ValueError((yield 2), {item: assert_never(value) for item in (0,)})\n"),
             1,
-            id="eager-dict-yield-first",
         ),
-        pytest.param(
+        (
+            "eager-generator-first-iterable-reject-first",
             _wildcard_case("raise ValueError((item for item in assert_never(value)), (yield 2))\n"),
             0,
-            id="eager-generator-first-iterable-reject-first",
         ),
-        pytest.param(
+        (
+            "eager-generator-first-iterable-yield-first",
             _wildcard_case("raise ValueError((yield 2), (item for item in assert_never(value)))\n"),
             1,
-            id="eager-generator-first-iterable-yield-first",
         ),
-        pytest.param(
+        (
+            "deferred-generator-body",
             _wildcard_case("raise ValueError((assert_never(value) for item in (0,)), (yield 2))\n"),
             1,
-            id="deferred-generator-body",
         ),
-        pytest.param(
+        (
+            "empty-comprehension",
             _wildcard_case("raise ValueError([assert_never(value) for item in ()], (yield 2))\n"),
             1,
-            id="empty-comprehension",
         ),
-        pytest.param(
+        (
+            "false-filter-comprehension",
             _wildcard_case("raise ValueError([assert_never(value) for item in (0,) if False], (yield 2))\n"),
             1,
-            id="false-filter-comprehension",
         ),
-        pytest.param(
-            _wildcard_case("yield assert_never(value)\n"),
-            0,
-            id="yield-own-reject",
-        ),
-        pytest.param(
-            _wildcard_case("yield assert_never(value)\nraise ValueError()\n"),
-            0,
-            id="yield-own-reject-sink",
-        ),
-        pytest.param(
+        ("yield-own-reject", _wildcard_case("yield assert_never(value)\n"), 0),
+        ("yield-own-reject-sink", _wildcard_case("yield assert_never(value)\nraise ValueError()\n"), 0),
+        (
+            "yield-inner-publication-first",
             _wildcard_case("yield ((yield 2), assert_never(value))\nraise ValueError()\n"),
             1,
-            id="yield-inner-publication-first",
         ),
-        pytest.param(
-            _wildcard_case("yield from assert_never(value)\n"),
-            0,
-            id="yield-from-own-reject",
-        ),
-        pytest.param(
-            _wildcard_case("yield from assert_never(value)\nraise ValueError()\n"),
-            0,
-            id="yield-from-own-reject-sink",
-        ),
-        pytest.param(
+        ("yield-from-own-reject", _wildcard_case("yield from assert_never(value)\n"), 0),
+        ("yield-from-own-reject-sink", _wildcard_case("yield from assert_never(value)\nraise ValueError()\n"), 0),
+        (
+            "yield-from-inner-publication-first",
             _wildcard_case("yield from ((yield 2), assert_never(value))\nraise ValueError()\n"),
             1,
-            id="yield-from-inner-publication-first",
         ),
-        pytest.param(
+        (
+            "return-rejecting-if-test",
             _wildcard_case("if assert_never(value):\n    return 2\nraise ValueError()\n", first="return 1"),
             0,
-            id="return-rejecting-if-test",
         ),
-        pytest.param(
-            _wildcard_case("if True:\n    return 2\nraise ValueError()\n", first="return 1"),
-            1,
-            id="return-true-if-test",
-        ),
-        pytest.param(
-            "from typing import Literal, assert_never\n"
-            "\n"
-            'def f(value: Literal["a", "b"]):\n'
-            '    if value == "a":\n'
-            "        return 1\n"
-            "    return str(assert_never(value))\n",
+        ("return-true-if-test", _wildcard_case("if True:\n    return 2\nraise ValueError()\n", first="return 1"), 1),
+        (
+            "return-nested-call-reject",
+            (
+                "from typing import Literal, assert_never\n"
+                "\n"
+                'def f(value: Literal["a", "b"]):\n'
+                '    if value == "a":\n'
+                "        return 1\n"
+                "    return str(assert_never(value))\n"
+            ),
             0,
-            id="return-nested-call-reject",
         ),
-        pytest.param(
-            "from typing import Literal, assert_never\n"
-            "\n"
-            'def f(value: Literal["a", "b"]):\n'
-            '    if value == "a":\n'
-            "        return 1\n"
-            "    return str(value)\n",
+        (
+            "return-nested-call-productive",
+            (
+                "from typing import Literal, assert_never\n"
+                "\n"
+                'def f(value: Literal["a", "b"]):\n'
+                '    if value == "a":\n'
+                "        return 1\n"
+                "    return str(value)\n"
+            ),
             1,
-            id="return-nested-call-productive",
         ),
-        pytest.param(
+        (
+            "return-tuple-reject",
             _wildcard_case("return (assert_never(value), 2)\nraise ValueError()\n", first="return 1"),
             0,
-            id="return-tuple-reject",
         ),
-        pytest.param(
-            _wildcard_case("return (2, 3)\nraise ValueError()\n", first="return 1"),
-            1,
-            id="return-tuple-productive",
-        ),
-        pytest.param(
-            "from typing import Literal, assert_never\n"
-            "\n"
-            'def f(value: Literal["a", "b"]):\n'
-            "    for item in (0,):\n"
-            "        match value:\n"
-            '            case "a":\n'
-            "                return 1\n"
-            "            case _:\n"
-            "                if assert_never(value):\n"
-            "                    break\n"
-            "                raise ValueError()\n"
-            "    return 2\n",
+        ("return-tuple-productive", _wildcard_case("return (2, 3)\nraise ValueError()\n", first="return 1"), 1),
+        (
+            "break-rejecting-if-test",
+            (
+                "from typing import Literal, assert_never\n"
+                "\n"
+                'def f(value: Literal["a", "b"]):\n'
+                "    for item in (0,):\n"
+                "        match value:\n"
+                '            case "a":\n'
+                "                return 1\n"
+                "            case _:\n"
+                "                if assert_never(value):\n"
+                "                    break\n"
+                "                raise ValueError()\n"
+                "    return 2\n"
+            ),
             0,
-            id="break-rejecting-if-test",
         ),
-        pytest.param(
-            "from typing import Literal, assert_never\n"
-            "\n"
-            'def f(value: Literal["a", "b"]):\n'
-            "    for item in (0,):\n"
-            "        match value:\n"
-            '            case "a":\n'
-            "                return 1\n"
-            "            case _:\n"
-            "                if True:\n"
-            "                    break\n"
-            "                raise ValueError()\n"
-            "    return 2\n",
+        (
+            "break-true-if-test",
+            (
+                "from typing import Literal, assert_never\n"
+                "\n"
+                'def f(value: Literal["a", "b"]):\n'
+                "    for item in (0,):\n"
+                "        match value:\n"
+                '            case "a":\n'
+                "                return 1\n"
+                "            case _:\n"
+                "                if True:\n"
+                "                    break\n"
+                "                raise ValueError()\n"
+                "    return 2\n"
+            ),
             1,
-            id="break-true-if-test",
         ),
-        pytest.param(
-            "from typing import Literal, assert_never\n"
-            "\n"
-            'def f(value: Literal["a", "b"]):\n'
-            "    for item in (0,):\n"
-            "        match value:\n"
-            '            case "a":\n'
-            "                return 1\n"
-            "            case _:\n"
-            "                if assert_never(value):\n"
-            "                    continue\n"
-            "                raise ValueError()\n"
-            "    return 2\n",
+        (
+            "continue-rejecting-if-test",
+            (
+                "from typing import Literal, assert_never\n"
+                "\n"
+                'def f(value: Literal["a", "b"]):\n'
+                "    for item in (0,):\n"
+                "        match value:\n"
+                '            case "a":\n'
+                "                return 1\n"
+                "            case _:\n"
+                "                if assert_never(value):\n"
+                "                    continue\n"
+                "                raise ValueError()\n"
+                "    return 2\n"
+            ),
             0,
-            id="continue-rejecting-if-test",
         ),
-        pytest.param(
-            "from typing import Literal, assert_never\n"
-            "\n"
-            'def f(value: Literal["a", "b"]):\n'
-            "    for item in (0,):\n"
-            "        match value:\n"
-            '            case "a":\n'
-            "                return 1\n"
-            "            case _:\n"
-            "                if True:\n"
-            "                    continue\n"
-            "                raise ValueError()\n"
-            "    return 2\n",
+        (
+            "continue-true-if-test",
+            (
+                "from typing import Literal, assert_never\n"
+                "\n"
+                'def f(value: Literal["a", "b"]):\n'
+                "    for item in (0,):\n"
+                "        match value:\n"
+                '            case "a":\n'
+                "                return 1\n"
+                "            case _:\n"
+                "                if True:\n"
+                "                    continue\n"
+                "                raise ValueError()\n"
+                "    return 2\n"
+            ),
             1,
-            id="continue-true-if-test",
         ),
-        pytest.param(
-            _wildcard_case("str(assert_never(value))\nreturn 2\n", first="return 1"),
-            0,
-            id="prefix-nested-call-reject",
-        ),
-        pytest.param(
-            _wildcard_case("str(value)\nreturn 2\n", first="return 1"),
-            1,
-            id="prefix-nested-call-productive",
-        ),
-        pytest.param(
-            _wildcard_case("assert assert_never(value)\nreturn 2\n", first="return 1"),
-            0,
-            id="prefix-assert-call-reject",
-        ),
-        pytest.param(
-            _wildcard_case("assert True\nreturn 2\n", first="return 1"),
-            1,
-            id="prefix-assert-true-productive",
-        ),
-    ],
-)
-def test_eager_rejection_precedes_observable_escape(source: str, expected: int) -> None:
-    findings = _check(source)
-    assert len(findings) == expected
-    assert all(finding.severity.value == "warning" for finding in findings)
+        ("prefix-nested-call-reject", _wildcard_case("str(assert_never(value))\nreturn 2\n", first="return 1"), 0),
+        ("prefix-nested-call-productive", _wildcard_case("str(value)\nreturn 2\n", first="return 1"), 1),
+        ("prefix-assert-call-reject", _wildcard_case("assert assert_never(value)\nreturn 2\n", first="return 1"), 0),
+        ("prefix-assert-true-productive", _wildcard_case("assert True\nreturn 2\n", first="return 1"), 1),
+    ]:
+        with subtests.test(case):
+            findings = _check(source)
+            assert len(findings) == expected
+            assert all(finding.severity.value == "warning" for finding in findings)
 
 
-@pytest.mark.parametrize(
-    ("source", "expected"),
-    [
-        pytest.param(
+def test_comprehension_and_lambda_execution_scope(subtests: pytest.Subtests) -> None:
+    for case, source, expected in [
+        (
+            "lambda-called-reject-first",
             _wildcard_case("raise ValueError((lambda: assert_never(value))(), (yield 2))\n"),
             0,
-            id="lambda-called-reject-first",
         ),
-        pytest.param(
-            _wildcard_case("yield (lambda: assert_never(value))()\n"),
-            0,
-            id="lambda-own-value-reject",
-        ),
-        pytest.param(
+        ("lambda-own-value-reject", _wildcard_case("yield (lambda: assert_never(value))()\n"), 0),
+        (
+            "lambda-generator-body-deferred",
             _wildcard_case("raise ValueError((lambda: (yield assert_never(value)))(), (yield 2))\n"),
             1,
-            id="lambda-generator-body-deferred",
         ),
-        pytest.param(
+        (
+            "lambda-call-argument-yield-first",
             _wildcard_case("raise ValueError((lambda ignored: assert_never(value))((yield 2)))\n"),
             1,
-            id="lambda-call-argument-yield-first",
         ),
-        pytest.param(
-            _wildcard_case("raise ValueError((lambda: 0)(), (yield 2))\n"),
-            1,
-            id="lambda-ordinary-call-productive",
-        ),
-        pytest.param(
-            _wildcard_case("raise ValueError([item for item in (yield 2)])\n"),
-            1,
-            id="list-first-iterable-publishes",
-        ),
-        pytest.param(
-            _wildcard_case("raise ValueError({item for item in (yield 2)})\n"),
-            1,
-            id="set-first-iterable-publishes",
-        ),
-        pytest.param(
-            _wildcard_case("raise ValueError({item: item for item in (yield 2)})\n"),
-            1,
-            id="dict-first-iterable-publishes",
-        ),
-        pytest.param(
-            _wildcard_case("raise ValueError((item for item in (yield 2)))\n"),
-            1,
-            id="generator-first-iterable-publishes",
-        ),
-        pytest.param(
+        ("lambda-ordinary-call-productive", _wildcard_case("raise ValueError((lambda: 0)(), (yield 2))\n"), 1),
+        ("list-first-iterable-publishes", _wildcard_case("raise ValueError([item for item in (yield 2)])\n"), 1),
+        ("set-first-iterable-publishes", _wildcard_case("raise ValueError({item for item in (yield 2)})\n"), 1),
+        ("dict-first-iterable-publishes", _wildcard_case("raise ValueError({item: item for item in (yield 2)})\n"), 1),
+        ("generator-first-iterable-publishes", _wildcard_case("raise ValueError((item for item in (yield 2)))\n"), 1),
+        (
+            "invoked-lambda-with-unreachable-yield-is-generator",
             _wildcard_case("raise ValueError((lambda: (assert_never(value) if True else (yield 3)))(), (yield 2))\n"),
             1,
-            id="invoked-lambda-with-unreachable-yield-is-generator",
         ),
-        pytest.param(
+        (
+            "generator-first-iterable-uses-outer-assert-never",
             _wildcard_case("raise ValueError((item for assert_never in assert_never(value)), (yield 2))\n"),
             0,
-            id="generator-first-iterable-uses-outer-assert-never",
         ),
-    ],
-)
-def test_comprehension_and_lambda_execution_scope(source: str, expected: int) -> None:
-    findings = _check(source)
-    assert len(findings) == expected
-    assert all(finding.severity.value == "warning" for finding in findings)
+    ]:
+        with subtests.test(case):
+            findings = _check(source)
+            assert len(findings) == expected
+            assert all(finding.severity.value == "warning" for finding in findings)
 
 
 @pytest.mark.parametrize(
@@ -1169,37 +1105,28 @@ def test_alias_binding_cutoff_is_explicit(bindings: int, expected: int) -> None:
     assert len(_check(source)) == expected
 
 
-@pytest.mark.parametrize(
-    ("domain", "dispatch", "expected"),
-    [
-        pytest.param("1, 2, 3", "if value in (1, 2):\n    return 1\nreturn 2", 1, id="integer-membership"),
-        pytest.param("-1, 0, 1", "if value == -1:\n    return 1\nreturn 2", 1, id="negative-integer-equality"),
-        pytest.param("0, +1, 2", "if value == +1:\n    return 1\nreturn 2", 1, id="signed-positive-integer"),
-        pytest.param(
-            "1, 2",
-            "match value:\n    case 1:\n        return 1\n    case _:\n        return 2",
-            1,
-            id="integer-wildcard",
-        ),
-        pytest.param(
+def test_integer_literal_partitions_keep_boolean_equality_ambiguity_outside_scope(subtests: pytest.Subtests) -> None:
+    for case, domain, dispatch, expected in [
+        ("integer-membership", "1, 2, 3", "if value in (1, 2):\n    return 1\nreturn 2", 1),
+        ("negative-integer-equality", "-1, 0, 1", "if value == -1:\n    return 1\nreturn 2", 1),
+        ("signed-positive-integer", "0, +1, 2", "if value == +1:\n    return 1\nreturn 2", 1),
+        ("integer-wildcard", "1, 2", "match value:\n    case 1:\n        return 1\n    case _:\n        return 2", 1),
+        (
+            "explicit-negative-cases",
             "-1, 0",
             "match value:\n    case -1:\n        return 1\n    case 0:\n        return 2",
             0,
-            id="explicit-negative-cases",
         ),
-        pytest.param("'a', 1", "if value == 1:\n    return 1\nreturn 2", 1, id="mixed-string-and-integer"),
-        pytest.param("True, False", "if value == True:\n    return 1\nreturn 2", 0, id="boolean-domain-abstains"),
-        pytest.param("1, True", "if value == 1:\n    return 1\nreturn 2", 0, id="boolean-integer-domain-collision"),
-        pytest.param("1, 2", "if value == True:\n    return 1\nreturn 2", 0, id="boolean-selector-abstains"),
-    ],
-)
-def test_integer_literal_partitions_keep_boolean_equality_ambiguity_outside_scope(
-    domain: str, dispatch: str, expected: int
-) -> None:
-    source = f"from typing import Literal\ndef f(value: Literal[{domain}]):\n" + "".join(
-        "    " + line + "\n" for line in dispatch.splitlines()
-    )
-    assert len(_check(source)) == expected
+        ("mixed-string-and-integer", "'a', 1", "if value == 1:\n    return 1\nreturn 2", 1),
+        ("boolean-domain-abstains", "True, False", "if value == True:\n    return 1\nreturn 2", 0),
+        ("boolean-integer-domain-collision", "1, True", "if value == 1:\n    return 1\nreturn 2", 0),
+        ("boolean-selector-abstains", "1, 2", "if value == True:\n    return 1\nreturn 2", 0),
+    ]:
+        with subtests.test(case):
+            source = f"from typing import Literal\ndef f(value: Literal[{domain}]):\n" + "".join(
+                "    " + line + "\n" for line in dispatch.splitlines()
+            )
+            assert len(_check(source)) == expected
 
 
 @pytest.mark.parametrize("local_shadow", [False, True], ids=["module-import", "local-shadow"])
@@ -1355,220 +1282,252 @@ def test_source_owner_budget_abstains_after_seven_imported_domains(tmp_path: Pat
     assert [finding.line for finding in findings] == expected_lines[:7]
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        _FORMAT_PARTITION.replace(": Format", ": str"),
-        _FORMAT_PARTITION.replace(": Format", ""),
-        "from external import Format\n" + _FORMAT_PARTITION,
-        "from external import Literal\nFormat = Literal['pcm', 'wav', 'mp3', 'flac']\n" + _FORMAT_PARTITION,
-        _FORMAT_ALIAS + "Format = str\n" + _FORMAT_PARTITION,
-        _FORMAT_ALIAS + _FORMAT_PARTITION.replace("    if value", "    value = 'pcm'\n    if value"),
-        _FORMAT_ALIAS
-        + _FORMAT_PARTITION.replace("if value in ('pcm', 'wav'):", "if value in ('pcm', 'wav') and ready:"),
-        _FORMAT_ALIAS + _FORMAT_PARTITION.replace("('pcm', 'wav')", "supported_formats"),
-        _FORMAT_ALIAS + _FORMAT_PARTITION.replace("compressed(value)", "direct(value)"),
-        _FORMAT_ALIAS + _FORMAT_PARTITION.replace("def encode(value: Format):", "def encode[Format](value: Format):"),
-        _FORMAT_ALIAS + _FORMAT_PARTITION.replace(": Format", ": Format | str"),
-        "from typing import Literal\nFormat = str\n"
-        + _FORMAT_PARTITION.replace(
-            "    if value", "    type Format = Literal['pcm', 'wav', 'mp3', 'flac']\n    if value"
+def test_unproven_or_non_dispatch_partitions_abstain(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        ("open-string", _FORMAT_PARTITION.replace(": Format", ": str")),
+        ("untyped", _FORMAT_PARTITION.replace(": Format", "")),
+        ("external-alias", "from external import Format\n" + _FORMAT_PARTITION),
+        (
+            "external-literal-provider",
+            "from external import Literal\nFormat = Literal['pcm', 'wav', 'mp3', 'flac']\n" + _FORMAT_PARTITION,
         ),
-        "from external import Literal\n"
-        + _FORMAT_PARTITION.replace(": Format", ": Literal['pcm', 'wav', 'mp3', 'flac']").replace(
-            "    if value", "    from typing import Literal\n    if value"
+        ("rebound-alias", _FORMAT_ALIAS + "Format = str\n" + _FORMAT_PARTITION),
+        (
+            "rebound-subject",
+            _FORMAT_ALIAS + _FORMAT_PARTITION.replace("    if value", "    value = 'pcm'\n    if value"),
         ),
-        "# @generated\n" + _FORMAT_ALIAS + _FORMAT_PARTITION,
-        "def broken(:\n",
-    ],
-    ids=[
-        "open-string",
-        "untyped",
-        "external-alias",
-        "external-literal-provider",
-        "rebound-alias",
-        "rebound-subject",
-        "guarded-membership",
-        "dynamic-membership",
-        "identical-branches",
-        "shadowing-type-parameter",
-        "open-union",
-        "local-type-alias-shadow",
-        "local-literal-provider-shadow",
-        "generated-source",
-        "malformed-source",
-    ],
-)
-def test_unproven_or_non_dispatch_partitions_abstain(source: str) -> None:
-    assert _check(source) == []
+        (
+            "guarded-membership",
+            _FORMAT_ALIAS
+            + _FORMAT_PARTITION.replace("if value in ('pcm', 'wav'):", "if value in ('pcm', 'wav') and ready:"),
+        ),
+        ("dynamic-membership", _FORMAT_ALIAS + _FORMAT_PARTITION.replace("('pcm', 'wav')", "supported_formats")),
+        ("identical-branches", _FORMAT_ALIAS + _FORMAT_PARTITION.replace("compressed(value)", "direct(value)")),
+        (
+            "shadowing-type-parameter",
+            _FORMAT_ALIAS
+            + _FORMAT_PARTITION.replace("def encode(value: Format):", "def encode[Format](value: Format):"),
+        ),
+        ("open-union", _FORMAT_ALIAS + _FORMAT_PARTITION.replace(": Format", ": Format | str")),
+        (
+            "local-type-alias-shadow",
+            "from typing import Literal\nFormat = str\n"
+            + _FORMAT_PARTITION.replace(
+                "    if value", "    type Format = Literal['pcm', 'wav', 'mp3', 'flac']\n    if value"
+            ),
+        ),
+        (
+            "local-literal-provider-shadow",
+            "from external import Literal\n"
+            + _FORMAT_PARTITION.replace(": Format", ": Literal['pcm', 'wav', 'mp3', 'flac']").replace(
+                "    if value", "    from typing import Literal\n    if value"
+            ),
+        ),
+        ("generated-source", "# @generated\n" + _FORMAT_ALIAS + _FORMAT_PARTITION),
+        ("malformed-source", "def broken(:\n"),
+    ]:
+        with subtests.test(case):
+            assert _check(source) == []
 
 
-@pytest.mark.parametrize(
-    ("body", "expected"),
-    [
-        pytest.param(
+def test_finite_match_must_not_hide_known_values_in_wildcard(subtests: pytest.Subtests) -> None:
+    for case, body, expected in [
+        (
+            "productive-wildcard-hides-values",
             "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n            return compressed(value)",
             1,
-            id="productive-wildcard-hides-values",
         ),
-        pytest.param(
+        (
+            "every-value-explicit",
             "case 'pcm' | 'wav':\n            return direct(value)\n        case 'mp3' | 'flac':\n            return compressed(value)",
             0,
-            id="every-value-explicit",
         ),
-        pytest.param(
+        (
+            "assert-never-wildcard",
             "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n            assert_never(value)",
             0,
-            id="assert-never-wildcard",
         ),
-        pytest.param(
+        (
+            "class-pattern-abstains",
             "case str():\n            return direct(value)\n        case _:\n            return compressed(value)",
             0,
-            id="class-pattern-abstains",
         ),
-        pytest.param("case _:\n            return direct(value)", 0, id="wildcard-only"),
-        pytest.param(
-            "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
-            "            logger.warning('unsupported')\n            assert_never(value)",
+        ("wildcard-only", "case _:\n            return direct(value)", 0),
+        (
+            "logging-before-assert-never",
+            (
+                "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
+                "            logger.warning('unsupported')\n            assert_never(value)"
+            ),
             0,
-            id="logging-before-assert-never",
         ),
-        pytest.param(
-            "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
-            "            logger.warning('unsupported')\n            return assert_never(value)",
+        (
+            "return-assert-never-with-logging",
+            (
+                "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
+                "            logger.warning('unsupported')\n            return assert_never(value)"
+            ),
             0,
-            id="return-assert-never-with-logging",
         ),
-        pytest.param(
-            "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
-            "            assert_never(value)\n            logger.warning('unreachable')",
+        (
+            "assert-never-before-unreachable-suffix",
+            (
+                "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
+                "            assert_never(value)\n            logger.warning('unreachable')"
+            ),
             0,
-            id="assert-never-before-unreachable-suffix",
         ),
-        pytest.param(
-            "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
-            "            if ready:\n                return compressed(value)\n            assert_never(value)",
+        (
+            "productive-return-before-assert-never",
+            (
+                "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
+                "            if ready:\n                return compressed(value)\n            assert_never(value)"
+            ),
             1,
-            id="productive-return-before-assert-never",
         ),
-        pytest.param(
-            "case 'pcm' | 'wav':\n            return direct(value)\n        case _ as remainder:\n"
-            "            return compressed(remainder)",
+        (
+            "captured-wildcard-remains-productive",
+            (
+                "case 'pcm' | 'wav':\n            return direct(value)\n        case _ as remainder:\n"
+                "            return compressed(remainder)"
+            ),
             1,
-            id="captured-wildcard-remains-productive",
         ),
-        pytest.param(
-            "case ('pcm' | 'wav') as selected:\n            return direct(selected)\n        case _:\n"
-            "            return compressed(value)",
+        (
+            "captured-literal-cases-retain-known-values",
+            (
+                "case ('pcm' | 'wav') as selected:\n            return direct(selected)\n        case _:\n"
+                "            return compressed(value)"
+            ),
             1,
-            id="captured-literal-cases-retain-known-values",
         ),
-        pytest.param(
-            "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
-            "            if ready:\n                raise ValueError('unsupported')\n"
-            "            else:\n                raise TypeError('unsupported')",
+        (
+            "both-conditional-arms-reject",
+            (
+                "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
+                "            if ready:\n                raise ValueError('unsupported')\n"
+                "            else:\n                raise TypeError('unsupported')"
+            ),
             0,
-            id="both-conditional-arms-reject",
         ),
-        pytest.param(
+        (
+            "literal-false-assertion-rejects",
             "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n            assert False",
             0,
-            id="literal-false-assertion-rejects",
         ),
-        pytest.param(
-            "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
-            "            assert False\n            return compressed(value)",
+        (
+            "literal-false-assertion-precedes-unreachable-return",
+            (
+                "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
+                "            assert False\n            return compressed(value)"
+            ),
             0,
-            id="literal-false-assertion-precedes-unreachable-return",
         ),
-        pytest.param(
-            "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
-            "            assert True\n            return compressed(value)",
+        (
+            "nonrejecting-assertion-preserves-productive-return",
+            (
+                "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
+                "            assert True\n            return compressed(value)"
+            ),
             1,
-            id="nonrejecting-assertion-preserves-productive-return",
         ),
-        pytest.param(
-            "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
-            "            if ready:\n                raise ValueError('unsupported')\n"
-            "            else:\n                return compressed(value)",
+        (
+            "conditional-productive-alternative",
+            (
+                "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
+                "            if ready:\n                raise ValueError('unsupported')\n"
+                "            else:\n                return compressed(value)"
+            ),
             1,
-            id="conditional-productive-alternative",
         ),
-        pytest.param(
-            "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
-            "            try:\n                return compressed(value)\n"
-            "            finally:\n                raise ValueError('unsupported')",
+        (
+            "finally-rejection-overrides-return",
+            (
+                "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
+                "            try:\n                return compressed(value)\n"
+                "            finally:\n                raise ValueError('unsupported')"
+            ),
             0,
-            id="finally-rejection-overrides-return",
         ),
-        pytest.param(
-            "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
-            "            try:\n                raise ValueError('unsupported')\n"
-            "            finally:\n                return compressed(value)",
+        (
+            "finally-productive-return-overrides-rejection",
+            (
+                "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
+                "            try:\n                raise ValueError('unsupported')\n"
+                "            finally:\n                return compressed(value)"
+            ),
             1,
-            id="finally-productive-return-overrides-rejection",
         ),
-        pytest.param(
-            "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
-            "            class Rejected:\n                raise ValueError('unsupported')",
+        (
+            "uncertain-class-body-abstains",
+            (
+                "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
+                "            class Rejected:\n                raise ValueError('unsupported')"
+            ),
             0,
-            id="uncertain-class-body-abstains",
         ),
-        pytest.param(
-            "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
-            "            if False:\n                return compressed(value)\n"
-            "            raise ValueError('unsupported')",
+        (
+            "unreachable-return-does-not-escape-rejection",
+            (
+                "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
+                "            if False:\n                return compressed(value)\n"
+                "            raise ValueError('unsupported')"
+            ),
             0,
-            id="unreachable-return-does-not-escape-rejection",
         ),
-        pytest.param(
-            "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
-            "            if True:\n                raise ValueError('unsupported')\n"
-            "            else:\n                return compressed(value)",
+        (
+            "unreachable-alternative-does-not-imply-productivity",
+            (
+                "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
+                "            if True:\n                raise ValueError('unsupported')\n"
+                "            else:\n                return compressed(value)"
+            ),
             0,
-            id="unreachable-alternative-does-not-imply-productivity",
         ),
-        pytest.param(
-            "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
-            "            if True:\n                return compressed(value)\n"
-            "            else:\n                raise ValueError('unsupported')",
+        (
+            "reachable-productive-arm-is-preserved",
+            (
+                "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
+                "            if True:\n                return compressed(value)\n"
+                "            else:\n                raise ValueError('unsupported')"
+            ),
             1,
-            id="reachable-productive-arm-is-preserved",
         ),
-        pytest.param(
-            "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
-            "            try:\n                return compressed(value)\n"
-            "            finally:\n                class Rejected:\n                    raise ValueError('unsupported')\n"
-            "            raise TypeError('unsupported')",
+        (
+            "unclassified-finalizer-does-not-prove-escape",
+            (
+                "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n"
+                "            try:\n                return compressed(value)\n"
+                "            finally:\n                class Rejected:\n                    raise ValueError('unsupported')\n"
+                "            raise TypeError('unsupported')"
+            ),
             0,
-            id="unclassified-finalizer-does-not-prove-escape",
         ),
-        pytest.param(
+        (
+            "raising-wildcard-rejects",
             "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n            raise ValueError('unsupported')",
             0,
-            id="raising-wildcard-rejects",
         ),
-        pytest.param(
+        (
+            "logging-prefix-before-raise-rejects",
             "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n            logger.warning('unsupported')\n            raise ValueError('unsupported')",
             0,
-            id="logging-prefix-before-raise-rejects",
         ),
-        pytest.param(
+        (
+            "conditional-productive-wildcard-warns",
             "case 'pcm' | 'wav':\n            return direct(value)\n        case _:\n            if ready:\n                return compressed(value)\n            raise ValueError('unsupported')",
             1,
-            id="conditional-productive-wildcard-warns",
         ),
-    ],
-)
-def test_finite_match_must_not_hide_known_values_in_wildcard(body: str, expected: int) -> None:
-    source = (
-        "from typing import assert_never\n"
-        + _FORMAT_ALIAS
-        + "def encode(value: Format):\n    match value:\n        "
-        + body
-        + "\n"
-    )
-    assert len(_check(source)) == expected
+    ]:
+        with subtests.test(case):
+            source = (
+                "from typing import assert_never\n"
+                + _FORMAT_ALIAS
+                + "def encode(value: Format):\n    match value:\n        "
+                + body
+                + "\n"
+            )
+            assert len(_check(source)) == expected
 
 
 @pytest.mark.parametrize("control", ["break", "continue"])
@@ -1716,9 +1675,8 @@ def test_supported_values_and_subjects(first: str, second: str) -> None:
     assert len(_check(_ladder(first, second))) == 1
 
 
-@pytest.mark.parametrize(
-    ("first", "second"),
-    [
+def test_unsafe_or_unrelated_tests_are_excluded(subtests: pytest.Subtests) -> None:
+    for first, second in [
         ("value == 'a'", "value == 'a'"),
         ("value == 1", "value == 1.0"),
         ("value == -0", "value == 0"),
@@ -1738,19 +1696,17 @@ def test_supported_values_and_subjects(first: str, second: str) -> None:
         ("value == 'a'", "value == UNKNOWN"),
         ("value == 'a'", "value == constants.B"),
         ("value == 'a' == other", "value == 'b'"),
-    ],
-)
-def test_unsafe_or_unrelated_tests_are_excluded(first: str, second: str) -> None:
-    assert _check(_ladder(first, second)) == []
+    ]:
+        with subtests.test(first=first, second=second):
+            assert _check(_ladder(first, second)) == []
 
 
 def test_resolves_literal_module_constants() -> None:
     assert len(_check("FIRST: str = 'a'\nSECOND = 'b'\n" + _ladder("value == FIRST", "value == SECOND"))) == 1
 
 
-@pytest.mark.parametrize(
-    "binding",
-    [
+def test_ambiguous_constant_bindings_are_excluded(subtests: pytest.Subtests) -> None:
+    for binding in [
         "FIRST = 'c'",
         "FIRST += 'c'",
         "del FIRST",
@@ -1770,11 +1726,10 @@ def test_resolves_literal_module_constants() -> None:
         "match data:\n    case FIRST:\n        pass",
         "match data:\n    case [*FIRST]:\n        pass",
         "match data:\n    case {'a': entry, **FIRST}:\n        pass",
-    ],
-)
-def test_ambiguous_constant_bindings_are_excluded(binding: str) -> None:
-    source = "FIRST = 'a'\nSECOND = 'b'\n" + binding + "\n" + _ladder("value == FIRST", "value == SECOND")
-    assert _check(source) == []
+    ]:
+        with subtests.test(binding=binding):
+            source = "FIRST = 'a'\nSECOND = 'b'\n" + binding + "\n" + _ladder("value == FIRST", "value == SECOND")
+            assert _check(source) == []
 
 
 def test_duplicate_named_values_are_excluded() -> None:
@@ -1859,9 +1814,8 @@ def test_grouped_ladder_dispatch() -> None:
     assert len(_check(source)) == 1
 
 
-@pytest.mark.parametrize(
-    "first",
-    [
+def test_grouped_dispatch_near_misses(subtests: pytest.Subtests) -> None:
+    for first in [
         "suffix in ()",
         "suffix in ('.yaml',)",
         "suffix in OPTIONS",
@@ -1873,10 +1827,9 @@ def test_grouped_ladder_dispatch() -> None:
         "other in {'.yaml', '.yml'}",
         "suffix in ('a', 'b', 'c', 'd', 'e', 'f', 'g')",
         "ready and suffix == '.yaml'",
-    ],
-)
-def test_grouped_dispatch_near_misses(first: str) -> None:
-    assert _check(_siblings(first)) == []
+    ]:
+        with subtests.test(first=first):
+            assert _check(_siblings(first)) == []
 
 
 @pytest.mark.parametrize(
@@ -2179,9 +2132,8 @@ def test_terminal_qualified_values_share_one_dispatch_subject(source: str) -> No
     assert fix_source(Path("app/dispatch.py"), source, rule_ids=[PreferMatchValueDispatch.id]) == source
 
 
-@pytest.mark.parametrize(
-    ("old", "new"),
-    [
+def test_qualified_terminal_dispatch_near_misses(subtests: pytest.Subtests) -> None:
+    for old, new in [
         ("ErrorId.INVALID_OPTION", "ErrorId.INSUFFICIENT"),
         ("error_id == ErrorId.INVALID_OPTION", "other == ErrorId.INVALID_OPTION"),
         ("error_id == ErrorId.INVALID_OPTION", "error_id == OtherId.INVALID_OPTION"),
@@ -2202,10 +2154,9 @@ def test_terminal_qualified_values_share_one_dispatch_subject(source: str) -> No
         ("from provider import ErrorId", "from provider import ErrorId\nErrorId.INSUFFICIENT = replacement"),
         ("def classify(error_id):", "def classify(error_id, ErrorId):"),
         ("from provider import ErrorId", "class ErrorId:\n    INSUFFICIENT = 1\n    INVALID_OPTION = 2"),
-    ],
-)
-def test_qualified_terminal_dispatch_near_misses(old: str, new: str) -> None:
-    assert _check(_QUALIFIED_SIBLINGS.replace(old, new)) == []
+    ]:
+        with subtests.test(old=old, new=new):
+            assert _check(_QUALIFIED_SIBLINGS.replace(old, new)) == []
 
 
 @pytest.mark.parametrize(("minimum", "expected"), [("3.14", "error"), ("3.10", "error"), ("3.9", None)])
@@ -2241,13 +2192,17 @@ _NO_ELSE = "def apply(fault, report):\n    if fault == 'schema':\n        report
 _ENUM = "from enum import Enum\nclass Level(Enum):\n    ERROR = 1\n    WARNING = 2\n    NOTE = 3\n"
 
 
-def test_three_arm_ladder_without_else_is_review_only() -> None:
+def test_three_arm_ladder_without_else_is_a_warning_with_a_fix() -> None:
     [finding] = _check(_NO_ELSE)
     assert finding.severity.value == "warning"
     assert "with a fallback" not in finding.message
     helper = "def run():\n    def _apply(fault):\n        if fault == 'a':\n            print(1)\n        elif fault == 'b':\n            print(2)\n        elif fault == 'c':\n            print(3)\n    _apply('a')\n"
     assert len(_check(helper)) == 1
-    assert fix_source(Path("app/dispatch.py"), helper, rule_ids=["prefer-match-value-dispatch"]) == helper
+    fixed = fix_source(Path("app/dispatch.py"), helper, rule_ids=["prefer-match-value-dispatch"])
+    assert (
+        "            case 'c':\n                print(3)\n            case _:\n                pass\n    _apply"
+        in fixed
+    )
 
 
 @pytest.mark.parametrize(

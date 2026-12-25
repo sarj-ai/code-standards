@@ -151,7 +151,7 @@ _CASES = (
         "prefer-match-type-dispatch",
         "app/service.py",
         "def label():\n    def _label(value):\n        if isinstance(value, str):\n            return 'text'\n        elif isinstance(value, bytes):\n            return 'bytes'\n        elif isinstance(value, int):\n            return 'number'\n        return 'other'\n    return _label('sample')\n",
-        "def label():\n    def _label(value):\n        match value:\n            case str():\n                return 'text'\n            case bytes():\n                return 'bytes'\n            case int():\n                return 'number'\n        return 'other'\n    return _label('sample')\n",
+        "def label():\n    def _label(value):\n        match value:\n            case str():\n                return 'text'\n            case bytes():\n                return 'bytes'\n            case int():\n                return 'number'\n            case _:\n                return 'other'\n    return _label('sample')\n",
     ),
     _Case(
         "prefer-match-value-dispatch",
@@ -460,9 +460,8 @@ def test_generic_type_parameters_do_not_borrow_builtin_or_import_provenance(rule
     assert fix_source(path, source, rule_ids=[rule_id]) == source
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_signature_contracts_effects_reflection_and_comments_remain_for_review(subtests: pytest.Subtests) -> None:
+    for source in [
         "def _emit(*, _unused=True):\n    return 'ready'\n_emit(_unused=False)\n",
         "def emit():\n    def _emit(*, _unused=True):\n        return 'ready'\n    return _emit\n",
         "def emit():\n    def _emit(*, _unused=make_default()):\n        return 'ready'\n    return _emit(_unused=False)\n",
@@ -475,10 +474,12 @@ def test_generic_type_parameters_do_not_borrow_builtin_or_import_provenance(rule
         "def emit():\n    def _emit(*, _unused=True):\n        return 'ready'\n    from external import emit as _emit\n    return _emit(_unused=False)\n",
         "def emit():\n    def _emit(\n        *,\n        _unused=True,  # Caller contract\n    ):\n        return 'ready'\n    return _emit(_unused=False)\n",
         "def emit():\n    def _emit(*, _unused=True):\n        return 'ready'\n    return _emit(\n        _unused=False,  # Caller contract\n    )\n",
-    ],
-)
-def test_signature_contracts_effects_reflection_and_comments_remain_for_review(source: str) -> None:
-    assert fix_source(Path("app/service.py"), source, rule_ids=["no-unused-underscored-keyword-parameter"]) == source
+    ]:
+        with subtests.test(source=source):
+            assert (
+                fix_source(Path("app/service.py"), source, rule_ids=["no-unused-underscored-keyword-parameter"])
+                == source
+            )
 
 
 @pytest.mark.parametrize(
@@ -518,9 +519,8 @@ def test_invariant_factory_uses_effective_supplied_value_instead_of_original_def
     assert fix_source(Path("tests/test_widget.py"), fixed, rule_ids=["unused-test-factory-option"]) == fixed
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_keyword_capture_contracts_captures_and_invalid_calls_remain_for_review(subtests: pytest.Subtests) -> None:
+    for source in [
         "def _adapt(value, **kwargs):\n    return value\n_adapt(3)\n",
         "def adapt(value):\n    def _adapt(value, **kwargs):\n        return value\n    return _adapt(value, extra=False)\n",
         "def adapt(value):\n    def _adapt(value, **kwargs: 'object'):\n        return value\n    return _adapt(value)\n",
@@ -533,10 +533,9 @@ def test_invariant_factory_uses_effective_supplied_value_instead_of_original_def
         "def adapt(value):\n    def _adapt(value, *, strict, **kwargs):\n        return value\n    return _adapt(value)\n",
         "def adapt(value):\n    def _adapt(value, **kwargs):\n        return value\n    print(sys._getframe().f_locals)\n    return _adapt(value)\n",
         "def adapt(value):\n    def _adapt(value, **kwargs):  # sarj-noqa: SARJ477 -- compatibility boundary\n        return value\n    return _adapt(value)\n",
-    ],
-)
-def test_keyword_capture_contracts_captures_and_invalid_calls_remain_for_review(source: str) -> None:
-    assert fix_source(Path("app/service.py"), source, rule_ids=["no-broad-keyword-capture"]) == source
+    ]:
+        with subtests.test(source=source):
+            assert fix_source(Path("app/service.py"), source, rule_ids=["no-broad-keyword-capture"]) == source
 
 
 def test_unused_nested_keyword_capture_without_keyword_only_parameters_is_removed() -> None:
@@ -707,77 +706,75 @@ def test_stepdown_preserves_postponed_signatures_and_converges(prefix: str, endi
     )
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        pytest.param(
+def test_stepdown_postponed_annotation_extension_retains_review_boundaries(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        (
+            "without-future",
             "def _helper(value: str) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
-            id="without-future",
         ),
-        pytest.param(
+        (
+            "positional-computed-default",
             "from __future__ import annotations\ndef _helper(value: str = build()) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
-            id="positional-computed-default",
         ),
-        pytest.param(
+        (
+            "keyword-computed-default",
             "from __future__ import annotations\ndef _helper(*, value: str = build()) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value=value)\n",
-            id="keyword-computed-default",
         ),
-        pytest.param(
+        (
+            "caller-computed-default",
             "from __future__ import annotations\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef caller(value: str = build()) -> bool:\n    return _helper(value)\n",
-            id="caller-computed-default",
         ),
-        pytest.param(
+        (
+            "crossed-computed-default",
             "from __future__ import annotations\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef unrelated(value=build()):\n    return value\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
-            id="crossed-computed-default",
         ),
-        pytest.param(
+        (
+            "helper-type-parameter",
             "from __future__ import annotations\ndef _helper[T](value: str) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
-            id="helper-type-parameter",
         ),
-        pytest.param(
+        (
+            "caller-type-parameter",
             "from __future__ import annotations\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef caller[T](value: str) -> bool:\n    return _helper(value)\n",
-            id="caller-type-parameter",
         ),
-        pytest.param(
+        (
+            "crossed-type-parameter",
             "from __future__ import annotations\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef unrelated[T](value: T) -> T:\n    return value\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
-            id="crossed-type-parameter",
         ),
-        pytest.param(
+        (
+            "decorator",
             "from __future__ import annotations\ndef identity(function):\n    return function\n@identity\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
-            id="decorator",
         ),
-        pytest.param(
+        (
+            "comment",
             "from __future__ import annotations\ndef _helper(value: str) -> bool:\n    return bool(value)  # retained ownership\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
-            id="comment",
         ),
-        pytest.param(
+        (
+            "statement-barrier",
             "from __future__ import annotations\ndef _helper(value: str) -> bool:\n    return bool(value)\n\nstate = 2\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
-            id="statement-barrier",
         ),
-        pytest.param(
+        (
+            "annotation-call",
             "from __future__ import annotations\nevents = []\ndef mark():\n    events.append('annotation')\n    return str\ndef _helper(value: mark()) -> bool:\n    return bool(value)\n\ndef caller(value: mark()) -> bool:\n    return _helper(value)\n",
-            id="annotation-call",
         ),
-        pytest.param(
+        (
+            "header-reference",
             "from __future__ import annotations\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef caller(value: _helper) -> bool:\n    return _helper(value)\n",
-            id="header-reference",
         ),
-        pytest.param(
+        (
+            "multiple-callers",
             "from __future__ import annotations\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n\ndef another(value: str) -> bool:\n    return _helper(value)\n",
-            id="multiple-callers",
         ),
-        pytest.param(
+        (
+            "escaped-helper",
             "from __future__ import annotations\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper\n",
-            id="escaped-helper",
         ),
-        pytest.param(
+        (
+            "future-text-only",
             '"""from __future__ import annotations"""\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n',
-            id="future-text-only",
         ),
-    ],
-)
-def test_stepdown_postponed_annotation_extension_retains_review_boundaries(source: str) -> None:
-    assert fix_source(Path("app/service.py"), source, rule_ids=["stepdown"]) == source
+    ]:
+        with subtests.test(case):
+            assert fix_source(Path("app/service.py"), source, rule_ids=["stepdown"]) == source
 
 
 def _assert_stepdown_runtime_equivalence(source: str, *, ending: str, tmp_path: Path, observation: str) -> None:
@@ -881,34 +878,32 @@ def test_stepdown_literal_defaults_preserve_positional_keyword_and_crossed_shari
     )
 
 
-@pytest.mark.parametrize(
-    "default",
-    [
-        pytest.param("([1],)", id="nested-list"),
-        pytest.param("({'key': 1},)", id="nested-dictionary"),
-        pytest.param("({1},)", id="nested-set"),
-        pytest.param("(build(),)", id="nested-call"),
-        pytest.param("(value,)", id="nested-name"),
-        pytest.param("(state.value,)", id="nested-attribute"),
-        pytest.param("(*values,)", id="tuple-unpacking"),
-        pytest.param("((item for item in values),)", id="nested-comprehension"),
-        pytest.param("(1 + 2,)", id="nested-binary-expression"),
-        pytest.param("(f'{value}',)", id="nested-fstring"),
-        pytest.param("(lambda: 1,)", id="nested-lambda"),
-        pytest.param("((value := 1),)", id="nested-assignment-expression"),
-        pytest.param("-(1, 2)", id="signed-tuple"),
-        pytest.param("-'text'", id="signed-string"),
-        pytest.param("+b'data'", id="signed-bytes"),
-        pytest.param("-None", id="signed-None"),
-        pytest.param("-...", id="signed-ellipsis"),
-        pytest.param("-True", id="signed-boolean"),
-        pytest.param("~1", id="unsupported-unary-operator"),
-        pytest.param("not 0", id="boolean-operator"),
-    ],
-)
-def test_stepdown_literal_defaults_refuse_nonliteral_or_effectful_members(default: str) -> None:
-    source = f"def _helper(value={default}):\n    return value\n\ndef caller():\n    return _helper()\n"
-    assert fix_source(Path("app/service.py"), source, rule_ids=["stepdown"]) == source
+def test_stepdown_literal_defaults_refuse_nonliteral_or_effectful_members(subtests: pytest.Subtests) -> None:
+    for case, default in [
+        ("nested-list", "([1],)"),
+        ("nested-dictionary", "({'key': 1},)"),
+        ("nested-set", "({1},)"),
+        ("nested-call", "(build(),)"),
+        ("nested-name", "(value,)"),
+        ("nested-attribute", "(state.value,)"),
+        ("tuple-unpacking", "(*values,)"),
+        ("nested-comprehension", "((item for item in values),)"),
+        ("nested-binary-expression", "(1 + 2,)"),
+        ("nested-fstring", "(f'{value}',)"),
+        ("nested-lambda", "(lambda: 1,)"),
+        ("nested-assignment-expression", "((value := 1),)"),
+        ("signed-tuple", "-(1, 2)"),
+        ("signed-string", "-'text'"),
+        ("signed-bytes", "+b'data'"),
+        ("signed-None", "-None"),
+        ("signed-ellipsis", "-..."),
+        ("signed-boolean", "-True"),
+        ("unsupported-unary-operator", "~1"),
+        ("boolean-operator", "not 0"),
+    ]:
+        with subtests.test(case):
+            source = f"def _helper(value={default}):\n    return value\n\ndef caller():\n    return _helper()\n"
+            assert fix_source(Path("app/service.py"), source, rule_ids=["stepdown"]) == source
 
 
 @pytest.mark.parametrize(

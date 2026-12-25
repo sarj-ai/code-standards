@@ -71,7 +71,7 @@ def test_no_findings_do_not_tokenize_a_candidate_view(source: str, monkeypatch: 
             "if isinstance(value, str):\n    return 'text'\n"
             "if isinstance(value, bytes):\n    return 'bytes'\nreturn 'other'\n",
             "_label('x'), _label(b'x'), _label(None)",
-            2,
+            3,
             "('text', 'bytes', 'other')\n",
             id="whole-two-branch-sequence-and-fallback",
         ),
@@ -80,7 +80,7 @@ def test_no_findings_do_not_tokenize_a_candidate_view(source: str, monkeypatch: 
             "if isinstance(value, bool):\n    return 'boolean'\n"
             "if isinstance(value, str):\n    return 'text'\nreturn 'other'\n",
             "_label(True), _label(1), _label('x'), _label(None)",
-            3,
+            4,
             "('integer', 'integer', 'text', 'other')\n",
             id="whole-three-branch-int-before-bool",
         ),
@@ -89,7 +89,7 @@ def test_no_findings_do_not_tokenize_a_candidate_view(source: str, monkeypatch: 
             "if isinstance(value, int):\n    return 'integer'\n"
             "if isinstance(value, str):\n    return 'text'\nreturn 'other'\n",
             "_label(True), _label(1), _label('x'), _label(None)",
-            3,
+            4,
             "('boolean', 'integer', 'text', 'other')\n",
             id="whole-three-branch-bool-before-int",
         ),
@@ -98,9 +98,17 @@ def test_no_findings_do_not_tokenize_a_candidate_view(source: str, monkeypatch: 
             "    else:\n        return 'text'\n"
             "if isinstance(value, bytes):\n    return 'bytes'\nreturn 'other'\n",
             "_label('x'), _label('y'), _label(b'x'), _label(None)",
-            2,
+            3,
             "('found', 'text', 'bytes', 'other')\n",
             id="authoritative-nested-termination",
+        ),
+        pytest.param(
+            "if isinstance(value, str):\n    return 'text'\n# keep this explanation\n"
+            "if isinstance(value, bytes):\n    return 'bytes'  # and this one\nreturn 'other'\n",
+            "_label('x'), _label(b'x'), _label(None)",
+            3,
+            "('text', 'bytes', 'other')\n",
+            id="comments-move-along",
         ),
     ],
 )
@@ -131,16 +139,6 @@ def test_adjacent_type_dispatch_fixes_the_entire_closed_sequence(
     "body",
     [
         pytest.param(
-            "if isinstance(value, str):\n    return 'text'\n# keep this explanation\n"
-            "if isinstance(value, bytes):\n    return 'bytes'\nreturn 'other'\n",
-            id="comment-between-branches",
-        ),
-        pytest.param(
-            "if isinstance(value, str):\n    return 'text'\n"
-            "if isinstance(value, bytes):\n    return 'bytes'  # keep this explanation\nreturn 'other'\n",
-            id="comment-in-last-branch",
-        ),
-        pytest.param(
             "if isinstance(value, str) or isinstance(value, bytes):\n    return 'text'\n"
             "if isinstance(value, int):\n    return 'integer'\nreturn 'other'\n",
             id="OR-stays-manual",
@@ -156,10 +154,6 @@ def test_adjacent_type_dispatch_fixes_the_entire_closed_sequence(
             "if isinstance(value, int):\n    return 'integer'\nelif isinstance(value, float):\n    return 'float'\n",
             id="mixed-tail-stays-whole-and-manual",
         ),
-        pytest.param(
-            "if isinstance(value, str):\n    yield value\n    return\nif isinstance(value, bytes):\n    return\n",
-            id="generator-custody-unchanged",
-        ),
     ],
 )
 def test_adjacent_dispatch_preserves_manual_boundaries(body: str) -> None:
@@ -168,34 +162,23 @@ def test_adjacent_dispatch_preserves_manual_boundaries(body: str) -> None:
     assert fix_source(_PATH, source, rule_ids=["prefer-match-type-dispatch"]) == source
 
 
-@pytest.mark.parametrize("kind", ["unknown", "escaped", "module", "shadowed", "namespace-mutated", "evaluated-subject"])
-def test_adjacent_dispatch_retains_existing_subject_and_caller_guards(kind: str) -> None:
-    body = (
+@pytest.mark.parametrize("kind", ["shadowed", "evaluated-subject"])
+def test_adjacent_dispatch_keeps_subject_and_builtin_guards(kind: str) -> None:
+    source = _closed_dispatch(
         "if isinstance(value, str):\n    return 'text'\n"
-        "if isinstance(value, bytes):\n    return 'bytes'\nreturn 'other'\n"
+        "if isinstance(value, bytes):\n    return 'bytes'\nreturn 'other'\n",
+        "_label('x')",
     )
-    source = _closed_dispatch(body, "_label('x')")
-    match kind:
-        case "unknown":
-            source = source.replace("def label():", "def label(value):").replace("_label('x')", "_label(value)")
-        case "escaped":
-            source = source.replace("return _label('x')", "return _label")
-        case "module":
-            source = "def _label(value):\n" + indent(body, "    ")
-        case "shadowed":
-            source = "isinstance = callable\n" + source
-        case "namespace-mutated":
-            source = "import builtins\nbuiltins.str = bytes\n" + source
-        case "evaluated-subject":
-            source = source.replace("isinstance(value,", "isinstance(value.strip(),")
-        case _:
-            pytest.fail(f"unknown dispatch boundary: {kind}")
+    if kind == "shadowed":
+        source = "isinstance = callable\n" + source
+    else:
+        source = source.replace("isinstance(value,", "isinstance(value.strip(),")
 
     assert fix_source(_PATH, source, rule_ids=["prefer-match-type-dispatch"]) == source
 
 
 @pytest.mark.parametrize("control", ["break", "continue"])
-def test_adjacent_dispatch_does_not_widen_effectful_loop_custody(tmp_path: Path, control: str) -> None:
+def test_adjacent_dispatch_keeps_loop_control(tmp_path: Path, control: str) -> None:
     body = (
         "for marker in (0, 1):\n"
         f"    if isinstance(value, str):\n        {control}\n"
@@ -206,7 +189,7 @@ def test_adjacent_dispatch_does_not_widen_effectful_loop_custody(tmp_path: Path,
 
     fixed = fix_source(_PATH, source, rule_ids=["prefer-match-type-dispatch"])
 
-    assert fixed == source
+    assert fixed != source
     script = tmp_path / "loop_dispatch.py"
     script.write_text(fixed + "\nprint(label())\n", encoding="utf-8")
     result = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, check=False)

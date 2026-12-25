@@ -343,8 +343,8 @@ class Subject:
 
 @pytest.mark.parametrize("case", _DISPATCH_CASES, ids=tuple(case.rule_id for case in _DISPATCH_CASES))
 @pytest.mark.parametrize("ending", ["\n", "\r\n"])
-def test_external_dispatch_subjects_require_review(case: _DispatchCase, ending: str) -> None:
-    source = case.source.replace("\n", ending)
+def test_dispatch_in_a_file_that_inspects_frames_requires_review(case: _DispatchCase, ending: str) -> None:
+    source = ("import sys\nCALLER = sys._getframe\n" + case.source).replace("\n", ending)
     path = Path("app/dispatch.py")
     assert REGISTRY[case.rule_id]().check(path, source)
     assert fix_source(path, source, rule_ids=[case.rule_id]) == source
@@ -352,7 +352,9 @@ def test_external_dispatch_subjects_require_review(case: _DispatchCase, ending: 
 
 @pytest.mark.parametrize("case", _DISPATCH_CASES, ids=tuple(case.rule_id for case in _DISPATCH_CASES))
 @pytest.mark.parametrize("ending", ["\n", "\r\n"])
-def test_rejected_dispatch_edits_change_runtime_results(case: _DispatchCase, ending: str, tmp_path: Path) -> None:
+def test_dispatch_edits_differ_only_for_subjects_that_rewrite_their_caller(
+    case: _DispatchCase, ending: str, tmp_path: Path
+) -> None:
     for name, source, expected in (
         ("original", case.source, case.original_result),
         ("rejected", case.rejected, case.rejected_result),
