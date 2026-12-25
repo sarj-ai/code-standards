@@ -542,9 +542,11 @@
       "require-kubernetes-object-reference",
       "require-load-balancing-scheme",
       "require-log-metric-reference",
+      "require-namespace-pod-security-level",
       "require-namespace-reference",
       "require-precise-variable-type",
       "require-prevent-destroy-on-irreplaceable",
+      "require-uptime-check-create-first",
       "service-account-member",
       "shared-pod-labels",
       "single-promql-condition",
@@ -1420,7 +1422,9 @@
       "SARJ272",
       "SARJ273",
       "SARJ274",
-      "SARJ275"
+      "SARJ275",
+      "SARJ276",
+      "SARJ277"
     ],
     "text": [
       "SARJ300",

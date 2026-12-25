@@ -329,7 +329,9 @@ def analyze(
         return AnalysisReport(root, Completion.FAILED, Conclusion.INCONCLUSIVE, (tool,))
 
     sources = SourceCatalog() if revision is None else _RevisionSources(revision)
-    iac_contracts = _iac_contracts(root, staged=staged, enabled=use_guard_contracts and revision is None)
+    iac_contracts = _iac_contracts(
+        root, staged=staged, enabled=use_guard_contracts and revision is None, has_sources=bool(routed.iac)
+    )
     reports = tuple(
         report
         for report in (
@@ -1119,11 +1121,14 @@ class _GuardContractsFailed:
 type _PreparedIAC = _NoGuardContracts | _GuardContractsReady | _GuardContractsFailed
 
 
-def _iac_contracts(root: Path, *, staged: bool, enabled: bool = True) -> _PreparedIAC:
+def _iac_contracts(root: Path, *, staged: bool, enabled: bool, has_sources: bool) -> _PreparedIAC:
     if not enabled:
         return _NoGuardContracts()
+    from . import repository_process  # ruff: ignore[import-outside-top-level] -- load the IaC contract adapter only during native analysis.
     from .iac_guard_contracts import CoreIAC  # ruff: ignore[import-outside-top-level] -- load the IaC contract adapter only during native analysis.
 
+    if staged and not has_sources and repository_process.has_guard_proof(root):
+        return _NoGuardContracts()
     try:
         contracts = CoreIAC(root, staged=staged).prepare()
         return _NoGuardContracts() if contracts is None else _GuardContractsReady(contracts)

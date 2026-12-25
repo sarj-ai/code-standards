@@ -3941,6 +3941,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-namespace-pod-security-level": {
+      "sourceSha256": "37ed4d2353f1de97688fe0ad91ed828bc61f85d02eac13bf1b91ca662064f79f",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_namespace_v1\" \"jobs\" {\n  metadata {\n    name = \"jobs\"\n    labels = {\n      \"pod-security.kubernetes.io/enforce\" = \"restricted\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "labelled-namespace",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The namespace enforces the restricted level"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_namespace_v1\" \"jobs\" {\n  metadata {\n    name = \"jobs\"\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "unlabelled-namespace",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A namespace has no enforce label"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-namespace-reference": {
       "sourceSha256": "1fb7f5f6bb04098cbc725c077cbfb7984dc333f9daa40070887eea64a795b2bf",
       "examples": [
@@ -4135,6 +4171,42 @@
           "outcome": "reject",
           "scenarioId": "encryption-key",
           "title": "Encryption key without a deletion guard"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:require-uptime-check-create-first": {
+      "sourceSha256": "f24ac0b50643259fd9ae8688fa5080f599f0d50dd8f7ef5e57877d2995c3361a",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_monitoring_uptime_check_config\" \"api\" {\n  display_name = \"API\"\n  timeout      = \"10s\"\n  http_check {\n    path = \"/health\"\n  }\n  monitored_resource {\n    type   = \"uptime_url\"\n    labels = { host = var.api_host }\n  }\n  lifecycle {\n    create_before_destroy = true\n  }\n}\n\nresource \"google_monitoring_alert_policy\" \"api\" {\n  display_name = \"API down\"\n  combiner     = \"OR\"\n  conditions {\n    display_name = \"Uptime check fails\"\n    condition_threshold {\n      filter          = \"metric.labels.check_id = \\\"${google_monitoring_uptime_check_config.api.uptime_check_id}\\\"\"\n      comparison      = \"COMPARISON_GT\"\n      threshold_value = 1\n      duration        = \"300s\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "ordered-check",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The alert moves to the new check before the old one is deleted"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_monitoring_uptime_check_config\" \"api\" {\n  display_name = \"API\"\n  timeout      = \"10s\"\n  http_check {\n    path = \"/health\"\n  }\n  monitored_resource {\n    type   = \"uptime_url\"\n    labels = { host = var.api_host }\n  }\n}\n\nresource \"google_monitoring_alert_policy\" \"api\" {\n  display_name = \"API down\"\n  combiner     = \"OR\"\n  conditions {\n    display_name = \"Uptime check fails\"\n    condition_threshold {\n      filter          = \"metric.labels.check_id = \\\"${google_monitoring_uptime_check_config.api.uptime_check_id}\\\"\"\n      comparison      = \"COMPARISON_GT\"\n      threshold_value = 1\n      duration        = \"300s\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "replaced-check",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A new host replaces the check while the alert still reads the old one"
         }
       ],
       "optionsSchemaSource": null
@@ -4862,7 +4934,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:merge-converging-adjacent-guards": {
-      "sourceSha256": "092dde7587745cf04625997ce6f7e7be4962bf32fafb5ae1acdfddc3a0486846",
+      "sourceSha256": "371ffd22e2b42cca91802ebd8c553cc57a5cb1dae34288bc96113ba7901638a4",
       "examples": [
         {
           "expectedCount": 0,
@@ -24564,8 +24636,23 @@
       "optionsSchemaSource": null
     },
     "python:no-discarded-validation-result": {
-      "sourceSha256": "5f04d95cfb8cc380472266dc45ce7e310cd3d614eef214fa2094bae501932aba",
+      "sourceSha256": "d2f5c2fe084da79d5e04f0b11a16b17e76f72b2b23f5bc46d502f194681debee",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/webhook.py",
+              "source": "def signature_matches(body: bytes, signature: bytes) -> bool:\n    return body == signature\n\n\ndef accept(body: bytes, signature: bytes) -> bytes:\n    if not signature_matches(body, signature):\n        raise PermissionError(\"bad signature\")\n    return body\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/webhook.py",
+          "id": "checked-flag",
+          "outcome": "accept",
+          "scenarioId": "flag",
+          "title": "Act on the returned validity flag"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -24595,6 +24682,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A checked replacement is constructed and discarded"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/webhook.py",
+              "source": "def signature_matches(body: bytes, signature: bytes) -> bool:\n    return body == signature\n\n\ndef accept(body: bytes, signature: bytes) -> bytes:\n    signature_matches(body, signature)\n    return body\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/webhook.py",
+          "id": "discarded-flag",
+          "outcome": "reject",
+          "scenarioId": "flag",
+          "title": "A returned validity flag is ignored"
         }
       ],
       "optionsSchemaSource": null
@@ -47184,14 +47286,14 @@
       "optionsSchemaSource": null
     },
     "text:workflow-pull-request-concurrency": {
-      "sourceSha256": "49aac1f0dced1d1965e6980fe2aab1d0f5dbc5fa5e263eca4c86460af564bd4a",
+      "sourceSha256": "e63d3f98c1b74a2deb7de32d1506bd5319cf4da5ca43422fa30a865fb3e33118",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": ".github/workflows/ci.yml",
-              "source": "on:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - run: make test\n"
+              "source": "on:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}\n  cancel-in-progress: true\njobs:\n  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - run: make test\n"
             }
           ],
           "fixedFiles": [],

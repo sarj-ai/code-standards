@@ -207,7 +207,9 @@ export default defineRule({
       const name = pascalSchemaName(node.id.name);
       if (!PASCAL_SCHEMA_NAME_RE.test(name) || binding.scope.set.has(name) ||
         hasIdentifierNamed(context.sourceCode, name)) return null;
-      const replacements = renameReplacements([node.id, ...binding.references.map((reference) => reference.identifier)], name);
+      // A type may share the constant's name; it keeps that name, so its references do too.
+      const references = binding.references.filter((reference) => reference.isValueReference);
+      const replacements = renameReplacements([node.id, ...references.map((reference) => reference.identifier)], name);
       return replacements === null
         ? null
         : (fixer) => replacements.map((replacement) => fixer.replaceText(replacement.node, replacement.text));

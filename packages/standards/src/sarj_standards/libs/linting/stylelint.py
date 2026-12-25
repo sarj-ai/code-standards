@@ -78,7 +78,6 @@ RULES: Final[Mapping[str, str]] = MappingProxyType(
         "selector-no-invalid": "Use syntactically valid selectors.",
         "selector-no-unmatchable": "Avoid selectors that can never match.",
         "selector-no-vendor-prefix": "Use standard selectors instead of vendor-prefixed ones.",
-        "selector-not-notation": "Combine consecutive :not() selectors into one list.",
         "selector-pseudo-class-no-unknown": "Use only known pseudo-classes.",
         "selector-pseudo-element-colon-notation": "Write pseudo-elements with two colons.",
         "selector-pseudo-element-no-unknown": "Use only known pseudo-elements.",

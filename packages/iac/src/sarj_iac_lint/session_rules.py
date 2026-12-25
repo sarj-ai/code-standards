@@ -18,6 +18,7 @@ from sarj_iac_lint.rules.require_kubernetes_object_reference import RequireKuber
 from sarj_iac_lint.rules.require_log_metric_reference import RequireLogMetricReference
 from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceReference
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
+from sarj_iac_lint.rules.require_uptime_check_create_first import RequireUptimeCheckCreateFirst
 from sarj_iac_lint.rules.shared_pod_labels import SharedPodLabels
 from sarj_iac_lint.rules.unstable_sorted_instance_identity import UnstableSortedInstanceIdentity
 
@@ -38,6 +39,7 @@ SESSION_RULES: Final = MappingProxyType(
         OptionalResourceReference.id: OptionalResourceReference,
         RequireKubernetesObjectReference.id: RequireKubernetesObjectReference,
         RequireLogMetricReference.id: RequireLogMetricReference,
+        RequireUptimeCheckCreateFirst.id: RequireUptimeCheckCreateFirst,
         RequireNamespaceReference.id: RequireNamespaceReference,
         RequireClosedStringEnumValidation.id: RequireClosedStringEnumValidation,
         RequirePreciseVariableType.id: RequirePreciseVariableType,

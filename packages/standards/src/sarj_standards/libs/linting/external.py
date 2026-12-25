@@ -225,6 +225,7 @@ _REACT_DOCTOR_METADATA_NAMES = frozenset(
         "yarn.lock.yml",
     }
 )
+_VIRTUAL_ENVIRONMENT: Final = ".venv"
 _JAVASCRIPT_SCAN_SKIP_DIRS = frozenset(
     {
         ".git",
@@ -485,11 +486,14 @@ def analyze_external(
         execute = DEFAULT_EXECUTOR if runner is None else runner
         local_tools = executor_capabilities(execute).tool_resolution is ToolResolution.LOCAL
         normalized_trust = TrustMode(trust)
-        react_execute = _staged_react_runner(root, runner=runner) if react_doctor_staged else execute
+        index_environment = staged_environment(root) if react_doctor_staged else None
         root, contained, routed = _prepare_inputs(files, root, policy=policy, grouped=grouped)
     except (OSError, TypeError, ValueError) as exc:
         issue = ExecutionIssue("external", "invalid-input", str(exc))
         return (ToolReport("external", Completion.FAILED, issues=(issue,)),)
+    react_execute = execute
+    if runner is None and index_environment is not None:
+        react_execute = _staged_react_runner(index_environment)
     source_reports = partial(
         _source_reports,
         contained,
@@ -513,6 +517,7 @@ def analyze_external(
         routed,
         root=root,
         runner=react_execute,
+        index_environment=index_environment,
         capabilities=capabilities,
         enabled=include_react_doctor,
         force=force_react_doctor,
@@ -693,6 +698,7 @@ def _react_doctor_reports(
     *,
     root: Path,
     runner: ProcessExecutor,
+    index_environment: Mapping[str, str] | None,
     capabilities: frozenset[str] | None,
     enabled: bool,
     force: bool,
@@ -708,6 +714,7 @@ def _react_doctor_reports(
         or bool(routed.typescript)
         or any(is_react_doctor_metadata(Path(item)) for item in contained),
         capabilities=capabilities,
+        index_environment=index_environment,
     )
     if react_selection is None:
         return ()
@@ -728,10 +735,7 @@ def _react_doctor_reports(
     )
 
 
-def _staged_react_runner(root: Path, *, runner: ProcessExecutor | None) -> ProcessExecutor:
-    environment = staged_environment(root)
-    if runner is not None:
-        return runner
+def _staged_react_runner(environment: Mapping[str, str]) -> ProcessExecutor:
     if (index_file := environment.get("GIT_INDEX_FILE")) is not None:
         return RequestExecutor(partial(_run_staged_process, index_file=index_file), DEFAULT_EXECUTOR.capabilities)
     return DEFAULT_EXECUTOR
@@ -1502,6 +1506,7 @@ def _selected_react_doctor_projects(
     enabled: bool,
     has_typescript: bool,
     capabilities: frozenset[str] | None,
+    index_environment: Mapping[str, str] | None = None,
 ) -> _ReactDoctorSelection | None:
     if (
         not enabled
@@ -1512,7 +1517,11 @@ def _selected_react_doctor_projects(
     adopted = manifest.load(root)
     project = _react_doctor_root(root, adopted=adopted)
     excluded = () if adopted is None else adopted.doctor_excluded_paths
-    if project is None or not (projects := _react_project_roots(project, repository=root, excluded=excluded)):
+    if project is None or not (
+        projects := _react_project_roots(
+            project, repository=root, excluded=excluded, index_environment=index_environment
+        )
+    ):
         return None
     return _ReactDoctorSelection(project, projects)
 
@@ -1529,6 +1538,7 @@ def _react_project_roots(
     *,
     repository: Path | None = None,
     excluded: Sequence[str] = (),
+    index_environment: Mapping[str, str] | None = None,
 ) -> tuple[Path, ...]:
     repository_root = root.resolve() if repository is None else repository.resolve()
     exclusions = PathSpec.from_lines("gitignore", excluded)
@@ -1539,7 +1549,7 @@ def _react_project_roots(
         if relative and exclusions.match_file(relative):
             directories[:] = []
             continue
-        directories[:] = sorted(name for name in directories if name not in _JAVASCRIPT_SCAN_SKIP_DIRS)
+        directories[:] = _searched_directories(directory, directories, repository_root, index_environment)
         if "package.json" not in filenames:
             continue
         package_json = directory / "package.json"
@@ -1554,6 +1564,37 @@ def _react_project_roots(
         if declared.intersection(_REACT_RUNTIME_PACKAGES):
             projects.append(directory)
     return tuple(projects)
+
+
+def _searched_directories(
+    parent: Path, names: Sequence[str], repository: Path, index_environment: Mapping[str, str] | None
+) -> list[str]:
+    searched = sorted(name for name in names if name not in _JAVASCRIPT_SCAN_SKIP_DIRS)
+    if (
+        index_environment is not None
+        and _VIRTUAL_ENVIRONMENT in searched
+        and not _may_hold_indexed_files(parent / _VIRTUAL_ENVIRONMENT, repository, index_environment)
+    ):
+        searched.remove(_VIRTUAL_ENVIRONMENT)
+    return searched
+
+
+def _may_hold_indexed_files(directory: Path, repository: Path, environment: Mapping[str, str]) -> bool:
+    if (git := shutil.which("git")) is None:
+        return True
+    pathspec = f":(icase,literal){directory.relative_to(repository).as_posix()}"
+    try:
+        listed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git argv.
+            (git, "--no-optional-locks", "ls-files", "--cached", "-z", "--", pathspec),
+            cwd=repository,
+            env=dict(environment),
+            check=False,
+            capture_output=True,
+            timeout=_TIMEOUT.total_seconds(),
+        )
+    except OSError, subprocess.SubprocessError:
+        return True
+    return listed.returncode != 0 or bool(listed.stdout)
 
 
 def is_react_doctor_metadata(path: Path) -> bool:

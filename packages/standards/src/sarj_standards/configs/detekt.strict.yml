@@ -171,6 +171,7 @@ coroutines:
     active: true
   SuspendFunSwallowedCancellation:
     active: true
+    excludes: ['**/test/**', '**/androidTest/**', '**/commonTest/**', '**/jvmTest/**', '**/androidUnitTest/**', '**/androidInstrumentedTest/**', '**/jsTest/**', '**/iosTest/**']
   SuspendFunWithCoroutineScopeReceiver:
     active: true
   SuspendFunWithFlowReturnType:
@@ -479,7 +480,8 @@ potential-bugs:
   UnsafeCast:
     active: true
   UnusedUnaryOperator:
-    active: true
+    # Reports signed values passed to an infix call, such as Compose keyframes `-OFFSET at time`.
+    active: false
   UselessPostfixExpression:
     active: true
   WrongEqualsTypeParameter:
@@ -611,8 +613,8 @@ style:
   MandatoryBracesLoops:
     active: false
   MaxChainedCallsOnSameLine:
-    active: true
-    maxChainedCalls: 5
+    # ktlint owns line wrapping; this rule also counts the dots of a qualified name.
+    active: false
   MaxLineLength:
     # ktlint owns line wrapping and emits the canonical diagnostic.
     active: false
@@ -697,7 +699,8 @@ style:
     # Dagger and Hilt modules are abstract classes by convention.
     ignoreAnnotated: ['Module']
   UnnecessaryAnnotationUseSiteTarget:
-    active: true
+    # Kotlin 2.2 asks for the explicit `@param:` target that this rule removes.
+    active: false
   UnnecessaryApply:
     active: true
   UnnecessaryBackticks:

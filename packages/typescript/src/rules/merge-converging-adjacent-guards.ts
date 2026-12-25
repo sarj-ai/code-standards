@@ -37,6 +37,7 @@ type Transfer = ESTree.BreakStatement | ESTree.ContinueStatement | ESTree.Return
 function isClosedValue(node: Node): boolean {
   switch (node.type) {
     case "Literal": return true;
+    case "Identifier": return node.name === "undefined";
     case "ArrayExpression": return node.elements.every(element => element === null || isClosedValue(element));
     case "ObjectExpression": return node.properties.every(property => property.type === "Property" &&
       !property.computed && property.kind === "init" && !property.method && isClosedValue(property.value));
@@ -64,11 +65,11 @@ function runFix(sourceCode: SourceCode, comments: readonly Comment[], guards: re
   const end = guards.at(-1)!.range[1];
   if (comments.some(comment => touchesComment(sourceCode, comment, start, end))) return null;
 
-  const proof = bodyProof(head.consequent);
+  const proof = exitProof(head.consequent);
   if (proof === null) return null;
   for (const guard of guards.slice(1)) {
-    const body = bodyProof(guard.consequent);
-    if (body === null || body.shape !== proof.shape || body.target !== proof.target) return null;
+    const exit = exitProof(guard.consequent);
+    if (exit === null || exit.shape !== proof.shape || exit.target !== proof.target) return null;
   }
 
   // A nested guard in a test would have an overlapping edit in the same pass.
@@ -79,10 +80,12 @@ function runFix(sourceCode: SourceCode, comments: readonly Comment[], guards: re
       ? `(${text})`
       : text;
   });
-  return { range: [start, end], text: `if (${operands.join(" || ")}) ${sourceCode.getText(head.consequent)}` };
+  // A block ends itself. A bare exit without a semicolon could absorb code after the run.
+  const body = guards.find(({ consequent }) => consequent.type === "BlockStatement")?.consequent ?? head.consequent;
+  return { range: [start, end], text: `if (${operands.join(" || ")}) ${sourceCode.getText(body)}` };
 }
 
-function bodyProof(body: ESTree.Statement) {
+function exitProof(body: ESTree.Statement) {
   // The joined branch has a different type-narrowing context. An exit such as
   // `return handle(value)` may resolve separate overloads in the original guards.
   const exit = body.type === "BlockStatement" && body.body.length === 1 ? body.body[0] : body;
@@ -105,7 +108,7 @@ function bodyProof(body: ESTree.Statement) {
     default:
       return null;
   }
-  const shape = JSON.stringify(body, function (this: { type?: string }, key: string, value: unknown) {
+  const shape = JSON.stringify(exit, function (this: { type?: string }, key: string, value: unknown) {
     // Exact tokens already establish literal values, including bigint values JSON cannot encode.
     if (AST_METADATA.has(key) || (this.type === "Literal" && key === "value")) return undefined;
     return value;

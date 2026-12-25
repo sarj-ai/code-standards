@@ -15,7 +15,7 @@ _CODE = "SARJ334"
 _WORKFLOW = ".github/workflows/ci.yml"
 _EVENTS: Final = frozenset({"pull_request", "pull_request_target"})
 _JOB = "  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - run: make test\n"
-_GROUP = "concurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\n"
+_GROUP = "concurrency:\n  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}\n  cancel-in-progress: true\n"
 
 
 def _value(node: MappingNode, name: str) -> Node | None:
@@ -62,10 +62,10 @@ class WorkflowPullRequestConcurrency(Rule):
     id = "workflow-pull-request-concurrency"
     documentation = RuleMeta(
         code=_CODE,
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Give every workflow that runs on pull requests a concurrency group.",
         rationale="Without a concurrency group every push to a pull request starts a run beside the one for the previous commit, and the superseded run holds its runners until it ends although nobody reads its result.",
-        remediation="Declare concurrency for the workflow with a group per pull request, such as ${{ github.workflow }}-${{ github.ref }}, and cancel-in-progress set to ${{ github.event_name == 'pull_request' }} so that only pull-request runs are cancelled.",
+        remediation="Declare concurrency for the workflow with the group ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }} and cancel-in-progress: true, so that a run is cancelled only by a newer run for the same pull request. Do not group by github.ref: for pull_request_target it is the default branch, which all pull requests share, and GitHub drops an older waiting push run in the same group even when cancel-in-progress is false. In a workflow that another workflow also calls, write a fixed name in place of github.workflow, which is the caller's name there.",
         category=RuleCategory.PERFORMANCE,
         languages=frozenset({Language.CONFIG}),
         file_patterns=(".github/workflows/*.yml", ".github/workflows/*.yaml"),
