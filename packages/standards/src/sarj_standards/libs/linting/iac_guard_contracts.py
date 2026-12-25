@@ -33,6 +33,7 @@ CONTRACT_PATH = ".sarj-terraform-guards.json"
 _OID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})")
 _BLOB_HEADER = re.compile(rb"(?:[0-9a-f]{40}|[0-9a-f]{64}) blob ([0-9]+)\n")
 _LIMIT = 500_000
+_SHOWN_OID = 12
 _MAX_RELOCATIONS = 8
 _MAX_HISTORY = 500
 _WORKTREE = "worktree"
@@ -43,6 +44,10 @@ _PARSE_CACHE_SIZE = 128
 
 type _Sources = Callable[[str], Mapping[str, str]]
 type _ParseContracts = Callable[[str, str], tuple[GuardContract, ...]]
+
+
+class UnprovenGuardsError(ValueError):
+    pass
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,7 +202,11 @@ class CoreIAC:
             return self._git("rev-parse", "--verify", "HEAD").strip()
         introduced = introductions[0]
         if self._blobs([f"{introduced.commit}:{CONTRACT_PATH}"]) != (current,):
-            message = "immutable guard contract manifest was changed"
+            message = (
+                f"immutable guard contract manifest was changed: {CONTRACT_PATH} is a fixed record and stays as it was "
+                "added, also when you remove a guard it lists. Restore it, then run the same command again: "
+                f"git restore --source={introduced.commit[:_SHOWN_OID]} --staged --worktree -- ':(top){CONTRACT_PATH}'"
+            )
             raise ValueError(message)
         if not introduced.parents:
             message = "guard contract manifest has no immutable original revision"

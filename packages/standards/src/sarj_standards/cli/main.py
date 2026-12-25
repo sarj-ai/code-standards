@@ -1210,7 +1210,8 @@ def _run_check(args: _Args, root: Path, scope: _CheckScope) -> int:
         return preparation_status
     if args.output_format != "text":
         return _check_machine_output(args, root, scope)
-    return _with_missing_fix_tools(_check_text_output(args, root, scope), scope)
+    status = _with_missing_fix_tools(_check_text_output(args, root, scope), scope)
+    return max(status, 2) if scope.unproven_guards else status
 
 
 def _check_needed_tools(args: _Args, root: Path, scope: _CheckScope) -> int:
@@ -1262,7 +1263,8 @@ def _apply_check_fixes(args: _Args, root: Path, scope: _CheckScope) -> int | Non
             scoped=args.staged or scope.pull_request_scoped,
             past_missing_tools=args.output_format == "text",
         )
-        if result.status > 1 and not result.only_missing_tools:
+        scope.unproven_guards = result.unproven_guards and args.output_format == "text" and not args.selected_rules
+        if result.status > 1 and not result.only_missing_tools and not scope.unproven_guards:
             return _emit_fix_failure(args, root, result.status)
         scope.missing_fix_tools = result.only_missing_tools
         if result.changed and args.staged:
@@ -1351,6 +1353,7 @@ class _CheckScope:
     pull_request_scoped: bool = False
     react_doctor_triggered: bool = False
     missing_fix_tools: tuple[str, ...] = ()
+    unproven_guards: bool = False
 
 
 def _select_check_scope(args: _Args, root: Path, scope: _CheckScope) -> int | None:
@@ -2768,7 +2771,11 @@ def _apply_safe_fixes(
         )
     except (OSError, SyntaxError, UnicodeError, ValueError) as exc:
         print(f"error: cannot apply safe fixes: {exc}", file=sys.stderr)
-        return autofix.FixResult(2, ())
+        from sarj_standards.libs.linting.iac_guard_contracts import (  # ruff: ignore[import-outside-top-level] -- only a stopped fix asks why it stopped.
+            UnprovenGuardsError,
+        )
+
+        return autofix.FixResult(2, (), unproven_guards=isinstance(exc, UnprovenGuardsError))
     _report_refused_modules(root, result.refused_modules)
     for refused in result.refused_files:
         print(f"not fixed: {refused.path.relative_to(root.resolve())}: {refused.reason}", file=sys.stderr)

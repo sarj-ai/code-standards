@@ -95,6 +95,7 @@ class FixResult:
     only_missing_tools: tuple[str, ...] = ()
     refused_files: tuple[RefusedFile, ...] = ()
     kept_declarations: tuple[KeptDeclaration, ...] = ()
+    unproven_guards: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -773,7 +774,7 @@ def _selected_rules(policy: Policy, engine: _Engine, path: Path, *, guarded: boo
 
 
 def _guarded_repository(root: Path, *, staged: bool) -> bool:
-    from .iac_guard_contracts import CoreIAC  # ruff: ignore[import-outside-top-level] -- validate existing safeguard provenance before selecting any guard-removal fix.
+    from .iac_guard_contracts import CoreIAC, UnprovenGuardsError  # ruff: ignore[import-outside-top-level] -- validate existing safeguard provenance before selecting any guard-removal fix.
 
     try:
         return CoreIAC(root, staged=staged).prepare() is not None
@@ -781,9 +782,9 @@ def _guarded_repository(root: Path, *, staged: bool) -> bool:
         from .guard_history import undownloaded_history  # ruff: ignore[import-outside-top-level] -- only a failed guard proof asks what this clone lacks.
 
         if (history := undownloaded_history(root, manifest.load(root), staged=staged)) is None:
-            raise
+            raise UnprovenGuardsError(str(exc)) from exc
         message = f"{exc}; {history.explanation}"
-        raise ValueError(message) from exc
+        raise UnprovenGuardsError(message) from exc
 
 
 def _declaration_inputs(
