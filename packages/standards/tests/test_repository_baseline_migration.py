@@ -964,6 +964,9 @@ def test_upgrade_takes_the_findings_a_reviewed_next_baseline_records(
 
     assert not plan.scaffold.errors
     assert dict(plan.scaffold.writes)[path].encode() == reviewed
+    assert plan.scaffold.migration_notes == [
+        f"took the reviewed repository findings from {repository_baseline.NEXT_PATH}"
+    ]
     scaffold.apply(plan.scaffold)
     assert repository_baseline.compatible_policy_change(tmp_path, original, reviewed, reviewed=reviewed)
     assert rollout.repository_baseline_migration(tmp_path, original, reviewed_next=reviewed) == {path: reviewed}
@@ -1011,7 +1014,7 @@ def test_setup_ignores_a_next_baseline_for_another_policy(tmp_path: Path, record
     plan = service.plan_init(tmp_path)
 
     assert not plan.scaffold.errors
-    assert any(note.startswith(f"ignored {repository_baseline.NEXT_PATH}") for note in plan.scaffold.notes)
+    assert any(note.startswith(f"ignored {repository_baseline.NEXT_PATH}") for note in plan.scaffold.migration_notes)
     scaffold.apply(plan.scaffold)
     assert path.read_bytes() == _baseline(SarjPolicy.policy_version)
 
@@ -1025,7 +1028,7 @@ def test_setup_ignores_a_next_baseline_with_another_warning_choice(tmp_path: Pat
     plan = service.plan_init(tmp_path)
 
     assert json.loads(dict(plan.scaffold.writes)[path])["fingerprints"] == []
-    assert any(note.startswith(f"ignored {repository_baseline.NEXT_PATH}") for note in plan.scaffold.notes)
+    assert any(note.startswith(f"ignored {repository_baseline.NEXT_PATH}") for note in plan.scaffold.migration_notes)
 
 
 @pytest.mark.parametrize(
