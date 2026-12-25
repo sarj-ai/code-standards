@@ -41335,7 +41335,7 @@
       "optionsSchemaSource": null
     },
     "python:require-explicit-frozen-settings-model": {
-      "sourceSha256": "57d3b33178ae41067d46fe29e364b5f8c14c0b946a3faa451456c7b94879b2f6",
+      "sourceSha256": "047e65cc7d7010156a65fa68594b899fef9c84866d88d4f563fd9ec2ad91bd7b",
       "examples": [
         {
           "expectedCount": 0,
@@ -41437,7 +41437,7 @@
       "optionsSchemaSource": null
     },
     "python:require-explicit-pydantic-model-config": {
-      "sourceSha256": "6cc8f3fb108055818da497f46102a45cbe64667f6439e952dcd26b1b86b101a2",
+      "sourceSha256": "d490648d5f5a85b1951a5cfdc85b2da7c55014772b573fa6cbbb50704b25ecc4",
       "examples": [
         {
           "expectedCount": 0,

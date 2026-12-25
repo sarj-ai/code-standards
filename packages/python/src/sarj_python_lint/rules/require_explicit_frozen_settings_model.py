@@ -89,7 +89,7 @@ class RequireExplicitFrozenSettingsModel(Rule):
                 "model at import time, when that adds no `SARJ728` mutable field finding."
             ),
             (
-                "No edit is suggested for a model whose body holds anything but public fields, methods and `model_config`. It "
+                "No edit is suggested for a model whose body holds anything but public fields, methods and `model_config`. The check "
                 "reads direct uses of the class name: it does not see reflection, a model passed as `self` to another "
                 "class's method, a write made outside the file, including by a library that calls `setattr`, or a model "
                 "built or subclassed through a helper or a type alias."
