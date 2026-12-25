@@ -815,7 +815,8 @@ def test_shellcheck_runs_hermetically_for_supported_shell(tmp_path: Path) -> Non
                 "--enable=avoid-negated-conditions,avoid-nullary-conditions,check-extra-masked-returns,check-set-e-suppressed,"
                 "deprecate-which,quote-safe-variables,useless-use-of-cat"
             ),
-            "--severity=info",
+            "--severity=style",
+            "--exclude=SC2001",
             "--source-path=SCRIPTDIR",
             "--format=json1",
             "--",

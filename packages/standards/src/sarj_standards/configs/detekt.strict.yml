@@ -459,7 +459,8 @@ potential-bugs:
   UnconditionalJumpStatementInLoop:
     active: true
   UnnecessaryNotNullCheck:
-    active: true
+    # Reports needed checks on Java calls that can return null, such as `ClassLoader.getResource`.
+    active: false
   UnnecessaryNotNullOperator:
     active: true
   UnnecessarySafeCall:
@@ -642,7 +643,8 @@ style:
   OptionalAbstractKeyword:
     active: true
   OptionalUnit:
-    active: true
+    # ktlint writes `else -> { Unit }`, which this rule rejects. ktlint already removes `: Unit` from function bodies.
+    active: false
   PreferToOverPairSyntax:
     active: false
   ProtectedMemberInFinalClass:
