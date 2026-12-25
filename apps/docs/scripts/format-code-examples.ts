@@ -253,7 +253,7 @@ async function formatCode({ source, path, context }: FormatRequest): Promise<str
 
 function runFormatter(
   command: string,
-  args: string[],
+  args: readonly string[],
   source: string,
   label: string,
 ) {
