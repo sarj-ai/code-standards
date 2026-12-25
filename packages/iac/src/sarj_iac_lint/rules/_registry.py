@@ -65,6 +65,7 @@ from sarj_iac_lint.rules.require_kubernetes_image_digest import RequireKubernete
 from sarj_iac_lint.rules.require_kubernetes_object_reference import RequireKubernetesObjectReference
 from sarj_iac_lint.rules.require_load_balancing_scheme import RequireLoadBalancingScheme
 from sarj_iac_lint.rules.require_log_metric_reference import RequireLogMetricReference
+from sarj_iac_lint.rules.require_namespace_pod_security_level import RequireNamespacePodSecurityLevel
 from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceReference
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.require_prevent_destroy import RequirePreventDestroyOnIrreplaceable
@@ -155,5 +156,6 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoIgnoredRenderedFile.id: NoIgnoredRenderedFile,
         NoCloudArmorCaptureGroup.id: NoCloudArmorCaptureGroup,
         WorkloadIdentityDisplayNameLength.id: WorkloadIdentityDisplayNameLength,
+        RequireNamespacePodSecurityLevel.id: RequireNamespacePodSecurityLevel,
     }
 )
