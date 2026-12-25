@@ -16,6 +16,8 @@ ruleTester({ lang: "tsx" }).run(RULE_NAME, rule, {
   valid: [
     { name: "accepts getBy when the assertion reads from the found element", code: test('expect(screen.getByRole("button").closest("[inert]")).toBeNull();') },
     { name: "accepts getBy when an attribute of the found element is absent", code: test('expect(screen.getByText("Case").getAttribute("dir")).toBeNull();') },
+    { name: "accepts getBy when the read goes through a type assertion", code: test('expect((screen.getByText("Case") as HTMLElement).closest("a")).toBeNull();') },
+    { name: "accepts getBy when the read goes through a non-null assertion", code: test('expect(screen.getByText("Case")!.closest("a")).toBeNull();') },
     { name: "accepts queryBy for an absent element", code: test('expect(screen.queryByRole("button")).toBeNull();') },
     { name: "accepts getBy for a present element", code: test('expect(screen.getByRole("button")).toBeTruthy();') },
   ],
@@ -24,6 +26,12 @@ ruleTester({ lang: "tsx" }).run(RULE_NAME, rule, {
       name: "reports getBy when the element itself must be absent",
       code: test('expect(screen.getByRole("button")).toBeNull();'),
       output: test('expect(screen.queryByRole("button")).toBeNull();'),
+      errors: [{ messageId: "wrongAbsenceQuery" }],
+    },
+    {
+      name: "reports getAllBy when an indexed element must be absent",
+      code: test('expect(screen.getAllByRole("button")[0]).toBeNull();'),
+      output: test('expect(screen.queryAllByRole("button")[0]).toBeNull();'),
       errors: [{ messageId: "wrongAbsenceQuery" }],
     },
     {

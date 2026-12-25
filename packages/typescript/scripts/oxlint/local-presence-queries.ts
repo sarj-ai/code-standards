@@ -18,10 +18,16 @@ export function localPresenceQueries(rule: CreateRule): CreateRule {
   };
 }
 
+const TYPE_WRAPPERS: ReadonlySet<string> = new Set(["TSAsExpression", "TSNonNullExpression", "TSSatisfiesExpression", "ChainExpression"]);
+
+/** `getAllBy*(...)[0]` still names the element, so only a named member counts as a read from it. */
 function readsFromResult(query: Node): boolean {
   let callee = query;
   while (callee.parent?.type === "MemberExpression" && callee.parent.property === callee) callee = callee.parent;
   const call = callee.parent;
-  return call?.type === "CallExpression" && call.callee === callee &&
-    call.parent.type === "MemberExpression" && call.parent.object === call;
+  if (call?.type !== "CallExpression" || call.callee !== callee) return false;
+  let result: Node = call;
+  while (TYPE_WRAPPERS.has(result.parent?.type ?? "")) result = result.parent!;
+  const read = result.parent;
+  return read?.type === "MemberExpression" && read.object === result && !read.computed;
 }
