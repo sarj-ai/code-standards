@@ -124,7 +124,7 @@ def test_terraform_init_is_missing_only_when_terraform_says_so(
     assert (downloads in _missing(repository, path)) is expected
 
     (repository / "iac/module/.terraform").mkdir()
-    assert downloads not in _missing(repository, path)
+    assert (downloads in _missing(repository, path)) is expected
 
 
 @pytest.mark.parametrize(
@@ -139,6 +139,29 @@ def test_a_provider_upgrade_in_the_lock_file_asks_for_a_new_init(
     _add(repository, "iac/module/.terraform.lock.hcl", f'provider "{address}" {{\n  version     = "7.46.2"\n}}\n')
     (repository / "iac/module/.terraform/providers" / address / installed / "linux_amd64").mkdir(parents=True)
     _install_terraform(repository, _ABSENT_PROVIDER)
+
+    assert ("Terraform providers and modules" in _missing(repository, path)) is expected
+
+
+@pytest.mark.parametrize(
+    ("calls", "nested", "expected"),
+    [
+        pytest.param("", "", False, id="unchanged"),
+        pytest.param('module "added" {\n  source = "./child"\n}\n', "", True, id="new-call"),
+        pytest.param("", 'module "added" {\n  source = "./deeper"\n}\n', True, id="new-call-in-a-module"),
+    ],
+)
+def test_a_module_added_after_init_asks_for_a_new_init(
+    repository: Path, calls: str, nested: str, *, expected: bool
+) -> None:
+    path = _add(repository, "iac/main.tf", f'module "known" {{\n  source = "./child"\n}}\n{calls}')
+    _add(repository, "iac/child/main.tf", f"locals {{\n  a = 1\n}}\n{nested}")
+    _add(repository, "iac/.terraform.lock.hcl", "")
+    installed = [{"Key": "", "Source": "", "Dir": "."}, {"Key": "known", "Source": "./child", "Dir": "child"}]
+    manifest = repository / "iac/.terraform/modules/modules.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(json.dumps({"Modules": installed}), encoding="utf-8")
+    _install_terraform(repository, "Module not installed")
 
     assert ("Terraform providers and modules" in _missing(repository, path)) is expected
 
