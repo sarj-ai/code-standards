@@ -285,27 +285,35 @@ def test_baseline_fix_refuses_a_rule_without_a_safe_fix(baselined_fix_workspace:
     assert baseline.load(ledger) == original
 
 
-def test_baseline_fix_rolls_back_a_fix_that_creates_an_unaccepted_finding(git_root: Path) -> None:
+def test_baseline_fix_leaves_only_the_file_whose_fix_creates_an_unaccepted_finding(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
     selector = "python:inline-single-use-local"
-    source = (
+    chain = (
         "def remember(index, key, item, value):\n"
         "    bucket = index.setdefault(key, {})\n"
         "    stored = bucket.setdefault(item, value)\n"
         "    report(stored)\n"
     )
     (git_root / "batch").mkdir()
-    (git_root / "batch/chain.py").write_text(source, encoding="utf-8")
-    initial = api.Standards(git_root).analyze(["batch/chain.py"], mode=api.AnalysisMode.RAW, rules=[selector])
-    assert len(initial.diagnostics) == 2
+    (git_root / "batch/chain.py").write_text(chain, encoding="utf-8")
+    (git_root / "batch/single.py").write_text(
+        "def show(value):\n    stored = str(value)\n    print(stored)\n", encoding="utf-8"
+    )
+    initial = api.Standards(git_root).analyze(["batch"], mode=api.AnalysisMode.RAW, rules=[selector])
+    kept = {item.fingerprint: 1 for item in initial.diagnostics if item.location.path == "batch/chain.py"}
     ledger = git_root / "diagnostic-baseline.json"
     ledger.write_text(_policy_baseline(initial.diagnostics), encoding="utf-8")
     (git_root / MANIFEST_NAME).write_text(_manifest(ledger.name).render(), encoding="utf-8")
-    original = baseline.load(ledger)
 
-    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", selector, "batch"]) == 2
-    remaining = api.Standards(git_root).analyze(["batch/chain.py"], mode=api.AnalysisMode.RAW, rules=[selector])
-    assert remaining.diagnostics == initial.diagnostics
-    assert baseline.load(ledger) == original
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", selector, "batch"]) == 1
+
+    output = capsys.readouterr()
+    assert "Fixed 1 file(s) and removed 1 accepted diagnostic(s)." in output.out
+    assert "not fixed: batch/chain.py: the fix would leave a new finding" in output.err
+    assert _texts(git_root / "batch") == {"chain.py": chain, "single.py": "def show(value):\n    print(str(value))\n"}
+    assert len(kept) == 2
+    assert baseline.load(ledger) == kept
 
 
 @pytest.mark.parametrize("operation", ["merge", "remove"])

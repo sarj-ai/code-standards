@@ -46,6 +46,7 @@ if TYPE_CHECKING:
     from sarj_standards.libs.diagnostics.baseline import Budget
     from sarj_standards.libs.linting import autofix
     from sarj_standards.libs.linting.external import UpstreamRules
+    from sarj_standards.libs.linting.old_file_fixes import RefusedFile
     from sarj_standards.libs.linting.policy import Policy
     from sarj_standards.libs.linting.pytest_coverage import CoverageInput
     from sarj_standards.libs.repository import rule_catalog_artifact
@@ -2930,8 +2931,7 @@ def _apply_safe_fixes(
 
         return autofix.FixResult(2, (), unproven_guards=isinstance(exc, UnprovenGuardsError))
     _report_refused_modules(root, result.refused_modules)
-    for refused in result.refused_files:
-        print(f"not fixed: {refused.path.relative_to(root.resolve())}: {refused.reason}", file=sys.stderr)
+    _report_refused_files(root, result.refused_files)
     _report_kept_declarations(root, result.kept_declarations)
     return result
 
@@ -2942,6 +2942,11 @@ def _report_refused_modules(root: Path, modules: Sequence[Path]) -> None:
     for module in modules:
         name = module.relative_to(root.resolve()).as_posix()
         print(f"not fixed: Terraform module {name}: {autofix.REFUSED_MODULE}", file=sys.stderr)
+
+
+def _report_refused_files(root: Path, files: Sequence[RefusedFile]) -> None:
+    for refused in files:
+        print(f"not fixed: {refused.path.relative_to(root.resolve())}: {refused.reason}", file=sys.stderr)
 
 
 def _report_kept_declarations(root: Path, declarations: Sequence[KeptDeclaration]) -> None:
@@ -3258,8 +3263,9 @@ def _fix_diagnostic_baseline(root: Path, files: Sequence[str], rule: str) -> int
         return 2
     print(f"Fixed {result.files} file(s) and removed {result.removed} accepted diagnostic(s).")
     _report_refused_modules(root, result.refused_modules)
+    _report_refused_files(root, result.refused_files)
     _report_kept_declarations(root, result.kept_declarations)
-    return 1 if result.refused_modules else 0
+    return 1 if result.refused_modules or result.refused_files else 0
 
 
 def _show_diagnostic_baseline(args: _Args) -> int:
