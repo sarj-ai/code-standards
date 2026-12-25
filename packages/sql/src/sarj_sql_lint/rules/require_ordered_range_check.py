@@ -4,6 +4,8 @@ from collections.abc import Mapping, Sequence
 import re
 from typing import TYPE_CHECKING, final, override
 
+from sqlglot import exp
+
 from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -15,6 +17,7 @@ from sarj_sql_lint.rule_base import (
     RuleExample,
     source_location,
 )
+from sarj_sql_lint.rules._later_checks import is_ordered_or_dropped_later
 from sarj_sql_lint.rules._schema_invariants import (
     check_references_column,
     column_source_offset,
@@ -27,8 +30,6 @@ from sarj_sql_lint.rules._schema_invariants import (
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    from sqlglot import exp
 
 
 _CREATE_TABLE = re.compile(r"\bCREATE\b", re.IGNORECASE)
@@ -57,14 +58,21 @@ class RequireOrderedRangeCheck(Rule):
         ),
         remediation=(
             "Add a table-level CHECK constraint ordering the pair, such as "
-            "CHECK (ended_at IS NULL OR ended_at >= started_at) or CHECK (max_value >= min_value)."
+            "CHECK (ended_at IS NULL OR ended_at >= started_at) or CHECK (max_value >= min_value). When the migration has "
+            "already run, leave it unchanged and add the constraint with ALTER TABLE ... ADD CONSTRAINT ... NOT VALID "
+            "in a new migration."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Checks CREATE TABLE definitions in authored PostgreSQL migrations; dumps, generated migrations, down migrations, ClickHouse/MySQL/SQLite files, and COPY input are excluded.",
             "Matches curated temporal pairs (started_at/ended_at, starts_at/ends_at, start_at/end_at, valid_from/valid_to, effective_from/effective_to, start_date/end_date) with temporal types and min_<stem>/max_<stem> pairs with compatible temporal or numeric types.",
-            "Any CHECK constraint in the same CREATE TABLE or a same-migration ALTER TABLE ADD CONSTRAINT referencing both columns satisfies this rule.",
+            "A CHECK constraint in the same CREATE TABLE or a same-migration ALTER TABLE satisfies this rule when one inequality, BETWEEN or range constructor in it references both columns; the direction is not verified.",
+            (
+                "Later migrations under the same migrations directory satisfy it when they leave a CHECK that compares the "
+                "two columns directly, such as ended_at >= started_at, or drop a column or the table. Table renames and "
+                "SET SCHEMA are followed; column and constraint renames, dynamic SQL and files over 1 MB are not."
+            ),
         ),
         examples={
             "unchecked-time-range": RuleExample(
@@ -113,7 +121,9 @@ class RequireOrderedRangeCheck(Rule):
         for table in schema.tables:
             checks = schema.all_checks(table.table_key)
             for low_name, high_name in _range_pairs(table.columns):
-                if _has_joint_check(checks, low_name, high_name):
+                if _has_joint_check(checks, low_name, high_name) or is_ordered_or_dropped_later(
+                    path, source, table, low_name, high_name
+                ):
                     continue
                 low_col = table.columns[low_name]
                 location = source_location(source, column_source_offset(table.offset, low_col))
@@ -170,5 +180,14 @@ def _compatible_orderable(low: exp.ColumnDef, high: exp.ColumnDef) -> bool:
 
 def _has_joint_check(checks: Sequence[exp.Expr], low_name: str, high_name: str) -> bool:
     return any(
-        check_references_column(check, low_name) and check_references_column(check, high_name) for check in checks
+        check_references_column(node, low_name) and check_references_column(node, high_name)
+        for check in checks
+        for node in check.walk()
+        if _tests_order(node)
+    )
+
+
+def _tests_order(node: exp.Expr) -> bool:
+    return isinstance(node, exp.GT | exp.GTE | exp.LT | exp.LTE | exp.Between) or (
+        isinstance(node, exp.Anonymous) and node.name.lower().endswith("range")
     )

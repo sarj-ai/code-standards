@@ -45271,7 +45271,7 @@
       "optionsSchemaSource": null
     },
     "sql:require-ordered-range-check": {
-      "sourceSha256": "d9121857e7fd7f210dc8d29e72585cb8ffd25ab62a2b063b4d7dcaff4a71d65f",
+      "sourceSha256": "6de9fb47af11efce57f190de54233eb459a421430579b9116ea72b5cf978f1e3",
       "examples": [
         {
           "expectedCount": 0,
