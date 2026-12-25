@@ -443,8 +443,10 @@ def fix_baselined(
             after = _finding_counts(
                 root, compared, analyze(compared, rules), selector=selector, source=source
             ) - _resolved_defaults(root, report, applied.changes)
-            for change in applied.changes:
-                transaction.assert_expected(root, change.path, change.replacement)
+            for change in plan.changes:
+                transaction.assert_expected(
+                    root, change.path, change.replacement if change in applied.changes else change.original
+                )
             if introduced := after - before:
                 raise _NewFindingsError(introduced)
             remaining = {
