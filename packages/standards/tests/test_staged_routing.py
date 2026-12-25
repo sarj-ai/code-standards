@@ -89,10 +89,12 @@ def _record_staged_checks(monkeypatch: pytest.MonkeyPatch, repository: Path) -> 
         jobs: int = 1,
         python_type_check: bool = True,
         typescript: bool = True,
+        staged_names: frozenset[str] | None = None,
     ) -> int:
         assert jobs == 2
         assert python_type_check
         assert typescript
+        assert staged_names is not None
         assert root == repository.resolve()
         assert not raw
         assert not trusted
@@ -1084,10 +1086,12 @@ def test_staged_check_still_runs_repository_policy_without_source_selections(
         jobs: int = 1,
         python_type_check: bool = True,
         typescript: bool = True,
+        staged_names: frozenset[str] | None = None,
     ) -> int:
         assert jobs == 2
         assert python_type_check
         assert typescript
+        assert staged_names is not None
         assert not raw
         assert not trusted
         routed.append((paths, staged))

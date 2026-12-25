@@ -1249,11 +1249,14 @@ def _grouped_analysis(
     policy: Policy,
     repository: Callable[[], tuple[ToolReport, ...]] | None,
 ) -> AnalysisReport:
+    from .libs.linting import repository_process  # ruff: ignore[import-outside-top-level] -- only grouped analysis hands early results to its workers.
+
     def external_then_sql() -> tuple[ToolReport, ...]:
         reports = external()
         sql_pass.run()
         return reports
 
+    native = repository_process.with_started_checks(native)
     tools = analyze_groups(root, native, external_then_sql, jobs=jobs, repository=repository)
     return sql_pass.merge(report_from_tools(root, tools), policy=policy)
 
