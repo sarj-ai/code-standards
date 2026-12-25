@@ -35,6 +35,8 @@ def _git(root: Path, *arguments: str) -> None:
 @pytest.fixture
 def repository(tmp_path: Path) -> Path:
     _git(tmp_path, "init", "-q")
+    _git(tmp_path, "config", "user.email", "test@example.com")
+    _git(tmp_path, "config", "user.name", "Test")
     return tmp_path
 
 
@@ -66,6 +68,50 @@ def test_the_config_of_a_running_check_stays(repository: Path) -> None:
 def test_a_config_that_git_knows_stays_and_is_still_checked(repository: Path) -> None:
     leftover = _leftover(repository)
     _git(repository, "add", leftover.name)
+
+    assert not remove_configs_of_killed_checks([repository], root=repository)
+    assert leftover.exists()
+
+
+def test_a_config_that_is_still_empty_is_never_locked_by_another_check(
+    monkeypatch: pytest.MonkeyPatch, repository: Path
+) -> None:
+    being_created = repository / ".sarj-oxlint-held-abcdefgh.mts"
+    being_created.touch()
+    locked: list[int] = []
+
+    def record_lock(descriptor: int, _operation: int) -> None:
+        locked.append(descriptor)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercepts the system call itself
+        "fcntl.flock", record_lock
+    )
+
+    assert not remove_configs_of_killed_checks([repository], root=repository)
+    assert locked == []
+
+
+def test_a_config_that_git_knows_stays_when_a_hook_checks_a_subfolder(
+    monkeypatch: pytest.MonkeyPatch, repository: Path
+) -> None:
+    web = repository / "web"
+    web.mkdir()
+    leftover = _leftover(web)
+    _git(repository, "add", "web")
+    monkeypatch.setenv("GIT_DIR", str(repository / ".git"))
+
+    assert not remove_configs_of_killed_checks([web], root=web)
+    assert leftover.exists()
+
+
+def test_a_config_staged_only_outside_the_commits_own_index_stays(
+    monkeypatch: pytest.MonkeyPatch, repository: Path
+) -> None:
+    _git(repository, "commit", "-q", "--allow-empty", "-m", "start")
+    _git(repository, "read-tree", "--index-output=.git/next-index-1.lock", "HEAD")
+    leftover = _leftover(repository)
+    _git(repository, "add", leftover.name)
+    monkeypatch.setenv("GIT_INDEX_FILE", ".git/next-index-1.lock")
 
     assert not remove_configs_of_killed_checks([repository], root=repository)
     assert leftover.exists()
