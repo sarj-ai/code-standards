@@ -74,6 +74,16 @@ def test_accepts_named_level_and_unreadable_labels(labels: str) -> None:
     assert _findings(_namespace(labels)) == []
 
 
+def test_message_says_how_to_check_running_pods_before_the_label() -> None:
+    (finding,) = _findings(_namespace(""))
+    assert (
+        "`kubectl label --dry-run=server --overwrite ns NAME pod-security.kubernetes.io/enforce=restricted`"
+        in finding.message
+    )
+    assert "its replacement is rejected" in finding.message
+    assert '"privileged" for one that uses the host network' in finding.message
+
+
 def test_reports_the_unversioned_resource_name() -> None:
     (finding,) = _findings(_namespace("", "kubernetes_namespace"))
     assert finding.message.startswith("kubernetes_namespace.jobs has no ")
