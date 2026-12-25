@@ -23,6 +23,9 @@ _FUTURE_MAKERS: Final = frozenset({"asyncio.create_task", "asyncio.ensure_future
 _DATABASE_HANDLES: Final[Mapping[str, bool]] = {
     f"psycopg.{prefix}{kind}": bool(prefix) for prefix in ("", "Async") for kind in ("Connection", "Cursor")
 }
+_DATABASE_OWNERS: Final = frozenset(
+    {*_DATABASE_HANDLES, "psycopg_pool.ConnectionPool", "psycopg_pool.AsyncConnectionPool"}
+)
 _HANDLE_SOURCES: Final = frozenset({"connection", "cursor"})
 _COLLECTIONS: Final = frozenset({"builtins.frozenset", "builtins.list", "builtins.set", "builtins.tuple"})
 
@@ -79,13 +82,13 @@ class DiscardFixes:
                 bindings = self._bindings(handle, function)
                 return (
                     bool(bindings)
-                    and all(self._binds_handle(binding, awaited=awaited) for binding in bindings)
+                    and all(self._binds_handle(binding, function, awaited=awaited) for binding in bindings)
                     and call in self._queries
                 )
             case _:
                 return False
 
-    def _binds_handle(self, binding: ast.AST, *, awaited: bool) -> bool:
+    def _binds_handle(self, binding: ast.AST, function: _Function, *, awaited: bool) -> bool:
         parent = self.context.parents.get(binding)
         match binding, parent:
             case ast.arg(), ast.arguments():
@@ -93,13 +96,39 @@ class DiscardFixes:
                 return declared is not None and _DATABASE_HANDLES.get(declared) is awaited
             case (
                 ast.Name(),
-                ast.withitem(context_expr=ast.Call(func=ast.Attribute(attr=source)), optional_vars=target),
+                ast.withitem(context_expr=ast.Call(func=ast.Attribute(value=owner, attr=source)), optional_vars=target),
             ):
                 return (
                     target is binding
                     and source in _HANDLE_SOURCES
+                    and self._is_database(owner, function, frozenset())
                     and isinstance(self.context.parents.get(parent), ast.AsyncWith) is awaited
                 )
+            case _:
+                return False
+
+    def _is_database(self, owner: ast.expr, function: _Function, seen: frozenset[str]) -> bool:
+        match owner:
+            case ast.Attribute(value=ast.Name(id="self")):
+                return True
+            case ast.Name(id=name) if name not in seen:
+                bindings = self._bindings(owner, function)
+                return bool(bindings) and all(
+                    self._binds_database(binding, function, seen | {name}) for binding in bindings
+                )
+            case _:
+                return False
+
+    def _binds_database(self, binding: ast.AST, function: _Function, seen: frozenset[str]) -> bool:
+        parent = self.context.parents.get(binding)
+        match binding, parent:
+            case ast.arg(), ast.arguments():
+                return self._declared_type(binding, parent) in _DATABASE_OWNERS
+            case (
+                ast.Name(),
+                ast.withitem(context_expr=ast.Call(func=ast.Attribute(value=owner, attr=source)), optional_vars=target),
+            ):
+                return target is binding and source in _HANDLE_SOURCES and self._is_database(owner, function, seen)
             case _:
                 return False
 
@@ -166,7 +195,8 @@ class DiscardFixes:
 
     def _holds_collection(self, name: ast.Name, function: _Function) -> bool:
         if any(
-            isinstance(self.context.parents.get(read), ast.Attribute) for read in self.inventory.reads.get(name.id, ())
+            isinstance(self.context.parents.get(read), ast.Attribute | ast.Subscript)
+            for read in self.inventory.reads.get(name.id, ())
         ):
             return False
         match self._bindings(name, function):

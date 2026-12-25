@@ -90,6 +90,26 @@ def test_only_the_discard_binding_is_removed(body: str) -> None:
 
 def test_uncertain_discards_stay_for_review(subtests: pytest.Subtests) -> None:
     for case, body in [
+        (
+            "runner-connection",
+            "from psycopg_pool import ConnectionPool\n\nclass Service:\n    def __init__(self, pool: ConnectionPool) -> None:\n        self.pool = pool\n\n    def f(self, job):\n        with job_runner(self.pool) as runner, runner.connection() as c:\n            _ = c.execute(job)\n",
+        ),
+        (
+            "cursor-owns-its-connection",
+            "def f(dsn):\n    with Connection.connect(dsn).cursor() as c:\n        _ = c.execute('SELECT 1')\n",
+        ),
+        (
+            "mixed-handles",
+            "def f(c: Connection, unknown):\n    _ = c.execute('SELECT 1')\n    with unknown.cursor() as c:\n        pass\n",
+        ),
+        (
+            "handle-opened-from-itself",
+            "def f():\n    with a.cursor() as b, b.cursor() as a:\n        _ = a.execute('SELECT 1')\n",
+        ),
+        (
+            "emptied-collection",
+            "async def f(tasks):\n    held = list(tasks)\n    _ = await asyncio.wait(held)\n    del held[0]\n",
+        ),
         ("lease", "async def f(pool):\n    _ = await pool.acquire()\n"),
         ("unknown-executor", "async def f(jobs):\n    _ = jobs.execute('SELECT 1')\n"),
         ("never-awaited", "async def f(cursor: AsyncCursor):\n    _ = cursor.execute('SELECT 1')\n"),
