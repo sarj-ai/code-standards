@@ -50,11 +50,17 @@ class RequireHelmChartVersion(Rule):
         limitations=(
             (
                 "Only `helm_release` resources with a `repository` attribute or an `oci://` chart are checked; a local "
-                "chart path or archive URL pins its own bytes, and so does an `oci://` chart that ends in a tag or digest."
+                "chart path or archive URL pins its own bytes, and an `oci://` chart that ends in a tag or digest names "
+                "its version."
             ),
             (
                 "A `repository` or `version` that is the literal `null` or an empty string counts as unset; any other "
                 "expression counts as set, so a version range is accepted."
+            ),
+            (
+                "Only a `chart` written as one string that starts with `oci://` is read, and its text after the last "
+                "`/` decides whether it carries a tag or digest; a chart built by a variable, function or conditional "
+                "is not checked."
             ),
         ),
         examples={
