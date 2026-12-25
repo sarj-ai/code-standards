@@ -53,7 +53,7 @@ class RequireNamespacePodSecurityLevel(Rule):
         default_level=DefaultLevel.WARNING,
         summary="A Kubernetes namespace names its Pod Security level in the pod-security.kubernetes.io/enforce label.",
         rationale=(
-            "Pod Security Admission checks a pod only against the level that its namespace's enforce label names. "
+            "Pod Security Admission rejects a pod only by the level that its namespace's enforce label names. "
             "A namespace without the label gets the cluster's default, which is `privileged` unless the admission "
             "configuration says otherwise: a privileged container, a host path volume or the host network is then "
             "admitted in that namespace."
@@ -71,9 +71,9 @@ class RequireNamespacePodSecurityLevel(Rule):
             "The level is not judged: `privileged` is accepted like `restricted`.",
             (
                 "Labels that are not one readable object literal, such as a `merge()` call, a local value, a "
-                "conditional, `null` or a literal that repeats a key, are accepted unread."
+                "conditional, `null` or a literal with a repeated or parenthesised key, are accepted unread."
             ),
-            "A key that is built from an expression is not resolved, so that namespace is reported.",
+            "A key that is written as a template is not resolved, so that namespace is reported.",
             "A label that a separate `kubernetes_labels` resource adds is not seen, so that namespace is reported.",
             "Namespaces declared through `kubernetes_manifest`, Helm charts or YAML files are not read.",
             "Terraform JSON files, and files whose braces do not balance, are not read.",

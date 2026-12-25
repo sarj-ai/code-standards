@@ -3942,7 +3942,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-namespace-pod-security-level": {
-      "sourceSha256": "083362b8e0eb22b8139ffede357995b47ac5e187e6e77a7dab8aae7dbacf973b",
+      "sourceSha256": "37ed4d2353f1de97688fe0ad91ed828bc61f85d02eac13bf1b91ca662064f79f",
       "examples": [
         {
           "expectedCount": 0,
