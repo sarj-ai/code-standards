@@ -4,11 +4,15 @@ from collections.abc import Sequence
 import re
 from typing import NamedTuple
 
-from sarj_sql_lint.rule_base import sql_comments
+from sarj_sql_lint.rule_base import source_location, sql_comments
 
 
 _WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_$]*")
 _SECTION = re.compile(r"^\s*(?:migrate:(?:up|down)\b|\+goose\s+(?:up|down)\b|changeset\s+\S+)", re.IGNORECASE)
+_TOOL_DIRECTIVE = re.compile(
+    r"^\s*(?:\+goose\b|\+migrate\b|migrate\s*:|changeset\b|rollback\b|@(?:up|down|undo)\b|(?:up|down)\s+migration\b)",
+    re.IGNORECASE,
+)
 
 
 class Token(NamedTuple):
@@ -28,6 +32,17 @@ class Statement(NamedTuple):
 
 def migration_section_lines(source: str) -> tuple[int, ...]:
     return tuple(comment.line for comment in sql_comments(source) if not comment.block and _SECTION.match(comment.body))
+
+
+def has_tool_directive(source: str, start: int, end: int) -> bool:
+    if "--" not in source[start:end]:
+        return False
+    first, last = source_location(source, start), source_location(source, end)
+    return any(
+        (first.line, first.column) <= (comment.line, comment.column) < (last.line, last.column)
+        and _TOOL_DIRECTIVE.match(comment.body) is not None
+        for comment in sql_comments(source, mask_dollar_literals=True)
+    )
 
 
 def tokenize(text: str) -> list[Token] | None:

@@ -59,6 +59,8 @@ _PRESERVED_COMMENT = re.compile(
 _STRING_CONTINUATION_GAP = re.compile(r"(?=(?P<gap>'[ \t\r\n\f\v]+'))")
 _CONCURRENTLY = re.compile(r"\s+CONCURRENTLY\b", re.IGNORECASE)
 _UNNAMED_INDEX = re.compile(r"\s+ON(?![\w$])", re.IGNORECASE)
+_WORD = re.compile(r"[^\W\d_]+")
+_MAX_HEADING_WORDS = 3
 _PROCEDURAL_SQL = re.compile(r"\b(?:DO|FUNCTION|PROCEDURE)\b", re.IGNORECASE)
 
 
@@ -212,13 +214,16 @@ def _existence_guards(source: str, diagnostics: Sequence[Diagnostic]) -> list[Te
     positions = {diagnostic.line for diagnostic in diagnostics}
     masked = mask_sql(sql_before_copy_input(source), mask_dollar_literals=True)
     uncommented = mask_sql_comments(source)
+    bodies = dollar_quoted_spans(source)
     edits: list[TextEdit] = []
     for check in ddl_checks(source):
         if not check.autofix_supported:
             continue
         for match in check.pattern.finditer(masked):
-            if source_location(source, match.start()).line not in positions or not _ddl_statement(
-                masked, match.start()
+            if (
+                source_location(source, match.start()).line not in positions
+                or not _ddl_statement(masked, match.start())
+                or any(start <= match.start() < end for start, end in bodies)
             ):
                 continue
             if edit := _guard_edit(masked, uncommented, match):
@@ -290,6 +295,7 @@ def _comment_group_edits(
         for index, body in enumerate(bodies)
         if banners
         and is_decorative_banner(body)
+        and _is_short_heading(body)
         and not _PRESERVED_COMMENT.search(body)
         and index not in protected_lines
     }
@@ -305,6 +311,10 @@ def _comment_group_edits(
         TextEdit(offsets[index], offsets[index] + len(lines[index].rstrip("\r\n")), "")
         for index in sorted(banner_lines)
     ]
+
+
+def _is_short_heading(body: str) -> bool:
+    return len(_WORD.findall(body)) <= _MAX_HEADING_WORDS
 
 
 def _disabled_sql_only(payload: str, bodies: Sequence[str]) -> bool:

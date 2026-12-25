@@ -37,6 +37,8 @@ if TYPE_CHECKING:
 
 
 _COMMENT = re.compile(r"\s*(?:#|//)\s?(.*)")
+_WORD = re.compile(r"[^\W\d_]+")
+_MAX_HEADING_WORDS = 3
 _ASSERTION_ATTRIBUTES = frozenset({"condition", "error_message"})
 GUARD_REMOVAL_RULES = frozenset({"no-redundant-variable-validation", "no-terraform-data-condition"})
 _FIXABLE = frozenset(
@@ -293,6 +295,8 @@ def _diagnosed_comment_edit(
     if (match := _COMMENT.fullmatch(raw.rstrip("\r\n"))) is not None:
         if not restated and not is_decorative_banner(match.group(1).strip()):
             return _disabled_hcl_edit(lines, first)
+        if not restated and len(_WORD.findall(match.group(1))) > _MAX_HEADING_WORDS:
+            return None
         last = first
         if restated:
             if (proven := candidates.get(first)) is None:
