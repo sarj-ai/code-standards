@@ -365,15 +365,24 @@ def test_a_killed_mise_does_not_count_as_not_installed(repository: Path) -> None
     assert _missing(repository, _add(repository, "Dockerfile", "FROM scratch\n")) == set()
 
 
-def test_a_shellcheck_that_only_its_shim_finds_is_enough_for_a_shell_file(
-    repository: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("answer", "missing"),
+    [
+        pytest.param(f"print('version: {TOOLS['shellcheck'].version}')", "shfmt", id="pinned"),
+        pytest.param("import os; os.kill(os.getpid(), 9)", "shfmt", id="killed"),
+        pytest.param("raise SystemExit(137)", "shfmt", id="child-killed"),
+        pytest.param("print('version: 0.11.0')", "shellcheck, shfmt", id="other-version"),
+        pytest.param("raise SystemExit(1)", "shellcheck, shfmt", id="shim-without-a-version"),
+    ],
+)
+def test_a_shell_file_needs_the_shellcheck_that_the_check_starts_by_name(
+    repository: Path, monkeypatch: pytest.MonkeyPatch, answer: str, missing: str
 ) -> None:
     _install_mise_without_tools(repository)
     shim = repository.parent / "mise/shims/shellcheck"
-    version = TOOLS["shellcheck"].version
     _write_program(
         repository.parent / "bin/mise",
-        f"if sys.argv[0].endswith('/shims/shellcheck'):\n    print('version: {version}')\nelse:\n    raise SystemExit(1)\n",
+        f"if sys.argv[0].endswith('/shims/shellcheck'):\n    {answer}\nelse:\n    raise SystemExit(1)\n",
     )
     shim.symlink_to(repository.parent / "bin/mise")
     monkeypatch.setenv("PATH", f"{shim.parent}{os.pathsep}{repository.parent / 'bin'}")
@@ -382,7 +391,7 @@ def test_a_shellcheck_that_only_its_shim_finds_is_enough_for_a_shell_file(
         repository, _add(repository, "run.sh", "#!/bin/bash\necho hi\n"), monkeypatch
     )
 
-    assert "missing on this machine: shfmt\n" in result.stderr
+    assert f"missing on this machine: {missing}\n" in result.stderr
 
 
 def test_the_pinned_version_on_the_path_is_enough(repository: Path) -> None:
