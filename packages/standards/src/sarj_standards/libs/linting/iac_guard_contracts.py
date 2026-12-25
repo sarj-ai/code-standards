@@ -22,7 +22,7 @@ from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.staged_git import isolated_environment, staged_environment
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 
-from .cpu_wait import run_without_counting_cpu_wait
+from .bounded_query import run_bounded_query
 
 
 if TYPE_CHECKING:
@@ -622,7 +622,7 @@ class CoreIAC:
             message = "guard contract provenance requires Git"
             raise ValueError(message)
         read = partial(
-            run_without_counting_cpu_wait,
+            run_bounded_query,
             [git, "--no-replace-objects", "--no-lazy-fetch", "--literal-pathspecs", "-C", str(self.root), *arguments],
             environment=self.environment,
             stdin=stdin,
@@ -631,7 +631,9 @@ class CoreIAC:
         )
         try:
             return read()
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as stopped:
+            if stopped.timeout >= _GIT_WALL_LIMIT.total_seconds():
+                raise
             return read()
 
     @staticmethod

@@ -17,7 +17,7 @@ from sarj_standards.libs.adoption.manifest import Manifest, as_table, load
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.linting import repository_process
 from sarj_standards.libs.linting.analysis import analyze as analyze_core
-from sarj_standards.libs.linting.cpu_wait import run_without_counting_cpu_wait
+from sarj_standards.libs.linting.bounded_query import run_bounded_query
 from sarj_standards.libs.linting.iac_guard_contracts import CONTRACT_PATH, CoreIAC
 from sarj_standards.libs.staged_git import isolated_environment
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
@@ -796,12 +796,10 @@ def _slow_git(monkeypatch: pytest.MonkeyPatch, *, slow_reads: int) -> None:
     ) -> subprocess.CompletedProcess[bytes]:
         if "log" in argv and next(remaining, None) is not None:
             raise subprocess.TimeoutExpired(argv, limit.total_seconds())
-        return run_without_counting_cpu_wait(
-            argv, environment=environment, stdin=stdin, limit=limit, wall_limit=wall_limit
-        )
+        return run_bounded_query(argv, environment=environment, stdin=stdin, limit=limit, wall_limit=wall_limit)
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- only an intercepted process call reproduces a Git timeout without waiting for it.
-        "sarj_standards.libs.linting.iac_guard_contracts.run_without_counting_cpu_wait", starved
+        "sarj_standards.libs.linting.iac_guard_contracts.run_bounded_query", starved
     )
 
 
