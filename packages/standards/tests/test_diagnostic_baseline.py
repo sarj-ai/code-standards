@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import shlex
@@ -1280,6 +1281,39 @@ def test_base_speculation_exits_once_its_report_is_sent(tmp_path: Path) -> None:
     report = speculation.take(blobs)
     assert report is not None
     assert len(report.tools) == _PIPE_OVERFLOW_TOOLS
+
+
+def _killed_while_sending(sent: bytes) -> api.AnalysisReport | None:
+    context = multiprocessing.get_context("spawn")
+    receiver, sender = context.Pipe(duplex=False)
+    os.write(sender.fileno(), sent)
+    sender.close()
+    speculation_type = api._Speculation  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- the speculation boundary has no public seam.
+    process = context.Process(target=print)
+    process.start()
+    return speculation_type({}, process, receiver.recv).take({})
+
+
+@pytest.mark.parametrize("sent", [b"", b"\x00\x00", b"\x00\x00\x03\xe8partial"], ids=["nothing", "header", "body"])
+def test_a_base_speculation_killed_while_sending_leaves_the_work_to_the_check(sent: bytes) -> None:
+    assert _killed_while_sending(sent) is None
+
+
+def _score_report(paths: list[str], *, revision: dict[Path, bytes]) -> api.AnalysisReport:
+    score = Path("/proc/self/oom_score_adj").read_text(encoding="ascii").strip()
+    return report_from_tools(next(iter(revision)).parent, [ToolReport(score, Completion.COMPLETE) for _ in paths])
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux lets a process offer its memory first")
+def test_base_speculation_is_killed_before_the_check_when_memory_runs_out(tmp_path: Path) -> None:
+    own = Path("/proc/self/oom_score_adj")
+    before = own.read_text(encoding="ascii")
+    speculation_type = api._Speculation  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- the speculation boundary has no public seam.
+    blobs = {"changed.py": b"value = 1\n"}
+    report = speculation_type.start(tmp_path, _score_report, blobs).take(blobs)
+    assert report is not None
+    assert [tool.name for tool in report.tools] == ["1000"]
+    assert own.read_text(encoding="ascii") == before
 
 
 def test_staged_changed_lines_cannot_consume_baseline_allowance(git_root: Path) -> None:
