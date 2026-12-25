@@ -12,8 +12,9 @@ export const NO_QUERY_ERROR_BEFORE_DATA_DOCUMENTATION = {
   category: "correctness",
   limitations: [
     "Only files that import from a `@tanstack/*-query` package are inspected, so a component that receives the result as a prop from another file and imports nothing from the package is missed.",
-    "Reported: an `if` whose whole test is `result.isError` or an `isError` destructured from the result, that always exits, and that stands directly in a function body which later reads `data` of the same result. A conditional expression, a `switch` on `status` and a nested `if` are not followed.",
-    "The result is not traced to a query hook. A name initialised by a call that ends in `Mutation` is skipped, because a mutation never refetches in the background.",
+    "Reported: an `if` whose whole test is `result.isError` or an `isError` destructured from the result, that always exits, and that stands directly in a function body which later reads `data` as a property of the same result or as a sibling destructured with `isError`. A conditional expression, a `switch` on `status` and a nested `if` are not followed.",
+    "A query result is a variable initialised by a call to a hook, except `useQueries` and names that end in `Mutation`, or a parameter whose type names `Use…QueryResult`. A custom hook that wraps a mutation under another name is reported although a mutation never refetches; a parameter with a hand-written type is missed.",
+    "`useInfiniteQuery` also sets `isError` when only the next or previous page failed; `isRefetchError` is false then, and `isLoadingError` still marks a failed first load.",
     "Not reported: any compound test, such as `isError && data === undefined`, a function that reads `data` only before the exit, and a function that also exits on `isFetching` of the same result, alone or as one side of `||`, because it treats every fetch as a new load.",
   ],
   examples: [

@@ -14,8 +14,9 @@ import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-query-error-before-data";
 const QUERY_PACKAGE = /^@tanstack\/[a-z-]*query/u;
-// A mutation has `isError` and `data` too, and never refetches in the background.
-const MUTATION_HOOK = /Mutation$/u;
+// A mutation never refetches, and `useQueries` returns an array or whatever its `combine` makes.
+const QUERY_HOOK = /^use(?!Queries$)(?!.*Mutation$)[A-Z]/u;
+const QUERY_RESULT_TYPE = /\bUse\w*QueryResult\b/u;
 
 export default defineRule({
   meta: {
@@ -27,7 +28,7 @@ export default defineRule({
     schema: [],
     messages: {
       noQueryErrorBeforeData:
-        "`isError` is also true after a failed background refetch, while `data` still holds the last result, so this exit replaces loaded content with the error. Exit on `isLoadingError`, or on `isError` together with `data === undefined` or the kind of error, and report a failed refetch beside the content.",
+        "`isError` is also true after a failed refetch, while `data` still holds the last result, so this exit replaces loaded content with the error. Exit on `isLoadingError`, or on `isError` together with `data === undefined` or the kind of error, and report a failed refetch beside the content.",
     },
   },
   createOnce(context) {
@@ -47,7 +48,7 @@ export default defineRule({
         const source = context.sourceCode;
         const result = flagOwner(source, node.test, "isError");
         // An exit on `isFetching` hides the content on every fetch anyway: the feature wants fresh data or none.
-        if (result === null || fromMutation(parentOf(result)) || block.body.some((exit) =>
+        if (result === null || !isQueryResult(source, result) || block.body.some((exit) =>
           exit.type === "IfStatement" && unconditionallyTerminates(exit.consequent) &&
           alternatives(exit.test).some((test) => flagOwner(source, test, "isFetching") === result))) return;
         const [, end] = owner.range;
@@ -104,11 +105,21 @@ function dataReads(source: SourceCode, owner: Node): Node[] {
   });
 }
 
-function fromMutation(declarator: Node | null): boolean {
-  if (declarator?.type !== "VariableDeclarator" || declarator.init === null) return false;
-  const init = unwrapExpression(declarator.init);
-  if (init.type !== "CallExpression") return false;
-  const callee: Node = unwrapExpression(init.callee);
-  const name = callee.type === "Identifier" ? callee.name : callee.type === "MemberExpression" ? getPropertyName(callee) : null;
-  return name !== null && MUTATION_HOOK.test(name);
+/**
+ * Whether `declaration` holds the result of a hook call, or a parameter typed as a query result. Awaited
+ * responses and plain `isError` props are not queries.
+ */
+function isQueryResult(source: SourceCode, declaration: Node): boolean {
+  const declarator = parentOf(declaration);
+  if (declarator?.type === "VariableDeclarator") {
+    const init = declarator.init === null ? null : unwrapExpression(declarator.init);
+    if (init?.type !== "CallExpression") return false;
+    const callee: Node = unwrapExpression(init.callee);
+    const name = callee.type === "Identifier" ? callee.name : callee.type === "MemberExpression" ? getPropertyName(callee) : null;
+    return name !== null && QUERY_HOOK.test(name);
+  }
+  const owner = enclosingFunction(declaration);
+  return declaration.type === "Identifier" && owner !== null && owner.params.some((parameter: Node) =>
+    parameter.range[0] <= declaration.range[0] && declaration.range[1] <= parameter.range[1] &&
+    QUERY_RESULT_TYPE.test(source.getText(parameter)));
 }

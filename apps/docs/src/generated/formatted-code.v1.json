@@ -10773,7 +10773,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-query-error-before-data": {
-      "sourceSha256": "b0f00421800a51b901e61fc77be9f9d91be203e793239d4521f31e0b8f49fea1",
+      "sourceSha256": "7129ca7661c3eb0f78a2937162dc9e14080ac418238691167b70b96a419a2119",
       "examples": [
         {
           "expectedCount": 0,
