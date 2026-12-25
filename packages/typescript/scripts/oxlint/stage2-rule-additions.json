@@ -1046,7 +1046,7 @@
       "level": "error"
     },
     "@sarj/no-router-refresh-after-revalidating-action": {
-      "level": "warn"
+      "level": "error"
     },
     "zod/no-duplicate-union-members": {
       "level": "error",
