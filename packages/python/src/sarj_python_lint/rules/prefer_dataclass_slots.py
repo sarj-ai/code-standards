@@ -139,7 +139,8 @@ class PreferDataclassSlots(ProjectRule):
                 "or comment-free multi-line decorators in modules without reflective attribute access "
                 "(`__dict__`, `__orig_class__`, `vars`, `setattr`, `delattr`) or `weakref`. A class is left for review "
                 "when slots could change it: its own `__init__` or `init=False`, a method named like a field, an unknown method "
-                "decorator, a default that may be a descriptor, or a field read on the class itself. Only direct forms are "
+                "decorator, a default that may be a descriptor, a field read on the class itself, or a public class with a "
+                "field default, which another file may read as `Name.field`. Only direct forms are "
                 "recognized: check the diff when a class reaches these through an alias or an assignment."
             ),
             (
@@ -264,6 +265,10 @@ def _slots_keep_behaviour(node: ast.ClassDef, context: PythonFileContext, origin
         not any(method.name in fields or method.name == "__init__" for method in methods)
         and all(_is_inert_decorator(item, method, origins) for method in methods for item in method.decorator_list)
         and all(_is_plain_default(value, node, tree, origins) for value in fields.values())
+        and (
+            node.name.startswith("_")
+            or not any(_sets_class_attribute(value, node, origins) for value in fields.values())
+        )
         and not any(_reads_class_state(child, node.name, fields) for child in walk_ast(tree))
     )
 
@@ -287,6 +292,14 @@ def _is_plain_default(value: ast.expr | None, node: ast.ClassDef, tree: ast.Modu
             return True
         case _:
             return _is_plain_value(value, node, tree, origins)
+
+
+def _sets_class_attribute(value: ast.expr | None, node: ast.ClassDef, origins: AnnotationOrigins) -> bool:
+    match value:
+        case ast.Call(func=target, keywords=keywords) if _qualified(target, node, origins) in _FIELD_SPECIFIERS:
+            return bool(value.args) or any(keyword.arg in {None, "default"} for keyword in keywords)
+        case _:
+            return value is not None
 
 
 def _is_plain_value(value: ast.expr, node: ast.ClassDef, tree: ast.Module, origins: AnnotationOrigins) -> bool:
