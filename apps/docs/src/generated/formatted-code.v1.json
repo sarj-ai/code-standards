@@ -28210,8 +28210,23 @@
       "optionsSchemaSource": null
     },
     "python:no-nominal-rebrand": {
-      "sourceSha256": "60f21750dd688907e32d6adc7734a5ed862e85aefdd49eeef2ac04f26c7e2624",
+      "sourceSha256": "337e6b8b288333586133268099043150e46835b273ba997224328fe38b827f9e",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/identities.py",
+              "source": "from typing import NewType\n\nUserId = NewType(\"UserId\", str)\n\n\ndef user_key(user: UserId) -> UserId:\n    return user\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/identities.py",
+          "id": "existing-user-key-is-passed-through",
+          "outcome": "accept",
+          "scenarioId": "redundant-wrap",
+          "title": "Return the user key that the caller already holds"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -28241,6 +28256,26 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Introduce a user key from its raw carrier"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/identities.py",
+              "source": "from typing import NewType\n\nUserId = NewType(\"UserId\", str)\n\n\ndef user_key(user: UserId) -> UserId:\n    return UserId(user)\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/identities.py",
+              "source": "from typing import NewType\n\nUserId = NewType(\"UserId\", str)\n\n\ndef user_key(user: UserId) -> UserId:\n    return user\n"
+            }
+          ],
+          "focusPath": "app/identities.py",
+          "id": "user-key-is-wrapped-again",
+          "outcome": "reject",
+          "scenarioId": "redundant-wrap",
+          "title": "Pass an existing user key unchanged"
         }
       ],
       "optionsSchemaSource": null

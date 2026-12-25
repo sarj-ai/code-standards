@@ -241,12 +241,8 @@ class _AnnotatedSources:
         )
 
     def carries(self, value: ast.expr, nominal: ast.Name) -> bool:
-        source = self._value(value, _MAX_DEPTH)
-        contract = self._contract(source.reference, _MAX_DEPTH) if source is not None else None
-        if contract is None or contract.optional or (bindings := self._bindings(contract.reference.owner)) is None:
-            return False
-        _, member, at = contract.reference
-        if (brand := bindings.brand(member, at or member)) is None:
+        contract = self._declared_contract(value)
+        if contract is None or contract.optional or (brand := self._contract_brand(contract)) is None:
             return False
         declaration = brand.declaration
         return (declaration.id, declaration.lineno, declaration.col_offset) == (
@@ -254,6 +250,19 @@ class _AnnotatedSources:
             nominal.lineno,
             nominal.col_offset,
         )
+
+    def possible_brand(self, value: ast.expr) -> _Brand | None:
+        contract = self._declared_contract(value)
+        return self._contract_brand(contract) if contract is not None else None
+
+    def _declared_contract(self, value: ast.expr) -> _Contract | None:
+        source = self._value(value, _MAX_DEPTH)
+        return self._contract(source.reference, _MAX_DEPTH) if source is not None else None
+
+    def _contract_brand(self, contract: _Contract) -> _Brand | None:
+        owner, member, at = contract.reference
+        bindings = self._bindings(owner)
+        return bindings.brand(member, at or member) if bindings is not None else None
 
     def raw_field(
         self, value: ast.Attribute, carrier: str | ast.ClassDef, *, list_at: ast.expr | None = None

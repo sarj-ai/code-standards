@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_nominal_rebrand import NoNominalRebrand
 
@@ -18,9 +19,8 @@ _DECLARATIONS = 'from typing import NewType\nUserId = NewType("UserId", str)\nOr
 _REBRAND = "def rebrand(organization: OrgId) -> UserId:\n    return UserId(organization)\n"
 
 
-@pytest.mark.parametrize(
-    ("declarations", "source", "expected"),
-    [
+def test_source_proven_rebrands(subtests: pytest.Subtests) -> None:
+    for declarations, source, expected in [
         (_DECLARATIONS, _REBRAND, 1),
         (_DECLARATIONS.replace("from typing", "from typing_extensions"), _REBRAND, 1),
         (
@@ -56,6 +56,8 @@ _REBRAND = "def rebrand(organization: OrgId) -> UserId:\n    return UserId(organ
         ),
         ("class Carrier: pass\n" + _DECLARATIONS.replace(", str)", ", Carrier)"), _REBRAND, 1),
         (_DECLARATIONS, _REBRAND.replace("OrgId)", "str)"), 0),
+        (_DECLARATIONS, _REBRAND.replace("(organization: OrgId)", "(*organization: OrgId)"), 0),
+        (_DECLARATIONS, _REBRAND.replace("(organization: OrgId)", "(**organization: OrgId)"), 0),
         (_DECLARATIONS, _REBRAND.replace("OrgId)", "UserId)"), 1),
         (_DECLARATIONS.replace('OrgId", str', 'OrgId", bytes'), _REBRAND, 0),
         (_DECLARATIONS, _REBRAND + "UserId = alternate\n", 0),
@@ -73,12 +75,13 @@ _REBRAND = "def rebrand(organization: OrgId) -> UserId:\n    return UserId(organ
         ),
         ("# @generated\n" + _DECLARATIONS, _REBRAND, 0),
         (_DECLARATIONS, "def invalid(", 0),
-    ],
-)
-def test_source_proven_rebrands(declarations: str, source: str, expected: int) -> None:
-    findings = NoNominalRebrand().check(Path("app/work.py"), declarations + source)
-    assert len(findings) == expected
-    assert all(finding.code == NoNominalRebrand.code and finding.severity is Severity.ERROR for finding in findings)
+    ]:
+        with subtests.test(declarations=declarations, source=source, expected=expected):
+            findings = NoNominalRebrand().check(Path("app/work.py"), declarations + source)
+            assert len(findings) == expected
+            assert all(
+                finding.code == NoNominalRebrand.code and finding.severity is Severity.ERROR for finding in findings
+            )
 
 
 @pytest.mark.parametrize(
@@ -139,6 +142,107 @@ def test_next_scan_observes_new_codegen_marker(tmp_path: Path) -> None:
 
     (tmp_path / "sdk" / "codegen.yml").touch()
     assert analyze([NoNominalRebrand.id], [client]) == []
+
+
+_RECORDS = """from dataclasses import dataclass
+
+from .ids import OrgId, UserId
+
+@dataclass
+class Record:
+    org: OrgId
+    user: UserId
+    optional_org: OrgId | None
+    optional_user: UserId | None
+    raw: str
+
+def load_org() -> OrgId: ...
+def load_user() -> UserId: ...
+def find_user() -> UserId | None: ...
+async def fetch_org() -> OrgId: ...
+async def fetch_user() -> UserId: ...
+"""
+_CONSUMER = """from .ids import OrgId, UserId
+from .records import Record, fetch_org, fetch_user, find_user, load_org, load_user
+
+async def read(record: Record):
+    return """
+
+
+def _consumer(tmp_path: Path, expression: str) -> Path:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "fixture"\n', encoding="utf-8")
+    package = tmp_path / "src" / "app"
+    package.mkdir(parents=True)
+    (package / "__init__.py").touch()
+    (package / "ids.py").write_text(_DECLARATIONS, encoding="utf-8")
+    (package / "records.py").write_text(_RECORDS, encoding="utf-8")
+    consumer = package / "consumer.py"
+    consumer.write_text(f"{_CONSUMER}{expression}\n", encoding="utf-8")
+    return consumer
+
+
+@pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("UserId(record.org)", 1),
+        ("UserId(record.optional_org)", 1),
+        ("UserId(load_org())", 1),
+        ("UserId(await fetch_org())", 1),
+        ('UserId(OrgId("org"))', 1),
+        ("UserId(str(record.org))", 1),
+        ("UserId(record.raw)", 0),
+        ("UserId(str(record.raw))", 0),
+        ("UserId(str(record.user))", 0),
+        ("UserId(repr(record.org))", 0),
+        ("UserId(record.optional_user)", 0),
+        ("UserId(find_user())", 0),
+        ('UserId("user")', 0),
+    ],
+)
+def test_first_party_source_types(tmp_path: Path, expression: str, expected: int) -> None:
+    findings = analyze([NoNominalRebrand.id], [_consumer(tmp_path, expression)])
+    assert ["would relabel a `OrgId`" in finding.message for finding in findings] == [True] * expected
+    assert all(not finding.fixes for finding in findings)
+
+
+@pytest.mark.parametrize(
+    ("expression", "fixed"),
+    [
+        ("UserId(record.user)", "record.user"),
+        ("UserId((record.user)).upper()", "record.user.upper()"),
+        ('("é", UserId(record.user))  # kept', '("é", record.user)  # kept'),
+        ("UserId(load_user())", "load_user()"),
+        ("UserId(await fetch_user()).upper()", "(await fetch_user()).upper()"),
+        ('UserId(UserId(UserId("user")))', 'UserId("user")'),
+        ("UserId(\n        record.user\n    )", "record.user"),
+        ("UserId(  # keep\n        record.user\n    )", None),
+        ("UserId(record.user)if record.user else None", None),
+        ("1 if record.raw else(UserId)(record.user)", None),
+        ('f"{UserId(record.user)=}"', None),
+        ("UserId(record.org)", None),
+    ],
+)
+def test_rewrap_fix(tmp_path: Path, expression: str, fixed: str | None) -> None:
+    prefix = f"{_RECORDS}async def read(record: Record):\n    return "
+    source = f"{prefix}{expression}\n"
+    module = _consumer(tmp_path, "None").with_name("local.py")
+    module.write_text(source, encoding="utf-8")
+    result = fix_source(module, source, rule_ids=[NoNominalRebrand.id])
+    assert result == (source if fixed is None else f"{prefix}{fixed}\n")
+    assert fix_source(module, result, rule_ids=[NoNominalRebrand.id]) == result
+
+
+def test_rewrap_fix_never_joins_the_preceding_keyword() -> None:
+    source = f"{_DECLARATIONS}def read(user: UserId):\n    return(UserId)(user)\n"
+    assert len(NoNominalRebrand().check(Path("app/work.py"), source)) == 1
+    assert fix_source(Path("app/work.py"), source, rule_ids=[NoNominalRebrand.id]) == source
+
+
+def test_wrap_of_a_type_declared_elsewhere_is_reported_but_not_rewritten(tmp_path: Path) -> None:
+    consumer = _consumer(tmp_path, "UserId(record.user)")
+    source = consumer.read_text(encoding="utf-8")
+    assert len(analyze([NoNominalRebrand.id], [consumer])) == 1
+    assert fix_source(consumer, source, rule_ids=[NoNominalRebrand.id]) == source
 
 
 @pytest.mark.parametrize("example", tuple(NoNominalRebrand.public_examples().values()))
