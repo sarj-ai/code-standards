@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import textwrap
@@ -38,6 +39,16 @@ def _job(filename: str, name: str) -> dict[str, object]:
     job = jobs[name]
     assert is_object_mapping(job)
     return {key: value for key, value in job.items() if isinstance(key, str)}
+
+
+def _concurrency_group(filename: str) -> str:
+    document: object = yaml.safe_load((REPO_ROOT / ".github/workflows" / filename).read_text(encoding="utf-8"))  # pyright: ignore[reportAny] -- narrow the workflow parser boundary.
+    assert is_object_mapping(document)
+    concurrency = document["concurrency"]
+    assert is_object_mapping(concurrency)
+    group = concurrency["group"]
+    assert isinstance(group, str)
+    return group
 
 
 def _steps(filename: str, name: str) -> list[dict[object, object]]:
@@ -1105,6 +1116,14 @@ def test_release_fallback_requires_successful_terminal_ci(tmp_path: Path, filena
     if terminal in {"success", "package-success", "package-rerun", "package-list-growing"}:
         expected.append(["api", "--method", "GET", "repos/example/repo/actions/runs/42"])
     assert [json.loads(call) for call in calls] == expected
+
+
+def test_checks_a_release_requires_are_grouped_by_the_pushed_commit() -> None:
+    required: list[str] = re.findall(
+        r"'([\w-]+\.yml)\|", (REPO_ROOT / ".github/scripts/release-require-checks.sh").read_text(encoding="utf-8")
+    )
+    assert len(required) == 3
+    assert [filename for filename in required if "github.sha" not in _concurrency_group(filename)] == []
 
 
 def test_package_qualification_preserves_non_documentation_prerequisites() -> None:
