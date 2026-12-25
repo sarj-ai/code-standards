@@ -465,7 +465,7 @@
       "family": "iac",
       "ruleId": "require-helm-chart-version",
       "state": "complete",
-      "evidence": "Labeled cases cover missing and null versions, variable repositories and versions, archive URLs, local charts and null repositories. Consumer corpus: 1 finding among 18 helm_release resources, two independent readers labeled it a true positive. No incident was traced to it. Read again on 2026-12-25 over three consumer heads: 17 helm_release resources, the same single finding, no false one; releases from an archive URL or a vendored chart pass. Private sources and identifying provenance remain local.",
+      "evidence": "Labeled cases cover missing and null versions, variable repositories and versions, archive URLs, local charts and null repositories. Consumer corpus: 1 finding among 18 helm_release resources, two independent readers labeled it a true positive. No incident was traced to it. Read again on 2026-12-25 over three consumer heads: 17 helm_release resources, the same single finding, no false one; releases from an archive URL or a vendored chart pass. Widened the same day to an `oci://` chart with no tag, digest or version and to empty-string values: 3 new labeled matches and 4 near misses (tag, digest, pinned registry chart, empty repository), the same single finding among the 17. Private sources and identifying provenance remain local.",
       "outcome": "Promoted to ERROR without autofix: the rule reads two literal attributes of one block, and the one finding left becomes a baseline row in its repository."
     },
     {
@@ -4861,6 +4861,14 @@
       "family": "typescript",
       "ruleId": "no-flake-masking",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-form-get-values-in-render",
+      "family": "typescript",
+      "ruleId": "no-form-get-values-in-render",
+      "state": "complete",
+      "evidence": "babel-plugin-react-compiler 1.0.0 caches a render-time getValues() of react-hook-form 7.93 on the identity of getValues or the form object, which never changes; a hand-compiled example shows the cached read. One consumer web app has 45 getValues() calls outside tests: 42 in handlers, effects and callbacks stay silent, one sits in a hook that opts out with \"use no memo\", and the remaining 2 are reported, both in one compiled form component. With the compiler on, 7 of that form's 24 existing tests fail on the old file and all pass once the read goes through a hook the compiler skips. Two earlier incidents in the same app had the same cause. Four other consumer repositories and this repository have 0 findings.",
+      "outcome": "Promoted from warning to error, without autofix: both findings were true stale reads that tests without the compiler cannot see, no false positive was found, and a warning does not fail a check. The consumer removed both, so a later scan of five consumer repositories and this repository has 0 findings. Forms typed through an alias in a file without a react-hook-form import and helpers called during render remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/no-frontend-comments",

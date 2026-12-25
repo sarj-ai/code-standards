@@ -143,6 +143,7 @@ _MAX_OXLINT_PROJECTS = 128
 _MAX_PYTHON_PROJECTS = 32
 _SHELLCHECK_BATCH_SIZE = 250
 _SHELLCHECK_VERSION: Final = "0.12.0"
+_HIGHEST_ORDINARY_EXIT: Final = 128
 _SHELLCHECK_VERSION_RE: Final = re.compile(r"^version:\s*(?P<version>\S+)\s*$", re.MULTILINE)
 _BASEDPYRIGHT_BASELINE_SHRINK_RE: Final = re.compile(
     r"updated [^\r\n]+ with (?:1 error|(?:0|[2-9]|[1-9][0-9]+) errors) "
@@ -928,6 +929,12 @@ def _invoke_oxlint(
             environment=environment,
             request=request,
         )
+    except subprocess.TimeoutExpired as exc:
+        message = (
+            f"TimeoutExpired: this Oxlint process timed out after {exc.timeout:.1f} seconds on {file_count} file(s); "
+            f"all projects share {_ANALYSIS_DEADLINE.total_seconds():g} seconds, on Linux plus time spent waiting for a CPU"
+        )
+        report = ToolReport("oxlint", Completion.FAILED, issues=(ExecutionIssue("oxlint", "tool-failure", message),))
     except (OSError, TypeError, ValueError, RecursionError, subprocess.SubprocessError) as exc:
         message = redact_message(f"{type(exc).__name__}: {exc}", root)
         report = ToolReport("oxlint", Completion.FAILED, issues=(ExecutionIssue("oxlint", "tool-failure", message),))
@@ -2294,6 +2301,19 @@ def _invoke_shellcheck(
         file_count=report.file_count,
         cache_status=report.cache_status,
     )
+
+
+def shellcheck_is_absent(root: Path) -> bool:
+    try:
+        output = DEFAULT_EXECUTOR.run(process_request(("shellcheck", "--version"), cwd=root, timeout_seconds=5))
+    except FileNotFoundError:
+        return True
+    except OSError, subprocess.SubprocessError:
+        return False
+    if output.returncode < 0 or output.returncode > _HIGHEST_ORDINARY_EXIT:
+        return False
+    match = _SHELLCHECK_VERSION_RE.search(output.stdout)
+    return output.returncode != 0 or match is None or match.group("version") != _SHELLCHECK_VERSION
 
 
 def _shellcheck_version_issue(root: Path, *, runner: ProcessExecutor = DEFAULT_EXECUTOR) -> ExecutionIssue | None:

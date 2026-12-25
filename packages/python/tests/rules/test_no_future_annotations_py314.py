@@ -351,6 +351,27 @@ def test_autofix_bails_out_while_keeping_diagnostic(py314_module: Path, source: 
     assert fix_source(py314_module, source, rule_ids=[_RULE]) == source
 
 
+def test_code_that_reads_annotations_as_values_keeps_the_import(py314_module: Path, subtests: pytest.Subtests) -> None:
+    for body in (
+        "import dataclasses\ndef names(x: int) -> None:\n    print([f.type for f in dataclasses.fields(x)])\n",
+        "from dataclasses import fields as listed\ndef names(x: int) -> None:\n    print(listed(x))\n",
+        "import inspect as i\ndef names(x: int) -> None:\n    print(i.signature(names))\n",
+        "from inspect import signature\ndef names(x: int) -> None:\n    print(signature(names))\n",
+        "def names(parameter: object) -> None:\n    print(parameter.annotation)\n",
+        "def names(found: object) -> None:\n    print(found.return_annotation)\n",
+        "import inspect\ndef names(x: int) -> None:\n    print(inspect.getfullargspec(names))\n",
+        "def names(found: object) -> None:\n    print(found.annotations)\n",
+        "def names(found: int) -> None:\n    print(names.__annotate__(1))\n",
+        "from inspect import Signature\ndef names(x: int) -> None:\n    print(Signature.from_callable(names))\n",
+        "def names(record: object) -> None:\n    print(record.__dataclass_fields__)\n",
+    ):
+        with subtests.test(body):
+            source = "from __future__ import annotations\n" + body
+            assert fix_source(py314_module, source, rule_ids=[_RULE]) == source
+    source = "from __future__ import annotations\ndef names(fields: int, signature: int) -> None:\n    print(fields)\n"
+    assert "__future__" not in fix_source(py314_module, source, rule_ids=[_RULE])
+
+
 def test_suppressed_finding_is_not_rewritten(py314_module: Path) -> None:
     source = (
         "from __future__ import annotations  # sarj-noqa: SARJ714 -- keep stringified\n\n"

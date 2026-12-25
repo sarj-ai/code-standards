@@ -57,6 +57,8 @@ _PRESERVED_COMMENT = re.compile(
     re.IGNORECASE,
 )
 _STRING_CONTINUATION_GAP = re.compile(r"(?=(?P<gap>'[ \t\r\n\f\v]+'))")
+_CONCURRENTLY = re.compile(r"\s+CONCURRENTLY\b", re.IGNORECASE)
+_UNNAMED_INDEX = re.compile(r"\s+ON(?![\w$])", re.IGNORECASE)
 _PROCEDURAL_SQL = re.compile(r"\b(?:DO|FUNCTION|PROCEDURE)\b", re.IGNORECASE)
 
 
@@ -209,6 +211,7 @@ def _parseable(source: str) -> bool:
 def _existence_guards(source: str, diagnostics: Sequence[Diagnostic]) -> list[TextEdit]:
     positions = {diagnostic.line for diagnostic in diagnostics}
     masked = mask_sql(sql_before_copy_input(source), mask_dollar_literals=True)
+    uncommented = mask_sql_comments(source)
     edits: list[TextEdit] = []
     for check in ddl_checks(source):
         if not check.autofix_supported:
@@ -218,14 +221,21 @@ def _existence_guards(source: str, diagnostics: Sequence[Diagnostic]) -> list[Te
                 masked, match.start()
             ):
                 continue
-            end = match.end()
-            if re.search(r"\bINDEX\s*$", match.group(), re.IGNORECASE) and (
-                concurrently := re.match(r"CONCURRENTLY\b\s*", masked[end:], re.IGNORECASE)
-            ):
-                end += concurrently.end()
-            guard = "IF EXISTS " if match.group().upper().startswith("DROP") else "IF NOT EXISTS "
-            edits.append(TextEdit(end, end, guard))
+            if edit := _guard_edit(masked, uncommented, match):
+                edits.append(edit)
     return edits
+
+
+def _guard_edit(masked: str, uncommented: str, match: re.Match[str]) -> TextEdit | None:
+    keywords = match.group().rstrip(SQL_WHITESPACE)
+    end = match.start() + len(keywords)
+    if keywords.upper().endswith("INDEX"):
+        if _UNNAMED_INDEX.match(uncommented, end):
+            return None
+        if concurrently := _CONCURRENTLY.match(masked, end):
+            end = concurrently.end()
+    guard = " IF EXISTS" if keywords.upper().startswith("DROP") else " IF NOT EXISTS"
+    return TextEdit(end - 1, end, f"{masked[end - 1]}{guard}")
 
 
 def _ddl_statement(masked: str, position: int) -> bool:

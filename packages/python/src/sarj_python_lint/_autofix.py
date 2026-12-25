@@ -48,7 +48,6 @@ from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import closed_enum_class
 from sarj_python_lint.rules._finite_literal_dispatch import declared_literal_values, parameter_annotation
 from sarj_python_lint.rules._resource_provenance import ResourceProvenance
-from sarj_python_lint.rules.no_redundant_literal_description import domain_clause_start
 
 
 if TYPE_CHECKING:
@@ -85,7 +84,6 @@ def _type_parameter_reference(node: ast.AST, context: PythonFileContext) -> bool
 
 
 _COMMENT_CODES = frozenset({"SARJ016", "SARJ089"})
-_JWT_POSITIONAL_PREFIX_ARGUMENTS = 3
 _STREAM_MIN_BODY_LENGTH = 3
 _GUARD_LINE_LENGTH = 100
 _GUARD_MAX_BOOLEAN_TERMS = 5
@@ -1154,13 +1152,6 @@ def _literal_marker(statement: ast.stmt, context: PythonFileContext) -> bool:
             return False
 
 
-def _replace_call_keywords(source: _Source, call: ast.Call, keywords: list[ast.keyword]) -> list[TextEdit]:
-    if source.comments_between(call.lineno, _last_line(call)):
-        return []
-    replacement = ast.Call(func=call.func, args=call.args, keywords=keywords)
-    return [source.replace(call, ast.unparse(replacement))]
-
-
 def _xfail_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
     for call in source.context.nodes(ast.Call):
         if (
@@ -1185,32 +1176,10 @@ def _xfail_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
     return []
 
 
-def _description_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
-    if diagnostic.severity is not Severity.ERROR:
+def _replace_call_keywords(source: _Source, call: ast.Call, keywords: list[ast.keyword]) -> list[TextEdit]:
+    if source.comments_between(call.lineno, _last_line(call)):
         return []
-    for description in source.context.nodes(ast.Constant):
-        if not _at(description, diagnostic):
-            continue
-        keyword = source.context.parents.get(description)
-        call = source.context.parents.get(keyword) if keyword is not None else None
-        if isinstance(keyword, ast.keyword) and keyword.arg == "description" and isinstance(call, ast.Call):
-            if _type_parameter_reference(call.func, source.context):
-                continue
-            return _without_domain_clause(source, call, keyword, description)
-    return []
-
-
-def _without_domain_clause(
-    source: _Source, call: ast.Call, keyword: ast.keyword, description: ast.Constant
-) -> list[TextEdit]:
-    if not isinstance(description.value, str) or (start := domain_clause_start(description.value)) is None:
-        return []
-    kept = description.value[:start].rstrip()
-    if not kept:
-        return _replace_call_keywords(source, call, [item for item in call.keywords if item is not keyword])
-    if not kept.endswith((".", "!", "?")) or source.comments_between(description.lineno, _last_line(description)):
-        return []
-    return [source.replace(description, ast.unparse(ast.Constant(kept)))]
+    return [source.replace(call, ast.unparse(ast.Call(func=call.func, args=call.args, keywords=keywords)))]
 
 
 def _self_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
@@ -1233,77 +1202,6 @@ def _self_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
         if (alias := next((name for name in aliases if name not in shadowed), None)) is not None:
             return [source.replace(annotation, alias)]
     return []
-
-
-def _jwt_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
-    provenance = ResourceProvenance(source.context, require_static_namespace=True)
-    for call in source.context.nodes(ast.Call):
-        if not _jwt_call_owned(call, source, diagnostic):
-            continue
-        qualified = source.context.imports.resolved_qualified_name(call.func)
-        if qualified is None or not provenance.imported(call.func, qualified):
-            continue
-        if (option := next((keyword for keyword in call.keywords if keyword.arg == "options"), None)) is None:
-            added = ast.keyword(
-                arg="options",
-                value=ast.Dict(
-                    keys=[ast.Constant(value="require")],
-                    values=[ast.List(elts=[ast.Constant(value="exp")], ctx=ast.Load())],
-                ),
-            )
-            return _replace_call_keywords(source, call, [*call.keywords, added])
-        updated = _jwt_options(option.value)
-        if updated is None or source.comments_between(option.value.lineno, _last_line(option.value)):
-            continue
-        return [source.replace(option.value, ast.unparse(updated))]
-    return []
-
-
-def _jwt_call_owned(call: ast.Call, source: _Source, diagnostic: Diagnostic) -> bool:
-    return (
-        _at(call, diagnostic)
-        and len(call.args) <= _JWT_POSITIONAL_PREFIX_ARGUMENTS
-        and not any(isinstance(arg, ast.Starred) for arg in call.args)
-        and not _type_parameter_reference(call.func, source.context)
-    )
-
-
-def _jwt_options(options: ast.expr) -> ast.Dict | None:
-    if not isinstance(options, ast.Dict):
-        return None
-    names: list[str] = []
-    for key in options.keys:
-        if not isinstance(key, ast.Constant) or not isinstance(key.value, str):
-            return None
-        names.append(key.value)
-    if len(names) != len(set(names)):
-        return None
-    if (required_index := next((index for index, name in enumerate(names) if name == "require"), None)) is None:
-        return ast.Dict(
-            keys=[*options.keys, ast.Constant(value="require")],
-            values=[*options.values, ast.List(elts=[ast.Constant(value="exp")], ctx=ast.Load())],
-        )
-    if (sequence := _jwt_required_sequence(options.values[required_index])) is None:
-        return None
-    values = list(options.values)
-    values[required_index] = sequence
-    return ast.Dict(keys=options.keys, values=values)
-
-
-def _jwt_required_sequence(required: ast.expr) -> ast.expr | None:
-    if not isinstance(required, (ast.List, ast.Tuple, ast.Set)) or not all(
-        isinstance(item, ast.Constant) and isinstance(item.value, str) for item in required.elts
-    ):
-        return None
-    elements = [*required.elts, ast.Constant(value="exp")]
-    match required:
-        case ast.List():
-            return ast.List(elts=elements, ctx=ast.Load())
-        case ast.Tuple():
-            return ast.Tuple(elts=elements, ctx=ast.Load())
-        case _:
-            pass
-    return ast.Set(elts=elements)
 
 
 def _loguru_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
@@ -1797,7 +1695,6 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ078": _self_fix,
     "SARJ080": _type_dispatch_fix,
     "SARJ098": _export_fix,
-    "SARJ423": _description_fix,
     "SARJ430": _collection_fix,
     "SARJ431": _disjoint_fix,
     "SARJ439": _value_dispatch_fix,
@@ -1823,12 +1720,10 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ592": _native_fix,
     "SARJ612": _native_fix,
     "SARJ615": _guard_fix,
-    "SARJ607": _native_fix,
     "SARJ530": _native_fix,
     "SARJ645": _native_fix,
     "SARJ477": _parameter_fix,
     "SARJ488": _exception_fix,
-    "SARJ504": _jwt_fix,
     "SARJ508": _loguru_fix,
     "SARJ509": _printf_fix,
     "SARJ575": _native_fix,
@@ -1837,12 +1732,10 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ586": _native_fix,
     "SARJ608": _native_fix,
     "SARJ680": _native_fix,
-    "SARJ684": _native_fix,
     "SARJ685": _native_fix,
     "SARJ709": _native_fix,
     "SARJ712": _native_fix,
     "SARJ714": _native_fix,
-    "SARJ715": _native_fix,
     "SARJ716": _native_fix,
     "SARJ724": _native_fix,
     "SARJ736": _native_fix,

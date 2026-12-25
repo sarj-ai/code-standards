@@ -1030,6 +1030,9 @@
     "@sarj/no-unguarded-async-transition": {
       "level": "warn"
     },
+    "@sarj/no-form-get-values-in-render": {
+      "level": "error"
+    },
     "@sarj/no-static-heavy-client-import": {
       "level": "error"
     },

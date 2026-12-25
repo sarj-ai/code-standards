@@ -3726,7 +3726,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-helm-chart-version": {
-      "sourceSha256": "7d061ef029dfe7751d429b934a8d6a18922ddcbc6422ee542fc2edab34808c04",
+      "sourceSha256": "62d057fab20b2d53560160a6329b87d5c639cdbb8124b2b0a9e5e662cd17cbe0",
       "examples": [
         {
           "expectedCount": 0,
@@ -7802,6 +7802,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not rerun a failing test"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-form-get-values-in-render": {
+      "sourceSha256": "30adbbfa32f57ffaefa430d9f0201d017069bb9e99d3b3fc01466926cc3fc8b1",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "profile-form.tsx",
+              "source": "import { useForm, useWatch } from \"react-hook-form\";\n\nexport function ProfileForm({ save }: { save: (values: { name: string }) => void }) {\n  const { control, getValues, register } = useForm({ defaultValues: { name: \"\" } });\n  const name = useWatch({ control, name: \"name\" });\n  return (\n    <form\n      onSubmit={() => {\n        save(getValues());\n      }}\n    >\n      <input {...register(\"name\")} />\n      <p>{name}</p>\n    </form>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "profile-form.tsx",
+          "id": "accepts-watched-value",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The rendered value comes from useWatch"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "profile-form.tsx",
+              "source": "import { useForm, useWatch } from \"react-hook-form\";\n\nexport function ProfileForm() {\n  const { control, getValues, register } = useForm({ defaultValues: { name: \"\" } });\n  useWatch({ control });\n  const values = getValues();\n  return (\n    <form>\n      <input {...register(\"name\")} />\n      <p>{values.name}</p>\n    </form>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "profile-form.tsx",
+          "id": "rejects-read-in-render",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A compiled component keeps the first read"
         }
       ],
       "optionsSchemaSource": null
@@ -26699,7 +26735,7 @@
       "optionsSchemaSource": null
     },
     "python:no-future-annotations-py314": {
-      "sourceSha256": "825073e41e2e67ab6c895c03ae238e53a95a782b65df664c100cc20cb237360a",
+      "sourceSha256": "8cbbb946dc9913a7ee46d6adc4b211cc3a7c48dd5c540723cacdc3b34d19aed3",
       "examples": [
         {
           "expectedCount": 1,
@@ -30086,8 +30122,38 @@
       "optionsSchemaSource": null
     },
     "python:no-raw-connection-in-tests": {
-      "sourceSha256": "390ffdc0bc5d9555ca7d90bf4af2db7f4e7628dce725a688a8f9c1f309d9bdfe",
+      "sourceSha256": "ad4368d9b350012cf9c32fffd919cc5938a655391643893afea55dd943f32c14",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_queue.py",
+              "source": "async def test_stale_claim_is_released(conn, queue):\n    await queue.claim()\n    await conn.execute(\"UPDATE job SET locked_at = locked_at - INTERVAL '31 minutes'\")\n    assert await queue.release_stale() == 1\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_queue.py",
+          "id": "claim-grows-old",
+          "outcome": "accept",
+          "scenarioId": "time-passes",
+          "title": "Half an hour passes for a claimed job"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_queue.py",
+              "source": "async def test_stale_claim_is_released(conn, queue):\n    await queue.claim()\n    await conn.execute(\n        \"UPDATE job SET locked_at = locked_at - INTERVAL '31 minutes', attempts = 3\"\n    )\n    assert await queue.release_stale() == 1\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_queue.py",
+          "id": "claim-grows-old-and-changes",
+          "outcome": "reject",
+          "scenarioId": "time-passes",
+          "title": "The same update also rewrites the attempts that the queue owns"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -30998,7 +31064,7 @@
       "optionsSchemaSource": null
     },
     "python:no-restated-closed-domain-description": {
-      "sourceSha256": "d803b7b332c91e8819b92181681863bcd155698c2968a8ed52a681a2c35d6f62",
+      "sourceSha256": "028c75451f21da93a5702bb9cc6326e7f768838aadb7d5032e5b13fe5e443862",
       "examples": [
         {
           "expectedCount": 0,
@@ -34643,7 +34709,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-defaultdict": {
-      "sourceSha256": "ee72789b1ee585407ccc4625ccdb9e33fb40b8873d90a864366a143fff40dce2",
+      "sourceSha256": "f7077cefe1e828ebea52689471ff8d9843e6ba761831d58ae37fbd619ea85906",
       "examples": [
         {
           "expectedCount": 0,
@@ -35248,7 +35314,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-frozen-dataclass": {
-      "sourceSha256": "19105e43c6e59aee8c4b831bd1472d79c40c6f476b431efdd876e7c6c707145d",
+      "sourceSha256": "483ee53ef3012f51f028a206f32dac94ae6fca2ce09fe3a7fffe69b514cf4fc9",
       "examples": [
         {
           "expectedCount": 0,
@@ -35273,12 +35339,7 @@
               "source": "from dataclasses import dataclass\n\n\n@dataclass(eq=False)\nclass _CallMedia:\n    audio_input_enabled: bool\n    audio_output_enabled: bool\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "media/__init__.py",
-              "source": "from dataclasses import dataclass\n\n\n@dataclass(frozen=True, eq=False)\nclass _CallMedia:\n    audio_input_enabled: bool\n    audio_output_enabled: bool\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "media/__init__.py",
           "id": "mutable-media-configuration",
           "outcome": "reject",
@@ -39252,7 +39313,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-shared-nonempty-str": {
-      "sourceSha256": "c33c1ce8f55bea2db3a0f6bd390972577914a31ff2b1146b0217bfc64164b56b",
+      "sourceSha256": "4c9522264082e80ee19f04427fcb22d3da748212ca8bb4d0321648c8b1fa9358",
       "examples": [
         {
           "expectedCount": 1,
@@ -39814,7 +39875,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-typed-settings-field": {
-      "sourceSha256": "7af28384408476ed1f46e008b96ea94ba9575db1806e735d16c96414715b9b78",
+      "sourceSha256": "64d1d1fa2eff41d6c837cdd62fedf6c1bc155892b837bda2086805fdc4068a90",
       "examples": [
         {
           "expectedCount": 1,
@@ -41285,7 +41346,7 @@
       "optionsSchemaSource": null
     },
     "python:require-exp-on-jwt-decode": {
-      "sourceSha256": "df6ad5daadc199e9ce1727a5b22c6ba5a718f35f1b37a06eccd8167297eb7732",
+      "sourceSha256": "623d36603ec79475df4c6ed9fc9f20993445dd04e3212b9dffdb308b25c92647",
       "examples": [
         {
           "expectedCount": 1,
@@ -41381,7 +41442,7 @@
       "optionsSchemaSource": null
     },
     "python:require-explicit-frozen-settings-model": {
-      "sourceSha256": "172bcf53048900508c82361cff2cad1667e3434f1ae26ca267ad037464a96fc8",
+      "sourceSha256": "047e65cc7d7010156a65fa68594b899fef9c84866d88d4f563fd9ec2ad91bd7b",
       "examples": [
         {
           "expectedCount": 0,
@@ -41483,7 +41544,7 @@
       "optionsSchemaSource": null
     },
     "python:require-explicit-pydantic-model-config": {
-      "sourceSha256": "9a1509d357bc8941fa51545273de5758745db6a9010c274e2c833745b519d573",
+      "sourceSha256": "d490648d5f5a85b1951a5cfdc85b2da7c55014772b573fa6cbbb50704b25ecc4",
       "examples": [
         {
           "expectedCount": 0,

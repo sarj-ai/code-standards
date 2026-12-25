@@ -785,6 +785,43 @@ def test_reported_bound_has_no_rewrite(rule: PreferTypedSettingsField, declarati
     assert fix_source(path, source, rule_ids=["prefer-typed-settings-field"]) == source
 
 
+def test_a_rewrite_that_changes_the_schema_or_a_union_is_not_offered(
+    rule: PreferTypedSettingsField, subtests: pytest.Subtests
+) -> None:
+    header = (
+        "from typing import Annotated, Literal\nimport pydantic\nclass Request(pydantic.BaseModel):\n"
+        "    label: Annotated[str, pydantic.Field(description='label')]\n"
+    )
+    path = Path("app/models.py")
+    for declaration in (
+        "ratio: float = pydantic.Field(ge=0.0)",
+        "ratio: float = pydantic.Field(default=1.0, gt=0.0, le=2)",
+        "page: int = pydantic.Field(ge=False)",
+        "page: int | Literal[-1] = pydantic.Field(ge=0)",
+        "page: Annotated[int | Literal[-1], pydantic.Field(ge=0)]",
+        "page: Annotated[int | None, pydantic.Field(ge=0)]",
+        "page: int = pydantic.Field(ge=0, allow_inf_nan=False)",
+        "page: int = pydantic.Field(ge=0, max_digits=3)",
+    ):
+        with subtests.test(declaration):
+            source = f"{header}    {declaration}\n"
+            assert all(not item.fixes for item in rule.check(path, source))
+            assert fix_source(path, source, rule_ids=["prefer-typed-settings-field"]) == source
+    for declaration, fixed in (
+        (
+            "page: int | None = pydantic.Field(ge=0, le=9)",
+            "page: pydantic.NonNegativeInt | None = pydantic.Field(le=9)",
+        ),
+        (
+            "page: Annotated[int, pydantic.Field(ge=0)] | Literal[-1]",
+            "page: pydantic.NonNegativeInt | Literal[-1]",
+        ),
+    ):
+        with subtests.test(declaration):
+            source = f"{header}    {declaration}\n"
+            assert fix_source(path, source, rule_ids=["prefer-typed-settings-field"]) == f"{header}    {fixed}\n"
+
+
 def test_batch_bound_rewrites_keep_one_annotated_use(rule: PreferTypedSettingsField) -> None:
     source = (
         "from typing import Annotated as Metadata\n"
@@ -961,9 +998,8 @@ def test_function_numeric_domains_cover_duration_and_count_name_parts(name: str)
     assert not findings[0].fixes
 
 
-@pytest.mark.parametrize(
-    ("source", "expected"),
-    [
+def test_function_numeric_domains_preserve_explicit_contracts(subtests: pytest.Subtests) -> None:
+    for source, expected in [
         (
             "def _remaining_lifetime(api_key: ApiKey | None) -> int | None:\n    if api_key is None:\n        return 0\n    if api_key.scopes is None and api_key.expires_at is None:\n        return None\n    if api_key.scopes is not None and (not api_key.scopes or not api_key.scopes <= API_KEY_SCOPES):\n        return 0\n    return api_key_expiration_seconds(api_key.expires_at)\n",
             1,
@@ -993,10 +1029,9 @@ def test_function_numeric_domains_cover_duration_and_count_name_parts(name: str)
         ("def f(count_delta: int, offset: int, account: int) -> int:\n    return 0\n", 0),
         ("class Box:\n    def __len__(self) -> int:\n        return 0\n", 0),
         ("class Fake:\n    def __init__(self) -> None:\n        self.call_count: int = 0\n", 1),
-    ],
-)
-def test_function_numeric_domains_preserve_explicit_contracts(source: str, expected: int) -> None:
-    assert len(PreferTypedSettingsField().check(Path("app/service.py"), source)) == expected
+    ]:
+        with subtests.test(source=source, expected=expected):
+            assert len(PreferTypedSettingsField().check(Path("app/service.py"), source)) == expected
 
 
 @pytest.mark.parametrize(

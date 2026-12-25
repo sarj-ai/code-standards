@@ -81,11 +81,11 @@ class PreferFrozenDataclass(ProjectRule):
         rationale="A mutable record permits replacing one field after construction and invalidating its relationship to the other fields.",
         remediation="Set frozen=True on the dataclass and construct a replacement when its fields need to change.",
         category=RuleCategory.CORRECTNESS,
-        autofix=AutofixPolicy.SAFE,
+        autofix=AutofixPolicy.SUGGESTION,
         limitations=(
             "The warning checks plain module-level dataclasses with fields. It skips inheritance, custom initialization, known mutable containers and locks, tests, and generated code.",
             "Matching attribute stores or deletes on any receiver and reflective attribute access suppress the warning. Private classes use the declaring module for write checks. Public classes use the indexed first-party project.",
-            "Freezing protects field bindings. Fixes require a private class with eq=False, no slots, and a module without attribute stores or deletes.",
+            "Freezing protects field bindings. An edit is suggested for a private class with eq=False, no slots, and a module without attribute stores or deletes. It is not applied automatically, because a write in another file then raises FrozenInstanceError.",
         ),
         examples={
             "mutable-media-configuration": RuleExample(
@@ -95,7 +95,6 @@ class PreferFrozenDataclass(ProjectRule):
                 focus_path="media/__init__.py",
                 expected_count=1,
                 public=True,
-                fixed_files={"media/__init__.py": _FIXED_EXAMPLE},
             ),
             "frozen-media-configuration": RuleExample(
                 title="A frozen media configuration preserves its field bindings",
@@ -301,4 +300,4 @@ def _fixes(node: ast.ClassDef, decorator: ast.expr, context: PythonFileContext) 
         if value.end_lineno is None or value.end_col_offset is None:
             return ()
         edit = TextEdit(value.lineno, value.col_offset + 1, value.end_lineno, value.end_col_offset + 1, "True")
-    return (Fix("Freeze dataclass fields", AutofixPolicy.SAFE, python_source_hash(context.source), (edit,)),)
+    return (Fix("Freeze dataclass fields", AutofixPolicy.SUGGESTION, python_source_hash(context.source), (edit,)),)

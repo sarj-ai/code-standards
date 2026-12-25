@@ -17,6 +17,7 @@ from sarj_standards.libs.adoption.manifest import Manifest, as_table, load
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.linting import repository_process
 from sarj_standards.libs.linting.analysis import analyze as analyze_core
+from sarj_standards.libs.linting.bounded_query import run_bounded_query
 from sarj_standards.libs.linting.iac_guard_contracts import CONTRACT_PATH, CoreIAC
 from sarj_standards.libs.staged_git import isolated_environment
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
@@ -24,6 +25,7 @@ from sarj_standards.libs.typed_containers import is_object_list, is_object_mappi
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from datetime import timedelta
     from pathlib import Path
 
     from sarj_iac_lint.guard_contracts import GuardContract
@@ -781,25 +783,23 @@ def _adopted(root: Path, source: str = _ORIGINAL, *, others: Mapping[str, str] |
     _commit(root, "Adopt guard contracts")
 
 
-def _slow_git(monkeypatch: pytest.MonkeyPatch, *, slow_reads: int) -> None:
-    run = subprocess.run
+def _slow_git(monkeypatch: pytest.MonkeyPatch, *, slow_reads: int, stopped_after: float = 10) -> None:
     remaining = iter(range(slow_reads))
 
     def starved(
-        command: Sequence[str],
+        argv: Sequence[str],
         *,
-        env: dict[str, str],
-        timeout: float,
-        input: bytes | None,  # ruff: ignore[builtin-parameter-shadowing] -- mirrors the subprocess.run keyword.
-        capture_output: bool,
-        check: bool,
+        environment: Mapping[str, str],
+        stdin: bytes | None,
+        limit: timedelta,
+        wall_limit: timedelta,
     ) -> subprocess.CompletedProcess[bytes]:
-        if "log" in command and next(remaining, None) is not None:
-            raise subprocess.TimeoutExpired(command, timeout)
-        return run(command, env=env, timeout=timeout, input=input, capture_output=capture_output, check=check)
+        if "log" in argv and next(remaining, None) is not None:
+            raise subprocess.TimeoutExpired(argv, stopped_after)
+        return run_bounded_query(argv, environment=environment, stdin=stdin, limit=limit, wall_limit=wall_limit)
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- only an intercepted process call reproduces a Git timeout without waiting for it.
-        "sarj_standards.libs.linting.iac_guard_contracts.subprocess.run", starved
+        "sarj_standards.libs.linting.iac_guard_contracts.run_bounded_query", starved
     )
 
 
@@ -813,6 +813,14 @@ def test_one_slow_git_read_does_not_fail_the_analysis(tmp_path: Path, monkeypatc
 def test_git_that_stays_slow_still_fails_closed(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _adopted(tmp_path)
     _slow_git(monkeypatch, slow_reads=2)
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        CoreIAC(tmp_path).prepare()
+
+
+def test_git_that_waited_long_for_a_cpu_is_not_tried_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    _adopted(tmp_path)
+    _slow_git(monkeypatch, slow_reads=1, stopped_after=25)
 
     with pytest.raises(subprocess.TimeoutExpired):
         CoreIAC(tmp_path).prepare()

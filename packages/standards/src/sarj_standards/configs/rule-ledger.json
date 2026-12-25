@@ -619,6 +619,7 @@
       "no-fat-try-blocks",
       "no-first-party-module-mock",
       "no-flake-masking",
+      "no-form-get-values-in-render",
       "no-frontend-comments",
       "no-generic-json-parser",
       "no-generic-single-export-module",

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -264,6 +265,140 @@ def test_a_launcher_that_fails_for_another_reason_keeps_its_own_error(repository
     assert messages
     assert all("not trusted" in message and "not installed" not in message for message in messages)
     assert report.exit_code == 2
+
+
+def _install_mise_without_tools(repository: Path, *shims: str) -> None:
+    mise = repository.parent / "bin/mise"
+    _write_program(mise, 'print("2026.10.11 linux-x64 (2026-10-15)")\nraise SystemExit("where" in sys.argv)\n')
+    data = repository.parent / "mise"
+    (data / "installs").mkdir(parents=True)
+    (data / "shims").mkdir()
+    for shim in shims:
+        (data / "shims" / shim).symlink_to(mise)
+
+
+def _write_program(path: Path, body: str) -> None:
+    path.write_text(f"#!{sys.executable}\nimport sys\n{body}", encoding="utf-8")
+    path.chmod(0o755)
+
+
+def test_a_mise_shim_without_the_pinned_version_counts_as_not_installed(
+    repository: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _install_mise_without_tools(repository, "hadolint")
+    monkeypatch.setenv("PATH", f"{repository.parent / 'mise/shims'}{os.pathsep}{repository.parent / 'bin'}")
+    path = _add(repository, "Dockerfile", "FROM scratch\n")
+
+    assert _missing(repository, path) == {"hadolint"}
+
+    report = Standards(repository).analyze([path], external=True, trust=TrustMode.TRUSTED)
+    messages = [issue.message for issue in report.issues if issue.source == "hadolint"]
+    assert messages == [f"hadolint {TOOLS['hadolint'].version} is missing; run `code-standards setup --tools-only`"]
+    assert report.exit_code == 2
+
+
+@pytest.mark.parametrize("has_mise", [True, False])
+def test_another_version_of_a_pinned_tool_counts_as_not_installed(repository: Path, *, has_mise: bool) -> None:
+    if has_mise:
+        _install_mise_without_tools(repository)
+    _write_program(repository.parent / "bin/hadolint", _OTHER_VERSION)
+    path = _add(repository, "Dockerfile", "FROM scratch\n")
+
+    assert _missing(repository, path) == {"hadolint"}
+
+    report = Standards(repository).analyze([path], external=True, trust=TrustMode.TRUSTED)
+    messages = [issue.message for issue in report.issues if issue.source == "hadolint"]
+    found = f"hadolint 2.15.1 is installed; exact version {TOOLS['hadolint'].version} is required"
+    assert messages == [f"{found}; run `code-standards setup --tools-only`"]
+    assert report.exit_code == 2
+
+
+_KILLED = "import os, signal\nos.kill(os.getpid(), signal.SIGKILL)\n"
+_OTHER_VERSION = 'print("Haskell Dockerfile Linter 2.15.1")\n'
+
+
+@pytest.mark.parametrize("other", [_KILLED, "raise SystemExit(137)\n"], ids=["killed", "child-killed"])
+def test_a_version_query_without_an_answer_does_not_count_as_not_installed(repository: Path, other: str) -> None:
+    _write_program(repository.parent / "bin/hadolint", other)
+
+    assert _missing(repository, _add(repository, "Dockerfile", "FROM scratch\n")) == set()
+
+
+def _tools_only_with_its_own_python(
+    repository: Path, path: str, monkeypatch: pytest.MonkeyPatch
+) -> subprocess.CompletedProcess[str]:
+    monkeypatch.setenv("PYTHONPATH", os.pathsep.join(sys.path))
+    python = repository.parent / "venv/python"
+    python.parent.mkdir(exist_ok=True)
+    python.symlink_to(sys.executable)
+    program = "import sys\nfrom sarj_standards.cli.main import main\nraise SystemExit(main(sys.argv[1:]))\n"
+    arguments = ("--root", str(repository), "check", "--trust-repository-code", "--tools-only", path)
+    return subprocess.run(
+        (str(python), "-c", program, *arguments),
+        cwd=repository,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+@pytest.mark.parametrize(
+    ("on_path", "status"),
+    [pytest.param(_KILLED, 0, id="unanswered"), pytest.param(_OTHER_VERSION, 69, id="other-version")],
+)
+def test_an_unanswered_query_outweighs_another_version(
+    repository: Path, monkeypatch: pytest.MonkeyPatch, on_path: str, status: int
+) -> None:
+    (repository.parent / "venv").mkdir()
+    _write_program(repository.parent / "venv/hadolint", _OTHER_VERSION)
+    _write_program(repository.parent / "bin/hadolint", on_path)
+
+    result = _tools_only_with_its_own_python(repository, _add(repository, "Dockerfile", "FROM scratch\n"), monkeypatch)
+
+    assert (result.returncode, "hadolint" in result.stderr) == (status, status == 69), result.stderr
+
+
+def test_a_killed_mise_does_not_count_as_not_installed(repository: Path) -> None:
+    _write_program(repository.parent / "bin/hadolint", _OTHER_VERSION)
+    _write_program(repository.parent / "bin/mise", _KILLED)
+
+    assert _missing(repository, _add(repository, "Dockerfile", "FROM scratch\n")) == set()
+
+
+@pytest.mark.parametrize(
+    ("answer", "missing"),
+    [
+        pytest.param(f"print('version: {TOOLS['shellcheck'].version}')", "shfmt", id="pinned"),
+        pytest.param("import os; os.kill(os.getpid(), 9)", "shfmt", id="killed"),
+        pytest.param("raise SystemExit(137)", "shfmt", id="child-killed"),
+        pytest.param("print('version: 0.11.0')", "shellcheck, shfmt", id="other-version"),
+        pytest.param("raise SystemExit(1)", "shellcheck, shfmt", id="shim-without-a-version"),
+    ],
+)
+def test_a_shell_file_needs_the_shellcheck_that_the_check_starts_by_name(
+    repository: Path, monkeypatch: pytest.MonkeyPatch, answer: str, missing: str
+) -> None:
+    _install_mise_without_tools(repository)
+    shim = repository.parent / "mise/shims/shellcheck"
+    _write_program(
+        repository.parent / "bin/mise",
+        f"if sys.argv[0].endswith('/shims/shellcheck'):\n    {answer}\nelse:\n    raise SystemExit(1)\n",
+    )
+    shim.symlink_to(repository.parent / "bin/mise")
+    monkeypatch.setenv("PATH", f"{shim.parent}{os.pathsep}{repository.parent / 'bin'}")
+
+    result = _tools_only_with_its_own_python(
+        repository, _add(repository, "run.sh", "#!/bin/bash\necho hi\n"), monkeypatch
+    )
+
+    assert f"missing on this machine: {missing}\n" in result.stderr
+
+
+def test_the_pinned_version_on_the_path_is_enough(repository: Path) -> None:
+    version = TOOLS["hadolint"].version
+    _write_program(repository.parent / "bin/hadolint", f'print("Haskell Dockerfile Linter {version}")\n')
+
+    assert _missing(repository, _add(repository, "Dockerfile", "FROM scratch\n")) == set()
 
 
 def test_the_command_lists_each_missing_tool_once_and_judges_nothing(

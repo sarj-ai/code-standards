@@ -100,7 +100,7 @@ class PreferSharedNonemptyStr(ProjectRule):
             "Fields with another string constraint (max_length, pattern, strip_whitespace, strict), other Annotated metadata such as a BeforeValidator, a named alias annotation, or a field_validator for the same field are left alone, since they need a different alias or already check blank text. Identifier names (an id token), credential names that prefer-secret-field-type reports (token, secret, password), and names that match a project type alias or NewType in snake case (phone_number for PhoneNumber) are left to the nominal-type rules.",
             "The shared alias is found by structure, not by name: the message names a public module-level alias equal to Annotated[str, StringConstraints(min_length=1)] or Annotated[str, Field(min_length=1)] that the reporting file may import, from its own distribution or one it declares as a dependency, preferring a dependency. Aliases in scripts, tests, test support or __main__ modules are never named; with none eligible, the message asks to declare one.",
             "Function parameters and module-level aliases are not checked; duplicate alias definitions are no-duplicate-type-alias's concern.",
-            "The safe autofix annotates with the named alias and removes only min_length=1, which keeps validation and the JSON schema. It is offered only when the module already binds that alias: imported from its defining module, or defined earlier in the same module. Otherwise the finding has no fix.",
+            "The safe autofix annotates with the named alias and removes only min_length=1, which keeps validation and the JSON schema. It is offered only when the module already binds that alias: imported from its defining module, or defined earlier in the same module. Otherwise the finding has no fix. Annotated[str | None, Field(min_length=1)] with no other metadata has none either. An alias declared with a type statement also has none, because Pydantic writes it to $defs and so changes the JSON schema.",
         ),
         examples={
             "one-off-min-length": RuleExample(
@@ -295,7 +295,11 @@ def _message(alias: AliasDefinition | None) -> str:
 def _alias_fix(
     alias: AliasDefinition | None, rewrite: ConstraintRewrite, field: ast.AnnAssign, facts: AnnotationOrigins
 ) -> tuple[Fix, ...]:
-    if alias is None or (bound_name := _bound_alias_name(alias, field, facts)) is None:
+    if (
+        alias is None
+        or isinstance(alias.node, ast.TypeAlias)
+        or (bound_name := _bound_alias_name(alias, field, facts)) is None
+    ):
         return ()
     return constraint_fix(rewrite, bound_name, field, facts.context, f"Use {bound_name}")
 
