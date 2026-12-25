@@ -29,11 +29,24 @@ def missing_typing_import(symbol: str, context: PythonFileContext, *, before_lin
     return _missing_import(_TYPING_MODULE, symbol, context, before_line=before_line)
 
 
+def missing_from_import(module: str, symbol: str, context: PythonFileContext, *, before_line: int) -> TextEdit | None:
+    if context.tree is None or _name_taken(symbol, context):
+        return None
+    existing = _from_import(module, context.tree)
+    return _extended_import(existing, symbol, context) if existing and existing.lineno < before_line else None
+
+
 def _missing_import(module: str, symbol: str, context: PythonFileContext, *, before_line: int) -> TextEdit | None:
     tree = context.tree
     if tree is None or _name_taken(symbol, context):
         return None
-    existing = next(
+    if (existing := _from_import(module, tree)) is not None:
+        return _extended_import(existing, symbol, context) if existing.lineno < before_line else None
+    return _new_import(module, symbol, tree.body, context)
+
+
+def _from_import(module: str, tree: ast.Module) -> ast.ImportFrom | None:
+    return next(
         (
             statement
             for statement in tree.body
@@ -41,9 +54,6 @@ def _missing_import(module: str, symbol: str, context: PythonFileContext, *, bef
         ),
         None,
     )
-    if existing is not None:
-        return _extended_import(existing, symbol, context) if existing.lineno < before_line else None
-    return _new_import(module, symbol, tree.body, context)
 
 
 def _name_taken(symbol: str, context: PythonFileContext) -> bool:

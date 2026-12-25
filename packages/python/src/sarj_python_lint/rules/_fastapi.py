@@ -47,6 +47,7 @@ _STATUS_MEMBER = re.compile(r"HTTP_(\d{3})_[A-Z0-9_]+")
 _DEPENDENCY_MARKERS = frozenset({"Depends", "Security"})
 _CONSTRUCTOR_SOURCES = frozenset({"fastapi", "fastapi.applications", "fastapi.routing"})
 _MAX_IMPORTED_MODULE_BYTES = 500_000
+_PATH_PARAMETER = re.compile(r"\{([A-Za-z_][A-Za-z0-9_]*)(?::[^}]+)?\}")
 _MAX_IMPORT_HOPS = 8
 _MAX_PATH_ANCESTORS = 32
 
@@ -852,6 +853,10 @@ class FastapiIndex:
 
     def is_http_exception(self, node: ast.expr) -> bool:
         return self.canonical(node) == "HTTPException"
+
+
+def path_parameters(path: str) -> set[str]:
+    return set(_PATH_PARAMETER.findall(path))
 
 
 def route_path_expression(decorator: ast.Call) -> ast.expr | None:
