@@ -7,7 +7,17 @@ from typing import TYPE_CHECKING, Final
 from sarj_standards.libs.adoption import manifest, packagemanager
 from sarj_standards.libs.adoption.lifecycle import TYPESCRIPT_CAPABILITY
 
-from . import devops_source, embedded_shell, external, oxfmt, oxlint, runner, security_tools, shell_format
+from . import (
+    devops_source,
+    embedded_shell,
+    external,
+    oxfmt,
+    oxlint,
+    runner,
+    security_tools,
+    shell_format,
+    terraform_inputs,
+)
 from .devops_tools import NativeToolMissingError, checked_tool
 from .guard_history import undownloaded_history
 from .policy import Policy
@@ -141,7 +151,7 @@ def _is_absent(name: str, root: Path, *, version: str | None) -> bool:
 def _uninitialized_terraform(root: Path, grouped: GroupedPaths) -> Iterator[MissingTool]:
     sources = devops_source.select_sources(root, tuple(dict.fromkeys((*grouped.text, *grouped.iac))))
     for project in sorted({path.parent for path in sources.terraform}):
-        if not (project / ".terraform").exists() and devops_source.lacks_terraform_inputs(root, project):
+        if terraform_inputs.may_lack_installed_inputs(project) and devops_source.lacks_terraform_inputs(root, project):
             place = _relative(project, root)
             setup = f"terraform -chdir={shlex.quote(str(project))} init -backend=false"
             yield MissingTool("Terraform providers and modules", f"in {place}", setup)

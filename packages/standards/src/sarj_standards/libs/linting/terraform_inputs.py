@@ -23,6 +23,8 @@ _FILE_FUNCTION: Final = re.compile(
 _LOCAL_SOURCE: Final = re.compile(r"""(?m)^\s*"?source"?\s*[=:]\s*"(\.\.?/[^"]*)\"""")
 _LOCALS_BLOCK: Final = re.compile(r"(?m)^locals\s*\{[ \t]*$")
 _LOCAL_REFERENCE: Final = re.compile(r"local\.([A-Za-z_][A-Za-z0-9_-]*)")
+_MODULE_CALL: Final = re.compile(r"""(?m)^[ \t]*module\s+"([^"\s]+)"\s*\{""")
+_LOCKED_PROVIDER: Final = re.compile(r"""(?m)^provider\s+"([^"\s]+)"\s*\{\s*version\s*=\s*"([^"\s]+)\"""")
 _MAX_FILES: Final = 20_000
 _MAX_DEPTH: Final = 8
 _SOURCE_SUFFIXES: Final = (".tf", ".tf.json")
@@ -92,7 +94,7 @@ def project_inputs(root: Path, project: Path) -> tuple[str, ...]:
     state = project / ".terraform"
     inputs.record_tree(state, sized=state / "providers")
     inputs.record_tree(project / ".tflint.d")
-    pending = [project, *_installed_modules(project, state)]
+    pending = [project, *_module_directories(project, state).values()]
     while pending:
         directory = Path(os.path.normpath(pending.pop()))
         if directory in inputs.modules:
@@ -110,6 +112,30 @@ def project_inputs(root: Path, project: Path) -> tuple[str, ...]:
     return tuple(f"terraform-input={name}:{identity}" for name, identity in sorted(inputs.files.items()))
 
 
+def may_lack_installed_inputs(project: Path) -> bool:
+    state = project / ".terraform"
+    if not state.exists():
+        return True
+    try:
+        lock = (project / ".terraform.lock.hcl").read_text(encoding="utf-8")
+        modules = _module_directories(project, state) or {"": project}
+        calls = {directory: _module_calls(directory) for directory in set(modules.values())}
+    except OSError, ValueError:
+        return True
+    called = {f"{key}.{name}".removeprefix(".") for key, directory in modules.items() for name in calls[directory]}
+    return not called <= modules.keys() or any(
+        not Path(state, "providers", locked[1], locked[2]).is_dir() for locked in _LOCKED_PROVIDER.finditer(lock)
+    )
+
+
+def _module_calls(directory: Path) -> frozenset[str]:
+    return frozenset(
+        call[1]
+        for source in directory.glob("*.tf")
+        for call in _MODULE_CALL.finditer(source.read_text(encoding="utf-8"))
+    )
+
+
 def tflint_plugin_inputs() -> Iterator[str]:
     configured = os.environ.get("TFLINT_PLUGIN_DIR")  # ruff: ignore[banned-api] -- TFLint reads its plugin directory from here.
     directory = Path(configured) if configured else Path.home() / ".tflint.d" / "plugins"
@@ -120,22 +146,23 @@ def tflint_plugin_inputs() -> Iterator[str]:
         yield f"tflint-plugin={path}:{executable_identity(path)}"
 
 
-def _installed_modules(project: Path, state: Path) -> list[Path]:
+def _module_directories(project: Path, state: Path) -> dict[str, Path]:
     manifest = state / "modules" / "modules.json"
     if not manifest.is_file():
-        return []
+        return {}
     payload = parse_unique_json(manifest.read_text(encoding="utf-8"))
     modules = payload.get("Modules") if isinstance(payload, dict) else None
     if not isinstance(modules, list):
         msg = "Terraform module manifest has no module list"
         raise UnknownInputsError(msg)
-    directories: list[Path] = []
+    directories: dict[str, Path] = {}
     for module in modules:
+        key = module.get("Key") if isinstance(module, dict) else None
         directory = module.get("Dir") if isinstance(module, dict) else None
-        if not isinstance(directory, str):
-            msg = "Terraform module manifest entry has no directory"
+        if not isinstance(key, str) or not isinstance(directory, str):
+            msg = "Terraform module manifest entry has no key or directory"
             raise UnknownInputsError(msg)
-        directories.append(project / directory)
+        directories[key] = project / directory
     return directories
 
 
