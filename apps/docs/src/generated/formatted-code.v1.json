@@ -30963,6 +30963,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-single-arm-class-match": {
+      "sourceSha256": "8516aee82e7c54d4f34597fc8e0a68540155268c424d02061bd1a57ed9fe9ded",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "dispatcher.py",
+              "source": "from app.adapters import FallbackAdapter, wire_marker\n\n\ndef attach(adapter: object) -> None:\n    if isinstance(adapter, FallbackAdapter):\n        wire_marker(adapter)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "dispatcher.py",
+          "id": "plain-isinstance-if",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A direct `isinstance` check"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "dispatcher.py",
+              "source": "from app.adapters import FallbackAdapter, wire_marker\n\n\ndef attach(adapter: object) -> None:\n    match adapter:\n        case FallbackAdapter():\n            wire_marker(adapter)\n        case _:\n            pass\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "dispatcher.py",
+          "id": "single-arm-wildcard-match",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A single class arm followed by `case _: pass`"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-singleton-store-call-in-loop": {
       "sourceSha256": "47bae2078a9d4d6a0df8c94cab1e14bae2aba41a9baf48c46a2b5e4970eb7f66",
       "examples": [

@@ -287,6 +287,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-session-advisory-lock-on-pooled-connection": RulePrefilter("prod", ((True, ("advisory_lock",)),)),
         "no-shallow-container-type-guard": RulePrefilter(None, ((False, ("TypeGuard", "TypeIs")),)),
         "no-shared-mutable-default": RulePrefilter(None, ((False, ("def", "async", "lambda")),)),
+        "no-single-arm-class-match": RulePrefilter(None, ((False, ("match",)),)),
         "no-singleton-store-call-in-loop": RulePrefilter("prod"),
         "no-slash-collection-root-under-prefix": RulePrefilter(
             None, ((False, ("FastAPI", "APIRouter")), (False, ("@",)), (False, ("/",)))

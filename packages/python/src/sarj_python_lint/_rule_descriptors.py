@@ -33,6 +33,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-single-arm-class-match"),
+        module="sarj_python_lint.rules.no_single_arm_class_match",
+        class_name="NoSingleArmClassMatch",
+        code="SARJ808",
+        description="Use `if isinstance(...)` instead of a single-arm class `match` with no fallback.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("pytest-large-table-as-cases"),
         module="sarj_python_lint.rules.pytest_large_table_as_cases",
         class_name="PytestLargeTableAsCases",

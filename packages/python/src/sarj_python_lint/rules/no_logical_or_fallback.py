@@ -667,15 +667,12 @@ class _CandidateCollector:
     def _walk_boolop(
         self, expr: ast.BoolOp, ctx: _WalkContext, narrowed: frozenset[_ExprKey], flags: _ExprFlags
     ) -> None:
-        match expr.op:
-            case ast.And():
-                cur = narrowed
-                for val in expr.values:
-                    self._walk_expr(val, ctx, cur, _PREDICATE_EXPR)
-                    cur |= _test_not_none_keys(val)
-                return
-            case _:
-                pass
+        if isinstance(expr.op, ast.And):
+            cur = narrowed
+            for val in expr.values:
+                self._walk_expr(val, ctx, cur, _PREDICATE_EXPR)
+                cur |= _test_not_none_keys(val)
+            return
         if (
             not flags.in_predicate
             and not flags.in_or
