@@ -30,7 +30,7 @@ _VERSION: Final = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][
 _QUEUE_FULL_EXIT: Final = 75
 _MISSING_TOOLS_EXIT: Final = 69
 _SIGNAL_EXIT_BASE: Final = 128
-_KILLED_EXITS: Final = frozenset({137, 143})
+_KILLED_EXITS: Final = frozenset({134, 137, 139, 143})
 _TOOLS_ONLY: Final = "--tools-only"
 _TOOL_CHECK_STOP_SECONDS: Final = 2
 _CACHE_SCHEMA: Final = 1
@@ -203,26 +203,12 @@ class _SignalRelay:
             self._waiting.append(number)
             return
         self.sent.add(number)
-        if number not in {signal.SIGINT, signal.SIGQUIT} or not _in_terminal_foreground():
-            self._process.send_signal(number)
+        self._process.send_signal(number)
 
     def attach(self, process: subprocess.Popen[bytes]) -> None:
         self._process = process
         for number in self._waiting:
             self(number, None)
-
-
-def _in_terminal_foreground() -> bool:
-    try:
-        terminal = os.open("/dev/tty", os.O_RDONLY | os.O_NOCTTY)
-    except OSError:
-        return False
-    try:
-        return os.tcgetpgrp(terminal) == os.getpgrp()
-    except OSError:
-        return False
-    finally:
-        os.close(terminal)
 
 
 def supervise(exact_command: Sequence[str], environment: Mapping[str, str]) -> NoReturn:
@@ -242,10 +228,10 @@ def supervise(exact_command: Sequence[str], environment: Mapping[str, str]) -> N
         raise SystemExit(status)
     ended_by = -status if status < 0 else status - _SIGNAL_EXIT_BASE
     if ended_by not in relay.sent:
+        cause = "Often the machine ran out of memory. " if ended_by in {signal.SIGKILL, signal.SIGTERM} else ""
         sys.stderr.write(
             f"Not checked: the check was killed by {signal.Signals(ended_by).name} before it finished, so your code was "
-            "not judged and the output above is incomplete. Often the machine ran out of memory. "
-            "Run the same command again.\n"
+            f"not judged and the output above is incomplete. {cause}Run the same command again.\n"
         )
         raise SystemExit(_SIGNAL_EXIT_BASE + ended_by)
     if status >= 0:

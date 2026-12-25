@@ -1037,28 +1037,33 @@ def reporting_environment(tmp_path: Path, environment: dict[str, str]) -> dict[s
     return environment
 
 
-@pytest.mark.parametrize("number", [signal.SIGKILL, signal.SIGTERM, signal.SIGSEGV])
+@pytest.mark.parametrize("name", ["SIGKILL", "SIGTERM", "SIGSEGV"])
 def test_a_killed_check_says_the_code_was_not_judged(
-    tmp_path: Path, reporting_environment: dict[str, str], number: signal.Signals
+    tmp_path: Path, reporting_environment: dict[str, str], name: str
 ) -> None:
+    number = signal.Signals[name]
     first, second = tmp_path / "first", tmp_path / "second"
     with _launch(first, reporting_environment) as process:
         _started(first)
         os.kill(_check_pid(first), number)
         _, stderr = process.communicate(timeout=10)
         assert process.returncode == 128 + number
-        assert f"Not checked: the check was killed by {number.name}" in stderr
+        assert f"Not checked: the check was killed by {name}" in stderr
         assert "your code was not judged" in stderr
+        assert ("ran out of memory" in stderr) is (name != "SIGSEGV")
         with _launch(second, reporting_environment):
             _started(second)
 
 
-def test_a_check_that_reports_its_own_kill_is_not_judged_either(tmp_path: Path, environment: dict[str, str]) -> None:
-    (tmp_path / "uvx").write_text("#!/bin/sh\nexit 137\n", encoding="utf-8")
+@pytest.mark.parametrize("status", [134, 137, 139, 143])
+def test_a_check_that_reports_its_own_kill_is_not_judged_either(
+    tmp_path: Path, environment: dict[str, str], status: int
+) -> None:
+    (tmp_path / "uvx").write_text(f"#!/bin/sh\nexit {status}\n", encoding="utf-8")
     with _launch(tmp_path / "work", environment) as process:
         _, stderr = process.communicate(timeout=10)
 
-    assert process.returncode == 137
+    assert process.returncode == status
     assert "Not checked" in stderr
 
 
@@ -1087,10 +1092,11 @@ def test_a_caller_that_ignores_child_exits_still_gets_the_real_answer(
     assert completed.returncode == 1
 
 
-@pytest.mark.parametrize("number", [signal.SIGHUP, signal.SIGQUIT, signal.SIGTERM])
+@pytest.mark.parametrize("name", ["SIGHUP", "SIGQUIT", "SIGTERM"])
 def test_stopping_the_launcher_stops_the_check(
-    tmp_path: Path, reporting_environment: dict[str, str], number: signal.Signals
+    tmp_path: Path, reporting_environment: dict[str, str], name: str
 ) -> None:
+    number = signal.Signals[name]
     root = tmp_path / "work"
     with _launch(root, reporting_environment) as process:
         _started(root)
@@ -1116,3 +1122,32 @@ def test_an_interrupted_launcher_interrupts_the_check(tmp_path: Path, reporting_
     assert "Not checked" not in stderr
     with pytest.raises(ProcessLookupError):
         os.kill(check, 0)
+
+
+def test_an_interrupt_in_a_terminal_reaches_the_check(tmp_path: Path, reporting_environment: dict[str, str]) -> None:
+    import pty  # ruff: ignore[import-outside-top-level] -- POSIX terminal only.
+
+    root = tmp_path / "work"
+    root.mkdir()
+    (root / ".sarj-standards.toml").write_text('schema = 4\nbundle = "9.8.7"\n', encoding="utf-8")
+    launcher = (
+        f"import os; os.chdir({str(root)!r}); "
+        "import sarj_standards_bootstrap as b; raise SystemExit(b.main(('check',)))"
+    )
+    pid, terminal = pty.fork()
+    if pid == 0:
+        os.execve(  # ruff: ignore[start-process-with-no-shell] -- the forked child owns the terminal; fixed argv.
+            sys.executable, [sys.executable, "-c", launcher], reporting_environment
+        )
+    _started(root)
+    os.kill(pid, signal.SIGINT)
+    deadline = time.monotonic() + 10
+    while (ended := os.waitpid(pid, os.WNOHANG)) == (0, 0) and time.monotonic() < deadline:
+        time.sleep(0.01)
+    (root / "release").touch()
+    os.close(terminal)
+
+    assert ended[0] == pid
+    assert os.waitstatus_to_exitcode(ended[1]) in {-signal.SIGINT, 130}
+    with pytest.raises(ProcessLookupError):
+        os.kill(_check_pid(root), 0)
