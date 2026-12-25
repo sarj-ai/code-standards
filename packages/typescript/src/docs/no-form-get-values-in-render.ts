@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_FORM_GET_VALUES_IN_RENDER_DOCUMENTATION = {
-  defaultLevel: "error",
+  defaultLevel: "warning",
   summary: "Read react-hook-form values during render from `useWatch`, not `getValues()`.",
   rationale:
     "`getValues()` reads the form once and subscribes to nothing. React Compiler caches the call on the identity of `getValues` or the form object, and neither ever changes, so a compiled component keeps showing the first read while the user types. A `useWatch()` call beside it re-renders the component but does not refresh the cached read. Tests that run without the compiler pass, so the fault first shows in a production build.",

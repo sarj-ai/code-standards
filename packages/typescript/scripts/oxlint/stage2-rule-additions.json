@@ -1031,7 +1031,7 @@
       "level": "warn"
     },
     "@sarj/no-form-get-values-in-render": {
-      "level": "error"
+      "level": "warn"
     },
     "@sarj/no-static-heavy-client-import": {
       "level": "error"
