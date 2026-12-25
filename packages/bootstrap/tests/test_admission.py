@@ -1124,9 +1124,33 @@ def test_an_interrupted_launcher_interrupts_the_check(tmp_path: Path, reporting_
         os.kill(check, 0)
 
 
-def test_an_interrupt_in_a_terminal_reaches_the_check(tmp_path: Path, reporting_environment: dict[str, str]) -> None:
+_PRINTS_A_LONG_TRACEBACK = """\
+import sys
+def report(*_):
+    sys.stderr.write('x' * 5000)
+sys.excepthook = report
+"""
+
+
+def _read_until_closed(terminal: int, *, deadline: float) -> bytes:
+    output = b""
+    while select.select([terminal], [], [], max(0, deadline - time.monotonic()))[0]:
+        try:
+            part = os.read(terminal, 4096)
+        except OSError:
+            break
+        if not part:
+            break
+        output += part
+    return output
+
+
+def test_an_interrupt_in_a_terminal_reaches_the_check(tmp_path: Path, environment: dict[str, str]) -> None:
     import pty  # ruff: ignore[import-outside-top-level] -- POSIX terminal only.
 
+    (tmp_path / "uvx").write_text(
+        f"#!{sys.executable}\n{_REPORTS_ITS_PID}{_PRINTS_A_LONG_TRACEBACK}{PROBE}", encoding="utf-8"
+    )
     root = tmp_path / "work"
     root.mkdir()
     (root / ".sarj-standards.toml").write_text('schema = 4\nbundle = "9.8.7"\n', encoding="utf-8")
@@ -1137,17 +1161,19 @@ def test_an_interrupt_in_a_terminal_reaches_the_check(tmp_path: Path, reporting_
     pid, terminal = pty.fork()
     if pid == 0:
         os.execve(  # ruff: ignore[start-process-with-no-shell] -- the forked child owns the terminal; fixed argv.
-            sys.executable, [sys.executable, "-c", launcher], reporting_environment
+            sys.executable, [sys.executable, "-c", launcher], environment
         )
     _started(root)
     os.kill(pid, signal.SIGINT)
     deadline = time.monotonic() + 10
+    output = _read_until_closed(terminal, deadline=deadline)
     while (ended := os.waitpid(pid, os.WNOHANG)) == (0, 0) and time.monotonic() < deadline:
         time.sleep(0.01)
     (root / "release").touch()
     os.close(terminal)
 
     assert ended[0] == pid
+    assert output.count(b"x") == 5000
     assert os.waitstatus_to_exitcode(ended[1]) in {-signal.SIGINT, 130}
     with pytest.raises(ProcessLookupError):
         os.kill(_check_pid(root), 0)

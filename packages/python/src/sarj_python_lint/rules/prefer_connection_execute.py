@@ -122,10 +122,11 @@ class PreferConnectionExecute(Rule):
             ),
             (
                 "Safe autofix removes the cursor item, or replaces an only-item block by its statement one level "
-                "out, and rewrites the receiver. It is withheld when the header cannot be rebuilt from its items "
-                "(a comment, a line continuation between items, parentheses around a kept item), and for an only "
-                "item when a comment sits in or directly below the block or a continuation line is indented less "
-                "than the block."
+                "out, and rewrites the receiver. It is withheld when the header cannot be rebuilt from its items, such as "
+                "a comment, a line continuation between items or parentheses around a kept item, and for an only "
+                "item when the header spans lines or holds the statement, a comment sits in or directly below the "
+                "block, or a continuation line is indented less than the block. Of two reportable blocks nested "
+                "in each other with the same cursor name, the inner one is reported once the outer one is fixed."
             ),
         ),
         examples={

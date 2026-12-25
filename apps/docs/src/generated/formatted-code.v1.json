@@ -4934,7 +4934,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:merge-converging-adjacent-guards": {
-      "sourceSha256": "092dde7587745cf04625997ce6f7e7be4962bf32fafb5ae1acdfddc3a0486846",
+      "sourceSha256": "371ffd22e2b42cca91802ebd8c553cc57a5cb1dae34288bc96113ba7901638a4",
       "examples": [
         {
           "expectedCount": 0,
@@ -24636,8 +24636,23 @@
       "optionsSchemaSource": null
     },
     "python:no-discarded-validation-result": {
-      "sourceSha256": "5f04d95cfb8cc380472266dc45ce7e310cd3d614eef214fa2094bae501932aba",
+      "sourceSha256": "d2f5c2fe084da79d5e04f0b11a16b17e76f72b2b23f5bc46d502f194681debee",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/webhook.py",
+              "source": "def signature_matches(body: bytes, signature: bytes) -> bool:\n    return body == signature\n\n\ndef accept(body: bytes, signature: bytes) -> bytes:\n    if not signature_matches(body, signature):\n        raise PermissionError(\"bad signature\")\n    return body\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/webhook.py",
+          "id": "checked-flag",
+          "outcome": "accept",
+          "scenarioId": "flag",
+          "title": "Act on the returned validity flag"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -24667,6 +24682,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A checked replacement is constructed and discarded"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/webhook.py",
+              "source": "def signature_matches(body: bytes, signature: bytes) -> bool:\n    return body == signature\n\n\ndef accept(body: bytes, signature: bytes) -> bytes:\n    signature_matches(body, signature)\n    return body\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/webhook.py",
+          "id": "discarded-flag",
+          "outcome": "reject",
+          "scenarioId": "flag",
+          "title": "A returned validity flag is ignored"
         }
       ],
       "optionsSchemaSource": null
@@ -34236,7 +34266,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-connection-execute": {
-      "sourceSha256": "7275c156739a9dcfa98401ae4446d525e4dc6c0e7f4a91c52906a2c832874870",
+      "sourceSha256": "a8ef7666253df85130389b7e9a78e498f42e628a3ba382dd75b8759c8090c4f9",
       "examples": [
         {
           "expectedCount": 1,
@@ -40795,7 +40825,7 @@
       "optionsSchemaSource": null
     },
     "python:redundant-module-docstring": {
-      "sourceSha256": "a2ad3457d4950facccb12819a4f13a853fb7e7fdbc5390e3e2c970597cdcd9a3",
+      "sourceSha256": "99ab484fe3e6d622811037268d7f087950230127ffc8a82a1da70d3ef6530346",
       "examples": [
         {
           "expectedCount": 0,
@@ -40820,12 +40850,7 @@
               "source": "\"\"\"Service entry points.\n\nCoordinates requests.\n\"\"\"\n\nVALUE = 1\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "app/service.py",
-              "source": "VALUE = 1\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "app/service.py",
           "id": "module-prose",
           "outcome": "reject",

@@ -41,6 +41,7 @@ _AUTHORED_EXAMPLES = tuple(
 
 _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("no-invalid-pydantic-bypass", "unchecked-mapping-payloads"): Severity.WARNING,
+    ("no-discarded-validation-result", "discarded-flag"): Severity.WARNING,
     ("prefer-module-level-constant", "pattern-looked-up-in-loop"): Severity.WARNING,
     ("prefer-match-value-dispatch", "finite-format-partition"): Severity.WARNING,
     ("prefer-nominal-id-types", "established-string-domain"): Severity.WARNING,

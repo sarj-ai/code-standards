@@ -309,6 +309,27 @@ def test_exact_suppression_is_honoured(tmp_path: Path) -> None:
     assert _analyze(tmp_path, suppressed) == []
 
 
+@pytest.mark.parametrize(
+    "binding",
+    [
+        "del conn",
+        "import conn.driver",
+        "class conn: ...",
+        "async def conn() -> None: ...",
+        "global conn",
+        "match other:\n            case [*conn]:\n                pass",
+        "match other:\n            case {**conn}:\n                pass",
+    ],
+)
+def test_keeps_the_cursor_when_the_connection_name_is_bound_again(tmp_path: Path, binding: str) -> None:
+    source = (
+        _HEAD
+        + "def finish(conn: Connection, lock, run_id: str, other) -> None:\n    with lock, conn.cursor() as cursor:\n"
+        + f"        {binding}\n        cursor.execute({_QUERY})\n"
+    )
+    assert _analyze(tmp_path, source) == []
+
+
 def test_reports_only_the_proven_connection(tmp_path: Path) -> None:
     unknown = (
         "\n\nasync def other(conn, run_id: str) -> None:\n    async with conn.cursor() as cursor:\n"

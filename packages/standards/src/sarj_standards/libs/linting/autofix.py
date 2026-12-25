@@ -113,6 +113,7 @@ class BaselineFixResult:
     files: int
     removed: int
     refused_modules: tuple[Path, ...] = ()
+    refused_files: tuple[RefusedFile, ...] = ()
     kept_declarations: tuple[KeptDeclaration, ...] = ()
 
 
@@ -422,7 +423,7 @@ def fix_baselined(
     )
     transaction.assert_expected(root, ledger, original_ledger)
     if not plan.changes:
-        return BaselineFixResult(0, 0, plan.refused_modules, plan.kept_declarations)
+        return BaselineFixResult(0, 0, plan.refused_modules, kept_declarations=plan.kept_declarations)
     compared = scope.compared if scope.moves_blocks else [str(change.path) for change in plan.changes]
     if scope.reads_commit and (edited := _uncommitted(root, compared)):
         msg = (
@@ -433,29 +434,75 @@ def fix_baselined(
     rules = None if scope.moves_blocks else (selector,)
     report = analyze(compared, rules)
     before = _finding_counts(root, compared, report, selector=selector, source=source)
-    with _applied_plan(root, plan, extra=(ledger,)) as mutation:
-        if mutation.before[ledger].contents != original_ledger:
-            msg = f"diagnostic baseline changed while planning: {ledger}"
-            raise OSError(msg)
-        after = _finding_counts(
-            root, compared, analyze(compared, rules), selector=selector, source=source
-        ) - _resolved_defaults(root, report, plan.changes)
-        for change in plan.changes:
-            transaction.assert_expected(root, change.path, change.replacement)
-        if introduced := after - before:
-            names = ", ".join(sorted({f"{finding.path}: {finding.rule}" for finding in introduced}))
-            msg = f"the fix would leave {introduced.total()} new finding(s) ({names}); fix these files by hand"
-            raise ValueError(msg)
-        remaining = {
-            finding.fingerprint: after[finding]
-            for finding, count in before.items()
-            if finding.rule == scope.rule and after[finding] < count
-        }
-        transaction.assert_expected(root, ledger, original_ledger)
-        pruned = baseline.prune_resolved(ledger, remaining)
-        if pruned.removed:
-            mutation.write_text(ledger, pruned.contents)
-    return BaselineFixResult(len(plan.changes), pruned.removed, plan.refused_modules, plan.kept_declarations)
+
+    def prune(applied: _FixPlan) -> int:
+        with _applied_plan(root, applied, extra=(ledger,)) as mutation:
+            if mutation.before[ledger].contents != original_ledger:
+                msg = f"diagnostic baseline changed while planning: {ledger}"
+                raise OSError(msg)
+            after = _finding_counts(
+                root, compared, analyze(compared, rules), selector=selector, source=source
+            ) - _resolved_defaults(root, report, applied.changes)
+            for change in plan.changes:
+                transaction.assert_expected(
+                    root, change.path, change.replacement if change in applied.changes else change.original
+                )
+            if introduced := after - before:
+                raise _NewFindingsError(introduced)
+            remaining = {
+                finding.fingerprint: after[finding]
+                for finding, count in before.items()
+                if finding.rule == scope.rule and after[finding] < count
+            }
+            transaction.assert_expected(root, ledger, original_ledger)
+            pruned = baseline.prune_resolved(ledger, remaining)
+            if pruned.removed:
+                mutation.write_text(ledger, pruned.contents)
+            return pruned.removed
+
+    applied = _apply_unspoiled(plan, prune, policy=scope.policy, whole=scope.reads_commit)
+    return BaselineFixResult(
+        applied.files, applied.removed, plan.refused_modules, applied.refused, plan.kept_declarations
+    )
+
+
+class _NewFindingsError(ValueError):
+    def __init__(self, introduced: Counter[_Finding]) -> None:
+        self.paths = frozenset(finding.path for finding in introduced)
+        names = ", ".join(sorted({f"{finding.path}: {finding.rule}" for finding in introduced}))
+        super().__init__(f"the fix would leave {introduced.total()} new finding(s) ({names}); fix these files by hand")
+
+
+@dataclass(frozen=True, slots=True)
+class _Applied:
+    files: int
+    removed: int
+    refused: tuple[RefusedFile, ...]
+
+
+def _apply_unspoiled(plan: _FixPlan, apply: Callable[[_FixPlan], int], *, policy: Policy, whole: bool) -> _Applied:
+    refused: tuple[RefusedFile, ...] = ()
+    while plan.changes:
+        try:
+            return _Applied(len(plan.changes), apply(plan), refused)
+        except _NewFindingsError as exc:
+            spoiled = _refused_changes(plan, exc.paths, policy=policy)
+            if whole or not spoiled:
+                raise
+            refused += spoiled
+            paths = {item.path for item in spoiled}
+            plan = replace(plan, changes=tuple(change for change in plan.changes if change.path not in paths))
+    return _Applied(0, 0, refused)
+
+
+def _refused_changes(plan: _FixPlan, paths: Collection[str], *, policy: Policy) -> tuple[RefusedFile, ...]:
+    from .old_file_fixes import RefusedFile  # ruff: ignore[import-outside-top-level] -- only a refused file needs this type.
+
+    return tuple(
+        RefusedFile(change.path, "the fix would leave a new finding")
+        for change in plan.changes
+        if policy.relative(change.path) in paths
+    )
 
 
 @dataclass(frozen=True, slots=True)

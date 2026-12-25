@@ -285,27 +285,67 @@ def test_baseline_fix_refuses_a_rule_without_a_safe_fix(baselined_fix_workspace:
     assert baseline.load(ledger) == original
 
 
-def test_baseline_fix_rolls_back_a_fix_that_creates_an_unaccepted_finding(git_root: Path) -> None:
-    selector = "python:inline-single-use-local"
-    source = (
-        "def remember(index, key, item, value):\n"
-        "    bucket = index.setdefault(key, {})\n"
-        "    stored = bucket.setdefault(item, value)\n"
-        "    report(stored)\n"
-    )
-    (git_root / "batch").mkdir()
-    (git_root / "batch/chain.py").write_text(source, encoding="utf-8")
-    initial = api.Standards(git_root).analyze(["batch/chain.py"], mode=api.AnalysisMode.RAW, rules=[selector])
-    assert len(initial.diagnostics) == 2
-    ledger = git_root / "diagnostic-baseline.json"
-    ledger.write_text(_policy_baseline(initial.diagnostics), encoding="utf-8")
-    (git_root / MANIFEST_NAME).write_text(_manifest(ledger.name).render(), encoding="utf-8")
-    original = baseline.load(ledger)
+_LOCAL = "python:inline-single-use-local"
+_CHAIN = (
+    "def remember(index, key, item, value):\n"
+    "    bucket = index.setdefault(key, {})\n"
+    "    stored = bucket.setdefault(item, value)\n"
+    "    report(stored)\n"
+)
+_SINGLE = "def show(value):\n    stored = str(value)\n    print(stored)\n"
 
-    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", selector, "batch"]) == 2
-    remaining = api.Standards(git_root).analyze(["batch/chain.py"], mode=api.AnalysisMode.RAW, rules=[selector])
-    assert remaining.diagnostics == initial.diagnostics
-    assert baseline.load(ledger) == original
+
+def _accept_locals(root: Path) -> dict[str, int]:
+    (root / "batch").mkdir()
+    (root / "batch/chain.py").write_text(_CHAIN, encoding="utf-8")
+    (root / "batch/single.py").write_text(_SINGLE, encoding="utf-8")
+    initial = api.Standards(root).analyze(["batch"], mode=api.AnalysisMode.RAW, rules=[_LOCAL])
+    ledger = root / "diagnostic-baseline.json"
+    ledger.write_text(_policy_baseline(initial.diagnostics), encoding="utf-8")
+    (root / MANIFEST_NAME).write_text(_manifest(ledger.name).render(), encoding="utf-8")
+    return {item.fingerprint or "": 1 for item in initial.diagnostics if item.location.path == "batch/chain.py"}
+
+
+def test_baseline_fix_leaves_only_the_file_whose_fix_creates_an_unaccepted_finding(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    kept = _accept_locals(git_root)
+
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", _LOCAL, "batch"]) == 1
+
+    output = capsys.readouterr()
+    assert "Fixed 1 file(s) and removed 1 accepted diagnostic(s)." in output.out
+    assert "not fixed: batch/chain.py: the fix would leave a new finding" in output.err
+    assert _texts(git_root / "batch") == {
+        "chain.py": _CHAIN,
+        "single.py": "def show(value):\n    print(str(value))\n",
+    }
+    assert len(kept) == 2
+    assert baseline.load(git_root / "diagnostic-baseline.json") == kept
+
+
+def test_baseline_fix_keeps_accepted_rows_when_a_skipped_file_changes_during_the_run(git_root: Path) -> None:
+    _accept_locals(git_root)
+    accepted = baseline.load(git_root / "diagnostic-baseline.json")
+    standards = api.Standards(git_root)
+    edits = iter(["", "", "edited = True\n"])
+
+    def analyze_while_someone_edits(paths: Sequence[str], rules: tuple[str, ...] | None) -> AnalysisReport:
+        if edit := next(edits):
+            (git_root / "batch/chain.py").write_text(edit, encoding="utf-8")
+        return standards.analyze(paths, mode=api.AnalysisMode.CORPUS, rules=rules)
+
+    with pytest.raises(OSError, match=r"chain\.py"):
+        autofix.fix_baselined(
+            git_root,
+            [str(git_root / "batch/chain.py"), str(git_root / "batch/single.py")],
+            selector=_LOCAL,
+            source="sarj-python-lint",
+            analyze=analyze_while_someone_edits,
+        )
+
+    assert _texts(git_root / "batch") == {"chain.py": "edited = True\n", "single.py": _SINGLE}
+    assert baseline.load(git_root / "diagnostic-baseline.json") == accepted
 
 
 @pytest.mark.parametrize("operation", ["merge", "remove"])
@@ -774,6 +814,28 @@ def test_cloud_sql_error_keeps_its_former_fingerprint(git_root: Path, settings: 
     assert ". First " in finding.message
     assert finding.fingerprint == diagnostic_fingerprint(
         finding, anchor=f'google_sql_database_instance "main" {former_message}'
+    )
+
+
+def test_namespace_level_warning_keeps_its_former_fingerprint(git_root: Path) -> None:
+    path = git_root / "main.tf"
+    path.write_text(
+        'resource "kubernetes_namespace_v1" "jobs" {\n  metadata {\n    name = "jobs"\n  }\n}\n', encoding="utf-8"
+    )
+
+    (finding,) = (
+        api.Standards(git_root)
+        .analyze([str(path)], mode=api.AnalysisMode.RAW, rules=["iac:require-namespace-pod-security-level"])
+        .diagnostics
+    )
+
+    assert ". If pods already run there, " in finding.message
+    assert finding.fingerprint == diagnostic_fingerprint(
+        finding,
+        anchor=(
+            "kubernetes_namespace_v1.jobs has no pod-security.kubernetes.io/enforce label; add it to metadata.labels "
+            'with "restricted", or "baseline" when a pod needs more'
+        ),
     )
 
 
