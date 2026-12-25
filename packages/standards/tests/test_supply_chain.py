@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import tomllib
 
 import pytest
 import yaml
@@ -151,6 +152,18 @@ def test_every_setup_uv_step_pins_the_uv_binary() -> None:
         (REPO_ROOT / "packages/standards/uv.toml").read_text(encoding="utf-8"),
         re.MULTILINE,
     )
+
+
+def test_uv_settings_pin_uv_and_use_its_built_in_python_list() -> None:
+    tracked = subprocess.run(
+        ("git", "ls-files", "uv.toml", "*/uv.toml"), cwd=REPO_ROOT, check=True, capture_output=True, text=True
+    ).stdout.splitlines()
+    settings = {path: tomllib.loads((REPO_ROOT / path).read_text(encoding="utf-8")) for path in tracked}
+    assert {"uv.toml", "packages/standards/uv.toml"} <= settings.keys()
+    assert {path: values.get("required-version") for path, values in settings.items()} == dict.fromkeys(
+        settings, "==0.14.0"
+    )
+    assert [path for path, values in settings.items() if "python-downloads-json-url" in values] == []
 
 
 def test_private_reference_scanner_uses_its_trusted_projects_uv_pin() -> None:

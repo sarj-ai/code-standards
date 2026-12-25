@@ -52,6 +52,16 @@ _GIT_FIELD_COUNT: Final = 3
 _HEX_DIGITS: Final = frozenset("0123456789abcdef")
 _TERRAFORM_SUFFIXES: Final = (".tf", ".tf.json", ".tfvars", ".tfvars.json")
 _TEST_SUFFIXES: Final = (".tftest.hcl", ".tftest.json")
+_OTHER_CALLER_SUFFIXES: Final = (
+    "terragrunt.hcl",
+    "terragrunt.hcl.json",
+    ".tofu",
+    ".tofu.json",
+    ".tfcomponent.hcl",
+    ".tfcomponent.json",
+    ".tfstack.hcl",
+    ".tfstack.json",
+)
 _DISK_CACHE_SCHEMA: Final = 1
 _DISK_CACHE_NAME: Final = "iac-module-outputs-v1.json"
 _MAX_CACHE_ENTRIES: Final = 32
@@ -154,6 +164,27 @@ def inspect_sources(root: Path, *, staged: bool) -> ModuleOutputSnapshot | None:
 def selected_sources(root: Path, *, staged: bool) -> ModuleOutputSources | None:
     snapshot = inspect_sources(root, staged=staged)
     return None if snapshot is None else snapshot.load()
+
+
+def worktree_sources(root: Path) -> dict[PurePosixPath, str]:
+    listing = _run_git(
+        root,
+        ("ls-files", "--cached", "--others", "--exclude-standard", "-z", "--full-name"),
+        environment=isolated_environment(),
+    )
+    sources: dict[PurePosixPath, str] = {}
+    for name in sorted(set(listing.decode("utf-8").split("\0"))):
+        path = root / name
+        if name.endswith(_OTHER_CALLER_SUFFIXES):
+            message = f"Module calls in this file are not read: {name}"
+            raise ValueError(message)
+        if not name.endswith((*_TERRAFORM_SUFFIXES, *_TEST_SUFFIXES)):
+            continue
+        if path.is_symlink() or not path.is_file():
+            message = f"Terraform path is not a regular file: {name}"
+            raise ValueError(message)
+        sources[PurePosixPath(name)] = path.read_bytes().decode("utf-8-sig")
+    return sources
 
 
 def load_cached_project_report(snapshot: ModuleOutputSnapshot, rule_ids: frozenset[str]) -> ToolReport | None:

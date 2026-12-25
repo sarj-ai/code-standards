@@ -124,15 +124,11 @@ def build(root: Path) -> RuleInventory:
 
 
 def render(root: Path) -> str:
-    return (
-        json.dumps(
-            build(root),
-            ensure_ascii=False,
-            separators=(",", ":"),
-            sort_keys=True,
-        )
-        + "\n"
+    inventory = build(root)
+    lines = ",\n".join(
+        json.dumps(rule, ensure_ascii=False, separators=(",", ":"), sort_keys=True) for rule in inventory["rules"]
     )
+    return f'{{"rules":[\n{lines}\n],"schemaVersion":{inventory["schemaVersion"]}}}\n'
 
 
 def sync(root: Path, *, check: bool, writer: Callable[[Path, str], None] | None = None) -> InventorySyncResult:

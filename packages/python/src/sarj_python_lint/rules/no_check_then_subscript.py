@@ -246,9 +246,7 @@ def _key_has_the_key_type(
         case ast.Name(id=name) if scopes.function is not None:
             found = _function_local_annotation(scopes.function, name)
         case _:
-            found = _find_annotation(
-                key_expr, ast.unparse(key_expr), scopes.function, scopes.cls, module_annotations
-            )
+            found = _find_annotation(key_expr, ast.unparse(key_expr), scopes.function, scopes.cls, module_annotations)
     return found is not None and ast.unparse(_unwrap_transparent(found)) == wanted
 
 
