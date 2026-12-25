@@ -3,10 +3,10 @@
 import type { FixFn as ReportFix } from "@oxlint/plugins";
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { unwrapExpression } from "../utils/ast.js";
+import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { getPropertyName } from "../utils/static-string.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { isZodModule } from "../utils/zod.js";
 import { zodFactory, zodSchemaChain, type ZodMethod, type ZodSchemaChain } from "./_zod-schema.js";
 
@@ -42,6 +42,7 @@ const STRING_FORMAT_TARGETS: ReadonlyMap<string, string> = new Map([
   ["duration", "iso.duration"],
 ]);
 
+const ZOD_V3_MODULE = "zod/v3";
 const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
 const NONEMPTY_FACTORIES: ReadonlySet<string> = new Set(["array", "string"]);
 const OBJECT_METHOD_REPLACEMENTS: ReadonlyMap<string, string> = new Map([
@@ -83,7 +84,7 @@ export default defineRule({
       },
       ImportDeclaration(node: Node) {
         if (node.type !== "ImportDeclaration" || node.importKind === "type") return;
-        if (isZodModule(node.source.value) && node.source.value !== "zod/v3") hasZodImport = true;
+        if (isZodModule(node.source.value) && node.source.value !== ZOD_V3_MODULE) hasZodImport = true;
       },
       CallExpression(node: Node) {
         if (!hasZodImport || node.type !== "CallExpression") return;
@@ -115,15 +116,26 @@ function inspectZodCall(
 ): void {
   const factory = zodFactory(call.callee, source);
   if (factory !== null) {
+    if (isZodV3Factory(call, source)) return;
     reportErrorMapOption(call, reportedNodes, emit);
     return;
   }
   const chain = zodSchemaChain(call, source);
-  if (chain === null || chain.methods.length === 0) return;
+  if (chain === null || chain.methods.length === 0 || isZodV3Factory(chain.base, source)) return;
   const lastMethod = chain.methods.at(-1);
   if (lastMethod === undefined || lastMethod.call !== call) return;
   reportErrorMapOption(call, reportedNodes, emit);
   reportDeprecatedMethod(chain, lastMethod, source, reportedNodes, emit);
+}
+
+/** Whether the factory's own binding comes from `zod/v3`, which has none of the v4 replacements. */
+function isZodV3Factory(call: ESTree.CallExpression, source: Readonly<SourceCode>): boolean {
+  let root = unwrapExpression(call.callee);
+  while (root.type === "MemberExpression") root = unwrapExpression(root.object);
+  if (root.type !== "Identifier") return false;
+  const definition = findVariable(source.getScope(root), root.name)?.defs[0]?.node;
+  const declaration = definition === undefined ? null : parentOf(definition);
+  return declaration?.type === "ImportDeclaration" && declaration.source.value === ZOD_V3_MODULE;
 }
 
 function reportDeprecatedMethod(
@@ -222,8 +234,12 @@ function fixObjectModeModifier(
     return undefined;
   }
   const member = zodNamespaceMember(chain.base);
+  const callee = unwrapExpression(method.call.callee);
   if (
     member === null ||
+    callee.type !== "MemberExpression" ||
+    source.getTokenAfter(chain.base)?.value !== "." ||
+    source.getTokenAfter(callee.property)?.value !== "(" ||
     source.getCommentsInside(method.call).length !== source.getCommentsInside(chain.base).length
   ) {
     return undefined;
@@ -249,6 +265,7 @@ function fixNonempty(
     callee.type !== "MemberExpression" ||
     callee.computed ||
     callee.optional ||
+    source.getTokenAfter(callee.property)?.value !== "(" ||
     source.getCommentsInside(call).length !== source.getCommentsInside(callee.object).length
   ) {
     return undefined;
@@ -265,9 +282,9 @@ function zodNamespaceMember(base: ESTree.CallExpression): ESTree.MemberExpressio
 }
 
 function callArgumentsSource(call: ESTree.CallExpression, source: Readonly<SourceCode>): string | null {
+  if (call.arguments.length === 0) return "";
   const openParen = source.getTokenAfter(call.callee);
   if (openParen?.value !== "(") return null;
-  if (call.arguments.length === 0) return "";
   return source.text.slice(openParen.range[1], call.range[1] - 1);
 }
 

@@ -225,26 +225,34 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
       `,
       errors: [{ messageId: "deprecatedNonempty" }],
     },
-    ...["array(z.string())", "string()"].map((factory) => ({
+    ...[
+      "(z.array(z.string()).nonempty)()",
+      "(z.array(z.string()).nonempty)!()",
+      "(z.string().nonempty)()",
+      "(z.object({}).strict)()",
+      "(z.object({})).strict()",
+    ].map((schema) => ({
       filename: "src/user.ts",
       code: `
         import { z } from "zod";
-        export const ValueSchema = (z.${factory}.nonempty)();
+        export const ValueSchema = ${schema};
       `,
       output: null,
-      errors: [{ messageId: "deprecatedNonempty" }],
+      errors: [{ messageId: schema.includes("strict") ? "deprecatedObjectMethod" : "deprecatedNonempty" }],
     })),
     {
       filename: "src/mixed.ts",
       code: `
         import { z } from "zod";
-        import { type ZodTypeAny } from "zod/v3";
+        import { z as z3 } from "zod/v3";
         export const TagsSchema = z.array(z.string()).nonempty();
+        export const OldTagsSchema = z3.array(z3.string().email()).nonempty();
       `,
       output: `
         import { z } from "zod";
-        import { type ZodTypeAny } from "zod/v3";
+        import { z as z3 } from "zod/v3";
         export const TagsSchema = z.array(z.string()).min(1);
+        export const OldTagsSchema = z3.array(z3.string().email()).nonempty();
       `,
       errors: [{ messageId: "deprecatedNonempty" }],
     },
