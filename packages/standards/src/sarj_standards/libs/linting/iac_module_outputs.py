@@ -156,6 +156,24 @@ def selected_sources(root: Path, *, staged: bool) -> ModuleOutputSources | None:
     return None if snapshot is None else snapshot.load()
 
 
+def worktree_sources(root: Path) -> dict[PurePosixPath, str]:
+    listing = _run_git(
+        root,
+        ("ls-files", "--cached", "--others", "--exclude-standard", "-z", "--full-name"),
+        environment=isolated_environment(),
+    )
+    sources: dict[PurePosixPath, str] = {}
+    for name in sorted(set(listing.decode("utf-8").split("\0"))):
+        path = root / name
+        if not name.endswith((*_TERRAFORM_SUFFIXES, *_TEST_SUFFIXES)) or not path.exists(follow_symlinks=False):
+            continue
+        if path.is_symlink() or not path.is_file():
+            message = f"Terraform path is not a regular file: {name}"
+            raise ValueError(message)
+        sources[PurePosixPath(name)] = path.read_bytes().decode("utf-8-sig")
+    return sources
+
+
 def load_cached_project_report(snapshot: ModuleOutputSnapshot, rule_ids: frozenset[str]) -> ToolReport | None:
     if (
         not _DISK_CACHE_ENABLED

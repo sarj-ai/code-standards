@@ -3046,7 +3046,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-unused-module-default": {
-      "sourceSha256": "cf4ae4939e68dd07320cd5a1c64380c6bd930291a1a9663bc8a70c09b5292531",
+      "sourceSha256": "3374a3459a5ecf59a44c7723a0377f8074c078c7595d219552e4dc308b0d62be",
       "examples": [
         {
           "expectedCount": 1,
@@ -3060,7 +3060,16 @@
               "source": "variable \"disk\" {\n  type    = number\n  default = 20\n}\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "main.tf",
+              "source": "variable \"disk\" {\n  type    = number\n  default = 10\n}\nmodule \"sql\" {\n  source = \"./sql\"\n  disk   = var.disk\n}\n"
+            },
+            {
+              "path": "sql/main.tf",
+              "source": "variable \"disk\" {\n  type = number\n}\n"
+            }
+          ],
           "focusPath": "sql/main.tf",
           "id": "every-caller-sets-it",
           "outcome": "reject",
