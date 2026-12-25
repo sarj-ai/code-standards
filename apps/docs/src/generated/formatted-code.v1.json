@@ -33082,7 +33082,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unused-private-default": {
-      "sourceSha256": "994f09a07dbcd4b61149bde625f2e78154c06fe697a458b295c8fe640a2fc618",
+      "sourceSha256": "63fba6a150e75be97a0c4e2c0bf346fa29ce87b0ab2a8f3e66ea3279a5527f66",
       "examples": [
         {
           "expectedCount": 1,
@@ -33105,6 +33105,21 @@
           "title": "Both calls pass the language"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/reminders.py",
+              "source": "def _reminder(name: str, language: str = \"en\") -> str:\n    return f\"{name} ({language})\"\n\n\ndef first_reminder(name: str, language: str) -> str:\n    return _reminder(name)\n\n\ndef last_reminder(name: str) -> str:\n    return _reminder(name)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reminders.py",
+          "id": "no-call-passes-it",
+          "outcome": "reject",
+          "scenarioId": "never-passed",
+          "title": "No call passes the language"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -33118,6 +33133,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The parameter is required"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/reminders.py",
+              "source": "def _reminder(name: str) -> str:\n    return f\"{name} (en)\"\n\n\ndef first_reminder(name: str) -> str:\n    return _reminder(name)\n\n\ndef last_reminder(name: str) -> str:\n    return _reminder(name)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reminders.py",
+          "id": "value-in-the-body",
+          "outcome": "accept",
+          "scenarioId": "never-passed",
+          "title": "The body uses the value"
         }
       ],
       "optionsSchemaSource": null

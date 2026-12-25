@@ -2484,7 +2484,7 @@
       "family": "python",
       "ruleId": "no-unused-private-default",
       "state": "pending",
-      "evidence": "Run on every tracked Python file of three consumer repositories: 97 findings (68, 23 and 6). For each one, every direct call in the file passes the parameter and no other Python file imports, reads, patches or names the function. After the defaults were deleted, a separate reviewer matched every call in the three repositories and found none that leaves the argument out.",
+      "evidence": "Run on every tracked Python file of three consumer repositories: 97 findings (68, 23 and 6). For each one, every direct call in the file passes the parameter and no other Python file imports, reads, patches or names the function. After the defaults were deleted, a separate reviewer matched every call in the three repositories and found none that leaves the argument out. Follow-up 2026-12-25: the rule also reports a parameter that no call passes, outside tests and for plain default values. On the same three repositories that adds 14 findings (8, 4 and 2); all 14 were read and none has a caller, a test or a patch that sets the parameter.",
       "outcome": "Introduce at WARNING with a suggested edit. Evaluate error promotion after consumers and this repository are clean."
     },
     {

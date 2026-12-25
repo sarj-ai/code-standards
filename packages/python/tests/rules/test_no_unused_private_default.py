@@ -14,6 +14,7 @@ from sarj_python_lint.rules.no_unused_private_default import NoUnusedPrivateDefa
 
 _RULE = NoUnusedPrivateDefault.id
 _DEFINITION = "def _greet(name, tone='kind'):\n    return name, tone\n\n\n"
+_UNSET = _DEFINITION + "_greet('Sara')\n"
 _REPORTED = _DEFINITION + "_greet('Sara', 'dry')\n"
 
 
@@ -62,13 +63,19 @@ CASES = (
     _case("method", "class Greeter:\n    def _greet(self, tone='kind'):\n        return self._greet('dry')\n"),
     _case(
         "follows-a-default-in-use",
-        "def _greet(name='Sara', tone='kind'):\n    return name, tone\n\n\n_greet(tone='dry')\n",
+        "def _greet(name='Sara', tone='kind'):\n    return name, tone\n\n\n_greet(tone='dry')\n_greet('Omar', 'dry')\n",
     ),
     _case(
         "keyword-only-after-a-default-in-use",
-        "def _greet(name='Sara', *, tone='kind'):\n    return name, tone\n\n\n_greet(tone='dry')\n",
+        "def _greet(name='Sara', *, tone='kind'):\n    return name, tone\n\n\n_greet(tone='dry')\n_greet('Omar', tone='dry')\n",
         ExpectedOutcome.MATCH,
     ),
+    _case("no-call-passes-it", _UNSET, ExpectedOutcome.MATCH),
+    _case(
+        "no-call-passes-the-keyword-only-one", _UNSET.replace("name, tone", "name, *, tone", 1), ExpectedOutcome.MATCH
+    ),
+    _case("only-the-recursive-call-passes-it", _UNSET.replace("return name, tone", "return _greet(name, tone)")),
+    _case("no-call-passes-it-and-it-is-a-value", _UNSET + "names.map(_greet)\n"),
 )
 
 
@@ -147,7 +154,8 @@ def test_suggested_edit_deletes_the_defaults(tmp_path: Path, signature: str, fix
 def test_a_keyword_only_default_in_use_is_not_named(tmp_path: Path) -> None:
     path = tmp_path / "greeting.py"
     path.write_text(
-        "def _greet(*, tone='kind', loud=False):\n    return tone\n\n\n_greet(tone='dry')\n", encoding="utf-8"
+        "def _greet(*, tone='kind', loud=False):\n    return tone\n\n\n_greet(tone='dry')\n_greet(tone='dry', loud=True)\n",
+        encoding="utf-8",
     )
     [finding] = analyze([_RULE], [path])
     assert "passes `tone`; delete the default," in finding.message
@@ -184,3 +192,60 @@ def test_reports_without_an_edit(tmp_path: Path, default: str) -> None:
     path.write_text(_REPORTED.replace("='kind'", default), encoding="utf-8")
     [finding] = analyze([_RULE], [path])
     assert finding.fixes == ()
+
+
+@pytest.mark.parametrize(
+    ("default", "count"),
+    [
+        ("None", 1),
+        ("-1", 1),
+        ("60 * 60", 1),
+        ("LIMIT", 1),
+        ("status.HTTP_400_BAD_REQUEST", 1),
+        ("('ar', LIMIT)", 1),
+        ("{'ar': 1}", 1),
+        ("frozenset()", 1),
+        ("asyncio.sleep", 0),
+        ("version", 0),
+        ("60 * unit", 0),
+        ("('ar', version)", 0),
+        ("{'ar': version}", 0),
+        ("{**TONES}", 0),
+        ("Tones()", 0),
+        ("lambda: 1", 0),
+    ],
+)
+def test_a_default_no_call_overrides_is_reported_when_it_is_a_plain_value(
+    tmp_path: Path, default: str, count: int
+) -> None:
+    path = tmp_path / "greeting.py"
+    path.write_text(_UNSET.replace("'kind'", default), encoding="utf-8")
+    assert len(analyze([_RULE], [path])) == count
+
+
+def test_one_finding_names_every_parameter_no_call_passes(tmp_path: Path) -> None:
+    path = tmp_path / "greeting.py"
+    path.write_text(
+        "def _greet(name, tone='kind', *, loud=False, end='.'):\n    return name\n\n\n_greet('Sara', end='!')\n",
+        encoding="utf-8",
+    )
+    always, never = analyze([_RULE], [path])
+    assert "Every call of `_greet` passes `end`; delete the default," in always.message
+    assert (never.line, never.col, never.severity, never.fixes) == (1, 18, Severity.WARNING, ())
+    assert "No call of `_greet` passes `tone`, `loud`; delete the parameters and use the default" in never.message
+
+
+def test_an_option_no_call_sets_is_accepted_in_tests(tmp_path: Path) -> None:
+    path = tmp_path / "test_greeting.py"
+    path.write_text(_UNSET, encoding="utf-8")
+    assert analyze([_RULE], [path]) == []
+
+
+def test_an_option_that_only_a_test_sets_is_accepted(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = 'fixture'\nversion = '0.1.0'\n", encoding="utf-8")
+    path = tmp_path / "greeting.py"
+    path.write_text(_UNSET, encoding="utf-8")
+    (tmp_path / "test_greeting.py").write_text(
+        "from greeting import _greet\n\n_greet('Sara', tone='dry')\n", encoding="utf-8"
+    )
+    assert analyze([_RULE], [path]) == []

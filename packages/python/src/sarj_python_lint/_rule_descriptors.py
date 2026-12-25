@@ -28,7 +28,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_unused_private_default",
         class_name="NoUnusedPrivateDefault",
         code="SARJ807",
-        description="Leave out the default of a private function's parameter when every call passes a value.",
+        description="Give a private function's parameter a default only when some calls pass a value and others don't.",
         aliases=(),
         enabled_by_default=True,
     ),
