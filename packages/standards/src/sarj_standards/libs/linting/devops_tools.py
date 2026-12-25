@@ -27,7 +27,7 @@ from sarj_standards.libs.typed_containers import is_object_list, is_object_mappi
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
 
 @dataclass(frozen=True, slots=True)
@@ -899,9 +899,14 @@ def _argv(tool: NativeTool, args: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def invoke(
-    tool: NativeTool, args: tuple[str, ...], *, root: Path, runner: ProcessExecutor = DEFAULT_EXECUTOR
+    tool: NativeTool,
+    args: tuple[str, ...],
+    *,
+    root: Path,
+    runner: ProcessExecutor = DEFAULT_EXECUTOR,
+    environment: Mapping[str, str] | None = None,
 ) -> ProcessOutput:
-    output = runner.run(process_request(_argv(tool, args), cwd=root))
+    output = runner.run(process_request(_argv(tool, args), cwd=root, environment=environment))
     if output.returncode not in {0, *tool.finding_exits}:
         msg = f"{tool.name} failed with exit {output.returncode}: {output.stderr.strip()}"
         raise NativeToolError(msg)
