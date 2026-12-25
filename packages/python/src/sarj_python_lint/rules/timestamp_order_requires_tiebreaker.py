@@ -39,7 +39,7 @@ _SELECT = re.compile(r"\bSELECT\b", re.IGNORECASE)
 _FROM = re.compile(r"\bFROM\b", re.IGNORECASE)
 _ORDER_BY = re.compile(r"\bORDER\s+BY\b", re.IGNORECASE)
 _GROUPED_OR_DISTINCT = re.compile(r"\b(?:GROUP\s+BY|SELECT\s+DISTINCT)\b", re.IGNORECASE)
-_WITH_TIES = re.compile(r"^\s*FETCH\b[\s\S]*?\bWITH\s+TIES\b", re.IGNORECASE)
+_WITH_TIES = re.compile(r"\s*(?:FETCH\b[\s\S]*?\b|LIMIT\s+[^\s,]+\s+)WITH\s+TIES\b", re.IGNORECASE)
 _UNSTABLE_ITEM = re.compile(
     r"(?:random|rand|newid|uuid|now|clock_timestamp)\s*\([^)]*\)|[-+]?\d+(?:\.\d+)?|null",
     re.IGNORECASE,
@@ -278,9 +278,7 @@ def _timestamp_ending_order_clause(sql: str) -> str | None:
     for order in _ORDER_BY.finditer(sql):
         clause_depth = depths[order.start()]
         clause = _order_clause_items(sql, depths, order.end(), clause_depth)
-        if clause.boundary not in {"LIMIT", "OFFSET", "FETCH"} or (
-            clause.boundary == "FETCH" and _WITH_TIES.match(sql[clause.end :]) is not None
-        ):
+        if clause.boundary not in {"LIMIT", "OFFSET", "FETCH"} or _WITH_TIES.match(sql, clause.end) is not None:
             continue
         items = _clause_items(sql, clause)
         if (timestamp := _unstable_timestamp_item(sql, depths, order.start(), clause_depth, items)) is not None:
