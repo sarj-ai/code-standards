@@ -24483,8 +24483,23 @@
       "optionsSchemaSource": null
     },
     "python:no-discarded-validation-result": {
-      "sourceSha256": "5f04d95cfb8cc380472266dc45ce7e310cd3d614eef214fa2094bae501932aba",
+      "sourceSha256": "cb981bf7bbba476e3a0d3b6f6cfe8ca3cda8fba4d3ea9395bb3644fd864e175a",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/webhook.py",
+              "source": "def signature_matches(body: bytes, signature: bytes) -> bool:\n    return body == signature\n\n\ndef accept(body: bytes, signature: bytes) -> bytes:\n    if not signature_matches(body, signature):\n        raise PermissionError(\"bad signature\")\n    return body\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/webhook.py",
+          "id": "checked-flag",
+          "outcome": "accept",
+          "scenarioId": "flag",
+          "title": "Act on the returned validity flag"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -24514,6 +24529,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A checked replacement is constructed and discarded"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/webhook.py",
+              "source": "def signature_matches(body: bytes, signature: bytes) -> bool:\n    return body == signature\n\n\ndef accept(body: bytes, signature: bytes) -> bytes:\n    signature_matches(body, signature)\n    return body\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/webhook.py",
+          "id": "discarded-flag",
+          "outcome": "reject",
+          "scenarioId": "flag",
+          "title": "A returned validity flag is ignored"
         }
       ],
       "optionsSchemaSource": null

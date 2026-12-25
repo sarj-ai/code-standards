@@ -698,32 +698,20 @@ def test_nested_definition_uses_enclosing_type_alias() -> None:
     assert len(NoDiscardedValidationResult().check(Path("app/counts.py"), source)) == 1
 
 
-@pytest.mark.parametrize(
-    "returned",
-    [
-        "values.pop()",
-        "sink.write(raw)",
-        "register(raw)",
-        "int(values.pop())",
-        "values.count",
-        "values[0]",
-        "values.count if raw else 0",
-        "values[0] or 0",
-    ],
-    ids=[
-        "native-command",
-        "io-acknowledgement",
-        "opaque-function",
-        "nested-command",
-        "descriptor",
-        "subscription",
-        "conditional-descriptor",
-        "boolean-subscription",
-    ],
-)
-def test_opaque_returned_operations_do_not_prove_validation(returned: str) -> None:
-    source = _VALIDATOR.replace("return int(raw)", f"return {returned}") + "checked_count('2')\n"
-    assert NoDiscardedValidationResult().check(Path("app/counts.py"), source) == []
+def test_opaque_returned_operations_do_not_prove_validation(subtests: pytest.Subtests) -> None:
+    for case, returned in [
+        ("native-command", "values.pop()"),
+        ("io-acknowledgement", "sink.write(raw)"),
+        ("opaque-function", "register(raw)"),
+        ("nested-command", "int(values.pop())"),
+        ("descriptor", "values.count"),
+        ("subscription", "values[0]"),
+        ("conditional-descriptor", "values.count if raw else 0"),
+        ("boolean-subscription", "values[0] or 0"),
+    ]:
+        with subtests.test(case):
+            source = _VALIDATOR.replace("return int(raw)", f"return {returned}") + "checked_count('2')\n"
+            assert NoDiscardedValidationResult().check(Path("app/counts.py"), source) == []
 
 
 @pytest.mark.parametrize(
@@ -745,3 +733,264 @@ def test_function_local_callee_is_distinct_from_the_return_annotation() -> None:
     source = _VALIDATOR.replace("checked_count(raw: str)", "checked_count(raw: str, int=command)")
     source += "checked_count('2')\n"
     assert NoDiscardedValidationResult().check(Path("app/counts.py"), source) == []
+
+
+_FLAG_MESSAGE = "This predicate's bool result is discarded, so the call checks nothing; act on the returned flag or delete the call."
+_FLAG = "def signature_matches(body: bytes) -> bool:\n    return bool(body)\n"
+_FLAG_METHOD = (
+    "class Webhook:\n"
+    "    def signature_matches(self, body: bytes) -> bool:\n"
+    "        return bool(body)\n"
+    "    def accept(self, body: bytes) -> bytes:\n"
+    "        self.signature_matches(body)\n"
+    "        return body\n"
+)
+_FLAG_CASES = (
+    EvaluationCase("discarded-flag", Language.PYTHON, _FLAG + "signature_matches(b'')\n", ExpectedOutcome.MATCH),
+    EvaluationCase(
+        "discarded-flag-in-function",
+        Language.PYTHON,
+        _FLAG + "def accept(body):\n    signature_matches(body)\n    return body\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "awaited-async-flag",
+        Language.PYTHON,
+        "async " + _FLAG + "async def accept(body):\n    await signature_matches(body)\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "quoted-flag",
+        Language.PYTHON,
+        _FLAG.replace("-> bool", "-> 'bool'") + "signature_matches(b'')\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "type-guard",
+        Language.PYTHON,
+        "from typing import TypeGuard\n" + _FLAG.replace("-> bool", "-> TypeGuard[bytes]") + "signature_matches(b'')\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "type-is",
+        Language.PYTHON,
+        "import typing_extensions\n"
+        + _FLAG.replace("-> bool", "-> typing_extensions.TypeIs[bytes]")
+        + "signature_matches(b'')\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "suppressed-exception-does-not-consume-the-flag",
+        Language.PYTHON,
+        "import contextlib\n" + _FLAG + "with contextlib.suppress(ValueError):\n    signature_matches(b'')\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase("self-method", Language.PYTHON, _FLAG_METHOD, ExpectedOutcome.MATCH),
+    EvaluationCase(
+        "awaited-self-method",
+        Language.PYTHON,
+        _FLAG_METHOD.replace("    def ", "    async def ").replace("self.signature", "await self.signature"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "self-method-from-a-nested-function",
+        Language.PYTHON,
+        _FLAG_METHOD.replace(
+            "        self.signature_matches(body)\n",
+            "        def check() -> None:\n            self.signature_matches(body)\n        check()\n",
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "class-method",
+        Language.PYTHON,
+        _FLAG_METHOD.replace("    def ", "    @classmethod\n    def ").replace("self", "cls"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "static-method",
+        Language.PYTHON,
+        _FLAG_METHOD.replace("    def signature_matches(self, ", "    @staticmethod\n    def signature_matches("),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "override-method",
+        Language.PYTHON,
+        "from typing import override\n" + _FLAG_METHOD.replace("    def signature", "    @override\n    def signature"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "abstract-method",
+        Language.PYTHON,
+        "import abc\n" + _FLAG_METHOD.replace("    def signature", "    @abc.abstractmethod\n    def signature"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "cached-flag",
+        Language.PYTHON,
+        "from functools import cache\n@cache\n" + _FLAG + "signature_matches(b'')\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "called-cache-flag",
+        Language.PYTHON,
+        "import functools\n@functools.lru_cache(maxsize=8)\n" + _FLAG + "signature_matches(b'')\n",
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "called-unknown-decorator",
+        Language.PYTHON,
+        "import functools\n@functools.wraps(print)\n" + _FLAG + "signature_matches(b'')\n",
+    ),
+    EvaluationCase(
+        "locally-defined-cache-decorator",
+        Language.PYTHON,
+        "def cache(function):\n    return print\n@cache\n" + _FLAG + "signature_matches(b'')\n",
+    ),
+    EvaluationCase(
+        "method-inherited-from-a-same-file-base",
+        Language.PYTHON,
+        _FLAG_METHOD.replace("    def accept", "class Child(Webhook):\n    def accept"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "method-inherited-through-two-same-file-bases",
+        Language.PYTHON,
+        _FLAG_METHOD.replace(
+            "    def accept", "class Middle(Webhook):\n    pass\nclass Child(Middle):\n    def accept"
+        ),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "method-inherited-with-a-second-base",
+        Language.PYTHON,
+        _FLAG_METHOD.replace("    def accept", "class Child(Webhook, Mixin):\n    def accept"),
+    ),
+    EvaluationCase(
+        "method-inherited-from-an-imported-base",
+        Language.PYTHON,
+        "from external import Webhook\nclass Child(Webhook):\n    def accept(self, body):\n        self.signature_matches(body)\n",
+    ),
+    EvaluationCase(
+        "subclass-redefines-the-method-as-a-command",
+        Language.PYTHON,
+        _FLAG_METHOD.replace(
+            "    def accept",
+            "class Child(Webhook):\n    def signature_matches(self, body: bytes) -> None:\n        pass\n    def accept",
+        ),
+    ),
+    EvaluationCase("flag-branch", Language.PYTHON, _FLAG + "if signature_matches(b''):\n    persist()\n"),
+    EvaluationCase("flag-assignment", Language.PYTHON, _FLAG + "valid = signature_matches(b'')\n"),
+    EvaluationCase("flag-explicit-discard", Language.PYTHON, _FLAG + "_ = signature_matches(b'')\n"),
+    EvaluationCase("flag-return", Language.PYTHON, _FLAG + "def accept(body):\n    return signature_matches(body)\n"),
+    EvaluationCase("flag-assert", Language.PYTHON, _FLAG + "assert signature_matches(b'')\n"),
+    EvaluationCase("flag-argument", Language.PYTHON, _FLAG + "persist(signature_matches(b''))\n"),
+    EvaluationCase("flag-boolean-operand", Language.PYTHON, _FLAG + "signature_matches(b'') or reject()\n"),
+    EvaluationCase("none-command", Language.PYTHON, _FLAG.replace("-> bool", "-> None") + "signature_matches(b'')\n"),
+    EvaluationCase(
+        "optional-flag", Language.PYTHON, _FLAG.replace("-> bool", "-> bool | None") + "signature_matches(b'')\n"
+    ),
+    EvaluationCase("integer-result", Language.PYTHON, _FLAG.replace("-> bool", "-> int") + "signature_matches(b'')\n"),
+    EvaluationCase("unannotated-result", Language.PYTHON, _FLAG.replace(" -> bool", "") + "signature_matches(b'')\n"),
+    EvaluationCase("shadowed-bool", Language.PYTHON, "class bool:\n    pass\n" + _FLAG + "signature_matches(b'')\n"),
+    EvaluationCase(
+        "unresolved-flag", Language.PYTHON, "from external import signature_matches\nsignature_matches(b'')\n"
+    ),
+    EvaluationCase("decorated-flag", Language.PYTHON, "@external_contract\n" + _FLAG + "signature_matches(b'')\n"),
+    EvaluationCase(
+        "command-flag",
+        Language.PYTHON,
+        _FLAG.replace("    return", "    print(body)\n    return") + "signature_matches(b'')\n",
+    ),
+    EvaluationCase(
+        "awaiting-flag",
+        Language.PYTHON,
+        "async "
+        + _FLAG.replace("bool(body)", "await verify(body)")
+        + "async def accept(body):\n    await signature_matches(body)\n",
+    ),
+    EvaluationCase(
+        "caught-failure-flag",
+        Language.PYTHON,
+        _FLAG.replace(
+            "    return bool(body)", "    try:\n        return bool(body)\n    except ValueError:\n        return False"
+        )
+        + "signature_matches(b'')\n",
+    ),
+    EvaluationCase(
+        "unawaited-async-flag",
+        Language.PYTHON,
+        "async " + _FLAG + "async def accept(body):\n    signature_matches(body)\n",
+    ),
+    EvaluationCase(
+        "expected-exception",
+        Language.PYTHON,
+        "import pytest\n" + _FLAG + "with pytest.raises(ValueError):\n    signature_matches(b'')\n",
+    ),
+    EvaluationCase("unknown-receiver", Language.PYTHON, _FLAG_METHOD.replace("self.signature", "other.signature")),
+    EvaluationCase(
+        "decorated-method",
+        Language.PYTHON,
+        _FLAG_METHOD.replace("    def signature", "    @external_contract\n    def signature"),
+    ),
+    EvaluationCase(
+        "redefined-method",
+        Language.PYTHON,
+        _FLAG_METHOD + "    def signature_matches(self, body: bytes) -> None:\n        pass\n",
+    ),
+    EvaluationCase(
+        "replaced-instance-method",
+        Language.PYTHON,
+        _FLAG_METHOD + "    def stub(self) -> None:\n        self.signature_matches = print\n",
+    ),
+    EvaluationCase(
+        "static-caller-has-no-receiver",
+        Language.PYTHON,
+        _FLAG_METHOD.replace("    def accept", "    @staticmethod\n    def accept"),
+    ),
+    EvaluationCase(
+        "dynamic-attribute-lookup",
+        Language.PYTHON,
+        _FLAG_METHOD + "    def __getattribute__(self, name: str) -> object:\n        return print\n",
+    ),
+    EvaluationCase("method-with-none-result", Language.PYTHON, _FLAG_METHOD.replace("-> bool", "-> None")),
+    EvaluationCase(
+        "mock-patching-invalidates-the-flag-contract",
+        Language.PYTHON,
+        "from unittest.mock import patch\n"
+        + _FLAG
+        + "with patch('app.counts.signature_matches'):\n    signature_matches(b'')\n",
+    ),
+)
+
+
+@pytest.mark.parametrize("case", _FLAG_CASES, ids=[case.case_id for case in _FLAG_CASES])
+def test_labeled_flag_cases(case: EvaluationCase) -> None:
+    findings = NoDiscardedValidationResult().check(Path("app/counts.py"), case.source)
+    assert [(finding.message, finding.severity.value) for finding in findings] == [(_FLAG_MESSAGE, "warning")] * int(
+        case.expected is ExpectedOutcome.MATCH
+    )
+
+
+def test_raising_flag_validator_stays_an_error() -> None:
+    source = _FLAG.replace("    return", "    if not body:\n        raise ValueError('empty body')\n    return")
+    [finding] = NoDiscardedValidationResult().check(Path("app/counts.py"), source + "signature_matches(b'')\n")
+    assert finding.severity.value == "error"
+    assert finding.message != _FLAG_MESSAGE
+
+
+def test_flag_suppression_tests_and_generated_sources() -> None:
+    rule = NoDiscardedValidationResult()
+    source = _FLAG_CASES[0].source
+    assert len(rule.check(Path("tests/test_counts.py"), source)) == 1
+    assert rule.check(Path("generated/counts.py"), source) == []
+    assert rule.check(Path("app/counts.py"), source.rstrip() + "  # sarj-noqa: SARJ519 — best-effort probe\n") == []
+
+
+def test_imported_flag_is_a_warning_that_does_not_block(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="sample"\nversion="0.0.0"\n')
+    (tmp_path / "signatures.py").write_text(_FLAG)
+    target = tmp_path / "webhook.py"
+    target.write_text("from signatures import signature_matches\ndef accept(body):\n    signature_matches(body)\n")
+    assert main(["check", "--rule", NoDiscardedValidationResult.id, str(target)]) == 0
+    assert f"webhook.py:3:5: SARJ519 warning: {_FLAG_MESSAGE}" in capsys.readouterr().out

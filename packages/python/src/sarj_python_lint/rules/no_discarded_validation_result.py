@@ -115,6 +115,24 @@ _TEST_CASES = frozenset(
     }
 )
 _EXCEPTION_ASSERTIONS = frozenset({"assertRaises", "assertRaisesRegex"})
+_FLAG_GUARDS = frozenset(
+    {"typing.TypeGuard", "typing.TypeIs", "typing_extensions.TypeGuard", "typing_extensions.TypeIs"}
+)
+_RECEIVER_DECORATORS = frozenset({"classmethod", "staticmethod"})
+_CALLED_DECORATORS = frozenset({"functools.lru_cache"})
+_CONTRACT_DECORATORS = frozenset(
+    {
+        "abc.abstractmethod",
+        "functools.cache",
+        "functools.lru_cache",
+        "typing.final",
+        "typing.override",
+        "typing_extensions.final",
+        "typing_extensions.override",
+    }
+)
+_VALIDATOR_MESSAGE = "This value-producing validator's result is discarded; consume the checked value or use a validation command returning None."
+_FLAG_MESSAGE = "This predicate's bool result is discarded, so the call checks nothing; act on the returned flag or delete the call."
 
 
 class _UnboundTypeName(Enum):
@@ -158,6 +176,8 @@ class NoDiscardedValidationResult(Rule):
             "Import-resolved pytest.raises and source-proven unittest exception assertion blocks observe the exception contract and are excluded. Generated and vendored sources are excluded; maintained tests are checked.",
             "Top-level return contracts follow stable lexical aliases, first-party type imports, unions, and Annotated type content through a bounded source-only analysis. Nullable collection elements and annotation metadata do not make the returned collection nullable.",
             "Nullable, object, Any, Never, NoReturn, generic type-parameter, structural protocol, and unresolved return contracts are excluded. No automatic assignment, deletion, or validation rewrite is offered.",
+            "A warning also covers a standalone call, bare or directly awaited, whose callee returns exactly bool, TypeGuard or TypeIs: a source-resolved function, or a method called on the enclosing method's self or cls receiver and defined once in that class or in its single same-file base-class chain. The callee may carry functools.cache or lru_cache, override, final or abstractmethod, and a method staticmethod or classmethod. The callee must be a predicate: only returns, effect-free if tests, local name assignments and no await, so the discarded call does nothing. It need not raise.",
+            "The bool warning excludes other decorators, methods inherited through several bases or from another file, other receivers, bool aliases, Annotated and optional flags, and method names assigned as attributes anywhere in the file. Assigned results, also to an unused name, belong to other rules. A command that returns a success flag (any other statement, a try block, a loop or an await in the callee) is not reported, because some callers rightly ignore whether anything changed.",
         ),
         examples={
             "discarded-checked-value": RuleExample(
@@ -168,6 +188,28 @@ class NoDiscardedValidationResult(Rule):
                 },
                 focus_path="app/counts.py",
                 expected_count=1,
+                public=True,
+            ),
+            "discarded-flag": RuleExample(
+                scenario="flag",
+                title="A returned validity flag is ignored",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/webhook.py": "def signature_matches(body: bytes, signature: bytes) -> bool:\n    return body == signature\ndef accept(body: bytes, signature: bytes) -> bytes:\n    signature_matches(body, signature)\n    return body\n"
+                },
+                focus_path="app/webhook.py",
+                expected_count=1,
+                public=True,
+            ),
+            "checked-flag": RuleExample(
+                scenario="flag",
+                title="Act on the returned validity flag",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/webhook.py": "def signature_matches(body: bytes, signature: bytes) -> bool:\n    return body == signature\ndef accept(body: bytes, signature: bytes) -> bytes:\n    if not signature_matches(body, signature):\n        raise PermissionError('bad signature')\n    return body\n"
+                },
+                focus_path="app/webhook.py",
+                expected_count=0,
                 public=True,
             ),
             "consume-checked-value": RuleExample(
@@ -197,20 +239,27 @@ class NoDiscardedValidationResult(Rule):
         if not calls:
             return []
         analysis = _ValidationResults(context)
-        return [
-            Diagnostic(
-                path=context.path,
-                line=statement.lineno,
-                col=statement.col_offset + 1,
-                code=self.code,
-                message="This value-producing validator's result is discarded; consume the checked value or use a validation command returning None.",
-                severity=Severity.ERROR,
+        findings: list[Diagnostic] = []
+        for statement, call in calls:
+            if not isinstance(call, ast.Call) or context.suppressions.is_suppressed(statement.lineno, self.code):
+                continue
+            if analysis.discarded(statement, call):
+                message, severity = _VALIDATOR_MESSAGE, Severity.ERROR
+            elif analysis.discarded_flag(statement, call):
+                message, severity = _FLAG_MESSAGE, Severity.WARNING
+            else:
+                continue
+            findings.append(
+                Diagnostic(
+                    path=context.path,
+                    line=statement.lineno,
+                    col=statement.col_offset + 1,
+                    code=self.code,
+                    message=message,
+                    severity=severity,
+                )
             )
-            for statement, call in calls
-            if isinstance(call, ast.Call)
-            and not context.suppressions.is_suppressed(statement.lineno, self.code)
-            and analysis.discarded(statement, call)
-        ]
+        return findings
 
 
 @final
@@ -244,6 +293,105 @@ class _ValidationResults:
             _namespace_uncertain(provenance, resolved.owner.path)
             or _namespace_uncertain(provenance, provenance.context.path)
             for provenance in resolved.namespaces
+        )
+
+    def discarded_flag(self, statement: ast.Expr, call: ast.Call) -> bool:
+        if self.provenance.dynamic_namespace or self.provenance.wildcard or self._expected_exception(statement):
+            return False
+        resolved = self._resolve(call.func)
+        if resolved is None:
+            resolved = self._receiver_method(call.func)
+        if (
+            resolved is None
+            or resolved.owner.generated
+            or isinstance(resolved.function, ast.AsyncFunctionDef) != isinstance(statement.value, ast.Await)
+        ):
+            return False
+        provenance = self._source_provenance(resolved.owner.path)
+        return (
+            provenance is not None
+            and _flag_predicate(resolved.function)
+            and self._flag_annotation(provenance, resolved.function)
+            and all(
+                self._flag_decorator(provenance, resolved.function, item) for item in resolved.function.decorator_list
+            )
+            and not any(
+                _namespace_uncertain(namespace, resolved.owner.path)
+                or _namespace_uncertain(namespace, namespace.context.path)
+                for namespace in resolved.namespaces
+            )
+        )
+
+    def _flag_annotation(self, provenance: ResourceProvenance, function: _Function) -> bool:
+        match AnnotationSemantics.parse(function.returns):
+            case ast.Name(id="bool"):
+                return (
+                    _annotation_binding(provenance, "bool", function) is _UnboundTypeName.NAME
+                    and provenance.builtin_namespace_untouched
+                )
+            case ast.Subscript(value=guard):
+                return self._annotation_import(provenance, guard, function) in _FLAG_GUARDS
+            case _:
+                return False
+
+    def _flag_decorator(self, provenance: ResourceProvenance, function: _Function, decorator: ast.expr) -> bool:
+        match decorator:
+            case ast.Name(id=name) if name in _RECEIVER_DECORATORS:
+                return (
+                    isinstance(provenance.scope(function), ast.ClassDef)
+                    and _annotation_binding(provenance, name, function) is _UnboundTypeName.NAME
+                    and provenance.builtin_namespace_untouched
+                )
+            case ast.Call(func=factory):
+                return self._annotation_import(provenance, factory, function) in _CALLED_DECORATORS
+            case _:
+                return self._annotation_import(provenance, decorator, function) in _CONTRACT_DECORATORS
+
+    def _receiver_method(self, expression: ast.expr) -> _ResolvedValidation | None:
+        match expression:
+            case ast.Attribute(value=ast.Name(id=receiver) as read, attr=name):
+                binding = self.provenance.runtime_binding(receiver, read)
+            case _:
+                return None
+        owner = self._receiver_class(binding) if binding is not None else None
+        if owner is None or name in self._written_attributes or self._static_parameter(binding):
+            return None
+        method = self._class_method(owner, name)
+        return _ResolvedValidation(self.context, method, (self.provenance,)) if method is not None else None
+
+    def _static_parameter(self, binding: ast.AST | None) -> bool:
+        arguments = self.context.parents.get(binding) if binding is not None else None
+        caller = self.context.parents.get(arguments) if arguments is not None else None
+        return not isinstance(caller, ast.FunctionDef | ast.AsyncFunctionDef) or any(
+            isinstance(item, ast.Name) and item.id == "staticmethod" for item in caller.decorator_list
+        )
+
+    def _class_method(self, owner: ast.ClassDef, name: str) -> _Function | None:
+        seen: set[ast.ClassDef] = set()
+        while owner not in seen and len(seen) < _MAX_ALIASES:
+            seen.add(owner)
+            members = self.provenance.bindings.get(owner, {})
+            match members.get(name, ()):
+                case [ast.FunctionDef() | ast.AsyncFunctionDef() as method] if "__getattribute__" not in members:
+                    return method
+                case [] if "__getattribute__" not in members:
+                    pass
+                case _:
+                    return None
+            match owner:
+                case ast.ClassDef(bases=[ast.Name(id=base)], keywords=[]):
+                    inherited = _annotation_binding(self.provenance, base, owner)
+                case _:
+                    return None
+            if not isinstance(inherited, ast.ClassDef):
+                return None
+            owner = inherited
+        return None
+
+    @cached_property
+    def _written_attributes(self) -> frozenset[str]:
+        return frozenset(
+            node.attr for node in self.context.nodes(ast.Attribute) if isinstance(node.ctx, ast.Store | ast.Del)
         )
 
     def _returned_constructions(self, provenance: ResourceProvenance, function: _Function) -> bool:
@@ -674,6 +822,24 @@ def _value_validator(function: _Function) -> bool:
                 if not _passive_statement(statement):
                     return False
     return raised and returned
+
+
+def _flag_predicate(function: _Function) -> bool:
+    statements = list(function.body)
+    while statements:
+        statement = statements.pop()
+        match statement:
+            case ast.Return(value=value):
+                if not _returned_value(value):
+                    return False
+            case ast.If(test=test, body=body, orelse=otherwise):
+                if _expression_effect(test):
+                    return False
+                statements.extend((*body, *otherwise))
+            case _:
+                if not _passive_statement(statement):
+                    return False
+    return True
 
 
 def _annotation_binding(provenance: ResourceProvenance, name: str, at: ast.AST) -> ast.AST | _UnboundTypeName | None:
