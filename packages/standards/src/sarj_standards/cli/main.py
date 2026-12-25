@@ -1661,10 +1661,19 @@ def cmd_analyze(args: _Args) -> int:
         repository_wide=args.staged
         or args.external
         or not args.files
-        or not all((root / path).is_file() for path in args.files)
-        or any(".repo-standards" in Path(path).parts for path in args.files),
+        or not all(_is_existing_file(root, path) for path in args.files)
+        or any(
+            ".repo-standards" in Path(path).parts or Path(path).name == ".sarj-standards.toml" for path in args.files
+        ),
     )
     return _emit_analysis_report(args, root, report)
+
+
+def _is_existing_file(root: Path, path: str) -> bool:
+    try:
+        return (root / path).is_file()
+    except OSError, ValueError:
+        return False
 
 
 def cmd_rule_evaluate(args: _Args) -> int:
