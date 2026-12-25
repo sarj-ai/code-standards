@@ -1,6 +1,6 @@
 import base64
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import json
 from pathlib import Path
 import subprocess
@@ -35,9 +35,8 @@ def _review(
     head: str | None = _HEAD,
     author: str | None = "reviewer",
     kind: str | None = "User",
-    association: str = "MEMBER",
 ) -> dict[str, str | None]:
-    return {"state": state, "commit_id": head, "author": author, "kind": kind, "association": association}
+    return {"state": state, "commit_id": head, "author": author, "kind": kind}
 
 
 def _open_pull(mergeable: str) -> str:
@@ -68,6 +67,7 @@ class _GitHub:
     reviews: subprocess.CompletedProcess[str]
     tree: str = _TREE
     adopted: str = "9.807.0"
+    permissions: Mapping[str, str] = field(default_factory=lambda: {"reviewer": "write"})
 
     def run(self, command: Sequence[str], **_options: Unpack[_RunOptions]) -> subprocess.CompletedProcess[str]:
         rendered = tuple(command)
@@ -75,6 +75,10 @@ class _GitHub:
             return subprocess.CompletedProcess(rendered, 0, _open_pull(self.mergeable), "")
         if "/reviews" in rendered[2]:
             return self.reviews
+        if "/collaborators/" in rendered[2]:
+            login = rendered[2].removesuffix("/permission").rpartition("/")[2]
+            found = self.permissions.get(login)
+            return subprocess.CompletedProcess(rendered, 0 if found else 1, f"{found}\n" if found else "", "")
         if "/commits/" in rendered[2]:
             commit = {"message": rollout.managed_commit_message(_VERSION, _TREE), "tree": {"sha": self.tree}}
             return subprocess.CompletedProcess(
@@ -112,7 +116,11 @@ def test_a_moved_base_refreshes_any_other_pr(subtests: pytest.Subtests) -> None:
             "MERGEABLE",
             _reviews(_review("CHANGES_REQUESTED", author="other"), _review()),
         ),
-        ("approved-by-an-outsider", "MERGEABLE", _reviews(_review(association="CONTRIBUTOR"))),
+        (
+            "bot-objects",
+            "MERGEABLE",
+            _reviews(_review("CHANGES_REQUESTED", author="checker[bot]", kind="Bot"), _review()),
+        ),
         ("possibly-truncated-reviews", "MERGEABLE", _reviews(*(_review() for _ in range(100)))),
         ("reviews-unreadable", "MERGEABLE", subprocess.CompletedProcess((), 1, "", "HTTP 502")),
         ("reviews-malformed", "MERGEABLE", subprocess.CompletedProcess((), 0, "not json", "")),
@@ -123,6 +131,27 @@ def test_a_moved_base_refreshes_any_other_pr(subtests: pytest.Subtests) -> None:
 
             assert result.state is rollout.OutcomeState.MISSING
             assert "reconcile will refresh" in result.detail
+
+
+@pytest.mark.parametrize("permission", ["admin", "write"])
+def test_an_approval_counts_from_a_person_who_may_merge(permission: str) -> None:
+    github = _GitHub("MERGEABLE", _reviews(_review()), permissions={"reviewer": permission})
+
+    assert rollout.status_one(_CONSUMER, _VERSION, github).state is rollout.OutcomeState.PR_OPEN
+
+
+@pytest.mark.parametrize("permissions", [{"reviewer": "read"}, {"reviewer": "none"}, {}])
+def test_an_approval_from_a_person_who_may_not_merge_is_ignored(permissions: Mapping[str, str]) -> None:
+    github = _GitHub("MERGEABLE", _reviews(_review()), permissions=permissions)
+
+    assert rollout.status_one(_CONSUMER, _VERSION, github).state is rollout.OutcomeState.MISSING
+
+
+def test_one_approver_who_may_merge_is_enough() -> None:
+    reviews = _reviews(_review(author="outsider"), _review())
+    github = _GitHub("MERGEABLE", reviews, permissions={"outsider": "read", "reviewer": "write"})
+
+    assert rollout.status_one(_CONSUMER, _VERSION, github).state is rollout.OutcomeState.PR_OPEN
 
 
 def test_the_latest_decision_of_a_person_counts() -> None:

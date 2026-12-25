@@ -1232,12 +1232,27 @@ def _keeps_a_person_approval(consumer: Consumer, pull: Mapping[str, object], run
         ),
         check=False,
     )
-    kept = reviews.returncode == 0 and pull_approval.approved_by_a_member(
-        reviews.stdout, head_sha=str(pull.get("headRefOid"))
-    )
+    if reviews.returncode != 0:
+        return False
+    approvers = pull_approval.unopposed_approvers(reviews.stdout, head_sha=str(pull.get("headRefOid")))
+    kept = any(_may_merge(consumer, login, runner) for login in approvers)
     if kept:
         progress(consumer, f"keeping PR {number}: a person approved its head, and a rebuild would drop the approval")
     return kept
+
+
+def _may_merge(consumer: Consumer, login: str, runner: CommandRunner) -> bool:
+    permission = runner.run(
+        (
+            "gh",
+            "api",
+            f"repos/{consumer.repository}/collaborators/{quote(login, safe='')}/permission",
+            "--jq",
+            pull_approval.PERMISSION_PROJECTION,
+        ),
+        check=False,
+    )
+    return permission.returncode == 0 and pull_approval.may_merge(permission.stdout)
 
 
 def status(version: str, consumers: Sequence[Consumer], runner: CommandRunner, *, jobs: int = 1) -> tuple[Outcome, ...]:
