@@ -425,6 +425,7 @@ _STOPWORDS: Final = frozenset({"a", "an", "and", "for", "from", "in", "of", "on"
 _CONFIG_RESTATEMENT_RE = re.compile(r"^(?P<key>.+?)\s+(?:is|equals)\s+(?P<value>.+?)[.!]?\s*$", re.IGNORECASE)
 _YAML_SCALAR_ENTRY_RE = re.compile(r"^\s*(?:-\s+)?(?P<key>[A-Za-z_][\w.-]*)\s*:\s*(?P<value>[^\s].*?)\s*$")
 _TOML_SCALAR_ENTRY_RE = re.compile(r"^\s*(?P<key>[A-Za-z_][\w.-]*)\s*=\s*(?P<value>[^\s].*?)\s*$")
+_YAML_CONSTANTS: Final = frozenset({"true", "false", "yes", "no", "on", "off", "null"})
 _CONFIG_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]*|\d+(?:\.\d+)?")
 _QUOTED_SCALAR_MIN_LENGTH: Final = 2
 _COMMAND_ARGUMENT_RE: Final = re.compile(r"(?<![A-Za-z0-9_])\$ARGUMENTS(?![A-Za-z0-9_])")
@@ -567,6 +568,7 @@ REGISTRY: Final[Mapping[str, RuleMeta]] = MappingProxyType(
                 "Requires two same-indent entries or one entry repeating an immediately adjacent active key.",
                 "Explanatory comment blocks, references, directives, and multiline string payloads are preserved.",
                 "YAML detection covers scalar mapping entries, not sequence entries or collection-valued mappings.",
+                "The safe fix keeps comments that may explain something: a trailing comment, an unquoted YAML value with spaces, or a single plain word under a key that the neighboring line does not set.",
             ),
         ),
         "ephemeral-execution-artifact": RuleMeta(
@@ -1357,9 +1359,11 @@ def _disabled_config_group_edit(path: Path, lines: Sequence[str], offsets: list[
             break
         last += 1
     comments = [_standalone_comment(path, line) for line in lines[first - 1 : last]]
+    active_keys = {_commented_config_key(path, line.strip()) for line in (*lines[first - 2 : first - 1], *lines[last : last + 1])}
     if all(
         comment is not None
-        and _commented_config_key(path, comment.body) is not None
+        and (key := _commented_config_key(path, comment.body)) is not None
+        and _is_plain_setting(path, comment.body, repeats_active_key=key in active_keys)
         and not _PROTECTED_RE.search(comment.body)
         and not _DIRECTIVE_RE.match(comment.body)
         and not _AUTOFIX_PRESERVED_COMMENT.search(comment.body)
@@ -1367,6 +1371,19 @@ def _disabled_config_group_edit(path: Path, lines: Sequence[str], offsets: list[
     ):
         return _blank_text_lines(lines, offsets, first, last)
     return None
+
+
+def _is_plain_setting(path: Path, body: str, *, repeats_active_key: bool) -> bool:
+    if "#" in body:
+        return False
+    if path.suffix.lower() == ".toml":
+        return True
+    value = body.partition(": ")[2].strip()
+    if value[:1] in {'"', "'"}:
+        return True
+    if any(character.isspace() for character in value):
+        return False
+    return repeats_active_key or not value.isalpha() or value.lower() in _YAML_CONSTANTS
 
 
 def _config_wall_edits(

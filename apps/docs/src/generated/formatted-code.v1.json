@@ -46237,7 +46237,7 @@
       "optionsSchemaSource": null
     },
     "text:commented-out-config": {
-      "sourceSha256": "78ec3446a0eacef60c51fa08de396d608fb53e49969641a2dfd1f27c2d0181d8",
+      "sourceSha256": "77c8fe50e0315cb4e170bb79b7f4f86dcade31be73f8238db8daa7683b708d4f",
       "examples": [
         {
           "expectedCount": 1,
