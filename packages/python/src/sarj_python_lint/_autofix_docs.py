@@ -89,11 +89,12 @@ def _restates_module_name(path: Path, docstring: str) -> bool:
     prose = docstring.strip()
     if not prose:
         return True
-    if _NAME_PROSE.fullmatch(prose) is None:
-        return False
     name = path.parent.name if path.stem == "__init__" else path.stem
-    named = [word for word in split_identifier(name.replace("-", "_")) if word not in _MODULE_FILLER]
-    return named == [word for word in prose.removesuffix(".").lower().split() if word not in _MODULE_FILLER]
+    named = split_identifier(name.replace("-", "_"))
+    if not named or not name.isascii() or _NAME_PROSE.fullmatch(prose) is None:
+        return False
+    words = prose.removesuffix(".").lower().split()
+    return named in (words, [word for word in words if word not in _MODULE_FILLER])
 
 
 def frame_metadata_observed(context: PythonFileContext) -> bool:

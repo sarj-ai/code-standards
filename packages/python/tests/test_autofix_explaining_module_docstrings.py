@@ -34,6 +34,10 @@ _EXPLAINING = (
     ("app/not_service.py", "Service not."),
     ("app/customer.py", "Custom."),
     ("app/service.py", "The module."),
+    ("app/file_loader.py", "Package loader."),
+    ("src/__init__.py", "File a package."),
+    ("__init__.py", "The package."),
+    ("app/خدمة_service.py", "Service."),
 )
 _RESTATING = (
     ("app/service.py", ""),
@@ -42,6 +46,7 @@ _RESTATING = (
     ("src/utils/__init__.py", "src utils package."),
     ("audio-codec/__init__.py", "Audio codec."),
     ("app/pcm_stream.py", "PCM stream."),
+    ("app/file_loader.py", "File loader."),
     ("app/json_to_yaml.py", "Json to yaml."),
 )
 

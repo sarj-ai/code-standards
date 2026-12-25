@@ -40718,7 +40718,7 @@
       "optionsSchemaSource": null
     },
     "python:redundant-module-docstring": {
-      "sourceSha256": "9d24cb9a8e6e5238b31782e57a008356ecb6404b89d4dd53ee9c0a461ef8cd4d",
+      "sourceSha256": "99ab484fe3e6d622811037268d7f087950230127ffc8a82a1da70d3ef6530346",
       "examples": [
         {
           "expectedCount": 0,
