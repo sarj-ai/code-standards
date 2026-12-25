@@ -35,6 +35,7 @@ _MISSING_TOOLS_EXIT: Final = 69
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
+    from concurrent.futures import Future
 
     from pydantic import JsonValue
     from sarj_iac_lint.declaration_fixes import KeptDeclaration
@@ -1256,13 +1257,15 @@ def _prepare_check_inputs(args: _Args, root: Path, scope: _CheckScope) -> int | 
 
 def _apply_check_fixes(args: _Args, root: Path, scope: _CheckScope) -> int | None:
     if args.fix:
-        result = _apply_safe_fixes(
+        fix = partial(
+            _apply_safe_fixes,
             root,
             args.files,
             args=args,
             scoped=args.staged or scope.pull_request_scoped,
             past_missing_tools=args.output_format == "text",
         )
+        result = _fix_beside_check(fix, args, root, scope) if _can_check_beside_oxlint(args, root) else fix()
         scope.unproven_guards = result.unproven_guards and args.output_format == "text" and not args.selected_rules
         if result.status > 1 and not result.only_missing_tools and not scope.unproven_guards:
             return _emit_fix_failure(args, root, result.status)
@@ -1270,6 +1273,75 @@ def _apply_check_fixes(args: _Args, root: Path, scope: _CheckScope) -> int | Non
         if result.changed and args.staged:
             return _with_missing_fix_tools(_emit_fix_review_required(args, root), scope)
     return None
+
+
+def _can_check_beside_oxlint(args: _Args, root: Path) -> bool:
+    if not args.staged or args.jobs == 1 or args.output_format != "text" or args.selected_rules:
+        return False
+    from sarj_standards.libs.adoption import manifest  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside Oxlint fixes.
+    from sarj_standards.libs.diagnostics import initial_import  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside Oxlint fixes.
+    from sarj_standards.libs.linting.result_cache import (  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside Oxlint fixes.
+        ResultCache,
+    )
+
+    adopted = manifest.load(root)
+    return (
+        adopted is not None
+        and set(manifest.QUALITY_ANALYZERS).isdisjoint(adopted.enabled_capabilities)
+        and not initial_import.locks_index()
+        and ResultCache.from_environment() is None
+    )
+
+
+def _fix_beside_check(
+    fix: Callable[..., autofix.FixResult], args: _Args, root: Path, scope: _CheckScope
+) -> autofix.FixResult:
+    from concurrent.futures import (  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside Oxlint fixes.
+        ThreadPoolExecutor,
+    )
+    from contextvars import copy_context  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside Oxlint fixes.
+    from threading import Event  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside Oxlint fixes.
+
+    from sarj_standards.libs.linting.process import (  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside Oxlint fixes.
+        initialize_process_cancellation,
+    )
+
+    superseded = Event()
+    started: list[Future[AnalysisReport]] = []
+
+    def analyze() -> AnalysisReport:
+        initialize_process_cancellation(superseded)
+        return _canonical_report(
+            root,
+            args.files,
+            trusted=args.trust_repository_code,
+            staged=True,
+            react_doctor_triggered=scope.react_doctor_triggered,
+            jobs=args.jobs,
+            python_type_check=args.python_type_check,
+            typescript=args.typescript,
+        )
+
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="staged-check") as worker:
+        try:
+            result = fix(before_oxlint=lambda: started.append(worker.submit(copy_context().run, analyze)))
+            if started and not result.rewrote and (result.status <= 1 or result.only_missing_tools):
+                scope.report = _undisturbed_report(started[0])
+        finally:
+            superseded.set()
+    return result
+
+
+def _undisturbed_report(analysis: Future[AnalysisReport]) -> AnalysisReport | None:
+    from sarj_standards.libs.diagnostics import Completion  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside Oxlint fixes.
+
+    if analysis.exception() is not None:
+        return None
+    report = analysis.result()
+    unfinished_oxlint = any(
+        tool.name == "oxlint" and tool.completion is not Completion.COMPLETE for tool in report.tools
+    )
+    return None if unfinished_oxlint else report
 
 
 def _check_selected_rules(args: _Args, root: Path, scope: _CheckScope) -> int:
@@ -1293,6 +1365,8 @@ def _check_selected_rules(args: _Args, root: Path, scope: _CheckScope) -> int:
 
 
 def _check_text_output(args: _Args, root: Path, scope: _CheckScope) -> int:
+    if scope.report is not None:
+        return _print_canonical_report(root, scope.report, staged=True)
     if args.staged and not args.files:
         check_options: dict[str, bool] = {"trusted": args.trust_repository_code, "staged": True}
         if scope.react_doctor_triggered:
@@ -1354,6 +1428,7 @@ class _CheckScope:
     react_doctor_triggered: bool = False
     missing_fix_tools: tuple[str, ...] = ()
     unproven_guards: bool = False
+    report: AnalysisReport | None = None
 
 
 def _select_check_scope(args: _Args, root: Path, scope: _CheckScope) -> int | None:
@@ -1572,17 +1647,35 @@ def _run_canonical_check(
     python_type_check: bool = True,
     typescript: bool = True,
 ) -> int:
-    from sarj_standards.api import AnalysisMode, Standards, TrustMode  # ruff: ignore[import-outside-top-level] -- load sarj_standards.api only when this selected operation executes.
-    from sarj_standards.libs.diagnostics import to_text  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.diagnostics only when this selected operation executes.
-    from sarj_standards.libs.diagnostics.staged import (  # ruff: ignore[import-outside-top-level] -- keep CLI startup cheap
-        passing_staged_text,
+    report = _canonical_report(
+        root,
+        paths,
+        raw=raw,
+        trusted=trusted,
+        staged=staged,
+        react_doctor_triggered=react_doctor_triggered,
+        jobs=jobs,
+        python_type_check=python_type_check,
+        typescript=typescript,
     )
-    from sarj_standards.libs.diagnostics.unfinished import (  # ruff: ignore[import-outside-top-level] -- keep CLI startup cheap
-        has_findings_to_fix,
-        unfinished_steps_text,
-    )
+    return _print_canonical_report(root, report, staged=staged)
 
-    report = Standards(root).analyze(
+
+def _canonical_report(
+    root: Path,
+    paths: Sequence[str] | None,
+    *,
+    raw: bool = False,
+    trusted: bool,
+    staged: bool,
+    react_doctor_triggered: bool,
+    jobs: int,
+    python_type_check: bool,
+    typescript: bool,
+) -> AnalysisReport:
+    from sarj_standards.api import AnalysisMode, Standards, TrustMode  # ruff: ignore[import-outside-top-level] -- load sarj_standards.api only when this selected operation executes.
+
+    return Standards(root).analyze(
         paths,
         external=True,
         jobs=jobs,
@@ -1593,6 +1686,18 @@ def _run_canonical_check(
         python_type_check=python_type_check,
         typescript=typescript,
     )
+
+
+def _print_canonical_report(root: Path, report: AnalysisReport, *, staged: bool) -> int:
+    from sarj_standards.libs.diagnostics import to_text  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.diagnostics only when this selected operation executes.
+    from sarj_standards.libs.diagnostics.staged import (  # ruff: ignore[import-outside-top-level] -- keep CLI startup cheap
+        passing_staged_text,
+    )
+    from sarj_standards.libs.diagnostics.unfinished import (  # ruff: ignore[import-outside-top-level] -- keep CLI startup cheap
+        has_findings_to_fix,
+        unfinished_steps_text,
+    )
+
     rendered = (
         passing_staged_text(
             report,
@@ -2747,6 +2852,7 @@ def _apply_safe_fixes(
     trusted: bool = False,
     scoped: bool = False,
     past_missing_tools: bool = False,
+    before_oxlint: Callable[[], None] | None = None,
 ) -> autofix.FixResult:
     from sarj_standards.libs.linting import autofix  # ruff: ignore[import-outside-top-level] -- native fixers are not needed for read-only checks.
 
@@ -2768,6 +2874,7 @@ def _apply_safe_fixes(
             staged=args.staged,
             rules=frozenset(map(str, args.selected_rules)),
             past_missing_tools=past_missing_tools,
+            before_oxlint=before_oxlint,
         )
     except (OSError, SyntaxError, UnicodeError, ValueError) as exc:
         print(f"error: cannot apply safe fixes: {exc}", file=sys.stderr)

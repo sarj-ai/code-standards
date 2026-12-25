@@ -97,6 +97,7 @@ class FixResult:
     refused_files: tuple[RefusedFile, ...] = ()
     kept_declarations: tuple[KeptDeclaration, ...] = ()
     unproven_guards: bool = False
+    rewrote: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +133,7 @@ def run(
     staged: bool = False,
     rules: frozenset[str] = frozenset(),
     past_missing_tools: bool = False,
+    before_oxlint: Callable[[], None] | None = None,
 ) -> FixResult:
     from sarj_standards.libs.adoption import lifecycle  # ruff: ignore[import-outside-top-level] -- third-party execution is needed only for explicit fix operations.
 
@@ -140,7 +142,8 @@ def run(
     selection = _selection(root, paths, policy=policy, default_scope=default_scope)
     selected = selection.formatter
     layout_only = format_only_paths
-    format_only_paths |= _historical_paths(root, selected)
+    suppressed = _suppressed_paths(root, selected)
+    format_only_paths |= suppressed | _accepted_paths(root)
     targets = tuple(Path(path) for path in selected)
     transaction.validate_targets(root, targets)
     originals = {path: path.read_bytes() for path in targets}
@@ -162,8 +165,9 @@ def run(
         staged=staged,
         terraform=adopted is None or "terraform" in adopted.enabled_capabilities,
     )
-    changes = tuple(_Change(item.path, item.original, item.replacement) for item in old_files.fixed)
-    with _applied_plan(root, _FixPlan(changes, {}, {})):
+    with _applied_plan(
+        root, _FixPlan(tuple(_Change(item.path, item.original, item.replacement) for item in old_files.fixed), {}, {})
+    ):
         pass
     commands = (
         []
@@ -175,7 +179,15 @@ def run(
             )
         ]
     )
-    executed = _execute_all(commands, machine_output=machine_output, past_missing_tools=past_missing_tools)
+    overlap = _OxlintOverlap(
+        originals, before_oxlint if suppressed.isdisjoint(map(policy.relative, selected)) else None
+    )
+    executed = _execute_all(
+        commands,
+        machine_output=machine_output,
+        past_missing_tools=past_missing_tools,
+        before_oxlint=overlap.start,
+    )
     return replace(
         executed,
         status=max(executed.status, int(bool(native.refused_modules))),
@@ -183,7 +195,31 @@ def run(
         refused_modules=native.refused_modules,
         refused_files=old_files.refused,
         kept_declarations=native.kept_declarations,
+        rewrote=overlap.rewrote,
     )
+
+
+@dataclass(slots=True)
+class _OxlintOverlap:
+    originals: Mapping[Path, bytes]
+    begin: Callable[[], None] | None
+    before: Mapping[Path, tuple[int, ...]] | None = None
+
+    def start(self) -> None:
+        if self.begin is not None and all(path.read_bytes() == raw for path, raw in self.originals.items()):
+            self.before = self._observe()
+            self.begin()
+
+    @property
+    def rewrote(self) -> bool:
+        return self.before is not None and self._observe() != self.before
+
+    def _observe(self) -> Mapping[Path, tuple[int, ...]]:
+        statuses = {path: path.lstat() for path in self.originals}
+        return {
+            path: (status.st_ino, status.st_size, status.st_mtime_ns, status.st_ctime_ns)
+            for path, status in statuses.items()
+        }
 
 
 def _old_file_fixes(
@@ -215,12 +251,21 @@ def _old_file_fixes(
     )
 
 
-def _execute_all(commands: Sequence[Command], *, machine_output: bool, past_missing_tools: bool) -> FixResult:
+def _execute_all(
+    commands: Sequence[Command],
+    *,
+    machine_output: bool,
+    past_missing_tools: bool,
+    before_oxlint: Callable[[], None] | None = None,
+) -> FixResult:
     from sarj_standards.libs.adoption import lifecycle  # ruff: ignore[import-outside-top-level] -- third-party execution is needed only for explicit fix operations.
 
     status = 0
     missing: dict[str, None] = {}
     for command in commands:
+        if before_oxlint is not None and command.label.startswith("Oxlint"):
+            before_oxlint()
+            before_oxlint = None
         result = (
             lifecycle.execute((command,), stdout_to_stderr=True) if machine_output else lifecycle.execute((command,))
         )
@@ -246,21 +291,24 @@ def _only_rules(policy: Policy, paths: Sequence[str], rules: frozenset[str]) -> 
     return replace(policy, excluded_rules=policy.excluded_rules | (native - rules))
 
 
-def _historical_paths(root: Path, paths: Sequence[str]) -> frozenset[str]:
-    from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- baseline parsing is needed only for explicit fix operations.
+def _suppressed_paths(root: Path, paths: Sequence[str]) -> frozenset[str]:
     from sarj_standards.libs.linting import oxlint  # ruff: ignore[import-outside-top-level] -- Oxlint imports lifecycle; discover ledger owners only at execution time.
 
-    adopted = manifest.load(root)
-    protected = set(
-        baseline.historical_paths(root / adopted.diagnostic_baseline)
-        if adopted is not None and adopted.diagnostic_baseline is not None
-        else ()
+    return frozenset(
+        (command.cwd / path).relative_to(root).as_posix()
+        for command in oxlint.select_oxlint_commands(root, paths).commands
+        for path, rules in oxlint.read_suppressions(command.cwd).items()
+        if rules
     )
-    for command in oxlint.select_oxlint_commands(root, paths).commands:
-        for path, rules in oxlint.read_suppressions(command.cwd).items():
-            if any(count > 0 for count in rules.values()):
-                protected.add((command.cwd / path).relative_to(root).as_posix())
-    return frozenset(protected)
+
+
+def _accepted_paths(root: Path) -> frozenset[str]:
+    from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- baseline parsing is needed only for explicit fix operations.
+
+    adopted = manifest.load(root)
+    if adopted is None or adopted.diagnostic_baseline is None:
+        return frozenset()
+    return baseline.historical_paths(root / adopted.diagnostic_baseline)
 
 
 def _with_local_oxlint(command: Command, root: Path) -> Command:
