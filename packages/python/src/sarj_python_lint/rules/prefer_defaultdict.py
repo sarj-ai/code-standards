@@ -151,7 +151,7 @@ class PreferDefaultdict(Rule):
             "Chained setdefault(key, []).append(value) is an error. Split list-bucket updates, setdefault(key, set()) / setdefault(key, {}) grouping, and counts[k] = counts.get(k, 0) + step frequency accumulation are warnings. Extra bucket reads, including in nested scopes, and rebinding abstain.",
             "Returned dictionaries, indexing, get/membership probes, aliases, captures, rebinding and opaque escapes abstain because defaultdict/Counter can change missing-key and concrete-type behavior. Nonempty defaults, custom mappings, grouping outside loops and loop else suites remain allowed.",
             "One finding is emitted per local accumulator. Cardinality and repeated-key frequency are not inferred; this is an organization grouping policy rather than a guaranteed speedup. Tests remain in scope; generated or malformed sources are excluded.",
-            "Safe autofix rewrites grouping accumulators to defaultdict(list|set|dict) and counting accumulators to defaultdict(int|float) with += only when collections.defaultdict is already bound at module runtime scope (outside TYPE_CHECKING) and unshadowed, the target factory builtin is unshadowed without builtin-namespace mutations or frame/locals/vars inspection, all updates on the accumulator share one factory or numeric kind, counter keys are bare names with dict.get(key, 0) on the left of +, and no comments appear inside any rewritten span.",
+            "Safe autofix rewrites grouping accumulators to defaultdict(list|set|dict) and counting accumulators to defaultdict(int|float) with += only when collections.defaultdict is already bound at module runtime scope (outside TYPE_CHECKING) and unshadowed, the target factory builtin is unshadowed without builtin-namespace mutations or frame/locals/vars inspection, all updates on the accumulator share one factory or numeric kind, counter keys are bare names with dict.get(key, 0) on the left of +, a counter step inside try or with is a constant, and no comments appear inside any rewritten span.",
         ),
         examples={
             "list-grouping": RuleExample(
@@ -783,14 +783,14 @@ def _safe_counter_update(
     if (
         (zero := _matching_zero_get(left, receiver_name, key)) is None
         or any(isinstance(node, _UNSAFE_STEP_NODES) for node in walk_ast(step))
-        or (not isinstance(step, ast.Constant) and _inside_try_in_function(assign, scope, context.parents))
+        or (not isinstance(step, ast.Constant) and _failure_may_be_caught(assign, scope, context.parents))
     ):
         return None
     factory_name = "float" if type(zero) is float else "int"
     return _CounterUpdate(assign=assign, target=target, step=step, factory_name=factory_name)
 
 
-def _inside_try_in_function(
+def _failure_may_be_caught(
     node: ast.AST,
     scope: ast.FunctionDef | ast.AsyncFunctionDef,
     parents: Mapping[ast.AST, ast.AST],
@@ -798,7 +798,7 @@ def _inside_try_in_function(
     child = node
     parent = parents.get(child)
     while parent is not None and parent is not scope:
-        if isinstance(parent, ast.Try | ast.TryStar) and child in parent.body:
+        if isinstance(parent, ast.Try | ast.TryStar | ast.With | ast.AsyncWith) and child in parent.body:
             return True
         child = parent
         parent = parents.get(child)

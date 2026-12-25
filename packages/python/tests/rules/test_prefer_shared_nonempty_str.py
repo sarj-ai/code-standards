@@ -18,9 +18,8 @@ def test_documented_examples() -> None:
     verify_native_rule(PreferSharedNonemptyStr, analyze)
 
 
-@pytest.mark.parametrize(
-    ("declaration", "expected"),
-    [
+def test_lone_min_length_on_str_fields(subtests: pytest.Subtests) -> None:
+    for declaration, expected in [
         ("phone_number: str = Field(min_length=1)", 1),
         ("phrase: str = Field(min_length=1, description='spoken phrase')", 1),
         ("phrase: Annotated[str, Field(min_length=1)]", 1),
@@ -33,12 +32,11 @@ def test_documented_examples() -> None:
         ("phrase: str", 0),
         ("phrases: list[str] = Field(min_length=1)", 0),
         ("count: int = Field(ge=1)", 0),
-    ],
-)
-def test_lone_min_length_on_str_fields(declaration: str, expected: int) -> None:
-    source = _HEADER + "class Message(BaseModel):\n    " + declaration + "\n"
-    diagnostics = PreferSharedNonemptyStr().check(Path("app/models.py"), source)
-    assert [item.severity for item in diagnostics] == [Severity.ERROR] * expected
+    ]:
+        with subtests.test(declaration=declaration, expected=expected):
+            source = _HEADER + "class Message(BaseModel):\n    " + declaration + "\n"
+            diagnostics = PreferSharedNonemptyStr().check(Path("app/models.py"), source)
+            assert [item.severity for item in diagnostics] == [Severity.ERROR] * expected
 
 
 def test_shared_alias_is_reused_in_multiple_models() -> None:
@@ -58,6 +56,18 @@ def test_shared_alias_is_reused_in_multiple_models() -> None:
     assert fixed == source.replace("text: str = Field(min_length=1)", "text: NonEmptyStr").replace(
         "spoken: str | None = Field(default=None, min_length=1)", "spoken: NonEmptyStr | None = Field(default=None)"
     )
+
+
+def test_an_alias_that_adds_a_schema_definition_has_no_fix(tmp_path: Path) -> None:
+    alias = "NonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\n"
+    model = "class Message(BaseModel):\n    text: str = Field(min_length=1)\n"
+    [plain] = PreferSharedNonemptyStr().check(Path("app/models.py"), _HEADER + alias + model)
+    [typed] = PreferSharedNonemptyStr().check(Path("app/models.py"), f"{_HEADER}type {alias}{model}")
+    assert (bool(plain.fixes), typed.fixes) == (True, ())
+    rewritten = "class Message(BaseModel):\n    text: NonEmptyStr\n"
+    before = _load_model(tmp_path, "before", _HEADER + model).model_json_schema()
+    assert _load_model(tmp_path, "plain", _HEADER + alias + rewritten).model_json_schema() == before
+    assert "$defs" in _load_model(tmp_path, "typed", f"{_HEADER}type {alias}{rewritten}").model_json_schema()
 
 
 def test_field_with_its_own_validator_is_left_alone() -> None:
