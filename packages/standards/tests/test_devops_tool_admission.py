@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from contextlib import closing
 import hashlib
+from http import HTTPStatus
 from http.client import HTTPSConnection
 from pathlib import Path
 import shutil
 import subprocess
+
+import pytest
 
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.linting.mobile_tools import semgrep_command
@@ -15,13 +18,21 @@ from sarj_standards.libs.release.process import credential_free_environment
 _FIXTURES = Path(__file__).parent / "fixtures" / "devops-tool-admission"
 
 
-def _fetch_rule(source: str) -> bytes:
-    assert source.startswith("https://raw.githubusercontent.com/semgrep/semgrep-rules/")
-    with closing(HTTPSConnection("raw.githubusercontent.com", timeout=30)) as connection:
-        connection.request("GET", source.removeprefix("https://raw.githubusercontent.com"))
-        with connection.getresponse() as response:
-            assert response.status == 200
-            return response.read(65_537)
+def _fetch_rule_from_github_or_mirror(source: str) -> bytes:
+    prefix = "https://raw.githubusercontent.com/semgrep/semgrep-rules/"
+    assert source.startswith(prefix)
+    path = source.removeprefix(prefix)
+    for host, target in (
+        ("raw.githubusercontent.com", f"/semgrep/semgrep-rules/{path}"),
+        ("cdn.jsdelivr.net", f"/gh/semgrep/semgrep-rules@{path}"),
+    ):
+        with closing(HTTPSConnection(host, timeout=30)) as connection:
+            connection.request("GET", target)
+            with connection.getresponse() as response:
+                status = response.status
+                if status == HTTPStatus.OK:
+                    return response.read(65_537)
+    pytest.fail(f"{source} is unavailable from GitHub and the mirror; last status {status}")
 
 
 def test_upstream_compose_rules_fail_versionless_admission(tmp_path: Path) -> None:
@@ -34,7 +45,7 @@ def test_upstream_compose_rules_fail_versionless_admission(tmp_path: Path) -> No
     for name, item in rules.items():
         assert isinstance(item, dict)
         assert isinstance(item["source"], str)
-        payload = _fetch_rule(item["source"])
+        payload = _fetch_rule_from_github_or_mirror(item["source"])
         assert len(payload) <= 65_536
         assert hashlib.sha256(payload).hexdigest() == item["sha256"]
         (rules_path / f"{name}.yaml").write_bytes(payload)
