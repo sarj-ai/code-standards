@@ -275,7 +275,7 @@ def test_a_stopped_oxlint_names_its_seconds_and_not_its_files(tmp_path: Path) ->
 
     text = unfinished_steps_text(AnalysisReport.from_tools(tmp_path, reports))
     assert reports[0].completion is Completion.FAILED
-    assert "timed out after 900 seconds" in text
+    assert "timed out after 899.6 seconds" in text
     assert "a-rather-long-component-name" not in text
 
 
