@@ -2,10 +2,13 @@ from __future__ import annotations
 
 from dataclasses import replace
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from sarj_iac_lint.rules.prefer_terraform_data import PreferTerraformData
 from sarj_python_lint.rules.no_permissive_pydantic_input_config import NoPermissivePydanticInputConfig
+from sarj_python_lint.rules.no_unimplemented_test_double import NoUnimplementedTestDouble
+from sarj_python_lint.rules.no_wide_interface import NoWideInterface
 from sarj_python_lint.rules.prefer_immutable_module_constant import PreferImmutableModuleConstant
 
 from sarj_standards import api
@@ -20,6 +23,12 @@ from sarj_standards.libs.diagnostics import (
     baseline,
 )
 from sarj_standards.libs.linting.analysis import baseline_alternates, report_from_tools
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from sarj_python_lint.rule_base import Rule
 
 
 _PAGE = "app/page.tsx"
@@ -56,6 +65,34 @@ def _barrel(count: int) -> Diagnostic:
         )
     ).diagnostics
     return finding
+
+
+def _python(rule: Rule, path: str, source: str) -> Diagnostic:
+    (found,) = rule.check(Path(path), source)
+    (finding,) = _report(
+        Diagnostic(
+            found.code,
+            found.message,
+            Severity(found.severity),
+            "sarj-python-lint",
+            Location(path, position=Position(found.line - 1, found.col - 1, 0)),
+            rule_id=rule.id,
+        )
+    ).diagnostics
+    return finding
+
+
+def _wide_interface(operations: int, *, name: str = "CallStore", path: str = "calls/store.py") -> Diagnostic:
+    methods = "".join(f"    async def read_{index}(self) -> int: ...\n" for index in range(operations))
+    source = f"from typing import Protocol\n\n\nclass {name}(Protocol):\n{methods}"
+    return _python(NoWideInterface(), path, source)
+
+
+def _stubbed_double(stubs: int, *, name: str = "FakeCallStore", path: str = "tests/fakes/call_store.py") -> Diagnostic:
+    methods = "".join(
+        f"    async def read_{index}(self) -> int:\n        raise NotImplementedError\n" for index in range(stubs)
+    )
+    return _python(NoUnimplementedTestDouble(), path, f"class {name}(CallStore):\n{methods}")
 
 
 def _budget(*diagnostics: Diagnostic) -> dict[str, int]:
@@ -98,6 +135,27 @@ def test_unrelated_line_edit_in_an_over_limit_file_keeps_its_baselined_row(*, cu
     scope = baseline.KnownChangedLines(frozenset({_PAGE}), {_PAGE: frozenset({12})})
 
     assert _visible(_max_lines(current), _max_lines(685), scope) == (() if accepted else (_max_lines(current),))
+
+
+@pytest.mark.parametrize(
+    ("finding", "elsewhere"),
+    [
+        pytest.param(_wide_interface, "tasks/store.py", id="wide-interface"),
+        pytest.param(_stubbed_double, "tests/fakes/task_store.py", id="stubbed-double"),
+    ],
+)
+def test_deleting_a_method_keeps_the_accepted_row_of_its_class(
+    finding: Callable[..., Diagnostic], elsewhere: str
+) -> None:
+    accepted = finding(18)
+
+    assert _visible(finding(16), accepted) == ()
+    assert _visible(finding(18), accepted) == ()
+
+    grown, other_class, other_module = finding(19), finding(16, name="Other"), finding(16, path=elsewhere)
+    assert _visible(grown, accepted) == (grown,)
+    assert _visible(other_class, accepted) == (other_class,)
+    assert _visible(other_module, accepted) == (other_module,)
 
 
 def test_rows_written_by_earlier_releases_keep_matching_and_ratchet() -> None:
