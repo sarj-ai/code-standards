@@ -1092,7 +1092,8 @@ def _start_merge(root: Path, *, dev: _Fate | None = None, feature: _Fate | None 
     (root / "both.md").write_text("# both\n\nfirst\n\nmiddle\n\nfeature\n", encoding="utf-8")
     _change_page(fixture, "feature", feature)
     fixture.commit(own=5)
-    fixture.git("merge", "-q", "dev", status=1)
+    dev_commit = (root / ".git/refs/heads/dev").read_text(encoding="ascii").strip()
+    fixture.git("merge", "-q", dev_commit, status=1)
     (root / "code.txt").write_text("resolved\n", encoding="utf-8")
     fixture.git("add", ".")
     return fixture
