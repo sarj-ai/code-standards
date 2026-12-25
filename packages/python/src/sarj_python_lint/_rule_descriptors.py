@@ -487,7 +487,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_logical_or_fallback",
         class_name="NoLogicalOrFallback",
         code="SARJ729",
-        description="Avoid logical-or fallbacks on optional numeric or boolean values.",
+        description="Avoid logical-or fallbacks on optional numeric, boolean, or duration values.",
         aliases=(),
         enabled_by_default=True,
     ),

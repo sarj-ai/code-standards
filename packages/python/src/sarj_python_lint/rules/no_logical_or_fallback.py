@@ -2,6 +2,7 @@ import ast
 from bisect import bisect_left
 from collections.abc import Sequence
 from dataclasses import dataclass
+from datetime import timedelta
 import re
 from typing import TYPE_CHECKING, ClassVar, Final, Literal, final, override
 
@@ -29,7 +30,7 @@ if TYPE_CHECKING:
 
 type _FunctionNode = ast.FunctionDef | ast.AsyncFunctionDef
 type _ExprKey = tuple[str, ...]
-type _ScalarKind = Literal["int", "float", "Decimal", "bool"]
+type _ScalarKind = Literal["int", "float", "Decimal", "bool", "timedelta"]
 
 _OR_WORD_RE: Final = re.compile(r"\bor\b")
 _FALSY_SCALARS: Final[Mapping[str, _ScalarKind]] = {
@@ -37,6 +38,7 @@ _FALSY_SCALARS: Final[Mapping[str, _ScalarKind]] = {
     "builtins.float": "float",
     "builtins.bool": "bool",
     "decimal.Decimal": "Decimal",
+    "datetime.timedelta": "timedelta",
     "pydantic.NonNegativeInt": "int",
     "pydantic.types.NonNegativeInt": "int",
     "pydantic.NonNegativeFloat": "float",
@@ -46,7 +48,7 @@ _FALSY_SCALARS: Final[Mapping[str, _ScalarKind]] = {
     "pydantic.NonNegativeDecimal": "Decimal",
     "pydantic.types.NonNegativeDecimal": "Decimal",
 }
-_SCALAR_PRIORITY: Final[tuple[_ScalarKind, ...]] = ("Decimal", "float", "int", "bool")
+_SCALAR_PRIORITY: Final[tuple[_ScalarKind, ...]] = ("Decimal", "timedelta", "float", "int", "bool")
 _NON_OPTIONAL_BUILTINS: Final = frozenset({"str", "int", "float", "bool", "bytes", "None", "object", "Any"})
 _DECIMAL_SOURCES: Final = frozenset({"decimal"})
 _TYPING_SOURCES: Final = frozenset({"typing", "typing_extensions"})
@@ -61,6 +63,7 @@ _FALSY_LABELS: Final[Mapping[_ScalarKind, str]] = {
     "float": "`0.0`",
     "Decimal": "`Decimal(0)`",
     "bool": "`False`",
+    "timedelta": "`timedelta(0)`",
 }
 
 _BAD = """\
@@ -150,11 +153,11 @@ class NoLogicalOrFallback(Rule):
     code = "SARJ729"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
         default_level=Severity.ERROR,
-        summary="Avoid logical-or fallbacks on optional numeric or boolean values.",
+        summary="Avoid logical-or fallbacks on optional numeric, boolean, or duration values.",
         rationale=(
-            "Using `x or default` when `x` is `int | None`, `float | None`, `Decimal | None`, or `bool | None` "
-            "treats legitimate falsy values (`0`, `0.0`, `Decimal(0)`, `False`) as missing and silently replaces "
-            "them with the fallback."
+            "Using `x or default` when `x` is `int | None`, `float | None`, `Decimal | None`, `bool | None`, or "
+            "`timedelta | None` treats legitimate falsy values (`0`, `0.0`, `Decimal(0)`, `False`, `timedelta(0)`) as "
+            "missing and silently replaces them with the fallback."
         ),
         remediation=(
             "Check for `None` explicitly with `default if x is None else x` so explicit zero or `False` values "
@@ -165,8 +168,8 @@ class NoLogicalOrFallback(Rule):
         limitations=(
             (
                 "Checks `or` expressions whose non-final operand is a name or same-file attribute chain statically "
-                "annotated in the file as an optional `int`, `float`, `Decimal`, `bool`, or zero-inclusive Pydantic "
-                "numeric scalar (including `Optional[...]`, `T | None`, `Annotated[...]`, same-file type aliases, "
+                "annotated in the file as an optional `int`, `float`, `Decimal`, `bool`, `timedelta`, or "
+                "zero-inclusive Pydantic numeric scalar (including `Optional[...]`, `T | None`, `Annotated[...]`, same-file type aliases, "
                 "`__init__`/`__post_init__` attribute annotations, nested function annotations, closures, and "
                 "same-file class inheritance)."
             ),
@@ -1634,8 +1637,23 @@ def _numeric_const(expr: ast.expr) -> int | float | None:
             if (inner := _numeric_const(operand)) is None:
                 return None
             return -inner
+        case ast.Call() if _call_leaf_name(expr.func) == "timedelta":
+            return _timedelta_seconds(expr)
         case _:
             return None
+
+
+def _timedelta_seconds(call: ast.Call) -> float | None:
+    args = [value for arg in call.args if (value := _numeric_const(arg)) is not None]
+    kwargs = {
+        kw.arg: value for kw in call.keywords if kw.arg is not None and (value := _numeric_const(kw.value)) is not None
+    }
+    if len(args) != len(call.args) or len(kwargs) != len(call.keywords):
+        return None
+    try:
+        return timedelta(*args, **kwargs).total_seconds()
+    except OverflowError, TypeError:
+        return None
 
 
 def _is_falsy_identity(rhs: ast.expr, scalar_kind: _ScalarKind, context: PythonFileContext) -> bool:
@@ -1646,7 +1664,7 @@ def _is_falsy_identity(rhs: ast.expr, scalar_kind: _ScalarKind, context: PythonF
                     return value is False
                 case "int":
                     return type(value) is int and value == 0
-                case "float" | "Decimal":
+                case "float" | "Decimal" | "timedelta":
                     return type(value) in {int, float} and value == 0
         case ast.Call(func=func, args=[arg], keywords=[]) if (
             scalar_kind == "Decimal"
@@ -1655,5 +1673,7 @@ def _is_falsy_identity(rhs: ast.expr, scalar_kind: _ScalarKind, context: PythonF
             and arg.value in {0, "0", "0.0"}
         ):
             return True
+        case ast.Call() if scalar_kind == "timedelta":
+            return _numeric_const(rhs) == 0
         case _:
             return False
