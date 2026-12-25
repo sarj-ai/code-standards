@@ -1121,6 +1121,55 @@ def _environment_containers(root: Path, files: Mapping[str, list[Path]]) -> set[
     }
 
 
+@dataclass(frozen=True, slots=True)
+class UnreachableDefault:
+    path: Path
+    line: int
+    name: str
+
+
+def unreachable_defaults(root: Path, sources: Mapping[PurePosixPath, str]) -> tuple[UnreachableDefault, ...]:
+    texts = {root / path: text for path, text in sources.items()}
+    files = _InputFiles(texts)
+    roots = {
+        _find_root(path, files)
+        for path, text in texts.items()
+        if path.name.endswith((_TFVARS_SUFFIX, _TFVARS_JSON_SUFFIX)) and not _excluded_input(path, text)
+    }
+    return tuple(
+        found
+        for directory in sorted(item for item in roots if item is not None)
+        for found in _root_unreachable_defaults(_analyze_root(directory, files), files)
+    )
+
+
+def _root_unreachable_defaults(analysis: _RootAnalysis, files: _InputFiles) -> Iterator[UnreachableDefault]:
+    if not analysis.declarations_complete or analysis.blind or len(analysis.files) < _MIN_ENVIRONMENTS:
+        return
+    for path in (*files.glob(analysis.root, "*.tf"), *files.glob(analysis.root, "*.tf.json")):
+        for block in terraform_blocks(path, files.read(path) or ""):
+            if block.type == "variable" and _is_unreachable_default(block, analysis):
+                yield UnreachableDefault(path, block.line, block.labels[0])
+
+
+def _is_unreachable_default(block: Block, analysis: _RootAnalysis) -> bool:
+    default = block.attribute("default")
+    assigned = analysis.values.get(block.labels[0], {})
+    if default is None or set(assigned) != set(analysis.files):
+        return False
+    values = {_comparable(value.text) for value in assigned.values()}
+    nullable = block.attribute("nullable")
+    null_means_default = nullable is not None and _canonical(nullable.value) == _BOOL_SCALARS["false"]
+    if null_means_default and _KEYWORD_SCALARS["null"] in values:
+        return False
+    return len(values) > 1 and _comparable(default.value) not in values
+
+
+def _comparable(text: str) -> _Canon | str:
+    canon = _canonical(text)
+    return " ".join(text.split()) if canon is None else canon
+
+
 def remove_stale_assignments(sources: Mapping[Path, str], *, selected: Collection[Path]) -> dict[Path, str]:
     files = _InputFiles(sources)
     changes: dict[Path, str] = {}

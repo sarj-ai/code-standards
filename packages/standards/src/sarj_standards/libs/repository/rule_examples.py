@@ -82,6 +82,8 @@ def _iac(rule_id: str) -> SelectedRule:
         return SelectedRule(selected_rule.spec, selected_rule.analyze, _declaration_fix)
     if rule_id == "no-dead-environment-input":
         return SelectedRule(selected_rule.spec, selected_rule.analyze, _environment_input_fix)
+    if rule_id == "no-unreachable-environment-default":
+        return SelectedRule(selected_rule.spec, _unreachable_environment_defaults)
     if rule_id == "no-unused-module-default":
         return SelectedRule(selected_rule.spec, _unused_module_defaults)
     if rule_id == "no-delayed-module-reads":
@@ -109,12 +111,21 @@ def _iac(rule_id: str) -> SelectedRule:
     return SelectedRule(selected_rule.spec, run)
 
 
-def _terraform_sources(root: Path) -> dict[PurePosixPath, str]:
+def _terraform_sources(root: Path, suffixes: tuple[str, ...] = (".tf", ".tf.json")) -> dict[PurePosixPath, str]:
     return {
         PurePosixPath(path.relative_to(root).as_posix()): path.read_text(encoding="utf-8")
         for path in root.rglob("*")
-        if path.is_file() and path.name.endswith((".tf", ".tf.json"))
+        if path.is_file() and path.name.endswith(suffixes)
     }
+
+
+def _unreachable_environment_defaults(root: Path, _focus: Path) -> list[ExampleFinding]:
+    from sarj_iac_lint.rules.no_unreachable_environment_default import NoUnreachableEnvironmentDefault  # ruff: ignore[import-outside-top-level] -- this rule reads every environment of the example.
+
+    return [
+        ExampleFinding(d.path, d.line, d.col, d.code, d.message)
+        for d in NoUnreachableEnvironmentDefault.check_project(root, _terraform_sources(root, (".tf", ".tfvars")))
+    ]
 
 
 def _unused_module_defaults(root: Path, _focus: Path) -> list[ExampleFinding]:

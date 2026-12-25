@@ -43,6 +43,7 @@ from sarj_iac_lint.rules.no_string_absence_sentinel import NoStringAbsenceSentin
 from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
 from sarj_iac_lint.rules.no_terraform_data_condition import NoTerraformDataCondition
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks
+from sarj_iac_lint.rules.no_unreachable_environment_default import NoUnreachableEnvironmentDefault
 from sarj_iac_lint.rules.no_unrestricted_global_internal_load_balancer import NoUnrestrictedGlobalInternalLoadBalancer
 from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault
 from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs
@@ -127,6 +128,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoCommentCruft.id: NoCommentCruft,
         NoEnvironmentConditional.id: NoEnvironmentConditional,
         NoDeadEnvironmentInput.id: NoDeadEnvironmentInput,
+        NoUnreachableEnvironmentDefault.id: NoUnreachableEnvironmentDefault,
         NoMockedTerraformTestOracle.id: NoMockedTerraformTestOracle,
         NoNestedConditional.id: NoNestedConditional,
         NoRedundantVariableValidation.id: NoRedundantVariableValidation,
