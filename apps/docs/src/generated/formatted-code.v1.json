@@ -31010,7 +31010,7 @@
       "optionsSchemaSource": null
     },
     "python:no-single-arm-class-match": {
-      "sourceSha256": "8516aee82e7c54d4f34597fc8e0a68540155268c424d02061bd1a57ed9fe9ded",
+      "sourceSha256": "39d0362741a1b6f47fe5f4eb3db8cda1348814fd346d46f59bbe3492c8c9871b",
       "examples": [
         {
           "expectedCount": 0,

@@ -64,8 +64,8 @@ class NoSingleArmClassMatch(Rule):
         default_level=Severity.WARNING,
         summary="Use `if isinstance(...)` instead of a single-arm class `match` with no fallback.",
         rationale=(
-            "A `match` with one plain class arm and either no fallback or `case _: pass` checks a single type "
-            "condition without exhaustiveness checking or destructuring. It costs three extra lines and one "
+            "A `match` with one plain class arm and `case _: pass` checks a single type condition without "
+            "exhaustiveness checking or destructuring. It costs three extra lines and one "
             "indentation level compared to `if isinstance(...)`."
         ),
         remediation=(
@@ -78,7 +78,11 @@ class NoSingleArmClassMatch(Rule):
         limitations=(
             (
                 "Reports a `match` with one plain class arm (or an OR of plain class arms) without subpatterns "
-                "or `as` captures, followed either by nothing or by an unguarded `case _: pass`."
+                "or `as` captures, followed by an unguarded `case _: pass`."
+            ),
+            (
+                "Silent without a `case _:` arm. The type checker then proves that the arm covers every value, reports "
+                "an `isinstance` there as unnecessary, and reports the `match` when the type gains a member."
             ),
             (
                 "Silent when a second arm names a class, literal or guarded wildcard, when `case _:` executes "
@@ -158,7 +162,7 @@ class _DedentedBody:
 
 
 def _single_class_arm(statement: ast.Match) -> tuple[ast.expr, ...] | None:
-    if len(statement.cases) == 1 or (len(statement.cases) == _TWO_ARMS and _is_noop_wildcard(statement.cases[1])):
+    if len(statement.cases) == _TWO_ARMS and _is_noop_wildcard(statement.cases[1]):
         return _plain_class_targets(statement.cases[0].pattern)
     return None
 
