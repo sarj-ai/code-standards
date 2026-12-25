@@ -5558,8 +5558,23 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-busy-label-in-closing-action": {
-      "sourceSha256": "efb5468b5fc5f56badba6bc165fc4768db0e0a4679b18bdd3ea354fc298e66e2",
+      "sourceSha256": "ca791ff58473e312fc3de314ff7de6ffec134390b481ba94095f36222b2e7970",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "delete-dialog.tsx",
+              "source": "import { Button } from \"@/components/ui/button\";\n\nexport function DeleteAction({\n  isPending,\n  onDelete,\n}: {\n  isPending: boolean;\n  onDelete: () => void;\n}) {\n  return (\n    <Button disabled={isPending} onClick={onDelete}>\n      {isPending ? \"Deleting...\" : \"Delete\"}\n    </Button>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "delete-dialog.tsx",
+          "id": "button-stays-open-while-busy",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Use a regular button so the busy label and errors stay visible"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -5574,21 +5589,6 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Dialog closes on click before the busy label can appear"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "delete-dialog.tsx",
-              "source": "import type { MouseEvent } from \"react\";\nimport { AlertDialogAction } from \"@/components/ui/alert-dialog\";\n\nexport function DeleteAction({\n  isPending,\n  onDelete,\n}: {\n  isPending: boolean;\n  onDelete: () => Promise<void>;\n}) {\n  const handleDelete = (event: MouseEvent) => {\n    event.preventDefault();\n    void onDelete();\n  };\n  return (\n    <AlertDialogAction disabled={isPending} onClick={handleDelete}>\n      {isPending ? \"Deleting...\" : \"Delete\"}\n    </AlertDialogAction>\n  );\n}\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "delete-dialog.tsx",
-          "id": "prevents-default-before-async-work",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "Prevent default close so the busy label and errors stay visible"
         }
       ],
       "optionsSchemaSource": null

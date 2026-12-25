@@ -8,36 +8,33 @@ export const NO_BUSY_LABEL_IN_CLOSING_ACTION_DOCUMENTATION = {
   rationale:
     "`AlertDialogAction` closes its dialog immediately on click. When an `AlertDialogAction` disables itself on a pending or busy condition and switches its label or indicator on that same condition, the busy state never becomes visible and the dialog dismisses before the async work settles, hiding errors from the user.",
   remediation:
-    "Call `event.preventDefault()` inside `onClick` and close the dialog explicitly once the async work succeeds, or replace `AlertDialogAction` with a regular `Button` inside `AlertDialogFooter`. There is no autofix because dialog close timing and error presentation belong to the component.",
+    "Replace `AlertDialogAction` with a regular `Button` inside `AlertDialogFooter`, close the dialog once the async work succeeds, and ignore `onOpenChange` while it runs. To keep the action, cancel its close in `onClick`: Radix honors `event.preventDefault()`, while Base UI ignores it and needs `event.preventBaseUIHandler()`. There is no autofix because dialog close timing and error presentation belong to the component.",
   category: "correctness",
   requiresTypeInformation: false,
   autofix: "none",
   limitations: [
     "Matches JSX elements named `AlertDialogAction` or `*.AlertDialogAction` without checking the import source, so custom wrappers using a different name are not inspected.",
-    "Skips the element when an inline `onClick` handler, a single-definition local handler, a `useCallback` wrapper, or an `asChild` child button calls `.preventDefault()`. Imported handlers or props that call `.preventDefault()` elsewhere cannot be verified locally.",
+    "Skips a handler that calls either cancel method without checking the dialog library, so `event.preventDefault()` on a Base UI action is not reported even though the dialog still closes.",
+    "Does not read the dialog or the wrapper, so it also reports an action whose dialog stays open, such as `open={isOpen || isPending}` or an `AlertDialogAction` wrapper that renders a plain button.",
+    "Skips the element when an inline `onClick` handler, a single-definition local handler, a `useCallback` wrapper, or an `asChild` child button calls `.preventDefault()` or `.preventBaseUIHandler()`. Imported handlers or props that call them elsewhere cannot be verified locally.",
     "Ignores static `disabled` values, `.length`/`.size` checks, and comparisons to `null`, `undefined`, `0`, or empty strings so empty-state labels are not reported.",
     "Requires `disabled` and a conditional or logical (`&&`) child expression to share a boolean flag or compare the same path against the same non-empty string literal.",
   ],
   examples: [
     {
-      id: "prevents-default-before-async-work",
-      title: "Prevent default close so the busy label and errors stay visible",
+      id: "button-stays-open-while-busy",
+      title: "Use a regular button so the busy label and errors stay visible",
       outcome: "no-match",
       files: [
         {
           path: "delete-dialog.tsx",
-          source: `import type { MouseEvent } from "react";
-import { AlertDialogAction } from "@/components/ui/alert-dialog";
+          source: `import { Button } from "@/components/ui/button";
 
-export function DeleteAction({ isPending, onDelete }: { isPending: boolean; onDelete: () => Promise<void> }) {
-  const handleDelete = (event: MouseEvent) => {
-    event.preventDefault();
-    void onDelete();
-  };
+export function DeleteAction({ isPending, onDelete }: { isPending: boolean; onDelete: () => void }) {
   return (
-    <AlertDialogAction disabled={isPending} onClick={handleDelete}>
+    <Button disabled={isPending} onClick={onDelete}>
       {isPending ? "Deleting..." : "Delete"}
-    </AlertDialogAction>
+    </Button>
   );
 }
 `,
