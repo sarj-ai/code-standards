@@ -701,14 +701,18 @@ def _module_default_changes(
             and context.sources[relative] == context.worktree.get(relative)
         ]
         fixes = remove_unused_defaults(root, context.sources, selected=editable, worktree=context.worktree)
+        directories = {
+            folder: _terraform_names(folder)
+            for folder in {root / relative.parent for relative in fixes} - module.directories.keys()
+        }
+        members = {
+            folder / name: (folder / name).read_bytes() for folder, names in directories.items() for name in names
+        }
     except OSError, ValueError, subprocess.SubprocessError:
         return module
     for relative, source in fixes.items():
         change = changes[root / relative]
         changes[change.path] = replace(change, replacement=source.encode(_encoding(change.path, change.original)))
-    folders = {root / relative.parent for relative in fixes} - module.directories.keys()
-    directories = {folder: _terraform_names(folder) for folder in folders}
-    members = {folder / name: (folder / name).read_bytes() for folder, names in directories.items() for name in names}
     return _ModuleInputs(
         {**members, **module.inputs}, {**directories, **module.directories}, module.index or context.index
     )
@@ -733,6 +737,7 @@ def _module_graph(root: Path, changes: Mapping[Path, _Change], *, staged: bool) 
         message = "Git index changed while collecting Terraform callers"
         raise ValueError(message)
     sources = worktree if snapshot is None else {**snapshot.sources, **snapshot.tests}
+    sources = {path: text for path, text in sources.items() if path.name != "envs.json"}
     planned = {
         PurePosixPath(path.relative_to(root).as_posix()): change
         for path, change in changes.items()

@@ -23,7 +23,7 @@ _CALLER = 'module "child" {\n  source = "./child"\n  size   = 1\n}\n'
 _DECLARATION = 'variable "size" {\n  type    = number\n  default = 2\n}\n'
 _OPTIONAL = 'variable "optional" {\n  description = "Optional name"\n  type        = string\n  default     = ""\n}\n'
 _LEDGER = "diagnostic-baseline.json"
-_REQUIRED = 'variable "size" {\n  type    = number\n}\n'
+_REQUIRED = 'variable "size" {\n  type = number\n}\n'
 
 
 def _git(root: Path, *arguments: str) -> bytes:
@@ -95,6 +95,28 @@ def test_a_staged_caller_that_relies_on_the_default_counts(repository: Path) -> 
     (repository / "main.tf").write_text(_CALLER.replace("  size   = 1\n", ""))
     _git(repository, "add", ".")
     (repository / "main.tf").write_text(_CALLER)
+    assert autofix.fix_paths(repository, (str(repository / "child/variables.tf"),), staged=True) == ()
+
+
+@pytest.mark.parametrize("staged", [False, True])
+def test_a_tracked_caller_missing_on_disk_keeps_the_default(repository: Path, *, staged: bool) -> None:
+    (repository / "other").mkdir()
+    (repository / "other/main.tf").write_text('module "again" {\n  source = "../child"\n}\n')
+    _git(repository, "add", ".")
+    (repository / "other/main.tf").unlink()
+    assert autofix.fix_paths(repository, (str(repository / "child/variables.tf"),), staged=staged) == ()
+
+
+@pytest.mark.parametrize("name", ["terragrunt.hcl", "main.tofu"])
+def test_callers_of_other_tools_keep_the_default(repository: Path, name: str) -> None:
+    (repository / name).write_text("")
+    assert autofix.fix_paths(repository, (str(repository / "child/variables.tf"),), staged=True) == ()
+
+
+def test_an_ignored_link_in_the_module_raises_nothing(repository: Path) -> None:
+    (repository / ".gitignore").write_text("x.tf\n")
+    (repository / "child/x.tf").symlink_to(repository / "main.tf")
+    _git(repository, "add", ".")
     assert autofix.fix_paths(repository, (str(repository / "child/variables.tf"),), staged=True) == ()
 
 

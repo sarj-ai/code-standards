@@ -52,6 +52,7 @@ _GIT_FIELD_COUNT: Final = 3
 _HEX_DIGITS: Final = frozenset("0123456789abcdef")
 _TERRAFORM_SUFFIXES: Final = (".tf", ".tf.json", ".tfvars", ".tfvars.json")
 _TEST_SUFFIXES: Final = (".tftest.hcl", ".tftest.json")
+_OTHER_CALLER_SUFFIXES: Final = ("terragrunt.hcl", "terragrunt.hcl.json", ".tofu", ".tofu.json")
 _DISK_CACHE_SCHEMA: Final = 1
 _DISK_CACHE_NAME: Final = "iac-module-outputs-v1.json"
 _MAX_CACHE_ENTRIES: Final = 32
@@ -165,7 +166,10 @@ def worktree_sources(root: Path) -> dict[PurePosixPath, str]:
     sources: dict[PurePosixPath, str] = {}
     for name in sorted(set(listing.decode("utf-8").split("\0"))):
         path = root / name
-        if not name.endswith((*_TERRAFORM_SUFFIXES, *_TEST_SUFFIXES)) or not path.exists(follow_symlinks=False):
+        if name.endswith(_OTHER_CALLER_SUFFIXES):
+            message = f"Module calls in this file are not read: {name}"
+            raise ValueError(message)
+        if not name.endswith((*_TERRAFORM_SUFFIXES, *_TEST_SUFFIXES)):
             continue
         if path.is_symlink() or not path.is_file():
             message = f"Terraform path is not a regular file: {name}"
