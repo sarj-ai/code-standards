@@ -28,6 +28,7 @@ from sarj_standards.libs.typed_containers import is_object_list, is_object_mappi
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
+    from datetime import timedelta
 
 
 @dataclass(frozen=True, slots=True)
@@ -899,14 +900,27 @@ def _argv(tool: NativeTool, args: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def invoke(
+    tool: NativeTool, args: tuple[str, ...], *, root: Path, runner: ProcessExecutor = DEFAULT_EXECUTOR
+) -> ProcessOutput:
+    return checked_output(tool, runner.run(process_request(_argv(tool, args), cwd=root)))
+
+
+def invoke_isolated(
     tool: NativeTool,
     args: tuple[str, ...],
     *,
     root: Path,
-    runner: ProcessExecutor = DEFAULT_EXECUTOR,
-    environment: Mapping[str, str] | None = None,
+    runner: ProcessExecutor,
+    environment: Mapping[str, str],
+    timeout: timedelta,
 ) -> ProcessOutput:
-    output = runner.run(process_request(_argv(tool, args), cwd=root, environment=environment))
+    request = process_request(
+        _argv(tool, args), cwd=root, environment=environment, timeout_seconds=timeout.total_seconds()
+    )
+    return checked_output(tool, runner.run(request))
+
+
+def checked_output(tool: NativeTool, output: ProcessOutput) -> ProcessOutput:
     if output.returncode not in {0, *tool.finding_exits}:
         msg = f"{tool.name} failed with exit {output.returncode}: {output.stderr.strip()}"
         raise NativeToolError(msg)

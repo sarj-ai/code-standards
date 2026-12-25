@@ -160,16 +160,6 @@ def test_terraform_inputs_cover_every_reachable_file(tmp_path: Path, changed: st
     assert project_inputs(tmp_path, project) != before
 
 
-def test_terraform_inputs_cover_the_lock_file_of_a_parent_folder(tmp_path: Path) -> None:
-    project = _terraform_project(tmp_path)
-    _write(tmp_path, "iac/.terraform.lock.hcl", "# old\n")
-    before = project_inputs(tmp_path, project)
-
-    _write(tmp_path, "iac/.terraform.lock.hcl", "# new\n")
-
-    assert project_inputs(tmp_path, project) != before
-
-
 def test_terraform_inputs_ignore_unreachable_files(tmp_path: Path) -> None:
     project = _terraform_project(tmp_path)
     before = project_inputs(tmp_path, project)

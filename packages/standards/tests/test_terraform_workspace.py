@@ -1,13 +1,16 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
+import os
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
 from sarj_standards.libs.diagnostics import Completion, ToolReport
+from sarj_standards.libs.linting import devops_source, devops_tools, result_cache
 from sarj_standards.libs.linting.devops_source import analyze_sources
-from sarj_standards.libs.linting.external import ProcessOutput
+from sarj_standards.libs.linting.external import ProcessExecutor, ProcessOutput, analysis_environment
+from sarj_standards.libs.linting.process import ToolResolution
 from tests.process_fakes import FakeProcessExecutor
 
 
@@ -58,6 +61,8 @@ class _Terraform:
         self.lock_after_init = lock_after_init
         self.initialized: list[Path] = []
         self.linked: dict[str, str] = {}
+        self.links: set[str] = set()
+        self.outside: str | None = None
 
     def __call__(self, argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
         if "version" in argv:
@@ -70,6 +75,9 @@ class _Terraform:
                 name: (cwd / name).read_text(encoding="utf-8")
                 for name in ("main.tf", "../shared/main.tf", ".terraform.lock.hcl")
             }
+            self.links = {entry.name for entry in cwd.iterdir() if entry.is_symlink()}
+            outside = cwd / "../../../outside.txt"
+            self.outside = outside.read_text(encoding="utf-8") if outside.is_file() else None
             if self.lock_after_init is not None:
                 (cwd / ".terraform.lock.hcl").write_text(self.lock_after_init, encoding="utf-8")
             return ProcessOutput(self.init_exit, "", "")
@@ -116,20 +124,79 @@ def test_an_uninitialized_project_is_validated_in_a_copy_and_stays_untouched(rep
     assert not terraform.initialized[0].exists()
 
 
-def test_the_copy_reads_installed_providers_only_and_has_no_network(repository: Path) -> None:
-    installed = repository / "iac/.terraform/providers"
-    installed.mkdir(parents=True)
-    executor = FakeProcessExecutor(_Terraform())
+def test_the_copy_links_no_state_and_its_init_has_no_network_tools_or_personal_settings(repository: Path) -> None:
+    installed = _write(repository, "iac/app/.terraform/providers/known", "").parent
+    _write(repository, "iac/app/.terraform.lock.hcl", _lock())
+    terraform = _Terraform()
+    executor = FakeProcessExecutor(terraform)
 
     _validate(repository, executor)
 
     [request] = [request for request in executor.requests if "init" in request.argv]
-    assert request.argv[-2:] == (
+    assert request.argv[1:] == (
+        "init",
+        "-backend=false",
+        "-input=false",
+        "-no-color",
         f"-plugin-dir={(repository.parent / 'providers').resolve()}",
         f"-plugin-dir={installed.resolve()}",
     )
-    assert {request.environment[name] for name in ("HTTP_PROXY", "HTTPS_PROXY")} == {"http://127.0.0.1:9"}
-    assert request.environment["GIT_ALLOW_PROTOCOL"] == "none"
+    assert request.timeout_seconds == 60
+    assert dict(request.environment) == analysis_environment() | {
+        "HTTPS_PROXY": "http://127.0.0.1:9",
+        "HTTP_PROXY": "http://127.0.0.1:9",
+        "PATH": os.devnull,
+        "TF_CLI_CONFIG_FILE": os.devnull,
+        "TF_REGISTRY_DISCOVERY_RETRY": "0",
+    }
+    assert not terraform.links & {".terraform", ".terraform.lock.hcl"}
+
+
+def test_the_copy_sees_files_outside_the_repository(repository: Path) -> None:
+    _write(repository.parent, "outside.txt", "outside\n")
+    terraform = _Terraform()
+
+    _validate(repository, FakeProcessExecutor(terraform))
+
+    assert terraform.outside == "outside\n"
+
+
+def test_a_user_without_a_home_folder_gets_the_unchecked_result(
+    repository: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("TF_PLUGIN_CACHE_DIR", "~no-such-user-here/cache")
+
+    report = _validate(repository, FakeProcessExecutor(_Terraform()))
+
+    assert [issue.message for issue in report.issues] == [_NOT_CHECKED]
+
+
+def test_a_result_from_the_copy_is_never_reused(repository: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("SARJ_STANDARDS_RESULT_CACHE", str(repository.parent / "cache"))
+    monkeypatch.setenv("SARJ_STANDARDS_RESULT_CACHE_WRITE", "1")
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- editable test installs have no immutable engine record.
+        result_cache, "_engine_identity", lambda: "engine"
+    )
+    executable = _write(repository.parent, "bin/terraform", "")
+    tool = replace(devops_tools.TOOLS["terraform"], executable=executable)
+
+    def attested(name: str, *, root: Path, runner: ProcessExecutor) -> devops_tools.NativeTool:
+        assert (name, root.is_relative_to(repository), isinstance(runner, FakeProcessExecutor)) == (
+            "terraform",
+            True,
+            True,
+        )
+        return tool
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- the cache needs an attested executable, not a real Terraform.
+        devops_source, "checked_tool", attested
+    )
+    local = replace(FakeProcessExecutor(_Terraform()).capabilities, tool_resolution=ToolResolution.LOCAL)
+
+    assert not _validate(repository, FakeProcessExecutor(_Terraform(), capabilities=local)).diagnostics
+    changed = _validate(repository, FakeProcessExecutor(_Terraform(_Finding("Cycle")), capabilities=local))
+
+    assert [finding.message for finding in changed.diagnostics] == ["Cycle"]
 
 
 def test_a_real_error_found_in_the_copy_names_the_repository_file(repository: Path) -> None:
@@ -172,6 +239,7 @@ def test_a_copy_that_cannot_be_trusted_leaves_the_project_unchecked(repository: 
 def test_nothing_is_initialized_without_a_lock_file_or_installed_providers(repository: Path, absent: str) -> None:
     path = repository / absent
     path.rename(path.with_name("absent"))
+    _write(repository.parent, ".terraform.lock.hcl", _lock())
     terraform = _Terraform()
 
     report = _validate(repository, FakeProcessExecutor(terraform))

@@ -95,8 +95,6 @@ def project_inputs(root: Path, project: Path) -> tuple[str, ...]:
     state = project / ".terraform"
     inputs.record_tree(state, sized=state / "providers")
     inputs.record_tree(project / ".tflint.d")
-    if (lock := governing_lock(root, project)) is not None:
-        inputs.record(lock)
     pending = [project, *_module_directories(project, state).values()]
     while pending:
         directory = Path(os.path.normpath(pending.pop()))
