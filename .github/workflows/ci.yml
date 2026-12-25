@@ -417,6 +417,10 @@ jobs:
         with:
           version: '0.14.0'
           enable-cache: false
+      - name: Require packages that every consumer may install
+        if: needs.changes.outputs.typescript != 'false' && github.event_name == 'pull_request'
+        working-directory: .
+        run: bash .github/scripts/ci-consumer-package-age.sh HEAD^1
       - run: npm ci --ignore-scripts --no-audit --no-fund
         if: needs.changes.outputs.typescript != 'false'
       - run: npm --prefix ../standards/src/sarj_standards/configs/action-parser ci --ignore-scripts --no-audit --no-fund
