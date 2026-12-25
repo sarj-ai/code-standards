@@ -36,6 +36,7 @@ class DiscardFixes:
         self.context = context
         self.names = RuntimeNames(context)
         self.inventory = context.binding_inventory
+        self._databases: dict[tuple[_Function, str], bool] = {}
 
     @cached_property
     def removable_name(self) -> bool:
@@ -101,25 +102,28 @@ class DiscardFixes:
                 return (
                     target is binding
                     and source in _HANDLE_SOURCES
-                    and self._is_database(owner, function, frozenset())
+                    and self._is_database(owner, function)
                     and isinstance(self.context.parents.get(parent), ast.AsyncWith) is awaited
                 )
             case _:
                 return False
 
-    def _is_database(self, owner: ast.expr, function: _Function, seen: frozenset[str]) -> bool:
+    def _is_database(self, owner: ast.expr, function: _Function) -> bool:
         match owner:
             case ast.Attribute(value=ast.Name(id="self")):
                 return True
-            case ast.Name(id=name) if name not in seen:
+            case ast.Name(id=name):
+                if (known := self._databases.get((function, name))) is not None:
+                    return known
+                self._databases[function, name] = False
                 bindings = self._bindings(owner, function)
-                return bool(bindings) and all(
-                    self._binds_database(binding, function, seen | {name}) for binding in bindings
-                )
+                proven = bool(bindings) and all(self._binds_database(binding, function) for binding in bindings)
+                self._databases[function, name] = proven
+                return proven
             case _:
                 return False
 
-    def _binds_database(self, binding: ast.AST, function: _Function, seen: frozenset[str]) -> bool:
+    def _binds_database(self, binding: ast.AST, function: _Function) -> bool:
         parent = self.context.parents.get(binding)
         match binding, parent:
             case ast.arg(), ast.arguments():
@@ -128,7 +132,7 @@ class DiscardFixes:
                 ast.Name(),
                 ast.withitem(context_expr=ast.Call(func=ast.Attribute(value=owner, attr=source)), optional_vars=target),
             ):
-                return target is binding and source in _HANDLE_SOURCES and self._is_database(owner, function, seen)
+                return target is binding and source in _HANDLE_SOURCES and self._is_database(owner, function)
             case _:
                 return False
 
