@@ -231,11 +231,10 @@ class MatchFixes:
     def _movable(self, ladder: _Ladder, headers: Sequence[_Header], lines: range) -> bool:
         root = ladder.root
         header_lines = {header.line for header in headers}
-        above = [comment for line in header_lines if (comment := self._comments.get(line - 1)) is not None]
         return (
             not self._lines[root.lineno - 1][: root.col_offset].strip(" ")
             and not self._lines[root.lineno - 1].startswith("elif", root.col_offset)
-            and not any(_PRAGMA.search(comment.string) for comment in above)
+            and not any(map(self._has_suppression_above, header_lines))
             and all(
                 block[0].lineno in header_lines or block[0].col_offset == root.col_offset + _STEP
                 for block in ladder.blocks
@@ -250,6 +249,15 @@ class MatchFixes:
                 self._line_is_movable(line, shift=ladder.shift(line), is_header=line in header_lines) for line in lines
             )
         )
+
+    def _has_suppression_above(self, number: int) -> bool:
+        for line in range(number - 1, 0, -1):
+            text = self._lines[line - 1].strip()
+            if text and (line not in self._comments or not text.startswith("#")):
+                return False
+            if text and _PRAGMA.search(text):
+                return True
+        return False
 
     def _line_is_movable(self, number: int, *, shift: int, is_header: bool) -> bool:
         line = self._lines[number - 1]

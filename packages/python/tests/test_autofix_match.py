@@ -215,6 +215,40 @@ def test_a_suppression_above_a_later_branch_is_left_alone() -> None:
     assert _fix(source) == source
 
 
+@pytest.mark.parametrize("branch", ["    if kind", "    elif kind"])
+@pytest.mark.parametrize("between", ["", "\n", "    # seven is special\n", "\n    # seven is special\n\n"])
+def test_a_suppression_anywhere_above_a_branch_is_left_alone(branch: str, between: str) -> None:
+    source = _LADDER.replace(branch, f"    # ruff: ignore[PLR2004]\n{between}{branch}", 1)
+    assert source != _LADDER
+    assert _fix(source) == source
+
+
+def test_a_suppression_that_ends_the_previous_branch_moves_with_it() -> None:
+    lines = _LADDER.splitlines(keepends=True)
+    last = next(number for number, line in enumerate(lines) if line.startswith("    elif")) - 1
+    lines[last] = lines[last].replace("\n", "  # noqa: S307\n")
+    fixed = _fix("".join(lines))
+    assert "    match kind:\n" in fixed
+    assert f"    {lines[last]}" in fixed
+
+
+@pytest.mark.parametrize(
+    "change", ["globals()['isinstance'] = print", "globals().update(isinstance=print)", "exec('isinstance = print')"]
+)
+def test_a_file_that_may_replace_isinstance_is_left_alone(change: str) -> None:
+    ladder = dedent("""\
+        def label(value):
+            if isinstance(value, str):
+                return 1
+            elif isinstance(value, bytes):
+                return 2
+            else:
+                return 3
+        """)
+    assert _fix(ladder, _TYPE) != ladder
+    assert _fix(f"{change}\n{ladder}", _TYPE) == f"{change}\n{ladder}"
+
+
 def test_a_generator_and_a_public_function_are_rewritten() -> None:
     source = dedent("""\
         def label(value):

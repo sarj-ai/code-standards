@@ -1048,7 +1048,7 @@ def _type_dispatch_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit
     root = _diagnosed_if(source, diagnostic) if diagnostic.severity is Severity.ERROR else None
     if (
         root is None
-        or source.rewrite_checks.observes_frames
+        or source.rewrite_checks.observes_namespace
         or not source.context.imports.builtin_is_unshadowed("isinstance")
     ):
         return []
