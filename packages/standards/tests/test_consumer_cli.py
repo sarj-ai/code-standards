@@ -67,6 +67,12 @@ print(json.dumps({command: exit_status(command) for command in sys.argv[1:]}))
 """
 
 
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 def _use_workflow_health_runner(monkeypatch: pytest.MonkeyPatch, root: Path, runner: ProcessExecutor) -> None:
     health = devops.health_findings
 
@@ -110,6 +116,34 @@ def _git_environment() -> dict[str, str]:
     }
 
 
+def _git(root: Path, *args: str) -> None:
+    subprocess.run(("git", *args), cwd=root, check=True, capture_output=True, env=_git_environment())
+
+
+def _adopt(root: Path) -> None:
+    _write(root / "pyproject.toml", '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n')
+    assert cli.main(["--root", str(root), "setup", "--no-install"]) == 0
+
+
+def _adopt_new_repository(root: Path) -> None:
+    _git(root, "init")
+    _adopt(root)
+
+
+def _record_analyzed_paths(monkeypatch: pytest.MonkeyPatch) -> list[Sequence[str] | None]:
+    seen: list[Sequence[str] | None] = []
+    original = Standards.analyze
+
+    def capture_paths(
+        self: Standards, paths: Sequence[str] | None = None, **kwargs: Unpack[StandardsAnalyzeOptions]
+    ) -> AnalysisReport:
+        seen.append(paths)
+        return original(self, paths, **kwargs)
+
+    monkeypatch.setattr(Standards, "analyze", capture_paths)  # sarj-noqa: SARJ445 -- intercepts consumer path routing
+    return seen
+
+
 def _help(*parts: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-m", "sarj_standards", *parts, "--help"],
@@ -137,11 +171,7 @@ def test_removed_aliases_fail_with_a_usage_error() -> None:
 
 
 def test_setup_uses_one_global_repository_root(tmp_path: Path) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n',
-        encoding="utf-8",
-    )
-    assert cli.main(["--root", str(tmp_path), "setup", "--no-install"]) == 0
+    _adopt(tmp_path)
     assert (tmp_path / ".sarj-standards.toml").is_file()
     assert (tmp_path / ".github" / "workflows" / "standards.yml").is_file()
 
@@ -165,7 +195,7 @@ def test_root_named_file_operands_remain_literal_after_separator(
 ) -> None:
     contents = "__all__ = []\n"
     for name in operands:
-        (tmp_path / name).write_text(contents, encoding="utf-8")
+        _write(tmp_path / name, contents)
     monkeypatch.chdir(tmp_path)
 
     status = cli.main(["analyze", "--format", "json", "--", *operands])
@@ -226,7 +256,7 @@ def test_tools_only_rejects_adoption_options(tmp_path: Path) -> None:
 
 @pytest.mark.usefixtures("native_workflow_versions")
 def test_global_root_is_equally_valid_after_the_command(tmp_path: Path) -> None:
-    (tmp_path / "package.json").write_text('{"name":"fixture"}\n', encoding="utf-8")
+    _write(tmp_path / "package.json", '{"name":"fixture"}\n')
 
     assert cli.main(["setup", "--root", str(tmp_path), "--no-install"]) == 0
     assert cli.main(["doctor", "--root", str(tmp_path)]) == 0
@@ -235,7 +265,7 @@ def test_global_root_is_equally_valid_after_the_command(tmp_path: Path) -> None:
 
 @pytest.mark.usefixtures("native_workflow_versions")
 def test_global_root_equals_form_is_valid_after_the_command(tmp_path: Path) -> None:
-    (tmp_path / "package.json").write_text('{"name":"fixture"}\n', encoding="utf-8")
+    _write(tmp_path / "package.json", '{"name":"fixture"}\n')
 
     assert cli.main(["setup", f"--root={tmp_path}", "--no-install"]) == 0
     assert cli.main(["doctor", f"--root={tmp_path}"]) == 0
@@ -251,7 +281,8 @@ def test_yarn_workspace_setup_and_doctor_share_the_workspace_peer_set(
     web = tmp_path / "apps" / "web"
     source = web / "src"
     source.mkdir(parents=True)
-    (tmp_path / "package.json").write_text(
+    _write(
+        tmp_path / "package.json",
         json.dumps(
             {
                 "name": "workspace",
@@ -261,19 +292,18 @@ def test_yarn_workspace_setup_and_doctor_share_the_workspace_peer_set(
             }
         )
         + "\n",
-        encoding="utf-8",
     )
-    (tmp_path / "yarn.lock").write_text("__metadata:\n  version: 8\n", encoding="utf-8")
+    _write(tmp_path / "yarn.lock", "__metadata:\n  version: 8\n")
     # The TypeScript tools run from node_modules/.bin, so Plug'n'Play is not supported.
-    (tmp_path / ".yarnrc.yml").write_text("nodeLinker: node-modules\n", encoding="utf-8")
-    (web / "package.json").write_text('{"name":"web","private":true,"type":"module"}\n', encoding="utf-8")
-    (source / "index.ts").write_text("export {};\n", encoding="utf-8")
+    _write(tmp_path / ".yarnrc.yml", "nodeLinker: node-modules\n")
+    _write(web / "package.json", '{"name":"web","private":true,"type":"module"}\n')
+    _write(source / "index.ts", "export {};\n")
     binaries = tmp_path / "test-bin"
     binaries.mkdir()
     # The install links a stand-in oxfmt; post-install seeding formats the new config and the repository with it.
     oxfmt = "#!" + sys.executable + "\nimport sys\nraise SystemExit(0)\n"
-    yarn_shim = binaries / "yarn_shim.py"
-    yarn_shim.write_text(
+    yarn_shim = _write(
+        binaries / "yarn_shim.py",
         "from pathlib import Path\n"
         "import json\n"
         "import sys\n"
@@ -290,12 +320,10 @@ def test_yarn_workspace_setup_and_doctor_share_the_workspace_peer_set(
         "    binary.chmod(0o755)\n"
         "    raise SystemExit(0)\n"
         "raise SystemExit(127)\n",
-        encoding="utf-8",
     )
     if sys.platform == "win32":
         pytest.skip("the stand-in oxfmt is a POSIX script")
-    yarn = binaries / "yarn"
-    yarn.write_text(f"#!{sys.executable}\n{yarn_shim.read_text(encoding='utf-8')}", encoding="utf-8")
+    yarn = _write(binaries / "yarn", f"#!{sys.executable}\n{yarn_shim.read_text(encoding='utf-8')}")
     yarn.chmod(0o755)
     monkeypatch.setenv(
         "PATH",
@@ -329,8 +357,7 @@ def test_yarn_workspace_setup_and_doctor_share_the_workspace_peer_set(
 
 def test_unified_ratchet_initializes_and_checks_a_suppression_budget(tmp_path: Path) -> None:
     package = tmp_path / "service"
-    package.mkdir()
-    (package / "app.py").write_text("value = 1  # noqa: E501\n", encoding="utf-8")
+    _write(package / "app.py", "value = 1  # noqa: E501\n")
 
     assert cli.main(["--root", str(tmp_path), "ratchet", "init"]) == 0
     assert (tmp_path / "suppression-baseline.json").is_file()
@@ -346,8 +373,7 @@ def test_show_config_and_state_are_first_class(tmp_path: Path, capsys: pytest.Ca
 
 
 def test_check_rejects_paths_outside_the_repository(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    outside = tmp_path.parent / "outside.py"
-    outside.write_text("value = 1\n", encoding="utf-8")
+    outside = _write(tmp_path.parent / "outside.py", "value = 1\n")
     assert cli.main(["--root", str(tmp_path), "check", str(outside)]) == 2
     assert "escapes repository root" in capsys.readouterr().err
 
@@ -387,23 +413,10 @@ def test_staged_adoption_drift_uses_the_requested_machine_format(
     capsys: pytest.CaptureFixture[str],
     output_format: str,
 ) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname="fixture"\nversion="0"\nrequires-python=">=3.14"\n',
-        encoding="utf-8",
-    )
-    git_environment = _git_environment()
-    subprocess.run(("git", "init"), cwd=tmp_path, check=True, capture_output=True, env=git_environment)
-    assert cli.main(["--root", str(tmp_path), "setup", "--no-install"]) == 0
+    _adopt_new_repository(tmp_path)
     capsys.readouterr()
-    config = tmp_path / ".ruff-strict.toml"
-    config.write_text("# stale\n", encoding="utf-8")
-    subprocess.run(
-        ("git", "add", ".ruff-strict.toml"),
-        cwd=tmp_path,
-        check=True,
-        capture_output=True,
-        env=git_environment,
-    )
+    _write(tmp_path / ".ruff-strict.toml", "# stale\n")
+    _git(tmp_path, "add", ".ruff-strict.toml")
 
     status = cli.main(["--root", str(tmp_path), "check", "--staged", "--format", output_format])
 
@@ -417,15 +430,13 @@ def test_staged_adoption_drift_uses_the_requested_machine_format(
 
 
 def test_machine_check_output_is_written_atomically(tmp_path: Path) -> None:
-    source = tmp_path / "source.py"
-    source.write_text("value = 1\n", encoding="utf-8")
+    _write(tmp_path / "source.py", "value = 1\n")
     assert cli.main(["--root", str(tmp_path), "check", "--format", "json", "--output", "report.json", "source.py"]) == 0
     assert json.loads((tmp_path / "report.json").read_text(encoding="utf-8"))["schemaVersion"] == 1
 
 
 def test_machine_check_creates_a_safe_nested_report_directory(tmp_path: Path) -> None:
-    source = tmp_path / "source.py"
-    source.write_text("value = 1\n", encoding="utf-8")
+    _write(tmp_path / "source.py", "value = 1\n")
 
     status = cli.main(
         ["--root", str(tmp_path), "check", "--format", "sarif", "--output", "reports/standards.sarif", "source.py"]
@@ -439,13 +450,9 @@ def test_machine_check_creates_a_safe_nested_report_directory(tmp_path: Path) ->
 def test_full_machine_check_runs_doctor_and_config_sync_gates(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n',
-        encoding="utf-8",
-    )
-    assert cli.main(["--root", str(tmp_path), "setup", "--no-install"]) == 0
+    _adopt(tmp_path)
     capsys.readouterr()
-    (tmp_path / ".ruff-strict.toml").write_text("# stale\n", encoding="utf-8")
+    _write(tmp_path / ".ruff-strict.toml", "# stale\n")
 
     status = cli.main(["--root", str(tmp_path), "check", "--format", "json"])
 
@@ -464,13 +471,7 @@ def test_empty_pull_request_scope_does_not_expand_to_the_repository(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n',
-        encoding="utf-8",
-    )
-    git_environment = _git_environment()
-    subprocess.run(("git", "init"), cwd=tmp_path, check=True, capture_output=True, env=git_environment)
-    assert cli.main(["--root", str(tmp_path), "setup", "--no-install"]) == 0
+    _adopt_new_repository(tmp_path)
     capsys.readouterr()
     monkeypatch.setenv("SARJ_REACT_DOCTOR_BASE", "f" * 40)
 
@@ -480,16 +481,7 @@ def test_empty_pull_request_scope_does_not_expand_to_the_repository(
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- intercepts consumer path routing
         cli, "_changed_file_names", no_changed_files
     )
-    seen: list[Sequence[str] | None] = []
-    original = Standards.analyze
-
-    def capture_paths(
-        self: Standards, paths: Sequence[str] | None = None, **kwargs: Unpack[StandardsAnalyzeOptions]
-    ) -> AnalysisReport:
-        seen.append(paths)
-        return original(self, paths, **kwargs)
-
-    monkeypatch.setattr(Standards, "analyze", capture_paths)  # sarj-noqa: SARJ445 -- intercepts consumer path routing
+    seen = _record_analyzed_paths(monkeypatch)
 
     status = cli.main(["--root", str(tmp_path), "check", "--format", "json"])
 
@@ -548,28 +540,13 @@ def test_react_doctor_trigger_ignores_unsafe_source_symlink(tmp_path: Path, reac
 def test_staged_excluded_typescript_does_not_force_react_doctor(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname="fixture"\nversion="0"\nrequires-python=">=3.14"\n', encoding="utf-8"
-    )
-    git_environment = _git_environment()
-    subprocess.run(("git", "init"), cwd=tmp_path, check=True, capture_output=True, env=git_environment)
-    assert cli.main(["--root", str(tmp_path), "setup", "--no-install"]) == 0
+    _adopt_new_repository(tmp_path)
     capsys.readouterr()
     adopted = manifest.load(tmp_path)
     assert adopted is not None
-    manifest.manifest_path(tmp_path).write_text(
-        replace(adopted, excluded_paths=("generated/**",)).render(), encoding="utf-8"
-    )
-    generated = tmp_path / "generated" / "client.ts"
-    generated.parent.mkdir()
-    generated.write_text("export const version = 1;\n", encoding="utf-8")
-    subprocess.run(
-        ("git", "add", "generated/client.ts"),
-        cwd=tmp_path,
-        check=True,
-        capture_output=True,
-        env=git_environment,
-    )
+    _write(manifest.manifest_path(tmp_path), replace(adopted, excluded_paths=("generated/**",)).render())
+    _write(tmp_path / "generated" / "client.ts", "export const version = 1;\n")
+    _git(tmp_path, "add", "generated/client.ts")
     triggered: list[bool] = []
 
     def capture_check(_root: Path, _paths: Sequence[str] | None, **kwargs: Unpack[CanonicalCheckOptions]) -> int:
@@ -590,31 +567,15 @@ def test_non_default_push_runs_adoption_gate_without_expanding_to_repository(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n',
-        encoding="utf-8",
-    )
-    git_environment = _git_environment()
-    subprocess.run(("git", "init"), cwd=tmp_path, check=True, capture_output=True, env=git_environment)
-    assert cli.main(["--root", str(tmp_path), "setup", "--no-install"]) == 0
+    _adopt_new_repository(tmp_path)
     capsys.readouterr()
-    event = tmp_path / "push.json"
-    event.write_text(
+    event = _write(
+        tmp_path / "push.json",
         json.dumps({"ref": "refs/heads/standards-rollout/current", "repository": {"default_branch": "main"}}),
-        encoding="utf-8",
     )
     monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
-    seen: list[Sequence[str] | None] = []
-    original = Standards.analyze
-
-    def capture_paths(
-        self: Standards, paths: Sequence[str] | None = None, **kwargs: Unpack[StandardsAnalyzeOptions]
-    ) -> AnalysisReport:
-        seen.append(paths)
-        return original(self, paths, **kwargs)
-
-    monkeypatch.setattr(Standards, "analyze", capture_paths)  # sarj-noqa: SARJ445 -- intercepts consumer path routing
+    seen = _record_analyzed_paths(monkeypatch)
 
     status = cli.main(["--root", str(tmp_path), "check", "--format", "json"])
 
@@ -633,10 +594,7 @@ def test_non_default_push_honors_explicit_change_scope(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n',
-        encoding="utf-8",
-    )
+    _write(tmp_path / "pyproject.toml", '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n')
     git_environment = _git_environment()
 
     def git(*args: str) -> str:
@@ -652,19 +610,16 @@ def test_non_default_push_honors_explicit_change_scope(
     git("init")
     assert cli.main(["--root", str(tmp_path), "setup", "--no-install"]) == 0
     capsys.readouterr()
-    source = tmp_path / "source.py"
-    source.write_text("value = 1\n", encoding="utf-8")
-    (tmp_path / "unchanged.py").write_text("value = 2\n", encoding="utf-8")
+    source = _write(tmp_path / "source.py", "value = 1\n")
+    _write(tmp_path / "unchanged.py", "value = 2\n")
     git("add", ".")
     git("commit", "--no-verify", "-m", "Initial fixture")
     base = git("rev-parse", "HEAD")
-    source.write_text("value = 3\n", encoding="utf-8")
+    _write(source, "value = 3\n")
     git("add", "source.py")
     git("commit", "--no-verify", "-m", "Change source")
-    event = tmp_path / "push.json"
-    event.write_text(
-        json.dumps({"ref": f"refs/heads/{branch}", "repository": {"default_branch": "dev"}}),
-        encoding="utf-8",
+    event = _write(
+        tmp_path / "push.json", json.dumps({"ref": f"refs/heads/{branch}", "repository": {"default_branch": "dev"}})
     )
     monkeypatch.setenv("GITHUB_EVENT_NAME", "push")
     monkeypatch.setenv("GITHUB_EVENT_PATH", str(event))
@@ -696,13 +651,7 @@ def test_pull_request_scope_ignores_changed_files_without_an_analyzer(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n',
-        encoding="utf-8",
-    )
-    git_environment = _git_environment()
-    subprocess.run(("git", "init"), cwd=tmp_path, check=True, capture_output=True, env=git_environment)
-    assert cli.main(["--root", str(tmp_path), "setup", "--no-install"]) == 0
+    _adopt_new_repository(tmp_path)
     capsys.readouterr()
     monkeypatch.setenv("SARJ_REACT_DOCTOR_BASE", "f" * 40)
 
@@ -725,13 +674,9 @@ def test_explicit_repository_root_keeps_the_machine_adoption_gate(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n',
-        encoding="utf-8",
-    )
-    assert cli.main(["--root", str(tmp_path), "setup", "--no-install"]) == 0
+    _adopt(tmp_path)
     capsys.readouterr()
-    (tmp_path / ".ruff-strict.toml").write_text("# stale\n", encoding="utf-8")
+    _write(tmp_path / ".ruff-strict.toml", "# stale\n")
 
     status = cli.main(["--root", str(tmp_path), "check", "--format", "json", str(tmp_path)])
 
@@ -747,11 +692,7 @@ def test_explicit_repository_root_overrides_pull_request_change_scope(
     capsys: pytest.CaptureFixture[str],
     arguments: tuple[str, ...],
 ) -> None:
-    (tmp_path / "pyproject.toml").write_text(
-        '[project]\nname = "fixture"\nversion = "0.0.0"\nrequires-python = ">=3.14"\n',
-        encoding="utf-8",
-    )
-    assert cli.main(["--root", str(tmp_path), "setup", "--no-install"]) == 0
+    _adopt(tmp_path)
     capsys.readouterr()
     monkeypatch.setenv("SARJ_STANDARDS_BASE", "f" * 40)
 
@@ -780,8 +721,7 @@ def test_check_rejects_output_outside_repository_before_analysis(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    source = tmp_path / "source.py"
-    source.write_text("value = 1\n", encoding="utf-8")
+    _write(tmp_path / "source.py", "value = 1\n")
 
     def forbidden_analysis(
         _self: Standards, _paths: Sequence[str] | None = None, **_kwargs: Unpack[StandardsAnalyzeOptions]
@@ -805,7 +745,7 @@ def test_native_workflow_health_failure_blocks_cli_before_analysis(
     capsys: pytest.CaptureFixture[str],
     health_state: str,
 ) -> None:
-    (tmp_path / "package.json").write_text('{"name":"fixture"}\n', encoding="utf-8")
+    _write(tmp_path / "package.json", '{"name":"fixture"}\n')
     assert cli.main(["--root", str(tmp_path), "setup", "--no-install"]) == 0
     capsys.readouterr()
     queries: list[tuple[str, ...]] = []

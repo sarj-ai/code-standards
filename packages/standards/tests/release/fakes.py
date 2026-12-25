@@ -11,7 +11,21 @@ from sarj_standards.libs.release import ProcessResult
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
+
+    from sarj_standards.libs.release.process import ProcessRunner
+
+
+def process_runner(respond: Callable[[tuple[str, ...]], ProcessResult]) -> ProcessRunner:
+    def run(
+        argv: tuple[str, ...],
+        *,
+        cwd: Path,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+        capture_output: bool = False,  # ruff: ignore[unused-function-parameter] -- ProcessRunner fixes this keyword.
+    ) -> ProcessResult:
+        return respond(argv)
+
+    return run
 
 
 @final

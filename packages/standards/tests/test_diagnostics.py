@@ -75,6 +75,33 @@ if TYPE_CHECKING:
     from tests.call_contracts import ExternalAnalyzeOptions, OxlintSelectionOptions
 
 
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
+def _findings_report(root: Path, *diagnostics: Diagnostic) -> AnalysisReport:
+    tools = (ToolReport("fixture", Completion.COMPLETE, diagnostics=diagnostics),)
+    return AnalysisReport(root, Completion.COMPLETE, Conclusion.FINDINGS, tools)
+
+
+def _first_sarif_result(report: AnalysisReport) -> dict[str, object]:
+    run = as_table(list_field(as_table(parse_json(to_sarif(report))), "runs")[0])
+    return as_table(list_field(run, "results")[0])
+
+
+def _record_external_option(monkeypatch: pytest.MonkeyPatch, option: str) -> list[object]:
+    captured: list[object] = []
+
+    def analyze_external(_files: Sequence[str], **kwargs: Unpack[ExternalAnalyzeOptions]) -> tuple[ToolReport, ...]:
+        captured.append(kwargs.get(option))
+        return ()
+
+    monkeypatch.setattr(api, "analyze_external", analyze_external)  # sarj-noqa: SARJ445 -- intercepts analyzer dispatch
+    return captured
+
+
 def test_source_document_preserves_byte_offsets_and_utf16_columns(tmp_path: Path) -> None:
     document = SourceDocument(tmp_path / "unicode.py", "x = '😀'\nvalue = 1\n")
 
@@ -467,12 +494,7 @@ def test_json_uses_utf16_positions_without_leaking_internal_byte_offsets(tmp_pat
         Location("example.py", position=Position(2, 3, 17)),
         rule_id="example-rule",
     )
-    report = AnalysisReport(
-        tmp_path,
-        Completion.COMPLETE,
-        Conclusion.FINDINGS,
-        (ToolReport("fixture", Completion.COMPLETE, diagnostics=(diagnostic,)),),
-    )
+    report = _findings_report(tmp_path, diagnostic)
 
     raw: object = json.loads(to_json(report))  # pyright: ignore[reportAny] -- json is an untyped boundary
     payload = as_table(raw)
@@ -768,13 +790,9 @@ def test_policy_scoped_rule_exclusion_does_not_leak_to_other_paths(tmp_path: Pat
 
 def test_policy_path_decisions_refresh_between_filter_calls(tmp_path: Path) -> None:
     root = tmp_path / "repository"
-    root.mkdir()
-    source = root / "source.py"
-    source.write_text("value = 1\n", encoding="utf-8")
+    source = _write(root / "source.py", "value = 1\n")
     generated = root / "generated"
-    generated.mkdir()
-    generated_source = generated / "source.py"
-    generated_source.write_text("value = 2\n", encoding="utf-8")
+    generated_source = _write(generated / "source.py", "value = 2\n")
     alias = root / "alias.py"
     alias.symlink_to(source)
     policy = Policy.from_manifest(
@@ -794,9 +812,7 @@ def test_policy_path_decisions_refresh_between_filter_calls(tmp_path: Path) -> N
 
 
 def test_explicitly_excluded_file_is_nonblocking_coverage(tmp_path: Path) -> None:
-    source = tmp_path / "generated" / "client.py"
-    source.parent.mkdir()
-    source.write_text("value = 1\n", encoding="utf-8")
+    _write(tmp_path / "generated" / "client.py", "value = 1\n")
     adopted = Manifest(
         version="1.2.3",
         configs=("ruff", "pyright"),
@@ -804,7 +820,7 @@ def test_explicitly_excluded_file_is_nonblocking_coverage(tmp_path: Path) -> Non
         typescript_dest=".",
         excluded_paths=("generated/**",),
     )
-    (tmp_path / ".sarj-standards.toml").write_text(adopted.render(), encoding="utf-8")
+    _write(tmp_path / ".sarj-standards.toml", adopted.render())
 
     report = api.Standards(tmp_path).analyze(["generated/client.py"])
 
@@ -813,15 +829,14 @@ def test_explicitly_excluded_file_is_nonblocking_coverage(tmp_path: Path) -> Non
 
 
 def test_disabled_external_capabilities_are_not_executed(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    source = tmp_path / "app.py"
-    source.write_text("value = 1\n", encoding="utf-8")
+    _write(tmp_path / "app.py", "value = 1\n")
     adopted = Manifest(
         version="1.2.3",
         configs=("markdownlint",),
         python_dest=".",
         typescript_dest=".",
     )
-    (tmp_path / ".sarj-standards.toml").write_text(adopted.render(), encoding="utf-8")
+    _write(tmp_path / ".sarj-standards.toml", adopted.render())
     called: list[str] = []
 
     def forbidden(
@@ -846,15 +861,8 @@ def test_disabled_external_capabilities_are_not_executed(monkeypatch: pytest.Mon
 def test_raw_scoped_oxlint_analysis_does_not_run_unselected_external_tools(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    source = tmp_path / "app.ts"
-    source.write_text("export const value = 1;\n", encoding="utf-8")
-    captured: list[object] = []
-
-    def analyze_external(_files: Sequence[str], **kwargs: Unpack[ExternalAnalyzeOptions]) -> tuple[ToolReport, ...]:
-        captured.append(kwargs.get("capabilities"))
-        return ()
-
-    monkeypatch.setattr(api, "analyze_external", analyze_external)  # sarj-noqa: SARJ445 -- intercepts analyzer dispatch
+    source = _write(tmp_path / "app.ts", "export const value = 1;\n")
+    captured = _record_external_option(monkeypatch, "capabilities")
 
     api.Standards(tmp_path).analyze(
         [str(source)],
@@ -870,17 +878,10 @@ def test_raw_scoped_oxlint_analysis_does_not_run_unselected_external_tools(
 def test_skipped_python_type_check_is_reported_as_not_requested_coverage(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    source = tmp_path / "app.py"
-    source.write_text("value = 1\n", encoding="utf-8")
+    _write(tmp_path / "app.py", "value = 1\n")
     adopted = Manifest(version="1.2.3", configs=("ruff", "pyright"), python_dest=".", typescript_dest=".")
-    (tmp_path / ".sarj-standards.toml").write_text(adopted.render(), encoding="utf-8")
-    captured: list[object] = []
-
-    def analyze_external(_files: Sequence[str], **kwargs: Unpack[ExternalAnalyzeOptions]) -> tuple[ToolReport, ...]:
-        captured.append(kwargs.get("python_type_check"))
-        return ()
-
-    monkeypatch.setattr(api, "analyze_external", analyze_external)  # sarj-noqa: SARJ445 -- intercepts analyzer dispatch
+    _write(tmp_path / ".sarj-standards.toml", adopted.render())
+    captured = _record_external_option(monkeypatch, "python_type_check")
 
     report = api.Standards(tmp_path).analyze(
         ["app.py"], external=True, trust=TrustMode.TRUSTED, python_type_check=False
@@ -895,17 +896,10 @@ def test_skipped_python_type_check_is_reported_as_not_requested_coverage(
 def test_skipped_typescript_is_reported_as_not_requested_coverage(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    source = tmp_path / "app.ts"
-    source.write_text("export const value = 1;\n", encoding="utf-8")
+    _write(tmp_path / "app.ts", "export const value = 1;\n")
     adopted = Manifest(version="1.2.3", configs=("typescript",), python_dest=".", typescript_dest=".")
-    (tmp_path / ".sarj-standards.toml").write_text(adopted.render(), encoding="utf-8")
-    captured: list[object] = []
-
-    def analyze_external(_files: Sequence[str], **kwargs: Unpack[ExternalAnalyzeOptions]) -> tuple[ToolReport, ...]:
-        captured.append(kwargs.get("typescript"))
-        return ()
-
-    monkeypatch.setattr(api, "analyze_external", analyze_external)  # sarj-noqa: SARJ445 -- intercepts analyzer dispatch
+    _write(tmp_path / ".sarj-standards.toml", adopted.render())
+    captured = _record_external_option(monkeypatch, "typescript")
 
     report = api.Standards(tmp_path).analyze(["app.ts"], external=True, trust=TrustMode.TRUSTED, typescript=False)
 
@@ -916,17 +910,10 @@ def test_skipped_typescript_is_reported_as_not_requested_coverage(
 
 
 def test_typescript_runs_by_default_without_a_coverage_notice(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    source = tmp_path / "app.ts"
-    source.write_text("export const value = 1;\n", encoding="utf-8")
+    _write(tmp_path / "app.ts", "export const value = 1;\n")
     adopted = Manifest(version="1.2.3", configs=("typescript",), python_dest=".", typescript_dest=".")
-    (tmp_path / ".sarj-standards.toml").write_text(adopted.render(), encoding="utf-8")
-    captured: list[object] = []
-
-    def analyze_external(_files: Sequence[str], **kwargs: Unpack[ExternalAnalyzeOptions]) -> tuple[ToolReport, ...]:
-        captured.append(kwargs.get("typescript"))
-        return ()
-
-    monkeypatch.setattr(api, "analyze_external", analyze_external)  # sarj-noqa: SARJ445 -- intercepts analyzer dispatch
+    _write(tmp_path / ".sarj-standards.toml", adopted.render())
+    captured = _record_external_option(monkeypatch, "typescript")
 
     report = api.Standards(tmp_path).analyze(["app.ts"], external=True, trust=TrustMode.TRUSTED)
 
@@ -938,9 +925,8 @@ def test_typescript_runs_by_default_without_a_coverage_notice(monkeypatch: pytes
 def test_standards_analysis_forwards_scoped_rules_and_suppression_policy_to_oxlint(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, pass_on_unpruned: bool
 ) -> None:
-    source = tmp_path / "app.ts"
-    source.write_text("export const value = 1;\n", encoding="utf-8")
-    (tmp_path / "oxlint.config.mts").write_text("export default {};\n", encoding="utf-8")
+    source = _write(tmp_path / "app.ts", "export const value = 1;\n")
+    _write(tmp_path / "oxlint.config.mts", "export default {};\n")
     binaries = tmp_path / "node_modules" / ".bin"
     binaries.mkdir(parents=True)
     for name in ("oxlint", "tsgolint"):
@@ -996,12 +982,7 @@ def test_warning_only_report_is_successful_but_retains_findings(tmp_path: Path) 
         "fixture",
         Location("example.py"),
     )
-    report = AnalysisReport(
-        tmp_path,
-        Completion.COMPLETE,
-        Conclusion.FINDINGS,
-        (ToolReport("fixture", Completion.COMPLETE, diagnostics=(diagnostic,)),),
-    )
+    report = _findings_report(tmp_path, diagnostic)
 
     assert report.ok
     assert report.exit_code == 0
@@ -1050,12 +1031,7 @@ def test_report_rejects_conclusion_that_hides_findings(tmp_path: Path) -> None:
 
 def test_sarif_omits_region_when_analyzer_only_knows_a_path(tmp_path: Path) -> None:
     diagnostic = Diagnostic("TEST003", "path only", Severity.INFO, "fixture", Location("README.md"))
-    report = AnalysisReport(
-        tmp_path,
-        Completion.COMPLETE,
-        Conclusion.FINDINGS,
-        (ToolReport("fixture", Completion.COMPLETE, diagnostics=(diagnostic,)),),
-    )
+    report = _findings_report(tmp_path, diagnostic)
 
     raw: object = json.loads(to_sarif(report))  # pyright: ignore[reportAny] -- json is an untyped boundary
     payload = as_table(raw)
@@ -1075,7 +1051,7 @@ def test_native_sql_reports_preserve_surrogateescaped_filenames(tmp_path: Path, 
     filename = os.fsdecode(b"probe-\xff.sql")
     path = tmp_path / filename
     source = "CREATE TABLE account (name VARCHAR(40));\n"
-    path.write_text(source, encoding="utf-8")
+    _write(path, source)
     native = PreferTextOverVarchar().check(path, path.read_text(encoding="utf-8"))
     assert len(native) == 1
     assert native[0].code == "SARJ104"
@@ -1101,9 +1077,7 @@ def test_native_sql_reports_preserve_surrogateescaped_filenames(tmp_path: Path, 
     payload = as_table(parse_json(to_json(report)))
     serialized = as_table(list_field(payload, "diagnostics")[0])
     assert table_field(serialized, "location")["path"] == filename
-    sarif = as_table(parse_json(to_sarif(report)))
-    run = as_table(list_field(sarif, "runs")[0])
-    result = as_table(list_field(run, "results")[0])
+    result = _first_sarif_result(report)
     location = as_table(list_field(result, "locations")[0])
     assert table_field(table_field(location, "physicalLocation"), "artifactLocation")["uri"] == "probe-%FF.sql"
 
@@ -1132,9 +1106,7 @@ def test_unicode_diagnostic_hash_and_sarif_uri_keep_their_existing_identity(tmp_
     report = report_from_tools(tmp_path, (ToolReport("fixture", Completion.COMPLETE, diagnostics=(diagnostic,)),))
 
     assert report.diagnostics[0].fingerprint == "f3fd4221c4a572162ac34b059fda77b66e7f68b7dce660b1a0b9c32e2268f109"
-    sarif = as_table(parse_json(to_sarif(report)))
-    run = as_table(list_field(sarif, "runs")[0])
-    result = as_table(list_field(run, "results")[0])
+    result = _first_sarif_result(report)
     location = as_table(list_field(result, "locations")[0])
     assert table_field(table_field(location, "physicalLocation"), "artifactLocation")["uri"] == "dir/%F0%9F%98%80.py"
     _assert_canonical_schema(report)
@@ -1157,10 +1129,7 @@ def test_sarif_preserves_filesystem_bytes_in_related_locations_and_fixes(tmp_pat
         tmp_path, (ToolReport("fixture", Completion.COMPLETE, diagnostics=(diagnostic,)),)
     )
 
-    sarif = as_table(parse_json(to_sarif(report)))
-
-    run = as_table(list_field(sarif, "runs")[0])
-    result = as_table(list_field(run, "results")[0])
+    result = _first_sarif_result(report)
     location = as_table(list_field(result, "locations")[0])
     assert table_field(table_field(location, "physicalLocation"), "artifactLocation")["uri"] == "probe-%FF.sql"
     related = as_table(list_field(result, "relatedLocations")[0])
@@ -1186,12 +1155,7 @@ def test_sarif_qualifies_rule_identity_by_analyzer(tmp_path: Path) -> None:
         Diagnostic("E001", "first", Severity.ERROR, "tool-a", Location("a.py"), help="First rule"),
         Diagnostic("E001", "second", Severity.WARNING, "tool-b", Location("b.py"), help="Second rule"),
     )
-    report = AnalysisReport(
-        tmp_path,
-        Completion.COMPLETE,
-        Conclusion.FINDINGS,
-        (ToolReport("fixture", Completion.COMPLETE, diagnostics=diagnostics),),
-    )
+    report = _findings_report(tmp_path, *diagnostics)
 
     raw: object = json.loads(to_sarif(report))  # pyright: ignore[reportAny] -- inspect the stdlib decoder's untyped JSON payload before asserting the serialized contract.
     run = as_table(list_field(as_table(raw), "runs")[0])
@@ -1203,12 +1167,7 @@ def test_sarif_qualifies_rule_identity_by_analyzer(tmp_path: Path) -> None:
 
 def test_sarif_percent_encodes_artifact_uri(tmp_path: Path) -> None:
     diagnostic = Diagnostic("E001", "found", Severity.ERROR, "fixture", Location("dir/a b#c%.py"))
-    report = AnalysisReport(
-        tmp_path,
-        Completion.COMPLETE,
-        Conclusion.FINDINGS,
-        (ToolReport("fixture", Completion.COMPLETE, diagnostics=(diagnostic,)),),
-    )
+    report = _findings_report(tmp_path, diagnostic)
 
     raw: object = json.loads(to_sarif(report))  # pyright: ignore[reportAny] -- inspect the stdlib decoder's untyped JSON payload before asserting the serialized contract.
     run = as_table(list_field(as_table(raw), "runs")[0])
@@ -1227,12 +1186,7 @@ def test_text_renderer_keeps_truthful_location_and_summary(tmp_path: Path) -> No
         "fixture",
         Location("README.md", position=Position(2, 4, 10)),
     )
-    report = AnalysisReport(
-        tmp_path,
-        Completion.COMPLETE,
-        Conclusion.FINDINGS,
-        (ToolReport("fixture", Completion.COMPLETE, diagnostics=(diagnostic,)),),
-    )
+    report = _findings_report(tmp_path, diagnostic)
 
     assert to_text(report) == (
         "README.md:3:5: warning TEST005 be concise [fixture]\n"
@@ -1277,14 +1231,10 @@ def test_bounded_text_prioritizes_errors_and_keeps_failure_evidence(tmp_path: Pa
 def test_cli_bounds_text_but_retains_the_complete_json_report(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], command: str
 ) -> None:
-    (tmp_path / ".sarj-standards.toml").write_text(
-        Manifest(api.__version__, (), ".", ".", hook_manager="none").render(), encoding="utf-8"
-    )
+    _write(tmp_path / ".sarj-standards.toml", Manifest(api.__version__, (), ".", ".", hook_manager="none").render())
     paths: list[str] = []
     for index in range(60):
-        source = tmp_path / f"package-{index}/package.json"
-        source.parent.mkdir()
-        source.write_text('{"dependencies":{"axios":"1"}}', encoding="utf-8")
+        source = _write(tmp_path / f"package-{index}/package.json", '{"dependencies":{"axios":"1"}}')
         paths.append(str(source))
 
     text_status = main(["--root", str(tmp_path), command, *paths])
@@ -1306,12 +1256,7 @@ def test_github_renderer_escapes_commands_without_inventing_a_position(tmp_path:
         "fixture,source",
         Location("docs/a,b.md"),
     )
-    report = AnalysisReport(
-        tmp_path,
-        Completion.COMPLETE,
-        Conclusion.FINDINGS,
-        (ToolReport("fixture", Completion.COMPLETE, diagnostics=(diagnostic,)),),
-    )
+    report = _findings_report(tmp_path, diagnostic)
 
     rendered = to_github(report)
 
@@ -1331,12 +1276,7 @@ def test_github_renderer_uses_one_based_position_for_located_findings(tmp_path: 
         "fixture",
         Location("src/example.py", position=Position(2, 4, 10)),
     )
-    report = AnalysisReport(
-        tmp_path,
-        Completion.COMPLETE,
-        Conclusion.FINDINGS,
-        (ToolReport("fixture", Completion.COMPLETE, diagnostics=(diagnostic,)),),
-    )
+    report = _findings_report(tmp_path, diagnostic)
 
     assert to_github(report).startswith("::error file=src/example.py,line=3,col=5,title=fixture/TEST007::located\n")
 
@@ -1349,12 +1289,7 @@ def test_github_renderer_preserves_region_endpoint(tmp_path: Path) -> None:
         "fixture",
         Location("src/example.py", region=Region(Position(2, 4, 10), Position(2, 8, 14))),
     )
-    report = AnalysisReport(
-        tmp_path,
-        Completion.COMPLETE,
-        Conclusion.FINDINGS,
-        (ToolReport("fixture", Completion.COMPLETE, diagnostics=(diagnostic,)),),
-    )
+    report = _findings_report(tmp_path, diagnostic)
 
     rendered = to_github(report)
 
@@ -1367,12 +1302,7 @@ def test_github_renderer_caps_annotations_and_prioritizes_errors(tmp_path: Path)
         Diagnostic("W002", "another warning", Severity.WARNING, "fixture", Location("b.py")),
         Diagnostic("E001", "error", Severity.ERROR, "fixture", Location("z.py")),
     )
-    report = AnalysisReport(
-        tmp_path,
-        Completion.COMPLETE,
-        Conclusion.FINDINGS,
-        (ToolReport("fixture", Completion.COMPLETE, diagnostics=diagnostics),),
-    )
+    report = _findings_report(tmp_path, *diagnostics)
 
     rendered = to_github(report, max_annotations_per_level=1)
 
@@ -1409,8 +1339,7 @@ def test_github_renderer_lists_blocking_findings_with_path_and_rule_in_the_log(t
 
 
 def test_standards_analyze_returns_native_python_diagnostics(tmp_path: Path) -> None:
-    source = tmp_path / "service.py"
-    source.write_text("logger.info('request', token=token)\n", encoding="utf-8")
+    _write(tmp_path / "service.py", "logger.info('request', token=token)\n")
 
     report = api.Standards(tmp_path).analyze(["service.py"])
 
@@ -1424,8 +1353,7 @@ def test_standards_analyze_returns_native_python_diagnostics(tmp_path: Path) -> 
 
 
 def test_standards_analyze_converts_python_ast_byte_columns_to_utf16(tmp_path: Path) -> None:
-    source = tmp_path / "service.py"
-    source.write_text("value = '😀'; logger.info('request', token=token)\n", encoding="utf-8")
+    _write(tmp_path / "service.py", "value = '😀'; logger.info('request', token=token)\n")
 
     report = api.Standards(tmp_path).analyze(["service.py"])
 
@@ -1435,8 +1363,7 @@ def test_standards_analyze_converts_python_ast_byte_columns_to_utf16(tmp_path: P
 
 def test_standards_analyze_converts_python_token_columns_to_utf16(tmp_path: Path) -> None:
     text = "𝕩 = 5 * 60  # 5 minutes\n"
-    source = tmp_path / "service.py"
-    source.write_text(text, encoding="utf-8")
+    _write(tmp_path / "service.py", text)
 
     report = api.Standards(tmp_path).analyze(["service.py"])
 
@@ -1456,7 +1383,7 @@ def test_standards_analyze_reports_invalid_input_as_execution_issue(tmp_path: Pa
 
 
 def test_standards_analyze_never_reports_selected_typescript_as_clean(tmp_path: Path) -> None:
-    (tmp_path / "app.ts").write_text("export const value = 1;\n", encoding="utf-8")
+    _write(tmp_path / "app.ts", "export const value = 1;\n")
 
     report = api.Standards(tmp_path).analyze(["app.ts"])
 
@@ -1469,7 +1396,7 @@ def test_standards_analyze_never_reports_selected_typescript_as_clean(tmp_path: 
 
 
 def test_standards_analyze_never_reports_unsupported_explicit_file_as_clean(tmp_path: Path) -> None:
-    (tmp_path / "notes.txt").write_text("not covered\n", encoding="utf-8")
+    _write(tmp_path / "notes.txt", "not covered\n")
 
     report = api.Standards(tmp_path).analyze(["notes.txt"])
 
@@ -1491,11 +1418,8 @@ def test_external_analysis_never_reports_unsupported_explicit_file_as_clean(tmp_
 
 
 def test_external_analysis_reports_explicitly_disabled_typescript_coverage(tmp_path: Path) -> None:
-    (tmp_path / ".sarj-standards.toml").write_text(
-        Manifest(api.__version__, (), ".", ".", hook_manager="none").render(),
-        encoding="utf-8",
-    )
-    (tmp_path / "app.ts").write_text("export const value = 1;\n", encoding="utf-8")
+    _write(tmp_path / ".sarj-standards.toml", Manifest(api.__version__, (), ".", ".", hook_manager="none").render())
+    _write(tmp_path / "app.ts", "export const value = 1;\n")
 
     report = api.Standards(tmp_path).analyze(["app.ts"], external=True)
 
@@ -1509,8 +1433,7 @@ def test_external_analysis_reports_explicitly_disabled_typescript_coverage(tmp_p
 def test_public_native_analysis_rejects_paths_outside_root(tmp_path: Path) -> None:
     root = tmp_path / "repo"
     root.mkdir()
-    outside = tmp_path / "outside.py"
-    outside.write_text("value = 1\n", encoding="utf-8")
+    outside = _write(tmp_path / "outside.py", "value = 1\n")
 
     report = analyze_paths([str(outside)], root=root)
 
@@ -1520,8 +1443,8 @@ def test_public_native_analysis_rejects_paths_outside_root(tmp_path: Path) -> No
 
 
 def test_standards_analyze_preserves_native_findings_when_typescript_is_uncovered(tmp_path: Path) -> None:
-    (tmp_path / "service.py").write_text("logger.info('request', token=token)\n", encoding="utf-8")
-    (tmp_path / "app.ts").write_text("export const value = 1;\n", encoding="utf-8")
+    _write(tmp_path / "service.py", "logger.info('request', token=token)\n")
+    _write(tmp_path / "app.ts", "export const value = 1;\n")
 
     report = api.Standards(tmp_path).analyze(["service.py", "app.ts"])
 
@@ -1533,18 +1456,16 @@ def test_standards_analyze_preserves_native_findings_when_typescript_is_uncovere
 
 def test_policy_analysis_applies_manifest_scope_and_baseline_while_raw_does_not(tmp_path: Path) -> None:
     selected = tmp_path / "selected"
-    selected.mkdir()
-    (selected / "service.py").write_text("logger.info('request', token=token)\n", encoding="utf-8")
-    (tmp_path / "outside.py").write_text("logger.info('request', token=token)\n", encoding="utf-8")
-    baseline = tmp_path / ".sarj-python-baseline.json"
-    baseline.write_text('{"selected/service.py":{"SARJ012":1}}\n', encoding="utf-8")
-    (tmp_path / ".sarj-standards.toml").write_text(
+    _write(selected / "service.py", "logger.info('request', token=token)\n")
+    _write(tmp_path / "outside.py", "logger.info('request', token=token)\n")
+    baseline = _write(tmp_path / ".sarj-python-baseline.json", '{"selected/service.py":{"SARJ012":1}}\n')
+    _write(
+        tmp_path / ".sarj-standards.toml",
         f'version = "{api.__version__}"\nprofile = "standard"\nconfigs = []\n'
         '[dest]\npython = "."\ntypescript = "."\n'
         '[hooks]\nmanager = "none"\n'
         '[verify]\npaths = ["selected"]\n'
         f'[gradual]\npython_baseline = "{baseline.name}"\n',
-        encoding="utf-8",
     )
 
     policy = api.Standards(tmp_path).analyze()
@@ -1559,7 +1480,8 @@ def test_policy_analysis_applies_manifest_scope_and_baseline_while_raw_does_not(
 
 @pytest.mark.parametrize("profile", ["standard", "application"], ids=("legacy-standard", "legacy-application"))
 def test_policy_analysis_includes_library_policy_for_both_legacy_profiles(tmp_path: Path, profile: Profile) -> None:
-    (tmp_path / ".sarj-standards.toml").write_text(
+    _write(
+        tmp_path / ".sarj-standards.toml",
         Manifest(
             api.__version__,
             (),
@@ -1568,9 +1490,8 @@ def test_policy_analysis_includes_library_policy_for_both_legacy_profiles(tmp_pa
             profile=profile,
             hook_manager="none",
         ).render(),
-        encoding="utf-8",
     )
-    (tmp_path / "requirements.txt").write_text("requests==2\n", encoding="utf-8")
+    _write(tmp_path / "requirements.txt", "requests==2\n")
 
     policy = api.Standards(tmp_path).analyze()
     raw = api.Standards(tmp_path).analyze(mode=api.AnalysisMode.RAW)
@@ -1580,7 +1501,7 @@ def test_policy_analysis_includes_library_policy_for_both_legacy_profiles(tmp_pa
 
 
 def test_analysis_normalizes_public_string_enums_and_rejects_invalid_values(tmp_path: Path) -> None:
-    (tmp_path / "service.py").write_text("VALUE: int = 1\n", encoding="utf-8")
+    _write(tmp_path / "service.py", "VALUE: int = 1\n")
     standards = api.Standards(tmp_path)
 
     enum_report = standards.analyze(["service.py"], mode=api.AnalysisMode.POLICY, trust=api.TrustMode.SAFE)
@@ -1595,7 +1516,7 @@ def test_analysis_normalizes_public_string_enums_and_rejects_invalid_values(tmp_
 
 def test_analysis_renderers_are_independent_of_explicit_input_order(tmp_path: Path) -> None:
     for name in ("a.py", "b.py"):
-        (tmp_path / name).write_text("import logging\n", encoding="utf-8")
+        _write(tmp_path / name, "import logging\n")
 
     first = api.Standards(tmp_path).analyze(["b.py", "a.py"])
     second = api.Standards(tmp_path).analyze(["a.py", "b.py"])
@@ -1683,12 +1604,10 @@ def test_sql_native_binding_preserves_selected_source_catalog_identity(
 ) -> None:
     from sarj_sql_lint import __main__ as sql_engine  # ruff: ignore[import-outside-top-level] -- observe the selected real checker boundary without importing it for unrelated tests.
 
-    target = tmp_path / "migrations" / "001_orders.sql"
-    target.parent.mkdir()
-    target.write_text("CREATE TABLE orders (id BIGINT PRIMARY KEY);\n", encoding="utf-8")
+    target = _write(tmp_path / "migrations" / "001_orders.sql", "CREATE TABLE orders (id BIGINT PRIMARY KEY);\n")
     catalog = SourceCatalog()
     catalog.capture(target)
-    target.write_text("SELECT 1;\n", encoding="utf-8")
+    _write(target, "SELECT 1;\n")
     analyze_sql = sql_engine.analyze
 
     def observed(
@@ -1723,11 +1642,10 @@ def test_iac_native_binding_preserves_selected_source_catalog_identity(
 ) -> None:
     from sarj_iac_lint import __main__ as iac_engine  # ruff: ignore[import-outside-top-level] -- observe the selected real checker boundary without importing it for unrelated tests.
 
-    target = tmp_path / "main.tf"
-    target.write_text('resource "aws_db_instance" "main" { deletion_protection = false }\n', encoding="utf-8")
+    target = _write(tmp_path / "main.tf", 'resource "aws_db_instance" "main" { deletion_protection = false }\n')
     catalog = SourceCatalog()
     catalog.capture(target)
-    target.write_text('resource "aws_db_instance" "main" { deletion_protection = true }\n', encoding="utf-8")
+    _write(target, 'resource "aws_db_instance" "main" { deletion_protection = true }\n')
     analyze_iac = iac_engine.analyze
 
     def observed(
@@ -1795,8 +1713,7 @@ def test_empty_native_work_does_not_load_a_binding(
 
 
 def test_unknown_native_rule_remains_a_failed_analyzer_report(tmp_path: Path) -> None:
-    target = tmp_path / "example.sql"
-    target.write_text("SELECT 1;\n", encoding="utf-8")
+    target = _write(tmp_path / "example.sql", "SELECT 1;\n")
 
     report = analysis_module._native_report(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- an unknown selected ID must stay a failed report rather than silently selecting defaults.
         "sarj-sql-lint",
@@ -1832,8 +1749,7 @@ def test_python_non_roundtripping_encoding_keeps_finding_without_invented_offset
 def test_typescript_can_be_left_to_repository_ci_while_react_doctor_still_runs(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, typescript: bool, expected: list[str]
 ) -> None:
-    source = tmp_path / "app.ts"
-    source.write_text("export const value = 1;\n", encoding="utf-8")
+    source = _write(tmp_path / "app.ts", "export const value = 1;\n")
     selected: list[str] = []
     react_doctor: list[bool] = []
 
@@ -1869,8 +1785,7 @@ def test_typescript_can_be_left_to_repository_ci_while_react_doctor_still_runs(
 def test_common_native_projection_accepts_real_codepoint_diagnostic_records(
     tmp_path: Path, source: str, diagnostic_type: type[SqlDiagnostic | IacDiagnostic]
 ) -> None:
-    path = tmp_path / "source.txt"
-    path.write_text("é\n", encoding="utf-8")
+    path = _write(tmp_path / "source.txt", "é\n")
     native = diagnostic_type(path, 1, 2, "fixture", "A native finding")
 
     diagnostic = normalize_native(native, source=source, root=tmp_path, metadata={}, documents={})
@@ -1881,8 +1796,7 @@ def test_common_native_projection_accepts_real_codepoint_diagnostic_records(
 
 
 def test_python_projection_rejects_diagnostic_without_required_column_encoding(tmp_path: Path) -> None:
-    path = tmp_path / "source.py"
-    path.write_text("value = 1\n", encoding="utf-8")
+    path = _write(tmp_path / "source.py", "value = 1\n")
     native = SqlDiagnostic(path, 1, 1, "fixture", "A malformed Python finding")
 
     with pytest.raises(TypeError, match="does not declare its column encoding"):

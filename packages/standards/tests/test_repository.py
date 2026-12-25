@@ -28,6 +28,12 @@ if TYPE_CHECKING:
     from tests.call_contracts import RepositoryPolicyOptions, SubprocessOptions
 
 
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 @dataclass(slots=True)
 class _CallbackState:
     calls: int = 0
@@ -78,9 +84,7 @@ def _git_repo(root: Path, files: dict[str, str]) -> None:
     _git(root, "config", "user.name", "Test")
     _git(root, "config", "user.email", "test@example.com")
     for relative, content in files.items():
-        path = root / relative
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+        _write(root / relative, content)
     _git(root, "add", ".")
 
 
@@ -88,8 +92,19 @@ def _commit(root: Path, message: str) -> None:
     _git(root, "commit", "-qm", message)
 
 
+def _commit_file(root: Path, relative: str, text: str, *, message: str) -> None:
+    _write(root / relative, text)
+    _git(root, "add", relative)
+    _commit(root, message)
+
+
+def _head(root: Path) -> str:
+    return _git(root, "rev-parse", "HEAD").stdout.strip()
+
+
 def test_load_policy_reads_repository_configuration(tmp_path: Path) -> None:
-    (tmp_path / ".sarj-standards.toml").write_text(
+    _write(
+        tmp_path / ".sarj-standards.toml",
         """
 [repository]
 canonical_config_dir = "configs"
@@ -115,7 +130,6 @@ python = ["pyproject.toml"]
 manifests = ["pyproject.toml"]
 locks = ["uv.lock"]
 """,
-        encoding="utf-8",
     )
 
     policy = repository.load_policy(tmp_path)
@@ -126,9 +140,10 @@ locks = ["uv.lock"]
 
 
 def test_load_policy_reads_private_patterns_from_untracked_file(tmp_path: Path) -> None:
-    (tmp_path / ".sarj-standards.toml").write_text("[repository.private_refs]\nexclude = ['lock']\n")
-    (tmp_path / ".sarj-private-refs.toml").write_text(
-        "[private_refs]\ndistinctive = ['confidential-project']\ncontextual = ['workspace']\n"
+    _write(tmp_path / ".sarj-standards.toml", "[repository.private_refs]\nexclude = ['lock']\n")
+    _write(
+        tmp_path / ".sarj-private-refs.toml",
+        "[private_refs]\ndistinctive = ['confidential-project']\ncontextual = ['workspace']\n",
     )
 
     policy = repository.load_policy(tmp_path)
@@ -139,8 +154,9 @@ def test_load_policy_reads_private_patterns_from_untracked_file(tmp_path: Path) 
 
 
 def test_load_policy_rejects_a_malformed_rule_instead_of_disabling_it(tmp_path: Path) -> None:
-    (tmp_path / ".sarj-standards.toml").write_text(
-        "[repository]\n[[repository.filename_rules]]\nglob = '*.py'\npattern = '.*'\n"
+    _write(
+        tmp_path / ".sarj-standards.toml",
+        "[repository]\n[[repository.filename_rules]]\nglob = '*.py'\npattern = '.*'\n",
     )
 
     with pytest.raises(ValueError, match="filename rule requires: label"):
@@ -148,15 +164,16 @@ def test_load_policy_rejects_a_malformed_rule_instead_of_disabling_it(tmp_path: 
 
 
 def test_load_policy_rejects_unknown_repository_fields(tmp_path: Path) -> None:
-    (tmp_path / ".sarj-standards.toml").write_text("[repository]\nfilename_rule = []\n")
+    _write(tmp_path / ".sarj-standards.toml", "[repository]\nfilename_rule = []\n")
 
     with pytest.raises(ValueError, match="unknown repository field"):
         repository.load_policy(tmp_path)
 
 
 def test_load_policy_rejects_unknown_nested_fields(tmp_path: Path) -> None:
-    (tmp_path / ".sarj-standards.toml").write_text(
-        "[repository]\n[[repository.filename_rules]]\nglob = '*.py'\npattern = '.*'\nlabel = 'python'\nlabels = []\n"
+    _write(
+        tmp_path / ".sarj-standards.toml",
+        "[repository]\n[[repository.filename_rules]]\nglob = '*.py'\npattern = '.*'\nlabel = 'python'\nlabels = []\n",
     )
 
     with pytest.raises(ValueError, match="unknown filename rule field"):
@@ -164,8 +181,9 @@ def test_load_policy_rejects_unknown_nested_fields(tmp_path: Path) -> None:
 
 
 def test_load_policy_wraps_invalid_regexes(tmp_path: Path) -> None:
-    (tmp_path / ".sarj-standards.toml").write_text(
-        "[repository]\n[[repository.filename_rules]]\nglob = '*.py'\npattern = '['\nlabel = 'python'\n"
+    _write(
+        tmp_path / ".sarj-standards.toml",
+        "[repository]\n[[repository.filename_rules]]\nglob = '*.py'\npattern = '['\nlabel = 'python'\n",
     )
 
     with pytest.raises(ValueError, match="invalid filename rule regex"):
@@ -185,14 +203,14 @@ def test_private_reference_check_without_secret_fails_closed(tmp_path: Path) -> 
 
 def test_default_repository_check_delegates_private_refs_to_trusted_ci(tmp_path: Path) -> None:
     _git_repo(tmp_path, {"clean.py": "value = 1\n"})
-    (tmp_path / ".sarj-standards.toml").write_text("[repository]\n")
+    _write(tmp_path / ".sarj-standards.toml", "[repository]\n")
 
     assert repository.check(tmp_path) == []
 
 
 def test_explicit_private_check_fails_without_a_private_policy(tmp_path: Path) -> None:
     _git_repo(tmp_path, {"clean.py": "value = 1\n"})
-    (tmp_path / ".sarj-standards.toml").write_text("[repository]\n")
+    _write(tmp_path / ".sarj-standards.toml", "[repository]\n")
 
     with pytest.raises(ValueError, match="policy is unavailable"):
         repository.check(tmp_path, selected=frozenset({"private-refs"}))
@@ -223,7 +241,7 @@ def test_private_name_variants_are_explicit_literals(tmp_path: Path) -> None:
 
 
 def test_private_policy_rejects_regex_fields(tmp_path: Path) -> None:
-    (tmp_path / ".sarj-standards.toml").write_text("[repository.private_refs]\ndistinctive_regex = ['client.*']\n")
+    _write(tmp_path / ".sarj-standards.toml", "[repository.private_refs]\ndistinctive_regex = ['client.*']\n")
 
     with pytest.raises(ValueError, match="unknown private_refs field"):
         repository.load_policy(tmp_path)
@@ -248,9 +266,8 @@ def test_trusted_policy_scans_a_separate_candidate_checkout(tmp_path: Path) -> N
     candidate = tmp_path / "candidate"
     trusted.mkdir()
     candidate.mkdir()
-    (trusted / ".sarj-standards.toml").write_text("[repository.private_refs]\n")
-    secret = tmp_path / "private.toml"
-    secret.write_text("[private_refs]\ndistinctive = ['confidential-project']\n")
+    _write(trusted / ".sarj-standards.toml", "[repository.private_refs]\n")
+    secret = _write(tmp_path / "private.toml", "[private_refs]\ndistinctive = ['confidential-project']\n")
     _git_repo(candidate, {"leak.py": "name = 'confidential-project'\n"})
 
     findings = repository.check(
@@ -296,13 +313,9 @@ def test_private_reference_check_scans_tracked_paths(tmp_path: Path) -> None:
 def test_private_reference_check_scans_intermediate_commit_blobs(tmp_path: Path) -> None:
     _git_repo(tmp_path, {"value.txt": "public\n"})
     _commit(tmp_path, "base")
-    (tmp_path / "value.txt").write_text("secret-repo/api\n")
-    _git(tmp_path, "add", "value.txt")
-    _commit(tmp_path, "transient")
-    transient = _git(tmp_path, "rev-parse", "HEAD").stdout.strip()
-    (tmp_path / "value.txt").write_text("public again\n")
-    _git(tmp_path, "add", "value.txt")
-    _commit(tmp_path, "clean")
+    _commit_file(tmp_path, "value.txt", "secret-repo/api\n", message="transient")
+    transient = _head(tmp_path)
+    _commit_file(tmp_path, "value.txt", "public again\n", message="clean")
 
     findings = repository.check_private_refs(tmp_path, _policy(), commits="HEAD~2..HEAD")
 
@@ -314,7 +327,7 @@ def test_private_reference_check_scans_intermediate_commit_blobs(tmp_path: Path)
 def test_private_reference_check_scans_every_commit_across_message_batches(tmp_path: Path) -> None:
     _git_repo(tmp_path, {"value.txt": "public\n"})
     _commit(tmp_path, "base")
-    base = _git(tmp_path, "rev-parse", "HEAD").stdout.strip()
+    base = _head(tmp_path)
     revisions: list[str] = []
     parent = base
     for index in range(130):
@@ -336,7 +349,7 @@ def test_private_reference_check_scans_intermediate_paths_and_symlink_targets(tm
     (tmp_path / "secret-repo-link").symlink_to("quartzscope/private")
     _git(tmp_path, "add", "secret-repo-link")
     _commit(tmp_path, "transient")
-    transient = _git(tmp_path, "rev-parse", "HEAD").stdout.strip()
+    transient = _head(tmp_path)
     (tmp_path / "secret-repo-link").unlink()
     _git(tmp_path, "add", "-u")
     _commit(tmp_path, "clean")
@@ -351,23 +364,15 @@ def test_private_reference_check_scans_intermediate_paths_and_symlink_targets(tm
 def test_private_reference_check_scans_merge_resolution_blobs(tmp_path: Path) -> None:
     _git_repo(tmp_path, {"left.txt": "base\n", "right.txt": "base\n", "value.txt": "public\n"})
     _commit(tmp_path, "base")
-    base = _git(tmp_path, "rev-parse", "HEAD").stdout.strip()
+    base = _head(tmp_path)
     _git(tmp_path, "checkout", "-qb", "left")
-    (tmp_path / "left.txt").write_text("left\n")
-    _git(tmp_path, "add", "left.txt")
-    _commit(tmp_path, "left")
+    _commit_file(tmp_path, "left.txt", "left\n", message="left")
     _git(tmp_path, "checkout", "-qb", "right", base)
-    (tmp_path / "right.txt").write_text("right\n")
-    _git(tmp_path, "add", "right.txt")
-    _commit(tmp_path, "right")
+    _commit_file(tmp_path, "right.txt", "right\n", message="right")
     _git(tmp_path, "merge", "--no-ff", "--no-commit", "left")
-    (tmp_path / "value.txt").write_text("secret-repo/api\n")
-    _git(tmp_path, "add", "value.txt")
-    _commit(tmp_path, "merge resolution")
-    merge = _git(tmp_path, "rev-parse", "HEAD").stdout.strip()
-    (tmp_path / "value.txt").write_text("public again\n")
-    _git(tmp_path, "add", "value.txt")
-    _commit(tmp_path, "clean")
+    _commit_file(tmp_path, "value.txt", "secret-repo/api\n", message="merge resolution")
+    merge = _head(tmp_path)
+    _commit_file(tmp_path, "value.txt", "public again\n", message="clean")
 
     findings = repository.check_private_refs(tmp_path, _policy(), commits=f"{base}..HEAD")
 
@@ -379,7 +384,7 @@ def test_private_reference_check_scans_merge_resolution_blobs(tmp_path: Path) ->
 def test_private_reference_check_scans_unmaterialized_gitlink_paths(tmp_path: Path) -> None:
     _git_repo(tmp_path, {"value.txt": "public\n"})
     _commit(tmp_path, "base")
-    revision = _git(tmp_path, "rev-parse", "HEAD").stdout.strip()
+    revision = _head(tmp_path)
     _git(tmp_path, "update-index", "--add", "--cacheinfo", f"160000,{revision},secret-repo-module")
 
     findings = repository.check_private_refs(tmp_path, _policy(), commits=None)
@@ -395,22 +400,18 @@ def test_private_reference_check_scans_commit_messages(tmp_path: Path) -> None:
 
     findings = repository.check_private_refs(tmp_path, _policy(), commits="HEAD")
 
-    assert findings[0].where == _git(tmp_path, "rev-parse", "HEAD").stdout.strip()
+    assert findings[0].where == _head(tmp_path)
 
 
 def test_private_reference_check_ignores_generated_github_merge_subject(tmp_path: Path) -> None:
     _git_repo(tmp_path, {"left.txt": "base\n", "right.txt": "base\n"})
     _commit(tmp_path, "base")
-    base = _git(tmp_path, "rev-parse", "HEAD").stdout.strip()
+    base = _head(tmp_path)
     initial_branch = _git(tmp_path, "branch", "--show-current").stdout.strip()
     _git(tmp_path, "checkout", "-qb", "feature")
-    (tmp_path / "left.txt").write_text("feature\n")
-    _git(tmp_path, "add", "left.txt")
-    _commit(tmp_path, "feature")
+    _commit_file(tmp_path, "left.txt", "feature\n", message="feature")
     _git(tmp_path, "checkout", "-q", initial_branch)
-    (tmp_path / "right.txt").write_text("main\n")
-    _git(tmp_path, "add", "right.txt")
-    _commit(tmp_path, "main")
+    _commit_file(tmp_path, "right.txt", "main\n", message="main")
     _git(tmp_path, "merge", "--no-ff", "-m", "Merge pull request #276 from sarj-ai/agent/safe", "feature")
 
     findings = repository.check_private_refs(
@@ -425,16 +426,12 @@ def test_private_reference_check_ignores_generated_github_merge_subject(tmp_path
 def test_private_reference_check_scans_generated_github_merge_body(tmp_path: Path) -> None:
     _git_repo(tmp_path, {"left.txt": "base\n", "right.txt": "base\n"})
     _commit(tmp_path, "base")
-    base = _git(tmp_path, "rev-parse", "HEAD").stdout.strip()
+    base = _head(tmp_path)
     initial_branch = _git(tmp_path, "branch", "--show-current").stdout.strip()
     _git(tmp_path, "checkout", "-qb", "feature")
-    (tmp_path / "left.txt").write_text("feature\n")
-    _git(tmp_path, "add", "left.txt")
-    _commit(tmp_path, "feature")
+    _commit_file(tmp_path, "left.txt", "feature\n", message="feature")
     _git(tmp_path, "checkout", "-q", initial_branch)
-    (tmp_path / "right.txt").write_text("main\n")
-    _git(tmp_path, "add", "right.txt")
-    _commit(tmp_path, "main")
+    _commit_file(tmp_path, "right.txt", "main\n", message="main")
     _git(
         tmp_path,
         "merge",
@@ -448,12 +445,12 @@ def test_private_reference_check_scans_generated_github_merge_body(tmp_path: Pat
 
     findings = repository.check_private_refs(tmp_path, _policy(), commits=f"{base}..HEAD")
 
-    assert findings[0].where == _git(tmp_path, "rev-parse", "HEAD").stdout.strip()
+    assert findings[0].where == _head(tmp_path)
 
 
 def test_private_reference_cli_can_redact_findings(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _git_repo(tmp_path, {"secret-repo.txt": "public\n"})
-    (tmp_path / ".sarj-standards.toml").write_text("[repository.private_refs]\ndistinctive = ['secret-repo']\n")
+    _write(tmp_path / ".sarj-standards.toml", "[repository.private_refs]\ndistinctive = ['secret-repo']\n")
 
     status = cli.main(["--root", str(tmp_path), "maintain", "check", "--only", "private-refs", "--quiet"])
 
@@ -533,11 +530,9 @@ def test_repository_git_queries_reuse_names_but_refresh_environment(
 
 
 def test_ci_history_requires_full_checkout_for_test_jobs(tmp_path: Path) -> None:
-    workflow = tmp_path / ".github/workflows/ci.yml"
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text(
+    _write(
+        tmp_path / ".github/workflows/ci.yml",
         "jobs:\n  tests:\n    steps:\n      - uses: actions/checkout@v4\n      - run: pytest\n",
-        encoding="utf-8",
     )
 
     findings = repository.check_ci_history(tmp_path)
@@ -763,7 +758,7 @@ def test_version_references_detect_lock_drift(tmp_path: Path) -> None:
 
 
 def test_comment_corpus_defaults_to_an_aggregate_summary(tmp_path: Path) -> None:
-    (tmp_path / "example.py").write_text('"""One. Two."""\n# Explain why.\n', encoding="utf-8")
+    _write(tmp_path / "example.py", '"""One. Two."""\n# Explain why.\n')
     output = io.StringIO()
 
     assert comment_corpus.emit_summary([tmp_path], output) == 0
@@ -774,7 +769,7 @@ def test_comment_corpus_defaults_to_an_aggregate_summary(tmp_path: Path) -> None
 
 
 def test_comment_corpus_writes_text_to_a_private_new_file(tmp_path: Path) -> None:
-    (tmp_path / "example.py").write_text("# Sensitive explanation.\n", encoding="utf-8")
+    _write(tmp_path / "example.py", "# Sensitive explanation.\n")
     destination = tmp_path / "corpus.jsonl"
 
     assert comment_corpus.write_records([tmp_path], destination) == 0
@@ -815,7 +810,7 @@ def test_comment_corpus_extracts_every_supported_language(
     case: tuple[str, str, str, str, str],
 ) -> None:
     name, source, language, expected, excluded = case
-    (tmp_path / name).write_text(source, encoding="utf-8")
+    _write(tmp_path / name, source)
 
     records = list(comment_corpus.records([tmp_path]))
 
@@ -835,13 +830,12 @@ def test_comment_corpus_extracts_every_supported_language(
 def test_markdown_modes_preserve_comment_ownership_and_unfinished_input(
     tmp_path: Path, source: str, expected: list[str]
 ) -> None:
-    (tmp_path / "README.md").write_text(source, encoding="utf-8")
+    _write(tmp_path / "README.md", source)
     assert [record["text"] for record in comment_corpus.records([tmp_path])] == expected
 
 
 def test_comment_corpus_skips_symlinked_files(tmp_path: Path) -> None:
-    outside = tmp_path.parent / f"{tmp_path.name}-outside.py"
-    outside.write_text("# Sensitive explanation.\n", encoding="utf-8")
+    outside = _write(tmp_path.parent / f"{tmp_path.name}-outside.py", "# Sensitive explanation.\n")
     (tmp_path / "linked.py").symlink_to(outside)
     output = io.StringIO()
 
@@ -851,10 +845,8 @@ def test_comment_corpus_skips_symlinked_files(tmp_path: Path) -> None:
 
 
 def test_comment_corpus_rejects_a_file_swapped_to_a_symlink(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    source = tmp_path / "example.py"
-    source.write_text("# Initial comment.\n", encoding="utf-8")
-    outside = tmp_path.parent / f"{tmp_path.name}-outside.py"
-    outside.write_text("# Sensitive explanation.\n", encoding="utf-8")
+    source = _write(tmp_path / "example.py", "# Initial comment.\n")
+    outside = _write(tmp_path.parent / f"{tmp_path.name}-outside.py", "# Sensitive explanation.\n")
     original_open = os.open
 
     def swap_before_open(
@@ -902,9 +894,7 @@ def test_comment_corpus_does_not_remove_a_colliding_staging_directory(
 ) -> None:
     destination = tmp_path / "corpus.jsonl"
     staging = tmp_path / ".corpus.jsonl.collision.tmp"
-    staging.mkdir()
-    marker = staging / "owned-by-another-process"
-    marker.write_text("keep", encoding="utf-8")
+    marker = _write(staging / "owned-by-another-process", "keep")
 
     def collision_token(_length: int) -> str:
         return "collision"
@@ -921,10 +911,9 @@ def test_comment_corpus_does_not_remove_a_colliding_staging_directory(
 
 
 def test_comment_corpus_rejects_a_staging_file_swap(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    (tmp_path / "example.py").write_text("# Initial comment.\n", encoding="utf-8")
+    _write(tmp_path / "example.py", "# Initial comment.\n")
     destination = tmp_path / "corpus.jsonl"
-    replacement = tmp_path / "replacement.jsonl"
-    replacement.write_text('{"text": "attacker controlled"}\n', encoding="utf-8")
+    replacement = _write(tmp_path / "replacement.jsonl", '{"text": "attacker controlled"}\n')
     original_link = os.link
 
     def swap_before_link(
@@ -964,7 +953,7 @@ def test_comment_corpus_rejects_a_staging_file_swap(monkeypatch: pytest.MonkeyPa
 def test_comment_corpus_does_not_delete_a_destination_replaced_after_publication(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
-    (tmp_path / "example.py").write_text("# Initial comment.\n", encoding="utf-8")
+    _write(tmp_path / "example.py", "# Initial comment.\n")
     destination = tmp_path / "corpus.jsonl"
     original_fsync = os.fsync
     callback_state = _CallbackState(calls=0)
@@ -973,7 +962,7 @@ def test_comment_corpus_does_not_delete_a_destination_replaced_after_publication
         callback_state.calls += 1
         if callback_state.calls == 2:
             destination.unlink()
-            destination.write_text("owned by another process", encoding="utf-8")
+            _write(destination, "owned by another process")
             error = OSError("directory fsync failed")
             raise error
         original_fsync(descriptor)
@@ -1135,9 +1124,7 @@ def test_hook_install_resolves_environment_binaries(
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- filesystem and tool lookup interception is the behavior under test.
         "sarj_standards.libs.repository.hooks._git", git
     )
-    native = tmp_path / "installed" / "lefthook"
-    native.parent.mkdir()
-    native.write_text("native binary", encoding="utf-8")
+    native = _write(tmp_path / "installed" / "lefthook", "native binary")
     native.chmod(0o755)
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- filesystem and tool lookup interception is the behavior under test.
         "sarj_standards.libs.repository.hooks._native_binary", lambda: native
@@ -1145,8 +1132,8 @@ def test_hook_install_resolves_environment_binaries(
     hook = tmp_path / ".git/hooks" / hook_type
     hook.parent.mkdir(parents=True)
     arguments = " --no-auto-install" if legacy_managed else ""
-    hook.write_text(f'#!/bin/sh\ncall_lefthook run "{hook_type}"{arguments} "$@"\n', encoding="utf-8")
-    (tmp_path / "lefthook.yml").write_text(f"{hook_type}: {{}}\n", encoding="utf-8")
+    _write(hook, f'#!/bin/sh\ncall_lefthook run "{hook_type}"{arguments} "$@"\n')
+    _write(tmp_path / "lefthook.yml", f"{hook_type}: {{}}\n")
 
     hooks.install(tmp_path)
     hooks.install(tmp_path)
@@ -1173,8 +1160,8 @@ def test_configured_hook_requires_a_unique_managed_entry_point(
     hooks_dir.mkdir(parents=True)
     hook = hooks_dir / hook_type
     original = "#!/bin/sh\n" + f'call_lefthook run "{hook_type}" "$@"\n' * count
-    hook.write_text(original, encoding="utf-8")
-    (tmp_path / "lefthook.yml").write_text(f"{hook_type}: {{}}\n", encoding="utf-8")
+    _write(hook, original)
+    _write(tmp_path / "lefthook.yml", f"{hook_type}: {{}}\n")
 
     def run(argv: list[str], **_kwargs: Unpack[SubprocessOptions]) -> subprocess.CompletedProcess[str]:
         if argv[1] == "rev-parse":
@@ -1198,23 +1185,18 @@ def test_managed_hook_environment_requires_one_executable_uvx_path(
     tmp_path: Path,
 ) -> None:
     hooks_dir = tmp_path / ".git" / "hooks"
-    hooks_dir.mkdir(parents=True)
-    durable = hooks_dir / ".sarj-lefthook"
-    durable.write_text("native", encoding="utf-8")
+    durable = _write(hooks_dir / ".sarj-lefthook", "native")
     durable.chmod(0o755)
     uvx_directory = tmp_path / "managed tools"
-    uvx_directory.mkdir()
-    uvx = uvx_directory / "uvx"
-    uvx.write_text("#!/bin/sh\n", encoding="utf-8")
+    uvx = _write(uvx_directory / "uvx", "#!/bin/sh\n")
     uvx.chmod(0o755)
-    hook = hooks_dir / "commit-msg"
-    hook.write_text(
+    hook = _write(
+        hooks_dir / "commit-msg",
         "#!/bin/sh\n"
         f"export LEFTHOOK_BIN={durable.as_posix()}\n"
         f"export PATH='{uvx_directory.as_posix()}':\"$PATH\" # sarj-standards: uvx-path\n"
         + hooks.managed_hook_call("commit-msg")
         + "\n",
-        encoding="utf-8",
     )
 
     def durable_binary(path: Path) -> bool:
@@ -1226,10 +1208,7 @@ def test_managed_hook_environment_requires_one_executable_uvx_path(
 
     assert hooks.has_durable_environment(hook)
 
-    hook.write_text(
-        f"#!/bin/sh\nexport LEFTHOOK_BIN={durable.as_posix()}\n",
-        encoding="utf-8",
-    )
+    _write(hook, f"#!/bin/sh\nexport LEFTHOOK_BIN={durable.as_posix()}\n")
     assert not hooks.has_durable_environment(hook)
 
 
@@ -1242,15 +1221,11 @@ def test_hook_install_rolls_back_every_hook_when_validation_fails(
     hook_type: str,
 ) -> None:
     hooks_dir = tmp_path / ".git" / "hooks"
-    hooks_dir.mkdir(parents=True)
-    original = hooks_dir / hook_type
-    original.write_text("#!/bin/sh\noriginal\n", encoding="utf-8")
+    original = _write(hooks_dir / hook_type, "#!/bin/sh\noriginal\n")
     original.chmod(0o744)
-    native = tmp_path / "installed" / "lefthook"
-    native.parent.mkdir()
-    native.write_text("native binary", encoding="utf-8")
+    native = _write(tmp_path / "installed" / "lefthook", "native binary")
     native.chmod(0o755)
-    (tmp_path / "lefthook.yml").write_text(f"{hook_type}: {{}}\n", encoding="utf-8")
+    _write(tmp_path / "lefthook.yml", f"{hook_type}: {{}}\n")
 
     def which(name: str, *, path: str | None = None) -> str:
         assert path is not None
@@ -1261,11 +1236,11 @@ def test_hook_install_rolls_back_every_hook_when_validation_fails(
     def run(argv: list[str], **_kwargs: Unpack[SubprocessOptions]) -> subprocess.CompletedProcess[str]:
         if argv[1] == "install":
             callback_state.installed = True
-            original.write_text(f'#!/bin/sh\nchanged\ncall_lefthook run "{hook_type}" "$@"\n', encoding="utf-8")
-            (hooks_dir / f"{hook_type}.legacy").write_text("partial legacy\n", encoding="utf-8")
+            _write(original, f'#!/bin/sh\nchanged\ncall_lefthook run "{hook_type}" "$@"\n')
+            _write(hooks_dir / f"{hook_type}.legacy", "partial legacy\n")
             if hook_type != "pre-commit":
-                (hooks_dir / f"{hook_type}.old").write_text("partial native backup\n", encoding="utf-8")
-            (hooks_dir / "commit-msg").write_text("#!/bin/sh\nnew\n", encoding="utf-8")
+                _write(hooks_dir / f"{hook_type}.old", "partial native backup\n")
+            _write(hooks_dir / "commit-msg", "#!/bin/sh\nnew\n")
             return subprocess.CompletedProcess(argv, 0)
         if argv[1] == "dump" and not callback_state.installed:
             return subprocess.CompletedProcess(argv, 0, stdout=json.dumps({hook_type: {}}))
@@ -1327,14 +1302,13 @@ def test_linked_post_hooks_are_validated_only_when_the_installer_can_change_them
 ) -> None:
     hooks_dir = tmp_path / ".git" / "hooks"
     hooks_dir.mkdir(parents=True)
-    target = tmp_path / "custom-hook"
-    target.write_text("custom hook\n", encoding="utf-8")
+    target = _write(tmp_path / "custom-hook", "custom hook\n")
     hook = hooks_dir / hook_type
     if link_kind == "symlink":
         hook.symlink_to(target)
     else:
         hook.hardlink_to(target)
-    (tmp_path / "lefthook.yml").write_text("pre-commit: {}\n", encoding="utf-8")
+    _write(tmp_path / "lefthook.yml", "pre-commit: {}\n")
 
     def run(argv: list[str], **_kwargs: Unpack[SubprocessOptions]) -> subprocess.CompletedProcess[str]:
         if "rev-parse" in argv:
@@ -1378,7 +1352,7 @@ def test_remote_post_hooks_keep_native_installation_behavior(
 ) -> None:
     hook = tmp_path / ".git" / "hooks" / hook_type
     hook.parent.mkdir(parents=True)
-    (tmp_path / "lefthook.yml").write_text("pre-push: {}\n", encoding="utf-8")
+    _write(tmp_path / "lefthook.yml", "pre-push: {}\n")
     native_hook = f'#!/bin/sh\ncall_lefthook run "{hook_type}" "$@"\n'
     callback_state = _CallbackState(installed=False)
 
@@ -1387,7 +1361,7 @@ def test_remote_post_hooks_keep_native_installation_behavior(
             return subprocess.CompletedProcess(argv, 0, stdout=f".git/{argv[-1]}\n")
         if argv[1] == "install":
             callback_state.installed = True
-            hook.write_text(native_hook, encoding="utf-8")
+            _write(hook, native_hook)
         configuration: dict[str, object] = {"remotes": [{"git_url": "/owned-local-remote"}]}
         if cached or callback_state.installed:
             configuration[hook_type] = {}
@@ -1417,20 +1391,15 @@ def test_hook_install_refuses_linked_durable_binary_without_overwriting_its_targ
     expected_error: str,
 ) -> None:
     calls: list[list[str]] = []
-    native = tmp_path / "installed" / "lefthook"
-    native.parent.mkdir()
-    native.write_text("new binary", encoding="utf-8")
-    hook = tmp_path / ".git" / "hooks" / "pre-commit"
-    hook.parent.mkdir(parents=True)
-    hook.write_text('#!/bin/sh\ncall_lefthook run "pre-commit" "$@"\n', encoding="utf-8")
-    victim = tmp_path / "outside"
-    victim.write_text("keep me", encoding="utf-8")
+    native = _write(tmp_path / "installed" / "lefthook", "new binary")
+    hook = _write(tmp_path / ".git" / "hooks" / "pre-commit", '#!/bin/sh\ncall_lefthook run "pre-commit" "$@"\n')
+    victim = _write(tmp_path / "outside", "keep me")
     durable = hook.parent / ".sarj-lefthook"
     if link_kind == "symlink":
         durable.symlink_to(victim)
     else:
         durable.hardlink_to(victim)
-    (tmp_path / "lefthook.yml").write_text("pre-commit: {}\n", encoding="utf-8")
+    _write(tmp_path / "lefthook.yml", "pre-commit: {}\n")
 
     def run(argv: list[str], **_kwargs: Unpack[SubprocessOptions]) -> None:
         calls.append(argv)
@@ -1477,9 +1446,7 @@ def test_native_hook_binary_matches_the_runtime_platform(
     layout: str,
 ) -> None:
     system, machine, directory, filename = runtime
-    expected = tmp_path / "lefthook" / "bin" / directory / filename
-    expected.parent.mkdir(parents=True)
-    expected.write_text("binary", encoding="utf-8")
+    expected = _write(tmp_path / "lefthook" / "bin" / directory / filename, "binary")
 
     def which(name: str, *, path: str | None = None) -> str:
         assert path is not None
@@ -1492,8 +1459,7 @@ def test_native_hook_binary_matches_the_runtime_platform(
         return ".git/hooks/pre-commit\n"
 
     metadata = tmp_path / "lefthook-2.3.3.dist-info"
-    metadata.mkdir()
-    (metadata / "METADATA").write_text("Name: lefthook\nVersion: 2.3.3\n", encoding="utf-8")
+    _write(metadata / "METADATA", "Name: lefthook\nVersion: 2.3.3\n")
 
     def installed_distribution(name: str) -> PathDistribution:
         assert name == "lefthook"
@@ -1501,10 +1467,8 @@ def test_native_hook_binary_matches_the_runtime_platform(
             raise PackageNotFoundError(name)
         return PathDistribution(metadata)
 
-    hook = tmp_path / ".git/hooks/pre-commit"
-    hook.parent.mkdir(parents=True)
-    hook.write_text('#!/bin/sh\ncall_lefthook run "pre-commit" "$@"\n', encoding="utf-8")
-    (tmp_path / "lefthook.yml").write_text("pre-commit: {}\n", encoding="utf-8")
+    hook = _write(tmp_path / ".git/hooks/pre-commit", '#!/bin/sh\ncall_lefthook run "pre-commit" "$@"\n')
+    _write(tmp_path / "lefthook.yml", "pre-commit: {}\n")
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- filesystem and tool lookup interception is the behavior under test.
         "sarj_standards.libs.repository.hooks.shutil.which", which
     )
@@ -1554,9 +1518,7 @@ def test_live_rule_inventory_does_not_depend_on_consumer_repository_layout(tmp_p
 
 
 def test_retired_rename_sync_preserves_historical_aliases_outside_live_source(tmp_path: Path) -> None:
-    renames = tmp_path / "packages" / "typescript" / "src" / "rules" / "_renamed-rules.ts"
-    renames.parent.mkdir(parents=True)
-    renames.write_text("export const renames = {};\n", encoding="utf-8")
+    _write(tmp_path / "packages" / "typescript" / "src" / "rules" / "_renamed-rules.ts", "export const renames = {};\n")
     previous: dict[str, JsonValue] = {
         "retired": [
             {
@@ -1590,11 +1552,9 @@ def test_retired_rename_sync_preserves_historical_aliases_outside_live_source(tm
 def test_typescript_rule_names_supports_canonical_and_legacy_registry_names(
     tmp_path: Path, registry_name: str, rule_key: str
 ) -> None:
-    index = tmp_path / "packages/typescript/src/index.ts"
-    index.parent.mkdir(parents=True)
-    index.write_text(
+    _write(
+        tmp_path / "packages/typescript/src/index.ts",
         f"const {registry_name} = {{\n  {rule_key}: implementation,\n}} as const;\n",
-        encoding="utf-8",
     )
 
     assert repository.typescript_rule_names(tmp_path) == [rule_key.strip('"')]

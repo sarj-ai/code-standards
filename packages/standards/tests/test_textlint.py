@@ -22,6 +22,12 @@ if TYPE_CHECKING:
     from sarj_standards.libs.linting.devops_programs import ExecutionBlock
 
 
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 @dataclass(slots=True)
 class _CallbackState:
     manifest_reads: int = 0
@@ -796,9 +802,7 @@ def _codes(path: Path, *, root: Path | None = None) -> list[str]:
     ],
 )
 def test_declarative_deployment_boundary_flags_parallel_mutation(tmp_path: Path, relative: str, source: str) -> None:
-    path = tmp_path / relative
-    path.parent.mkdir(parents=True)
-    path.write_text(source, encoding="utf-8")
+    path = _write(tmp_path / relative, source)
     assert _codes(path, root=tmp_path) == ["SARJ309"]
 
 
@@ -816,10 +820,9 @@ def test_declarative_deployment_boundary_flags_parallel_mutation(tmp_path: Path,
 def test_declarative_boundary_reads_cloudbuild_argv(
     tmp_path: Path, entrypoint: str, arguments: str, expected: int
 ) -> None:
-    path = tmp_path / "cloudbuild" / "deploy.yaml"
-    path.parent.mkdir()
-    path.write_text(
-        f"steps:\n  - name: builder:1\n    entrypoint: {entrypoint}\n    args: {arguments}\n", encoding="utf-8"
+    path = _write(
+        tmp_path / "cloudbuild" / "deploy.yaml",
+        f"steps:\n  - name: builder:1\n    entrypoint: {entrypoint}\n    args: {arguments}\n",
     )
     findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"declarative-deployment-boundary"}))
     assert len(findings) == expected
@@ -827,9 +830,10 @@ def test_declarative_boundary_reads_cloudbuild_argv(
 
 
 def test_declarative_boundary_preserves_non_executable_argv_shaped_data(tmp_path: Path) -> None:
-    path = tmp_path / "cloudbuild" / "metadata.yaml"
-    path.parent.mkdir()
-    path.write_text("metadata:\n  entrypoint: gcloud\n  args: [projects, add-iam-policy-binding, demo]\n")
+    path = _write(
+        tmp_path / "cloudbuild" / "metadata.yaml",
+        "metadata:\n  entrypoint: gcloud\n  args: [projects, add-iam-policy-binding, demo]\n",
+    )
     findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"declarative-deployment-boundary"}))
     assert findings == []
 
@@ -874,9 +878,7 @@ def test_declarative_boundary_preserves_non_executable_argv_shaped_data(tmp_path
     ],
 )
 def test_declarative_deployment_boundary_allows_plan_apply_and_diagnostics(tmp_path: Path, source: str) -> None:
-    path = tmp_path / ".github" / "workflows" / "deploy.yml"
-    path.parent.mkdir(parents=True)
-    path.write_text(source, encoding="utf-8")
+    path = _write(tmp_path / ".github" / "workflows" / "deploy.yml", source)
     assert "SARJ309" not in _codes(path, root=tmp_path)
 
 
@@ -888,9 +890,7 @@ def test_declarative_deployment_boundary_allows_plan_apply_and_diagnostics(tmp_p
     ],
 )
 def test_declarative_deployment_boundary_parses_yaml_run_scalar_semantics(tmp_path: Path, source: str) -> None:
-    path = tmp_path / ".github" / "workflows" / "deploy.yml"
-    path.parent.mkdir(parents=True)
-    path.write_text(source, encoding="utf-8")
+    path = _write(tmp_path / ".github" / "workflows" / "deploy.yml", source)
 
     assert _codes(path, root=tmp_path) == ["SARJ309"]
 
@@ -902,9 +902,7 @@ def test_declarative_deployment_boundary_parses_yaml_run_scalar_semantics(tmp_pa
     ],
 )
 def test_declarative_deployment_boundary_flags_direct_deployment_actions(tmp_path: Path, source: str) -> None:
-    path = tmp_path / ".github" / "workflows" / "deploy.yml"
-    path.parent.mkdir(parents=True)
-    path.write_text(source, encoding="utf-8")
+    path = _write(tmp_path / ".github" / "workflows" / "deploy.yml", source)
 
     assert _codes(path, root=tmp_path) == ["SARJ309"]
 
@@ -919,13 +917,11 @@ def test_declarative_deployment_boundary_flags_direct_deployment_actions(tmp_pat
 def test_deployment_boundary_preserves_workflow_run_and_action_priority(
     tmp_path: Path, command: str, expected_line: int
 ) -> None:
-    path = tmp_path / ".github" / "workflows" / "deploy.yml"
-    path.parent.mkdir(parents=True)
-    path.write_text(
+    path = _write(
+        tmp_path / ".github" / "workflows" / "deploy.yml",
         "jobs:\n  deploy:\n    steps:\n      - run: |\n"
         f"          {command}\n"
         "      - uses: google-github-actions/deploy-cloud-functions@v4\n",
-        encoding="utf-8",
     )
 
     findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"declarative-deployment-boundary"}))
@@ -933,42 +929,35 @@ def test_deployment_boundary_preserves_workflow_run_and_action_priority(
 
 
 def test_declarative_deployment_boundary_allows_cloud_run_application_publish_action(tmp_path: Path) -> None:
-    path = tmp_path / ".github" / "workflows" / "deploy.yml"
-    path.parent.mkdir(parents=True)
-    path.write_text("steps:\n  - uses: google-github-actions/deploy-cloudrun@v3\n", encoding="utf-8")
+    path = _write(
+        tmp_path / ".github" / "workflows" / "deploy.yml",
+        "steps:\n  - uses: google-github-actions/deploy-cloudrun@v3\n",
+    )
 
     assert "SARJ309" not in _codes(path, root=tmp_path)
 
 
 def test_declarative_deployment_boundary_allows_worker_application_publish_action(tmp_path: Path) -> None:
-    path = tmp_path / ".github" / "workflows" / "deploy.yml"
-    path.parent.mkdir(parents=True)
-    path.write_text(
+    path = _write(
+        tmp_path / ".github" / "workflows" / "deploy.yml",
         "steps:\n  - uses: cloudflare/wrangler-action@v3\n    with:\n      command: versions deploy abc@100\n",
-        encoding="utf-8",
     )
 
     assert "SARJ309" not in _codes(path, root=tmp_path)
 
 
 def test_declarative_deployment_boundary_ignores_application_commands(tmp_path: Path) -> None:
-    path = tmp_path / "packages" / "cloud-client" / "commands.sh"
-    path.parent.mkdir(parents=True)
-    path.write_text("gcloud run deploy api --image $IMAGE\n", encoding="utf-8")
+    path = _write(tmp_path / "packages" / "cloud-client" / "commands.sh", "gcloud run deploy api --image $IMAGE\n")
     assert "SARJ309" not in _codes(path, root=tmp_path)
 
 
 def test_declarative_deployment_boundary_ignores_operational_markdown(tmp_path: Path) -> None:
-    path = tmp_path / "iac" / "README.md"
-    path.parent.mkdir()
-    path.write_text("```sh\nkubectl apply -f deployment.yaml\n```\n", encoding="utf-8")
+    path = _write(tmp_path / "iac" / "README.md", "```sh\nkubectl apply -f deployment.yaml\n```\n")
     assert "SARJ309" not in _codes(path, root=tmp_path)
 
 
 def test_declarative_deployment_boundary_reports_once_per_file(tmp_path: Path) -> None:
-    path = tmp_path / "scripts" / "deploy.sh"
-    path.parent.mkdir()
-    path.write_text("gcloud run deploy api\nkubectl apply -f deployment.yaml\n", encoding="utf-8")
+    path = _write(tmp_path / "scripts" / "deploy.sh", "gcloud run deploy api\nkubectl apply -f deployment.yaml\n")
     assert _codes(path, root=tmp_path).count("SARJ309") == 1
 
 
@@ -1015,9 +1004,9 @@ def test_kubernetes_artifact_publication_keeps_infrastructure_mutations_reportab
 def test_deployment_boundary_extracts_owned_local_exec_commands(
     tmp_path: Path, command: str, expected_line: int
 ) -> None:
-    path = tmp_path / "main.tf"
-    path.write_text(
-        f'resource "terraform_data" "enable_api" {{\n  provisioner "local-exec" {{\n    command = {command}\n  }}\n}}\n'
+    path = _write(
+        tmp_path / "main.tf",
+        f'resource "terraform_data" "enable_api" {{\n  provisioner "local-exec" {{\n    command = {command}\n  }}\n}}\n',
     )
     findings = textlint.check_paths([str(path)], root=tmp_path)
     assert [(finding.code, finding.line) for finding in findings] == [("SARJ309", expected_line)]
@@ -1074,8 +1063,7 @@ def test_deployment_boundary_extracts_owned_local_exec_commands(
     ],
 )
 def test_deployment_boundary_ignores_unowned_or_nonmutating_hcl(tmp_path: Path, source: str) -> None:
-    path = tmp_path / "main.tf"
-    path.write_text(source)
+    path = _write(tmp_path / "main.tf", source)
     assert textlint.check_paths([str(path)], root=tmp_path) == []
 
 
@@ -1106,11 +1094,11 @@ def test_local_exec_respects_rule_selection_and_exact_suppression(tmp_path: Path
     ],
 )
 def test_local_exec_only_classifies_executed_shell_commands(tmp_path: Path, interpreter: str, expected: bool) -> None:
-    path = tmp_path / "main.tf"
-    path.write_text(
+    path = _write(
+        tmp_path / "main.tf",
         'resource "terraform_data" "example" {\n provisioner "local-exec" {\n'
         f" interpreter = {interpreter}\n"
-        ' command = "gcloud services enable example.googleapis.com"\n }\n}'
+        ' command = "gcloud services enable example.googleapis.com"\n }\n}',
     )
     assert bool(textlint.check_paths([str(path)], root=tmp_path)) is expected
 
@@ -1125,9 +1113,9 @@ def test_local_exec_only_classifies_executed_shell_commands(tmp_path: Path, inte
     ],
 )
 def test_local_exec_does_not_guess_terraform_templates(tmp_path: Path, command: str) -> None:
-    path = tmp_path / "main.tf"
-    path.write_text(
-        f'resource "terraform_data" "example" {{\n provisioner "local-exec" {{\n command = {command}\n }}\n}}'
+    path = _write(
+        tmp_path / "main.tf",
+        f'resource "terraform_data" "example" {{\n provisioner "local-exec" {{\n command = {command}\n }}\n}}',
     )
     assert textlint.check_paths([str(path)], root=tmp_path) == []
 
@@ -1143,8 +1131,7 @@ def test_local_exec_does_not_guess_terraform_templates(tmp_path: Path, command: 
     ],
 )
 def test_local_exec_abstains_on_malformed_hcl(tmp_path: Path, source: str) -> None:
-    path = tmp_path / "main.tf"
-    path.write_text(source)
+    path = _write(tmp_path / "main.tf", source)
     assert textlint.check_paths([str(path)], root=tmp_path) == []
 
 
@@ -1212,21 +1199,18 @@ def _deployment_script_fixture(root: Path, context: str, body: str) -> Path:
         case _:
             path = root / "deploy" / "example.sh"
             source = body
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(source, encoding="utf-8")
+    _write(path, source)
     return path
 
 
 def test_workflow_embedded_program_reports_once_per_run_scalar_at_run_line(
     tmp_path: Path,
 ) -> None:
-    path = tmp_path / ".github" / "workflows" / "ci.yml"
-    path.parent.mkdir(parents=True)
-    path.write_text(
+    path = _write(
+        tmp_path / ".github" / "workflows" / "ci.yml",
         "jobs:\n  test:\n    steps:\n      - name: procedural\n        run: |\n"
         "          if make probe; then\n            for item in api worker; do\n"
         "              make test-package PACKAGE=$item\n            done\n          fi\n",
-        encoding="utf-8",
     )
 
     findings = [finding for finding in textlint.check_paths([str(path)], root=tmp_path) if finding.code == "SARJ310"]
@@ -1235,14 +1219,12 @@ def test_workflow_embedded_program_reports_once_per_run_scalar_at_run_line(
 
 
 def test_workflow_embedded_program_preserves_yaml_alias_use_sites(tmp_path: Path) -> None:
-    path = tmp_path / ".github" / "workflows" / "ci.yml"
-    path.parent.mkdir(parents=True)
-    path.write_text(
+    path = _write(
+        tmp_path / ".github" / "workflows" / "ci.yml",
         "jobs:\n  test:\n    steps:\n"
         "      - &procedural\n"
         "        run: for item in api worker; do make test-package PACKAGE=$item; done\n"
         "      - *procedural\n",
-        encoding="utf-8",
     )
 
     findings = [finding for finding in textlint.check_paths([str(path)], root=tmp_path) if finding.code == "SARJ310"]
@@ -1251,15 +1233,13 @@ def test_workflow_embedded_program_preserves_yaml_alias_use_sites(tmp_path: Path
 
 
 def test_deployment_boundary_does_not_hide_embedded_program(tmp_path: Path) -> None:
-    path = tmp_path / ".github" / "workflows" / "deploy.yml"
-    path.parent.mkdir(parents=True)
-    path.write_text(
+    path = _write(
+        tmp_path / ".github" / "workflows" / "deploy.yml",
         "jobs:\n  deploy:\n    steps:\n      - run: |\n"
         '          if test -n "$IMAGE"; then\n'
         '            gcloud run deploy api --image "$IMAGE" --memory 1Gi\n'
         "          fi\n"
         '          if test -n "$IMAGE"; then make verify; fi\n',
-        encoding="utf-8",
     )
 
     assert set(_codes(path, root=tmp_path)) == {"SARJ309", "SARJ310"}
@@ -1273,15 +1253,13 @@ def test_deployment_boundary_does_not_hide_embedded_program(tmp_path: Path) -> N
 
 
 def test_heredoc_data_does_not_create_deployment_precedence(tmp_path: Path) -> None:
-    path = tmp_path / ".github" / "workflows" / "report.yml"
-    path.parent.mkdir(parents=True)
-    path.write_text(
+    path = _write(
+        tmp_path / ".github" / "workflows" / "report.yml",
         "jobs:\n  report:\n    steps:\n      - run: |\n"
         "          while make report; do echo ready; done\n"
         "          cat > report.txt <<'DATA'\n"
         "          gcloud run deploy api --memory 1Gi\n"
         "          DATA\n",
-        encoding="utf-8",
     )
 
     assert _codes(path, root=tmp_path) == ["SARJ310"]
@@ -1290,11 +1268,9 @@ def test_heredoc_data_does_not_create_deployment_precedence(tmp_path: Path) -> N
 def test_workflow_embedded_program_blocks_new_violations(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    path = tmp_path / ".github" / "workflows" / "ci.yml"
-    path.parent.mkdir(parents=True)
-    path.write_text(
+    path = _write(
+        tmp_path / ".github" / "workflows" / "ci.yml",
         "jobs:\n  test:\n    steps:\n      - run: |\n          while make probe; do make test; done\n",
-        encoding="utf-8",
     )
     monkeypatch.chdir(tmp_path)
 
@@ -1312,11 +1288,8 @@ def test_declarative_deployment_boundary_preserves_plan_authorization_fixture(tm
 
 
 def test_plan_authorization_key_is_not_an_infrastructure_mutation(tmp_path: Path) -> None:
-    prose = tmp_path / "iac" / "prose.json"
-    prose.parent.mkdir()
-    prose.write_text('{"note":"allowed_change_addresses explains the retired design"}\n', encoding="utf-8")
-    config = tmp_path / "iac" / "envs.json"
-    config.write_text('{"dev":{"allowedChangeAddresses":[]}}\n', encoding="utf-8")
+    prose = _write(tmp_path / "iac" / "prose.json", '{"note":"allowed_change_addresses explains the retired design"}\n')
+    config = _write(tmp_path / "iac" / "envs.json", '{"dev":{"allowedChangeAddresses":[]}}\n')
 
     assert "SARJ309" not in _codes(prose, root=tmp_path)
     assert "SARJ309" not in _codes(config, root=tmp_path)
@@ -1333,9 +1306,7 @@ def test_plan_authorization_key_is_not_an_infrastructure_mutation(tmp_path: Path
     ],
 )
 def test_deployment_authorization_policy_is_not_a_mutation(tmp_path: Path, name: str, source: str) -> None:
-    path = tmp_path / "iac" / name
-    path.parent.mkdir()
-    path.write_text(source, encoding="utf-8")
+    path = _write(tmp_path / "iac" / name, source)
 
     findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"declarative-deployment-boundary"}))
 
@@ -1343,13 +1314,11 @@ def test_deployment_authorization_policy_is_not_a_mutation(tmp_path: Path, name:
 
 
 def test_plan_authorization_policy_does_not_hide_an_infrastructure_mutation(tmp_path: Path) -> None:
-    path = tmp_path / ".github" / "workflows" / "deploy.yml"
-    path.parent.mkdir(parents=True)
-    path.write_text(
+    path = _write(
+        tmp_path / ".github" / "workflows" / "deploy.yml",
         "jobs:\n  deploy:\n    steps:\n"
         "      - run: gcloud services enable example.googleapis.com\n"
         "        env:\n          allowed_change_addresses: module.api\n",
-        encoding="utf-8",
     )
 
     findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"declarative-deployment-boundary"}))
@@ -1358,12 +1327,8 @@ def test_plan_authorization_policy_does_not_hide_an_infrastructure_mutation(tmp_
 
 
 def test_declarative_deployment_boundary_does_not_resolve_wrappers(tmp_path: Path) -> None:
-    workflow = tmp_path / ".github" / "workflows" / "deploy.yml"
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text("steps:\n  - run: ./scripts/deploy.sh\n", encoding="utf-8")
-    wrapper = tmp_path / "scripts" / "deploy.sh"
-    wrapper.parent.mkdir()
-    wrapper.write_text("gcloud run deploy api --image image --memory 1Gi\n", encoding="utf-8")
+    workflow = _write(tmp_path / ".github" / "workflows" / "deploy.yml", "steps:\n  - run: ./scripts/deploy.sh\n")
+    wrapper = _write(tmp_path / "scripts" / "deploy.sh", "gcloud run deploy api --image image --memory 1Gi\n")
 
     assert "SARJ309" not in _codes(workflow, root=tmp_path)
     assert _codes(wrapper, root=tmp_path) == ["SARJ309"]
@@ -1375,9 +1340,7 @@ def test_declarative_deployment_boundary_does_not_resolve_wrappers(tmp_path: Pat
     ids=tuple(case.case_id for case in SHELL_IAC_EVALUATION_CASES),
 )
 def test_shell_iac_labeled_evaluation_cases(case: EvaluationCase, tmp_path: Path) -> None:
-    path = tmp_path / case.path
-    path.parent.mkdir(parents=True)
-    path.write_text(case.source, encoding="utf-8")
+    path = _write(tmp_path / case.path, case.source)
 
     findings = [finding for finding in textlint.check_paths([str(path)], root=tmp_path) if finding.code == "SARJ304"]
 
@@ -1390,9 +1353,7 @@ def test_shell_iac_labeled_evaluation_cases(case: EvaluationCase, tmp_path: Path
     ids=tuple(case.case_id for case in MARKDOWN_HIDDEN_COMMENT_CASES),
 )
 def test_markdown_hidden_comment_labeled_evaluation_cases(case: EvaluationCase, tmp_path: Path) -> None:
-    path = tmp_path / case.path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(case.source, encoding="utf-8")
+    path = _write(tmp_path / case.path, case.source)
 
     findings = [finding for finding in textlint.check_paths([str(path)], root=tmp_path) if finding.code == "SARJ305"]
 
@@ -1405,9 +1366,7 @@ def test_markdown_hidden_comment_labeled_evaluation_cases(case: EvaluationCase, 
     ids=tuple(case.case_id for case in COMMAND_ARGUMENT_CASES),
 )
 def test_command_argument_labeled_evaluation_cases(case: EvaluationCase, tmp_path: Path) -> None:
-    path = tmp_path / case.path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(case.source, encoding="utf-8")
+    path = _write(tmp_path / case.path, case.source)
 
     findings = [finding for finding in textlint.check_paths([str(path)], root=tmp_path) if finding.code == "SARJ307"]
 
@@ -1420,9 +1379,7 @@ def test_command_argument_labeled_evaluation_cases(case: EvaluationCase, tmp_pat
     ids=tuple(case.case_id for case in SECRET_PERMISSION_CASES),
 )
 def test_secret_permission_labeled_evaluation_cases(case: EvaluationCase, tmp_path: Path) -> None:
-    path = tmp_path / case.path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(case.source, encoding="utf-8")
+    path = _write(tmp_path / case.path, case.source)
 
     findings = [finding for finding in textlint.check_paths([str(path)], root=tmp_path) if finding.code == "SARJ308"]
 
@@ -1448,9 +1405,7 @@ def test_secret_permission_labeled_evaluation_cases(case: EvaluationCase, tmp_pa
 def test_secret_read_permissions_preserve_static_wrappers_and_explicit_scopes(
     tmp_path: Path, permission: str, expected: int
 ) -> None:
-    path = tmp_path / ".claude" / "settings.json"
-    path.parent.mkdir()
-    path.write_text('{"permissions":{"allow":["' + permission + '"]}}\n')
+    path = _write(tmp_path / ".claude" / "settings.json", '{"permissions":{"allow":["' + permission + '"]}}\n')
     findings = textlint.check_paths(
         [str(path)], root=tmp_path, rule_ids=frozenset({"no-wildcard-secret-read-permission"})
     )
@@ -1463,9 +1418,7 @@ def test_secret_read_permissions_preserve_static_wrappers_and_explicit_scopes(
     ids=tuple(case.case_id for case in WORKFLOW_EMBEDDED_PROGRAM_CASES),
 )
 def test_workflow_embedded_program_labeled_cases(case: EvaluationCase, tmp_path: Path) -> None:
-    path = tmp_path / case.path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(case.source, encoding="utf-8")
+    path = _write(tmp_path / case.path, case.source)
 
     findings = [finding for finding in textlint.check_paths([str(path)], root=tmp_path) if finding.code == "SARJ310"]
 
@@ -1478,9 +1431,7 @@ def test_workflow_embedded_program_labeled_cases(case: EvaluationCase, tmp_path:
     ids=tuple(case.case_id for case in EXACT_CONFIG_RESTATEMENT_CASES),
 )
 def test_exact_config_restatement_labeled_evaluation_cases(case: EvaluationCase, tmp_path: Path) -> None:
-    path = tmp_path / case.path
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(case.source, encoding="utf-8")
+    path = _write(tmp_path / case.path, case.source)
 
     findings = [finding for finding in textlint.check_paths([str(path)], root=tmp_path) if finding.code == "SARJ306"]
 
@@ -1490,9 +1441,7 @@ def test_exact_config_restatement_labeled_evaluation_cases(case: EvaluationCase,
 def test_shell_iac_source_rule_blocks(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    path = tmp_path / "tests" / "policy.test.sh"
-    path.parent.mkdir(parents=True)
-    path.write_text("grep -q resource iac/main.tf\n", encoding="utf-8")
+    _write(tmp_path / "tests" / "policy.test.sh", "grep -q resource iac/main.tf\n")
     monkeypatch.chdir(tmp_path)
 
     assert textlint.run(["tests/policy.test.sh"]) == 1
@@ -1500,9 +1449,7 @@ def test_shell_iac_source_rule_blocks(
 
 
 def test_shell_iac_source_rule_runs_when_selected_explicitly(tmp_path: Path) -> None:
-    path = tmp_path / "tests" / "policy.test.sh"
-    path.parent.mkdir(parents=True)
-    path.write_text("grep -q resource iac/main.tf\n", encoding="utf-8")
+    path = _write(tmp_path / "tests" / "policy.test.sh", "grep -q resource iac/main.tf\n")
 
     findings = textlint.check_paths(
         [str(path)],
@@ -1525,9 +1472,7 @@ def test_shell_iac_source_rule_runs_when_selected_explicitly(tmp_path: Path) -> 
     ],
 )
 def test_iac_source_oracle_normalizes_static_command_wrappers(tmp_path: Path, command: str, expected: int) -> None:
-    path = tmp_path / "tests" / "policy.test.sh"
-    path.parent.mkdir()
-    path.write_text(f"{command}\n")
+    path = _write(tmp_path / "tests" / "policy.test.sh", f"{command}\n")
     findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"iac-source-coupled-test"}))
     assert len(findings) == expected
     assert all(finding.code == "SARJ304" for finding in findings)
@@ -1544,19 +1489,15 @@ def test_iac_source_oracle_normalizes_static_command_wrappers(tmp_path: Path, co
     ],
 )
 def test_shell_iac_source_rule_flags_direct_labeled_cases(tmp_path: Path, command: str) -> None:
-    path = tmp_path / "tests" / "policy.test.sh"
-    path.parent.mkdir()
-    path.write_text(f"#!/bin/sh\n{command}\n", encoding="utf-8")
+    path = _write(tmp_path / "tests" / "policy.test.sh", f"#!/bin/sh\n{command}\n")
     findings = [finding for finding in textlint.check_paths([str(path)], root=tmp_path) if finding.code == "SARJ304"]
     assert [(finding.line, finding.code) for finding in findings] == [(2, "SARJ304")]
 
 
 def test_shell_iac_source_rule_follows_local_cat_to_assertion_flow(tmp_path: Path) -> None:
-    path = tmp_path / "tests" / "policy.test.sh"
-    path.parent.mkdir()
-    path.write_text(
+    path = _write(
+        tmp_path / "tests" / "policy.test.sh",
         '#!/bin/sh\nsource_text="$(cat iac/main.tf)"\n[[ "$source_text" == *resource* ]]\n',
-        encoding="utf-8",
     )
     findings = [finding for finding in textlint.check_paths([str(path)], root=tmp_path) if finding.code == "SARJ304"]
     assert [(finding.line, finding.code) for finding in findings] == [(3, "SARJ304")]
@@ -1572,19 +1513,13 @@ def test_shell_iac_source_rule_follows_local_cat_to_assertion_flow(tmp_path: Pat
     ],
 )
 def test_shell_iac_source_rule_allows_structured_runtime_near_misses(tmp_path: Path, source: str) -> None:
-    path = tmp_path / "tests" / "policy.test.sh"
-    path.parent.mkdir()
-    path.write_text(source, encoding="utf-8")
+    path = _write(tmp_path / "tests" / "policy.test.sh", source)
     assert "SARJ304" not in _codes(path, root=tmp_path)
 
 
 def test_shell_iac_source_rule_skips_non_tests_and_rejects_malformed_shell(tmp_path: Path) -> None:
-    helper = tmp_path / "scripts" / "deploy.sh"
-    helper.parent.mkdir()
-    helper.write_text("grep resource iac/main.tf\n", encoding="utf-8")
-    malformed = tmp_path / "tests" / "bad.test.sh"
-    malformed.parent.mkdir()
-    malformed.write_text("grep 'unterminated iac/main.tf\n", encoding="utf-8")
+    helper = _write(tmp_path / "scripts" / "deploy.sh", "grep resource iac/main.tf\n")
+    malformed = _write(tmp_path / "tests" / "bad.test.sh", "grep 'unterminated iac/main.tf\n")
     assert "SARJ304" not in _codes(helper, root=tmp_path)
     with pytest.raises(ShellSyntaxError, match="reached EOF"):
         _codes(malformed, root=tmp_path)
@@ -1594,11 +1529,7 @@ def test_shell_iac_source_rule_skips_non_tests_and_rejects_malformed_shell(tmp_p
 def test_large_shell_program_uses_a_fixed_substantive_line_boundary(
     tmp_path: Path, substantive: int, expected: bool
 ) -> None:
-    path = tmp_path / "release.sh"
-    path.write_text(
-        "#!/bin/sh\n# rationale\n\n" + "run_step\n" * substantive,
-        encoding="utf-8",
-    )
+    path = _write(tmp_path / "release.sh", "#!/bin/sh\n# rationale\n\n" + "run_step\n" * substantive)
 
     findings = [item for item in textlint.check_paths([str(path)], root=tmp_path) if item.code == "SARJ311"]
 
@@ -1609,14 +1540,13 @@ def test_large_shell_program_uses_a_fixed_substantive_line_boundary(
 
 
 def test_large_shell_program_excludes_heredoc_bodies_and_supports_extensionless_shebangs(tmp_path: Path) -> None:
-    path = tmp_path / "release"
-    path.write_text(
+    path = _write(
+        tmp_path / "release",
         "#!/usr/bin/env -S bash -eu\ncat <<'FIRST' <<- SECOND\n"
         + "payload\n" * 250
         + "FIRST\n"
         + "\tpayload\n" * 250
         + '\tSECOND\nexec python -m tools.release "$@"\n',
-        encoding="utf-8",
     )
 
     assert textlint.shell_dialect(path) == "bash"
@@ -1641,15 +1571,13 @@ def test_large_shell_program_excludes_heredoc_bodies_and_supports_extensionless_
     ],
 )
 def test_large_shell_program_counts_only_shell_code(tmp_path: Path, source: str, expected: bool) -> None:
-    path = tmp_path / "release.sh"
-    path.write_text("#!/bin/sh\n" + source, encoding="utf-8")
+    path = _write(tmp_path / "release.sh", "#!/bin/sh\n" + source)
 
     assert ("SARJ311" in _codes(path, root=tmp_path)) is expected
 
 
 def test_large_shell_program_is_warning_only(tmp_path: Path) -> None:
-    path = tmp_path / "release.zsh"
-    path.write_text("#!/bin/zsh\n" + "run_step\n" * 200, encoding="utf-8")
+    path = _write(tmp_path / "release.zsh", "#!/bin/zsh\n" + "run_step\n" * 200)
 
     finding = next(item for item in textlint.check_paths([str(path)], root=tmp_path) if item.code == "SARJ311")
 
@@ -1716,11 +1644,8 @@ def test_text_rule_blocking_flags_match_source_severity() -> None:
 
 
 def test_mutable_github_action_is_no_longer_a_textlint_finding(tmp_path: Path) -> None:
-    workflow = tmp_path / ".github/workflows/ci.yml"
-    workflow.parent.mkdir(parents=True)
-    workflow.write_text(
-        "jobs:\n  test:\n    steps:\n      - uses: actions/checkout@v4\n",
-        encoding="utf-8",
+    workflow = _write(
+        tmp_path / ".github/workflows/ci.yml", "jobs:\n  test:\n    steps:\n      - uses: actions/checkout@v4\n"
     )
 
     assert "SARJ303" not in _codes(workflow, root=tmp_path)
@@ -1754,9 +1679,7 @@ def test_public_rule_examples_execute_against_the_real_checker(tmp_path: Path, *
             root = tmp_path / rule_id / example_id
             paths: list[str] = []
             for name, source in example.files.items():
-                path = root / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(source, encoding="utf-8")
+                path = _write(root / name, source)
                 paths.append(str(path))
 
             findings = textlint.check_paths(paths, root=root, rule_ids=frozenset({rule_id}) if selected_only else None)
@@ -1766,14 +1689,12 @@ def test_public_rule_examples_execute_against_the_real_checker(tmp_path: Path, *
 
 
 def test_flags_commented_out_yaml(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text("# timeout-minutes: 30\ntimeout-minutes: 10\nname: CI\n")
+    path = _write(tmp_path / "workflow.yml", "# timeout-minutes: 30\ntimeout-minutes: 10\nname: CI\n")
     assert _codes(path) == ["SARJ301"]
 
 
 def test_flags_indented_commented_out_yaml(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text("jobs:\n  # timeout-minutes: 30\n  timeout-minutes: 10\n  build: {}")
+    path = _write(tmp_path / "workflow.yml", "jobs:\n  # timeout-minutes: 30\n  timeout-minutes: 10\n  build: {}")
     assert _codes(path) == ["SARJ301"]
 
 
@@ -1789,8 +1710,7 @@ def test_flags_indented_commented_out_yaml(tmp_path: Path) -> None:
 def test_flags_single_commented_assignment_adjacent_to_exact_active_key(
     tmp_path: Path, filename: str, source: str
 ) -> None:
-    path = tmp_path / filename
-    path.write_text(source)
+    path = _write(tmp_path / filename, source)
 
     assert _codes(path) == ["SARJ301"]
 
@@ -1804,14 +1724,12 @@ def test_flags_single_commented_assignment_adjacent_to_exact_active_key(
     ids=["toml", "jsonc"],
 )
 def test_flags_commented_out_syntax_in_each_supported_config_format(tmp_path: Path, filename: str, source: str) -> None:
-    path = tmp_path / filename
-    path.write_text(source)
+    path = _write(tmp_path / filename, source)
     assert _codes(path) == ["SARJ301"]
 
 
 def test_ignores_documented_config_examples(tmp_path: Path) -> None:
-    config = tmp_path / "config.toml"
-    config.write_text("# Default:\n# timeout = 30\ntimeout = 10\n")
+    config = _write(tmp_path / "config.toml", "# Default:\n# timeout = 30\ntimeout = 10\n")
     assert _codes(config) == []
 
 
@@ -1821,8 +1739,7 @@ def test_ignores_documented_config_examples(tmp_path: Path) -> None:
     ids=["conf", "ini", "properties", "shell", "make", "docker"],
 )
 def test_ignores_unsupported_commented_config_dialects(tmp_path: Path, filename: str) -> None:
-    path = tmp_path / filename
-    path.write_text("# timeout = 30\n# retries = 2\ntimeout = 10\n")
+    path = _write(tmp_path / filename, "# timeout = 30\n# retries = 2\ntimeout = 10\n")
 
     assert [code for code in _codes(path) if code != "SARJ325"] == []
 
@@ -1839,8 +1756,7 @@ def test_ignores_unsupported_commented_config_dialects(tmp_path: Path, filename:
     ids=["optional", "example", "prose-before", "prose-between", "prose-after"],
 )
 def test_preserves_documented_or_explained_config_blocks(tmp_path: Path, source: str) -> None:
-    path = tmp_path / "config.toml"
-    path.write_text(source)
+    path = _write(tmp_path / "config.toml", source)
 
     assert _codes(path) == []
 
@@ -1855,22 +1771,24 @@ def test_preserves_documented_or_explained_config_blocks(tmp_path: Path, source:
     ids=["reference", "rationale", "protected-value"],
 )
 def test_preserves_protected_config_comment_blocks(tmp_path: Path, source: str) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(source)
+    path = _write(tmp_path / "workflow.yml", source)
 
     assert _codes(path) == []
 
 
 def test_tool_directive_does_not_hide_disabled_config_block(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text("# yamllint disable rule:line-length\n# timeout-minutes: 30\n# retries: 2\nname: CI\n")
+    path = _write(
+        tmp_path / "workflow.yml",
+        "# yamllint disable rule:line-length\n# timeout-minutes: 30\n# retries: 2\nname: CI\n",
+    )
 
     assert _codes(path) == ["SARJ301"]
 
 
 def test_config_shaped_tool_directive_is_not_reported_as_disabled_config(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text("# renovate: datasource=docker\n# timeout-minutes: 30\n# retries: 2\nname: CI\n")
+    path = _write(
+        tmp_path / "workflow.yml", "# renovate: datasource=docker\n# timeout-minutes: 30\n# retries: 2\nname: CI\n"
+    )
 
     findings = [finding for finding in textlint.check_paths([str(path)]) if finding.code == "SARJ301"]
 
@@ -1878,8 +1796,9 @@ def test_config_shaped_tool_directive_is_not_reported_as_disabled_config(tmp_pat
 
 
 def test_config_shaped_tool_directive_does_not_hide_adjacent_alternative(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text("# renovate: datasource=docker\n# timeout-minutes: 30\ntimeout-minutes: 10\n")
+    path = _write(
+        tmp_path / "workflow.yml", "# renovate: datasource=docker\n# timeout-minutes: 30\ntimeout-minutes: 10\n"
+    )
 
     findings = [finding for finding in textlint.check_paths([str(path)]) if finding.code == "SARJ301"]
 
@@ -1895,8 +1814,7 @@ def test_config_shaped_tool_directive_does_not_hide_adjacent_alternative(tmp_pat
     ids=["optional-example", "required-optional-field-list"],
 )
 def test_preserves_title_cased_yaml_documentation_labels(tmp_path: Path, source: str) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(source)
+    path = _write(tmp_path / "workflow.yml", source)
 
     assert _codes(path) == []
 
@@ -1912,8 +1830,7 @@ def test_preserves_title_cased_yaml_documentation_labels(tmp_path: Path, source:
     ids=["different-adjacent-key", "end-of-file", "different-indent", "different-case"],
 )
 def test_ignores_uncorroborated_single_commented_assignment(tmp_path: Path, source: str) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(source)
+    path = _write(tmp_path / "workflow.yml", source)
 
     assert _codes(path) == []
 
@@ -1927,33 +1844,31 @@ def test_ignores_uncorroborated_single_commented_assignment(tmp_path: Path, sour
     ids=["blank-comment", "indent-change"],
 )
 def test_comment_block_boundaries_do_not_combine_ambiguous_assignments(tmp_path: Path, source: str) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(source)
+    path = _write(tmp_path / "workflow.yml", source)
 
     assert _codes(path) == []
 
 
 def test_protects_config_rationale_and_tool_directives(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "workflow.yml",
         "# yamllint disable rule:line-length\n"
         "# Keep one worker because upstream rejects parallel uploads\n"
-        "concurrency: 1\n"
+        "concurrency: 1\n",
     )
     assert _codes(path) == []
 
 
 def test_ignores_comments_inside_yaml_block_scalars(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text("script: |\n  # timeout-minutes: 30\n  # retries: 2\nname: CI\n")
+    path = _write(tmp_path / "workflow.yml", "script: |\n  # timeout-minutes: 30\n  # retries: 2\nname: CI\n")
     assert _codes(path) == []
 
 
 @pytest.mark.parametrize("indicator", ["|", ">"], ids=["literal", "folded"])
 def test_yaml_block_scalar_mask_ends_before_following_comment_block(tmp_path: Path, indicator: str) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
-        f"script: {indicator}\n  # timeout-minutes: 30\n  # retries: 2\n# timeout-minutes: 30\n# retries: 2\n"
+    path = _write(
+        tmp_path / "workflow.yml",
+        f"script: {indicator}\n  # timeout-minutes: 30\n  # retries: 2\n# timeout-minutes: 30\n# retries: 2\n",
     )
 
     findings = [finding for finding in textlint.check_paths([str(path)]) if finding.code == "SARJ301"]
@@ -1970,8 +1885,7 @@ def test_yaml_block_scalar_mask_ends_before_following_comment_block(tmp_path: Pa
     ids=["double-quoted", "single-quoted"],
 )
 def test_ignores_comment_shapes_inside_multiline_yaml_strings(tmp_path: Path, source: str) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(source)
+    path = _write(tmp_path / "workflow.yml", source)
 
     assert _codes(path) == []
 
@@ -1985,8 +1899,7 @@ def test_ignores_comment_shapes_inside_multiline_yaml_strings(tmp_path: Path, so
     ids=["basic", "literal"],
 )
 def test_ignores_comment_shapes_inside_multiline_toml_strings(tmp_path: Path, source: str) -> None:
-    path = tmp_path / "config.toml"
-    path.write_text(source)
+    path = _write(tmp_path / "config.toml", source)
 
     assert _codes(path) == []
 
@@ -1994,10 +1907,7 @@ def test_ignores_comment_shapes_inside_multiline_toml_strings(tmp_path: Path, so
 def test_ignores_long_escaped_basic_multiline_toml_payload(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     escaped_payload = "\\\\" * 2_048 + '\\"' * 3
-    path.write_text(
-        f'template = """\n{escaped_payload}\n# timeout = 30\n# retries = 2\n"""\n',
-        encoding="utf-8",
-    )
+    _write(path, f'template = """\n{escaped_payload}\n# timeout = 30\n# retries = 2\n"""\n')
 
     assert _codes(path) == []
 
@@ -2005,30 +1915,21 @@ def test_ignores_long_escaped_basic_multiline_toml_payload(tmp_path: Path) -> No
 def test_long_escaped_basic_multiline_toml_does_not_hide_later_disabled_settings(tmp_path: Path) -> None:
     path = tmp_path / "config.toml"
     escaped_payload = "\\\\" * 2_048 + '\\"' * 3
-    path.write_text(
-        f'template = """\n{escaped_payload}\n"""\n# timeout = 30\n# retries = 2\n',
-        encoding="utf-8",
-    )
+    _write(path, f'template = """\n{escaped_payload}\n"""\n# timeout = 30\n# retries = 2\n')
 
     assert _codes(path) == ["SARJ301"]
 
 
 def test_basic_multiline_toml_backslash_continuation_masks_comment_shapes(tmp_path: Path) -> None:
-    path = tmp_path / "config.toml"
-    path.write_text(
-        'template = """continued\\\n    value\n# timeout = 30\n# retries = 2\n"""\n',
-        encoding="utf-8",
+    path = _write(
+        tmp_path / "config.toml", 'template = """continued\\\n    value\n# timeout = 30\n# retries = 2\n"""\n'
     )
 
     assert _codes(path) == []
 
 
 def test_escaped_backslash_before_toml_delimiter_does_not_hide_later_settings(tmp_path: Path) -> None:
-    path = tmp_path / "config.toml"
-    path.write_text(
-        'template = """escaped-backslash\\\\"""\n# timeout = 30\n# retries = 2\n',
-        encoding="utf-8",
-    )
+    path = _write(tmp_path / "config.toml", 'template = """escaped-backslash\\\\"""\n# timeout = 30\n# retries = 2\n')
 
     assert _codes(path) == ["SARJ301"]
 
@@ -2042,8 +1943,7 @@ def test_escaped_backslash_before_toml_delimiter_does_not_hide_later_settings(tm
     ids=["dangling-escape", "unclosed-triple"],
 )
 def test_malformed_basic_multiline_toml_abstains(tmp_path: Path, source: str) -> None:
-    path = tmp_path / "config.toml"
-    path.write_text(source, encoding="utf-8")
+    path = _write(tmp_path / "config.toml", source)
 
     assert _codes(path) == []
 
@@ -2058,21 +1958,18 @@ def test_malformed_basic_multiline_toml_abstains(tmp_path: Path, source: str) ->
     ids=["double-delimiter-in-literal", "literal-delimiter-in-basic", "delimiter-in-comment"],
 )
 def test_toml_quote_mask_does_not_hide_later_comment_block(tmp_path: Path, prefix: str) -> None:
-    path = tmp_path / "config.toml"
-    path.write_text(f"{prefix}# timeout = 30\n# retries = 2\n")
+    path = _write(tmp_path / "config.toml", f"{prefix}# timeout = 30\n# retries = 2\n")
 
     assert _codes(path) == ["SARJ301"]
 
 
 def test_collapses_a_commented_out_config_block(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text("# timeout-minutes: 30\n# retries: 2\nname: CI\n")
+    path = _write(tmp_path / "workflow.yml", "# timeout-minutes: 30\n# retries: 2\nname: CI\n")
     assert _codes(path) == ["SARJ301"]
 
 
 def test_collapses_commented_config_block_to_one_leader(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text("# timeout-minutes: 30\n# retries: 2\n# workers: 1\nname: CI\n")
+    path = _write(tmp_path / "workflow.yml", "# timeout-minutes: 30\n# retries: 2\n# workers: 1\nname: CI\n")
 
     findings = [finding for finding in textlint.check_paths([str(path)]) if finding.code == "SARJ301"]
 
@@ -2080,12 +1977,12 @@ def test_collapses_commented_config_block_to_one_leader(tmp_path: Path) -> None:
 
 
 def test_collapses_repeated_config_narration(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "workflow.yml",
         "# Set build name\nname: build\n"
         "# Run build command\nrun: make build\n"
         "# Set deploy image\nimage: app\n"
-        "# Run deploy command\ncommand: deploy\n"
+        "# Run deploy command\ncommand: deploy\n",
     )
     assert _codes(path) == ["SARJ300"]
 
@@ -2111,19 +2008,18 @@ def test_collapses_repeated_config_narration(tmp_path: Path) -> None:
     ids=["toml", "jsonc"],
 )
 def test_config_wall_supports_each_parsed_config_format(tmp_path: Path, filename: str, source: str) -> None:
-    path = tmp_path / filename
-    path.write_text(source)
+    path = _write(tmp_path / filename, source)
 
     assert _codes(path) == ["SARJ300"]
 
 
 def test_config_wall_ignores_narrated_shell_phases(tmp_path: Path) -> None:
-    path = tmp_path / "test-api.sh"
-    path.write_text(
+    path = _write(
+        tmp_path / "test-api.sh",
         '# Test fraud alert\necho "fraud alert"\n'
         '# Check error response\necho "$response"\n'
         '# Get first item\nitem="first"\n'
-        "# Install system packages\napt-get install curl\n"
+        "# Install system packages\napt-get install curl\n",
     )
 
     assert [code for code in _codes(path) if code != "SARJ325"] == []
@@ -2131,11 +2027,11 @@ def test_config_wall_ignores_narrated_shell_phases(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("separator", ["\n", "---\n"], ids=["blank-line", "yaml-document"])
 def test_config_wall_does_not_cross_physical_or_document_boundaries(tmp_path: Path, separator: str) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "workflow.yml",
         "# Set first name\nfirst_name: first\n# Set second name\nsecond_name: second\n"
         f"{separator}"
-        "# Set third name\nthird_name: third\n# Set fourth name\nfourth_name: fourth\n"
+        "# Set third name\nthird_name: third\n# Set fourth name\nfourth_name: fourth\n",
     )
 
     assert _codes(path) == []
@@ -2171,20 +2067,19 @@ def test_config_wall_does_not_cross_physical_or_document_boundaries(tmp_path: Pa
     ids=["yaml-sibling-objects", "jsonc-sibling-objects", "toml-tables"],
 )
 def test_config_wall_does_not_cross_configuration_owners(tmp_path: Path, filename: str, source: str) -> None:
-    path = tmp_path / filename
-    path.write_text(source)
+    path = _write(tmp_path / filename, source)
 
     assert _codes(path) == []
 
 
 def test_config_wall_keeps_same_owner_entries_together(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "workflow.yml",
         "service:\n"
         "  # Set build name\n  build_name: build\n"
         "  # Set build image\n  build_image: app\n"
         "  # Set deploy target\n  deploy_target: prod\n"
-        "  # Set deploy command\n  deploy_command: deploy\n"
+        "  # Set deploy command\n  deploy_command: deploy\n",
     )
 
     assert _codes(path) == ["SARJ300"]
@@ -2232,24 +2127,24 @@ def test_exact_jsonc_config_wall_suppression_hides_the_leader(tmp_path: Path) ->
 
 @pytest.mark.parametrize("action", ["Create", "Publish", "Validate"], ids=str.lower)
 def test_substantive_config_action_must_appear_in_adjacent_entry(tmp_path: Path, action: str) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "workflow.yml",
         f"# {action} build name\nname: build\n"
         f"# {action} build image\nimage: build\n"
         f"# {action} deploy target\ntarget: deploy\n"
-        f"# {action} deploy command\ncommand: deploy\n"
+        f"# {action} deploy command\ncommand: deploy\n",
     )
 
     assert _codes(path) == []
 
 
 def test_substantive_config_action_restatement_is_still_weak(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "workflow.yml",
         "# Validate build name\nvalidate_name: build\n"
         "# Create build image\ncreate_image: build\n"
         "# Publish deploy target\npublish_target: deploy\n"
-        "# Run deploy command\nrun: deploy\n"
+        "# Run deploy command\nrun: deploy\n",
     )
 
     assert _codes(path) == ["SARJ300"]
@@ -2276,8 +2171,7 @@ def test_substantive_config_action_restatement_is_still_weak(tmp_path: Path) -> 
     ids=["yaml", "toml"],
 )
 def test_config_wall_ignores_comments_inside_multiline_literals(tmp_path: Path, filename: str, source: str) -> None:
-    path = tmp_path / filename
-    path.write_text(source)
+    path = _write(tmp_path / filename, source)
 
     assert _codes(path) == []
 
@@ -2314,8 +2208,7 @@ def test_config_wall_ignores_comments_inside_multiline_literals(tmp_path: Path, 
     ids=["yaml", "toml", "jsonc"],
 )
 def test_config_wall_ignores_strong_generated_headers(tmp_path: Path, filename: str, source: str) -> None:
-    path = tmp_path / filename
-    path.write_text(source)
+    path = _write(tmp_path / filename, source)
 
     assert "SARJ300" not in _codes(path)
 
@@ -2331,34 +2224,34 @@ def test_config_wall_ignores_strong_generated_headers(tmp_path: Path, filename: 
     ids=["no-hands-off", "generated-values", "auto-generated-values", "value-instruction"],
 )
 def test_config_wall_does_not_treat_near_generated_markers_as_file_ownership(tmp_path: Path, header: str) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "workflow.yml",
         f"{header}\n# Set build name\nname: build\n# Set build image\nimage: app\n"
-        "# Set deploy target\ntarget: prod\n# Set deploy command\ncommand: deploy\n"
+        "# Set deploy target\ntarget: prod\n# Set deploy command\ncommand: deploy\n",
     )
 
     assert "SARJ300" in _codes(path)
 
 
 def test_generated_marker_inside_multiline_data_does_not_hide_authored_wall(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "workflow.yml",
         "template: |\n  # Code generated by ConfigTool.\n  # DO NOT EDIT.\n  payload\n"
         "# Set build name\nname: build\n# Set build image\nimage: app\n"
-        "# Set deploy target\ntarget: prod\n# Set deploy command\ncommand: deploy\n"
+        "# Set deploy target\ntarget: prod\n# Set deploy command\ncommand: deploy\n",
     )
 
     assert "SARJ300" in _codes(path)
 
 
 def test_generated_header_exclusion_preserves_only_commented_out_config(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "workflow.yml",
         "# Code generated by ConfigTool.\n# DO NOT EDIT.\n\n"
         "# old_name: old\n# old_image: app\n\n"
         "# Retry count is 3\nretry_count: 3\n\n"
         "# Set build name\nname: build\n# Set build image\nimage: app\n"
-        "# Set deploy target\ntarget: prod\n# Set deploy command\ncommand: deploy\n"
+        "# Set deploy target\ntarget: prod\n# Set deploy command\ncommand: deploy\n",
     )
 
     assert _codes(path) == ["SARJ301"]
@@ -2374,50 +2267,49 @@ def test_generated_header_exclusion_preserves_only_commented_out_config(tmp_path
     ids=["yaml", "toml", "jsonc"],
 )
 def test_config_wall_abstains_on_invalid_source(tmp_path: Path, filename: str, source: str) -> None:
-    path = tmp_path / filename
-    path.write_text(source)
+    path = _write(tmp_path / filename, source)
 
     assert "SARJ300" not in _codes(path)
 
 
 def test_config_wall_requires_four_attached_comments(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
-        "# Set build name\nname: build\n# Run build command\nrun: make build\n# Set deploy image\nimage: app\n"
+    path = _write(
+        tmp_path / "workflow.yml",
+        "# Set build name\nname: build\n# Run build command\nrun: make build\n# Set deploy image\nimage: app\n",
     )
     assert _codes(path) == []
 
 
 def test_config_wall_requires_three_weak_comments(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "workflow.yml",
         "# Set build name\nname: build\n"
         "# Run build command\nrun: make build\n"
         "# Application lifecycle owner\nimage: app\n"
-        "# Deployment entry point\ncommand: deploy\n"
+        "# Deployment entry point\ncommand: deploy\n",
     )
     assert _codes(path) == []
 
 
 def test_config_wall_requires_75_percent_weak_comments(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "workflow.yml",
         "# Set build name\nname: build\n"
         "# Run build command\nrun: make build\n"
         "# Set deploy image\nimage: app\n"
         "# Deployment entry point\ncommand: deploy\n"
-        "# Release lifecycle owner\ntarget: production\n"
+        "# Release lifecycle owner\ntarget: production\n",
     )
     assert _codes(path) == []
 
 
 def test_config_wall_flags_three_weak_comments_out_of_four(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "workflow.yml",
         "# Set build name\nname: build\n"
         "# Run build command\nrun: make build\n"
         "# Set deploy image\nimage: app\n"
-        "# Deployment entry point\ncommand: deploy\n"
+        "# Deployment entry point\ncommand: deploy\n",
     )
     findings = textlint.check_paths([str(path)])
     assert [finding.code for finding in findings] == ["SARJ300"]
@@ -2425,21 +2317,21 @@ def test_config_wall_flags_three_weak_comments_out_of_four(tmp_path: Path) -> No
 
 
 def test_rationale_comments_count_against_wall_ratio(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "workflow.yml",
         "# Set build name\nname: build\n"
         "# Run build command\nrun: make build\n"
         "# Keep the timeout because upstream can stall\ntimeout: 30\n"
         "# Set deploy image\nimage: app\n"
         "# Run deploy command\ncommand: deploy\n"
-        "# Keep one worker because uploads race\nconcurrency: 1\n"
+        "# Keep one worker because uploads race\nconcurrency: 1\n",
     )
     assert _codes(path) == []
 
 
 def test_groups_narration_across_multiline_sibling_entries(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "workflow.yml",
         "# Set build job\n"
         "build_job:\n  image: node\n  script:\n    - npm ci\n    - npm build\n"
         "# Set test job\n"
@@ -2447,29 +2339,29 @@ def test_groups_narration_across_multiline_sibling_entries(tmp_path: Path) -> No
         "# Set deploy job\n"
         "deploy_job:\n  image: node\n  script:\n    - npm deploy\n"
         "# Set publish job\n"
-        "publish_job:\n  image: node\n  script:\n    - npm publish\n"
+        "publish_job:\n  image: node\n  script:\n    - npm publish\n",
     )
     assert _codes(path) == ["SARJ300"]
 
 
 def test_config_wall_requires_comments_attached_to_entries(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "workflow.yml",
         "# Set build name\n\nname: build\n"
         "# Run build command\n\nrun: make build\n"
         "# Set deploy image\n\nimage: app\n"
-        "# Run deploy command\n\ncommand: deploy\n"
+        "# Run deploy command\n\ncommand: deploy\n",
     )
     assert _codes(path) == []
 
 
 def test_config_wall_does_not_combine_different_indentation_levels(tmp_path: Path) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "workflow.yml",
         "# Set build name\nname: build\n"
         "# Run build command\nrun: make build\n"
         "  # Set deploy image\n  image: app\n"
-        "  # Run deploy command\n  command: deploy\n"
+        "  # Run deploy command\n  command: deploy\n",
     )
     assert _codes(path) == []
 
@@ -2488,42 +2380,39 @@ def test_config_wall_does_not_combine_different_indentation_levels(tmp_path: Pat
     ids=["directive", "reference", "rationale", "invariant", "unit", "compatibility", "upstream"],
 )
 def test_config_wall_protects_high_signal_comments(tmp_path: Path, protected_comment: str) -> None:
-    path = tmp_path / "workflow.yml"
-    path.write_text(
+    path = _write(
+        tmp_path / "workflow.yml",
         "# Set build name\nname: build\n"
         "# Run build command\nrun: make build\n"
         "# Application lifecycle owner\nimage: app\n"
-        f"{protected_comment}\ncommand: deploy\n"
+        f"{protected_comment}\ncommand: deploy\n",
     )
     assert _codes(path) == []
 
 
 def test_flags_jsonc_block_comment_and_toml_section(tmp_path: Path) -> None:
-    jsonc = tmp_path / "settings.jsonc"
-    jsonc.write_text('{\n  /* "debug": true */\n  "debug": false\n}\n')
-    toml = tmp_path / "settings.toml"
-    toml.write_text("# [debug]\n# enabled = true\n")
+    jsonc = _write(tmp_path / "settings.jsonc", '{\n  /* "debug": true */\n  "debug": false\n}\n')
+    toml = _write(tmp_path / "settings.toml", "# [debug]\n# enabled = true\n")
     assert _codes(jsonc) == ["SARJ301"]
     assert _codes(toml) == ["SARJ301"]
 
 
 def test_flags_multiline_jsonc_block_with_two_properties(tmp_path: Path) -> None:
-    path = tmp_path / "settings.jsonc"
-    path.write_text('/*\n * "debug": true,\n * "retries": 2\n */\n{}\n')
+    path = _write(tmp_path / "settings.jsonc", '/*\n * "debug": true,\n * "retries": 2\n */\n{}\n')
 
     assert _codes(path) == ["SARJ301"]
 
 
 def test_preserves_explanatory_prose_inside_jsonc_block_comment(tmp_path: Path) -> None:
-    path = tmp_path / "settings.jsonc"
-    path.write_text('/*\n * Optional settings:\n * "debug": true,\n * "retries": 2\n */\n{}\n')
+    path = _write(
+        tmp_path / "settings.jsonc", '/*\n * Optional settings:\n * "debug": true,\n * "retries": 2\n */\n{}\n'
+    )
 
     assert _codes(path) == []
 
 
 def test_jsonc_requires_quoted_property_syntax(tmp_path: Path) -> None:
-    path = tmp_path / "settings.jsonc"
-    path.write_text("{\n  // debug: true\n  // retries: 2\n}\n")
+    path = _write(tmp_path / "settings.jsonc", "{\n  // debug: true\n  // retries: 2\n}\n")
 
     assert _codes(path) == []
 
@@ -2538,36 +2427,30 @@ def test_jsonc_requires_quoted_property_syntax(tmp_path: Path) -> None:
     ids=["yaml-separators", "invalid-bare-values", "malformed-table-body"],
 )
 def test_toml_requires_parseable_commented_config(tmp_path: Path, source: str) -> None:
-    path = tmp_path / "settings.toml"
-    path.write_text(source)
+    path = _write(tmp_path / "settings.toml", source)
 
     assert _codes(path) == []
 
 
 def test_manifest_can_exclude_documented_template_config(tmp_path: Path) -> None:
-    (tmp_path / ".sarj-standards.toml").write_text('[text]\nexclude = ["templates/**"]\n')
+    _write(tmp_path / ".sarj-standards.toml", '[text]\nexclude = ["templates/**"]\n')
     templates = tmp_path / "templates"
-    templates.mkdir()
-    config = templates / "values.yaml"
-    config.write_text("# timeout: 30\n# retries: 2\n")
+    config = _write(templates / "values.yaml", "# timeout: 30\n# retries: 2\n")
     assert _codes(config, root=tmp_path) == []
 
 
 def test_manifest_exclusion_applies_to_artifact_findings(tmp_path: Path) -> None:
-    manifest = tmp_path / ".sarj-standards.toml"
-    manifest.write_text('[text]\nexclude = ["docs/backups/**"]\n', encoding="utf-8")
-    artifact = tmp_path / "docs" / "backups" / "README.md"
-    artifact.parent.mkdir(parents=True)
-    artifact.write_text("# Archived operational reference\n", encoding="utf-8")
+    _write(tmp_path / ".sarj-standards.toml", '[text]\nexclude = ["docs/backups/**"]\n')
+    artifact = _write(tmp_path / "docs" / "backups" / "README.md", "# Archived operational reference\n")
 
     assert _codes(artifact, root=tmp_path) == []
 
 
 def test_manifest_is_read_once_per_textlint_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    manifest = tmp_path / ".sarj-standards.toml"
-    manifest.write_text('[artifacts]\ndurable = ["docs/**"]\n[text]\nexclude = ["templates/**"]\n')
-    config = tmp_path / "values.yaml"
-    config.write_text("enabled: true\n")
+    manifest = _write(
+        tmp_path / ".sarj-standards.toml", '[artifacts]\ndurable = ["docs/**"]\n[text]\nexclude = ["templates/**"]\n'
+    )
+    config = _write(tmp_path / "values.yaml", "enabled: true\n")
     real_read_text = Path.read_text
     callback_state = _CallbackState(manifest_reads=0)
 
@@ -2592,31 +2475,26 @@ def test_manifest_is_read_once_per_textlint_run(monkeypatch: pytest.MonkeyPatch,
     ids=["brief", "handoff", "status", "qa"],
 )
 def test_flags_named_ai_execution_artifacts(tmp_path: Path, filename: str) -> None:
-    path = tmp_path / filename
-    path.write_text("# Temporary execution record\n")
+    path = _write(tmp_path / filename, "# Temporary execution record\n")
     assert _codes(path, root=tmp_path) == ["SARJ302"]
 
 
 @pytest.mark.parametrize("filename", ["FIX-BRIEF.md", "docs/backups/README.md", "bugs-found.md"])
 def test_artifact_path_alone_does_not_classify_durable_content(tmp_path: Path, filename: str) -> None:
-    path = tmp_path / filename
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(
-        "# Maintained operations guide\n\nCurrent deployment commands and recovery contracts.\n", encoding="utf-8"
+    path = _write(
+        tmp_path / filename, "# Maintained operations guide\n\nCurrent deployment commands and recovery contracts.\n"
     )
     assert _codes(path, root=tmp_path) == []
 
 
 def test_artifact_message_does_not_infer_authorship(tmp_path: Path) -> None:
-    path = tmp_path / "FIX-BRIEF.md"
-    path.write_text("# Temporary execution record\n", encoding="utf-8")
+    path = _write(tmp_path / "FIX-BRIEF.md", "# Temporary execution record\n")
     [finding] = textlint.check_paths([str(path)], root=tmp_path)
     assert "AI" not in finding.message
 
 
 def test_new_artifact_rule_blocks(capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
-    path = tmp_path / "FIX-BRIEF.md"
-    path.write_text("# Temporary execution record\n")
+    path = _write(tmp_path / "FIX-BRIEF.md", "# Temporary execution record\n")
 
     assert textlint.run([str(path)]) == 1
     assert "SARJ302 warning:" not in capsys.readouterr().out
@@ -2668,18 +2546,15 @@ def test_exact_config_restatement_suppression_is_local_and_code_specific(tmp_pat
     ],
 )
 def test_exact_config_restatement_preserves_scalar_punctuation(tmp_path: Path, comment: str, entry: str) -> None:
-    path = tmp_path / "config.toml"
-    path.write_text(f"{comment}\n{entry}\n", encoding="utf-8")
+    path = _write(tmp_path / "config.toml", f"{comment}\n{entry}\n")
     assert _codes(path, root=tmp_path) == []
 
 
 def test_comment_reduction_rules_preserve_global_blocking_severity(
     capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    markdown = tmp_path / "README.md"
-    markdown.write_text("<!-- ## Retired setup -->\n", encoding="utf-8")
-    config = tmp_path / "config.toml"
-    config.write_text("# Retry count is 3\nretry_count = 3\n", encoding="utf-8")
+    markdown = _write(tmp_path / "README.md", "<!-- ## Retired setup -->\n")
+    config = _write(tmp_path / "config.toml", "# Retry count is 3\nretry_count = 3\n")
     monkeypatch.chdir(tmp_path)
 
     assert textlint.run([markdown.name, config.name]) == 1
@@ -2692,8 +2567,7 @@ def test_comment_reduction_rules_preserve_global_blocking_severity(
 def test_exact_config_restatement_is_blocking(
     capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    path = tmp_path / "config.toml"
-    path.write_text("# Retry count is 3\nretry_count = 3\n", encoding="utf-8")
+    path = _write(tmp_path / "config.toml", "# Retry count is 3\nretry_count = 3\n")
     monkeypatch.chdir(tmp_path)
 
     assert textlint.run([path.name]) == 1
@@ -2701,13 +2575,12 @@ def test_exact_config_restatement_is_blocking(
 
 
 def test_exact_restatements_take_precedence_over_generic_comment_wall(tmp_path: Path) -> None:
-    path = tmp_path / "config.yaml"
-    path.write_text(
+    path = _write(
+        tmp_path / "config.yaml",
         "# Build name is build\nbuild_name: build\n"
         "# Test name is test\ntest_name: test\n"
         "# Deploy name is deploy\ndeploy_name: deploy\n"
         "# Publish name is publish\npublish_name: publish\n",
-        encoding="utf-8",
     )
 
     assert _codes(path, root=tmp_path) == ["SARJ306", "SARJ306", "SARJ306", "SARJ306"]
@@ -2722,8 +2595,7 @@ def test_exact_restatements_take_precedence_over_generic_comment_wall(tmp_path: 
     ],
 )
 def test_markdown_suppression_examples_do_not_suppress_real_findings(tmp_path: Path, example: str) -> None:
-    path = tmp_path / "FIX-BRIEF.md"
-    path.write_text(f"{example}\n# Temporary execution record\n", encoding="utf-8")
+    path = _write(tmp_path / "FIX-BRIEF.md", f"{example}\n# Temporary execution record\n")
 
     assert _codes(path, root=tmp_path) == ["SARJ302"]
 
@@ -2731,8 +2603,7 @@ def test_markdown_suppression_examples_do_not_suppress_real_findings(tmp_path: P
 def test_commented_out_config_is_blocking(
     capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    path = tmp_path / "config.toml"
-    path.write_text("# timeout = 30\ntimeout = 10\n")
+    path = _write(tmp_path / "config.toml", "# timeout = 30\ntimeout = 10\n")
     monkeypatch.chdir(tmp_path)
 
     finding = next(item for item in textlint.check_paths([path.name]) if item.code == "SARJ301")
@@ -2745,8 +2616,7 @@ def test_commented_out_config_is_blocking(
 def test_shared_runner_preserves_commented_out_config_blocking_exit(
     capsys: pytest.CaptureFixture[str], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    path = tmp_path / "config.toml"
-    path.write_text("# timeout = 30\ntimeout = 10\n")
+    path = _write(tmp_path / "config.toml", "# timeout = 30\ntimeout = 10\n")
     monkeypatch.chdir(tmp_path)
 
     assert linting_runner.run([path.name]) == 1
@@ -2754,8 +2624,7 @@ def test_shared_runner_preserves_commented_out_config_blocking_exit(
 
 
 def test_flags_change_diary_inside_readme(tmp_path: Path) -> None:
-    path = tmp_path / "README.md"
-    path.write_text("# App\n\n## Fixes + learnings\n\n## Verification passes\n")
+    path = _write(tmp_path / "README.md", "# App\n\n## Fixes + learnings\n\n## Verification passes\n")
     assert _codes(path, root=tmp_path) == ["SARJ302"]
 
 
@@ -2765,16 +2634,13 @@ def test_flags_change_diary_inside_readme(tmp_path: Path) -> None:
     ids=["verification", "verification-plural", "qa", "implementation-status", "session-status"],
 )
 def test_flags_repeated_execution_log_headings(tmp_path: Path, heading: str) -> None:
-    path = tmp_path / "notes.md"
-    path.write_text(f"# Work\n\n## {heading}\n\n## {heading}\n")
+    path = _write(tmp_path / "notes.md", f"# Work\n\n## {heading}\n\n## {heading}\n")
     assert _codes(path, root=tmp_path) == ["SARJ302"]
 
 
 def test_allows_durable_docs_and_single_verification_section(tmp_path: Path) -> None:
     docs = tmp_path / "docs"
-    docs.mkdir()
-    path = docs / "operations.md"
-    path.write_text("# Operations\n\n## Verification\nRun `make verify`.\n")
+    path = _write(docs / "operations.md", "# Operations\n\n## Verification\nRun `make verify`.\n")
     assert _codes(path, root=tmp_path) == []
 
 
@@ -2804,15 +2670,12 @@ def test_allows_durable_docs_and_single_verification_section(tmp_path: Path) -> 
     ],
 )
 def test_allows_durable_markdown_locations(tmp_path: Path, relative: str) -> None:
-    path = tmp_path / relative
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("# Current design\n")
+    path = _write(tmp_path / relative, "# Current design\n")
     assert _codes(path, root=tmp_path) == []
 
 
 def test_changelog_issue_heading_is_durable(tmp_path: Path) -> None:
-    path = tmp_path / "CHANGELOG.md"
-    path.write_text("# Changelog\n\n## Issues fixed\n\n- Corrected retry behavior.\n")
+    path = _write(tmp_path / "CHANGELOG.md", "# Changelog\n\n## Issues fixed\n\n- Corrected retry behavior.\n")
     assert _codes(path, root=tmp_path) == []
 
 
@@ -2835,11 +2698,9 @@ def test_extended_text_file_routing(filename: str) -> None:
 
 
 def test_manifest_can_allow_a_durable_research_report(tmp_path: Path) -> None:
-    (tmp_path / ".sarj-standards.toml").write_text('[artifacts]\ndurable = ["evidence/**"]\n')
+    _write(tmp_path / ".sarj-standards.toml", '[artifacts]\ndurable = ["evidence/**"]\n')
     evidence = tmp_path / "evidence"
-    evidence.mkdir()
-    report = evidence / "research-report.md"
-    report.write_text("# Reproducible benchmark evidence\n")
+    report = _write(evidence / "research-report.md", "# Reproducible benchmark evidence\n")
     assert _codes(report, root=tmp_path) == []
 
 
@@ -2850,54 +2711,38 @@ def test_manifest_can_allow_a_durable_research_report(tmp_path: Path) -> None:
 )
 def test_durable_directory_does_not_hide_execution_artifacts(tmp_path: Path, filename: str, heading: str) -> None:
     docs = tmp_path / "docs"
-    docs.mkdir()
-    artifact = docs / filename
-    artifact.write_text(heading)
+    artifact = _write(docs / filename, heading)
     assert _codes(artifact, root=tmp_path) == ["SARJ302"]
 
 
 def test_flags_strong_change_diary_heading_without_a_second_heading(tmp_path: Path) -> None:
-    readme = tmp_path / "README.md"
-    readme.write_text("# App\n\n## What changed this session\n")
+    readme = _write(tmp_path / "README.md", "# App\n\n## What changed this session\n")
     assert _codes(readme, root=tmp_path) == ["SARJ302"]
 
 
 def test_markdown_fences_do_not_create_artifact_headings(tmp_path: Path) -> None:
-    readme = tmp_path / "README.md"
-    readme.write_text(
-        "# CLI\n\n```markdown\n## Fixes + learnings\n## Verification passes\n```\n",
-        encoding="utf-8",
-    )
+    readme = _write(tmp_path / "README.md", "# CLI\n\n```markdown\n## Fixes + learnings\n## Verification passes\n```\n")
 
     assert _codes(readme, root=tmp_path) == []
 
 
 def test_tilde_markdown_fences_do_not_create_artifact_headings(tmp_path: Path) -> None:
-    readme = tmp_path / "README.md"
-    readme.write_text(
-        "# CLI\n\n~~~markdown\n## Fixes + learnings\n## Verification passes\n~~~\n",
-        encoding="utf-8",
-    )
+    readme = _write(tmp_path / "README.md", "# CLI\n\n~~~markdown\n## Fixes + learnings\n## Verification passes\n~~~\n")
 
     assert _codes(readme, root=tmp_path) == []
 
 
 def test_long_markdown_fence_is_not_closed_by_a_shorter_example_fence(tmp_path: Path) -> None:
-    readme = tmp_path / "README.md"
-    readme.write_text(
+    readme = _write(
+        tmp_path / "README.md",
         "# CLI\n\n````markdown\n```markdown\n## Fixes + learnings\n## Verification passes\n```\n````\n",
-        encoding="utf-8",
     )
 
     assert _codes(readme, root=tmp_path) == []
 
 
 def test_indented_markdown_code_does_not_create_artifact_headings(tmp_path: Path) -> None:
-    readme = tmp_path / "README.md"
-    readme.write_text(
-        "# CLI\n\n    ## Fixes + learnings\n    ## Verification passes\n",
-        encoding="utf-8",
-    )
+    readme = _write(tmp_path / "README.md", "# CLI\n\n    ## Fixes + learnings\n    ## Verification passes\n")
 
     assert _codes(readme, root=tmp_path) == []
 
@@ -2918,20 +2763,17 @@ def test_matching_sarj_suppression_is_code_specific(tmp_path: Path) -> None:
 
 
 def test_custom_durable_paths_extend_builtin_locations(tmp_path: Path) -> None:
-    (tmp_path / ".sarj-standards.toml").write_text('[artifacts]\ndurable = ["evidence/**"]\n', encoding="utf-8")
+    _write(tmp_path / ".sarj-standards.toml", '[artifacts]\ndurable = ["evidence/**"]\n')
     docs = tmp_path / "docs"
-    docs.mkdir()
-    report = docs / "architecture-report.md"
-    report.write_text("# Maintained architecture\n", encoding="utf-8")
+    report = _write(docs / "architecture-report.md", "# Maintained architecture\n")
 
     assert _codes(report, root=tmp_path) == []
 
 
 def test_flags_large_dated_audit_inside_docs(tmp_path: Path) -> None:
     docs = tmp_path / "docs"
-    docs.mkdir()
-    audit = docs / "pagerduty-audit-2026-08.md"
-    audit.write_text(
+    audit = _write(
+        docs / "pagerduty-audit-2026-08.md",
         "# PagerDuty audit — 2026-08-04\n\n"
         "## Inventory\n\n| Object | Count |\n| --- | --- |\n| Services | 4 |\n\n"
         "## Findings\n\n**1. Stale rotation.** Remove it.\n\n"
@@ -2939,39 +2781,37 @@ def test_flags_large_dated_audit_inside_docs(tmp_path: Path) -> None:
         "## Recommended order of work\n\n1. Remove the stale rotation.\n\n"
         "## Post-change verification\n\nThe API returned the expected state.\n\n"
         + "Evidence captured during the audit.\n"
-        * 180
+        * 180,
     )
     assert _codes(audit, root=tmp_path) == ["SARJ302"]
 
 
 def test_large_architecture_reference_is_not_an_execution_artifact(tmp_path: Path) -> None:
     docs = tmp_path / "docs"
-    docs.mkdir()
-    architecture = docs / "ARCHITECTURE.md"
-    architecture.write_text(
+    architecture = _write(
+        docs / "ARCHITECTURE.md",
         "# Architecture\n\n## Components\n\nThe API accepts requests and publishes domain events.\n\n"
-        + "### Service contract\n\nEach consumer processes one versioned event schema.\n\n" * 80
+        + "### Service contract\n\nEach consumer processes one versioned event schema.\n\n" * 80,
     )
     assert _codes(architecture, root=tmp_path) == []
 
 
 def test_large_document_needs_multiple_artifact_signals(tmp_path: Path) -> None:
     docs = tmp_path / "docs"
-    docs.mkdir()
-    operations = docs / "operations-2026-08.md"
-    operations.write_text("# Operations\n\n## Inventory\n\n" + "Current service fact.\n" * 210)
+    operations = _write(
+        docs / "operations-2026-08.md", "# Operations\n\n## Inventory\n\n" + "Current service fact.\n" * 210
+    )
     assert _codes(operations, root=tmp_path) == []
 
 
 def test_large_design_findings_and_actions_need_artifact_provenance(tmp_path: Path) -> None:
     docs = tmp_path / "docs"
-    docs.mkdir()
-    design = docs / "database-design.md"
-    design.write_text(
+    design = _write(
+        docs / "database-design.md",
         "# Database design\n\n## Findings\n\n1. Writes need stable keys.\n2. Reads need an index.\n\n"
         "## Action Items\n\nAdd the index during implementation.\n\n"
         + "The maintained design explains a durable constraint.\n"
-        * 200
+        * 200,
     )
     assert _codes(design, root=tmp_path) == []
 
@@ -2982,9 +2822,7 @@ def test_large_design_findings_and_actions_need_artifact_provenance(tmp_path: Pa
 )
 def test_flags_bug_hunt_artifacts_even_in_durable_locations(tmp_path: Path, filename: str) -> None:
     docs = tmp_path / "docs"
-    docs.mkdir()
-    report = docs / filename
-    report.write_text("# Bugs found during the testing initiative\n")
+    report = _write(docs / filename, "# Bugs found during the testing initiative\n")
     assert _codes(report, root=tmp_path) == ["SARJ302"]
 
 
@@ -2994,9 +2832,7 @@ def test_flags_bug_hunt_artifacts_even_in_durable_locations(tmp_path: Path, file
 )
 def test_bug_hunt_name_requires_complete_filename_tokens(tmp_path: Path, filename: str) -> None:
     docs = tmp_path / "docs"
-    docs.mkdir()
-    document = docs / filename
-    document.write_text("# Maintained reference\n")
+    document = _write(docs / filename, "# Maintained reference\n")
     assert _codes(document, root=tmp_path) == []
 
 
@@ -3036,9 +2872,7 @@ def test_utf8_signatures_preserve_text_rule_outcomes(tmp_path: Path, rule_id: Ru
 def test_selected_rules_share_execution_parsing_without_changing_findings(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, relative: str, source: str
 ) -> None:
-    path = tmp_path / relative
-    path.parent.mkdir(parents=True)
-    path.write_text(source, encoding="utf-8")
+    path = _write(tmp_path / relative, source)
     selected = frozenset({"declarative-deployment-boundary", "workflow-embedded-program"})
     expected = sorted(
         (
@@ -3060,7 +2894,7 @@ def test_selected_rules_share_execution_parsing_without_changing_findings(
     )
     assert textlint.check_paths([str(path)], root=tmp_path, rule_ids=selected) == expected
     assert calls == [(relative, source)]
-    path.write_text("", encoding="utf-8")
+    _write(path, "")
     assert textlint.check_paths([str(path)], root=tmp_path, rule_ids=selected) == []
     assert calls == [(relative, source), (relative, "")]
 
@@ -3068,8 +2902,7 @@ def test_selected_rules_share_execution_parsing_without_changing_findings(
 def test_unselected_execution_rules_leave_other_file_formats_unparsed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    path = tmp_path / "notes.md"
-    path.write_text("# Notes\n", encoding="utf-8")
+    path = _write(tmp_path / "notes.md", "# Notes\n")
     calls: list[tuple[str, str]] = []
 
     def counted(relative: str, source: str) -> list[ExecutionBlock]:
@@ -3099,8 +2932,7 @@ def test_utf8_signature_keeps_embedded_config_characters(tmp_path: Path) -> None
 def test_public_mise_examples_bind_findings_to_native_execution_fields(tmp_path: Path, identifier: str) -> None:
     example = textlint.REGISTRY["workflow-embedded-program"].examples[identifier]
     source = example.focus_source
-    path = tmp_path / "mise.toml"
-    path.write_text(source)
+    path = _write(tmp_path / "mise.toml", source)
     findings = textlint.check_paths([str(path)], root=tmp_path, rule_ids=frozenset({"workflow-embedded-program"}))
     expected_lines = [6] if example.outcome is ExpectedOutcome.MATCH else []
     assert [finding.line for finding in findings] == expected_lines
@@ -3172,9 +3004,8 @@ def test_known_dialect_preserves_missing_file_suffix_fallback(
 
 
 def test_public_text_routing_observes_edits_between_independent_calls(tmp_path: Path) -> None:
-    path = tmp_path / "service.py"
-    path.write_text("value = 1\n", encoding="utf-8")
+    path = _write(tmp_path / "service.py", "value = 1\n")
     assert not textlint.is_text_path(path)
 
-    path.write_text("#!/usr/bin/env bash\necho ok\n", encoding="utf-8")
+    _write(path, "#!/usr/bin/env bash\necho ok\n")
     assert textlint.is_text_path(path)

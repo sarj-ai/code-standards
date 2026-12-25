@@ -37,6 +37,12 @@ if TYPE_CHECKING:
     from tests.call_contracts import TemporaryDirectoryOptions
 
 
+def _write(path: Path, text: str) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return path
+
+
 @dataclass(slots=True)
 class _CallbackState:
     pull_request_calls: int = 0
@@ -89,15 +95,13 @@ def test_unavailable_process_groups_retain_original_runner(
 def _legacy_eslint_consumer(root: Path, destination: str) -> Path:
     primary = root / destination
     (primary / "src").mkdir(parents=True, exist_ok=True)
-    (root / "package.json").write_text('{"name":"consumer","private":true}\n', encoding="utf-8")
-    (primary / "eslint.strict.mjs").write_text("export default [];\n", encoding="utf-8")
-    (primary / "eslint.config.mjs").write_text(
-        'import strict from "./eslint.strict.mjs";\n\nexport default [...strict];\n', encoding="utf-8"
-    )
-    (primary / "src/index.ts").write_text(_LEGACY_DIRECTIVE, encoding="utf-8")
-    (root / MANIFEST).write_text(
+    _write(root / "package.json", '{"name":"consumer","private":true}\n')
+    _write(primary / "eslint.strict.mjs", "export default [];\n")
+    _write(primary / "eslint.config.mjs", 'import strict from "./eslint.strict.mjs";\n\nexport default [...strict];\n')
+    _write(primary / "src/index.ts", _LEGACY_DIRECTIVE)
+    _write(
+        root / MANIFEST,
         adoption_manifest.Manifest("7.1.0", ("typescript",), ".", destination, hook_manager="none").render(),
-        encoding="utf-8",
     )
     return primary
 
@@ -133,11 +137,11 @@ def test_typescript_migration_admits_only_its_predicted_rewrites_and_deletions(
 
 def test_typescript_migration_is_not_predicted_for_a_disabled_capability(tmp_path: Path) -> None:
     _legacy_eslint_consumer(tmp_path, ".")
-    (tmp_path / MANIFEST).write_text(
+    _write(
+        tmp_path / MANIFEST,
         adoption_manifest.Manifest(
             "7.1.0", (), ".", ".", hook_manager="none", disabled_capabilities=("typescript",)
         ).render(),
-        encoding="utf-8",
     )
 
     assert rollout.expected_typescript_migration(tmp_path, frozenset()) == rollout.TypescriptMigration()
@@ -206,7 +210,7 @@ def test_typescript_migration_validation_follows_a_later_directive_cleanup(tmp_p
 
 
 def test_typescript_migration_admits_a_predicted_deletion_only_once_the_file_is_gone(tmp_path: Path) -> None:
-    (tmp_path / "eslint.strict.mjs").write_text("export default [{ rules: {} }];\n", encoding="utf-8")
+    _write(tmp_path / "eslint.strict.mjs", "export default [{ rules: {} }];\n")
     deletions = frozenset({"eslint.strict.mjs", "eslint.config.mjs"})
 
     assert rollout.validate_typescript_migration(tmp_path, {}, deletions=deletions) == {"eslint.config.mjs"}
@@ -260,7 +264,7 @@ def test_committed_paths_judge_a_converted_ledger_as_a_deletion_and_an_addition(
 
     old, new = "eslint-suppressions.json", "oxlint-suppressions.json"
     git("init", "-b", "main")
-    (tmp_path / old).write_text(json.dumps({f"src/{index}.ts": {"eqeqeq": {"count": 1}} for index in range(20)}))
+    _write(tmp_path / old, json.dumps({f"src/{index}.ts": {"eqeqeq": {"count": 1}} for index in range(20)}))
     git("add", ".")
     git("commit", "-m", "base")
     git("update-ref", "refs/remotes/origin/main", "HEAD")
@@ -291,7 +295,7 @@ def registry_entry(index: int) -> str:
 def registry_path(tmp_path: Path) -> Path:
     path = tmp_path / "registry.toml"
     entries = tuple(registry_entry(index) for index in range(5))
-    path.write_text("schema = 1\n\n" + "\n\n".join(entries) + "\n", encoding="utf-8")
+    _write(path, "schema = 1\n\n" + "\n\n".join(entries) + "\n")
     return path
 
 
@@ -307,14 +311,15 @@ class TestRegistry:
 
     def test_registry_accepts_a_dynamic_fleet_size(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "registry.toml"
-            path.write_text('schema = 1\n[[consumer]]\nname="one"\nrepository="r"\nbranch="main"\nverify=["true"]\n')
+            path = _write(
+                Path(temporary) / "registry.toml",
+                'schema = 1\n[[consumer]]\nname="one"\nrepository="r"\nbranch="main"\nverify=["true"]\n',
+            )
 
             assert len(rollout.load_registry(path)) == 1
 
     def test_registry_rejects_an_empty_fleet(self, tmp_path: Path) -> None:
-        path = tmp_path / "registry.toml"
-        path.write_text("schema = 1\n", encoding="utf-8")
+        path = _write(tmp_path / "registry.toml", "schema = 1\n")
 
         with pytest.raises(rollout.RolloutError, match="at least one"):
             rollout.load_registry(path)
@@ -338,11 +343,10 @@ class TestRegistry:
         ]
 
     def test_registry_carries_explicit_promoted_baseline_rules(self, tmp_path: Path) -> None:
-        path = tmp_path / "registry.toml"
-        path.write_text(
+        path = _write(
+            tmp_path / "registry.toml",
             'schema=1\n[[consumer]]\nname="one"\nrepository="r"\nbranch="main"\nverify=["true"]\n'
             'baseline_rules=["eslint:@sarj/new-rule"]\n',
-            encoding="utf-8",
         )
 
         assert rollout.load_registry(path)[0].baseline_rules == ("eslint:@sarj/new-rule",)
@@ -486,10 +490,7 @@ class TestRegistry:
         project.mkdir()
         config = b'{"blocking":"error"}\n'
         (project / "doctor.config.json").write_bytes(config)
-        (project / "package.json").write_text(
-            '{"devDependencies":{"react-doctor":"0.9.12"}}\n',
-            encoding="utf-8",
-        )
+        _write(project / "package.json", '{"devDependencies":{"react-doctor":"0.9.12"}}\n')
 
         @final
         class Adopted:
@@ -509,24 +510,20 @@ class TestRegistry:
         project.mkdir()
         config = b'{"blocking":"error"}\n'
         (project / "doctor.config.json").write_bytes(config)
-        (project / "package.json").write_text(
-            '{"devDependencies":{"react-doctor":"0.9.12"}}\n',
-            encoding="utf-8",
-        )
-        (tmp_path / adoption_manifest.MANIFEST_NAME).write_text(
+        _write(project / "package.json", '{"devDependencies":{"react-doctor":"0.9.12"}}\n')
+        _write(
+            tmp_path / adoption_manifest.MANIFEST_NAME,
             'schema = 3\nbundle = "7.7.0"\n[dest]\ntypescript = "frontend"\n',
-            encoding="utf-8",
         )
 
         assert rollout.react_doctor_policy_snapshot(tmp_path) == rollout.ReactDoctorPolicy(config, "0.9.12")
 
     def test_registry_carries_a_path_constrained_consumer_baseline_update(self, tmp_path: Path) -> None:
-        path = tmp_path / "registry.toml"
-        path.write_text(
+        path = _write(
+            tmp_path / "registry.toml",
             'schema=1\n[[consumer]]\nname="one"\nrepository="r"\nbranch="main"\nverify=["true"]\n'
             'baseline_paths=["python-standards-baseline.json"]\n'
             'baseline_update=["uv","run","update-baseline"]\n',
-            encoding="utf-8",
         )
 
         consumer = rollout.load_registry(path)[0]
@@ -544,10 +541,9 @@ class TestRegistry:
         ],
     )
     def test_registry_rejects_unpaired_or_unsafe_consumer_baselines(self, tmp_path: Path, fields: str) -> None:
-        path = tmp_path / "registry.toml"
-        path.write_text(
+        path = _write(
+            tmp_path / "registry.toml",
             f'schema=1\n[[consumer]]\nname="one"\nrepository="r"\nbranch="main"\nverify=["true"]\n{fields}\n',
-            encoding="utf-8",
         )
 
         with pytest.raises(rollout.RolloutError, match="baseline"):
@@ -671,9 +667,7 @@ def native_pin_repository(tmp_path: Path, request: pytest.FixtureRequest) -> Nat
 
 def _commit_native_pin_source(tmp_path: Path, relative: str, contents: str) -> NativePinRepository:
     repo = tmp_path / "native-pins"
-    source = repo / relative
-    source.parent.mkdir(parents=True)
-    source.write_text(contents, encoding="utf-8")
+    source = _write(repo / relative, contents)
     source.chmod(0o644)
     runner = rollout.SubprocessRunner()
     for command in (
@@ -902,7 +896,7 @@ def test_action_pins_are_updated_before_rollout_permissions_are_planned(
     updates = adoption_doctor.plan_version_pin_updates(native_pin_repository.repo, {"code-standards": "1.2.4"})
     assert len(updates) == 1
     assert updates[0].path == native_pin_repository.source
-    native_pin_repository.source.write_text(updates[0].contents)
+    _write(native_pin_repository.source, updates[0].contents)
     assert native_pin_repository.source.read_bytes() == original.replace(b"1.2.3", b"1.2.4")
     changed = rollout.changed_paths(native_pin_repository.repo, native_pin_repository.runner)
     expected = rollout.native_bootstrap_rewrites(
@@ -957,14 +951,14 @@ def test_rollout_allows_only_the_updated_package_pin_in_legacy_composite_actions
     updates = adoption_doctor.plan_version_pin_updates(fixture.repo, {"code-standards": "9.242.1"})
     updated = original.replace("code-standards==9.239.2", "code-standards==9.242.1")
     assert [(update.path, update.contents) for update in updates] == [(fixture.source, updated)]
-    fixture.source.write_text(updated, encoding="utf-8")
+    _write(fixture.source, updated)
 
     changed = rollout.changed_paths(fixture.repo, fixture.runner)
     expected = rollout.native_bootstrap_rewrites(fixture.repo, fixture.base, changed, fixture.runner, version="9.242.1")
     allowed = _succeeded(rollout.validate_rollout_native_pins(fixture.repo, expected, fixture.runner))
     rollout.reject_unsafe_diff(changed, allowed_source_paths=allowed)
 
-    fixture.source.write_text(updated.replace("aqua:hadolint/hadolint@2.15.1", "aqua:hadolint/hadolint@2.15.2"))
+    _write(fixture.source, updated.replace("aqua:hadolint/hadolint@2.15.1", "aqua:hadolint/hadolint@2.15.2"))
     assert "canonical native bootstrap" in _failed(
         rollout.validate_rollout_native_pins(fixture.repo, expected, fixture.runner)
     )
@@ -986,7 +980,7 @@ def test_rollout_allows_only_the_updated_package_pin_in_legacy_composite_actions
 def test_unproven_action_commands_remain_protected(
     native_pin_repository: NativePinRepository, before: str, after: str
 ) -> None:
-    native_pin_repository.source.write_text(native_pin_repository.source.read_text().replace(before, after))
+    _write(native_pin_repository.source, native_pin_repository.source.read_text().replace(before, after))
     native_pin_repository.runner.run(("git", "add", "."), cwd=native_pin_repository.repo)
     native_pin_repository.runner.run(("git", "commit", "-m", "different action"), cwd=native_pin_repository.repo)
     base = rollout.stdout(
@@ -1010,7 +1004,7 @@ def test_aliased_action_step_rewrites_each_literal_only_once(native_pin_reposito
         native_pin_repository.source.read_text().replace("- shell: bash", "- &bootstrap\n      shell: bash")
         + "    - *bootstrap\n"
     )
-    native_pin_repository.source.write_text(original)
+    _write(native_pin_repository.source, original)
     native_pin_repository.runner.run(("git", "add", "."), cwd=native_pin_repository.repo)
     native_pin_repository.runner.run(("git", "commit", "-m", "shared action step"), cwd=native_pin_repository.repo)
     base = rollout.stdout(
@@ -1066,12 +1060,12 @@ def test_canonical_typescript_companions_can_roll_out_without_changing_local_con
 ) -> None:
     project = tmp_path / typescript_dest
     project.mkdir(parents=True, exist_ok=True)
-    (tmp_path / MANIFEST).write_text(
+    _write(
+        tmp_path / MANIFEST,
         f'schema = 4\nbundle = "8.190.0"\nrule_profile = "all"\n[dest]\ntypescript = "{typescript_dest}"\n',
-        encoding="utf-8",
     )
-    (project / "package.json").write_text('{"name":"consumer","private":true}\n', encoding="utf-8")
-    (project / "eslint.strict.mjs").write_text("", encoding="utf-8")
+    _write(project / "package.json", '{"name":"consumer","private":true}\n')
+    _write(project / "eslint.strict.mjs", "")
     local = project / ".syncpackrc.ts"
     original = b'import strict from "./syncpack.strict.mts";\nexport default { ...strict, versionGroups: [] };\n'
     local.write_bytes(original)
@@ -1133,12 +1127,10 @@ class TestSafety:
             "packages/commonjs/eslint.config.cts",
         )
         for relative in nested_configs:
-            config = tmp_path / relative
-            config.parent.mkdir(parents=True, exist_ok=True)
-            config.write_text("export default [];\n", encoding="utf-8")
-        (tmp_path / MANIFEST).write_text(
+            _write(tmp_path / relative, "export default [];\n")
+        _write(
+            tmp_path / MANIFEST,
             'schema = 4\nbundle = "7.1.0"\n\n[dest]\npython = "backend"\ntypescript = "typescript"\n',
-            encoding="utf-8",
         )
         allowed = rollout.managed_rollout_paths(tmp_path, frozenset())
 
@@ -1153,14 +1145,9 @@ class TestSafety:
             rollout.reject_unsafe_diff((MANIFEST, arbitrary_config), allowed_paths=allowed)
 
     def test_managed_paths_allow_only_the_selected_root_lefthook_config(self, tmp_path: Path) -> None:
-        (tmp_path / MANIFEST).write_text(
-            'schema = 4\nbundle = "7.9.5"\n\n[hooks]\nmanager = "lefthook"\n',
-            encoding="utf-8",
-        )
-        (tmp_path / "lefthook.yml").write_text("pre-commit: {}\n", encoding="utf-8")
-        nested = tmp_path / "nested" / "lefthook.yml"
-        nested.parent.mkdir()
-        nested.write_text("pre-commit: {}\n", encoding="utf-8")
+        _write(tmp_path / MANIFEST, 'schema = 4\nbundle = "7.9.5"\n\n[hooks]\nmanager = "lefthook"\n')
+        _write(tmp_path / "lefthook.yml", "pre-commit: {}\n")
+        _write(tmp_path / "nested" / "lefthook.yml", "pre-commit: {}\n")
 
         allowed = rollout.managed_rollout_paths(tmp_path, frozenset())
 
@@ -1245,14 +1232,14 @@ class TestCanonicalCommitPolicyWorkflow:
         workflow = tmp_path / relative
         workflow.parent.mkdir(parents=True)
         canonical = adoption_scaffold.commit_policy_github_workflow()
-        workflow.write_text(canonical, encoding="utf-8")
+        _write(workflow, canonical)
 
         allowed = rollout.canonical_commit_policy_workflow_paths(tmp_path, (MANIFEST, relative))
         assert allowed == frozenset({relative})
         rollout.reject_unsafe_diff((MANIFEST, relative), allowed_workflow_paths=allowed)
         assert rollout.canonical_commit_policy_workflow_paths(tmp_path, (MANIFEST,)) == frozenset()
 
-        workflow.write_text(canonical.replace("contents: read", "contents: write"), encoding="utf-8")
+        _write(workflow, canonical.replace("contents: read", "contents: write"))
         assert rollout.canonical_commit_policy_workflow_paths(tmp_path, (MANIFEST, relative)) == frozenset()
         with pytest.raises(rollout.RolloutError, match="protected paths"):
             rollout.reject_unsafe_diff(
@@ -1261,38 +1248,26 @@ class TestCanonicalCommitPolicyWorkflow:
             )
 
     def test_workflow_on_the_configured_runner_is_canonical(self, tmp_path: Path) -> None:
-        (tmp_path / MANIFEST).write_text(
-            'schema = 4\nbundle = "1.2.3"\n[ci]\nrunner = "blacksmith-2vcpu-ubuntu-2404"\n',
-            encoding="utf-8",
-        )
+        _write(tmp_path / MANIFEST, 'schema = 4\nbundle = "1.2.3"\n[ci]\nrunner = "blacksmith-2vcpu-ubuntu-2404"\n')
         relative = rollout.COMMIT_POLICY_WORKFLOW_PATH
-        workflow = tmp_path / relative
-        workflow.parent.mkdir(parents=True)
-
-        workflow.write_text(
-            adoption_scaffold.commit_policy_github_workflow("blacksmith-2vcpu-ubuntu-2404"), encoding="utf-8"
+        workflow = _write(
+            tmp_path / relative, adoption_scaffold.commit_policy_github_workflow("blacksmith-2vcpu-ubuntu-2404")
         )
         assert rollout.canonical_commit_policy_workflow_paths(tmp_path, (MANIFEST, relative)) == frozenset({relative})
 
-        workflow.write_text(adoption_scaffold.commit_policy_github_workflow(), encoding="utf-8")
+        _write(workflow, adoption_scaffold.commit_policy_github_workflow())
         assert rollout.canonical_commit_policy_workflow_paths(tmp_path, (MANIFEST, relative)) == frozenset()
 
     def test_workflow_under_an_unreadable_runner_is_not_canonical(self, tmp_path: Path) -> None:
-        (tmp_path / MANIFEST).write_text(
-            'schema = 4\nbundle = "1.2.3"\n[ci]\nrunner = "ubuntu-latest\\nfoo: bar"\n', encoding="utf-8"
-        )
+        _write(tmp_path / MANIFEST, 'schema = 4\nbundle = "1.2.3"\n[ci]\nrunner = "ubuntu-latest\\nfoo: bar"\n')
         relative = rollout.COMMIT_POLICY_WORKFLOW_PATH
-        workflow = tmp_path / relative
-        workflow.parent.mkdir(parents=True)
-        workflow.write_text(adoption_scaffold.commit_policy_github_workflow(), encoding="utf-8")
+        _write(tmp_path / relative, adoption_scaffold.commit_policy_github_workflow())
 
         assert rollout.canonical_commit_policy_workflow_paths(tmp_path, (MANIFEST, relative)) == frozenset()
 
     def test_noncanonical_pin_is_not_prevalidated(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         relative = rollout.COMMIT_POLICY_WORKFLOW_PATH
-        workflow = tmp_path / relative
-        workflow.parent.mkdir(parents=True)
-        workflow.write_text("custom: true\n", encoding="utf-8")
+        workflow = _write(tmp_path / relative, "custom: true\n")
 
         def planned_pin_updates(_repo: Path) -> tuple[adoption_doctor.VersionPinUpdate, ...]:
             return (adoption_doctor.VersionPinUpdate(workflow, "new", ()),)
@@ -1856,9 +1831,9 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
             f"uv run --no-config --no-project --python {launcher.TOOL_PYTHON} "
             "--with code-standards==5.8.0 python -m sarj_standards.libs.adoption.native_bootstrap\n"
         )
-        (repo / "bootstrap.sh").write_text(original_native)
-        manifest.write_text('schema = 3\nbundle = "5.8.0"\n', encoding="utf-8")
-        eslint.write_text("export default [];\n", encoding="utf-8")
+        _write(repo / "bootstrap.sh", original_native)
+        _write(manifest, 'schema = 3\nbundle = "5.8.0"\n')
+        _write(eslint, "export default [];\n")
         (repo / "guard.py").write_bytes(
             (Path(__file__).parents[1] / "fixtures" / "retirement" / "guard.py.txt").read_bytes()
         )
@@ -1971,8 +1946,8 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
                 if "uvx" in rendered and rendered[-1] == "--version":
                     return subprocess.CompletedProcess(rendered, 0, "code-standards 5.8.1", "")
                 if "update" in rendered:
-                    manifest.write_text('schema = 4\nbundle = "5.8.1"\n', encoding="utf-8")
-                    (repo / "bootstrap.sh").write_text(original_native.replace("5.8.0", "5.8.1"))
+                    _write(manifest, 'schema = 4\nbundle = "5.8.1"\n')
+                    _write(repo / "bootstrap.sh", original_native.replace("5.8.0", "5.8.1"))
                     for relative, contents in retired_expected.items():
                         (repo / relative).write_bytes(contents)
                     return subprocess.CompletedProcess(rendered, 0, "", "")
@@ -1990,7 +1965,7 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
                     ).stdout
                     assert not dirty, "verification hooks must run against a clean candidate commit"
                     if self.verification_runs in dirty_runs:
-                        eslint.write_text(f'export default ["generated-{self.verification_runs}"];\n', encoding="utf-8")
+                        _write(eslint, f'export default ["generated-{self.verification_runs}"];\n')
                     returncode = returncodes[self.verification_runs - 1]
                     return subprocess.CompletedProcess(rendered, returncode, "verification result", "")
                 return subprocess.run(
@@ -2369,8 +2344,8 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         assert not any(command[:3] == ("git", "switch", "-C") for command in runner.commands)
 
     def test_provisions_mise_and_isolated_corepack_shims(self, tmp_path: Path) -> None:
-        (tmp_path / ".mise.toml").write_text('[tools]\nnode = "24"\n', encoding="utf-8")
-        (tmp_path / "package.json").write_text('{"packageManager":"pnpm@10.0.0"}\n', encoding="utf-8")
+        _write(tmp_path / ".mise.toml", '[tools]\nnode = "24"\n')
+        _write(tmp_path / "package.json", '{"packageManager":"pnpm@10.0.0"}\n')
         shim_directory = tmp_path / "outside" / "bin"
         runner = FakeRunner([(0, "mise installed"), (0, "corepack enabled")])
 
@@ -2386,7 +2361,7 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
         assert environment["MISE_TRUSTED_CONFIG_PATHS"] == str(tmp_path.resolve())
 
     def test_corepack_shims_do_not_modify_the_global_node_installation(self, tmp_path: Path) -> None:
-        (tmp_path / "package.json").write_text('{"packageManager":"yarn@4.9.2"}\n', encoding="utf-8")
+        _write(tmp_path / "package.json", '{"packageManager":"yarn@4.9.2"}\n')
         shim_directory = tmp_path / "isolated-bin"
         runner = FakeRunner([(0, "")])
 
@@ -2401,8 +2376,8 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
     @pytest.mark.parametrize("trigger", ["on", '"on"'])
     def test_provisions_exact_tools_declared_by_consumer_workflows(self, tmp_path: Path, trigger: str) -> None:
         workflows = tmp_path / ".github/workflows"
-        workflows.mkdir(parents=True)
-        (workflows / "terraform.yml").write_text(
+        _write(
+            workflows / "terraform.yml",
             f"""name: Terraform
 {trigger}: push
 jobs:
@@ -2412,7 +2387,6 @@ jobs:
         with:
           terraform_version: 1.14.7
 """,
-            encoding="utf-8",
         )
         runner = FakeRunner([(0, "installed")])
 
@@ -2432,11 +2406,11 @@ jobs:
         workflows = tmp_path / ".github/workflows"
         workflows.mkdir(parents=True)
         for name, version in (("one.yml", "1.14.7"), ("two.yml", "1.13.5")):
-            (workflows / name).write_text(
+            _write(
+                workflows / name,
                 "on: push\njobs:\n  lint:\n    steps:\n"
                 "      - uses: hashicorp/setup-terraform@0123456789012345678901234567890123456789\n"
                 f"        with:\n          terraform_version: {version}\n",
-                encoding="utf-8",
             )
 
         with pytest.raises(rollout.RolloutError, match="conflicting terraform versions"):
@@ -2453,11 +2427,10 @@ jobs:
 
     def test_provisions_consumer_declared_uv_on_path_for_nested_verification(self, tmp_path: Path) -> None:
         backend = tmp_path / "backend"
-        backend.mkdir()
-        (backend / "uv.toml").write_text('required-version = "==0.11.32"\n', encoding="utf-8")
-        (tmp_path / ".sarj-standards.toml").write_text(
+        _write(backend / "uv.toml", 'required-version = "==0.11.32"\n')
+        _write(
+            tmp_path / ".sarj-standards.toml",
             'schema = 4\nbundle = "6.0.4"\n\n[dest]\npython = "backend"\ntypescript = "."\n',
-            encoding="utf-8",
         )
         shim_directory = tmp_path / "outside" / "bin"
         runner = FakeRunner([(0, "installed")])
@@ -2482,11 +2455,10 @@ jobs:
 
     def test_declared_uv_provision_failure_is_actionable(self, tmp_path: Path) -> None:
         backend = tmp_path / "backend"
-        backend.mkdir()
-        (backend / "uv.toml").write_text('required-version = "==0.11.32"\n', encoding="utf-8")
-        (tmp_path / ".sarj-standards.toml").write_text(
+        _write(backend / "uv.toml", 'required-version = "==0.11.32"\n')
+        _write(
+            tmp_path / ".sarj-standards.toml",
             'schema = 4\nbundle = "6.0.4"\n\n[dest]\npython = "backend"\ntypescript = "."\n',
-            encoding="utf-8",
         )
         runner = FakeRunner([(7, "registry unavailable")])
 
@@ -2495,12 +2467,11 @@ jobs:
 
     def test_runs_declared_consumer_bootstrap_in_order(self, tmp_path: Path) -> None:
         backend = tmp_path / "backend"
-        backend.mkdir()
-        (backend / "uv.lock").write_text("version = 1\n", encoding="utf-8")
-        (tmp_path / ".sarj-standards.toml").write_text(
+        _write(backend / "uv.lock", "version = 1\n")
+        _write(
+            tmp_path / ".sarj-standards.toml",
             'schema = 4\nbundle = "5.16.5"\n\n[dest]\npython = "backend"\ntypescript = "."\n\n[ci]\n'
             'bootstrap = ["npm --prefix frontend run generate:api", "npm --prefix frontend run typegen"]\n',
-            encoding="utf-8",
         )
         runner = FakeRunner([(0, "synced"), (0, "generated"), (0, "typed")])
 
@@ -2545,12 +2516,11 @@ jobs:
 
     def test_stops_consumer_bootstrap_when_locked_python_install_fails(self, tmp_path: Path) -> None:
         backend = tmp_path / "backend"
-        backend.mkdir()
-        (backend / "uv.lock").write_text("version = 1\n", encoding="utf-8")
-        (tmp_path / ".sarj-standards.toml").write_text(
+        _write(backend / "uv.lock", "version = 1\n")
+        _write(
+            tmp_path / ".sarj-standards.toml",
             'schema = 4\nbundle = "5.16.5"\n\n[dest]\npython = "backend"\ntypescript = "."\n\n'
             '[ci]\nbootstrap = ["generate"]\n',
-            encoding="utf-8",
         )
         runner = FakeRunner([(7, "sync failed")])
 
@@ -2562,12 +2532,11 @@ jobs:
 
     def test_consumer_bootstrap_honors_the_python_projects_uv_version(self, tmp_path: Path) -> None:
         backend = tmp_path / "backend"
-        backend.mkdir()
-        (backend / "uv.lock").write_text("version = 1\n", encoding="utf-8")
-        (backend / "uv.toml").write_text('required-version = "==0.11.32"\n', encoding="utf-8")
-        (tmp_path / ".sarj-standards.toml").write_text(
+        _write(backend / "uv.lock", "version = 1\n")
+        _write(backend / "uv.toml", 'required-version = "==0.11.32"\n')
+        _write(
+            tmp_path / ".sarj-standards.toml",
             'schema = 4\nbundle = "6.0.2"\n\n[dest]\npython = "backend"\ntypescript = "."\n',
-            encoding="utf-8",
         )
         runner = FakeRunner([(0, "synced")])
 
@@ -2590,9 +2559,9 @@ jobs:
         ]
 
     def test_stops_consumer_bootstrap_at_first_failure(self, tmp_path: Path) -> None:
-        (tmp_path / ".sarj-standards.toml").write_text(
+        _write(
+            tmp_path / ".sarj-standards.toml",
             'schema = 4\nbundle = "5.16.5"\n\n[ci]\nbootstrap = ["first", "second"]\n',
-            encoding="utf-8",
         )
         runner = FakeRunner([(9, "failed")])
 
@@ -2607,20 +2576,17 @@ jobs:
         self, tmp_path: Path, *, primary_at_root: bool
     ) -> None:
         primary = tmp_path if primary_at_root else tmp_path / "typescript" / "dashboard"
-        primary.mkdir(parents=True, exist_ok=True)
-        (primary / "package.json").write_text('{"packageManager":"pnpm@11.20.0"}\n', encoding="utf-8")
-        (primary / "pnpm-lock.yaml").write_text("lockfileVersion: '9.0'\n", encoding="utf-8")
+        _write(primary / "package.json", '{"packageManager":"pnpm@11.20.0"}\n')
+        _write(primary / "pnpm-lock.yaml", "lockfileVersion: '9.0'\n")
         (primary / "node_modules").mkdir()
         secondary = tmp_path / "secondary-app" / "web"
-        secondary.mkdir(parents=True)
-        (secondary / "package-lock.json").write_text("{}\n", encoding="utf-8")
+        _write(secondary / "package-lock.json", "{}\n")
         fixture = tmp_path / "tests" / "fixture"
-        fixture.mkdir(parents=True)
-        (fixture / "package-lock.json").write_text("{}\n", encoding="utf-8")
-        (tmp_path / ".sarj-standards.toml").write_text(
+        _write(fixture / "package-lock.json", "{}\n")
+        _write(
+            tmp_path / ".sarj-standards.toml",
             'schema = 4\nbundle = "6.1.7"\n\n[dest]\npython = "."\n'
             f'typescript = "{primary.relative_to(tmp_path).as_posix()}"\n',
-            encoding="utf-8",
         )
         runner = FakeRunner([(0, "installed")])
 
@@ -2645,20 +2611,19 @@ jobs:
     def test_primary_workspace_members_keep_their_existing_dependency_owner(
         self, tmp_path: Path, workspace_metadata: str
     ) -> None:
-        package = tmp_path / "package.json"
-        package.write_text('{"packageManager":"npm@12.2.1","workspaces":["app"]}\n', encoding="utf-8")
-        (tmp_path / "package-lock.json").write_text("{}\n", encoding="utf-8")
+        package = _write(tmp_path / "package.json", '{"packageManager":"npm@12.2.1","workspaces":["app"]}\n')
+        _write(tmp_path / "package-lock.json", "{}\n")
         if workspace_metadata == "pnpm":
-            package.write_text('{"packageManager":"pnpm@12.10.1"}\n', encoding="utf-8")
-            (tmp_path / "pnpm-workspace.yaml").write_text("packages:\n  - app\n", encoding="utf-8")
+            _write(package, '{"packageManager":"pnpm@12.10.1"}\n')
+            _write(tmp_path / "pnpm-workspace.yaml", "packages:\n  - app\n")
         elif workspace_metadata == "malformed":
-            package.write_text("{", encoding="utf-8")
+            _write(package, "{")
         (tmp_path / "node_modules").mkdir()
         member = tmp_path / "app"
-        member.mkdir()
-        (member / "package-lock.json").write_text("{}\n", encoding="utf-8")
-        (tmp_path / ".sarj-standards.toml").write_text(
-            'schema = 4\nbundle = "6.1.7"\n\n[dest]\npython = "."\ntypescript = "."\n', encoding="utf-8"
+        _write(member / "package-lock.json", "{}\n")
+        _write(
+            tmp_path / ".sarj-standards.toml",
+            'schema = 4\nbundle = "6.1.7"\n\n[dest]\npython = "."\ntypescript = "."\n',
         )
         runner = FakeRunner([])
 
@@ -2671,15 +2636,15 @@ jobs:
     def test_installs_an_empty_primary_javascript_root_before_bootstrap(
         self, tmp_path: Path, *, installed: bool
     ) -> None:
-        (tmp_path / "package.json").write_text('{"packageManager":"yarn@4.18.1"}\n', encoding="utf-8")
-        (tmp_path / "yarn.lock").write_text("__metadata:\n  version: 8\n", encoding="utf-8")
-        (tmp_path / ".yarnrc.yml").write_text("nodeLinker: node-modules\n", encoding="utf-8")
+        _write(tmp_path / "package.json", '{"packageManager":"yarn@4.18.1"}\n')
+        _write(tmp_path / "yarn.lock", "__metadata:\n  version: 8\n")
+        _write(tmp_path / ".yarnrc.yml", "nodeLinker: node-modules\n")
         if installed:
             (tmp_path / "node_modules").mkdir()
-        (tmp_path / ".sarj-standards.toml").write_text(
+        _write(
+            tmp_path / ".sarj-standards.toml",
             'schema = 4\nbundle = "9.2.3"\n\n[dest]\npython = "."\ntypescript = "."\n\n'
             '[ci]\nbootstrap = ["yarn build:dependencies"]\n',
-            encoding="utf-8",
         )
         runner = FakeRunner([(0, "installed"), (0, "built")])
 
@@ -2694,12 +2659,11 @@ jobs:
         primary = tmp_path / "typescript"
         primary.mkdir()
         secondary = tmp_path / "web"
-        secondary.mkdir()
-        (secondary / "package-lock.json").write_text("{}\n", encoding="utf-8")
-        (tmp_path / ".sarj-standards.toml").write_text(
+        _write(secondary / "package-lock.json", "{}\n")
+        _write(
+            tmp_path / ".sarj-standards.toml",
             'schema = 4\nbundle = "6.1.7"\n\n[dest]\npython = "."\ntypescript = "typescript"\n\n'
             '[ci]\nbootstrap = ["must-not-run"]\n',
-            encoding="utf-8",
         )
         runner = FakeRunner([(8, "npm failed")])
 
@@ -2868,16 +2832,12 @@ def test_consumer_body_policy_is_optional_for_unconfigured_repositories(
     configuration: str | None,
 ) -> None:
     if configuration is not None:
-        policy = tmp_path / ".repo-standards/repository.toml"
-        policy.parent.mkdir()
-        policy.write_text(configuration)
+        _write(tmp_path / ".repo-standards/repository.toml", configuration)
     assert rollout.rollout_body_sections(tmp_path) == Success(())
 
 
 def test_consumer_body_policy_rejects_malformed_configuration(tmp_path: Path) -> None:
-    policy = tmp_path / ".repo-standards/repository.toml"
-    policy.parent.mkdir()
-    policy.write_text("[invalid")
+    _write(tmp_path / ".repo-standards/repository.toml", "[invalid")
 
     assert "body policy" in _failed(rollout.rollout_body_sections(tmp_path))
 
@@ -2895,14 +2855,13 @@ def test_consumer_body_policy_refuses_to_publish_missing_sections() -> None:
 
 
 def write_consumer_body_policy(repo: Path, sections: tuple[str, ...]) -> None:
-    policy = repo / ".repo-standards/repository.toml"
-    policy.parent.mkdir()
-    policy.write_text(
+    _write(
+        repo / ".repo-standards/repository.toml",
         'repository_id = "fixture"\ncomponents = []\n'
         '[pull_request.commit_history]\nadvisory_base_ref = "main"\n'
         "[pull_request.review_policy]\nzero_review_below_counted_lines = 50\n"
         'two_reviews_above_counted_lines = 500\nmigration_roots = []\nrequired_checks = ["check"]\n'
-        f"required_body_sections = {json.dumps(sections)}\n"
+        f"required_body_sections = {json.dumps(sections)}\n",
     )
 
 
