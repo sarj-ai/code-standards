@@ -2374,6 +2374,14 @@
       "outcome": "Promote the default to ERROR under the explicitly requested strict policy. Require a scoped patch or declared callback seam for source-resolved methods in tests; preserve intentional interception with an exact exception. Preserve reasoned exact exceptions; no autofix."
     },
     {
+      "task": "rule-audit/python/no-trailing-bare-return",
+      "family": "python",
+      "ruleId": "no-trailing-bare-return",
+      "state": "pending",
+      "evidence": "Run on every Python file of three consumer repositories (7,040 files) and this repository (1,990 files): 12 findings (0, 10 and 2; 0 here), all read: each is a bare return that ends the last try body, except handler or with block of a function that returns no value, with only handlers or nothing after it. None wrong. Every finding has a safe fix; applied to all 12, a second run reports nothing, and each fix deletes one line. Compiled before and after, the four files give the same instructions and constants in 11 of 12 places; the twelfth, a return in an async with block, differs only in how the block's exit is laid out. An independent scanner that looks one block deep lists 8 of the 12 and nothing else; the other 4 are in functions it skips by name or two blocks deep.",
+      "outcome": "Introduce at WARNING with a safe autofix. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/no-trailing-numeric-unit-assignment-comment",
       "family": "python",
       "ruleId": "no-trailing-numeric-unit-assignment-comment",
