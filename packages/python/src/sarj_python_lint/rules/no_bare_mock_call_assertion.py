@@ -45,6 +45,7 @@ _ARGUMENT_READS: Final = frozenset(
         "method_calls",
     }
 )
+_PARENT_READS: Final = frozenset({"mock_calls", "method_calls"})
 _PATH: Final = "tests/test_mailer.py"
 _BARE: Final = """\
 from unittest.mock import Mock
@@ -70,7 +71,8 @@ class NoBareMockCallAssertion(Rule):
         summary="Assert the arguments of a mocked call, not only that the call happened.",
         rationale=(
             "`mock.assert_called_once()` passes whatever the code under test passed to the mock, so a call with the "
-            "wrong recipient, id or payload goes unnoticed. The call's arguments are the behaviour the test observes."
+            "wrong recipient, id or payload goes unnoticed. The call's arguments are the behaviour the test observes. "
+            "For a callee without parameters the `_with()` form still fails on an unexpected argument."
         ),
         remediation=(
             "Use `assert_called_once_with(...)` or `assert_awaited_once_with(...)` with the expected arguments "
@@ -82,13 +84,18 @@ class NoBareMockCallAssertion(Rule):
             (
                 "Reports argument-free `assert_called()`, `assert_called_once()`, `assert_awaited()` and "
                 "`assert_awaited_once()` statements in test paths. The receiver is not proven to be a "
-                "`unittest.mock` object; these method names are treated as its interface."
+                "`unittest.mock` object; these method names are treated as its interface, except in a module that "
+                "implements a function with one of these names (a hand-written recorder; a protocol stub does not count). The callee's signature is not "
+                "read, so a call that takes no arguments is reported too. Statements under `pytest.raises(...)` and "
+                "assertions inside a lambda are not reported."
             ),
             (
                 "Stays silent when the same function reads the arguments of the same receiver expression through an "
                 "`assert_*_with`, `assert_any_*`, `assert_has_*` call or `call_args`, `call_args_list`, `await_args`, "
-                "`await_args_list`, `mock_calls` or `method_calls`. A check made through an alias of the mock, in a "
-                "helper or in another function is not followed, and `call_count` comparisons are not reported."
+                "`await_args_list`, `mock_calls` or `method_calls`, or reads `mock_calls` / `method_calls` of a parent "
+                "of the receiver. A check made through an alias of the mock, in a helper or in another function is "
+                "not followed, a read before `reset_mock()` still counts, a nested function's parameter of the same "
+                "name is not told apart, and `call_count` comparisons are not reported."
             ),
         ),
         examples={
@@ -122,12 +129,7 @@ class NoBareMockCallAssertion(Rule):
 
     @override
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
-        if (
-            ("assert_called" not in context.symbol_source and "assert_awaited" not in context.symbol_source)
-            or not is_test_path(context.path)
-            or context.generated
-            or context.tree is None
-        ):
+        if context.tree is None or not _may_hold_mock_assertions(context) or _implements_a_recorder(context):
             return []
         checked: dict[_Function, frozenset[str]] = {}
         diagnostics: list[Diagnostic] = []
@@ -139,11 +141,11 @@ class NoBareMockCallAssertion(Rule):
                     pass
                 case _:
                     continue
-            if (function := _outermost_function(statement, context)) is None:
+            if (function := _outermost_function(statement, context)) is None or _expects_failure(statement, context):
                 continue
             if function not in checked:
                 checked[function] = _receivers_with_argument_reads(function)
-            if ast.dump(receiver) in checked[function]:
+            if ast.dump(receiver) in checked[function] or _parent_calls_read(receiver, function):
                 continue
             diagnostics.append(
                 Diagnostic(
@@ -152,13 +154,36 @@ class NoBareMockCallAssertion(Rule):
                     col=statement.col_offset + 1,
                     code=self.code,
                     message=(
-                        f"`{attr}()` accepts any arguments; assert them with `{_WITH_ARGUMENTS[attr]}(...)` "
-                        "or compare the recorded call in this test"
+                        f"`{attr}()` passes for any arguments of the call; assert them with "
+                        f"`{_WITH_ARGUMENTS[attr]}(...)` or compare the recorded call in this test"
                     ),
                     severity=Severity.WARNING,
                 )
             )
         return diagnostics
+
+
+def _may_hold_mock_assertions(context: PythonFileContext) -> bool:
+    return (
+        ("assert_called" in context.symbol_source or "assert_awaited" in context.symbol_source)
+        and is_test_path(context.path)
+        and not context.generated
+    )
+
+
+def _implements_a_recorder(context: PythonFileContext) -> bool:
+    return any(
+        function.name in _WITH_ARGUMENTS and not _is_stub(function)
+        for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
+    )
+
+
+def _is_stub(function: _Function) -> bool:
+    return all(
+        isinstance(statement, ast.Pass)
+        or (isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Constant))
+        for statement in function.body
+    )
 
 
 def _outermost_function(node: ast.AST, context: PythonFileContext) -> _Function | None:
@@ -175,5 +200,39 @@ def _receivers_with_argument_reads(function: _Function) -> frozenset[str]:
     return frozenset(
         ast.dump(node.value)
         for node in walk_ast(function)
-        if isinstance(node, ast.Attribute) and node.attr in _ARGUMENT_READS
+        if isinstance(node, ast.Attribute) and node.attr in _ARGUMENT_READS and isinstance(node.ctx, ast.Load)
     )
+
+
+def _parent_calls_read(receiver: ast.expr, function: _Function) -> bool:
+    parents: set[str] = set()
+    current = receiver
+    while isinstance(current, ast.Attribute):
+        current = current.value
+        parents.add(ast.dump(current))
+    return any(
+        isinstance(node, ast.Attribute)
+        and node.attr in _PARENT_READS
+        and isinstance(node.ctx, ast.Load)
+        and ast.dump(node.value) in parents
+        for node in walk_ast(function)
+    )
+
+
+def _expects_failure(statement: ast.Expr, context: PythonFileContext) -> bool:
+    current = context.parents.get(statement)
+    while current is not None:
+        if isinstance(current, ast.With | ast.AsyncWith) and any(
+            isinstance(item.context_expr, ast.Call)
+            and isinstance(item.context_expr.func, ast.Attribute | ast.Name)
+            and (
+                item.context_expr.func.attr
+                if isinstance(item.context_expr.func, ast.Attribute)
+                else item.context_expr.func.id
+            )
+            in {"raises", "assertRaises"}
+            for item in current.items
+        ):
+            return True
+        current = context.parents.get(current)
+    return False

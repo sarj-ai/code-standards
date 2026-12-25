@@ -22602,7 +22602,7 @@
       "optionsSchemaSource": null
     },
     "python:no-bare-mock-call-assertion": {
-      "sourceSha256": "78047611819b6365caa626f81b8a60dcb3e3b33f0b41eab7b99bad0403e9813b",
+      "sourceSha256": "5d0436b40409ce58ebd401a809e6f18bc35362663755adf3b302edf88b659dcd",
       "examples": [
         {
           "expectedCount": 0,
