@@ -60,6 +60,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-bare-mock-call-assertion"),
+        module="sarj_python_lint.rules.no_bare_mock_call_assertion",
+        class_name="NoBareMockCallAssertion",
+        code="SARJ811",
+        description="Assert the arguments of a mocked call, not only that the call happened.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("pytest-large-table-as-cases"),
         module="sarj_python_lint.rules.pytest_large_table_as_cases",
         class_name="PytestLargeTableAsCases",

@@ -560,5 +560,6 @@
   "SARJ807": "no-unused-private-default",
   "SARJ808": "no-single-arm-class-match",
   "SARJ809": "no-single-class-wildcard-match",
-  "SARJ810": "no-hand-run-coroutine-test"
+  "SARJ810": "no-hand-run-coroutine-test",
+  "SARJ811": "no-bare-mock-call-assertion"
 }

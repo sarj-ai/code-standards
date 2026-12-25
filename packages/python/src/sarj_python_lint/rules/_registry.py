@@ -36,6 +36,7 @@ from sarj_python_lint.rules.no_analytical_aggregation_in_postgres_store import (
 )
 from sarj_python_lint.rules.no_any_mapping_types import NoAnyMappingTypes
 from sarj_python_lint.rules.no_async_function_cache import NoAsyncFunctionCache
+from sarj_python_lint.rules.no_bare_mock_call_assertion import NoBareMockCallAssertion
 from sarj_python_lint.rules.no_base_http_middleware import NoBaseHttpMiddleware
 from sarj_python_lint.rules.no_before_validator_input_mutation import NoBeforeValidatorInputMutation
 from sarj_python_lint.rules.no_blanket_suppression import NoBlanketSuppression
@@ -489,6 +490,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoSingleArmClassMatch.id: NoSingleArmClassMatch,
         NoSingleClassWildcardMatch.id: NoSingleClassWildcardMatch,
         NoHandRunCoroutineTest.id: NoHandRunCoroutineTest,
+        NoBareMockCallAssertion.id: NoBareMockCallAssertion,
         PytestLargeTableAsCases.id: PytestLargeTableAsCases,
         NoAppImportPerTestCase.id: NoAppImportPerTestCase,
         PreferContextvarTokenWith.id: PreferContextvarTokenWith,

@@ -899,6 +899,14 @@
       "outcome": "Introduce at WARNING with a safe autofix that deletes the decorator line. Evaluate error promotion after consumers are clean."
     },
     {
+      "task": "rule-audit/python/no-bare-mock-call-assertion",
+      "family": "python",
+      "ruleId": "no-bare-mock-call-assertion",
+      "state": "pending",
+      "evidence": "Run on every Python file of three consumer repositories (7,013 files) and this repository (1,961 files): 17 findings (8, 5 and 4; 0 here), all read by the author and by an independent reviewer: each is an argument-free assert_called_once or assert_awaited_once statement on a mock whose arguments the same test never reads. None wrong. A first version also reported a hand-written counter class with an assert_awaited_once method; a module that implements such a method is now skipped. Six of the 17 mocked callees take no arguments, so there the gain is only that assert_*_with() fails on an unexpected argument. Reads of mock_calls on a parent mock, statements under pytest.raises and mocks with an assert_*_with call or a call_args, await_args or mock_calls read in the same test stay silent. In a trial rewrite of four sites, run against six deliberate faults in the code under test, the argument assertions caught every fault the bare ones caught and two more (a wrong argument each, both on callees with arguments).",
+      "outcome": "Introduce at WARNING without an autofix: the expected arguments are not derivable. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/no-bare-test-phase-comments",
       "family": "python",
       "ruleId": "no-bare-test-phase-comments",
@@ -4322,9 +4330,9 @@
       "task": "rule-audit/text/workflow-pull-request-concurrency",
       "family": "text",
       "ruleId": "workflow-pull-request-concurrency",
-      "state": "pending",
-      "evidence": "Over 105 workflows in three consumer repositories and this one the rule reports 13 that run on pull requests without a concurrency group, so every push leaves the run for the previous commit going until it ends. All 13 were read and all are true; 38 other pull-request workflows there already declare a group. Workflow-level groups, a group on every runner job, triggers whose types leave out synchronize and reusable workflow calls abstain. The pinned zizmor reports the same workflows only under its pedantic persona, which the bundle does not run, and it also asks deploy workflows to cancel a running write.",
-      "outcome": "Ship SARJ334 at warning with no autofix, because the group expression depends on the workflow's other triggers. The two workflows in this repository get a group in the same change. Promotion to error is a separate change after a warning release."
+      "state": "complete",
+      "evidence": "Over 105 workflows in three consumer repositories and this one the rule reports 13 that run on pull requests without a concurrency group, so every push leaves the run for the previous commit going until it ends. All 13 were read and all are true; 38 other pull-request workflows there already declare a group. Workflow-level groups, a group on every runner job, triggers whose types leave out synchronize and reusable workflow calls abstain. The pinned zizmor reports the same workflows only under its pedantic persona, which the bundle does not run, and it also asks deploy workflows to cancel a running write. Read again on 2026-12-25 over 188 workflows at the heads of seven repositories after the fixes: 3 findings, all in one repository that was not in the first sample, all read and true; the six other repositories report none.",
+      "outcome": "Promoted SARJ334 to ERROR without autofix, because the group expression depends on the workflow's other triggers. The three workflows left in the seventh repository need a group before that repository adopts the bundle."
     },
     {
       "task": "rule-audit/text/workflow-tool-version-matches-mise",

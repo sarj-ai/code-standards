@@ -62,7 +62,7 @@ class WorkflowPullRequestConcurrency(Rule):
     id = "workflow-pull-request-concurrency"
     documentation = RuleMeta(
         code=_CODE,
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Give every workflow that runs on pull requests a concurrency group.",
         rationale="Without a concurrency group every push to a pull request starts a run beside the one for the previous commit, and the superseded run holds its runners until it ends although nobody reads its result.",
         remediation="Declare concurrency for the workflow with a group per pull request, such as ${{ github.workflow }}-${{ github.ref }}, and cancel-in-progress set to ${{ github.event_name == 'pull_request' }} so that only pull-request runs are cancelled.",

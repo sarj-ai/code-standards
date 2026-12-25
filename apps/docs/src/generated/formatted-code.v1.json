@@ -22682,6 +22682,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-bare-mock-call-assertion": {
+      "sourceSha256": "b82d45c0c657e5e4ec12d2913d264a082661a74a312ac7f517d0e929518f1e7c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_mailer.py",
+              "source": "from unittest.mock import Mock\n\nfrom app.mailer import welcome\n\n\ndef test_welcome_sends_one_mail() -> None:\n    send = Mock(spec_set=[\"__call__\"])\n    welcome(\"sara@example.com\", send=send)\n    send.assert_called_once_with(\"sara@example.com\", subject=\"Welcome\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_mailer.py",
+          "id": "asserted-arguments",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The expected arguments are asserted"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_mailer.py",
+              "source": "from unittest.mock import Mock\n\nfrom app.mailer import welcome\n\n\ndef test_welcome_sends_one_mail() -> None:\n    send = Mock(spec_set=[\"__call__\"])\n    welcome(\"sara@example.com\", send=send)\n    send.assert_called_once()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_mailer.py",
+          "id": "bare-assertion",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Only the call count is checked"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-bare-test-phase-comments": {
       "sourceSha256": "2e75c1d9da91e72636f4626f8ce6fc5756981f19433be579864642e6a8531066",
       "examples": [
@@ -47184,7 +47220,7 @@
       "optionsSchemaSource": null
     },
     "text:workflow-pull-request-concurrency": {
-      "sourceSha256": "49aac1f0dced1d1965e6980fe2aab1d0f5dbc5fa5e263eca4c86460af564bd4a",
+      "sourceSha256": "a4c2e2453a7bbc391115dca6cd2c57fafbc5f1dd3d91053ab639593fb9997125",
       "examples": [
         {
           "expectedCount": 0,
