@@ -9,6 +9,7 @@ from sarj_standards.libs.adoption.lifecycle import TYPESCRIPT_CAPABILITY
 
 from . import devops_source, embedded_shell, external, oxfmt, oxlint, runner, security_tools, shell_format
 from .devops_tools import NativeToolMissingError, checked_tool
+from .guard_history import undownloaded_history
 from .policy import Policy
 
 
@@ -45,6 +46,8 @@ def missing_tools(
     missing.extend(_security_tools(root, grouped, capabilities))
     if trusted and "terraform" in capabilities:
         missing.extend(_uninitialized_terraform(root, grouped))
+    if (history := undownloaded_history(root, adopted, staged=False)) is not None:
+        missing.append(MissingTool("older Terraform file versions", "in this partial Git clone", history.download))
     return tuple(dict.fromkeys(missing))
 
 
@@ -55,8 +58,8 @@ def missing_tools_text(missing: Sequence[MissingTool]) -> str:
     listed = "".join(f"  missing {place}: {', '.join(names)}\n" for place, names in places.items())
     setup = "".join(f"  {command}\n" for command in dict.fromkeys(tool.setup for tool in missing))
     return (
-        "Not checked: tools this change needs are not installed here, so your code was not judged.\n"
-        f"{listed}Install them, then run the same command again:\n{setup}"
+        "Not checked: this change needs tools or files that are missing here, so your code was not judged.\n"
+        f"{listed}Get them, then run the same command again:\n{setup}"
     )
 
 
