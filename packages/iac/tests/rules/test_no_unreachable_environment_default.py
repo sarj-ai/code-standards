@@ -41,6 +41,7 @@ def test_documented_examples() -> None:
 def test_reports_only_defaults_that_no_environment_uses(subtests: pytest.Subtests) -> None:
     switch = 'variable "on" {\n  type    = bool\n  default = false\n}\n'
     hosts = 'variable "hosts" {\n  type    = list(string)\n  default = []\n}\n'
+    sizes = 'variable "sizes" {\n  type    = object({ a = optional(string) })\n  default = {}\n}\n'
     for case, declaration, dev, prod, reported in [
         ("own-value-everywhere", _DECLARATION, _DEV, _PROD, True),
         ("null-default", _DECLARATION.replace('""', "null"), _DEV, _PROD, True),
@@ -56,6 +57,15 @@ def test_reports_only_defaults_that_no_environment_uses(subtests: pytest.Subtest
             hosts.replace("list(", "set(").replace("[]", '["a", "b"]'),
             'hosts = ["b", "a"]\n',
             'hosts = ["c"]\n',
+            False,
+        ),
+        ("omitted-optional-field", sizes, "sizes = { a = null }\n", 'sizes = { a = "x" }\n', False),
+        ("null-for-optional-fields", sizes.replace("{}", "null"), "sizes = {}\n", 'sizes = { a = "x" }\n', True),
+        (
+            "nested-set",
+            hosts.replace("list(string)", "list(set(string))").replace("[]", '[["a"]]'),
+            'hosts = [["b"]]\n',
+            'hosts = [["c"]]\n',
             False,
         ),
         ("template", _DECLARATION, 'host = "${local.x}"\n', _PROD, False),

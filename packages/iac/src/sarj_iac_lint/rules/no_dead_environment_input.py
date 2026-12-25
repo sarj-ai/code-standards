@@ -75,7 +75,7 @@ _NON_ENVIRONMENT_STEMS = frozenset(
 )
 
 _CONVENTIONAL_STEM = "terraform"
-_DEMONSTRATION_DIR_NAMES = frozenset({"example", "examples", "test", "tests"})
+_DEMONSTRATION_DIR_NAMES = frozenset({"example", "examples", "tests"})
 _TEST_SUFFIXES = (".tftest.hcl", ".tftest.json")
 _LOCAL_SOURCE_RE = re.compile(r'\bsource"?\s*[=:]\s*"(\.{1,2}(?:/[^"]*)?)"')
 
@@ -1136,12 +1136,13 @@ def unreachable_defaults(root: Path, sources: Mapping[PurePosixPath, str]) -> tu
     texts = {(root / path).absolute(): text for path, text in sources.items()}
     files = _InputFiles(texts)
     inputs: dict[Path, set[Path]] = {}
+    owners: dict[Path, Path | None] = {}
     for path in texts:
-        if (
-            path.name.endswith((_TFVARS_SUFFIX, _TFVARS_JSON_SUFFIX))
-            and (owner := _owning_root(path, files)) is not None
-        ):
-            inputs.setdefault(owner, set()).add(path)
+        if path.name.endswith((_TFVARS_SUFFIX, _TFVARS_JSON_SUFFIX)):
+            if path.parent not in owners:
+                owners[path.parent] = _owning_root(path, files)
+            if (owner := owners[path.parent]) is not None:
+                inputs.setdefault(owner, set()).add(path)
     reused = _reused_folders(texts)
     return tuple(
         found
@@ -1188,8 +1189,13 @@ def _is_unreachable_default(block: Block, analysis: _RootAnalysis) -> bool:
     if default is None or set(assigned) != set(analysis.files):
         return False
     declared = block.attribute("type")
-    is_set = declared is not None and declared.value.strip().startswith("set(")
+    declared_type = "" if declared is None else "".join(declared.value.split())
+    is_set = declared_type.startswith("set(")
     unused = _comparable(default.value, is_set=is_set)
+    if (
+        "optional(" in declared_type or "set(" in declared_type.removeprefix("set(")
+    ) and not _differs_from_any_written_value(declared_type, _canonical(default.value)):
+        return False
     values = {_comparable(value.text, is_set=is_set) for value in assigned.values()}
     if unused is None or None in values:
         return False
@@ -1198,6 +1204,12 @@ def _is_unreachable_default(block: Block, analysis: _RootAnalysis) -> bool:
     if null_means_default and _KEYWORD_SCALARS["null"] in values:
         return False
     return len(values) > 1 and unused not in values
+
+
+def _differs_from_any_written_value(declared_type: str, default: _Canon | None) -> bool:
+    if default is None or default.tag == "null":
+        return default is not None
+    return default.value == () and declared_type.startswith(("list(", "map(", "set("))
 
 
 def _comparable(text: str, *, is_set: bool) -> _Canon | frozenset[object] | None:

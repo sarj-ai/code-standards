@@ -103,7 +103,7 @@
       "family": "iac",
       "ruleId": "no-unreachable-environment-default",
       "state": "pending",
-      "evidence": "Seeded from root inputs whose default is an empty text, null or a foreign address although every environment sets its own value; an environment that forgets the input is then planned with it, for example with an automatically assigned load balancer address. On three consumer heads (816 Terraform and tfvars files) SARJ274 reports 26 inputs in 4 roots; each was read and no environment uses the default. Labeled near misses: switches, a default that equals one environment's value, one value everywhere, an environment without the input, null with nullable = false, override files, auto-loaded, generated or deeply nested files, example inputs, folders that a module block or a test uses, set order and environments without a tfvars file.",
+      "evidence": "Seeded from root inputs whose default is an empty text, null or a foreign address although every environment sets its own value; an environment that forgets the input is then planned with it, for example with an automatically assigned load balancer address. On three consumer heads (816 Terraform and tfvars files) SARJ274 reports 25 inputs in 4 roots; each was read and no environment uses the default. Labeled near misses: switches, a default that equals one environment's value, one value everywhere, an environment without the input, null with nullable = false, override files, auto-loaded, generated or deeply nested files, example inputs, folders that a module block or a test uses, set order and environments without a tfvars file.",
       "outcome": "Introduce at WARNING without autofix: a local run without a tfvars file may rely on the default."
     },
     {

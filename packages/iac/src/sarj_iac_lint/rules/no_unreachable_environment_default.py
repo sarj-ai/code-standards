@@ -43,8 +43,8 @@ class NoUnreachableEnvironmentDefault(Rule):
             "Uses the complete selected Git HEAD/index. Environments are the named tfvars files or folders of one root, and at least two are needed. Files per size, region or tenant count as environments too.",
             "Only reported when every environment assigns the input, the values differ and none equals the default. One value everywhere is not reported: a shared default can be right there.",
             "Inputs that are not in Git are not visible: an environment without a tfvars file in Git, a run without one, TF_VAR_ variables, -var flags and workspace variables. A default that they need takes a reasoned suppression.",
-            "Roots with override files, generated, deeply nested, ambiguous or unreadable tfvars files are skipped, and so are values with templates or heredocs.",
-            "Folders that a module block or a Terraform test uses are skipped, and roots whose tfvars files stand in example or test folders.",
+            "Roots with override files, generated, deeply nested, ambiguous or unreadable tfvars files are skipped, and so are values with templates, heredocs, optional fields or nested sets.",
+            "Folders that a module block or a Terraform test uses are skipped, and roots whose tfvars files stand in example or tests folders.",
         ),
         examples={
             "every-environment-sets-its-own-value": RuleExample(
