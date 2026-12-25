@@ -13,7 +13,7 @@ from sarj_python_lint._autofix_inert import inert_private_scope
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules import REGISTRY
 from sarj_python_lint.rules._closed_helpers import dynamic_namespace
-from sarj_python_lint.rules._comments import has_legal_notice, restates, split_identifier
+from sarj_python_lint.rules._comments import has_legal_notice, split_identifier
 from sarj_python_lint.rules._docstrings import ARG_SECTIONS, docstring_expression, section_ranges
 from sarj_python_lint.rules._prose_budget import groups
 from sarj_python_lint.rules._suppression_comments import scan_comments_or_none
@@ -73,8 +73,7 @@ _FRAME_NAMES = frozenset(
 _ARGUMENT_LABEL = re.compile(r"^[ \t]*\*{0,2}[A-Za-z_]\w*(?P<label>[ \t]*\([^)]+\))[ \t]*:")
 _RESULT_LABEL = re.compile(r"^(?P<indent>[ \t]*)[^:]+:[ \t]*(?P<description>.*?)(?P<newline>\r?\n)?$")
 _NAME_PROSE = re.compile(r"[A-Za-z]+(?:[ \t]+[A-Za-z]+)*\.?")
-_MODULE_FILLER: Final = frozenset({"a", "an", "the", "of", "for", "in", "and", "module", "package", "file"})
-_NAMING_PATH_PARTS = 3
+_MODULE_FILLER: Final = frozenset({"a", "an", "the", "module", "package", "file", "src"})
 
 
 def _empty_or_name_restatement(name: str, docstring: str) -> bool:
@@ -86,15 +85,15 @@ def _empty_or_name_restatement(name: str, docstring: str) -> bool:
     )
 
 
-def _restates_path(path: Path, docstring: str) -> bool:
+def _restates_module_name(path: Path, docstring: str) -> bool:
     prose = docstring.strip()
     if not prose:
         return True
     if _NAME_PROSE.fullmatch(prose) is None:
         return False
-    words = [word for word in prose.removesuffix(".").lower().split() if word not in _MODULE_FILLER]
-    names = (part.replace("-", "_") for part in path.with_suffix("").parts[-_NAMING_PATH_PARTS:])
-    return restates(words, {word for name in names for word in split_identifier(name)})
+    name = path.parent.name if path.stem == "__init__" else path.stem
+    named = [word for word in split_identifier(name.replace("-", "_")) if word not in _MODULE_FILLER]
+    return named == [word for word in prose.removesuffix(".").lower().split() if word not in _MODULE_FILLER]
 
 
 def frame_metadata_observed(context: PythonFileContext) -> bool:
@@ -278,7 +277,7 @@ class DocstringFixes:
         removable = (
             self._may_remove_unnecessary_module(expression, docstring)
             if diagnostic.code == "SARJ420"
-            else _restates_path(self.context.path, docstring)
+            else _restates_module_name(self.context.path, docstring)
         )
         if not removable or has_legal_notice(docstring) or not self._module_header_preserved(expression):
             return []

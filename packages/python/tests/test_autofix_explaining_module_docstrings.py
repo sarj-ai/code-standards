@@ -29,15 +29,20 @@ _EXPLAINING = (
     ("app/service.py", "خدمة."),
     ("app/service.py", "Deprecated service."),
     ("app/license.py", "License."),
-    ("payments/a/b/c/service.py", "Payments service."),
+    ("payments/service.py", "Payments service."),
+    ("app/json_to_yaml.py", "Yaml to json."),
+    ("app/not_service.py", "Service not."),
+    ("app/customer.py", "Custom."),
+    ("app/service.py", "The module."),
 )
 _RESTATING = (
     ("app/service.py", ""),
     ("app/service.py", "Service"),
     ("app/service.py", "The service module."),
     ("src/utils/__init__.py", "src utils package."),
-    ("audio-codec/pcm_stream.py", "PCM stream for the audio codec."),
-    ("app/services/models.py", "Models of the app services."),
+    ("audio-codec/__init__.py", "Audio codec."),
+    ("app/pcm_stream.py", "PCM stream."),
+    ("app/json_to_yaml.py", "Json to yaml."),
 )
 
 
@@ -57,8 +62,7 @@ def test_module_docstring_that_repeats_its_path_is_deleted(subtests: pytest.Subt
             assert fix_source(Path(name), source, rule_ids=_RULES) == _TAIL
 
 
-def test_module_docstring_fix_ignores_folders_above_the_named_ones() -> None:
-    source = f'"""Platform service."""\n{_TAIL}'
-    relative = Path("src/app/service.py")
-    assert fix_source(relative, source, rule_ids=_RULES) == source
-    assert fix_source(Path("/work/platform") / relative, source, rule_ids=_RULES) == source
+def test_module_docstring_fix_does_not_depend_on_the_checkout_folder() -> None:
+    source = f'"""Release run."""\n{_TAIL}'
+    assert fix_source(Path("run.py"), source, rule_ids=_RULES) == source
+    assert fix_source(Path("/work/release/run.py"), source, rule_ids=_RULES) == source

@@ -35,7 +35,7 @@ class RedundantModuleDocstring(Rule):
         limitations=(
             "The historical rule ID is retained for compatibility, but every unconsumed module docstring is checked, including multiline prose, tests, special modules, stubs and executable scripts.",
             "Generated files, doctests, explicit __doc__/help/getdoc consumers and exact SARJ099 suppressions are excluded. Module consumer analysis is shared with SARJ420; when both rules are selected, SARJ099 takes diagnostic precedence.",
-            "Safe fixes delete a module docstring only when it is empty or repeats the names of its file and the two folders above it. Any other text may explain something, so a person decides whether to delete it or move it next to the code.",
+            "Safe fixes delete a module docstring only when it is empty or repeats the module name (the folder name for `__init__.py`). Any other text may explain something, so a person decides whether to delete it or move it next to the code.",
             "Safe fixes also need a standalone docstring, and only apply when SARJ420 also confirms no detected consumer. Visible dynamic namespace or frame observation, module escapes, adjacent strings, comments within the expression, same-line code and trailing comments prevent fixes.",
             "A fix must retain source encoding and shebang interpretation. Unknown external documentation consumers require an explained local exception; classes and callable documentation remain owned by SARJ420.",
             "Imports of __main__ or pydoc conservatively withhold module fixes because they can publish the module or its help. They do not establish that an imported __main__ is the current module, so diagnostics still require an explicit consumer proof or exception.",
@@ -59,7 +59,7 @@ class RedundantModuleDocstring(Rule):
                 public=True,
             ),
             "safe-autofix-subset": RuleExample(
-                title="A docstring that repeats the file name has a convergent deletion fix",
+                title="A docstring that repeats the module name has a convergent deletion fix",
                 outcome=ExampleOutcome.MATCH,
                 files={"app/service.py": '"""Service module."""\nVALUE = 1\n'},
                 fixed_files={"app/service.py": "VALUE = 1\n"},
