@@ -3609,7 +3609,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-cloud-sql-encrypted-connections": {
-      "sourceSha256": "c555491b3871d2ad8a54c9f100905e6705560e49265aab1b5834b9ef71de25cd",
+      "sourceSha256": "42cc6340df75d99a43c6aba3601655dbea6c7bb755a73f54adcf9ccf3910dd9d",
       "examples": [
         {
           "expectedCount": 0,
@@ -29873,7 +29873,7 @@
       "optionsSchemaSource": null
     },
     "python:no-raw-connection-in-tests": {
-      "sourceSha256": "0ff7955fb51638c5a181b9b5b5cc4715fcd9680b1f7d887d0182cc8fb92a51ac",
+      "sourceSha256": "390ffdc0bc5d9555ca7d90bf4af2db7f4e7628dce725a688a8f9c1f309d9bdfe",
       "examples": [
         {
           "expectedCount": 0,
@@ -29904,6 +29904,36 @@
           "outcome": "reject",
           "scenarioId": "server-state",
           "title": "A catalog query that also reads an application table"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_runs.py",
+              "source": "async def test_finish_waits(pool, runs, run):\n    async with pool.connection() as rival, rival.transaction():\n        await rival.execute(\"SELECT 1 FROM run WHERE id = %s FOR UPDATE\", (run.id,))\n        await runs.finish(run)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_runs.py",
+          "id": "row-lock-held-by-rival",
+          "outcome": "accept",
+          "scenarioId": "row-lock",
+          "title": "A second session holds the row lock that the store must wait for"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_runs.py",
+              "source": "async def test_finish(pool, runs, run):\n    await runs.finish(run)\n    async with pool.connection() as conn:\n        cursor = await conn.execute(\n            \"SELECT status FROM run WHERE id = %s FOR UPDATE\", (run.id,)\n        )\n        assert await cursor.fetchone() == (\"done\",)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_runs.py",
+          "id": "row-lock-reads-column",
+          "outcome": "reject",
+          "scenarioId": "row-lock",
+          "title": "A locking query that also reads the stored status"
         },
         {
           "expectedCount": 1,
@@ -32778,7 +32808,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unused-private-default": {
-      "sourceSha256": "596325c5b2d241bdf9072d8bb127a169e0e97fb4aa81c1b5a2ec0ada9baec075",
+      "sourceSha256": "994f09a07dbcd4b61149bde625f2e78154c06fe697a458b295c8fe640a2fc618",
       "examples": [
         {
           "expectedCount": 1,
@@ -32788,7 +32818,12 @@
               "source": "def _reminder(name: str, language: str = \"en\") -> str:\n    return f\"{name} ({language})\"\n\n\ndef first_reminder(name: str, language: str) -> str:\n    return _reminder(name, language)\n\n\ndef last_reminder(name: str) -> str:\n    return _reminder(name, language=\"ar\")\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "app/reminders.py",
+              "source": "def _reminder(name: str, language: str) -> str:\n    return f\"{name} ({language})\"\n\n\ndef first_reminder(name: str, language: str) -> str:\n    return _reminder(name, language)\n\n\ndef last_reminder(name: str) -> str:\n    return _reminder(name, language=\"ar\")\n"
+            }
+          ],
           "focusPath": "app/reminders.py",
           "id": "every-call-passes-it",
           "outcome": "reject",
@@ -46715,14 +46750,14 @@
       "optionsSchemaSource": null
     },
     "text:slack-event-text-in-mrkdwn": {
-      "sourceSha256": "7ae3bb39cc46d8f4dac82bcbb6ac3c26c143473a2b86544c1f84402e5266fa8c",
+      "sourceSha256": "0df39ab87b41e6f3ab9163f98462ea7dbc2fe562f07eec67633bdba51d921df5",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": ".github/workflows/notify.yml",
-              "source": "name: Notify\non: pull_request\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n        run: bash scripts/slack_payload.sh\n      - uses: slackapi/slack-github-action@v4\n        with:\n          webhook-type: incoming-webhook\n          webhook: ${{ secrets.SLACK_WEBHOOK }}\n          payload: ${{ steps.payload.outputs.payload }}\n"
+              "source": "name: Notify\non: pull_request\nconcurrency:\n  group: notify-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n        run: bash scripts/slack_payload.sh\n      - uses: slackapi/slack-github-action@v4\n        with:\n          webhook-type: incoming-webhook\n          webhook: ${{ secrets.SLACK_WEBHOOK }}\n          payload: ${{ steps.payload.outputs.payload }}\n"
             },
             {
               "path": "scripts/slack_payload.sh",
@@ -46741,7 +46776,7 @@
           "files": [
             {
               "path": ".github/workflows/notify.yml",
-              "source": "name: Notify\non: pull_request\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n        run: bash scripts/slack_payload.sh\n      - uses: slackapi/slack-github-action@v4\n        with:\n          webhook-type: incoming-webhook\n          webhook: ${{ secrets.SLACK_WEBHOOK }}\n          payload: ${{ steps.payload.outputs.payload }}\n"
+              "source": "name: Notify\non: pull_request\nconcurrency:\n  group: notify-${{ github.ref }}\n  cancel-in-progress: true\njobs:\n  notify:\n    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    steps:\n      - id: payload\n        env:\n          TITLE: ${{ github.event.pull_request.title }}\n        run: bash scripts/slack_payload.sh\n      - uses: slackapi/slack-github-action@v4\n        with:\n          webhook-type: incoming-webhook\n          webhook: ${{ secrets.SLACK_WEBHOOK }}\n          payload: ${{ steps.payload.outputs.payload }}\n"
             },
             {
               "path": "scripts/slack_payload.sh",
@@ -47064,6 +47099,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A runner job without a timeout waits for the 360-minute default"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:workflow-pull-request-concurrency": {
+      "sourceSha256": "49aac1f0dced1d1965e6980fe2aab1d0f5dbc5fa5e263eca4c86460af564bd4a",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on:\n  pull_request:\n  push:\n    branches: [main]\nconcurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs:\n  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - run: make test\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "grouped-pull-request-workflow",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A group per pull request replaces the superseded run"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on:\n  pull_request:\n  push:\n    branches: [main]\njobs:\n  test:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - run: make test\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "ungrouped-pull-request-workflow",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Each push starts another run beside the superseded one"
         }
       ],
       "optionsSchemaSource": null

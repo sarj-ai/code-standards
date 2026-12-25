@@ -888,6 +888,7 @@
       "test-file-outside-testpaths",
       "workflow-embedded-program",
       "workflow-job-timeout",
+      "workflow-pull-request-concurrency",
       "workflow-tool-version-matches-mise"
     ]
   },
@@ -1446,7 +1447,8 @@
       "SARJ330",
       "SARJ331",
       "SARJ332",
-      "SARJ333"
+      "SARJ333",
+      "SARJ334"
     ]
   },
   "retired": [
