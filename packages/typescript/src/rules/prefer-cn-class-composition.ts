@@ -44,13 +44,23 @@ function wholeClassParts(node: ESTree.BinaryExpression | ESTree.TemplateLiteral)
     else if (value !== "") parts.push(value);
   }
   const separated = parts.every((part, index) => {
-    if (typeof part === "string") return true;
-    const before = parts[index - 1];
-    const after = parts[index + 1];
-    return (before === undefined || (typeof before === "string" && /\s$/u.test(before))) &&
-      (after === undefined || (typeof after === "string" && /^\s/u.test(after)));
+    const next = parts[index + 1];
+    return next === undefined || (typeof part === "string" && typeof next === "string") ||
+      hasSpaceAtEdge(part, /\s$/u, index === 0) || hasSpaceAtEdge(next, /^\s/u, index + 2 === parts.length);
   });
   return separated && parts.some((part) => typeof part !== "string") ? parts : null;
+}
+
+/** Whether whitespace is certain at one edge. An outermost part may also be a conditional whose classes bring their own. */
+function hasSpaceAtEdge(part: ClassPart, edge: RegExp, isOutermost: boolean): boolean {
+  if (typeof part === "string") return edge.test(part);
+  if (!isOutermost) return false;
+  const value = unwrapExpression(part);
+  if (value.type !== "ConditionalExpression") return false;
+  return [value.consequent, value.alternate].every((branch) => {
+    const text = staticString(branch);
+    return text === "" || (text !== null && edge.test(text));
+  });
 }
 
 function templateParts(template: ESTree.TemplateLiteral): readonly ClassPart[] {

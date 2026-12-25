@@ -8,9 +8,11 @@ import { findVariable } from "../utils/static-string.js";
 import { classTokens } from "../utils/tailwind.js";
 
 const HELPER = "cn";
-// `cn` reads the text before a class name's first dash as a Tailwind utility, and Next.js starts a class name with the file name.
-const CSS_MODULE_RE = /(?:^|\/)\w+\.module\.(?:css|less|sass|scss)$/u;
-
+const STYLESHEET_RE = /\.(?:css|less|sass|scss)$/u;
+// Next.js builds a class name from the file name (`text-module__hash__root`), or from the folder name for `index`.
+// `cn` reads the text before the first dash as a Tailwind utility, and these utilities accept any value after it.
+const CSS_MODULE_RE =
+  /(?:^|\/)(?!(?:accent|bg|border|caret|decoration|divide|fill|font|from|index|outline|placeholder|ring|shadow|stroke|text|to|via)\.)\w+\.module\.(?:css|less|sass|scss)$/u;
 const COMPARISON_RE = /^(?:[!=]==?|[<>]=?|in|instanceof)$/u;
 
 /** One static run of class names, or one expression that yields whole class names. */
@@ -28,8 +30,7 @@ export function classCompositionFix(
   expression: Node,
   parts: readonly ClassPart[],
 ): ClassCompositionFix | null {
-  const helper = findVariable(sourceCode.getScope(expression), HELPER)?.defs[0];
-  if (helper?.type !== "ImportBinding" || sourceCode.getCommentsInside(expression).length > 0) return null;
+  if (!importsHelper(expression, sourceCode) || sourceCode.getCommentsInside(expression).length > 0) return null;
   const texts = parts.filter((part) => typeof part === "string");
   const nodes = parts.filter((part) => typeof part !== "string");
   const values = nodes.map((node) => moduleClassCount(node, sourceCode));
@@ -40,6 +41,13 @@ export function classCompositionFix(
     keepsClasses: values.every((value) => value !== null) && plainClasses + values.reduce((sum, value) => sum + value, 0) <= 1,
     fix: (fixer) => fixer.replaceText(expression, `${HELPER}(${args.join(", ")})`),
   };
+}
+
+function importsHelper(expression: Node, sourceCode: Readonly<SourceCode>): boolean {
+  const helper = findVariable(sourceCode.getScope(expression), HELPER)?.defs[0];
+  return helper?.type === "ImportBinding" && helper.node.type === "ImportSpecifier" && helper.node.importKind !== "type" &&
+    helper.parent?.type === "ImportDeclaration" && helper.parent.importKind !== "type" &&
+    !STYLESHEET_RE.test(helper.parent.source.value);
 }
 
 function argumentText(part: ClassPart, sourceCode: Readonly<SourceCode>): string {
