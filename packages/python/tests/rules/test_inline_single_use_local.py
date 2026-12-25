@@ -322,3 +322,122 @@ def test_rebound_callable_requires_review() -> None:
         """
 
     assert _check(source)[0].fixes[0].safety is AutofixPolicy.SUGGESTION
+
+
+_SAFE_PREFIX = """import json
+import client
+from models import Reply, settings
+
+class Local:
+    pass
+
+def publish(*values):
+    pass
+
+def run(source):
+    kept = load()
+    data = source.read_text()
+    return {consumer}, kept, kept
+"""
+
+
+@pytest.mark.parametrize(
+    "consumer",
+    ["publish(kept, data)", "print(data)", "json.dumps(data)", "Reply.parse(data)", "Local.parse(data)"],
+)
+def test_fixes_after_names_the_value_cannot_rebind(consumer: str) -> None:
+    source = _SAFE_PREFIX.format(consumer=consumer)
+    fixed = source.replace("    data = source.read_text()\n", "").replace("data)", "source.read_text())")
+
+    assert fix_source(Path("service.py"), source, rule_ids=["inline-single-use-local"]) == fixed
+
+
+def test_keeps_values_that_may_change_the_prefix_or_die_early(subtests: pytest.Subtests) -> None:
+    for before, after in [
+        ("{consumer}", "settings.save(data)"),
+        ("{consumer}", "source.save(data)"),
+        ("{consumer}", "client.session.save(data)"),
+        ("{consumer}", "unknown(data)"),
+        (
+            "data = source.read_text()\n    return {consumer}",
+            "data = (kept := source.read_text())\n    return publish(kept, data)",
+        ),
+        ("def run(source):", "def swap():\n    global publish\n    publish = print\n\ndef run(source):"),
+        (
+            "data = source.read_text()\n    return {consumer}",
+            "data = TemporaryDirectory()\n    return publish(data.name)",
+        ),
+        ("data = source.read_text()\n    return {consumer}", "data = source.open()\n    return publish(data.fileno())"),
+    ]:
+        source = _SAFE_PREFIX.replace(before, after).format(consumer="publish(data)")
+        with subtests.test(after):
+            assert fix_source(Path("service.py"), source, rule_ids=["inline-single-use-local"]) == source
+
+
+def test_keeps_short_lived_objects_and_values_ruff_would_simplify(subtests: pytest.Subtests) -> None:
+    for value, consumer in [
+        ("source.build()", "kept = weakref.ref(value)"),
+        ("source.build().inner", "kept = weakref.ref(value)"),
+        ("source.build()", "kept = weakref.WeakSet([value])"),
+        ("source.build()", "return publish(value.name)"),
+        ("TemporaryDirectory()", "kept = value.name"),
+        ("source.open()", "kept = value.fileno()"),
+        ("source.build()", "return publish(value)"),
+        ("await source", "kept = publish(value)"),
+        ("yield source", "kept = publish(value)"),
+        ("[TemporaryDirectory()]", "kept = publish(value)"),
+        ("max(source.build(), 1)", "kept = publish(value)"),
+        ("(1, 2)", "return list(value)"),
+        ("list(source)", "return sorted(value)"),
+        ('f"{source}"', "logger.info(value)"),
+        ('"{}".format(source)', "logger.info(value)"),
+        ('["ls"]', "return subprocess.run(value)"),
+        ("round(source)", "return int(value)"),
+        ("source[::-1]", "return sorted(value)"),
+        ('{"key": source}', "return publish(**value)"),
+    ]:
+        source = (
+            "import subprocess\nfrom tempfile import TemporaryDirectory\n\n"
+            f"def publish(value):\n    pass\n\nasync def run(source, logger):\n    kept = 1\n    value = {value}\n    {consumer}\n    print(kept)\n"
+        )
+        with subtests.test(consumer, value=value):
+            assert fix_source(Path("service.py"), source, rule_ids=["inline-single-use-local"]) == source
+
+
+def test_keeps_buffers_that_ctypes_only_borrows() -> None:
+    source = "import ctypes\n\ndef run(source):\n    value = source.encode()\n    return ctypes.addressof(value)\n"
+
+    assert fix_source(Path("service.py"), source, rule_ids=["inline-single-use-local"]) == source
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "json.dumps = print",
+        "alias.dumps = print",
+        "setattr(json, 'dumps', print)",
+        "patch.object(json, 'dumps', print)",
+        "del json.dumps",
+    ],
+)
+def test_keeps_values_when_the_file_replaces_the_called_attribute(change: str) -> None:
+    source = _SAFE_PREFIX.format(consumer="json.dumps(data)") + f"\ndef swap():\n    {change}\n"
+
+    assert fix_source(Path("service.py"), source, rule_ids=["inline-single-use-local"]) == source
+
+
+@pytest.mark.parametrize(
+    "block",
+    [
+        "    if source:\n        value = source.strip()\n        result = publish(value)\n    else:\n        result = None\n    return result\n",
+        "    if source:\n        pass\n    else:\n        value = source.strip()\n        if publish(value):\n            return 1\n    return None\n",
+        "    for item in source:\n        value = item.strip()\n        if publish(value):\n            return True\n    return False\n",
+        "    with source:\n        value = source.strip()\n        with publish(value):\n            return 1\n",
+        "    try:\n        value = source.strip()\n        publish(value)\n    except ValueError:\n        pass\n",
+    ],
+    ids=["sim108", "plr5501", "sim110", "sim117", "sim105"],
+)
+def test_keeps_blocks_ruff_would_fold(block: str) -> None:
+    source = f"def publish(value):\n    pass\n\ndef run(source):\n{block}"
+
+    assert fix_source(Path("service.py"), source, rule_ids=["inline-single-use-local"]) == source

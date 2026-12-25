@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import ast
+import builtins
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from itertools import pairwise
+import re
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint._fixes import python_source_hash
@@ -22,7 +24,10 @@ from sarj_python_lint.rule_base import (
     TextEdit,
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
+from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._comments import comment_line_numbers
+from sarj_python_lint.rules._httpx_clients import stable_binding
+from sarj_python_lint.rules._logging import LOG_METHODS
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._runtime_names import RuntimeNames
 
@@ -33,6 +38,65 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
+_BUILTIN_NAMES = frozenset(dir(builtins))
+_COLLECTIONS = frozenset({"dict", "frozenset", "list", "reversed", "set", "sorted", "tuple"})
+_DATA_CALLS = frozenset(
+    {
+        "Path",
+        "PurePath",
+        "PurePosixPath",
+        "b64decode",
+        "b64encode",
+        "casefold",
+        "decode",
+        "digest",
+        "dumps",
+        "encode",
+        "hexdigest",
+        "isoformat",
+        "items",
+        "keys",
+        "loads",
+        "lower",
+        "model_dump",
+        "model_dump_json",
+        "model_json_schema",
+        "model_validate",
+        "model_validate_json",
+        "normalize",
+        "read_bytes",
+        "read_text",
+        "removeprefix",
+        "removesuffix",
+        "splitlines",
+        "strip",
+        "upper",
+        "urlsafe_b64decode",
+        "urlsafe_b64encode",
+        "values",
+    }
+)
+_PROCESS_CALLS = frozenset({"Popen", "call", "check_call", "check_output", "run"})
+_SCALAR_BUILTINS = frozenset(
+    {
+        "abs",
+        "ascii",
+        "bool",
+        "bytes",
+        "float",
+        "format",
+        "hash",
+        "hex",
+        "id",
+        "int",
+        "len",
+        "ord",
+        "repr",
+        "round",
+        "str",
+    }
+)
+_CLASS_NAME = re.compile(r"_*[A-Z](?=\w*[a-z])\w*")
 _MAX_WALRUS_READS = 3
 _OPAQUE_SCOPES = (ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _NESTED_DEFINITIONS = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
@@ -51,7 +115,8 @@ class _Finding:
     walrus: bool
     read: ast.Name
     consumer: ast.stmt
-    safe_prefix: bool
+    prefix: tuple[ast.AST, ...] | None
+    usage: _ScopeUsage
 
 
 @final
@@ -82,8 +147,8 @@ class InlineSingleUseLocal(Rule):
             "The name must be bound exactly once in the function, must not be global, nonlocal or captured by a nested scope, and every read must be in the header of the immediately following statement (the whole simple statement, an if test, for iterable, with items or match subject).",
             "Reads inside lambdas, comprehensions, conditional expressions, non-first boolean operands, while tests and compound-statement bodies are excluded because inlining would change how often or whether the value is evaluated.",
             "The matcher excludes calls, awaits, yields, assignment expressions, comprehensions, subscripts and non-callee attribute reads evaluated before the first read. Callable lookup and implicit operations can still affect evaluation order.",
-            "Single reads have an inline edit when removing the assignment preserves syntax and comments. Edits that may reorder evaluation, such as moving a call after a method lookup, require manual review.",
-            "The fix keeps the assignment when removing it would create a nested if flagged by Ruff SIM102 or inline a call with a literal string or f-string argument into a raise, which can trigger Ruff EM101 or EM102.",
+            "Single reads have an inline edit when removing the assignment preserves syntax and comments. The edit is applied when only constants, unchanged locals, builtins, imported names, functions and classes, and attributes of imported modules or of classes are read first; moving a call after another method lookup requires manual review. So does an object that could be freed earlier than before: beyond a simple read, the value must be plain data, such as a string, parsed JSON or a validated model.",
+            "The fix keeps the assignment when removing it would create code that Ruff asks to fold or simplify (such as SIM102, SIM105, SIM108, SIM110, SIM117, PLR5501, C414, G004), or inline a call with a literal string or f-string argument into a raise, which can trigger Ruff EM101 or EM102.",
             "`return name` is owned by Ruff RET504, assertions are excluded because optimized runs remove them, and exception-constructor arguments in `raise` are excluded because Ruff EM101/EM102 require the message variable.",
             "The `:=` form is suggested only when two or three reads sit inside the next statement's top-level call and the first read is a direct argument of that call. Comments between the statements, suppressions, generated files and stubs are respected.",
         ),
@@ -203,18 +268,21 @@ def _finding(
         return None
     segment = _single_line_segment(value, lines)
     reads = usage.loads.get(name, [])
-    if segment is None or not _compact_value(value, segment) or not reads:
+    if (
+        segment is None
+        or not _compact_value(value, segment)
+        or not reads
+        or (site := _first_safe_read(consumer, reads)) is None
+    ):
         return None
-    if (site := _first_safe_read(consumer, reads, usage.stable_parameters)) is None:
-        return None
-    first, safe_prefix = site
+    first, prefix = site
     walrus = len(reads) > 1
     replacement = f"({name} := {segment})" if walrus else segment
     if not _fits(first, name, replacement, lines) or _awkward_position(first, value, consumer):
         return None
     if _variant_blocked(consumer, name, first, reads, walrus=walrus):
         return None
-    return _Finding(assignment, name, segment, walrus, first, consumer, safe_prefix)
+    return _Finding(assignment, name, segment, walrus, first, consumer, prefix, usage)
 
 
 def _fixes(context: PythonFileContext, finding: _Finding, comments: frozenset[int]) -> tuple[Fix, ...]:
@@ -226,11 +294,8 @@ def _fixes(context: PythonFileContext, finding: _Finding, comments: frozenset[in
         return ()
     if comments.intersection(range(assignment.lineno - 1, read.lineno + 1)) or context.dynamic_namespace:
         return ()
-    match context.parents.get(assignment):
-        case ast.If(body=[first, ast.If(orelse=[])], orelse=[]) if first is assignment:
-            return ()
-        case _:
-            pass
+    if _ruff_would_fold(context.parents.get(assignment), finding) or _ruff_would_simplify(context, finding):
+        return ()
     if (
         isinstance(finding.consumer, ast.Raise)
         and isinstance(assignment.value, ast.Call)
@@ -250,7 +315,7 @@ def _fixes(context: PythonFileContext, finding: _Finding, comments: frozenset[in
     return (
         Fix(
             "Inline the single-use local",
-            AutofixPolicy.SAFE if finding.safe_prefix else AutofixPolicy.SUGGESTION,
+            AutofixPolicy.SAFE if _prefix_unaffected(context, finding) else AutofixPolicy.SUGGESTION,
             python_source_hash(context.source),
             (
                 TextEdit(assignment.lineno, 1, assignment.lineno + 1, 1, ""),
@@ -316,9 +381,135 @@ def _numeric_operand(value: ast.expr) -> bool:
             return False
 
 
+def _ruff_would_fold(parent: ast.AST | None, finding: _Finding) -> bool:
+    pair = [finding.assignment, finding.consumer]
+    match parent:
+        case ast.If(body=body, orelse=[]) if body == pair:
+            return isinstance(finding.consumer, ast.If) and not finding.consumer.orelse
+        case ast.If(body=body, orelse=orelse) if pair in (body, orelse):
+            return isinstance(finding.consumer, ast.Assign | ast.Return) or (
+                orelse == pair and isinstance(finding.consumer, ast.If)
+            )
+        case ast.For(body=body) | ast.AsyncFor(body=body) if body == pair:
+            return isinstance(finding.consumer, ast.If)
+        case ast.With(body=body) | ast.AsyncWith(body=body) if body == pair:
+            return isinstance(finding.consumer, ast.With | ast.AsyncWith)
+        case ast.Try(body=body, handlers=[ast.ExceptHandler(body=[ast.Pass()])]) if body == pair:
+            return True
+        case _:
+            return False
+
+
+def _ruff_would_simplify(context: PythonFileContext, finding: _Finding) -> bool:
+    parent = context.parents.get(finding.read)
+    if isinstance(parent, ast.keyword):
+        if parent.arg is None and isinstance(finding.assignment.value, ast.Dict):
+            return True
+        parent = context.parents.get(parent)
+    if not isinstance(parent, ast.Call):
+        return False
+    outer = terminal_name(parent.func)
+    match finding.assignment.value:
+        case ast.JoinedStr() | ast.BinOp() | ast.Call(func=ast.Attribute(attr="format") | ast.Name(id="str" | "repr")):
+            return outer in LOG_METHODS or isinstance(parent.func, ast.Attribute)
+        case ast.List() | ast.Tuple() | ast.Set() | ast.Dict():
+            return outer in _COLLECTIONS or outer in _PROCESS_CALLS
+        case ast.Subscript(slice=ast.Slice()):
+            return outer in _COLLECTIONS
+        case ast.Call(func=callee):
+            inner = terminal_name(callee)
+            return (outer in _COLLECTIONS and inner in _COLLECTIONS) or outer in {"int", inner}
+        case _:
+            return False
+
+
+def _prefix_unaffected(context: PythonFileContext, finding: _Finding) -> bool:
+    if finding.prefix is None:
+        return False
+    before = [node for node in finding.prefix if isinstance(node, ast.expr) and not isinstance(node, ast.Constant)]
+    if all(isinstance(node, ast.Name) and node.id in finding.usage.stable_parameters for node in before):
+        return not _builds_resource(finding.assignment.value) or _plain_data(context, finding.assignment.value)
+    return (
+        all(_keeps_meaning(node, context, finding) for node in before)
+        and _plain_data(context, finding.assignment.value)
+        and not any(module in context.source for module in ("ctypes", "weakref"))
+    )
+
+
+def _keeps_meaning(node: ast.expr, context: PythonFileContext, finding: _Finding) -> bool:
+    match node:
+        case ast.Name(id=name):
+            return (
+                name in finding.usage.stable_parameters
+                or _constant_local(name, finding)
+                or _constant_global(node, context)
+            )
+        case ast.Attribute(value=ast.Name() as owner, attr=name):
+            return _namespace(owner, context) and not _replaces_attribute(name, context)
+        case _:
+            return False
+
+
+def _constant_local(name: str, finding: _Finding) -> bool:
+    return (
+        name in finding.usage.stores
+        and name not in finding.usage.excluded
+        and not any(isinstance(node, ast.NamedExpr) for node in walk_ast(finding.assignment.value))
+    )
+
+
+def _builds_resource(value: ast.expr) -> bool:
+    names = (terminal_name(node.func) or "" for node in walk_ast(value) if isinstance(node, ast.Call))
+    return any(name.endswith("open") or _CLASS_NAME.fullmatch(name) for name in names)
+
+
+def _plain_data(context: PythonFileContext, value: ast.expr) -> bool:
+    match value:
+        case ast.Await(value=ast.Call() as inner) | ast.Attribute(value=inner) | ast.Subscript(value=inner):
+            return _plain_data(context, inner)
+        case ast.Call(func=ast.Name() as callee) if RuntimeNames(context).builtin(callee):
+            return callee.id in _SCALAR_BUILTINS or (
+                callee.id in _COLLECTIONS | {"max", "min"}
+                and all(_plain_data(context, argument) for argument in _call_arguments(value))
+            )
+        case ast.Call(func=ast.Name(id=name) | ast.Attribute(attr=name)):
+            return name in _DATA_CALLS
+        case _:
+            return not any(
+                isinstance(node, ast.Call | ast.Await | ast.Yield | ast.YieldFrom) for node in walk_ast(value)
+            )
+
+
+def _constant_global(node: ast.Name, context: PythonFileContext) -> bool:
+    if node.id in _BUILTIN_NAMES and RuntimeNames(context).builtin(node):
+        return True
+    return isinstance(
+        stable_binding(context, node.id, node), ast.alias | ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef
+    )
+
+
+def _replaces_attribute(name: str, context: PythonFileContext) -> bool:
+    return any(
+        node.attr == name and isinstance(node.ctx, ast.Store | ast.Del) for node in context.nodes(ast.Attribute)
+    ) or any(
+        terminal_name(call.func) in {"setattr", "delattr", "__setattr__", "patch", "object"}
+        for call in context.nodes(ast.Call)
+    )
+
+
+def _namespace(owner: ast.Name, context: PythonFileContext) -> bool:
+    match stable_binding(context, owner.id, owner):
+        case ast.ClassDef():
+            return True
+        case ast.alias() as alias:
+            return isinstance(context.parents.get(alias), ast.Import) or _CLASS_NAME.fullmatch(alias.name) is not None
+        case _:
+            return False
+
+
 def _first_safe_read(
-    consumer: ast.stmt, reads: Sequence[ast.Name], parameters: frozenset[str]
-) -> tuple[ast.Name, bool] | None:
+    consumer: ast.stmt, reads: Sequence[ast.Name]
+) -> tuple[ast.Name, tuple[ast.AST, ...] | None] | None:
     if (headers := _headers(consumer)) is None:
         return None
     ordered = [node for header in headers for node in _evaluation(header)]
@@ -329,17 +520,8 @@ def _first_safe_read(
     before = ordered[: positions[id(first)]]
     if any(isinstance(node, _EFFECTS) for node in before) or _unsafe_before(before, headers):
         return None
-    safe_prefix = (
-        _contains(headers[0], first)
-        and not _deferred_read(headers[0], first)
-        and all(
-            not isinstance(node, ast.expr)
-            or isinstance(node, ast.Constant)
-            or (isinstance(node, ast.Name) and node.id in parameters)
-            for node in before
-        )
-    )
-    return first, safe_prefix
+    in_order = _contains(headers[0], first) and not _deferred_read(headers[0], first)
+    return first, tuple(before) if in_order else None
 
 
 def _deferred_read(header: ast.AST, read: ast.Name) -> bool:
