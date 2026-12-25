@@ -1185,6 +1185,28 @@ class EntityCounts:
             ["SARJ465 warning"],
             id="constructor-connection",
         ),
+        pytest.param(
+            _COUNTS.replace("self.connection.execute(", "execute(self.connection, "),
+            "app/counts.py",
+            ["SARJ465 warning"],
+            id="connection-awaited-by-helper",
+        ),
+        pytest.param(
+            _COUNTS.replace(
+                "        await self.connection.execute(",
+                "        async with one_trip(connection=self.connection) as connection:\n"
+                "            await connection.execute(",
+            ),
+            "app/counts.py",
+            ["SARJ465 warning"],
+            id="connection-in-helper-context",
+        ),
+        pytest.param(
+            _COUNTS.replace("await self.connection.execute(", "describe(self.connection, "),
+            "app/counts.py",
+            [],
+            id="connection-only-described",
+        ),
     ],
 )
 def test_postgres_io_requires_an_interface(source: str, path: str, expected: list[str]) -> None:
