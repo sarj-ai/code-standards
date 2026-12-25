@@ -96,7 +96,7 @@ wheels = [
 
 [[package]]
 name = "code-standards"
-version = "9.920.0"
+version = "9.921.0"
 source = { editable = "." }
 dependencies = [
     { name = "basedpyright" },
@@ -912,7 +912,7 @@ dev = [
 
 [[package]]
 name = "sarj-python-lint"
-version = "1.704.0"
+version = "1.705.0"
 source = { editable = "../python" }
 dependencies = [
     { name = "packaging" },
@@ -957,7 +957,7 @@ dev = [
 
 [[package]]
 name = "sarj-sql-lint"
-version = "0.98.0"
+version = "0.99.0"
 source = { editable = "../sql" }
 dependencies = [
     { name = "sarj-rule-contracts" },
