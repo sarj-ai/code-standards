@@ -44,23 +44,34 @@ function wholeClassParts(node: ESTree.BinaryExpression | ESTree.TemplateLiteral)
     else if (value !== "") parts.push(value);
   }
   const separated = parts.every((part, index) => {
-    const next = parts[index + 1];
-    return next === undefined || (typeof part === "string" && typeof next === "string") ||
-      hasSpaceAtEdge(part, /\s$/u, index === 0) || hasSpaceAtEdge(next, /^\s/u, index + 2 === parts.length);
+    for (const next of parts.slice(index + 1)) {
+      if (!hasSpaceAtEdge(part, "end") && !hasSpaceAtEdge(next, "start")) return false;
+      if (!canBeEmpty(next)) break;
+    }
+    return true;
   });
   return separated && parts.some((part) => typeof part !== "string") ? parts : null;
 }
 
-/** Whether whitespace is certain at one edge. An outermost part may also be a conditional whose classes bring their own. */
-function hasSpaceAtEdge(part: ClassPart, edge: RegExp, isOutermost: boolean): boolean {
-  if (typeof part === "string") return edge.test(part);
-  if (!isOutermost) return false;
+/** Whether the text starts or ends with whitespace whenever it is not empty. */
+function hasSpaceAtEdge(part: ClassPart, edge: "end" | "start"): boolean {
+  if (typeof part === "string") return part === "" || (edge === "start" ? /^\s/u : /\s$/u).test(part);
   const value = unwrapExpression(part);
-  if (value.type !== "ConditionalExpression") return false;
-  return [value.consequent, value.alternate].every((branch) => {
-    const text = staticString(branch);
-    return text === "" || (text !== null && edge.test(text));
-  });
+  if (value.type === "ConditionalExpression") return hasSpaceAtEdge(value.consequent, edge) && hasSpaceAtEdge(value.alternate, edge);
+  if (value.type === "LogicalExpression") return value.operator === "&&" && hasSpaceAtEdge(value.right, edge);
+  if (value.type === "TemplateLiteral") {
+    const text = value.quasis.at(edge === "start" ? 0 : -1)?.value.cooked ?? "";
+    return (text !== "" || value.expressions.length === 0) && hasSpaceAtEdge(text, edge);
+  }
+  const text = staticString(value);
+  return text !== null && hasSpaceAtEdge(text, edge);
+}
+
+function canBeEmpty(part: ClassPart): boolean {
+  if (typeof part === "string") return part === "";
+  const value = unwrapExpression(part);
+  if (value.type === "ConditionalExpression") return canBeEmpty(value.consequent) || canBeEmpty(value.alternate);
+  return (value.type === "LogicalExpression" && value.operator === "&&") || staticString(value) === "";
 }
 
 function templateParts(template: ESTree.TemplateLiteral): readonly ClassPart[] {

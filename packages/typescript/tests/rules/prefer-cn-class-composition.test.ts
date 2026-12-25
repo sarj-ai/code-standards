@@ -24,6 +24,8 @@ ruleTester().run("prefer-cn-class-composition", rule, {
     { filename: "src/a.tsx", code: "const el = <span className={`flex ${prefix}${suffix}`} />;" },
     { filename: "src/a.tsx", code: "const el = <span className={`flex ${size}${on ? ' on' : '-off'}`} />;" },
     { filename: "src/a.tsx", code: "const el = <span className={`flex ${size}${on ? ' on ' : ''}${unit}`} />;" },
+    { filename: "src/a.tsx", code: "const el = <span className={`flex ${size}${on ? ` ${x}` : ''}${unit}`} />;" },
+    { filename: "src/a.tsx", code: "const el = <span className={`flex ${size}${on ? `${x} b` : ''}`} />;" },
     { filename: "src/a.tsx", code: "const el = <span className={`text-${'sm'}`} />;" },
     { filename: "src/a.tsx", code: "const el = <span className={'flex ' + prefix + suffix} />;" },
     { filename: "src/a.test.tsx", code: "const el = <span className={`size-4 ${x}`} />;" },
@@ -162,6 +164,18 @@ ruleTester().run("prefer-cn-class-composition", rule, {
       output: null,
       errors: [{ messageId: "templateClassName", suggestions: [] }],
     },
+    ...[
+      "`${base}${className ? ` ${className}` : ''}`",
+      "`${base}${on ? ' active' : ''}${off ? ' disabled' : ''}`",
+      "`flex ${size}${on ? ' active' : ''}${off ? ' disabled' : ''}`",
+      "`card ${size}${className && ` ${className}`}`",
+      "`${on ? 'active ' : ''}${off ? 'disabled ' : ''}${base}`",
+      "`card${on ? ' active' : ''}`",
+    ].map((value) => ({
+      filename: "src/a.tsx",
+      code: `const el = <div className={${value}} />;`,
+      errors: [{ messageId: "templateClassName" }],
+    })),
     ...[
       'import cn from "./a.module.css"; import S from "./a.module.css";',
       'import type { cn } from "./cn"; import S from "./a.module.css";',
