@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- only catch bounded runner timeout failures.
 import tempfile
@@ -155,7 +156,11 @@ def required_tools(
 
 def lacks_terraform_inputs(root: Path, project: Path) -> bool:
     report = _terraform_validation(root, project, (), DEFAULT_EXECUTOR)
-    return any(issue.message in _MISSING_TERRAFORM_INPUTS for issue in report.issues)
+    return any(
+        issue.message == message or issue.message.startswith(f"{message}; ")
+        for issue in report.issues
+        for message in _MISSING_TERRAFORM_INPUTS
+    )
 
 
 def select_sources(root: Path, paths: tuple[str, ...]) -> SourcePaths:
@@ -408,7 +413,7 @@ def parse_terraform(payload: str, root: Path, *, cwd: Path | None = None) -> tup
     for item in records:
         summary = _text(item, "summary")
         if summary in _MISSING_TERRAFORM_INPUTS:
-            raise NativeToolError(summary)
+            raise NativeToolError(_missing_terraform_inputs_message(summary, root, cwd))
         if item.get("severity") not in {"error", "warning"}:
             message = "Terraform reported an unknown severity"
             raise ValueError(message)
@@ -445,6 +450,21 @@ def parse_terraform(payload: str, root: Path, *, cwd: Path | None = None) -> tup
         message = "Terraform validity and error count disagree"
         raise ValueError(message)
     return tuple(diagnostics)
+
+
+def _missing_terraform_inputs_message(summary: str, root: Path, cwd: Path | None) -> str:
+    if cwd is None:
+        return f"{summary}; run `terraform init -backend=false`"
+    resolved_root = root.resolve()
+    resolved_cwd = cwd.resolve()
+    if resolved_cwd == resolved_root:
+        return f"{summary}; run `terraform init -backend=false`"
+    relative = (
+        resolved_cwd.relative_to(resolved_root).as_posix()
+        if resolved_cwd.is_relative_to(resolved_root)
+        else str(resolved_cwd)
+    )
+    return f"{summary}; run `terraform -chdir={shlex.quote(relative)} init -backend=false`"
 
 
 def _project_inputs(paths: tuple[Path, ...]) -> tuple[tuple[Path, tuple[Path, ...]], ...]:

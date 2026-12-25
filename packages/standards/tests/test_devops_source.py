@@ -225,11 +225,81 @@ def test_terraform_validate_counts_and_missing_providers(tmp_path: Path) -> None
     assert parse_terraform('{"format_version":"1.0","valid":true,"error_count":0,"diagnostics":[]}', tmp_path) == ()
     with pytest.raises(ValueError, match="validity and error count"):
         parse_terraform('{"format_version":"1.0","valid":false,"error_count":0,"diagnostics":[]}', tmp_path)
-    with pytest.raises(ValueError, match="Missing required provider"):
+    with pytest.raises(ValueError, match=r"Missing required provider; run `terraform init -backend=false`"):
         parse_terraform(
-            '{"format_version":"1.0","valid":false,"error_count":1,"diagnostics":[{"severity":"error","summary":"Missing required provider"}]}',
+            '{"format_version":"1.0","valid":false,"error_count":1,'
+            '"diagnostics":[{"severity":"error","summary":"Missing required provider"}]}',
             tmp_path,
         )
+
+
+@pytest.mark.parametrize(
+    ("summary", "subpath", "expected"),
+    [
+        pytest.param("Missing required provider", None, "run `terraform init -backend=false`", id="no-cwd"),
+        pytest.param("Missing required provider", ".", "run `terraform init -backend=false`", id="repo-root"),
+        pytest.param(
+            "Module not installed", "iac/prod", "run `terraform -chdir=iac/prod init -backend=false`", id="subdir"
+        ),
+        pytest.param(
+            "Module not installed",
+            "iac/my prod",
+            "run `terraform -chdir='iac/my prod' init -backend=false`",
+            id="spaced-subdir",
+        ),
+        pytest.param(
+            "Required plugins are not installed",
+            "../external-tf",
+            r"run `terraform -chdir=.*external-tf init -backend=false`",
+            id="outside-root",
+        ),
+    ],
+)
+def test_terraform_missing_inputs_include_init_hint(
+    tmp_path: Path, summary: str, subpath: str | None, expected: str
+) -> None:
+    payload = json.dumps(
+        {
+            "format_version": "1.0",
+            "valid": False,
+            "error_count": 1,
+            "diagnostics": [{"severity": "error", "summary": summary}],
+        }
+    )
+    cwd = None if subpath is None else tmp_path / subpath
+    with pytest.raises(ValueError, match=rf"{summary}; {expected}"):
+        parse_terraform(payload, tmp_path, cwd=cwd)
+
+
+def test_terraform_validate_report_includes_chdir_init_hint(tmp_path: Path) -> None:
+    _file(tmp_path, "iac/prod/main.tf", 'module "app" {\n  source = "./app"\n}\n')
+    payload = json.dumps(
+        {
+            "format_version": "1.0",
+            "valid": False,
+            "error_count": 1,
+            "diagnostics": [{"severity": "error", "summary": "Module not installed"}],
+        }
+    )
+
+    def runner(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        if "version" in argv:
+            return ProcessOutput(0, "Terraform v1.17.3", "")
+        if "fmt" in argv:
+            return ProcessOutput(0, "", "")
+        assert cwd == tmp_path / "iac/prod"
+        return ProcessOutput(1, payload, "")
+
+    reports = analyze_sources(
+        root=tmp_path,
+        paths=("iac/prod/main.tf",),
+        selected=frozenset({"terraform"}),
+        trust_repository_code=True,
+        runner=FakeProcessExecutor(runner),
+    )
+    validate = next(report for report in reports if report.name == "terraform")
+    assert validate.completion is Completion.FAILED
+    assert validate.issues[0].message == "Module not installed; run `terraform -chdir=iac/prod init -backend=false`"
 
 
 def test_untrusted_terraform_only_formats_and_never_initializes(tmp_path: Path) -> None:
