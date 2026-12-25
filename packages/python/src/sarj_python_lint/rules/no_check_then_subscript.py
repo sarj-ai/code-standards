@@ -113,6 +113,12 @@ class NoCheckThenSubscript(Rule):
                 "only when the annotation of `d` proves a non-`None` value type, because it may name a nullable field."
             ),
             (
+                "Follows an unannotated name, or a `self` attribute set in `__init__`, when one plain `=` assignment in "
+                "that function sets it. Stays silent when that leads to a parameter whose values may be `None`, or to "
+                "a function imported by name or another object's attribute, unless the branch reads an attribute or "
+                "item of `d[k]` or loops over it."
+            ),
+            (
                 "Automatic fixes apply only when `d` is provably a standard mapping with a non-`None` value "
                 "annotation and the branch is a clean single-line `if` statement with a single lookup read or "
                 "leading `x = d[k]` binding. Tests, test-support modules, and generated files are excluded."
@@ -190,6 +196,7 @@ def _check_if_node(
         type_info.is_non_mapping
         or type_info.allows_none_value
         or (not type_info.provably_non_none_mapping and _is_field_key(key_expr))
+        or _may_store_none(map_expr, scopes, uses, context, module_annotations)
     ):
         return None
     fixes: tuple[Fix, ...] = ()
@@ -306,6 +313,111 @@ def _collect_module_annotations(tree: ast.Module) -> dict[str, ast.expr]:
         if isinstance(stmt, ast.AnnAssign) and isinstance(stmt.target, ast.Name):
             annotations[stmt.target.id] = stmt.annotation
     return annotations
+
+
+def _may_store_none(
+    map_expr: ast.expr,
+    scopes: _EnclosingScopes,
+    uses: Sequence[_SubscriptUse],
+    context: PythonFileContext,
+    module_annotations: Mapping[str, ast.expr],
+) -> bool:
+    map_text = ast.unparse(map_expr)
+    if (declared := _find_annotation(map_expr, map_text, scopes.function, scopes.cls, module_annotations)) is not None:
+        return _has_nullable_values(declared, scopes)
+    match map_expr:
+        case ast.Name():
+            function = scopes.function
+        case ast.Attribute(value=ast.Name(id="self")) if scopes.cls is not None:
+            function = next(
+                (stmt for stmt in scopes.cls.body if isinstance(stmt, ast.FunctionDef) and stmt.name == "__init__"),
+                None,
+            )
+        case _:
+            return False
+    if function is None:
+        return False
+    match _only_origin(function, map_text):
+        case ast.Name(id=source):
+            annotation = _function_local_annotation(function, source)
+            return annotation is not None and _has_nullable_values(annotation, scopes)
+        case ast.Attribute(value=ast.Name(id=owner)) if owner not in {"self", "cls"}:
+            pass
+        case ast.Call(func=ast.Name(id=callee)) if _is_imported_function(callee, context):
+            pass
+        case _:
+            return False
+    return not any(_is_dereferenced(use.node, context) for use in uses)
+
+
+def _only_origin(function: ast.FunctionDef | ast.AsyncFunctionDef, target_text: str) -> ast.expr | None:
+    origins: list[ast.expr] = []
+    stack: list[ast.AST] = list(function.body)
+    while stack:
+        current = stack.pop()
+        if isinstance(current, _SCOPES):
+            continue
+        if isinstance(current, ast.Assign) and any(ast.unparse(target) == target_text for target in current.targets):
+            origins.append(current.value)
+        stack.extend(child_nodes(current))
+    if len(origins) != 1:
+        return None
+    origin = origins[0]
+    while True:
+        match origin:
+            case (
+                ast.BoolOp(op=ast.Or(), values=[inner, ast.Dict(keys=[])])
+                | ast.IfExp(body=inner, orelse=ast.Dict(keys=[]))
+                | ast.Call(func=ast.Name(id="dict"), args=[inner], keywords=[])
+            ):
+                origin = inner
+            case _:
+                return origin
+
+
+def _is_imported_function(name: str, context: PythonFileContext) -> bool:
+    return name.islower() and any(
+        name == (alias.asname or alias.name)
+        for node in context.nodes(ast.ImportFrom)
+        if node.module not in {"collections", "typing"}
+        for alias in node.names
+    )
+
+
+def _has_nullable_values(annotation: ast.expr, scopes: _EnclosingScopes) -> bool:
+    match _unwrap_transparent(annotation):
+        case ast.BinOp(op=ast.BitOr(), left=left, right=right):
+            return _has_nullable_values(left, scopes) or _has_nullable_values(right, scopes)
+        case ast.Subscript(value=wrapper, slice=inner) if terminal_name(wrapper) == "Optional":
+            return _has_nullable_values(inner, scopes)
+        case ast.Subscript(value=container, slice=ast.Tuple(elts=[_, value])) if (
+            terminal_name(container) in _MAPPING_CONTAINERS
+        ):
+            return _value_allows_none_or_opaque(value) or _is_open_type_parameter(value, scopes)
+        case _:
+            return False
+
+
+def _is_open_type_parameter(value: ast.expr, scopes: _EnclosingScopes) -> bool:
+    if not isinstance(value, ast.Name):
+        return False
+    for scope in (scopes.function, scopes.cls):
+        for parameter in () if scope is None else scope.type_params:
+            if isinstance(parameter, ast.TypeVar) and parameter.name == value.id:
+                return parameter.bound is None
+    return False
+
+
+def _is_dereferenced(node: ast.Subscript, context: PythonFileContext) -> bool:
+    match context.parents.get(node):
+        case ast.Attribute() | ast.Starred():
+            return True
+        case ast.Subscript(value=value):
+            return value is node
+        case ast.For(iter=iterable) | ast.AsyncFor(iter=iterable) | ast.comprehension(iter=iterable):
+            return iterable is node
+        case _:
+            return False
 
 
 def _resolve_mapping_type(

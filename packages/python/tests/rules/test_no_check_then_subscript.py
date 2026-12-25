@@ -154,6 +154,177 @@ def test_skips_nullable_and_mutating_patterns(tmp_path: Path, source: str) -> No
     assert _run(tmp_path, source) == []
 
 
+_CHECKED_RETURN = "    if key in rows:\n        return rows[key]\n    return None\n"
+_CHECKED_ATTRIBUTE = "    if key in rows:\n        return rows[key].name\n    return None\n"
+_CHECKED_SELF = "        if key in self.rows:\n            return self.rows[key]\n        return None\n"
+
+
+@pytest.mark.parametrize(
+    ("setup", "check", "expected"),
+    [
+        pytest.param(
+            ("def read(body: Mapping[str, JsonValue] | None, key):\n    rows = body or {}\n"),
+            _CHECKED_RETURN,
+            0,
+            id="alias-of-nullable-parameter",
+        ),
+        pytest.param(
+            ("def read(body: Optional[dict[str, int | None]], key):\n    rows = body or {}\n"),
+            _CHECKED_RETURN,
+            0,
+            id="alias-of-optional-parameter",
+        ),
+        pytest.param(
+            ("def read(body: Mapping[str, str] | None, key):\n    rows = body or {}\n"),
+            _CHECKED_RETURN,
+            1,
+            id="alias-of-non-none-parameter",
+        ),
+        pytest.param(
+            ("def read(rows: dict[str, int | None] | None, key):\n"),
+            _CHECKED_RETURN,
+            0,
+            id="nullable-parameter-in-union",
+        ),
+        pytest.param(
+            ("from app.rows import load\n\ndef read(key):\n    rows = load()\n"),
+            _CHECKED_RETURN,
+            0,
+            id="imported-call-returned",
+        ),
+        pytest.param(
+            ("from app.rows import load\n\ndef read(key):\n    rows = load()\n"),
+            _CHECKED_ATTRIBUTE,
+            1,
+            id="imported-call-dereferenced",
+        ),
+        pytest.param(
+            ("def read(body, key):\n    rows = body.rows or {}\n"),
+            _CHECKED_RETURN,
+            0,
+            id="other-object-attribute",
+        ),
+        pytest.param(
+            ("from collections import defaultdict\n\ndef read(key):\n    rows = defaultdict(list)\n"),
+            _CHECKED_RETURN,
+            1,
+            id="defaultdict-origin",
+        ),
+        pytest.param(
+            ("def read(key):\n    rows = dict(a=1, b=2)\n"),
+            _CHECKED_RETURN,
+            1,
+            id="dict-origin",
+        ),
+        pytest.param(
+            ("def read(key):\n    rows = {'a': 1, 'b': 2}\n"),
+            _CHECKED_RETURN,
+            1,
+            id="literal-origin",
+        ),
+        pytest.param(
+            ("def read(key, rows):\n    rows = rows or {}\n    rows = rows or {}\n    rows = rows or {}\n"),
+            _CHECKED_RETURN,
+            1,
+            id="reassigned-origin",
+        ),
+        pytest.param(
+            (
+                "from app.rows import load\n"
+                "\n"
+                "def read(key):\n"
+                "    rows = {'a': 1}\n"
+                "    def other():\n"
+                "        rows = load()\n"
+                "        return rows\n"
+            ),
+            _CHECKED_RETURN,
+            1,
+            id="nested-function-origin",
+        ),
+        pytest.param(
+            ("def read[T](rows: Mapping[str, T], key: str) -> T | None:\n"),
+            _CHECKED_RETURN,
+            0,
+            id="open-type-parameter",
+        ),
+        pytest.param(
+            ("def read[T: str](rows: Mapping[str, T], key: str) -> T | None:\n"),
+            _CHECKED_RETURN,
+            1,
+            id="bounded-type-parameter",
+        ),
+        pytest.param(
+            ("def other[T](value: T) -> T: ...\n\ndef read(rows: Mapping[str, T], key: str):\n"),
+            _CHECKED_RETURN,
+            1,
+            id="type-parameter-of-another-function",
+        ),
+        pytest.param(
+            (
+                "class Pins:\n"
+                "    def __init__(self, admission=None) -> None:\n"
+                "        self.rows = dict(admission.rows) if admission is not None else {}\n"
+                "\n"
+                "    def read(self, key):\n"
+            ),
+            _CHECKED_SELF,
+            0,
+            id="attribute-from-another-object",
+        ),
+        pytest.param(
+            (
+                "class Pins:\n"
+                "    def __init__(self, rows: dict[str, int | None]) -> None:\n"
+                "        self.rows = rows\n"
+                "\n"
+                "    def read(self, key):\n"
+            ),
+            _CHECKED_SELF,
+            0,
+            id="attribute-from-nullable-init-parameter",
+        ),
+        pytest.param(
+            (
+                "class Pins:\n"
+                "    def __init__(self, rows: dict[str, int]) -> None:\n"
+                "        self.rows = rows\n"
+                "\n"
+                "    def read(self, rows: dict[str, int | None], key):\n"
+            ),
+            _CHECKED_SELF,
+            1,
+            id="attribute-ignores-reader-parameter",
+        ),
+        pytest.param(
+            (
+                "from app.rows import load\n"
+                "\n"
+                "class Pins:\n"
+                "    rows: dict[str, int]\n"
+                "    def __init__(self) -> None:\n"
+                "        self.rows = load()\n"
+                "\n"
+                "    def read(self, key):\n"
+            ),
+            _CHECKED_SELF,
+            1,
+            id="annotated-attribute-wins-over-its-origin",
+        ),
+        pytest.param(
+            "from typing import cast\n\ndef read(raw, key):\n    rows = cast(dict[str, int], raw)\n",
+            _CHECKED_RETURN,
+            1,
+            id="cast-origin",
+        ),
+    ],
+)
+def test_follows_the_mapping_to_where_its_values_are_typed(
+    tmp_path: Path, setup: str, check: str, expected: int
+) -> None:
+    assert len(_run(tmp_path, setup + check)) == expected
+
+
 @pytest.mark.parametrize(
     ("annotation", "expected"),
     [("", 0), (": Row", 0), (": dict", 0), (": dict[str, str]", 1)],
