@@ -162,6 +162,7 @@ _IAC_PROJECT_RULES = frozenset(
     {
         "no-dead-environment-input",
         "no-delayed-module-reads",
+        "no-unreachable-environment-default",
         "no-unused-module-default",
         "no-unused-module-inputs",
         "no-unused-module-outputs",
@@ -1169,6 +1170,7 @@ def _iac_project_report(root: Path, *, staged: bool, rule_ids: frozenset[str], r
         return empty_report
     from sarj_iac_lint.rules.no_dead_environment_input import NoDeadEnvironmentInput  # ruff: ignore[import-outside-top-level] -- selected complete-project assignment analysis.
     from sarj_iac_lint.rules.no_delayed_module_reads import NoDelayedModuleReads  # ruff: ignore[import-outside-top-level] -- selected complete-project ordering analysis.
+    from sarj_iac_lint.rules.no_unreachable_environment_default import NoUnreachableEnvironmentDefault  # ruff: ignore[import-outside-top-level] -- selected complete-project environment analysis.
     from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault  # ruff: ignore[import-outside-top-level] -- selected complete-project default analysis.
     from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs  # ruff: ignore[import-outside-top-level] -- selected complete-project input analysis.
     from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs  # ruff: ignore[import-outside-top-level] -- selected complete-project semantic analysis.
@@ -1182,6 +1184,11 @@ def _iac_project_report(root: Path, *, staged: bool, rule_ids: frozenset[str], r
             native.extend(NoDeadEnvironmentInput.check_project(root, source_text))
         except (OSError, ValueError) as exc:
             issues.append(ExecutionIssue(_IAC_OUTPUTS_TOOL, "environment-input-incomplete", str(exc)))
+    if NoUnreachableEnvironmentDefault.id in rule_ids:
+        try:
+            native.extend(NoUnreachableEnvironmentDefault.check_project(root, {**source_text, **selected.tests}))
+        except (OSError, ValueError, RecursionError) as exc:
+            issues.append(ExecutionIssue(_IAC_OUTPUTS_TOOL, "environment-default-incomplete", str(exc)))
     documents: dict[Path, SourceDocument | PythonSourceDocument | None] = {
         root / path: SourceDocument(root / path, source) for path, source in source_text.items()
     }
@@ -1194,6 +1201,7 @@ def _iac_project_report(root: Path, *, staged: bool, rule_ids: frozenset[str], r
                 NoUnusedModuleDefault,
                 NoDelayedModuleReads,
                 NoDeadEnvironmentInput,
+                NoUnreachableEnvironmentDefault,
             )
         }
     )

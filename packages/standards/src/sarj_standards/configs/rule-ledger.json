@@ -519,6 +519,7 @@
       "no-terraform-comments",
       "no-terraform-data-condition",
       "no-terraform-guard-blocks",
+      "no-unreachable-environment-default",
       "no-unrestricted-global-internal-load-balancer",
       "no-unused-module-default",
       "no-unused-module-inputs",
@@ -1413,7 +1414,8 @@
       "SARJ270",
       "SARJ271",
       "SARJ272",
-      "SARJ273"
+      "SARJ273",
+      "SARJ274"
     ],
     "text": [
       "SARJ300",
