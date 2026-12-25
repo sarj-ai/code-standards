@@ -147,6 +147,48 @@ def test_duplicate_factory_scan_leaves_unrelated_application_unit_unparsed(tmp_p
     assert unrelated.parsed_tree_if_loaded() is None
 
 
+@pytest.mark.parametrize(
+    "header",
+    [
+        pytest.param("def _order(", id="plain"),
+        pytest.param("\fdef _order(", id="form-feed"),
+        pytest.param("def \t _order(", id="blanks"),
+        pytest.param("def \\\n_order(", id="continued-line"),
+    ],
+)
+@pytest.mark.parametrize("newline", ["\n", "\r\n", "\r"], ids=["lf", "crlf", "cr"])
+def test_finds_unusually_spelled_factories_without_keeping_other_trees(
+    tmp_path: Path, header: str, newline: str
+) -> None:
+    odd = _PRIVATE.format(call=_KEYWORDS).replace("def _order(", header, 1).replace("\n", newline)
+    (tmp_path / "app").mkdir()
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "example"\n', encoding="utf-8")
+    (tmp_path / "app/orders.py").write_text(_RECORD, encoding="utf-8")
+    for index in range(3):
+        (tmp_path / f"tests/test_{index}.py").write_bytes(odd.encode())
+    focus = tmp_path / "tests/test_0.py"
+    source = _PRIVATE.format(call=_KEYWORDS)
+    focus.write_text(source, encoding="utf-8")
+    project = ProjectIndexSet.build([focus], {focus: source})
+    rule = NoDuplicateTestRecordFactory()
+    rule.prepare(project)
+
+    findings = rule.check(focus, source)
+
+    assert [finding.line for finding in findings] == [4]
+    assert "like 2 other test modules" in findings[0].message
+    others = [unit for unit in project.source_units if unit.path.name in {"test_1.py", "test_2.py"}]
+    assert [unit.parsed_tree_if_loaded() for unit in others] == [None, None]
+
+
+def test_finds_a_factory_on_the_first_line_after_a_byte_order_mark(tmp_path: Path) -> None:
+    factory = "\ufeffdef _order() -> Order:\n    return Order(id='o', customer='c', total=1)\n\n\nfrom app.orders import Order\n"
+    modules = {f"tests/test_{n}.py": factory for n in range(3)}
+
+    assert _findings(tmp_path, modules) == sorted(modules)
+
+
 @dataclass(frozen=True, slots=True)
 class _FactoryScanProject:
     project: ProjectIndexSet
@@ -197,11 +239,12 @@ def test_single_file_factory_scan_preserves_direct_imports_and_skips_unrelated_r
     partial = rule.check(focus.path, focus.source)
     assert len(partial) == 1
     assert "like 3 other test modules (`tests.test_1`, `tests.test_2`, `tests.test_3`)" in partial[0].message
-    assert unrelated.parsed_tree_if_loaded() is None
+    assert "imports" not in vars(unrelated)
 
     session.single_file_analysis = False
     assert rule.check(focus.path, focus.source) == partial
-    assert unrelated.parsed_tree_if_loaded() is not None
+    assert "imports" in vars(unrelated)
+    assert unrelated.parsed_tree_if_loaded() is None
 
 
 def test_single_file_entrypoint_matches_full_analysis(tmp_path: Path) -> None:

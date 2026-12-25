@@ -1,4 +1,5 @@
 import ast
+import re
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 from weakref import WeakKeyDictionary
 
@@ -27,6 +28,8 @@ if TYPE_CHECKING:
 _MINIMUM_MODULES: Final = 3
 _MINIMUM_KEYWORDS: Final = 3
 _MINIMUM_FIXED_KEYWORDS: Final = 2
+_TOP_LEVEL_PRIVATE_FUNCTION: Final = re.compile(r"(?:^|[\n\r\f\ufeff])def[ \t\f\\\r\n]+_")
+_TOP_LEVEL_PRIVATE_FUNCTION_BYTES: Final = re.compile(rb"(?:^|[\n\r\f\xbf])def[ \t\f\\\r\n]+_")
 
 _PROJECT_FACTORIES: WeakKeyDictionary[ProjectIndexSet, Mapping[SymbolRef, tuple[str, ...]]] = WeakKeyDictionary()
 
@@ -161,11 +164,17 @@ def _project_factories(
 
 
 def _private_factories(project: ProjectIndexSet, unit: SourceUnit) -> list[_Factory]:
-    if not _test_module(unit.path) or unit.module is None or unit.tree is None or is_generated(unit.path, unit.source):
+    if (
+        not _test_module(unit.path)
+        or unit.module is None
+        or not project.unit_may_match_regex(unit, _TOP_LEVEL_PRIVATE_FUNCTION_BYTES, _TOP_LEVEL_PRIVATE_FUNCTION)
+        or (tree := unit.tree_without_keeping_it()) is None
+        or is_generated(unit.path, unit.source)
+    ):
         return []
     return [
         _Factory(statement, record.symbol)
-        for statement in unit.tree.body
+        for statement in tree.body
         if isinstance(statement, ast.FunctionDef) and (record := _factory_record(project, unit, statement)) is not None
     ]
 
