@@ -32,7 +32,11 @@ def initialized_copy(root: Path, project: Path, *, tool: NativeTool, runner: Pro
         msg = "no lock file or no installed providers"
         raise NativeToolError(msg)
     with tempfile.TemporaryDirectory(prefix="sarj-terraform-") as temporary:
-        copy = _link_project(project, Path(temporary).resolve())
+        base = Path(temporary).resolve()
+        if base.is_relative_to(root):
+            msg = "the temporary folder is inside the repository, so the copy would contain itself"
+            raise NativeToolError(msg)
+        copy = _link_project(project, base)
         shutil.copyfile(lock, copy / LOCK_FILE)
         directories = (f"-plugin-dir={source}" for source in sources)
         invoke_isolated(

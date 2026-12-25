@@ -2,6 +2,7 @@ from dataclasses import dataclass, replace
 import json
 import os
 from pathlib import Path
+import tempfile
 from typing import TYPE_CHECKING
 
 import pytest
@@ -159,6 +160,21 @@ def test_the_copy_sees_files_outside_the_repository(repository: Path) -> None:
     _validate(repository, FakeProcessExecutor(terraform))
 
     assert terraform.outside == "outside\n"
+
+
+def test_a_temporary_folder_inside_the_repository_gets_no_copy(
+    repository: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (repository / "tmp").mkdir()
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- tempfile reads its folder once per process.
+        tempfile, "tempdir", str(repository / "tmp")
+    )
+    terraform = _Terraform()
+
+    report = _validate(repository, FakeProcessExecutor(terraform))
+
+    assert not terraform.initialized
+    assert [issue.message for issue in report.issues] == [_NOT_CHECKED]
 
 
 def test_a_user_without_a_home_folder_gets_the_unchecked_result(
