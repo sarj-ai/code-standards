@@ -171,7 +171,7 @@ class IdempotentDdl(Rule):
             "CREATE TYPE, CREATE DOMAIN, ADD CONSTRAINT and rename operations have no native replay guard and are excluded. CREATE INDEX CONCURRENTLY is excluded because a failed concurrent build leaves an INVALID index that IF NOT EXISTS would skip on retry; PostgreSQL's recovery is to drop and rebuild it. CREATE OR REPLACE is not required because replacing an existing definition changes behavior. An outer ALTER TABLE IF EXISTS does not guard missing columns and is not required.",
             "Dialect-specific DDL forms are checked only where the guard syntax is supported. Existence guards do not verify that an existing object's definition matches the intended schema.",
             "Analysis stops at COPY FROM STDIN because raw data framing and commands after its terminator are not modeled.",
-            "Safe fixes add only supported PostgreSQL existence guards to parseable authored DDL. They intentionally make an existing or absent object a no-op on replay; dumps, generator-owned files, unsupported syntax and other dialects remain unchanged.",
+            "Safe fixes add only supported PostgreSQL existence guards to parseable authored DDL. They intentionally make an existing or absent object a no-op on replay; stored function and procedure bodies, dumps, generator-owned files, unsupported syntax and other dialects remain unchanged.",
         ),
         examples={
             "unguarded-table-creation": RuleExample(
