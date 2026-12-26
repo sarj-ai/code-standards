@@ -784,3 +784,141 @@ def test_skips_rollback_sections_and_down_migrations() -> None:
     (finding,) = _check(up_then_down)
     assert finding.line == 3
     assert _fields(finding) == frozenset({"confirmed", "requested"})
+
+
+_FLAGS = (
+    "-- migrate:up\nCREATE TABLE IF NOT EXISTS job (is_approved BOOLEAN, is_archived BOOLEAN, is_completed BOOLEAN);"
+)
+_DROP_FLAGS = "ALTER TABLE job DROP COLUMN is_approved, DROP COLUMN IF EXISTS is_archived, DROP is_completed;"
+
+
+@pytest.mark.parametrize(
+    ("later", "expected"),
+    [
+        ((_DROP_FLAGS,), 0),
+        ((f"BEGIN; {_DROP_FLAGS} ROLLBACK;",), 1),
+        ((f"-- dialect: clickhouse\n{_DROP_FLAGS}",), 1),
+        ((f"-- dialect: postgres\n{_DROP_FLAGS}",), 0),
+        ((f"SELECT 1;\n-- migrate:down\nSELECT 2;\n-- migrate:up\n{_DROP_FLAGS}",), 0),
+        ((f"{_DROP_FLAGS}\n-- migrate:down\nSELECT 2;\n-- migrate:up\nALTER TABLE job ADD is_archived BOOLEAN;",), 1),
+        ((f"COPY docs FROM STDIN;\nignored\n\\.\n{_DROP_FLAGS}",), 0),
+        ((f"CREATE TEMP TABLE job (LIKE public.job); {_DROP_FLAGS}",), 1),
+        ((f"SET search_path TO archived; {_DROP_FLAGS}",), 1),
+        ((f"SELECT set_config('search_path', 'other', false); {_DROP_FLAGS}",), 1),
+        ((_DROP_FLAGS, "ALTER TABLE app.public.job ADD is_approved BOOLEAN;"), 1),
+        ((_DROP_FLAGS, 'ALTER TABLE U&"jo\\0062" ADD is_approved BOOLEAN;'), 1),
+        ((_DROP_FLAGS, "SELECT 1; -- +goose Down\nALTER TABLE job ADD is_approved BOOLEAN;"), 1),
+        ((_DROP_FLAGS, "SELECT 1; -- migrate:down\nALTER TABLE job ADD is_approved BOOLEAN;"), 1),
+        (("SET search_path TO archived;", _DROP_FLAGS), 1),
+        ((f"CREATE TABLE pg_temp.job (LIKE public.job); {_DROP_FLAGS}",), 1),
+        ((_DROP_FLAGS, "SELECT $$\n-- +goose Down\n$$; ALTER TABLE job ADD is_approved BOOLEAN;"), 1),
+        ((_DROP_FLAGS, "SELECT '\n-- +migrate Down\n'; ALTER TABLE job ADD is_approved BOOLEAN;"), 1),
+        ((_DROP_FLAGS.replace("job", 'public."job"'),), 0),
+        (
+            (
+                "ALTER TABLE job ADD COLUMN status TEXT, DROP COLUMN is_approved CASCADE;",
+                "ALTER TABLE job DROP is_archived RESTRICT; ALTER TABLE job DROP IF EXISTS is_completed;",
+            ),
+            0,
+        ),
+        ((_DROP_FLAGS, "-- migrate:down\nALTER TABLE job ADD COLUMN is_completed BOOLEAN;"), 0),
+        ((_DROP_FLAGS, "ALTER TABLE job ADD COLUMN IF NOT EXISTS is_approved BOOLEAN;"), 1),
+        ((_DROP_FLAGS, "ALTER /* restore */ TABLE job ADD is_archived BOOLEAN;"), 1),
+        (
+            (
+                (
+                    "ALTER TABLE job ADD is_approved BOOLEAN, ADD is_archived BOOLEAN, ADD is_completed BOOLEAN, "
+                    "DROP is_approved, DROP is_archived, DROP is_completed;"
+                ),
+            ),
+            1,
+        ),
+        ((f"ALTER TABLE job ADD IF NOT EXISTS is_approved BOOLEAN; {_DROP_FLAGS}",), 0),
+        (("ALTER TABLE job RENAME COLUMN is_approved TO approved;", _DROP_FLAGS), 1),
+        (("ALTER TABLE job SET SCHEMA archive;", _DROP_FLAGS), 1),
+        ((_DROP_FLAGS.replace("job", "other.job"),), 1),
+        ((_DROP_FLAGS.replace("job", '"public.job"'),), 1),
+        ((_DROP_FLAGS.replace("job", '"Job"'),), 1),
+        ((_DROP_FLAGS.replace("is_approved", '"IS_APPROVED"'),), 1),
+        ((_DROP_FLAGS.replace("DROP COLUMN is_approved", "DROP CONSTRAINT is_approved"),), 1),
+        ((_DROP_FLAGS.replace("is_completed", "is_completed_extra"),), 1),
+        ((f"DO $$ BEGIN IF false THEN {_DROP_FLAGS} END IF; END $$;",), 1),
+        ((f"COPY docs FROM STDIN;\n{_DROP_FLAGS}\n\\.\n",), 1),
+        ((f"-- migrate:down\n{_DROP_FLAGS}",), 1),
+        ((f"-- +goose Down\n{_DROP_FLAGS}",), 1),
+        ((f"-- +migrate Down\n{_DROP_FLAGS}",), 1),
+    ],
+)
+def test_all_group_columns_must_be_dropped_in_forward_migrations(
+    tmp_path: Path, later: tuple[str, ...], expected: int
+) -> None:
+    migrations = tmp_path / "migrations"
+    migrations.mkdir()
+    path = migrations / "9_job.sql"
+    path.write_text(_FLAGS, encoding="utf-8")
+    for index, source in enumerate(later, start=10):
+        (migrations / f"{index}_job.sql").write_text(f"-- migrate:up\n{source}\n", encoding="utf-8")
+    assert len(_check(path.read_text(encoding="utf-8"), path)) == expected
+
+
+def test_earlier_rollback_and_unrelated_migrations_cannot_retire_flags(tmp_path: Path) -> None:
+    migrations = tmp_path / "migrations"
+    unrelated = migrations / "other"
+    unrelated.mkdir(parents=True)
+    path = migrations / "10_job.sql"
+    for candidate in (migrations / "9_job.sql", migrations / "11_job.down.sql", unrelated / "12_job.sql"):
+        candidate.write_text(_DROP_FLAGS, encoding="utf-8")
+    assert len(_check(_FLAGS, path)) == 1
+
+
+def test_surviving_aliases_still_form_a_lifecycle_group(tmp_path: Path) -> None:
+    migrations = tmp_path / "migrations"
+    migrations.mkdir()
+    (migrations / "2_job.sql").write_text(_DROP_FLAGS, encoding="utf-8")
+    source = _FLAGS.replace(");", ", approved BOOLEAN, archived BOOLEAN, completed BOOLEAN);")
+    (finding,) = _check(source, migrations / "1_job.sql")
+    assert "(approved, archived, completed)" in finding.message
+
+
+def test_only_retired_check_groups_disappear(tmp_path: Path) -> None:
+    migrations = tmp_path / "migrations"
+    migrations.mkdir()
+    (migrations / "2_job.sql").write_text("ALTER TABLE jobs.job DROP a, DROP b;", encoding="utf-8")
+    source = (
+        "-- migrate:up\nCREATE TABLE jobs.job (a BOOLEAN NOT NULL, b BOOLEAN NOT NULL, c BOOLEAN NOT NULL, d BOOLEAN NOT NULL, "
+        "CHECK (NOT a OR b), CHECK (NOT c OR d));"
+    )
+    (finding,) = _check(source, migrations / "1_job.sql")
+    assert "booleans c, d" in finding.message
+
+
+@pytest.mark.parametrize(
+    ("declaration", "drops", "expected"),
+    [
+        (f"{_FLAGS} ALTER TABLE job RENAME TO active_job; CREATE TABLE job (id INTEGER);", _DROP_FLAGS, 1),
+        (
+            _FLAGS.replace("job", "jobs.job"),
+            "ALTER SCHEMA jobs RENAME TO archive; CREATE SCHEMA jobs; CREATE TABLE jobs.job (LIKE archive.job); "
+            + _DROP_FLAGS.replace("job", "jobs.job"),
+            1,
+        ),
+        (_FLAGS.replace("is_approved", '"Is_Approved"'), _DROP_FLAGS.replace("is_approved", '"Is_Approved"'), 0),
+        (_FLAGS.replace("is_approved", '"Is_Approved"'), _DROP_FLAGS, 1),
+    ],
+)
+def test_drop_proof_requires_the_original_relation_and_case(
+    tmp_path: Path, declaration: str, drops: str, expected: int
+) -> None:
+    migrations = tmp_path / "migrations"
+    migrations.mkdir()
+    (migrations / "2_job.sql").write_text(drops, encoding="utf-8")
+    assert len(_check(declaration, migrations / "1_job.sql")) == expected
+
+
+@pytest.mark.parametrize("missing", [b" " * 1_000_001, b"\xff"], ids=["oversize", "invalid-utf8"])
+def test_incomplete_history_cannot_retire_flags(tmp_path: Path, missing: bytes) -> None:
+    migrations = tmp_path / "migrations"
+    migrations.mkdir()
+    (migrations / "2_job.sql").write_text(_DROP_FLAGS, encoding="utf-8")
+    (migrations / "3_job.sql").write_bytes(missing)
+    assert len(_check(_FLAGS, migrations / "1_job.sql")) == 1

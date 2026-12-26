@@ -24,7 +24,8 @@ from sarj_sql_lint.rule_base import (
     source_location,
 )
 from sarj_sql_lint.rules._column_contracts import child, column_key, column_offset, table_contracts, unparenthesize
-from sarj_sql_lint.rules._later_checks import is_rollback
+from sarj_sql_lint.rules._later_checks import dropped_columns_later, is_rollback
+from sarj_sql_lint.rules._schema_invariants import table_key
 
 
 if TYPE_CHECKING:
@@ -253,6 +254,7 @@ class PreferConstrainedStatus(Rule):
             "Checks only authored PostgreSQL forward migration CREATE TABLE definitions (rollback sections and down migrations are skipped). For CHECK-based analysis, top-level AND conjuncts (including De Morgan NOT (A OR B) splits) whose non-constant column references are all NOT NULL or PRIMARY KEY BOOLEAN columns are grouped into connected components of two to six flags; conjuncts referencing nullable flags, non-boolean columns (other than IS [NOT] NULL on built-in non-composite NOT NULL or PRIMARY KEY columns or IS [NOT] DISTINCT FROM NULL on any NOT NULL or PRIMARY KEY columns) or generated columns are excluded without poisoning sibling pure-boolean conjuncts, so cross-type, nullable-flag, or generated-column constraints that indirectly pin a boolean constant are not solved. Unknown expressions or functions within pure-boolean conjuncts referencing participating flags exclude their group. Duplicate columns, empty delimited identifiers, dumps and generated migrations are excluded.",
             "Truth tables conjoin every pure-boolean CHECK conjunct sharing a participating column. Supported predicates include AND, OR, NOT, boolean equality/inequality, IN, IS [NOT] TRUE/FALSE/NULL and IS [NOT] DISTINCT FROM between known boolean operands. Constant false CHECKs and opaque column-free CHECKs exclude the table. Tautologies, contradictions and restrictions equivalent to independent fields are excluded.",
             "For unguarded tables, matches three or more distinct curated lifecycle-stage boolean columns (bare or prefixed with is_/was_/has_/been_/has_been_) that are not guarded by any non-tautological multi-column CHECK conjunct.",
+            "Skips groups whose flags are all dropped by direct ALTER TABLE statements in later sibling migrations. Unqualified names assume public. Partial removals, renames and dynamic SQL require review.",
             "Tables exceeding 32 CHECKs or 512 CHECK expression nodes abstain from truth-table analysis. Connected groups exceeding six referenced columns abstain. No automatic schema rewrite is offered; DML, later ALTER statements, defaults, serialized interfaces and transition ordering require review.",
         ),
         examples={
@@ -380,36 +382,53 @@ class PreferConstrainedStatus(Rule):
                 or is_rollback(path, source, table.offset + column_offset(booleans[0]))
             ):
                 continue
-            checks = table.checks
-            non_null = _non_null_columns(source, table, columns)
-            for column, names in _status_candidates(booleans, checks, non_null):
-                location = source_location(source, table.offset + column_offset(column))
-                findings.append(
-                    Diagnostic(
-                        path,
-                        location.line,
-                        location.column,
-                        self.code,
-                        f"CHECK restricts combinations of required booleans {', '.join(sorted(names))}. "
-                        "Review one constrained status column for this shared state contract; preserve every valid state.",
-                        DefaultLevel.WARNING,
-                    )
+            findings.extend(self._table_findings(path, source, table, booleans))
+        return findings
+
+    def _table_findings(
+        self, path: Path, source: str, table: TableContract, booleans: tuple[exp.ColumnDef, ...]
+    ) -> list[Diagnostic]:
+        findings: list[Diagnostic] = []
+        checks = table.checks
+        non_null = _non_null_columns(source, table, table.columns)
+        candidates = tuple(_status_candidates(booleans, checks, non_null))
+        unguarded = _unguarded_lifecycle_candidate(booleans, checks, non_null)
+        if not candidates and unguarded is None:
+            return []
+        key = table_key(child(table.schema, "this"))
+        dropped: frozenset[str] = dropped_columns_later(path, source, key) if key is not None else frozenset()
+        for column, names in candidates:
+            if names <= dropped:
+                continue
+            location = source_location(source, table.offset + column_offset(column))
+            findings.append(
+                Diagnostic(
+                    path,
+                    location.line,
+                    location.column,
+                    self.code,
+                    f"CHECK restricts combinations of required booleans {', '.join(sorted(names))}. "
+                    "Review one constrained status column for this shared state contract; preserve every valid state.",
+                    DefaultLevel.WARNING,
                 )
-            unguarded = _unguarded_lifecycle_candidate(booleans, checks, non_null)
-            if unguarded is not None:
-                column, names = unguarded
-                location = source_location(source, table.offset + column_offset(column))
-                findings.append(
-                    Diagnostic(
-                        path,
-                        location.line,
-                        location.column,
-                        self.code,
-                        f"Table declares {len(names)} unguarded lifecycle booleans ({', '.join(sorted(names))}) "
-                        "without a CHECK constraint. Consider a single status TEXT NOT NULL CHECK (...) column.",
-                        DefaultLevel.WARNING,
-                    )
+            )
+        if unguarded is not None and unguarded[1] <= dropped:
+            remaining = tuple(column for column in booleans if column_key(column) not in dropped)
+            unguarded = _unguarded_lifecycle_candidate(remaining, checks, non_null)
+        if unguarded is not None:
+            column, names = unguarded
+            location = source_location(source, table.offset + column_offset(column))
+            findings.append(
+                Diagnostic(
+                    path,
+                    location.line,
+                    location.column,
+                    self.code,
+                    f"Table declares {len(names)} unguarded lifecycle booleans ({', '.join(sorted(names))}) "
+                    "without a CHECK constraint. Consider a single status TEXT NOT NULL CHECK (...) column.",
+                    DefaultLevel.WARNING,
                 )
+            )
         return findings
 
 
