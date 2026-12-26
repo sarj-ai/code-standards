@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Final, NoReturn, Self, TypeIs
 from sarj_standards_bootstrap.admission import JSON_PARSER, QueueFullError, check_slot
 from sarj_standards_bootstrap.edited_files import EditedFilesCheck, EditedFilesError
 from sarj_standards_bootstrap.out_of_memory import out_of_memory_kills, repeat_note
+from sarj_standards_bootstrap.stopped_commit import tell_the_other_hook_jobs
 
 
 if TYPE_CHECKING:
@@ -327,7 +328,11 @@ def run(arguments: Sequence[str], *, cwd: Path) -> NoReturn:
         if queued:
             _run_after_waiting(root, launch, exact_command, parsed.forwarded[1:], environment)
         execute(exact_command, environment)
-    except QueueFullError, MissingToolsError, EditedFilesError:
+    except MissingToolsError, EditedFilesError:
+        if _STAGED in options:
+            tell_the_other_hook_jobs(root, environment)
+        raise
+    except QueueFullError:
         raise
     except (OSError, ValueError) as exc:
         message = f"could not execute Standards {selected_bundle}: {exc}"
