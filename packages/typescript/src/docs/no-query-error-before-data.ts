@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_QUERY_ERROR_BEFORE_DATA_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Keep loaded TanStack Query data when a background refetch fails: exit on `isLoadingError`, not on a bare `isError`.",
   rationale:
     "When a query that already has data fails a refetch (on window focus, after an invalidation, on an interval), TanStack Query keeps `data` and sets `isError`; it names that state `isRefetchError`. A component that returns its error view on `isError` before it reads `data` then replaces an open record, a list or a half-filled form with an error because one background request failed. Tests that only fail the first load never see it.",

@@ -1034,7 +1034,7 @@
       "level": "error"
     },
     "@sarj/no-query-error-before-data": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-static-heavy-client-import": {
       "level": "error"
