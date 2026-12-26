@@ -19,6 +19,8 @@ from sarj_python_lint.rules.no_none_passthrough_parameter import NoNonePassthrou
         ("def f(x: int | None) -> None:\n    if x is None:\n        print(x)\n        return\n", 0),
         ("def f(x: int) -> None:\n    if x is None:\n        return\n", 0),
         ("def f(x: int | str | None) -> None:\n    if x is None:\n        return\n", 1),
+        ("def f(x: int | None):\n    global y\n    n: int = 1\n    if x is None:\n        return\n    y = x + n\n", 1),
+        ("def f(x: int | None):\n    if x is None:\n        return\n    def g():\n        yield x\n    use(g())\n", 1),
     ],
 )
 def test_passthrough_guards(source: str, count: int) -> None:
@@ -52,7 +54,7 @@ def test_skips_tests_and_names_the_inner_type() -> None:
             Severity.ERROR,
         ),
         ("        await self._apply(config)\n", "        if not config:\n", Severity.WARNING),
-        ("        await self._apply(config)\n", "        prepare()\n        if config is None:\n", Severity.WARNING),
+        ("        await self._apply(config)\n", "        count = 0\n        if config is None:\n", Severity.WARNING),
         ("        await self._apply(load())\n", "        if config is None:\n", Severity.WARNING),
         ("        await self._apply(config=config)\n", "        if config is None:\n", Severity.WARNING),
         ("        return await self._apply(config)\n", "        if config is None:\n", Severity.WARNING),
@@ -80,3 +82,85 @@ def test_only_direct_standalone_awaits_raise_severity(caller: str, guard: str, s
     )
     [diagnostic] = NoNonePassthroughParameter().check(Path("app/helpers.py"), source)
     assert diagnostic.severity is severity
+
+
+@pytest.mark.parametrize(
+    "prefix",
+    [
+        "history.append(value)",
+        "prior = record(value)",
+        "history.last = None",
+        "history[0] = None",
+        "value = None",
+        "value: int | None = 0",
+        "value, prior = prior, value",
+        "global seen\n    seen = True",
+    ],
+)
+def test_skips_prior_work_and_rebinding(prefix: str) -> None:
+    source = (
+        "def save(value: int | None, prior: int, history: History) -> None:\n"
+        f"    {prefix}\n"
+        "    if value is None:\n        return\n"
+        "    history.add(value)\n"
+    )
+    assert NoNonePassthroughParameter().check(Path("app/helpers.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    ("prefix", "operation"),
+    [("", "yield value"), ("", "yield from (value,)"), ("async ", "yield value")],
+)
+def test_skips_empty_generator_result(prefix: str, operation: str) -> None:
+    source = f"{prefix}def values(value: int | None):\n    if value is None:\n        return\n    {operation}\n"
+    assert NoNonePassthroughParameter().check(Path("app/helpers.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    ("imports", "decorator", "count"),
+    [
+        ("from typing import override", "override", 0),
+        ("from typing_extensions import override as inherited", "inherited", 0),
+        ("import typing as t", "t.override", 0),
+        ("from unrelated import override", "override", 1),
+        ("import unrelated as t", "t.override", 1),
+    ],
+)
+def test_override_uses_the_decorators_own_scope(imports: str, decorator: str, count: int) -> None:
+    source = (
+        f"{imports}\n"
+        "def helper(override: str) -> str:\n    return override.strip()\n"
+        "class Recorder(Base):\n"
+        "    @classmethod\n"
+        f"    @{decorator}\n"
+        "    def save(cls, value: int | None) -> None:\n"
+        "        if value is None:\n            return\n"
+        "        cls.record(value)\n"
+    )
+    assert len(NoNonePassthroughParameter().check(Path("app/helpers.py"), source)) == count
+
+
+@pytest.mark.parametrize(
+    ("imports", "decorator", "count"),
+    [
+        ("from typing import overload", "overload", 1),
+        ("import typing_extensions as t", "t.overload", 1),
+        ("from unrelated import overload", "overload", 2),
+    ],
+)
+def test_overloads_apply_only_in_the_same_scope(imports: str, decorator: str, count: int) -> None:
+    source = (
+        f"{imports}\n"
+        f"@{decorator}\ndef magnitude(value: int) -> int: ...\n"
+        f"@{decorator}\ndef magnitude(value: None) -> None: ...\n"
+        "def magnitude(value: int | None) -> int | None:\n"
+        "    if value is None:\n        return None\n"
+        "    return abs(value)\n"
+        "class Other:\n"
+        "    def magnitude(self, value: int | None) -> int | None:\n"
+        "        if value is None:\n            return None\n"
+        "        return abs(value)\n"
+    )
+    diagnostics = NoNonePassthroughParameter().check(Path("app/helpers.py"), source)
+    assert len(diagnostics) == count
+    assert diagnostics[-1].line == 12
