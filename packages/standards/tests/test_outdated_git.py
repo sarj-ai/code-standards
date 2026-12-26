@@ -13,7 +13,7 @@ from sarj_standards.libs.adoption import manifest as adoption_manifest
 from sarj_standards.libs.diagnostics import Completion, ExecutionIssue, ToolReport
 from sarj_standards.libs.diagnostics.unfinished import unfinished_steps_text
 from sarj_standards.libs.linting.analysis import report_from_tools
-from sarj_standards.libs.linting.outdated_git import find_outdated_git
+from sarj_standards.libs.linting.outdated_git import OutdatedGit, find_outdated_git
 
 
 _MISSING_TOOLS_EXIT: Final = 69
@@ -228,4 +228,4 @@ def test_a_translated_old_git_is_named(repository: Path, tmp_path: Path, monkeyp
     wrapper.write_text(translated, encoding="utf-8")
     monkeypatch.setenv("LC_ALL", "de_DE.UTF-8")
 
-    assert find_outdated_git(repository) is not None
+    assert find_outdated_git(repository) == OutdatedGit(str(wrapper), _VERSION, only_without_path=False)
