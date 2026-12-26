@@ -52,6 +52,22 @@ def _analyze(
             f"import pytest\n\n\n{_TEST}",
             id="explicit-none-loop-scope",
         ),
+        pytest.param(
+            _MARKED.replace("asyncio\n", "asyncio(loop_factories=None)\n"),
+            f"import pytest\n\n\n{_TEST}",
+            id="explicit-none-loop-factories",
+        ),
+        pytest.param(
+            _MARKED.replace("asyncio\n", "asyncio(loop_scope=None, loop_factories=None)\n"),
+            f"import pytest\n\n\n{_TEST}",
+            id="explicit-none-loop-scope-and-factories",
+        ),
+        pytest.param(
+            "import pytest\n\n\nclass TestReply:\n    @staticmethod\n    @pytest.mark.asyncio\n"
+            "    async def test_reply():\n        pass\n",
+            "import pytest\n\n\nclass TestReply:\n    @staticmethod\n    async def test_reply():\n        pass\n",
+            id="staticmethod-test",
+        ),
         pytest.param(_MARKED.replace("\n", "\r\n"), f"import pytest\n\n\n{_TEST}".replace("\n", "\r\n"), id="crlf"),
         pytest.param(
             f"import pytest\n\n\n@pytest.mark.slow\n@pytest.mark.asyncio\n@pytest.mark.db\n{_TEST}",
@@ -213,6 +229,48 @@ def test_reports_without_a_fix(tmp_path: Path, source: str) -> None:
             id="function-opts-out-of-collection",
         ),
         pytest.param(
+            "import pytest\n\n\nclass TestReply:\n    @pytest.mark.asyncio\n"
+            "    async def test_reply(self):\n        pass\n\n\nTestReply.test_reply.__test__ = False\n",
+            id="qualified-method-opts-out-of-collection",
+        ),
+        pytest.param(
+            "import pytest\n\n\nclass TestOuter:\n    class TestInner:\n        @pytest.mark.asyncio\n"
+            "        async def test_reply(self):\n            pass\n\n\nTestOuter.TestInner.__test__ = False\n",
+            id="qualified-nested-class-opts-out-of-collection",
+        ),
+        pytest.param(
+            f"if True:\n    __test__ = False\n{_MARKED}",
+            id="conditional-module-opts-out-of-collection",
+        ),
+        pytest.param(
+            "import pytest\n\n\nclass TestReply:\n    if True:\n        __test__ = False\n\n"
+            "    @pytest.mark.asyncio\n    async def test_reply(self):\n        pass\n",
+            id="conditional-class-opts-out-of-collection",
+        ),
+        pytest.param(
+            "import pytest\n\n\n@pytest.mark.asyncio\nasync def test_shared():\n    pass\n\n\n"
+            "@pytest.mark.asyncio(loop_scope='class')\nclass TestGrouped:\n    test_one = test_shared\n",
+            id="class-body-assigns-shared-test-function",
+        ),
+        pytest.param(
+            "import pytest\nfrom app.registry import register_test\n\n\n"
+            "@pytest.mark.asyncio\nasync def test_reply():\n    pass\n\n\n"
+            "class TestReg:\n    register_test(test_reply)\n",
+            id="class-body-expr-passes-test-function-to-helper",
+        ),
+        pytest.param(
+            "import pytest\nfrom app.registry import register_test\n\n\n"
+            "class TestReply:\n    @pytest.mark.asyncio\n    async def test_reply(self):\n        pass\n\n"
+            "    register_test(test_reply)\n",
+            id="class-body-expr-passes-own-test-method-to-helper",
+        ),
+        pytest.param(
+            "import pytest\nfrom app.registry import register_test\n\n\n"
+            "class TestReply:\n    @pytest.mark.asyncio\n    async def test_reply(self):\n        pass\n\n"
+            "    _ = register_test(test_reply)\n",
+            id="class-body-assign-passes-own-test-method-to-helper",
+        ),
+        pytest.param(
             "import pytest\n\nfrom app.testing import Base\n\n\nclass TestOuter(Base):\n    class TestReply:\n"
             "        @pytest.mark.asyncio\n        async def test_reply(self):\n            pass\n",
             id="outer-class-may-inherit-a-mark",
@@ -259,6 +317,12 @@ def test_reports_without_a_fix(tmp_path: Path, source: str) -> None:
             id="parametrize-imported-argvalues-name",
         ),
         pytest.param(
+            "import pytest\n\nfrom . import cases_helper\n\n\n"
+            "@pytest.mark.parametrize('value', [cases_helper.SESSION_CASE])\n"
+            "@pytest.mark.asyncio\nasync def test_reply(value):\n    assert value == 1\n",
+            id="parametrize-imported-attr-case",
+        ),
+        pytest.param(
             "import pytest\n\nfrom .cases_helper import session_case\n\n\n"
             "@pytest.mark.parametrize('value', argvalues=[session_case(1)])\n"
             "@pytest.mark.asyncio\nasync def test_reply(value):\n    assert value == 1\n",
@@ -282,8 +346,20 @@ def test_reports_without_a_fix(tmp_path: Path, source: str) -> None:
             id="parametrize-param-kwargs-unpack",
         ),
         pytest.param(
+            "import pytest\n\n\nclass TestBase:\n    @pytest.mark.asyncio\n"
+            "    async def test_isolated(self):\n        pass\n\n\n"
+            "Base = TestBase\n\n\n"
+            "class TestScoped(Base):\n    pytestmark = pytest.mark.asyncio(loop_scope='class')\n\n"
+            "    async def test_shared(self):\n        pass\n",
+            id="class-subclassed-through-alias",
+        ),
+        pytest.param(
             f"import pytest\n\n\n@pytest.mark.anyio\n@pytest.mark.asyncio\n{_TEST}",
             id="stacked-anyio-mark",
+        ),
+        pytest.param(
+            f"import pytest\n\n\n@pytest.mark.asyncio(loop_scope='session')\n@pytest.mark.asyncio\n{_TEST}",
+            id="stacked-scoped-and-bare-asyncio-mark",
         ),
         *(
             pytest.param(_MARKED.replace("\n\n\n", f"\n{line}\n\n\n"), id=line)
@@ -355,17 +431,104 @@ def test_reads_every_pytest_configuration(tmp_path: Path, name: str, config: str
     [
         ("pyproject.toml", '[tool.pytest.ini_options]\naddopts = "-ra"\n'),
         ("pyproject.toml", '[tool.pytest.ini_options]\nasyncio_mode = "auto"\naddopts = ["--asyncio-mode=strict"]\n'),
+        (
+            "pyproject.toml",
+            '[tool.pytest.ini_options]\nasyncio_mode = "auto"\naddopts = ["-o", "asyncio_mode=strict"]\n',
+        ),
+        (
+            "pyproject.toml",
+            '[tool.pytest.ini_options]\nasyncio_mode = "auto"\naddopts = "--override-ini=asyncio_mode=strict"\n',
+        ),
+        (
+            "pyproject.toml",
+            '[tool.pytest.ini_options]\nasyncio_mode = "auto"\naddopts = "-oasyncio_mode=strict"\n',
+        ),
+        (
+            "pyproject.toml",
+            '[tool.pytest.ini_options]\nasyncio_mode = "auto"\naddopts = "-vo asyncio_mode=strict"\n',
+        ),
+        (
+            "pyproject.toml",
+            '[tool.pytest.ini_options]\nasyncio_mode = "auto"\naddopts = "-voasyncio_mode=strict"\n',
+        ),
+        (
+            "pyproject.toml",
+            '[tool.pytest.ini_options]\nasyncio_mode = "auto"\naddopts = "-qp no:asyncio"\n',
+        ),
+        (
+            "pyproject.toml",
+            '[tool.pytest.ini_options]\nasyncio_mode = "auto"\naddopts = "-qpno:asyncio"\n',
+        ),
+        (
+            "pyproject.toml",
+            '[tool.pytest.ini_options]\nasyncio_mode = "auto"\naddopts = \'"unclosed\'\n',
+        ),
+        (
+            "pyproject.toml",
+            '[tool.pytest]\nasyncio_mode = "auto"\n[tool.pytest.ini_options]\naddopts = "-q"\n',
+        ),
+        (
+            "pyproject.toml",
+            '[tool.pytest]\nasyncio_mode = "strict"\n[tool.pytest.ini_options]\nasyncio_mode = "auto"\n',
+        ),
+        (
+            "pyproject.toml",
+            '[tool.pytest]\naddopts = "-ra"\n[tool.pytest.ini_options]\nasyncio_mode = "auto"\n',
+        ),
         ("pyproject.toml", "[tool.pytest.ini_options\n"),
+        ("pytest.toml", '[pytest.ini_options]\nasyncio_mode = "auto"\n'),
+        (".pytest.toml", '[pytest.ini_options]\nasyncio_mode = "auto"\n'),
         ("pytest.ini", ""),
         ("tox.ini", "[pytest]\nasyncio_mode = strict\n"),
     ],
-    ids=["no-mode", "overridden", "malformed", "empty-pytest-ini", "strict"],
+    ids=[
+        "no-mode",
+        "overridden",
+        "override-ini-separate",
+        "override-ini-long",
+        "override-ini-attached",
+        "bundled-short-flag-vo-separate",
+        "bundled-short-flag-vo-attached",
+        "bundled-short-flag-qp-separate",
+        "bundled-short-flag-qp-attached",
+        "unparsed-addopts-disables-auto",
+        "both-tool-pytest-and-nonempty-ini-options-abstains",
+        "native-tool-pytest-strict-overrides-ini-options",
+        "native-tool-pytest-without-mode-overrides-ini-options",
+        "malformed",
+        "pytest-toml-does-not-unwrap-ini-options",
+        "dot-pytest-toml-does-not-unwrap-ini-options",
+        "empty-pytest-ini",
+        "strict",
+    ],
 )
 def test_the_nearest_configuration_decides(tmp_path: Path, name: str, config: str) -> None:
     (tmp_path / "pyproject.toml").write_text(_AUTO, encoding="utf-8")
     package = tmp_path / "package"
     package.mkdir()
     assert _analyze(package, config=config, config_name=name) == []
+
+
+@pytest.mark.parametrize(
+    "addopts",
+    [
+        pytest.param("--ignore=tests/legacy_asyncio", id="ignore-path"),
+        pytest.param("-nauto", id="xdist-nauto"),
+        pytest.param("-- -o asyncio_mode=strict", id="after-double-dash"),
+    ],
+)
+def test_addopts_unrelated_options_do_not_blind_auto_mode(tmp_path: Path, addopts: str) -> None:
+    config = f'[tool.pytest.ini_options]\nasyncio_mode = "auto"\naddopts = "{addopts}"\n'
+    assert len(_analyze(tmp_path, config=config)) == 1
+
+
+def test_stacked_duplicate_bare_asyncio_marks_are_both_reported_and_fixed(tmp_path: Path) -> None:
+    before = f"import pytest\n\n\n@pytest.mark.asyncio\n@pytest.mark.asyncio\n{_TEST}"
+    after = f"import pytest\n\n\n{_TEST}"
+    findings = _analyze(tmp_path, before)
+    assert len(findings) == 2
+    assert apply_fixes(before, [fix for finding in findings for fix in finding.fixes]) == after
+    assert _analyze(tmp_path, after) == []
 
 
 def test_a_file_without_a_pytest_section_is_passed_over(tmp_path: Path) -> None:
@@ -510,8 +673,32 @@ def test_no_configuration(tmp_path: Path) -> None:
         pytest.param(
             "import pytest\n\nTIMEOUT = pytest.mark.timeout(120)\n\n"
             "def pytest_collection_modifyitems(items):\n    for item in items:\n        item.add_marker(TIMEOUT)\n",
+            1,
+            id="module-global-safe-mark-constant-still-reports",
+        ),
+        pytest.param(
+            "import pytest\n\nTIMEOUT = pytest.mark.timeout(120)\nTIMEOUT = get_mark()\n\n"
+            "def pytest_collection_modifyitems(items):\n    for item in items:\n        item.add_marker(TIMEOUT)\n",
             0,
-            id="module-global-mark-variable-stays-conservative",
+            id="reassigned-module-global-mark-stays-conservative",
+        ),
+        pytest.param(
+            "import asyncio\n\n"
+            "def pytest_asyncio_loop_factories(item):\n"
+            "    if item.path.name == 'test_fast.py':\n"
+            "        return {'fast': FastLoop}\n"
+            "    return {'asyncio': asyncio.SelectorEventLoop}\n",
+            1,
+            id="loop-factories-hook-static-dict-still-reports",
+        ),
+        pytest.param(
+            "import asyncio\n\n"
+            "def pytest_asyncio_loop_factories(item):\n"
+            "    if item.get_closest_marker('asyncio') is not None:\n"
+            "        return {'fast': FastLoop}\n"
+            "    return {'asyncio': asyncio.SelectorEventLoop}\n",
+            0,
+            id="loop-factories-hook-reading-asyncio-mark-abstains",
         ),
         pytest.param(
             "from collections import Counter\nfrom contextlib import contextmanager\nimport gc\nimport logging\n"
@@ -912,6 +1099,934 @@ def test_addopts_plugins(tmp_path: Path, config: str, extra_files: dict[str, str
             0,
             id="pytestconfig-fixture-forwarding-abstains",
         ),
+        pytest.param(
+            "",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "class TestLog:\n"
+            "    @pytest.fixture(autouse=True)\n"
+            "    def explicit(self, request):\n"
+            "        assert marked(request.function)\n\n"
+            "    @pytest.mark.asyncio\n"
+            "    async def test_log(self):\n"
+            "        assert True\n",
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="class-autouse-fixture-passes-request-function-to-helper",
+        ),
+        pytest.param(
+            "",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "class TestLog:\n"
+            "    @pytest.fixture\n"
+            "    def explicit(self, request):\n"
+            "        assert marked(request.node)\n\n"
+            "    @pytest.mark.usefixtures('explicit')\n"
+            "    @pytest.mark.asyncio\n"
+            "    async def test_log(self):\n"
+            "        assert True\n",
+            {
+                "marker_reader.py": (
+                    "def marked(node):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(node.obj, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="class-usefixtures-fixture-passes-request-node-to-helper",
+        ),
+        pytest.param(
+            "",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "class TestLog:\n"
+            "    @pytest.fixture(autouse=True)\n"
+            "    def remember(self, request):\n"
+            "        self._fn = request.function\n\n"
+            "    @pytest.mark.asyncio\n"
+            "    async def test_log(self):\n"
+            "        assert marked(self._fn)\n",
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="class-fixture-stores-request-function-on-self",
+        ),
+        pytest.param(
+            "",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "class TestOuter:\n"
+            "    @pytest.fixture(autouse=True)\n"
+            "    def explicit(self, request):\n"
+            "        assert marked(request.function)\n\n"
+            "    class TestInner:\n"
+            "        @pytest.mark.asyncio\n"
+            "        async def test_log(self):\n"
+            "            assert True\n",
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="nested-test-class-outer-fixture-passes-request-function",
+        ),
+        pytest.param(
+            "",
+            "import pytest\nfrom external_logger import record\n\n"
+            "class TestLog:\n"
+            "    @pytest.fixture(autouse=True)\n"
+            "    def log_name(self, request):\n"
+            "        record(request.node.name, getattr(request, 'param', None))\n\n"
+            "    @pytest.mark.asyncio\n"
+            "    async def test_log(self):\n"
+            "        assert True\n",
+            {},
+            1,
+            id="class-autouse-fixture-only-reads-pure-request-attrs-still-flags",
+        ),
+        pytest.param(
+            "import pytest\n\n@pytest.fixture\ndef subject(request):\n    return request.function\n",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "@pytest.mark.asyncio\n"
+            "async def test_log(subject):\n"
+            "    assert marked(subject)\n",
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="conftest-fixture-returns-request-function-to-test",
+        ),
+        pytest.param(
+            "import pytest\n\n@pytest.fixture\ndef subject(request):\n    yield request.function\n",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "@pytest.mark.asyncio\n"
+            "async def test_log(subject):\n"
+            "    assert marked(subject)\n",
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="conftest-fixture-yields-request-function-to-test",
+        ),
+        pytest.param(
+            "import pytest\n\n@pytest.fixture\ndef get_subject(request):\n    return lambda: request.function\n",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "@pytest.mark.asyncio\n"
+            "async def test_log(get_subject):\n"
+            "    assert marked(get_subject())\n",
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="conftest-fixture-returns-lambda-exposing-request-function",
+        ),
+        pytest.param(
+            'pytest_plugins = ["fx_plugin"]\n',
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "@pytest.mark.asyncio\n"
+            "async def test_log(subject):\n"
+            "    assert marked(subject)\n",
+            {
+                "fx_plugin.py": ("import pytest\n\n@pytest.fixture\ndef subject(request):\n    return request.node\n"),
+                "marker_reader.py": (
+                    "def marked(node):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(node.obj, 'pytestmark', ()))\n"
+                ),
+            },
+            0,
+            id="plugin-fixture-returns-request-node-to-test",
+        ),
+        pytest.param(
+            "",
+            "import pytest\nfrom tests.fx_local import subject\nfrom marker_reader import marked\n\n"
+            "@pytest.mark.asyncio\n"
+            "async def test_log(subject):\n"
+            "    assert marked(subject)\n",
+            {
+                "tests/fx_local.py": (
+                    "import pytest\n\n@pytest.fixture\ndef subject(request):\n    return request.function\n"
+                ),
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                ),
+            },
+            0,
+            id="test-directly-imports-local-request-carrying-fixture",
+        ),
+        pytest.param(
+            "import pytest\n\n@pytest.fixture\ndef subject(request):\n    return request.function\n",
+            _MARKED,
+            {},
+            1,
+            id="conftest-request-fixture-unused-by-test-still-flags",
+        ),
+        pytest.param(
+            "import pytest\n\n@pytest.fixture\ndef test_label(request):\n    return request.node.name\n",
+            "import pytest\nfrom external_logger import record\n\n"
+            "@pytest.mark.asyncio\n"
+            "async def test_log(test_label):\n"
+            "    record(test_label)\n",
+            {},
+            1,
+            id="conftest-fixture-returning-request-node-name-still-flags",
+        ),
+        pytest.param(
+            "",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "def setup_function(function):\n"
+            "    assert marked(function)\n\n"
+            "@pytest.mark.asyncio\n"
+            "async def test_log():\n"
+            "    assert True\n",
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="xunit-setup-function-passes-function-to-helper",
+        ),
+        pytest.param(
+            "",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "class TestLog:\n"
+            "    def setup_method(self, method):\n"
+            "        assert marked(method)\n\n"
+            "    @pytest.mark.asyncio\n"
+            "    async def test_log(self):\n"
+            "        assert True\n",
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="xunit-setup-method-passes-method-to-helper",
+        ),
+        pytest.param(
+            "",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "class TestLog:\n"
+            "    @classmethod\n"
+            "    def setup_class(cls):\n"
+            "        assert marked(cls)\n\n"
+            "    @pytest.mark.asyncio\n"
+            "    async def test_log(self):\n"
+            "        assert True\n",
+            {
+                "marker_reader.py": (
+                    "def marked(cls):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(cls, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="xunit-setup-class-passes-cls-to-helper",
+        ),
+        pytest.param(
+            "",
+            "import pytest\n\n"
+            "def setup_function():\n"
+            "    pass\n\n"
+            "@pytest.mark.asyncio\n"
+            "async def test_log():\n"
+            "    assert True\n",
+            {},
+            1,
+            id="xunit-setup-function-without-params-still-flags",
+        ),
+        pytest.param(
+            "",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "@pytest.mark.asyncio\n"
+            "async def test_reply():\n"
+            "    assert marked(test_reply)\n",
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="test-passes-own-function-name-to-helper",
+        ),
+        pytest.param(
+            "",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "@pytest.mark.asyncio\n"
+            "async def test_reply():\n"
+            "    assert True\n\n"
+            "def test_checks_mark():\n"
+            "    assert marked(test_reply)\n",
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="sibling-test-passes-test-name-to-helper",
+        ),
+        pytest.param(
+            "",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "class TestLog:\n"
+            "    @pytest.mark.asyncio\n"
+            "    async def test_log(self):\n"
+            "        assert marked(self.test_log)\n",
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="test-method-passes-self-test-method-to-helper",
+        ),
+        pytest.param(
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "@pytest.fixture(autouse=True)\n"
+            "def check_match(request):\n"
+            "    match request.node:\n"
+            "        case node:\n"
+            "            assert marked(node)\n",
+            _MARKED,
+            {
+                "marker_reader.py": (
+                    "def marked(node):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(node.obj, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="taint-propagates-through-match-as",
+        ),
+        pytest.param(
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "async def _pass(req):\n"
+            "    return req.function\n\n"
+            "@pytest.fixture(autouse=True)\n"
+            "async def check_await(request):\n"
+            "    fn = await _pass(request)\n"
+            "    assert marked(fn)\n",
+            _MARKED,
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="taint-propagates-through-await",
+        ),
+        pytest.param(
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "def _guard(request):\n"
+            "    assert marked(request.function)\n\n"
+            "guard = pytest.fixture(autouse=True)(_guard)\n",
+            _MARKED,
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="non-decorator-fixture-registration-call",
+        ),
+        pytest.param(
+            "import functools\nimport pytest\nfrom marker_reader import marked\n\n"
+            "autouse_fx = functools.partial(pytest.fixture, autouse=True)\n\n"
+            "@autouse_fx\n"
+            "def guard(request):\n"
+            "    assert marked(request.function)\n",
+            _MARKED,
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="functools-partial-fixture-decorator",
+        ),
+        pytest.param(
+            "import pytest\n\ndef _noop():\n    return 1\n\nnoop = pytest.fixture(autouse=True)(_noop)\n",
+            _MARKED,
+            {},
+            1,
+            id="non-decorator-safe-fixture-still-flags",
+        ),
+        pytest.param(
+            "import pytest\n\n"
+            "_SEEN = []\n\n"
+            "@pytest.fixture(autouse=True)\n"
+            "def record(request):\n"
+            "    _SEEN.append(request.function)\n",
+            _MARKED,
+            {},
+            0,
+            id="module-level-container-append-escapes-taint",
+        ),
+        pytest.param(
+            "from checker import check_items\n\n"
+            "class GuardPlugin:\n"
+            "    def __init__(self, fn):\n"
+            "        self._fn = fn\n"
+            "        self._items = []\n"
+            "        self._store = {}\n"
+            "    def pytest_collection_modifyitems(self, items):\n"
+            "        self._items += items\n"
+            "        self._store['items'] = items\n"
+            "    def pytest_collection_finish(self):\n"
+            "        self._fn(self._items)\n\n"
+            "def pytest_configure(config):\n"
+            "    config.pluginmanager.register(GuardPlugin(check_items))\n",
+            _MARKED,
+            {
+                "checker.py": (
+                    "def check_items(items):\n"
+                    "    for item in items:\n"
+                    "        assert getattr(item.obj, 'pytestmark', ())\n"
+                )
+            },
+            0,
+            id="plugin-class-augassign-and-subscript-store-taint-self-attr",
+        ),
+        pytest.param(
+            "",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "class TestLog:\n"
+            "    @pytest.fixture(autouse=True)\n"
+            "    def remember(self, request):\n"
+            "        self._req = request\n\n"
+            "    def _check(self):\n"
+            "        assert marked(self._req.function)\n\n"
+            "    @pytest.mark.asyncio\n"
+            "    async def test_log(self):\n"
+            "        self._check()\n",
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="test-class-helper-method-uses-tainted-self-attr",
+        ),
+        pytest.param(
+            "",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "class TestLog:\n"
+            "    def _check(self):\n"
+            "        assert marked(self.test_log)\n\n"
+            "    @pytest.mark.asyncio\n"
+            "    async def test_log(self):\n"
+            "        self._check()\n",
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="test-class-helper-method-passes-self-test-method",
+        ),
+        pytest.param(
+            "import pytest\n\n"
+            "@pytest.fixture\n"
+            "def subject(request):\n"
+            "    class Box:\n"
+            "        fn = request.function\n"
+            "    return Box()\n",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "@pytest.mark.asyncio\n"
+            "async def test_log(subject):\n"
+            "    assert marked(subject.fn)\n",
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="fixture-returns-local-class-instance-capturing-request",
+        ),
+        pytest.param(
+            "import pytest\n\n"
+            "@pytest.fixture\n"
+            "def safe_label(request):\n"
+            "    class Label:\n"
+            "        name = request.node.name\n"
+            "    return Label()\n",
+            "import pytest\nfrom external_logger import record\n\n"
+            "@pytest.mark.asyncio\n"
+            "async def test_log(safe_label):\n"
+            "    record(safe_label.name)\n",
+            {},
+            1,
+            id="fixture-returns-local-class-capturing-pure-request-attr-still-flags",
+        ),
+        pytest.param(
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "def _make_guard():\n"
+            "    @pytest.fixture(autouse=True)\n"
+            "    def _guard(request):\n"
+            "        assert marked(request.function)\n"
+            "    return _guard\n\n"
+            "guard = _make_guard()\n",
+            _MARKED,
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="nested-fixture-factory-in-conftest",
+        ),
+        pytest.param(
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "def autouse(fn):\n"
+            "    return pytest.fixture(autouse=True)(fn)\n\n"
+            "@autouse\n"
+            "def guard(request):\n"
+            "    assert marked(request.function)\n",
+            _MARKED,
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="helper-wrapping-pytest-fixture-decorator",
+        ),
+        pytest.param(
+            "from tests.fx_defs import guard\n\nEXPORTED = (guard,)\n",
+            _MARKED,
+            {
+                "tests/fx_defs.py": (
+                    "import pytest\nfrom marker_reader import marked\n\n"
+                    "def _guard(request):\n"
+                    "    assert marked(request.function)\n\n"
+                    "guard = pytest.fixture(autouse=True)(_guard)\n"
+                ),
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                ),
+            },
+            0,
+            id="conftest-imports-non-decorator-fixture-referenced-in-tuple",
+        ),
+        pytest.param(
+            "",
+            "import pytest\nfrom tests.fx_defs import guard\n\n"
+            "EXPORTED = (guard,)\n\n"
+            "@pytest.mark.asyncio\n"
+            "async def test_reply():\n"
+            "    assert True\n",
+            {
+                "tests/fx_defs.py": (
+                    "import pytest\nfrom marker_reader import marked\n\n"
+                    "def _guard(request):\n"
+                    "    assert marked(request.function)\n\n"
+                    "guard = pytest.fixture(autouse=True)(_guard)\n"
+                ),
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                ),
+            },
+            0,
+            id="test-module-imports-non-decorator-fixture-referenced-in-tuple",
+        ),
+        pytest.param(
+            "from order_helper import mark_order\n\n"
+            "def pytest_collection_modifyitems(items):\n"
+            "    opts = {'key': mark_order}\n"
+            "    sorted(items, **opts)\n",
+            _MARKED,
+            {"order_helper.py": ("def mark_order(item):\n    return item.get_closest_marker('asyncio') is None\n")},
+            0,
+            id="sorted-with-kwargs-unpack-on-tainted-items",
+        ),
+        pytest.param(
+            "from order_helper import mark_order\n\n"
+            "def pytest_collection_modifyitems(items):\n"
+            "    args = (mark_order, items)\n"
+            "    list(map(*args))\n",
+            _MARKED,
+            {"order_helper.py": ("def mark_order(item):\n    return item.get_closest_marker('asyncio') is None\n")},
+            0,
+            id="map-with-starred-tainted-args",
+        ),
+        pytest.param(
+            "from policy_mod import Policy\n\n"
+            "_POLICY = Policy()\n\n"
+            "def pytest_collection_modifyitems(items):\n"
+            "    for item in items:\n"
+            "        _POLICY.resolve(item)\n",
+            _MARKED,
+            {
+                "policy_mod.py": (
+                    "class Policy:\n"
+                    "    def resolve(self, item):\n"
+                    "        assert item.get_closest_marker('asyncio') is not None\n"
+                )
+            },
+            0,
+            id="imported-object-var-pure-method-name-with-tainted-arg",
+        ),
+        pytest.param(
+            "from sorter_mod import Sorter\n\n"
+            "_SORTER = Sorter()\n\n"
+            "def pytest_collection_modifyitems(items):\n"
+            "    items.sort(key=_SORTER.resolve)\n",
+            _MARKED,
+            {
+                "sorter_mod.py": (
+                    "class Sorter:\n"
+                    "    def resolve(self, item):\n"
+                    "        return item.get_closest_marker('asyncio') is None\n"
+                )
+            },
+            0,
+            id="imported-object-var-bound-method-callback-in-sort",
+        ),
+        pytest.param(
+            "import operator\n\n"
+            "def pytest_collection_modifyitems(items):\n"
+            "    seen = set()\n"
+            "    for item in items:\n"
+            "        seen.add(item.name)\n"
+            "    items.sort(key=operator.attrgetter('name'))\n",
+            _MARKED,
+            {},
+            1,
+            id="local-container-add-and-pure-attrgetter-callback-still-flags",
+        ),
+        pytest.param(
+            "from tests.fixtures import guard\n\nEXPORTED = (guard,)\n",
+            _MARKED,
+            {
+                "tests/fixtures/__init__.py": "from .guards import guard as guard\n",
+                "tests/fixtures/guards.py": (
+                    "import pytest\nfrom marker_reader import marked\n\n"
+                    "@pytest.fixture(autouse=True)\n"
+                    "def guard(request):\n"
+                    "    assert marked(request.function)\n"
+                ),
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                ),
+            },
+            0,
+            id="barrel-reexported-fixture-in-conftest",
+        ),
+        pytest.param(
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "@pytest.fixture(autouse=True)\n"
+            "def check(request):\n"
+            "    nodes = []\n"
+            "    nodes.append(request.function)\n"
+            "    assert marked(nodes[0])\n",
+            _MARKED,
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="local-container-append-propagates-taint",
+        ),
+        pytest.param(
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "@pytest.fixture(autouse=True)\n"
+            "def check(request):\n"
+            "    nodes = []\n"
+            "    nodes += [request.function]\n"
+            "    assert marked(nodes[0])\n",
+            _MARKED,
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="local-container-augassign-propagates-taint",
+        ),
+        pytest.param(
+            "import pytest\n\n"
+            "SUBJECT_NAME = 'subject'\n\n"
+            "@pytest.fixture(name=SUBJECT_NAME)\n"
+            "def _make_subject(request):\n"
+            "    return request.function\n",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "@pytest.mark.asyncio\n"
+            "async def test_log(subject):\n"
+            "    assert marked(subject)\n",
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="const-string-name-on-request-carrying-fixture",
+        ),
+        pytest.param(
+            "import pytest\n\n"
+            "def _name():\n"
+            "    return 'subject'\n\n"
+            "@pytest.fixture(name=_name())\n"
+            "def _make_subject(request):\n"
+            "    return request.function\n",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "@pytest.mark.asyncio\n"
+            "async def test_log(subject):\n"
+            "    assert marked(subject)\n",
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="dynamic-name-on-request-carrying-fixture-abstains",
+        ),
+        pytest.param(
+            "import pytest\n\n"
+            "def _name():\n"
+            "    return 'value'\n\n"
+            "@pytest.fixture(name=_name())\n"
+            "def _make_value():\n"
+            "    return 1\n",
+            _MARKED,
+            {},
+            1,
+            id="dynamic-name-on-non-request-fixture-still-flags",
+        ),
+        pytest.param(
+            "from sorter_mod import Sorter\n\n"
+            "_SORTER = Sorter()\n\n"
+            "def pytest_collection_modifyitems(items):\n"
+            "    _SORTER.sort(items)\n",
+            _MARKED,
+            {
+                "sorter_mod.py": (
+                    "class Sorter:\n"
+                    "    def sort(self, items):\n"
+                    "        for item in items:\n"
+                    "            assert item.get_closest_marker('asyncio') is not None\n"
+                )
+            },
+            0,
+            id="imported-object-var-sort-with-tainted-arg",
+        ),
+        pytest.param(
+            "from checker_mod import Checker\n\n"
+            "_CHECKER = Checker()\n\n"
+            "def pytest_collection_modifyitems(items):\n"
+            "    for item in items:\n"
+            "        _CHECKER.get_verbosity(item)\n",
+            _MARKED,
+            {
+                "checker_mod.py": (
+                    "class Checker:\n"
+                    "    def get_verbosity(self, item):\n"
+                    "        assert item.get_closest_marker('asyncio') is not None\n"
+                )
+            },
+            0,
+            id="imported-object-var-get-verbosity-with-tainted-arg",
+        ),
+        pytest.param(
+            "from tests.fixtures import guard\n\nEXPORTED = (guard,)\n",
+            _MARKED,
+            {
+                "tests/fixtures/__init__.py": "from . import guards\n\nguard = guards.guard\n",
+                "tests/fixtures/guards.py": (
+                    "import pytest\nfrom marker_reader import marked\n\n"
+                    "@pytest.fixture(autouse=True)\n"
+                    "def guard(request):\n"
+                    "    assert marked(request.function)\n"
+                ),
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                ),
+            },
+            0,
+            id="barrel-attribute-assigned-fixture-reexport",
+        ),
+        pytest.param(
+            "from tests.helpers import apply_org_hooks\n\n"
+            "def pytest_collection_modifyitems(config, items):\n"
+            "    apply_org_hooks(config, items)\n",
+            _MARKED,
+            {
+                "tests/helpers.py": (
+                    "from external_lib import run_policy\n\n"
+                    "def apply_org_hooks(config, items):\n"
+                    "    run_policy(config, items)\n"
+                )
+            },
+            0,
+            id="one-hop-local-helper-forwards-tainted-items-to-external-lib",
+        ),
+        pytest.param(
+            "from tests.helpers import tag_slow\n\ndef pytest_collection_modifyitems(items):\n    tag_slow(items)\n",
+            _MARKED,
+            {
+                "tests/helpers.py": (
+                    "import pytest\n\n"
+                    "def tag_slow(items):\n"
+                    "    for item in items:\n"
+                    "        item.add_marker(pytest.mark.slow)\n"
+                )
+            },
+            1,
+            id="one-hop-clean-local-helper-still-flags",
+        ),
+        pytest.param(
+            "from tests.fixtures_impl import req_provider as my_req\n",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "@pytest.mark.asyncio\n"
+            "async def test_log(my_req):\n"
+            "    assert marked(my_req)\n",
+            {
+                "tests/fixtures_impl.py": (
+                    "import pytest\n\n@pytest.fixture\ndef req_provider(request):\n    return request.function\n"
+                ),
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                ),
+            },
+            0,
+            id="aliased-request-carrying-fixture-propagates-alias",
+        ),
+        pytest.param(
+            "import pytest\nfrom audit_lib import with_request_audit\n\n"
+            "@with_request_audit\n"
+            "@pytest.fixture(autouse=True)\n"
+            "def guard(request):\n"
+            "    pass\n",
+            _MARKED,
+            {},
+            0,
+            id="stacked-unknown-decorator-on-fixture-abstains",
+        ),
+        pytest.param(
+            "import pytest\n\n"
+            "OPTS = {'name': 'subject'}\n\n"
+            "@pytest.fixture(**OPTS)\n"
+            "def _impl(request):\n"
+            "    return request.function\n",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "@pytest.mark.asyncio\n"
+            "async def test_log(subject):\n"
+            "    assert marked(subject)\n",
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="fixture-kwargs-unpack-name-abstains",
+        ),
+        pytest.param(
+            "import pytest\n\n"
+            "def _impl(request):\n"
+            "    return request.function\n\n"
+            "guard = pytest.fixture(name='real_req')(_impl)\n",
+            "import pytest\nfrom marker_reader import marked\n\n"
+            "@pytest.mark.asyncio\n"
+            "async def test_log(real_req):\n"
+            "    assert marked(real_req)\n",
+            {
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                )
+            },
+            0,
+            id="non-decorator-fixture-outer-name-kwarg",
+        ),
+        pytest.param(
+            "import pytest\nfrom external_marks import CASE_MARKS\n\n"
+            "def pytest_generate_tests(metafunc):\n"
+            "    metafunc.parametrize('x', [pytest.param(1, marks=CASE_MARKS)])\n",
+            _MARKED,
+            {},
+            0,
+            id="conftest-pytest-param-unknown-marks-abstains",
+        ),
+        pytest.param(
+            "import pytest\n\n"
+            "class _State:\n"
+            "    current = None\n\n"
+            "@pytest.fixture(autouse=True)\n"
+            "def capture(request):\n"
+            "    _State.current = request\n",
+            _MARKED,
+            {},
+            0,
+            id="class-attribute-taint-escape-abstains",
+        ),
+        pytest.param(
+            "import functools\nfrom external_check import check_item\n\n"
+            "def _fold(acc, item):\n"
+            "    return check_item(item)\n\n"
+            "def pytest_collection_modifyitems(items):\n"
+            "    functools.reduce(_fold, items, None)\n",
+            _MARKED,
+            {},
+            0,
+            id="functools-reduce-local-callback-calling-external-helper",
+        ),
+        pytest.param(
+            "from tests.fixtures import bad_fix\n\nEXPORTED = (bad_fix,)\n",
+            _MARKED,
+            {
+                "tests/fixtures/__init__.py": ("from tests.fixtures_impl import bad_fix as _bad\n\nbad_fix = _bad\n"),
+                "tests/fixtures_impl.py": (
+                    "import pytest\nfrom marker_reader import marked\n\n"
+                    "@pytest.fixture(autouse=True)\n"
+                    "def bad_fix(request):\n"
+                    "    assert marked(request.function)\n"
+                ),
+                "marker_reader.py": (
+                    "def marked(function):\n"
+                    "    return any(mark.name == 'asyncio' for mark in getattr(function, 'pytestmark', ()))\n"
+                ),
+            },
+            0,
+            id="barrel-local-alias-fixture-reexport",
+        ),
     ],
 )
 def test_hardened_hook_and_fixture_analysis(
@@ -919,3 +2034,48 @@ def test_hardened_hook_and_fixture_analysis(
 ) -> None:
     config = '[tool.pytest.ini_options]\nasyncio_mode = "auto"\npythonpath = ["."]\n'
     assert len(_analyze(tmp_path, source, config=config, conftest=conftest, extra_files=extra_files)) == findings
+
+
+def test_sibling_directory_subclass_under_config_root_abstains(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(_AUTO, encoding="utf-8")
+    base_dir = tmp_path / "tests" / "base"
+    scoped_dir = tmp_path / "tests" / "scoped"
+    base_dir.mkdir(parents=True)
+    scoped_dir.mkdir(parents=True)
+    base_test = base_dir / "test_base.py"
+    base_test.write_text(
+        "import pytest\n\n\nclass TestBase:\n    @pytest.mark.asyncio\n    async def test_isolated(self):\n        assert True\n",
+        encoding="utf-8",
+    )
+    (scoped_dir / "test_scoped.py").write_text(
+        "import pytest\nfrom tests.base.test_base import TestBase\n\n"
+        "class TestScoped(TestBase):\n"
+        "    pytestmark = pytest.mark.asyncio(loop_scope='class')\n",
+        encoding="utf-8",
+    )
+    assert analyze([NoAsyncioMarkInAutoMode.id], [base_test]) == []
+
+
+@pytest.mark.parametrize(
+    ("plugin_source", "findings"),
+    [
+        pytest.param("import pytest\n\n@pytest.fixture\ndef sample():\n    return 1\n", 1, id="clean-editable-plugin"),
+        pytest.param(
+            "def pytest_sessionstart(session):\n    session.config.option.asyncio_mode = 'strict'\n",
+            0,
+            id="unsafe-editable-plugin",
+        ),
+    ],
+)
+def test_uv_sources_editable_path_plugin_resolution(tmp_path: Path, plugin_source: str, findings: int) -> None:
+    lib_dir = tmp_path / "libraries" / "conv" / "conv_pkg"
+    lib_dir.mkdir(parents=True)
+    (lib_dir / "conftest.py").write_text(plugin_source, encoding="utf-8")
+    app_dir = tmp_path / "products" / "app"
+    app_dir.mkdir(parents=True)
+    config = (
+        '[tool.uv.sources]\nconv-pkg = { path = "../../libraries/conv", editable = true }\n\n'
+        '[tool.pytest.ini_options]\nasyncio_mode = "auto"\n'
+    )
+    conftest = 'pytest_plugins = ["conv_pkg.conftest"]\n'
+    assert len(_analyze(app_dir, config=config, conftest=conftest)) == findings
