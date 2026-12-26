@@ -63,7 +63,7 @@ class ComprehensionFixes:
     def __init__(self, context: PythonFileContext) -> None:
         self.context = context
         self.names = RuntimeNames(context)
-        self._bound_functions: set[_Function] = set()
+        self._given_names: dict[_Function, set[str]] = {}
 
     def binding(self, diagnostic: Diagnostic) -> CallBinding | None:
         for node in self.context.nodes(*_COMPREHENSIONS):
@@ -76,7 +76,7 @@ class ComprehensionFixes:
 
     def _binding(self, node: _Comprehension) -> CallBinding | None:
         function = self._outermost_function(node)
-        if function is None or function in self._bound_functions or _reads_scope(function) or _binds_or_suspends(node):
+        if function is None or _reads_scope(function) or _binds_or_suspends(node):
             return None
         named = next(((call, stem) for call in _calls(_results(node)) if (stem := self._stem(call, node))), None)
         if named is None:
@@ -88,7 +88,6 @@ class ComprehensionFixes:
             map(self._text_depends_on, (first, *repeats))
         ):
             return None
-        self._bound_functions.add(function)
         return CallBinding(first, tuple(repeats), self._fresh_name(stem, function))
 
     def _outermost_function(self, node: ast.AST) -> _Function | None:
@@ -191,7 +190,8 @@ class ComprehensionFixes:
             for node in self.context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
             if node is not function and self._outermost_function(node) is None
         ]
-        occupied = {
+        given = self._given_names.setdefault(function, set())
+        occupied = given | {
             normalize("NFKC", token.string)
             for token in self._tokens
             if token.type == tokenize.NAME and not any(token.start[0] in lines for lines in others)
@@ -201,6 +201,7 @@ class ComprehensionFixes:
         while name in occupied:
             name = f"{stem}_{suffix}"
             suffix += 1
+        given.add(name)
         return name
 
     @cached_property
