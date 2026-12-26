@@ -50,6 +50,7 @@ from sarj_iac_lint.rules.no_unrestricted_global_internal_load_balancer import No
 from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault
 from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs
 from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs
+from sarj_iac_lint.rules.no_validation_of_new_log_metric import NoValidationOfNewLogMetric
 from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
 from sarj_iac_lint.rules.prefer_terraform_data import PreferTerraformData
 from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
@@ -157,6 +158,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoDeprecatedKubernetesResourceName.id: NoDeprecatedKubernetesResourceName,
         RequireUptimeCheckCreateFirst.id: RequireUptimeCheckCreateFirst,
         NoSecretValueDataSource.id: NoSecretValueDataSource,
+        NoValidationOfNewLogMetric.id: NoValidationOfNewLogMetric,
         NoIgnoredRenderedFile.id: NoIgnoredRenderedFile,
         NoCloudArmorCaptureGroup.id: NoCloudArmorCaptureGroup,
         WorkloadIdentityDisplayNameLength.id: WorkloadIdentityDisplayNameLength,

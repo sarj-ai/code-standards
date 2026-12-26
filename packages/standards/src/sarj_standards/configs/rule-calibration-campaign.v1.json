@@ -393,6 +393,14 @@
       "outcome": "Retain SARJ223 at ERROR only for explicitly reviewed closed-world internal_modules boundaries. Reuse complete HEAD/index consumer facts, including indexing, splats, whole-module objects and reexports; retain exact external contracts. Root, public, remote-state, script and unavailable external consumers remain unknown unless trustworthy evidence closes the boundary. Unknown is neither unused nor proved live. Provide no output-deletion autofix based on repository-local absence; broader fleet calibration remains pending."
     },
     {
+      "task": "rule-audit/iac/no-validation-of-new-log-metric",
+      "family": "iac",
+      "ruleId": "no-validation-of-new-log-metric",
+      "state": "pending",
+      "evidence": "Google refuses to create or update an alert whose PromQL condition reads a metric without a descriptor, unless disable_metric_validation is true. In 200 days the audit logs of the consumer projects hold six such refusals of Terraform on log-based metrics. On three consumer heads (all Terraform files) the rule reports 11 conditions, all read and all true: 7 read the metric directly and 4 through a local of the file. It is silent on the 51 that set the option.",
+      "outcome": "Introduce at WARNING with a safe fix that adds the option; it changes what Google checks when the alert is written, not when the alert fires. Threshold and absence conditions fail in the same way and have no option, so they stay out. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/iac/optional-resource-reference",
       "family": "iac",
       "ruleId": "optional-resource-reference",
