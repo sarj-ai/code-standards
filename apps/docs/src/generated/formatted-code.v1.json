@@ -32023,7 +32023,7 @@
       "optionsSchemaSource": null
     },
     "python:no-restated-closed-domain-description": {
-      "sourceSha256": "6a810a67a6a3f03b98a34442e4b8f26fe6d832f0a4c2e1eb01c0182d98443937",
+      "sourceSha256": "6fd1fb46d333f696377857186474dd646a5e3bc67179e3c6198ec60e31ed5b6e",
       "examples": [
         {
           "expectedCount": 0,
@@ -34386,8 +34386,23 @@
       "optionsSchemaSource": null
     },
     "python:no-vague-suppression-description": {
-      "sourceSha256": "8d58484bb568ecf28ee4e862264468cff02c0ebc7e5d7293760c403a3c55739a",
+      "sourceSha256": "bc9f2e9255f6dd6d75b8af7d0befde14e62763e78bdd1526fb9549950dfc7e51",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/widgets.py",
+              "source": "show(widget_id)  # pyright: ignore[reportArgumentType] -- the route pattern guarantees an ID; the stub types it as optional\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/widgets.py",
+          "id": "checker-mistake-reason",
+          "outcome": "accept",
+          "scenarioId": "edit-story",
+          "title": "Say what the checker gets wrong"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -34402,6 +34417,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Concrete runtime mismatch explains the suppression"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/widgets.py",
+              "source": "show(widget_id)  # pyright: ignore[reportArgumentType] -- keeps the existing value during this tooling upgrade\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/widgets.py",
+          "id": "edit-story-reason",
+          "outcome": "reject",
+          "scenarioId": "edit-story",
+          "title": "The upgrade that added the comment does not explain the type error"
         },
         {
           "expectedCount": 0,

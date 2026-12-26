@@ -125,6 +125,9 @@ def test_accepts_instructions_references_and_quotations(source: str) -> None:
         "plugins/commands/ship.md",
         "prompts/reviewer.md",
         "docs/adr/0001-queue.md",
+        "docs/adr-001.md",
+        "docs/decisions/0007-queue.md",
+        "docs/decision-records/0007-queue.md",
         "keps/1-queue.md",
         "docs/sip/queue.md",
         "docs/specs/queue.md",
@@ -144,7 +147,18 @@ def test_out_of_scope_paths(path: str) -> None:
     assert _lines(_BAD, path) == []
 
 
-@pytest.mark.parametrize("path", ["README.md", "docs/a.mdx", "image/release/voice/README.md", "docs/releases.d/a.md"])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "README.md",
+        "docs/a.mdx",
+        "image/release/voice/README.md",
+        "docs/releases.d/a.md",
+        "docs/upgrade-node-pools.md",
+        "docs/quadrant.md",
+        "docs/decisions.md",
+    ],
+)
 def test_maintained_paths(path: str) -> None:
     assert _lines(_BAD, path) == [1]
 
