@@ -59,7 +59,7 @@ def test_reports_an_assertion_that_only_checks_for_something(tmp_path: Path, con
         3,
         5,
         "SARJ813",
-        Severity.WARNING,
+        Severity.ERROR,
         (),
     )
     assert diagnostic.message.startswith(f"`{condition}` passes for any contents")

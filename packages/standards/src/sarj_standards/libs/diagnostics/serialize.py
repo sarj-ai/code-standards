@@ -155,6 +155,7 @@ def to_github(report: AnalysisReport, *, max_annotations_per_level: int = _GITHU
     lines.extend(_coverage_line(item.source, item.reason, item.file_count) for item in report.coverage)
     lines.extend(_rule_execution_lines(report))
     lines.extend(_baseline_lines(report))
+    lines.extend(_incomplete_lines(report))
     lines.extend(_blocking_lines(report))
     lines.extend(_policy_failure_lines(report))
     lines.append(_summary(report))
@@ -181,6 +182,15 @@ def _blocking_lines(report: AnalysisReport) -> list[str]:
     if len(blocking) > len(listed):
         lines.append(f"code-standards blocking: {len(blocking) - len(listed)} more; use --format json for all of them")
     return lines
+
+
+def _incomplete_lines(report: AnalysisReport) -> list[str]:
+    return [
+        f"code-standards incomplete: {' '.join(f'{issue.source}: {issue.kind}: {issue.message}'.split())}".replace(
+            "##[", "## ["
+        )
+        for issue in report.issues
+    ]
 
 
 def _github_selection(
