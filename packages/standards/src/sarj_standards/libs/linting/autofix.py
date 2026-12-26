@@ -4,6 +4,7 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from functools import partial
 from importlib import import_module
 from pathlib import Path, PurePosixPath
 import shutil
@@ -36,6 +37,8 @@ REFUSED_MODULE: Final = (
     "its .tf files read other files, run a provisioner or use an external data source, so an edit to them could "
     "change the plan; review and fix them by hand"
 )
+_PYTHON_SOURCE: Final = "sarj-python-lint"
+_ANY_MESSAGE: Final = ""
 _DECLARATION_CODE: Final = "SARJ224"
 _DEFAULT_RULE: Final = "no-unused-module-default"
 _GIT_STATUS_PREFIX_LENGTH: Final = len("XY ")
@@ -115,6 +118,7 @@ class BaselineFixResult:
     refused_modules: tuple[Path, ...] = ()
     refused_files: tuple[RefusedFile, ...] = ()
     kept_declarations: tuple[KeptDeclaration, ...] = ()
+    held_files: tuple[RefusedFile, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,7 +243,7 @@ def _old_file_fixes(
         return old_file_fixes.OldFileFixes()
     selected = [str(root / path) for path in paths if policy.relative(path) in old]
     grouped = runner.group_paths(selected, policy=policy)
-    engine = next((item for item in _engines(grouped, root) if item.source == "sarj-python-lint"), None)
+    engine = next((item for item in _engines(grouped, root) if item.source == _PYTHON_SOURCE), None)
     if engine is None:
         return old_file_fixes.OldFileFixes()
     return old_file_fixes.plan(
@@ -407,23 +411,29 @@ def fix_baselined(
     ledger = root / adopted.diagnostic_baseline
     transaction.validate_targets(root, (ledger,))
     original_ledger = ledger.read_bytes()
-    scope = _baselined_scope(
-        Policy.from_manifest(root, adopted), paths, ledger=ledger, selector=selector, source=source
-    )
-    held = (
-        _held_lines(root, ledger, scope, analyze(scope.compared, None), source=source) if scope.moves_blocks else None
-    )
-    plan = _plan(
+    repository_policy = Policy.from_manifest(root, adopted)
+    scope = _baselined_scope(repository_policy, paths, ledger=ledger, selector=selector, source=source)
+    held = None
+    if scope.moves_blocks or (scope.candidates and source == _PYTHON_SOURCE):
+        accepted = analyze(scope.compared, scope.rules)
+        if not scope.moves_blocks:
+            _require_complete(accepted, selector)
+        held = _held_lines(root, ledger, scope, accepted, source=source, policy=repository_policy)
+    plan_with = partial(
+        _plan,
         root,
         scope.policy,
         runner.group_paths(scope.candidates, policy=scope.policy),
         staged=False,
         terraform=False,
-        held=held,
     )
+    plan = plan_with(held=held)
+    held_files = _held_files(plan_with(), plan) if held and not scope.moves_blocks else ()
     transaction.assert_expected(root, ledger, original_ledger)
     if not plan.changes:
-        return BaselineFixResult(0, 0, plan.refused_modules, kept_declarations=plan.kept_declarations)
+        return BaselineFixResult(
+            0, 0, plan.refused_modules, kept_declarations=plan.kept_declarations, held_files=held_files
+        )
     compared = scope.compared if scope.moves_blocks else [str(change.path) for change in plan.changes]
     if scope.reads_commit and (edited := _uncommitted(root, compared)):
         msg = (
@@ -431,9 +441,8 @@ def fix_baselined(
         )
         raise ValueError(msg)
 
-    rules = None if scope.moves_blocks else (selector,)
-    report = analyze(compared, rules)
-    before = _finding_counts(root, compared, report, selector=selector, source=source)
+    report = analyze(compared, scope.rules)
+    before = _finding_counts(root, compared, report, selector=selector, source=source, policy=repository_policy)
 
     def prune(applied: _FixPlan) -> int:
         with _applied_plan(root, applied, extra=(ledger,)) as mutation:
@@ -441,7 +450,12 @@ def fix_baselined(
                 msg = f"diagnostic baseline changed while planning: {ledger}"
                 raise OSError(msg)
             after = _finding_counts(
-                root, compared, analyze(compared, rules), selector=selector, source=source
+                root,
+                compared,
+                analyze(compared, scope.rules),
+                selector=selector,
+                source=source,
+                policy=repository_policy,
             ) - _resolved_defaults(root, report, applied.changes)
             for change in plan.changes:
                 transaction.assert_expected(
@@ -462,7 +476,18 @@ def fix_baselined(
 
     applied = _apply_unspoiled(plan, prune, policy=scope.policy, whole=scope.reads_commit)
     return BaselineFixResult(
-        applied.files, applied.removed, plan.refused_modules, applied.refused, plan.kept_declarations
+        applied.files, applied.removed, plan.refused_modules, applied.refused, plan.kept_declarations, held_files
+    )
+
+
+def _held_files(unlimited: _FixPlan, plan: _FixPlan) -> tuple[RefusedFile, ...]:
+    from .old_file_fixes import RefusedFile  # ruff: ignore[import-outside-top-level] -- only a held edit needs this type.
+
+    planned = {change.path: change.replacement for change in plan.changes}
+    return tuple(
+        RefusedFile(change.path, "an edit would touch a line with another accepted error")
+        for change in unlimited.changes
+        if planned.get(change.path) != change.replacement
     )
 
 
@@ -511,6 +536,7 @@ class _BaselinedScope:
     rule: str
     candidates: Sequence[str]
     compared: Sequence[str]
+    rules: tuple[str, ...] | None
     moves_blocks: bool
 
     @property
@@ -544,7 +570,29 @@ def _baselined_scope(
     scoped = replace(policy, excluded_rules=policy.excluded_rules | other_rules)
     if engine.codes[rule] == _DECLARATION_CODE:
         return _declaration_scope(scoped, rule, engine.paths, candidates)
-    return _BaselinedScope(scoped, rule, candidates, candidates, moves_blocks=False)
+    rules = (
+        (*_accepted_python_rules(ledger, frozenset(map(policy.relative, candidates)), besides=rule), selector)
+        if candidates and source == _PYTHON_SOURCE
+        else (selector,)
+    )
+    return _BaselinedScope(scoped, rule, candidates, candidates, rules, moves_blocks=False)
+
+
+def _accepted_python_rules(ledger: Path, paths: frozenset[str], *, besides: str) -> tuple[str, ...]:
+    from sarj_python_lint.rules import REGISTRY  # ruff: ignore[import-outside-top-level] -- only baselined Python fixes compare the other accepted rules.
+
+    from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- load accepted rows only for baselined fixes.
+
+    rows = baseline.matching_rows(ledger, selectors=frozenset(), paths=paths)
+    return tuple(
+        sorted(
+            {
+                f"python:{row.rule_id}"
+                for row in rows
+                if row.source == _PYTHON_SOURCE and row.rule_id in REGISTRY.keys() - {besides}
+            }
+        )
+    )
 
 
 def _declaration_scope(policy: Policy, rule: str, paths: Sequence[str], accepted: Sequence[str]) -> _BaselinedScope:
@@ -558,6 +606,7 @@ def _declaration_scope(policy: Policy, rule: str, paths: Sequence[str], accepted
         rule,
         [path for path in paths if Path(path) in wanted],
         [path for path in paths if Path(path).parent in modules],
+        rules=None,
         moves_blocks=True,
     )
 
@@ -585,7 +634,7 @@ def _uncommitted(root: Path, paths: Sequence[str]) -> tuple[str, ...]:
 
 
 def _held_lines(
-    root: Path, ledger: Path, scope: _BaselinedScope, report: AnalysisReport, *, source: str
+    root: Path, ledger: Path, scope: _BaselinedScope, report: AnalysisReport, *, source: str, policy: Policy
 ) -> dict[Path, Collection[int]]:
     from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- only baselined fixes read accepted rows.
 
@@ -593,11 +642,15 @@ def _held_lines(
     whole = {
         root / row.path
         for row in baseline.matching_rows(ledger, selectors=frozenset(), paths=frozenset())
-        if row.source != source
+        if scope.moves_blocks and row.source != source
     }
     for diagnostic in report.iter_diagnostics():
         path = root / diagnostic.location.path
-        if path not in held or (diagnostic.source == source and diagnostic.rule_id == scope.rule):
+        if (
+            path not in held
+            or (diagnostic.source == source and diagnostic.rule_id == scope.rule)
+            or (not scope.moves_blocks and not _blocks_commit(diagnostic, policy))
+        ):
             continue
         region, position = diagnostic.location.region, diagnostic.location.position
         if region is not None:
@@ -609,25 +662,51 @@ def _held_lines(
     return {path: range(1, sys.maxsize) if path in whole else lines for path, lines in held.items()}
 
 
+def _blocks_commit(diagnostic: Diagnostic, policy: Policy) -> bool:
+    return diagnostic.severity is Severity.ERROR and policy.allows_rule(diagnostic)
+
+
 def _finding_counts(
-    root: Path, paths: Sequence[str], report: AnalysisReport, *, selector: str, source: str
+    root: Path, paths: Sequence[str], report: AnalysisReport, *, selector: str, source: str, policy: Policy
 ) -> Counter[_Finding]:
     from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- only baselined fixes compare findings.
 
+    _require_complete(report, selector)
+    selected = {Path(path).relative_to(root).as_posix() for path in paths}
+    rule = selector.partition(":")[2]
+    return Counter(
+        _Finding(
+            diagnostic.location.path,
+            diagnostic.rule_id or diagnostic.code,
+            _ANY_MESSAGE if source == _PYTHON_SOURCE and diagnostic.rule_id != rule else diagnostic.fingerprint,
+        )
+        for diagnostic in report.iter_diagnostics()
+        if diagnostic.source == source
+        and (
+            source != _PYTHON_SOURCE
+            or diagnostic.rule_id == rule
+            or (_blocks_commit(diagnostic, policy) and not _compares_modules(diagnostic))
+        )
+        and diagnostic.location.path in selected
+        and diagnostic.fingerprint is not None
+        and baseline.is_baselineable(diagnostic)
+    )
+
+
+def _require_complete(report: AnalysisReport, selector: str) -> None:
     problems = [issue.message for issue in report.issues]
     problems.extend(coverage.reason for coverage in report.coverage if coverage.blocking)
     if problems:
         msg = f"cannot verify {selector} on the selected files: {', '.join(problems)}"
         raise ValueError(msg)
-    selected = {Path(path).relative_to(root).as_posix() for path in paths}
-    return Counter(
-        _Finding(diagnostic.location.path, diagnostic.rule_id or diagnostic.code, diagnostic.fingerprint)
-        for diagnostic in report.iter_diagnostics()
-        if diagnostic.source == source
-        and diagnostic.location.path in selected
-        and diagnostic.fingerprint is not None
-        and baseline.is_baselineable(diagnostic)
-    )
+
+
+def _compares_modules(diagnostic: Diagnostic) -> bool:
+    from sarj_python_lint.rule_base import ProjectRule  # ruff: ignore[import-outside-top-level] -- only baselined Python fixes tell the file that caused a finding from the one that holds it.
+    from sarj_python_lint.rules import REGISTRY  # ruff: ignore[import-outside-top-level] -- only baselined Python fixes look up other rules.
+
+    rule = REGISTRY.get(diagnostic.rule_id or "")
+    return rule is not None and issubclass(rule, ProjectRule)
 
 
 def _resolved_defaults(root: Path, report: AnalysisReport, changes: Sequence[_Change]) -> Counter[_Finding]:
@@ -695,7 +774,7 @@ def _plan(
         overridden: frozenset[Path] = frozenset(path.parent for path in module.inputs if is_terraform_override(path))
     else:
         overridden = frozenset()
-    changes = _native_changes(root, policy, grouped, guarded=guarded, overridden=overridden)
+    changes = _native_changes(root, policy, grouped, guarded=guarded, overridden=overridden, held=held or {})
     refused: frozenset[Path] = frozenset()
     kept: tuple[KeptDeclaration, ...] = ()
     if module.inputs:
@@ -887,7 +966,13 @@ def _environment_directories(paths: Sequence[Path]) -> dict[Path, tuple[str, ...
 
 
 def _native_changes(
-    root: Path, policy: Policy, grouped: runner.GroupedPaths, *, guarded: bool, overridden: frozenset[Path]
+    root: Path,
+    policy: Policy,
+    grouped: runner.GroupedPaths,
+    *,
+    guarded: bool,
+    overridden: frozenset[Path],
+    held: Mapping[Path, Collection[int]],
 ) -> dict[Path, _Change]:
     changes: dict[Path, _Change] = {}
     for engine in _engines(grouped, root):
@@ -899,9 +984,20 @@ def _native_changes(
             encoding = _encoding(path, original)
             source = (original if prior is None else prior.replacement).decode(encoding)
             rules = _selected_rules(policy, engine, path, guarded=guarded or path.parent in overridden)
-            fixed = engine.fix(path, source, rules) if rules else source
+            if not rules:
+                fixed = source
+            elif engine.source == _PYTHON_SOURCE and held.get(path):
+                fixed = _python_fix(path, source, rules, held[path])
+            else:
+                fixed = engine.fix(path, source, rules)
             changes[path] = _Change(path, original, fixed.encode(encoding))
     return changes
+
+
+def _python_fix(path: Path, source: str, rules: Sequence[str], held: Collection[int]) -> str:
+    from sarj_python_lint.autofix import fix_source_around  # ruff: ignore[import-outside-top-level] -- only baselined Python fixes leave lines alone.
+
+    return fix_source_around(path, source, rules=rules, held=held)
 
 
 def _refuse_observed_sources(changes: dict[Path, _Change], inputs: Mapping[Path, bytes]) -> frozenset[Path]:
@@ -1076,7 +1172,7 @@ def _engines(grouped: runner.GroupedPaths, root: Path) -> tuple[_Engine, ...]:
     engines = [
         _native(package, source, paths)
         for package, source, paths in (
-            ("sarj_python_lint", "sarj-python-lint", grouped.python),
+            ("sarj_python_lint", _PYTHON_SOURCE, grouped.python),
             ("sarj_sql_lint", "sarj-sql-lint", grouped.sql),
             ("sarj_iac_lint", "sarj-iac-lint", grouped.iac),
         )
