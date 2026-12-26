@@ -155,12 +155,32 @@ _FIXED_LOOKUPS: Mapping[str, Sequence[str]] = {
         "def f(d: dict[str, int], k: str) -> int:\n    if (value := d.get(k)) is not None:\n        logger.debug('hit')\n        return value\n    return 0\n",
     ),
     "constant after a call": (
-        "ROWS = {'a': 1}\n\n\ndef f(k: str) -> int:\n    if k in ROWS:\n        reset()\n        return ROWS[k]\n    return 0\n",
-        "ROWS = {'a': 1}\n\n\ndef f(k: str) -> int:\n    if (value := ROWS.get(k)) is not None:\n        reset()\n        return value\n    return 0\n",
+        "ROWS: Mapping[str, int] = {'a': 1}\n\n\ndef f(k: str) -> int:\n    if k in ROWS:\n        reset()\n        return ROWS[k]\n    return 0\n",
+        "ROWS: Mapping[str, int] = {'a': 1}\n\n\ndef f(k: str) -> int:\n    if (value := ROWS.get(k)) is not None:\n        reset()\n        return value\n    return 0\n",
     ),
     "quoted key": (
         'def f(d: dict[str, int]) -> int:\n    if "a" in d:\n        return d["a"]\n    return 0\n',
         'def f(d: dict[str, int]) -> int:\n    if (value := d.get("a")) is not None:\n        return value\n    return 0\n',
+    ),
+    "assigned to an attribute": (
+        "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        row.kept = d[k]\n    return 0\n",
+        "def f(d: dict[str, int], k: str) -> object:\n    if (value := d.get(k)) is not None:\n        row.kept = value\n    return 0\n",
+    ),
+    "call after the read": (
+        "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        return add(d[k], load())\n    return 0\n",
+        "def f(d: dict[str, int], k: str) -> object:\n    if (value := d.get(k)) is not None:\n        return add(value, load())\n    return 0\n",
+    ),
+    "loop over a known list": (
+        "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        for x in [1, 2]:\n            d[k] + x\n    return 0\n",
+        "def f(d: dict[str, int], k: str) -> object:\n    if (value := d.get(k)) is not None:\n        for x in [1, 2]:\n            value + x\n    return 0\n",
+    ),
+    "loop over the entry": (
+        "def f(d: dict[str, list[int]], k: str) -> object:\n    if k in d:\n        for x in d[k]:\n            use(x)\n    return 0\n",
+        "def f(d: dict[str, list[int]], k: str) -> object:\n    if (value := d.get(k)) is not None:\n        for x in value:\n            use(x)\n    return 0\n",
+    ),
+    "read next to a keyword": (
+        "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        return[1]if d[k]else[2]\n    return 0\n",
+        "def f(d: dict[str, int], k: str) -> object:\n    if (value := d.get(k)) is not None:\n        return[1]if value else[2]\n    return 0\n",
     ),
 }
 _KEPT_LOOKUPS: Mapping[str, str] = {
@@ -175,6 +195,30 @@ _KEPT_LOOKUPS: Mapping[str, str] = {
     "optional key": "def f(d: dict[str, int], k: str | None) -> int:\n    if k in d:\n        return d[k]\n    return 0\n",
     "module level": "D: dict[str, int] = {'a': 1}\nK: str = 'a'\nif K in D:\n    print(D[K])\n",
     "every name taken": "def f(d: dict[str, int], k: str, value, found, entry, item) -> int:\n    if k in d:\n        return d[k]\n    return 0\n",
+    "qualified alias": "import typing\n\nCount = typing.Optional[int]\n\n\ndef f(d: dict[str, Count], k: str) -> object:\n    if k in d:\n        return d[k]\n    return 0\n",
+    "literal that allows None": "from typing import Literal\n\n\ndef f(d: dict[str, Literal['x', None]], k: str) -> object:\n    if k in d:\n        return d[k]\n    return 0\n",
+    "type variable": "from typing import TypeVar\n\nT = TypeVar('T')\n\n\ndef f(d: dict[str, T], k: str) -> object:\n    if k in d:\n        return d[k]\n    return 0\n",
+    "Any by another name": "from typing import Any as A\n\n\ndef f(d: dict[str, A], k: str) -> object:\n    if k in d:\n        return d[k]\n    return 0\n",
+    "local hides the module's annotation": "d: dict[str, int] = {}\n\n\ndef f(k: str) -> object:\n    d = other.load()\n    if k in d:\n        return d[k]\n    return 0\n",
+    "class whose base builds something else": "class P:\n    def __new__(cls) -> Self | None: ...\n\n\nclass Q(P):\n    pass\n\n\ndef f(k: str) -> object:\n    d = {'a': Q()}\n    if k in d:\n        return d[k]\n    return 0\n",
+    "attribute a subclass can replace": "class A:\n    def __init__(self) -> None:\n        self.t = {'a': 1}\n\n    def f(self, k: str) -> object:\n        if k in self.t:\n            return self.t[k]\n        return 0\n",
+    "statement on the same line": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        x = d[k]; print('side')\n        return x\n    return 0\n",
+    "choice made by a call": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        return d[k] if change(d) else 0\n    return 0\n",
+    "comprehension with a call": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        return [(d[k], change(d)) for _ in range(2)]\n    return 0\n",
+    "target read after the value": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        out[d[k]] = change(d)\n    return 0\n",
+    "keyword read after unpacked arguments": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        return add(x=d[k], *change(d))\n    return 0\n",
+    "index that moves": "def f(d: dict[str, int], names: list[str], i: int) -> object:\n    if names[i] in d:\n        i += 1\n        return d[names[i]]\n    return 0\n",
+    "key captured by a match": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        match other:\n            case str() as k:\n                return d[k]\n    return 0\n",
+    "changed through another name": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        e |= {k: 9}\n        return d[k]\n    return 0\n",
+    "loop over a generator": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        for _ in rows:\n            return d[k]\n    return 0\n",
+    "list of a generator": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        list(rows)\n        return d[k]\n    return 0\n",
+    "mutable constant after a call": "ROWS = {'a': 1}\n\n\ndef f(k: str) -> int:\n    if k in ROWS:\n        reset()\n        return ROWS[k]\n    return 0\n",
+    "assigned name read later": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        x = d[k]\n        later.append(lambda: x)\n    return 0\n",
+    "class body": "def f(d: dict[str, int], k: str) -> object:\n    class C(Base):\n        if k in d:\n            x = d[k]\n            y = 1\n\n    return C\n",
+    "template string": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        return t'{d[k]}'\n    return 0\n",
+    "nested f-string that prints its text": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        return f'{str(f\"{d[k]}\")=}'\n    return 0\n",
+    "local names listed": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        print(d[k])\n        return sorted(locals())\n    return 0\n",
+    "entry narrowed before": "def f(d: dict[str, int | str]) -> object:\n    d['a'] = 1\n    if 'a' in d:\n        return d['a']\n    return 0\n",
 }
 
 
@@ -236,6 +280,24 @@ def test_names_the_class_of_an_imported_constant(tmp_path: Path, subtests: pytes
             source = _texts(imported)
             expected = source.replace("TEXTS: Final =", "TEXTS: Final[Mapping[Language, str]] =")
             path.write_text(source, encoding="utf-8")
+            assert fix_source(path, source, rule_ids=[_CONSTANT]) == (expected if fixable else source)
+
+
+def test_names_no_class_that_a_call_may_not_build(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    project = '[project]\nname = "app"\nrequires-python = ">=3.14"\n'
+    path = tmp_path / "app/rows.py"
+    builds = "class P:\n    pass\n"
+    for case, declared, fixable in (
+        ("plain", builds, True),
+        ("base builds a number", "class B:\n    def __new__(cls) -> int: ...\n\n\nclass P(B):\n    pass\n", False),
+        ("own decorator called unique", f"def unique(cls): ...\n\n\n@unique\n{builds}", False),
+        ("decorator from the library", f"from dataclasses import dataclass\n\n\n@dataclass\n{builds}", True),
+        ("unknown base", "from other import B\n\n\nclass P(B):\n    pass\n", False),
+    ):
+        with subtests.test(case=case):
+            source = f"{_TYPING}{declared}\n\nROWS: Final = {{'first': P()}}\n"
+            expected = source.replace("ROWS: Final =", "ROWS: Final[Mapping[str, P]] =")
+            _checkout(tmp_path, {"pyproject.toml": project, "app/rows.py": source})
             assert fix_source(path, source, rule_ids=[_CONSTANT]) == (expected if fixable else source)
 
 

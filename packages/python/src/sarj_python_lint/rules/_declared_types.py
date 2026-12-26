@@ -1,4 +1,5 @@
 import ast
+import builtins
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -90,7 +91,33 @@ _TEXT_TO_TEXT: Final = frozenset(
     }
 )
 _TEXT_TO_LIST: Final = frozenset({"rsplit", "split", "splitlines"})
-_KEEPING_DECORATORS: Final = frozenset({"dataclass", "final", "total_ordering", "unique", "verify"})
+_KEEPING_DECORATORS: Final = frozenset(
+    {
+        "dataclasses.dataclass",
+        "enum.unique",
+        "enum.verify",
+        "functools.total_ordering",
+        "pydantic.dataclasses.dataclass",
+        "typing.final",
+        "typing_extensions.final",
+    }
+)
+_PLAIN_BASES: Final = frozenset(
+    {
+        "abc.ABC",
+        "enum.Enum",
+        "enum.IntEnum",
+        "enum.StrEnum",
+        "pydantic.BaseModel",
+        "pydantic_settings.BaseSettings",
+        "typing.NamedTuple",
+        "typing.Protocol",
+        "typing.TypedDict",
+        "typing_extensions.TypedDict",
+    }
+)
+_FINAL: Final = frozenset({"typing.final", "typing_extensions.final"})
+_SELF: Final = frozenset({"Self"})
 _PROPERTIES: Final = frozenset({"cached_property", "property"})
 
 
@@ -394,7 +421,9 @@ class DeclaredTypes:
             return self._class(owner.node, owner.context) if _is_enum_member(owner, node.attr) else None
         known = self._value(node.value, context)
         site = None if known is None else self.class_of(known)
-        return None if site is None else self._field(site, node.attr, hops=0)
+        found = None if site is None else self._field(site, node.attr, hops=0)
+        declared = None if found is None else self.class_of(found)
+        return None if declared is not None and _is_descriptor(declared) else found
 
     def _field(self, site: ClassSite, name: str, *, hops: int) -> KnownType | None:
         match site.context.binding_inventory.bindings.get(site.node, {}).get(name, ()):
@@ -409,19 +438,23 @@ class DeclaredTypes:
             case _:
                 pass
         if written := [target for target in site.context.nodes(ast.Attribute) if _writes_own(target, name, site)]:
-            return self._agreed(written, site.context)
+            is_declared = any(isinstance(site.context.parents.get(target), ast.AnnAssign) for target in written)
+            return self._agreed(written, site.context) if is_declared or self._is_final(site) else None
         match site.node.bases:
             case [ast.Name() as base] if hops < _MAX_HOPS and (parent := self._class_named(base, site.context)):
                 return self._field(parent, name, hops=hops + 1)
             case _:
                 return None
 
+    def _is_final(self, site: ClassSite) -> bool:
+        return any(self._origin(item, site.context) in _FINAL for item in site.node.decorator_list)
+
     def _call(self, node: ast.Call, context: PythonFileContext) -> KnownType | None:
         match node.func, self._callee(node.func, context):
             case _, _Name(context=owner, nodes=[ast.FunctionDef() as function]):
                 return self._returned(function, owner)
             case _, _Name(context=owner, nodes=[ast.ClassDef() as declaration]):
-                return self._class(declaration, owner) if _builds_itself(declaration) else None
+                return self._class(declaration, owner) if self._builds_itself(declaration, owner) else None
             case _, _Name(context=owner, nodes=[ast.Name() as target]):
                 return self._new_type(target, owner)
             case _, _Name() as found if _is_proxy(found) and len(node.args) == 1:
@@ -592,6 +625,51 @@ class DeclaredTypes:
         self._classes[head] = ClassSite(context, node)
         return KnownType(head)
 
+    def _builds_itself(self, node: ast.ClassDef, context: PythonFileContext, *, hops: int = 0) -> bool:
+        return (
+            hops <= _MAX_HOPS
+            and not node.keywords
+            and _returns_itself(node, _SELF if hops else _SELF | {node.name})
+            and all(self._keeps_the_class(item, context) for item in node.decorator_list)
+            and all(self._base_builds_itself(base, context, hops) for base in node.bases)
+        )
+
+    def _base_builds_itself(self, base: ast.expr, context: PythonFileContext, hops: int) -> bool:
+        if not isinstance(base, ast.Name):
+            return self._origin(base, context) in _PLAIN_BASES
+        match self._settled_name(base.id, base, context):
+            case _Name(context=owner, nodes=[ast.ClassDef() as declaration]):
+                return self._builds_itself(declaration, owner, hops=hops + 1)
+            case _Name(nodes=[]):
+                return isinstance(vars(builtins).get(base.id), type) and base.id != "type"
+            case _:
+                return self._origin(base, context) in _PLAIN_BASES
+
+    def _keeps_the_class(self, decorator: ast.expr, context: PythonFileContext) -> bool:
+        written = decorator.func if isinstance(decorator, ast.Call) else decorator
+        return self._origin(written, context) in _KEEPING_DECORATORS
+
+    def _origin(self, node: ast.expr, context: PythonFileContext) -> str | None:
+        match node:
+            case ast.Name(id=name):
+                field = ""
+            case ast.Attribute(value=ast.Name(id=name), attr=attribute):
+                field = f".{attribute}"
+            case _:
+                return None
+        match self._settled_name(name, node, context):
+            case _Name(context=owner, nodes=[ast.alias(name=word) as alias]):
+                pass
+            case _:
+                return None
+        match owner.parents.get(alias):
+            case ast.ImportFrom(module=str() as module, level=0):
+                return f"{module}.{word}{field}"
+            case ast.Import():
+                return f"{word}{field}"
+            case _:
+                return None
+
     def _class_named(self, node: ast.Name, context: PythonFileContext) -> ClassSite | None:
         match self._settled_name(node.id, node, context):
             case _Name(context=owner, nodes=[ast.ClassDef() as declaration]):
@@ -691,18 +769,17 @@ def _is_proxy(found: _Name) -> bool:
             return False
 
 
-def _builds_itself(node: ast.ClassDef) -> bool:
-    decorators = {unqualified_name(item.func if isinstance(item, ast.Call) else item) for item in node.decorator_list}
-    return (
-        not node.keywords
-        and decorators <= _KEEPING_DECORATORS
-        and not any(
-            isinstance(item, ast.FunctionDef)
-            and item.name == "__new__"
-            and (item.returns is None or unqualified_name(item.returns) not in {"Self", node.name})
-            for item in node.body
-        )
+def _returns_itself(node: ast.ClassDef, names: frozenset[str]) -> bool:
+    return not any(
+        isinstance(item, ast.FunctionDef)
+        and item.name == "__new__"
+        and (item.returns is None or unqualified_name(item.returns) not in names)
+        for item in node.body
     )
+
+
+def _is_descriptor(site: ClassSite) -> bool:
+    return "__get__" in site.context.binding_inventory.bindings.get(site.node, {})
 
 
 def _is_enum_member(site: ClassSite, name: str) -> bool:
