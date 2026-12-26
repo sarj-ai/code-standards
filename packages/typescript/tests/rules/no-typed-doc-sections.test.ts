@@ -128,6 +128,24 @@ RULE_TESTER.run("no-typed-doc-sections", rule, {
       errors: [{ messageId: "typedSection" }],
     },
     {
+      name: "keeps a tab that follows the space of the gutter",
+      code: "/**\n * Example:\n * \tfoo();\n * @param id the identifier\n */\nexport function f(id: string): number { return 1; }",
+      output: "/**\n * Example:\n * \tfoo();\n */\nexport function f(id: string): number { return 1; }",
+      errors: [{ messageId: "typedSection" }],
+    },
+    {
+      name: "leaves a block without a gutter alone",
+      code: "/**\n  **Note** keep.\n    indented\n  @param id the identifier\n*/\nexport function f(id: string): number { return 1; }",
+      output: null,
+      errors: [{ messageId: "typedSection" }],
+    },
+    {
+      name: "keeps the tabs that indent the block and its retained lines",
+      code: "class Client {\n\t/**\n\t * Reads the ledger.\n\t *\tcolumn\n\t * @param id the identifier\n\t */\n\tfetchValue(id: string): number { return 1; }\n}",
+      output: "class Client {\n\t/**\n\t * Reads the ledger.\n\t *\tcolumn\n\t */\n\tfetchValue(id: string): number { return 1; }\n}",
+      errors: [{ messageId: "typedSection" }],
+    },
+    {
       name: "flags one vacuous tag while preserving the meaningful tag",
       code: "/** @param id the identifier\n * @returns Whether the feature is enabled.\n */\nexport function fetchValue(id: string): boolean { return true; }", output: "/**\n * @returns Whether the feature is enabled.\n */\nexport function fetchValue(id: string): boolean { return true; }",
       errors: [{ messageId: "typedSection" }],
