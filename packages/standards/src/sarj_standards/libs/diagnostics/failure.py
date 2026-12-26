@@ -29,7 +29,7 @@ def failure_text(error: BaseException) -> str:
     if isinstance(error, _INPUT_ERRORS) or not frames or frames[-1].raises:
         return text
     place = ", then ".join(_place(frame) for frame in frames[-_SHOWN_FRAMES:])
-    return f"{text} (this check stopped before it judged your code: {place})"
+    return f"{text} (stopped at: {place})"
 
 
 def _local_frames(error: BaseException) -> tuple[_Frame, ...]:

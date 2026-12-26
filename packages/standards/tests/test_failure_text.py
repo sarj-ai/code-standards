@@ -16,6 +16,7 @@ from sarj_standards.libs.diagnostics import Completion, ToolReport, to_github, t
 from sarj_standards.libs.diagnostics.failure import failure_text
 from sarj_standards.libs.diagnostics.unfinished import unfinished_steps_text
 from sarj_standards.libs.linting import analysis
+from sarj_standards.libs.linting.iac_guard_contracts import CoreIAC
 from sarj_standards.libs.linting.scheduling import analyze_groups
 
 
@@ -24,7 +25,7 @@ if TYPE_CHECKING:
     from types import ModuleType
 
 
-_NOT_JUDGED = "this check stopped before it judged your code"
+_STOPPED_AT = "stopped at"
 
 
 def _length_of_a_number(value: int) -> int:
@@ -85,7 +86,7 @@ def test_a_crashed_rule_names_its_check_and_place_and_keeps_other_findings(
     assert report.completion is Completion.PARTIAL
     assert [item.code for item in report.diagnostics] == ["SARJ012"]
     (issue,) = report.issues
-    assert issue.message.startswith(f"TypeError: object of type 'int' has no len() ({_NOT_JUDGED}: ")
+    assert issue.message.startswith(f"TypeError: object of type 'int' has no len() ({_STOPPED_AT}: ")
     assert "test_failure_text.py:" in issue.message
     assert issue.message.endswith("in _length_of_a_number)")
     assert "in _length_of_a_number)" in unfinished_steps_text(report)
@@ -98,7 +99,7 @@ def test_a_crashed_rule_names_its_check_and_place_and_keeps_other_findings(
 def test_a_crash_in_a_worker_process_names_the_place_in_the_worker() -> None:
     text = _in_a_worker(_length_of_a_number)
 
-    assert _NOT_JUDGED in text
+    assert _STOPPED_AT in text
     assert "in _length_of_a_number" in text
 
 
@@ -120,11 +121,12 @@ def test_a_crash_while_building_a_rejection_names_its_place() -> None:
         (analysis, "_run_text", "analyzer-failure"),
         (analysis, "_iac_project_report", "module-output-consumer-failure"),
         (api, "_policy_report", "policy-failure"),
+        (CoreIAC, "prepare", "guard-contract-failure"),
     ],
-    ids=("text", "module-outputs", "library-policy"),
+    ids=("text", "module-outputs", "library-policy", "guard-contracts"),
 )
 def test_every_part_of_an_analysis_names_where_it_crashed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, module: ModuleType, function: str, kind: str
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, module: ModuleType | type, function: str, kind: str
 ) -> None:
     (tmp_path / "main.tf").write_text('locals {\n  name = "a"\n}\n', encoding="utf-8")
     (tmp_path / "README.md").write_text("# Service\n", encoding="utf-8")
@@ -170,4 +172,4 @@ def test_a_deliberate_rejection_stays_as_it_is() -> None:
     ids=("python", "json", "utf8", "missing"),
 )
 def test_input_that_cannot_be_read_is_not_called_a_defect_of_the_check(read: Callable[[], object]) -> None:
-    assert _NOT_JUDGED not in _failure(read)
+    assert _STOPPED_AT not in _failure(read)
