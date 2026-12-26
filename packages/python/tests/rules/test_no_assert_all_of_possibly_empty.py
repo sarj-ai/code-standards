@@ -653,3 +653,1019 @@ def test_logs():
     assert all(entry.kwargs['team'] == 42 for entry in log.info.call_args_list)
 """
     assert [finding.line for finding in _analyze(tmp_path, source)] == [7, 8]
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        "rows = 4 * ['OPEN']",
+        "rows = +2 * ['OPEN']",
+        "rows = ['OPEN'] * +2",
+        "rows = 3 * (1,)",
+        "rows = 2 * 'tea'",
+        "rows = 'tea' * 2",
+        "rows = range(2, 5)",
+        "rows = range(5, 2, -1)",
+        "rows = range(-5, -2)",
+        "rows = range(-2, -5, -1)",
+        "rows = range(0, REPEATS)",
+        "count = 3\n    rows = [store.run() for _ in range(count)]",
+        "rows = []\n    for number in range(5, 2, -1):\n        rows.append(number)",
+        "rows = []\n    for token in 2 * ['a']:\n        rows.append(token)",
+        "rows = []\n    for number in range(3):\n        rows.append(number)\n        if store:\n            break",
+        "rows = list(map(store.combine, ('OP', 'OP'), ('EN', 'EN')))",
+        "rows = list(map(store.decode, ['OPEN'] * 2, strict=True))",
+        "rows = map(store.decode, range(3))",
+    ],
+)
+def test_ignores_proven_repetition_ranges_appends_and_builtin_map(tmp_path: Path, setup: str) -> None:
+    source = f"{_HEAD}    {setup}\n    assert all(row.state == 1 for row in rows)\n"
+
+    assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        "rows = ['OPEN'] * 0",
+        "rows = 0 * ['OPEN']",
+        "rows = ['OPEN'] * -1",
+        "rows = -1 * ['OPEN']",
+        "rows = ['OPEN'] * False",
+        "rows = False * ['OPEN']",
+        "rows = ['OPEN'] * True",
+        "rows = True * ['OPEN']",
+        "rows = [] * 4",
+        "rows = 4 * []",
+        "rows = () * 4",
+        "rows = '' * 4",
+        "rows = [1] * 2 * 0",
+        "rows = ([1] * 0) * 2",
+        "rows = range(0)",
+        "rows = range(-3)",
+        "rows = range(5, 2)",
+        "rows = range(2, 2)",
+        "rows = range(2, 5, -1)",
+        "rows = range(5, 2, 1)",
+        "rows = range(1, 5, 0)",
+        "rows = range()",
+        "rows = range(True)",
+        "rows = range(False)",
+        "rows = range(1, REPEATS)",
+        "rows = range(REPEATS, 0)",
+        "rows = range(*store.bounds)",
+        "REPEATS = 0\n    rows = [store.run() for _ in range(REPEATS)]",
+        "rows = []\n    if store:\n        rows.append(1)",
+        "rows = []\n    try:\n        rows.append(store.load())\n    except RuntimeError:\n        pass",
+        "rows = []\n    match store:\n        case 1:\n            rows.append(1)",
+        "rows = []\n    for number in range(0):\n        rows.append(number)",
+        "rows = []\n    for number in range(5, 2):\n        rows.append(number)",
+        "rows = []\n    for number in []:\n        rows.append(number)",
+        "rows = []\n    for number in range(count):\n        rows.append(number)",
+        "rows = []\n    for number in range(3):\n        if store:\n            continue\n        rows.append(number)",
+        "rows = []\n    for number in range(3):\n        if store:\n            break\n        rows.append(number)",
+        "rows = []\n    rows.append(1) if store else None",
+        "rows = []\n    store and rows.append(1)",
+        "rows = []\n    rows.append(1)\n    rows = store.load()",
+        "rows = list(map(store.combine, ('OP', 'OP'), store.load()))",
+        "rows = list(map(store.decode, ['OPEN'] * 0))",
+        "rows = list(map(store.decode, ('OP', 'OP'), *store.extra))",
+        "rows = list(map(store.decode, ('OP', 'OP'), **store.options))",
+        "rows = list(map(store.decode))",
+        "rows = [x for map in [store.fake] for x in map(store.decode, (1, 2))]",
+        "rows = [x for range in [store.fake] for x in range(3)]",
+    ],
+)
+def test_reports_empty_or_conditional_repetition_ranges_appends_and_map(tmp_path: Path, setup: str) -> None:
+    source = f"{_HEAD}    {setup}\n    assert all(row.state == 1 for row in rows)\n"
+
+    [finding] = _analyze(tmp_path, source)
+    assert finding.code == "SARJ817"
+
+
+@pytest.mark.parametrize(
+    ("header", "setup"),
+    [
+        ("from elsewhere import map", "values = list(map(decode, ('OPEN', 'open')))"),
+        ("map = custom_map", "values = list(map(decode, ('OPEN', 'open')))"),
+        ("from elsewhere import *", "values = list(map(decode, ('OPEN', 'open')))"),
+        ("def swap():\n    global map\n    map = custom_map", "values = list(map(decode, ('OPEN', 'open')))"),
+        ("from elsewhere import range", "values = [decode(i) for i in range(3)]"),
+        ("from elsewhere import list", "values = list(map(decode, ('OPEN', 'open')))"),
+    ],
+)
+def test_reports_shadowed_builtins_in_evidence(tmp_path: Path, header: str, setup: str) -> None:
+    source = f"""\
+{header}
+
+def test_values() -> None:
+    {setup}
+    assert all(value == "open" for value in values)
+"""
+    [finding] = _analyze(tmp_path, source)
+    assert finding.code == "SARJ817"
+
+
+def test_builtin_map_shadowed_only_in_sibling_test_stays_unshadowed(tmp_path: Path) -> None:
+    source = """\
+def test_other(map) -> None:
+    assert map
+
+def test_values(decode) -> None:
+    values = list(map(decode, ("OPEN", "open")))
+    assert all(value == "open" for value in values)
+"""
+    assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    ("imports", "setup"),
+    [
+        (
+            "from concurrent.futures import ThreadPoolExecutor",
+            (
+                "with ThreadPoolExecutor(max_workers=4) as pool:\n"
+                "        results = list(pool.map(run_hygiene, [hygiene_repo] * 4))"
+            ),
+        ),
+        (
+            "from concurrent.futures import ProcessPoolExecutor as Pool",
+            "with Pool(max_workers=2) as pool:\n        results = list(pool.map(label, range(3)))",
+        ),
+        (
+            "import concurrent.futures",
+            (
+                "with concurrent.futures.ThreadPoolExecutor() as pool:\n"
+                "        results = list(pool.map(label, ('a', 'b'), timeout=5, chunksize=2, buffersize=4))"
+            ),
+        ),
+        (
+            "import concurrent.futures as cf",
+            "with cf.ProcessPoolExecutor() as pool:\n        results = list(pool.map(combine, ('a',), ('b',)))",
+        ),
+        (
+            "from concurrent.futures import ThreadPoolExecutor",
+            (
+                "pool = ThreadPoolExecutor(max_workers=2)\n"
+                "    with pool:\n"
+                "        results = list(pool.map(label, ['a'] * 2))"
+            ),
+        ),
+        (
+            "from concurrent.futures import ThreadPoolExecutor",
+            (
+                "pool: ThreadPoolExecutor = ThreadPoolExecutor(max_workers=2)\n"
+                "    results = list(pool.map(label, 2 * ['a']))"
+            ),
+        ),
+        (
+            "from concurrent.futures import ThreadPoolExecutor",
+            "results = list(ThreadPoolExecutor(max_workers=2).map(label, ['a'] * 2))",
+        ),
+        (
+            "from concurrent.futures import ThreadPoolExecutor",
+            "with ThreadPoolExecutor(max_workers=2) as pool:\n        results = pool.map(label, ['a'] * 2)",
+        ),
+    ],
+)
+def test_ignores_unshadowed_executor_map_with_proven_non_empty_iterables(
+    tmp_path: Path, imports: str, setup: str
+) -> None:
+    source = f"""\
+{imports}
+
+def test_pool_map(hygiene_repo, run_hygiene, label, combine) -> None:
+    {setup}
+    assert all(result.returncode == 0 for result in results)
+"""
+    assert _analyze(tmp_path, source) == []
+
+
+_TPE: Final = "from concurrent.futures import ThreadPoolExecutor"
+
+
+@pytest.mark.parametrize(
+    ("imports", "setup"),
+    [
+        (
+            _TPE,
+            (
+                "with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "        values = list(pool.map(combine, ('OP', 'OP'), load_suffixes()))"
+            ),
+        ),
+        (
+            _TPE,
+            "with ThreadPoolExecutor(max_workers=2) as pool:\n        values = list(pool.map(decode, ['OPEN'] * -1))",
+        ),
+        (
+            _TPE,
+            "with ThreadPoolExecutor(max_workers=2) as pool:\n        values = list(pool.map(decode, ['OPEN'] * 0))",
+        ),
+        (
+            _TPE,
+            "with ThreadPoolExecutor(max_workers=2) as pool:\n        values = list(pool.map(decode))",
+        ),
+        (
+            _TPE,
+            (
+                "with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "        values = list(pool.map(decode, ['OPEN'], *extra))"
+            ),
+        ),
+        (
+            _TPE,
+            (
+                "with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "        values = list(pool.map(decode, ['OPEN'], **opts))"
+            ),
+        ),
+        (
+            _TPE,
+            (
+                "with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "        values = list(pool.map(decode, ['OPEN'], unknown=1))"
+            ),
+        ),
+        (
+            "from elsewhere import ThreadPoolExecutor",
+            "with ThreadPoolExecutor(max_workers=2) as pool:\n        values = list(pool.map(decode, ['OPEN'] * 2))",
+        ),
+        (
+            "from elsewhere import CustomMapper",
+            "with CustomMapper() as pool:\n        values = list(pool.map(decode, ['OPEN'] * 2))",
+        ),
+        (
+            f"{_TPE}\nfrom elsewhere import *",
+            "with ThreadPoolExecutor(max_workers=2) as pool:\n        values = list(pool.map(decode, ['OPEN'] * 2))",
+        ),
+        (
+            f"{_TPE}\nThreadPoolExecutor = FakePool",
+            "with ThreadPoolExecutor(max_workers=2) as pool:\n        values = list(pool.map(decode, ['OPEN'] * 2))",
+        ),
+        (
+            f"{_TPE}\nThreadPoolExecutor.map = fake_map",
+            "with ThreadPoolExecutor(max_workers=2) as pool:\n        values = list(pool.map(decode, ['OPEN'] * 2))",
+        ),
+        (
+            "import concurrent.futures as cf\ncf.ThreadPoolExecutor = FakePool",
+            "with cf.ThreadPoolExecutor() as pool:\n        values = list(pool.map(decode, ['OPEN'] * 2))",
+        ),
+        (
+            f"from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    {_TPE}",
+            "with ThreadPoolExecutor(max_workers=2) as pool:\n        values = list(pool.map(decode, ['OPEN'] * 2))",
+        ),
+        (
+            f"{_TPE}\ndef swap():\n    global ThreadPoolExecutor\n    ThreadPoolExecutor = FakePool",
+            "with ThreadPoolExecutor(max_workers=2) as pool:\n        values = list(pool.map(decode, ['OPEN'] * 2))",
+        ),
+        (
+            _TPE,
+            (
+                "ThreadPoolExecutor = FakePool\n"
+                "    with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "        values = list(pool.map(decode, ['OPEN'] * 2))"
+            ),
+        ),
+        (
+            _TPE,
+            (
+                "with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "        pool = DroppingPool()\n"
+                "        values = list(pool.map(decode, ['OPEN'] * 2))"
+            ),
+        ),
+        (
+            _TPE,
+            (
+                "with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "        pool.map = fake_map\n"
+                "        values = list(pool.map(decode, ['OPEN'] * 2))"
+            ),
+        ),
+        (
+            _TPE,
+            (
+                "with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "        setattr(pool, 'map', fake_map)\n"
+                "        values = list(pool.map(decode, ['OPEN'] * 2))"
+            ),
+        ),
+        (
+            _TPE,
+            (
+                "with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "        pool.__dict__['map'] = fake_map\n"
+                "        values = list(pool.map(decode, ['OPEN'] * 2))"
+            ),
+        ),
+        (
+            _TPE,
+            (
+                "with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "        alias = pool\n"
+                "        alias.map = fake_map\n"
+                "        values = list(pool.map(decode, ['OPEN'] * 2))"
+            ),
+        ),
+        (
+            _TPE,
+            (
+                "alias = pool = ThreadPoolExecutor(max_workers=2)\n"
+                "    alias.map = fake_map\n"
+                "    values = list(pool.map(decode, ['OPEN'] * 2))"
+            ),
+        ),
+        (
+            _TPE,
+            (
+                "pool = ThreadPoolExecutor(max_workers=2)\n"
+                "    with pool as active:\n"
+                "        active.map = fake_map\n"
+                "        values = list(pool.map(decode, ['OPEN'] * 2))"
+            ),
+        ),
+        (
+            _TPE,
+            (
+                "with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "        sabotage(pool)\n"
+                "        values = list(pool.map(decode, ['OPEN'] * 2))"
+            ),
+        ),
+        (
+            _TPE,
+            (
+                "with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "        values = [x for pool in [DroppingPool()] for x in pool.map(decode, ['OPEN'] * 2)]"
+            ),
+        ),
+        (
+            _TPE,
+            (
+                "with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "        def swap():\n"
+                "            nonlocal pool\n"
+                "            pool = DroppingPool()\n"
+                "        swap()\n"
+                "        values = list(pool.map(decode, ['OPEN'] * 2))"
+            ),
+        ),
+        (
+            f"{_TPE}\nfrom elsewhere import list",
+            "with ThreadPoolExecutor(max_workers=2) as pool:\n        values = list(pool.map(decode, ['OPEN'] * 2))",
+        ),
+    ],
+)
+def test_reports_untrusted_or_possibly_empty_executor_map(tmp_path: Path, imports: str, setup: str) -> None:
+    source = f"""\
+{imports}
+
+def test_pool_map(combine, decode, load_suffixes, extra, opts) -> None:
+    {setup}
+    assert all(value == "open" for value in values)
+"""
+    [finding] = _analyze(tmp_path, source)
+    assert finding.code == "SARJ817"
+
+
+@pytest.mark.parametrize(
+    ("imports", "setup", "extra_assert"),
+    [
+        (
+            _TPE,
+            (
+                "with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "        results = pool.map(run_hygiene, ['repo'] * 2)\n"
+                "        assert all(result.returncode == 0 for result in results)\n"
+                "        assert all(result.status == 'clean' for result in results)"
+            ),
+            "",
+        ),
+        (
+            "",
+            (
+                "results = map(parse, ('OPEN', 'open'))\n"
+                "    assert all(result.kind == 'open' for result in results)\n"
+                "    assert all(result.ok is True for result in results)"
+            ),
+            "",
+        ),
+        (
+            "",
+            (
+                "results = map(parse, ('OPEN', 'open'))\n"
+                "    for _ in range(2):\n"
+                "        assert all(result.ok is True for result in results)"
+            ),
+            "",
+        ),
+        (
+            "",
+            (
+                "results = map(parse, ('OPEN', 'open'))\n"
+                "    _ = list(results)\n"
+                "    assert all(result.ok is True for result in results)"
+            ),
+            "",
+        ),
+        (
+            "",
+            (
+                "results = zip(('a', 'b'), ('c', 'd'))\n"
+                "    assert all(a == 'a' for a, _ in results)\n"
+                "    assert all(b == 'c' for _, b in results)"
+            ),
+            "",
+        ),
+        (
+            f"{_TPE}\nWORKERS = 0",
+            ("with ThreadPoolExecutor(max_workers=2) as pool:\n        values = list(pool.map(parse, range(WORKERS)))"),
+            "    assert all(value == 'open' for value in values)",
+        ),
+        (
+            "WORKERS: int = -2",
+            "values = [parse(index) for index in range(WORKERS)]",
+            "    assert all(value == 'open' for value in values)",
+        ),
+        (
+            "WORKERS = compute_workers()",
+            "values = [parse(index) for index in range(WORKERS)]",
+            "    assert all(value == 'open' for value in values)",
+        ),
+        (
+            "WORKERS = 2\nWORKERS = 0",
+            "values = [parse(index) for index in range(WORKERS)]",
+            "    assert all(value == 'open' for value in values)",
+        ),
+        (
+            "",
+            (
+                "def helper() -> int:\n"
+                "        count = 3\n"
+                "        return count\n"
+                "    values = [parse(index) for index in range(count)]"
+            ),
+            "    assert all(value == 'open' for value in values)",
+        ),
+        (
+            "from contextlib import suppress",
+            "values: list[str] = []\n    with suppress(ValueError):\n        values.append(parse())",
+            "    assert all(value == 'open' for value in values)",
+        ),
+        (
+            "",
+            ("values: list[str] = []\n    assert all(value == 'open' for value in values)\n    values.append(parse())"),
+            "",
+        ),
+        (
+            "",
+            ("values: list[str] = []\n    values.append(parse())\n    values.clear()"),
+            "    assert all(value == 'open' for value in values)",
+        ),
+        (
+            "",
+            ("values: list[str] = []\n    values.append(parse())\n    values.pop()"),
+            "    assert all(value == 'open' for value in values)",
+        ),
+        (
+            "",
+            ("values: list[str] = []\n    values.append(parse())\n    values.remove('open')"),
+            "    assert all(value == 'open' for value in values)",
+        ),
+        (
+            "",
+            ("values: list[str] = []\n    values.append(parse())\n    del values[:]"),
+            "    assert all(value == 'open' for value in values)",
+        ),
+        (
+            "",
+            ("values: list[str] = []\n    values.append(parse())\n    values[:] = []"),
+            "    assert all(value == 'open' for value in values)",
+        ),
+        (
+            "",
+            ("values = backup = []\n    values.append(parse())\n    backup.clear()"),
+            "    assert all(value == 'open' for value in values)",
+        ),
+        (
+            f"{_TPE}\nfrom unittest.mock import patch",
+            (
+                "with patch.object(ThreadPoolExecutor, 'map', return_value=iter(())):\n"
+                "        with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "            values = list(pool.map(parse, ['OPEN'] * 2))"
+            ),
+            "    assert all(value == 'open' for value in values)",
+        ),
+        (
+            f"{_TPE}\nfrom unittest.mock import patch as swap",
+            (
+                "with swap('concurrent.futures.ThreadPoolExecutor.map', return_value=iter(())):\n"
+                "        with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "            values = list(pool.map(parse, ['OPEN'] * 2))"
+            ),
+            "    assert all(value == 'open' for value in values)",
+        ),
+        (
+            _TPE,
+            (
+                "monkeypatch.setattr(ThreadPoolExecutor, 'map', lambda *a: iter(()))\n"
+                "    with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "        values = list(pool.map(parse, ['OPEN'] * 2))"
+            ),
+            "    assert all(value == 'open' for value in values)",
+        ),
+        (
+            "",
+            (
+                "monkeypatch.setattr(builtins, 'map', lambda *a: iter(()))\n"
+                "    values = list(map(parse, ('OPEN', 'open')))"
+            ),
+            "    assert all(value == 'open' for value in values)",
+        ),
+    ],
+)
+def test_reports_round2_exhausted_iterators_module_constants_nested_defs_and_patches(
+    tmp_path: Path, imports: str, setup: str, extra_assert: str
+) -> None:
+    source = f"""\
+{imports}
+
+def test_round2(run_hygiene, parse, monkeypatch, builtins, count: int = 0) -> None:
+    {setup}
+{extra_assert}
+"""
+    [finding] = _analyze(tmp_path, source)
+    assert finding.code == "SARJ817"
+
+
+@pytest.mark.parametrize(
+    ("imports", "body"),
+    [
+        (
+            _TPE,
+            (
+                "with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "        results = list(pool.map(run_hygiene, ['repo'] * 2))\n"
+                "    assert all(result.returncode == 0 for result in results)\n"
+                "    assert all(result.status == 'clean' for result in results)"
+            ),
+        ),
+        (
+            "",
+            (
+                "results = list(map(parse, ('OPEN', 'open')))\n"
+                "    assert all(result.kind == 'open' for result in results)\n"
+                "    assert all(result.ok is True for result in results)"
+            ),
+        ),
+        (
+            f"{_TPE}\nWORKERS = 2",
+            (
+                "with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "        values = list(pool.map(parse, range(WORKERS)))\n"
+                "    assert all(value == 'open' for value in values)"
+            ),
+        ),
+        (
+            "from config import WORKERS",
+            (
+                "values = [parse(index) for index in range(WORKERS)]\n"
+                "    assert all(value == 'open' for value in values)"
+            ),
+        ),
+    ],
+)
+def test_ignores_materialized_reused_results_and_positive_module_constants(
+    tmp_path: Path, imports: str, body: str
+) -> None:
+    source = f"""\
+{imports}
+
+def test_round2_good(run_hygiene, parse) -> None:
+    {body}
+"""
+    assert _analyze(tmp_path, source) == []
+
+
+def test_reports_decorator_patched_executor_map(tmp_path: Path) -> None:
+    source = f"""\
+{_TPE}
+from unittest.mock import patch
+
+@patch.object(ThreadPoolExecutor, "map", return_value=iter(()))
+def test_patched(_mock_map, parse) -> None:
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        values = list(pool.map(parse, ["OPEN"] * 2))
+    assert all(value == "open" for value in values)
+"""
+    [finding] = _analyze(tmp_path, source)
+    assert finding.code == "SARJ817"
+
+
+@pytest.mark.parametrize(
+    ("imports", "body"),
+    [
+        (
+            _TPE,
+            (
+                "with ThreadPoolExecutor(max_workers=2) as pool:\n"
+                "        results = pool.map(run_hygiene, ['repo'])\n"
+                "        assert any(result.returncode == 0 for result in results)\n"
+                "        assert all(result.status == 'clean' for result in results)"
+            ),
+        ),
+        (
+            "",
+            (
+                "results = map(decode, ('OPEN',))\n"
+                "    first = next(results)\n"
+                "    assert first == 'open'\n"
+                "    assert all(value == 'closed' for value in results)"
+            ),
+        ),
+        (
+            "",
+            (
+                "values = [emit_status()]\n"
+                "    assert values[0] == 'open'\n"
+                "    values.clear()\n"
+                "    assert all(value == 'closed' for value in values)"
+            ),
+        ),
+        (
+            "",
+            (
+                "values = [emit_status()]\n"
+                "    assert values[0] == 'open'\n"
+                "    values.clear()\n"
+                "    assert all(value == 'closed' for value in values[1:])"
+            ),
+        ),
+        (
+            "",
+            (
+                "values: list[str] = []\n"
+                "    values.append(emit_status())\n"
+                "    alias = values\n"
+                "    alias.clear()\n"
+                "    assert all(value == 'closed' for value in values)"
+            ),
+        ),
+        (
+            "",
+            (
+                "values: list[str] = []\n"
+                "    values.append(emit_status())\n"
+                "    first_alias = values\n"
+                "    second_alias = first_alias\n"
+                "    second_alias.clear()\n"
+                "    assert all(value == 'closed' for value in values)"
+            ),
+        ),
+        (
+            "",
+            (
+                "values = [emit_status()]\n"
+                "    alias = values\n"
+                "    values.clear()\n"
+                "    assert all(value == 'closed' for value in alias)"
+            ),
+        ),
+        (
+            "",
+            (
+                "values: list[str] = []\n"
+                "    values.append(emit_status())\n"
+                "    list.clear(values)\n"
+                "    assert all(value == 'closed' for value in values)"
+            ),
+        ),
+        (
+            "",
+            (
+                "values: list[str] = []\n"
+                "    values.append(emit_status())\n"
+                "    list.pop(values)\n"
+                "    assert all(value == 'closed' for value in values)"
+            ),
+        ),
+    ],
+)
+def test_reports_round3_read_before_exhaustion_or_clear_and_alias_clear(
+    tmp_path: Path, imports: str, body: str
+) -> None:
+    source = f"""\
+{imports}
+
+def test_round3(run_hygiene, decode, emit_status) -> None:
+    {body}
+"""
+    [finding] = _analyze(tmp_path, source)
+    assert finding.code == "SARJ817"
+
+
+def test_ignores_materialized_pool_map_after_any(tmp_path: Path) -> None:
+    source = f"""\
+{_TPE}
+
+def test_materialized_any_then_all(run_hygiene) -> None:
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(run_hygiene, ["repo"]))
+    assert any(result.returncode == 0 for result in results)
+    assert all(result.status == "clean" for result in results)
+"""
+    assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        (
+            "values = load_items()\n"
+            "    header = values.pop(0)\n"
+            "    assert header == 'header'\n"
+            "    assert len(values) == 2\n"
+            "    assert all(value == 'open' for value in values)"
+        ),
+        (
+            "values = load_items()\n"
+            "    values.clear()\n"
+            "    assert len(values) == 2\n"
+            "    assert all(value == 'open' for value in values)"
+        ),
+        (
+            "values = load_items()\n"
+            "    header = values.pop(0)\n"
+            "    remaining = len(values)\n"
+            "    assert remaining == 2\n"
+            "    assert all(value == 'open' for value in values)"
+        ),
+    ],
+)
+def test_ignores_shrunk_collection_when_rechecked_after_shrink(tmp_path: Path, body: str) -> None:
+    source = f"""\
+def test_rechecked(load_items) -> None:
+    {body}
+"""
+    assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        (
+            "values: list[str] = []\n"
+            "    values.append(emit_status())\n"
+            "    clear = values.clear\n"
+            "    clear()\n"
+            "    assert all(value == 'closed' for value in values)"
+        ),
+        (
+            "values: list[str] = []\n"
+            "    values.append(emit_status())\n"
+            "    clear = values.clear\n"
+            "    assert len(values) == 1\n"
+            "    clear()\n"
+            "    assert all(value == 'closed' for value in values)"
+        ),
+        (
+            "values = load_items()\n"
+            "    header = values.pop(0)\n"
+            "    assert header == 'header'\n"
+            "    assert all(value == 'open' for value in values)"
+        ),
+        (
+            "values = load_items()\n"
+            "    remaining = len(values)\n"
+            "    _ = values.pop(0)\n"
+            "    assert remaining == 2\n"
+            "    assert all(value == 'open' for value in values)"
+        ),
+        (
+            "values = load_items()\n"
+            "    _ = values.pop(0)\n"
+            "    assert len(values) == 2\n"
+            "    values.clear()\n"
+            "    assert all(value == 'open' for value in values)"
+        ),
+    ],
+)
+def test_reports_bound_shrink_method_and_stale_pre_shrink_checks(tmp_path: Path, body: str) -> None:
+    source = f"""\
+def test_round4(load_items, emit_status) -> None:
+    {body}
+"""
+    [finding] = _analyze(tmp_path, source)
+    assert finding.code == "SARJ817"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """\
+def test_pop_after_assert(store) -> None:
+    rows = store.load()
+    assert len(rows) == 2
+    assert all(row.status == "ok" for row in rows)
+    last = rows.pop()
+    assert last.id == 2
+""",
+        """\
+def test_clear_after_assert(make_row) -> None:
+    rows = [make_row(1), make_row(2)]
+    assert all(row.status == "ok" for row in rows)
+    rows.clear()
+    assert rows == []
+""",
+        """\
+def test_del_after_assert(make_row) -> None:
+    rows = [make_row(1), make_row(2)]
+    assert all(row.status == "ok" for row in rows)
+    del rows[0]
+    assert len(rows) == 1
+""",
+        """\
+def test_pop_then_assert_all_then_len(load_items) -> None:
+    values = load_items()
+    _ = values.pop(0)
+    assert all(v == "open" for v in values)
+    assert len(values) == 2
+""",
+        """\
+from concurrent.futures import ThreadPoolExecutor
+
+def test_concurrent_http_patch(client) -> None:
+    def update(item_id):
+        return client.patch(f"/items/{item_id}", json={"status": "open"})
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        responses = list(pool.map(update, [1, 2, 3, 4]))
+    assert all(r.status_code == 200 for r in responses)
+""",
+        """\
+from concurrent.futures import ThreadPoolExecutor
+
+def test_concurrent_gcs_upload(bucket) -> None:
+    def upload(name):
+        return bucket.object(name).upload(b"data")
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(upload, ["a", "b"]))
+    assert all(r.ok is True for r in results)
+""",
+        """\
+def test_pandas_map_with_len(df, CODE_TO_LABEL) -> None:
+    labels = df["code"].map(CODE_TO_LABEL)
+    assert len(labels) == 3
+    assert all(label == "open" for label in labels)
+""",
+        """\
+from multiprocessing import Pool
+
+def test_mp_pool_map(compute) -> None:
+    with Pool(2) as pool:
+        rows = pool.map(compute, [1, 2])
+    assert len(rows) == 2
+    assert all(row == 1 for row in rows)
+""",
+        """\
+from concurrent.futures import ThreadPoolExecutor
+
+def test_other(FakePool) -> None:
+    pool = FakePool()
+    pool.max_workers = 1
+    assert pool.max_workers == 1
+
+def test_concurrent(run, repo) -> None:
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(run, [repo] * 4))
+    assert all(r.returncode == 0 for r in results)
+""",
+        """\
+def test_separate_annotation(make_row) -> None:
+    rows: list[object]
+    rows = [make_row(1), make_row(2)]
+    assert all(row.status == "ok" for row in rows)
+""",
+        """\
+def test_drain_while_after_assert(store) -> None:
+    rows = store.load()
+    assert len(rows) == 3
+    assert all(row.status == "ok" for row in rows)
+    while rows:
+        item = rows.pop()
+        store.process(item)
+""",
+        """\
+def test_pop_in_for_after_assert(make_row) -> None:
+    rows = [make_row(1), make_row(2), make_row(3)]
+    assert all(row.status == "ok" for row in rows)
+    for _ in range(3):
+        item = rows.pop()
+        assert item.ok
+""",
+        """\
+def test_pop_in_loop_then_recheck(load_items) -> None:
+    values = load_items()
+    for _ in range(2):
+        values.pop()
+    assert len(values) == 1
+    assert all(v == "ok" for v in values)
+""",
+        """\
+from concurrent.futures import ThreadPoolExecutor
+
+def test_annotated_pool(run) -> None:
+    pool: ThreadPoolExecutor
+    pool = ThreadPoolExecutor(max_workers=2)
+    with pool:
+        results = list(pool.map(run, [1, 2]))
+    assert all(r == 1 for r in results)
+""",
+    ],
+)
+def test_ignores_judge_regression_controls(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """\
+def test_chained_clear() -> None:
+    a = b = [1, 2]
+    b.clear()
+    assert all(x == 1 for x in a)
+""",
+        """\
+def test_chained_map(decode) -> None:
+    a = b = map(decode, ("OPEN", "open"))
+    _ = list(b)
+    assert all(x == "open" for x in a)
+""",
+        """\
+from concurrent.futures import ThreadPoolExecutor
+
+def test_chained_pool_clear(run) -> None:
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        a = b = list(pool.map(run, [1, 2]))
+    b.clear()
+    assert all(x == 1 for x in a)
+""",
+        """\
+def test_pop_then_assert_all_then_append_then_len(load_items) -> None:
+    values = load_items()
+    _ = values.pop(0)
+    assert all(v == "open" for v in values)
+    values.append("open")
+    assert len(values) == 2
+""",
+        """\
+from concurrent.futures import ThreadPoolExecutor
+
+def test_mocker_patch_object(mocker, run) -> None:
+    mocker.patch.object(ThreadPoolExecutor, "map", return_value=iter(()))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        values = list(pool.map(run, [1, 2]))
+    assert all(v == "open" for v in values)
+""",
+        """\
+def test_same_loop_pop(store) -> None:
+    rows = store.load()
+    assert len(rows) == 2
+    for _ in range(3):
+        assert all(r.status == "ok" for r in rows)
+        rows.pop()
+""",
+        """\
+def test_pop_assert_iadd_len(load_items) -> None:
+    values = load_items()
+    _ = values.pop(0)
+    assert all(v == "open" for v in values)
+    values += ["open"]
+    assert len(values) == 1
+""",
+        """\
+def test_pop_assert_slice_len(load_items) -> None:
+    values = load_items()
+    _ = values.pop(0)
+    assert all(v == "open" for v in values)
+    values[:] = ["open"]
+    assert len(values) == 1
+""",
+        """\
+from concurrent.futures import ThreadPoolExecutor
+import unittest.mock as m
+
+def test_alias_m_patch_object(run) -> None:
+    with m.patch.object(ThreadPoolExecutor, "map", return_value=iter(())):
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            values = list(pool.map(run, [1, 2]))
+    assert all(v == 1 for v in values)
+""",
+    ],
+)
+def test_reports_judge_chained_alias_and_post_assert_growth_escapes(tmp_path: Path, source: str) -> None:
+    [finding] = _analyze(tmp_path, source)
+    assert finding.code == "SARJ817"

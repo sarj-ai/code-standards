@@ -1,6 +1,7 @@
 import ast
 from collections import defaultdict
 from collections.abc import Sequence
+import sys
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
 from sarj_python_lint._fixes import python_source_hash
@@ -47,9 +48,25 @@ _COUNTED: Final = (
 _SAME_ELEMENTS: Final = frozenset(
     {"dict", "enumerate", "frozenset", "iter", "list", "reversed", "set", "sorted", "tuple"}
 )
+_ONE_SHOT_BUILTINS: Final = frozenset({"enumerate", "iter", "map", "reversed", "zip"})
+_SHRINKING_METHODS: Final = frozenset({"clear", "difference_update", "discard", "intersection_update", "pop", "remove"})
+_GROWING_METHODS: Final = frozenset({"add", "append", "extend", "insert", "update"})
+_CONTAINER_TYPES: Final = frozenset({"bytearray", "deque", "dict", "list", "set"})
+_PATCH_CALL_NAMES: Final = frozenset({"patch", "setattr", "delattr", "setitem"})
+_PATCH_METHOD_ATTRS: Final = frozenset({"setattr", "delattr", "setitem", "__setattr__", "__delattr__"})
+_PATCH_SUBATTRS: Final = frozenset({"dict", "multiple", "object"})
+_MOCK_OWNER_NAMES: Final = frozenset({"mock", "mocker", "monkeypatch"})
 _EQUALITY_ASSERTS: Final = frozenset({"assertCountEqual", "assertEqual", "assertListEqual"})
 _PARAMETERIZED: Final = frozenset({"parameterized", "parameterized.parameterized"})
 _VIEWS: Final = frozenset({"copy", "items", "keys", "values"})
+_EXECUTOR_CLASSES: Final = frozenset(
+    {
+        "concurrent.futures.ThreadPoolExecutor",
+        "concurrent.futures.ProcessPoolExecutor",
+    }
+)
+_EXECUTOR_MAP_KEYWORDS: Final = frozenset({"timeout", "chunksize", "buffersize"})
+_BUILTIN_MAP_KEYWORDS: Final = frozenset({"strict"})
 
 
 class _Claim(NamedTuple):
@@ -59,6 +76,25 @@ class _Claim(NamedTuple):
     operator: ast.cmpop
     value: ast.expr
     expected: ast.expr
+
+
+class _Pos(NamedTuple):
+    line: int
+    col: int
+
+
+class _ReadMark(NamedTuple):
+    key: str
+    pos: _Pos
+
+
+class _ShrinkEvent(NamedTuple):
+    start: _Pos
+    end: _Pos
+
+
+_UNBOUNDED_POS: Final = _Pos(sys.maxsize, sys.maxsize)
+_UNBOUNDED_EVENT: Final = _ShrinkEvent(_UNBOUNDED_POS, _UNBOUNDED_POS)
 
 
 @final
@@ -92,10 +128,22 @@ class NoAssertAllOfPossiblyEmpty(Rule):
             (
                 "Stays silent when the function shows that `items` has elements: an assertion that reads it or "
                 "a name computed from it, `items[0]` with a literal index, an unpacking, `min`, `max` or `next`, "
-                "`items.append(...)` outside nested functions and loops over unknown items, a non-empty literal, a comprehension over one, an "
-                "UPPER_CASE or CapWords name, or an `if` that reads it. What that other assertion proves is "
-                "not judged, except that `is not None`, `isinstance`, `not in`, `not items` and another `all(...)` "
-                "prove nothing. The result of a call that gets `items` counts as computed from it. With an `if` clause nothing counts as proof, because the filter can drop every element."
+                "an unconditional `items.append(...)` preceding the check (outside `if`/`match`/`try`/`with` blocks, "
+                "nested scopes, rebound/multi-target or shrunk targets, or loops that may run zero times or skip via "
+                "`break`/`continue`), a non-empty literal, a comprehension over one, sequence repetition by a positive "
+                "integer literal (`items * n` or `n * items`, excluding booleans), an unshadowed `range(...)` with "
+                "literal or single-assigned integer bounds that yield at least one value (or an imported/unbound "
+                "UPPER_CASE count in `range(COUNT)` or `range(0, COUNT)`), an unshadowed `map(...)` or `.map(...)` on "
+                "a single-bound unmutated `concurrent.futures.ThreadPoolExecutor` or `ProcessPoolExecutor` imported "
+                "directly at module level whose every iterable argument is proven non-empty (without starred arguments, "
+                "unknown keyword arguments, or runtime mock `patch`/`setattr` calls in the test), an UPPER_CASE or "
+                "CapWords name, or an `if` that reads it. Unmaterialized one-shot iterators (`map`, executor "
+                "`pool.map`, `zip`, `iter`, `enumerate`, `reversed`, generator expressions) only count on their first "
+                "unrepeated read. Executors created via helpers, aliased, passed to calls, or mutated are not "
+                "recognised. What that other assertion proves is not judged, except that `is not None`, `isinstance`, "
+                "`not in`, `not items` and another `all(...)` prove nothing. The result of a call that gets `items` "
+                "counts as computed from it. With an `if` clause nothing counts as proof, because the filter can drop "
+                "every element."
             ),
             (
                 "An exact positive integer `call_count` counts for consecutive unfiltered `call_args_list` "
@@ -251,10 +299,10 @@ def _unproven_claims(context: PythonFileContext, tree: ast.Module) -> Iterator[_
     for function in _test_functions(tree):
         claims = () if _runs_for_many_inputs(function) else tuple(_claims(function))
         if claims:
-            evidence = _Evidence(function)
+            evidence = _Evidence(context, function)
             counted = _counted_histories(context, function, claims)
             for claim in claims:
-                if claim.check not in counted and not evidence.proves_elements(claim.generator.generators[0]):
+                if claim.check not in counted and not evidence.proves_elements(claim):
                     yield claim
 
 
@@ -403,43 +451,106 @@ def _names(expression: ast.expr) -> frozenset[str]:
 
 @final
 class _Evidence:
-    def __init__(self, function: _Function) -> None:
+    def __init__(self, context: PythonFileContext, function: _Function) -> None:
+        self._context = context
+        self._function = function
+        self._function_bindings = context.binding_inventory.bindings.get(function, {})
         self._values: defaultdict[str, list[ast.expr]] = defaultdict(list)
-        for node in walk_ast(function):
+        self._multi_target_names: set[str] = set()
+        for node in _own_nodes(function):
             match node:
+                case ast.Assign(targets=targets, value=value):
+                    if len(targets) > 1:
+                        for target in targets:
+                            if isinstance(target, ast.Name):
+                                self._multi_target_names.add(target.id)
+                                self._values[target.id].append(value)
+                    elif len(targets) == 1 and isinstance(targets[0], ast.Name):
+                        self._values[targets[0].id].append(value)
                 case (
-                    ast.Assign(targets=[ast.Name(id=name)], value=value)
-                    | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
+                    ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
                     | ast.NamedExpr(target=ast.Name(id=name), value=value)
                 ):
                     self._values[name].append(value)
                 case _:
                     pass
 
-        self._read = self._with_sources(set(_read_expressions(function)))
+        self._shrink_events = _shrink_events(context, function, self._values)
+        self._growth_positions = _growth_positions(function, self._values)
+        self._has_runtime_patch = _has_runtime_patch(context, function)
+        raw_reads: defaultdict[str, list[_Pos]] = defaultdict(list)
+        for mark in _read_expressions(function):
+            raw_reads[mark.key].append(mark.pos)
+        self._read_positions = self._with_sources(raw_reads)
+        self._read = frozenset(self._read_positions)
+        self._appended_at: dict[str, _Pos] = {}
+        self._collect_top_level_appends(function.body)
 
-    def _with_sources(self, read: set[str]) -> frozenset[str]:
+    def _with_sources(self, read: defaultdict[str, list[_Pos]]) -> dict[str, tuple[_Pos, ...]]:
         unread = {ast.dump(ast.Name(name, ast.Load())): values for name, values in self._values.items()}
-        while computed := read & unread.keys():
+        while computed := read.keys() & unread.keys():
             for name in computed:
-                read.update(_parts(*unread.pop(name)))
-        return frozenset(read)
+                latest = max(read[name], default=_Pos(0, 0))
+                for expr in unread.pop(name):
+                    for mark in _parts(expr):
+                        read[mark.key].append(min(latest, mark.pos))
+        return {key: tuple(positions) for key, positions in read.items()}
 
-    def proves_elements(self, clause: ast.comprehension) -> bool:
-        return not clause.ifs and self._has_elements(clause.iter, frozenset())
+    def _collect_top_level_appends(self, statements: Sequence[ast.stmt]) -> None:
+        for statement in statements:
+            self._collect_append_statement(statement)
 
-    def _has_elements(self, items: ast.expr, seen: frozenset[str]) -> bool:
+    def _collect_loop_appends(self, statements: Sequence[ast.stmt]) -> None:
+        for statement in statements:
+            self._collect_append_statement(statement)
+            if _can_skip_loop_iteration(statement):
+                break
+
+    def _collect_append_statement(self, statement: ast.stmt) -> None:
+        match statement:
+            case ast.Expr(value=ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="append"))):
+                position = _node_pos(statement)
+                if name not in self._appended_at and self._append_target_is_safe(name, position):
+                    self._appended_at[name] = position
+            case ast.For(iter=iterable, body=body) if self._has_elements(iterable, frozenset(), check=statement):
+                self._collect_loop_appends(body)
+            case _:
+                pass
+
+    def _append_target_is_safe(self, name: str, append_pos: _Pos) -> bool:
+        if name in self._multi_target_names or name in self._context.binding_inventory.external_bindings:
+            return False
+        match self._value_bindings(name):
+            case []:
+                return True
+            case [ast.Name() as binding]:
+                return _node_pos(binding) < append_pos
+            case [_]:
+                return True
+            case _:
+                return False
+
+    def proves_elements(self, claim: _Claim) -> bool:
+        [clause] = claim.generator.generators
+        return not clause.ifs and self._has_elements(clause.iter, frozenset(), check=claim.check)
+
+    def _has_elements(self, items: ast.expr, seen: frozenset[str], *, check: ast.stmt) -> bool:
+        if isinstance(items, ast.Name):
+            if (last_prior := self._last_shrink_before(items.id, check)) is not None:
+                return self._has_telling_read_after(items, last_prior, check)
+            if self._is_one_shot(items) and not self._is_fresh_one_shot_read(items, check):
+                return False
         if ast.dump(items) in self._read:
             return True
         match items:
-            case ast.Name(id=name):
-                return self._name_has_elements(name, seen)
+            case ast.Name():
+                return self._name_has_elements(items, seen, check=check)
             case ast.Attribute(attr=name):
                 return _is_constant_or_class(name)
             case ast.Constant(value=str(text)):
                 return bool(text)
             case ast.Tuple(elts=elements) | ast.List(elts=elements) | ast.Set(elts=elements):
-                return self._any_element(elements, seen)
+                return self._any_element(elements, seen, check=check)
             case ast.Dict(keys=keys):
                 return any(key is not None for key in keys)
             case (
@@ -448,58 +559,532 @@ class _Evidence:
                 | ast.GeneratorExp(generators=clauses)
                 | ast.DictComp(generators=clauses)
             ):
-                return all(not clause.ifs and self._has_elements(clause.iter, seen) for clause in clauses)
+                return all(not clause.ifs and self._has_elements(clause.iter, seen, check=check) for clause in clauses)
             case ast.Subscript(value=value, slice=ast.Slice()):
+                if (
+                    isinstance(value, ast.Name)
+                    and (last_prior := self._last_shrink_before(value.id, check)) is not None
+                ):
+                    return self._has_telling_read_after(value, last_prior, check)
                 return ast.dump(value) in self._read
-            case ast.BinOp(left=left, op=ast.Mult(), right=ast.Constant()):
-                return self._has_elements(left, seen)
+            case ast.BinOp(left=left, op=ast.Mult(), right=right):
+                return self._repeated_has_elements(left, right, seen, check=check)
             case ast.Await(value=value):
-                return self._has_elements(value, seen)
+                return self._has_elements(value, seen, check=check)
             case ast.Call():
-                return self._call_has_elements(items, seen)
+                return self._call_has_elements(items, seen, check=check)
             case _:
                 return False
 
-    def _name_has_elements(self, name: str, seen: frozenset[str]) -> bool:
-        if _is_constant_or_class(name):
+    def _last_shrink_before(self, name: str, check: ast.stmt) -> _Pos | None:
+        check_pos = _node_pos(check)
+        latest: _Pos | None = None
+        for event in self._shrink_events.get(name, ()):
+            if event.start == _UNBOUNDED_POS or event.start <= check_pos <= event.end:
+                return _UNBOUNDED_POS
+            if event.end < check_pos and (latest is None or event.end > latest):
+                latest = event.end
+        return latest
+
+    def _has_telling_read_after(self, node: ast.Name, last_prior: _Pos, check: ast.stmt) -> bool:
+        if last_prior == _UNBOUNDED_POS:
+            return False
+        check_pos = _node_pos(check)
+        events = self._shrink_events.get(node.id, ())
+        next_shrink = min((event.start for event in events if event.start > last_prior), default=_UNBOUNDED_POS)
+        growth = self._growth_positions.get(node.id, ())
+        for pos in self._read_positions.get(ast.dump(node), ()):
+            if not (last_prior < pos < next_shrink):
+                continue
+            if pos < check_pos or not any(check_pos < grow_pos < pos for grow_pos in growth):
+                return True
+        return False
+
+    def _repeated_has_elements(self, left: ast.expr, right: ast.expr, seen: frozenset[str], *, check: ast.stmt) -> bool:
+        if (count := _literal_int(right)) is not None:
+            return count > 0 and self._has_elements(left, seen, check=check)
+        if (count := _literal_int(left)) is not None:
+            return count > 0 and self._has_elements(right, seen, check=check)
+        return False
+
+    def _name_has_elements(self, node: ast.Name, seen: frozenset[str], *, check: ast.stmt) -> bool:
+        name = node.id
+        if self._last_shrink_before(name, check) is not None:
+            return False
+        if _is_constant_or_class(name) or (
+            (appended_pos := self._appended_at.get(name)) is not None and appended_pos < _node_pos(node)
+        ):
             return True
         match self._values.get(name):
-            case [value] if name not in seen:
-                return self._has_elements(value, seen | {name})
+            case [value] if name not in seen and self._single_local_assignment(name):
+                if self._is_one_shot(value) and not self._is_fresh_one_shot_read(node, check):
+                    return False
+                return self._has_elements(value, seen | {name}, check=check)
             case _:
                 return False
 
-    def _call_has_elements(self, call: ast.Call, seen: frozenset[str]) -> bool:
+    def _value_bindings(self, name: str) -> list[ast.AST]:
+        return [
+            binding
+            for binding in self._function_bindings.get(name, ())
+            if not isinstance(binding, ast.arg) and not self._is_bare_annotation(binding)
+        ]
+
+    def _is_bare_annotation(self, binding: ast.AST) -> bool:
+        parent = self._context.parents.get(binding)
+        return isinstance(parent, ast.AnnAssign) and parent.target is binding and parent.value is None
+
+    def _single_local_assignment(self, name: str) -> bool:
+        if name in self._multi_target_names or name in self._context.binding_inventory.external_bindings:
+            return False
+        return len(self._value_bindings(name)) == 1
+
+    def _is_one_shot(self, expr: ast.expr, seen: frozenset[str] = frozenset()) -> bool:
+        match expr:
+            case ast.GeneratorExp():
+                return True
+            case ast.Call(func=ast.Name(id=name)) if name in _ONE_SHOT_BUILTINS:
+                return self._is_unshadowed_builtin(expr, name)
+            case ast.Call(func=ast.Attribute(value=receiver, attr="map")):
+                return self._is_executor(receiver)
+            case ast.Name(id=name) if name not in seen and self._single_local_assignment(name):
+                match self._values.get(name):
+                    case [value]:
+                        return self._is_one_shot(value, seen | {name})
+                    case _:
+                        return False
+            case _:
+                return False
+
+    def _is_fresh_one_shot_read(self, node: ast.Name, check: ast.stmt) -> bool:
+        if self._inside_repeated_context(node) or self._inside_repeated_context(check):
+            return False
+        limit = max(_node_pos(node), _node_pos(check))
+        for other in walk_ast(self._function):
+            if other is node or not isinstance(other, ast.Name) or other.id != node.id:
+                continue
+            if isinstance(other.ctx, ast.Load) and (_node_pos(other) <= limit or self._inside_repeated_context(other)):
+                return False
+        return True
+
+    def _inside_repeated_context(self, node: ast.AST) -> bool:
+        current: ast.AST = node
+        parent = self._context.parents.get(current)
+        while parent is not None and parent is not self._function:
+            match parent:
+                case (
+                    ast.For() | ast.AsyncFor() | ast.While() | ast.FunctionDef() | ast.AsyncFunctionDef() | ast.Lambda()
+                ):
+                    return True
+                case (
+                    ast.ListComp(generators=[first, *_])
+                    | ast.SetComp(generators=[first, *_])
+                    | ast.DictComp(generators=[first, *_])
+                    | ast.GeneratorExp(generators=[first, *_])
+                ) if current is not first:
+                    return True
+                case ast.comprehension(iter=iterable) if current is not iterable:
+                    return True
+                case _:
+                    pass
+            current = parent
+            parent = self._context.parents.get(current)
+        return False
+
+    def _call_has_elements(self, call: ast.Call, seen: frozenset[str], *, check: ast.stmt) -> bool:
         match call:
-            case ast.Call(func=ast.Name(id="range"), args=arguments):
-                return all(_is_known_number(argument) for argument in arguments)
-            case ast.Call(func=ast.Name(id="zip"), args=[_, *_] as arguments):
-                return all(self._has_elements(argument, seen) for argument in arguments)
-            case ast.Call(func=ast.Name(id=name), args=[argument, *_]) if name in _SAME_ELEMENTS:
-                return self._has_elements(argument, seen)
+            case ast.Call(func=ast.Name(id="range")):
+                return self._is_non_empty_range(call)
+            case ast.Call(func=ast.Name(id="map"), args=[_, _, *_] as arguments, keywords=keywords):
+                return (
+                    not self._has_runtime_patch
+                    and self._is_unshadowed_builtin(call, "map")
+                    and self._map_args_have_elements(arguments, keywords, _BUILTIN_MAP_KEYWORDS, seen, check=check)
+                )
+            case ast.Call(
+                func=ast.Attribute(value=receiver, attr="map"), args=[_, _, *_] as arguments, keywords=keywords
+            ):
+                return (
+                    not self._has_runtime_patch
+                    and self._is_executor(receiver)
+                    and self._map_args_have_elements(arguments, keywords, _EXECUTOR_MAP_KEYWORDS, seen, check=check)
+                )
+            case ast.Call(func=ast.Name(id="zip"), args=[_, *_] as arguments, keywords=keywords):
+                return self._zip_call_has_elements(call, arguments, keywords, seen, check=check)
+            case ast.Call(func=ast.Name(id="iter"), args=[argument], keywords=[]):
+                return self._is_unshadowed_builtin(call, "iter") and self._has_elements(argument, seen, check=check)
+            case ast.Call(func=ast.Name(id=name), args=[argument, *_]) if name in _SAME_ELEMENTS and name != "iter":
+                return self._is_unshadowed_builtin(call, name) and self._has_elements(argument, seen, check=check)
             case ast.Call(func=ast.Attribute(value=value, attr=name), args=[]) if name in _VIEWS:
-                return self._has_elements(value, seen)
+                return self._has_elements(value, seen, check=check)
             case ast.Call(func=ast.Name(id="gather") | ast.Attribute(attr="gather"), args=arguments):
-                return self._any_element(arguments, seen)
+                return self._any_element(arguments, seen, check=check)
             case _:
                 return False
 
-    def _any_element(self, elements: Sequence[ast.expr], seen: frozenset[str]) -> bool:
+    def _map_args_have_elements(
+        self,
+        arguments: Sequence[ast.expr],
+        keywords: Sequence[ast.keyword],
+        allowed_keywords: frozenset[str],
+        seen: frozenset[str],
+        *,
+        check: ast.stmt,
+    ) -> bool:
+        return (
+            not any(isinstance(argument, ast.Starred) for argument in arguments)
+            and all(keyword.arg in allowed_keywords for keyword in keywords)
+            and all(self._has_elements(argument, seen, check=check) for argument in arguments[1:])
+        )
+
+    def _zip_call_has_elements(
+        self,
+        call: ast.Call,
+        arguments: Sequence[ast.expr],
+        keywords: Sequence[ast.keyword],
+        seen: frozenset[str],
+        *,
+        check: ast.stmt,
+    ) -> bool:
+        return (
+            self._is_unshadowed_builtin(call, "zip")
+            and all(keyword.arg in _BUILTIN_MAP_KEYWORDS for keyword in keywords)
+            and all(self._has_elements(argument, seen, check=check) for argument in arguments)
+        )
+
+    def _is_non_empty_range(self, call: ast.Call) -> bool:
+        if call.keywords or not self._is_unshadowed_builtin(call, "range"):
+            return False
+        match call.args:
+            case [stop_arg]:
+                if (stop := self._known_int(stop_arg)) is not None:
+                    return stop > 0
+                return self._is_unbound_constant(stop_arg)
+            case [start_arg, stop_arg]:
+                start = self._known_int(start_arg)
+                stop = self._known_int(stop_arg)
+                if start is not None and stop is not None:
+                    return stop > start
+                return start == 0 and self._is_unbound_constant(stop_arg)
+            case [start_arg, stop_arg, step_arg]:
+                start = self._known_int(start_arg)
+                stop = self._known_int(stop_arg)
+                step = self._known_int(step_arg)
+                if start is not None and stop is not None and step is not None:
+                    return (step > 0 and stop > start) or (step < 0 and stop < start)
+                return False
+            case _:
+                return False
+
+    def _known_int(self, node: ast.expr) -> int | None:
+        if (value := _literal_int(node)) is not None:
+            return value
+        if not isinstance(node, ast.Name) or self._shadowed_inside_function(node, node.id):
+            return None
+        if (bindings := self._function_bindings.get(node.id)) is not None:
+            real_bindings = [b for b in bindings if not self._is_bare_annotation(b)]
+            if node.id not in self._context.binding_inventory.external_bindings and len(real_bindings) == 1:
+                match self._values.get(node.id):
+                    case [assigned]:
+                        return _literal_int(assigned)
+                    case _:
+                        pass
+            return None
+        return self._module_constant_int(node.id)
+
+    def _module_constant_int(self, name: str) -> int | None:
+        tree = self._context.tree
+        inventory = self._context.binding_inventory
+        if tree is None or inventory.wildcard or name in inventory.external_bindings:
+            return None
+        match inventory.bindings.get(tree, {}).get(name):
+            case [ast.Name() as binding]:
+                parent = self._context.parents.get(binding)
+                if parent is None or self._context.parents.get(parent) is not tree:
+                    return None
+                match parent:
+                    case ast.Assign(targets=targets, value=value) if any(target is binding for target in targets):
+                        return _literal_int(value)
+                    case ast.AnnAssign(target=target, value=ast.expr() as value) if target is binding:
+                        return _literal_int(value)
+                    case _:
+                        return None
+            case _:
+                return None
+
+    def _is_unbound_constant(self, node: ast.expr) -> bool:
+        if not (
+            isinstance(node, ast.Name)
+            and _is_constant_or_class(node.id)
+            and node.id not in self._function_bindings
+            and not self._shadowed_inside_function(node, node.id)
+        ):
+            return False
+        inventory = self._context.binding_inventory
+        if inventory.wildcard or node.id in inventory.external_bindings:
+            return False
+        module_bindings = inventory.bindings.get(self._context.tree, {}).get(node.id)
+        if module_bindings is None:
+            return True
+        return len(module_bindings) == 1 and isinstance(module_bindings[0], ast.alias)
+
+    def _is_executor(self, receiver: ast.expr) -> bool:
+        match receiver:
+            case ast.Call():
+                return self._is_executor_constructor(receiver)
+            case ast.Name(id=name):
+                return self._is_single_executor_binding(receiver, name)
+            case _:
+                return False
+
+    def _is_executor_constructor(self, call: ast.Call) -> bool:
+        return (
+            self._context.module_imports.resolved_qualified_name(call.func) in _EXECUTOR_CLASSES
+            and _direct_import(self._context, self._function, call.func)
+            and not self._shadowed_inside_function(call.func, root_name(call.func))
+        )
+
+    def _is_single_executor_binding(self, receiver: ast.Name, name: str) -> bool:
+        if name in self._context.binding_inventory.external_bindings or self._shadowed_inside_function(receiver, name):
+            return False
+        real_bindings = [b for b in self._function_bindings.get(name, ()) if not self._is_bare_annotation(b)]
+        match real_bindings:
+            case [ast.Name() as binding]:
+                source = self._executor_binding_source(binding)
+                return (
+                    isinstance(source, ast.Call)
+                    and self._is_executor_constructor(source)
+                    and self._executor_reads_are_safe(name)
+                )
+            case _:
+                return False
+
+    def _executor_binding_source(self, binding: ast.Name) -> ast.expr | None:
+        parent = self._context.parents.get(binding)
+        match parent:
+            case ast.withitem(context_expr=source, optional_vars=target) if target is binding and isinstance(
+                self._context.parents.get(parent), ast.With
+            ):
+                return source
+            case ast.Assign(targets=[target], value=source) if target is binding:
+                return source
+            case ast.AnnAssign(target=target, value=ast.expr() as source) if target is binding:
+                return source
+            case _:
+                return None
+
+    def _executor_reads_are_safe(self, name: str) -> bool:
+        for node in walk_ast(self._function):
+            if not (isinstance(node, ast.Name) and node.id == name and isinstance(node.ctx, ast.Load)):
+                continue
+            parent = self._context.parents.get(node)
+            match parent:
+                case ast.Attribute(value=owner, attr=attr, ctx=ast.Load()) if owner is node and not attr.startswith(
+                    "__"
+                ):
+                    continue
+                case ast.withitem(context_expr=expr, optional_vars=None) if expr is node and isinstance(
+                    self._context.parents.get(parent), ast.With
+                ):
+                    continue
+                case _:
+                    return False
+        return True
+
+    def _shadowed_inside_function(self, node: ast.AST, name: str | None) -> bool:
+        if name is None:
+            return True
+        inventory = self._context.binding_inventory
+        scope = inventory.scope(node)
+        while scope is not None and scope is not self._function and scope is not self._context.tree:
+            if name in inventory.bindings.get(scope, {}):
+                return True
+            scope = inventory.scope(scope)
+        return False
+
+    def _is_unshadowed_builtin(self, node: ast.AST, name: str) -> bool:
+        inventory = self._context.binding_inventory
+        return (
+            not inventory.wildcard
+            and name not in inventory.external_bindings
+            and name not in self._function_bindings
+            and not self._shadowed_inside_function(node, name)
+            and self._context.module_imports.builtin_is_unshadowed(name)
+        )
+
+    def _any_element(self, elements: Sequence[ast.expr], seen: frozenset[str], *, check: ast.stmt) -> bool:
         return any(
-            not isinstance(element, ast.Starred) or self._has_elements(element.value, seen) for element in elements
+            not isinstance(element, ast.Starred) or self._has_elements(element.value, seen, check=check)
+            for element in elements
         )
 
 
-def _is_known_number(argument: ast.expr) -> bool:
-    return isinstance(argument, ast.Constant) or (isinstance(argument, ast.Name) and _is_constant_or_class(argument.id))
+def _shrink_events(
+    context: PythonFileContext, function: _Function, values: defaultdict[str, list[ast.expr]]
+) -> dict[str, tuple[_ShrinkEvent, ...]]:
+    shrunk: defaultdict[str, set[_ShrinkEvent]] = defaultdict(set)
+    for node in walk_ast(function):
+        match node:
+            case ast.Attribute(value=ast.Name(id=name), attr=attr) if attr in _SHRINKING_METHODS:
+                parent = context.parents.get(node)
+                if isinstance(parent, ast.Call) and parent.func is node:
+                    shrunk[name].add(_shrink_event(context, function, parent))
+                else:
+                    shrunk[name].add(_UNBOUNDED_EVENT)
+            case ast.Call(func=ast.Attribute(value=owner, attr=attr), args=[ast.Name(id=arg_name), *_]) if (
+                attr in _SHRINKING_METHODS and (attr == "clear" or _is_container_type(owner))
+            ):
+                shrunk[arg_name].add(_shrink_event(context, function, node))
+            case ast.Subscript(value=ast.Name(id=name), ctx=ast.Del()):
+                shrunk[name].add(_shrink_event(context, function, node))
+            case ast.Subscript(value=ast.Name(id=name), slice=ast.Slice(), ctx=ast.Store()):
+                shrunk[name].add(_shrink_event(context, function, node))
+            case _:
+                pass
+
+    return _propagate_positions(shrunk, values)
+
+
+def _growth_positions(function: _Function, values: defaultdict[str, list[ast.expr]]) -> dict[str, tuple[_Pos, ...]]:
+    grown: defaultdict[str, set[_Pos]] = defaultdict(set)
+    for node in walk_ast(function):
+        match node:
+            case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr=attr)) if attr in _GROWING_METHODS:
+                grown[name].add(_node_pos(node))
+            case ast.AugAssign(target=ast.Name(id=name)):
+                grown[name].add(_node_pos(node))
+            case _:
+                pass
+    return _propagate_positions(grown, values)
+
+
+def _propagate_positions[ItemT: _Pos | _ShrinkEvent](
+    positions: defaultdict[str, set[ItemT]], values: defaultdict[str, list[ast.expr]]
+) -> dict[str, tuple[ItemT, ...]]:
+    alias_pairs = [
+        (target, assigned.id)
+        for target, assigned_values in values.items()
+        for assigned in assigned_values
+        if isinstance(assigned, ast.Name)
+    ]
+    while any(_sync_alias_positions(positions, target=target, source=source) for target, source in alias_pairs):
+        pass
+    return {name: tuple(sorted(found)) for name, found in positions.items() if found}
+
+
+def _sync_alias_positions[ItemT: _Pos | _ShrinkEvent](
+    positions: defaultdict[str, set[ItemT]], *, target: str, source: str
+) -> bool:
+    changed = False
+    target_pos = positions.get(target)
+    source_pos = positions.get(source)
+    if target_pos and (source_pos is None or not target_pos.issubset(source_pos)):
+        positions[source].update(target_pos)
+        changed = True
+    if source_pos and (target_pos is None or not source_pos.issubset(target_pos)):
+        positions[target].update(source_pos)
+        changed = True
+    return changed
+
+
+def _shrink_event(context: PythonFileContext, function: _Function, node: ast.expr) -> _ShrinkEvent:
+    outer_loop: ast.For | ast.AsyncFor | ast.While | None = None
+    parent = context.parents.get(node)
+    while parent is not None and parent is not function:
+        match parent:
+            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.Lambda():
+                return _UNBOUNDED_EVENT
+            case ast.For() | ast.AsyncFor() | ast.While():
+                outer_loop = parent
+            case _:
+                pass
+        parent = context.parents.get(parent)
+    if outer_loop is not None:
+        return _ShrinkEvent(
+            _node_pos(outer_loop),
+            _Pos(outer_loop.end_lineno or outer_loop.lineno, outer_loop.end_col_offset or outer_loop.col_offset),
+        )
+    return _ShrinkEvent(_node_pos(node), _node_pos(node))
+
+
+def _node_pos(node: ast.stmt | ast.expr) -> _Pos:
+    return _Pos(node.lineno, node.col_offset)
+
+
+def _is_container_type(owner: ast.expr) -> bool:
+    match owner:
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            return name in _CONTAINER_TYPES
+        case _:
+            return False
+
+
+def _has_runtime_patch(context: PythonFileContext, function: _Function) -> bool:
+    roots: list[ast.AST] = [function]
+    parent = context.parents.get(function)
+    if isinstance(parent, ast.ClassDef):
+        roots.extend(parent.decorator_list)
+    for root in roots:
+        for node in walk_ast(root):
+            if isinstance(node, ast.Call) and _is_runtime_patch_call(context, node):
+                return True
+    return False
+
+
+def _is_runtime_patch_call(context: PythonFileContext, call: ast.Call) -> bool:
+    if context.module_imports.resolved_qualified_name(call.func) == "unittest.mock.patch":
+        return True
+    match call.func:
+        case ast.Name(id=name):
+            return name in _PATCH_CALL_NAMES
+        case ast.Attribute(attr=attr) if attr in _PATCH_METHOD_ATTRS:
+            return True
+        case ast.Attribute(value=owner, attr="patch"):
+            return _is_mock_owner(owner)
+        case ast.Attribute(value=owner, attr=attr) if attr in _PATCH_SUBATTRS:
+            return _is_patch_owner(context, owner)
+        case _:
+            return False
+
+
+def _is_mock_owner(owner: ast.expr) -> bool:
+    match owner:
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            lowered = name.lower()
+            return lowered in _MOCK_OWNER_NAMES or lowered.endswith(("mock", "mocker"))
+        case _:
+            return False
+
+
+def _is_patch_owner(context: PythonFileContext, owner: ast.expr) -> bool:
+    if context.module_imports.resolved_qualified_name(owner) == "unittest.mock.patch":
+        return True
+    match owner:
+        case ast.Name(id="patch"):
+            return True
+        case ast.Attribute(value=base, attr="patch"):
+            return _is_mock_owner(base)
+        case _:
+            return False
+
+
+def _literal_int(node: ast.expr) -> int | None:
+    match node:
+        case ast.Constant(value=value) if type(value) is int:
+            return value
+        case ast.UnaryOp(op=ast.UAdd(), operand=ast.Constant(value=value)) if type(value) is int:
+            return value
+        case ast.UnaryOp(op=ast.USub(), operand=ast.Constant(value=value)) if type(value) is int:
+            return -value
+        case _:
+            return None
 
 
 def _is_constant_or_class(name: str) -> bool:
     return name.lstrip("_")[:1].isupper()
 
 
-def _read_expressions(function: _Function) -> Iterator[str]:
-    yield from _appended_names(function)
+def _read_expressions(function: _Function) -> Iterator[_ReadMark]:
     for node in walk_ast(function):
         match node:
             case ast.Assert(test=test):
@@ -511,7 +1096,7 @@ def _read_expressions(function: _Function) -> Iterator[str]:
             case ast.Call(func=ast.Name(id="max" | "min" | "next"), args=[value]):
                 yield from _parts(value)
             case ast.Subscript(value=value, slice=ast.Constant(value=int()) | ast.UnaryOp(), ctx=ast.Load()):
-                yield ast.dump(value)
+                yield _ReadMark(ast.dump(value), _node_pos(value))
             case ast.Assign(targets=[ast.Tuple(elts=targets) | ast.List(elts=targets)], value=value) if any(
                 not isinstance(target, ast.Starred) for target in targets
             ):
@@ -527,30 +1112,29 @@ def _own_nodes(node: ast.AST) -> Iterator[ast.AST]:
             yield from _own_nodes(child)
 
 
-def _appended_names(node: ast.AST) -> Iterator[str]:
-    for child in children(node):
-        match child:
-            case ast.For(iter=ast.Tuple() | ast.List() | ast.Call(func=ast.Name(id="range"))):
-                yield from _appended_names(child)
-            case (
-                ast.FunctionDef()
-                | ast.AsyncFunctionDef()
-                | ast.ClassDef()
-                | ast.Lambda()
-                | ast.For()
-                | ast.AsyncFor()
-                | ast.While()
-            ):
-                pass
-            case ast.Call(func=ast.Attribute(value=ast.Name() as owner, attr="append")):
-                yield ast.dump(owner)
-            case _:
-                yield from _appended_names(child)
+def _can_skip_loop_iteration(node: ast.AST) -> bool:
+    match node:
+        case ast.Break() | ast.Continue():
+            return True
+        case (
+            ast.For()
+            | ast.AsyncFor()
+            | ast.While()
+            | ast.FunctionDef()
+            | ast.AsyncFunctionDef()
+            | ast.ClassDef()
+            | ast.Lambda()
+        ):
+            return False
+        case _:
+            return any(_can_skip_loop_iteration(child) for child in children(node))
 
 
-def _parts(*conditions: ast.expr) -> Iterator[str]:
+def _parts(*conditions: ast.expr) -> Iterator[_ReadMark]:
     for condition in conditions:
-        yield from (ast.dump(part) for part in walk_ast(condition) if isinstance(part, ast.expr))
+        yield from (
+            _ReadMark(ast.dump(part), _node_pos(part)) for part in walk_ast(condition) if isinstance(part, ast.expr)
+        )
 
 
 def _telling_conditions(condition: ast.expr) -> Iterator[ast.expr]:
