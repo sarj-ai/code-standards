@@ -33,6 +33,7 @@ from sarj_standards.libs.release.process import credential_free_environment
 from sarj_standards.libs.repository import hooks as repository_hooks
 from sarj_standards.libs.typed_containers import is_object_list
 from sarj_standards.libs.yaml_boundary import parse_yaml
+from tests.cli_process import run_forked_cli
 
 
 if TYPE_CHECKING:
@@ -62,14 +63,7 @@ class _CallbackState:
 def _cli(*args: str, cwd: Path | None = None) -> subprocess.CompletedProcess[str]:
     environment = dict(os.environ)  # ruff: ignore[banned-api] -- make analyzer discovery match the test interpreter.
     environment["PATH"] = f"{Path(sys.executable).parent}{os.pathsep}{environment.get('PATH', '')}"
-    return subprocess.run(
-        [sys.executable, "-m", "sarj_standards", *args],
-        capture_output=True,
-        text=True,
-        check=False,
-        cwd=cwd,
-        env=environment,
-    )
+    return run_forked_cli(*args, cwd=cwd, env=environment)
 
 
 def _setup(root: Path, *options: str) -> subprocess.CompletedProcess[str]:
