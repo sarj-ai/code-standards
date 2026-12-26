@@ -208,6 +208,7 @@ def test_keeps_a_lookup_that_another_file_may_reassign(tmp_path: Path, subtests:
         ("Registry.hook", "", False),
         ("Registry.send", "    Registry.send = print\n", False),
         ("state.keep", "", True),
+        ("state.keep", "\n\nglobals()['keep'] = print\n", False),
         ("Registry.send", "", True),
     ):
         source = "import acme.state as state\nfrom acme.state import Registry, load\n\n\n"
@@ -255,6 +256,7 @@ def test_reads_every_part_of_a_record(tmp_path: Path, subtests: pytest.Subtests)
             "",
             False,
         ),
+        ("write to an item", plain, "\n\ndef more(rows):\n    rows[0].file = open('x')\n", "", False),
         ("write in the maker", plain, "\n\ndef more(row):\n    row.file = open('x')\n", "", False),
         ("weak reference", plain, "\n\nimport weakref\n", "", False),
         ("extended by the caller", plain, "", "\n\nclass S(R):\n    file: Handle\n", False),
@@ -297,10 +299,12 @@ def test_keeps_a_lookup_that_the_called_file_or_a_base_changes(tmp_path: Path, s
         ("base behind a module", static, "(base.Base)", "pass", "pass", "Client.hook", False),
         ("computed", "pass", "", f"@classproperty\n    {hook}", "pass", "Client.hook", False),
         ("metaclass", "pass", "(metaclass=Meta)", static, "pass", "Client.hook", False),
+        ("base by another name", "hook = None\n\n\nAlias = Base", "(Alias)", "pass", "pass", "Client.hook", False),
+        ("written to the instance", "pass", "", hook, "client.__dict__['hook'] = print", "client.hook", False),
     ):
         source = "from acme.client import Client\nfrom acme.load import load\n\n\n"
         source += f"def run(client: Client):\n    value = load()\n    return {callee}(value)\n"
-        client = f"import acme.base as base\nfrom acme.base import Base, Other\n\n\nclass Client{bases}:\n    {body}\n"
+        client = f"import acme.base as base\nfrom acme.base import Alias, Base, Other\n\n\nclass Client{bases}:\n    {body}\n"
         _checkout(
             tmp_path,
             {
@@ -312,3 +316,13 @@ def test_keeps_a_lookup_that_the_called_file_or_a_base_changes(tmp_path: Path, s
         )
         with subtests.test(case):
             assert (fix_source(tmp_path / "acme/run.py", source, rule_ids=[_RULE]) != source) is fixable
+
+
+def test_keeps_a_lookup_through_a_package_that_a_dotted_import_names(tmp_path: Path) -> None:
+    source = (
+        "import acme.state\nfrom acme import load\n\n\ndef run():\n    value = load()\n    return acme.handler(value)\n"
+    )
+    package = "handler = None\n\n\ndef load() -> str: ...\n"
+    files = {"acme/__init__.py": package, "acme/state.py": "def handler(value): ...\n", "main.py": source}
+    _checkout(tmp_path, files)
+    assert fix_source(tmp_path / "main.py", source, rule_ids=[_RULE]) == source

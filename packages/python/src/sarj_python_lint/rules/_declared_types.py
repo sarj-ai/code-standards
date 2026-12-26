@@ -282,17 +282,22 @@ class DeclaredTypes:
                 return True
         if not isinstance(self._context.parents.get(alias), ast.Import):
             return self._imported(alias, self._context) is not None
+        if alias.asname is None and "." in alias.name:
+            return True
         module = self._module_file(alias.name)
         return module is not None and (
-            module.tree is None or not _is_settled_member(module.tree, node.attr, module, absent=False)
+            module.tree is None
+            or _rebinds_names(module)
+            or not _is_settled_member(module.tree, node.attr, module, absent=False)
         )
 
     def _class_member_may_change(self, site: ClassSite, name: str) -> bool:
         for _ in range(_MAX_HOPS):
             if (
                 not _is_settled_member(site.node, name, site.context, absent=True)
-                or any(not isinstance(base, ast.Name) for base in site.node.bases)
                 or site.node.keywords
+                or not all(self._keeps_the_class(item, site.context) for item in site.node.decorator_list)
+                or not all(self._is_class_name(base, site.context) for base in site.node.bases)
             ):
                 return True
             known = self._known_bases(site)
@@ -302,6 +307,11 @@ class DeclaredTypes:
                 return True
             site = known[0]
         return True
+
+    def _is_class_name(self, base: ast.expr, context: PythonFileContext) -> bool:
+        if not isinstance(base, ast.Name) or (found := self._settled_name(base.id, base, context)) is None:
+            return False
+        return not found.nodes or isinstance(found.nodes[0], ast.ClassDef | ast.alias)
 
     def _known_bases(self, site: ClassSite) -> Sequence[ClassSite]:
         above = (self._class_named(base, site.context) for base in site.node.bases if isinstance(base, ast.Name))

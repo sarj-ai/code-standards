@@ -43,8 +43,7 @@ def module_file(path: Path, module: str) -> Path | None:
 def is_only_module(path: Path, module: str, found: Path) -> bool:
     parts = module.split(".")
     root = next((parent for parent in path.absolute().parents if (parent / ".git").exists()), None)
-    package = found.absolute().parents[len(parts) - (found.name != "__init__.py")] / parts[0]
-    if root is None or (git := shutil.which("git")) is None or package in path.absolute().parents:
+    if root is None or (git := shutil.which("git")) is None:
         return True
     try:
         patterns = [f":(glob)**/{'/'.join(parts)}{ending}" for ending in (".py", "/__init__.py")]

@@ -345,12 +345,14 @@ def test_leaves_a_model_that_may_be_another_object(
     api = (
         head + "router = APIRouter()\n\n\n@router.post('/users', status_code=200)\nasync def handle(user: User): ...\n"
     )
-    for name, text in {"app/shared/auth.py": model, "app/api.py": api, **more}.items():
+    for name, text in {"app/shared/auth.py": model, "app/api.py": api, "app/shared/routes.py": api, **more}.items():
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(text, encoding="utf-8")
     subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
-    assert fix_source(tmp_path / "app/api.py", api, rule_ids=[_RULE]) == api.replace("user: User", f"user: {written}")
+    for name in ("app/api.py", "app/shared/routes.py"):
+        fixed = fix_source(tmp_path / name, api, rule_ids=[_RULE])
+        assert fixed == api.replace("user: User", f"user: {written}")
 
 
 def test_every_route_must_take_a_body(subtests: pytest.Subtests) -> None:

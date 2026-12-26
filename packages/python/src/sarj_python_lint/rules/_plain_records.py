@@ -93,7 +93,9 @@ class PlainRecords:
                 self._types.of(node)
         files = self._types.files_read
         return not any(
-            word in context.source for word in ("__getattribute__", "ctypes", "weakref") for context in files
+            word in context.source
+            for word in ("__dict__", "__getattribute__", "ctypes", "weakref")
+            for context in files
         ) and not any(replaces_attribute(node.attr, context) for node in lookups for context in files[1:])
 
     def may_be_reassigned(self, node: ast.Attribute) -> bool:
@@ -213,8 +215,8 @@ def _may_be_replaced(record: ast.ClassDef, context: PythonFileContext) -> bool:
         )
         or any(
             isinstance(node.ctx, ast.Store)
-            and isinstance(node.value, ast.Name)
-            and node.value.id not in {"cls", "self"}
+            and isinstance(node.value, ast.Name | ast.Subscript | ast.Call)
+            and not (isinstance(node.value, ast.Name) and node.value.id in {"cls", "self"})
             for node in context.nodes(ast.Attribute)
         )
         or any(terminal_name(call.func) in {"__setattr__", "setattr"} for call in context.nodes(ast.Call))
