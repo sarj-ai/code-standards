@@ -36,6 +36,164 @@ def test_reports_parameter_fed_only_fixed_values(tmp_path: Path, calls: str) -> 
     assert '`source` to `_send` as one of 2 fixed values ("keypad", "model")' in message
 
 
+def test_warns_for_dotted_event_kinds_on_the_same_receiver(tmp_path: Path) -> None:
+    source = """\
+from typing import final
+
+__all__ = ["Channel", "_emit_all"]
+
+@final
+class Channel:
+    async def _emit(self, kind: str):
+        await publish({"type": kind})
+
+    async def connect(self):
+        await self._emit("channel.opened")
+
+    async def disconnect(self):
+        await self._emit(kind="channel.closed")
+
+def _emit_all(event):
+    publish(event)
+"""
+    [finding] = _diagnostics(tmp_path, source, "app/channel.py")
+    assert finding.severity is Severity.WARNING
+    assert '`kind` to `_emit` as one of 2 fixed values ("channel.closed", "channel.opened")' in finding.message
+
+
+@pytest.mark.parametrize(
+    "dispatch",
+    [
+        'methodcaller("_emit", name)(channel)',
+        "match channel:\n        case Channel(_emit=send):\n            return send(name)",
+    ],
+)
+def test_skips_kind_methods_used_by_name(tmp_path: Path, dispatch: str) -> None:
+    source = f"""\
+from operator import methodcaller
+
+class Channel:
+    def _emit(self, kind: str):
+        publish(kind)
+
+    def cycle(self):
+        self._emit("channel.opened")
+        self._emit("channel.closed")
+
+def notify(channel, name):
+    {dispatch}
+"""
+    assert _check(tmp_path, source) == []
+
+
+def test_warns_only_on_direct_calls_with_hyphenated_kinds(tmp_path: Path) -> None:
+    source = """\
+def _key(kind: str, scope: str):
+    return build_key(kind, scope)
+
+async def _store(kind: str, scope: str):
+    await save(_key(kind, scope))
+
+def _load(*, kind: str, scope: str):
+    return read(_key(kind, scope))
+
+async def remember(scope: str):
+    await _store("worker-slot", scope)
+    await _store("worker-lease", scope)
+    _load(kind="worker-slot", scope=scope)
+    _load(kind="worker-lease", scope=scope)
+"""
+    store, load = _diagnostics(tmp_path, source, "app/cache.py")
+    assert store.severity is load.severity is Severity.WARNING
+    assert '`kind` to `_store` as one of 2 fixed values ("worker-lease", "worker-slot")' in store.message
+    assert '`kind` to `_load` as one of 2 fixed values ("worker-lease", "worker-slot")' in load.message
+
+
+@pytest.mark.parametrize(
+    ("parameter", "first", "second"),
+    [
+        ("source", "channel.opened", "channel.closed"),
+        ("kind", "input.csv", "output.csv"),
+        ("kind", "https://app.one", "https://app.two"),
+        ("kind", "channel.opened", "opened"),
+        ("kind", "worker-slot", "worker"),
+        ("kind", "worker-slot", "worker--lease"),
+        ("kind", "channel.opened", "channel.Closed"),
+        ("kind", "channel.opened", "channel.opened"),
+    ],
+)
+def test_skips_open_or_inconsistent_segmented_values(tmp_path: Path, parameter: str, first: str, second: str) -> None:
+    source = f"def _emit({parameter}: str):\n    emit({parameter})\n\n_emit({first!r})\n_emit({second!r})\n"
+    assert _check(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "_emit(None)",
+        "_emit(kind)",
+        "_emit(*data)",
+        "_emit('channel.opened' if ready else 'channel.closed')",
+        "callback = _emit",
+        "__all__ = ['_emit']",
+        "register('app.channel._emit')",
+        "register('app.channel: _emit')",
+        "register('app.channel:_emit [events]')",
+        "import pkgutil\ndef extension(name):\n    return pkgutil.resolve_name('app.handoff:_emit')(name)",
+        "def extension(name):\n    from app.handoff import _emit as dispatch\n    return dispatch(name)",
+        "def unrelated(_emit):\n    _emit('channel.closed')",
+    ],
+)
+def test_requires_direct_unambiguous_literal_kind_calls(tmp_path: Path, extra: str) -> None:
+    source = f"def _emit(kind: str):\n    emit(kind)\n\n_emit('channel.opened')\n_emit('channel.closed')\n{extra}\n"
+    assert _check(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "helper",
+    [
+        "def _emit(kind: str):\n    kind = read()\n    emit(kind)",
+        "def _emit(kind: str | None):\n    emit(kind)",
+        "def _emit(kind: str = 'other'):\n    emit(kind)",
+    ],
+)
+def test_skips_ambiguous_kind_parameters(tmp_path: Path, helper: str) -> None:
+    source = f"{helper}\n\n_emit(kind='channel.opened')\n_emit(kind='channel.closed')\n"
+    assert _check(tmp_path, source) == []
+
+
+def test_skips_positional_kind_shadowed_by_keyword_metadata(tmp_path: Path) -> None:
+    source = """\
+def _emit(kind: str, /, **kwargs):
+    emit(kind)
+
+_emit(value, kind="channel.opened")
+_emit(value, kind="channel.closed")
+"""
+    assert _check(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(("owner", "caller"), [("class Channel(Parent):", ""), ("class Channel:", "class Unrelated:")])
+def test_skips_inherited_or_unrelated_kind_calls(tmp_path: Path, owner: str, caller: str) -> None:
+    source = f"""\
+{owner}
+    def _emit(self, kind: str):
+        emit(kind)
+
+{caller}
+    def notify(self):
+        self._emit("channel.opened")
+        self._emit("channel.closed")
+"""
+    assert _check(tmp_path, source) == []
+
+
+def test_unsegmented_kind_still_reports_an_error(tmp_path: Path) -> None:
+    source = "def _emit(kind: str):\n    emit(kind)\n\n_emit('opened')\n_emit('closed')\n"
+    [finding] = _diagnostics(tmp_path, source, "app/channel.py")
+    assert finding.severity is Severity.ERROR
+
+
 @pytest.mark.parametrize(
     "calls",
     [
