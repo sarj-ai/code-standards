@@ -45,6 +45,7 @@ def unfinished_steps_text(report: AnalysisReport) -> str:
         f"code-standards: no complete result from {causes}{more}. {findings} "
         "After a timeout or a killed process, repeat the command once; fix any other cause.\n"
         f"{_undownloaded_history_text(report)}"
+        f"{_outdated_git_text(report)}"
     )
 
 
@@ -115,6 +116,22 @@ def _undownloaded_history_text(report: AnalysisReport) -> str:
     if (history := undownloaded_history(report.root, adopted, staged=False)) is None:
         return ""
     return f"code-standards: {history.explanation}\n"
+
+
+def _outdated_git_text(report: AnalysisReport) -> str:
+    from sarj_standards.libs.linting.outdated_git import REQUIRED_OPTION, find_outdated_git  # ruff: ignore[import-outside-top-level] -- only an unfinished check asks which Git ran.
+
+    if (
+        all(issue.source != "repo-standards" and REQUIRED_OPTION not in issue.message for issue in report.issues)
+        or (outdated := find_outdated_git(report.root)) is None
+    ):
+        return ""
+    if outdated.only_without_path:
+        from sarj_standards.libs.linting.repo_standards import is_index_unreadable  # ruff: ignore[import-outside-top-level] -- only a wrapped old Git needs this proof.
+
+        if not is_index_unreadable(report.root):
+            return ""
+    return f"code-standards: {outdated.explanation}.\n"
 
 
 def _cause(issue: ExecutionIssue) -> str:

@@ -54,6 +54,8 @@ from sarj_standards.libs.staged_git import (
     staged_environment,
 )
 
+from .outdated_git import find_outdated_git
+
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -122,7 +124,7 @@ def analyze(root: Path, *, staged: bool) -> ToolReport | None:
     if (staged and not is_git_worktree(root, environment=environment)) or (
         not staged and not has_committed_tree(root, environment=environment)
     ):
-        return None
+        return _unread_repository(root, staged=staged)
     present = _selected_paths_present(root, (_MANIFEST, _ADOPTED, _BASELINE), staged=staged, environment=environment)
     if _MANIFEST not in present and _ADOPTED not in present:
         return None
@@ -152,6 +154,13 @@ def analyze(root: Path, *, staged: bool) -> ToolReport | None:
         issues = (outdated.issue,)
     merged = _findings_of_the_merged_branch(root, environment, report.diagnostics) if staged else frozenset[str]()
     return _tool_report(report, from_merged_branch=merged, issues=issues)
+
+
+def _unread_repository(root: Path, *, staged: bool) -> ToolReport | None:
+    if (outdated := find_outdated_git(root)) is None or not cannot_read_repository(root, staged=staged):
+        return None
+    issue = ExecutionIssue("repo-standards", "outdated-git", outdated.explanation)
+    return ToolReport("repo-standards", Completion.FAILED, issues=(issue,))
 
 
 @dataclass(frozen=True, slots=True)
@@ -236,6 +245,37 @@ def _tracked_contents(root: Path, paths: Sequence[Path], *, staged: bool) -> dic
         identity=git_index_identity(root) if staged else None,
     )
     return {path: blob.content for path, blob in zip(paths, selected, strict=True)}
+
+
+def cannot_read_repository(root: Path, *, staged: bool) -> bool:
+    try:
+        environment = staged_environment(root) if staged else isolated_environment()
+        return _is_adopted_for_any_git(root, staged=staged, environment=environment) and is_index_unreadable(root)
+    except OSError, ValueError, subprocess.SubprocessError:
+        return False
+
+
+def is_index_unreadable(root: Path) -> bool:
+    try:
+        git_index_identity(root)
+    except ValueError:
+        return True
+    return False
+
+
+def _is_adopted_for_any_git(root: Path, *, staged: bool, environment: Mapping[str, str]) -> bool:
+    if (git := shutil.which("git")) is None:
+        return False
+    listing = ("ls-files", "--cached") if staged else ("ls-tree", "--name-only", "HEAD")
+    listed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git argv without options that an old Git refuses.
+        (git, *listing, "--", _MANIFEST.as_posix(), _ADOPTED.as_posix()),
+        cwd=root,
+        env=environment,
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    return bool(listed.stdout)
 
 
 def is_staged_scope_outdated(root: Path) -> bool:

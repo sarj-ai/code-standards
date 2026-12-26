@@ -1228,9 +1228,16 @@ def _check_needed_tools(args: _Args, root: Path, scope: _CheckScope) -> int:
         return 0
     from sarj_standards.libs.linting import (  # ruff: ignore[import-outside-top-level] -- only the tool check needs every analyzer's selection.
         needed_tools,
+        outdated_git,
         repo_standards,
         runner,
     )
+
+    if (outdated := outdated_git.find_outdated_git(root)) is not None and repo_standards.cannot_read_repository(
+        root, staged=args.staged
+    ):
+        print(f"Not checked: your code was not judged. {outdated.explanation}.", file=sys.stderr)
+        return _MISSING_TOOLS_EXIT
 
     if args.staged and scope.repository_wide and repo_standards.is_staged_scope_outdated(root):
         print(repo_standards.STAGED_SCOPE_OUTDATED, end="", file=sys.stderr)
