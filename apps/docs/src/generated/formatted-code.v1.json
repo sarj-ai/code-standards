@@ -26915,7 +26915,7 @@
       "optionsSchemaSource": null
     },
     "python:no-default-only-field": {
-      "sourceSha256": "1dc6811769c6495b2582e2122cc96f47b8c68ca87c6e3a28520ae9f227e711cd",
+      "sourceSha256": "42d1820d259e6759abe6e0ce0c15956c051d77def675cd84afd55d8d4e5da392",
       "examples": [
         {
           "expectedCount": 0,
@@ -26937,10 +26937,15 @@
           "files": [
             {
               "path": "settings.py",
-              "source": "from pydantic import BaseModel, Field\n\n\nclass RetryPolicy(BaseModel):\n    attempts: int = Field(default=3)\n"
+              "source": "from pydantic import BaseModel, Field\n\n\nclass RetryPolicy(BaseModel):\n    attempts: int = Field(default=3, ge=1)\n    jitter: bool = Field(default=True)\n"
             }
           ],
-          "fixedFiles": [],
+          "fixedFiles": [
+            {
+              "path": "settings.py",
+              "source": "from pydantic import BaseModel, Field\n\n\nclass RetryPolicy(BaseModel):\n    attempts: int = Field(default=3, ge=1)\n    jitter: bool = True\n"
+            }
+          ],
           "focusPath": "settings.py",
           "id": "literal",
           "outcome": "reject",
