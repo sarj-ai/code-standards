@@ -59,7 +59,7 @@ from sarj_standards.libs.staged_git import staged_environment
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 from sarj_standards.libs.yaml_boundary import parse_yaml
 
-from . import mobile_tools, oxlint, oxlint_overlay, security_tools, stylelint
+from . import mobile_tools, oxlint, oxlint_overlay, oxlint_results, security_tools, stylelint
 from .cpu_wait import CpuWaitClock
 from .execution_plan import RuffProjectPlan, ShellCheckFamilyPlan
 from .process import (
@@ -905,6 +905,10 @@ class _SharedTimeLimit:
     def capabilities(self) -> ProcessCapabilities:
         return self._runner.capabilities
 
+    def exclude(self, seconds: float) -> None:
+        self._deadline += seconds
+        self._ceiling += seconds
+
     def start_project(self) -> bool:
         now = monotonic()
         self._timeout_seconds = max(0.0, min(self._deadline, self._ceiling) - now)
@@ -945,12 +949,14 @@ def _invoke_oxlint(
             command = Command(
                 command.label, _local_node_binary_argv("oxlint", command.argv, command.cwd, root), command.cwd
             )
-        report = oxlint.run_oxlint(
+        report = oxlint_results.reused_or_run(
             command,
             root=root,
             runner=runner,
+            exclude_from_limit=runner.exclude,
             environment=environment,
             request=request,
+            run=partial(oxlint.run_oxlint, command, root=root, runner=runner, environment=environment, request=request),
         )
     except subprocess.TimeoutExpired as exc:
         message = (
