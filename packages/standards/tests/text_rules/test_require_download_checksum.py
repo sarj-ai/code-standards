@@ -1,0 +1,84 @@
+from pathlib import Path
+
+import pytest
+from sarj_rule_contracts.examples import verify_examples
+
+from sarj_standards.libs.linting.text_rules.require_download_checksum import RequireDownloadChecksum
+from sarj_standards.libs.repository.rule_examples import selected
+from sarj_standards.libs.rules import RuleSelector
+
+
+_RELEASE = "https://github.com/example/tool/releases/download/v1/tool"
+
+
+def _lines(source: str, path: str = "setup.sh") -> list[int]:
+    return [finding.line for finding in RequireDownloadChecksum().check(Path(path), source)]
+
+
+def _script(body: str) -> str:
+    return f"#!/usr/bin/env bash\n{body}\n"
+
+
+def test_documented_examples() -> None:
+    rule = selected(RuleSelector.parse("text:require-download-checksum"))
+    verify_examples(rule.spec.examples, rule.analyze)
+
+
+def test_reports_programs_used_as_they_arrive(subtests: pytest.Subtests) -> None:
+    for body in [
+        f"curl -fsSL {_RELEASE} -o /tmp/tool",
+        'curl -fsSL "https://github.com/example/tool/releases/download/$VERSION/tool" -o /tmp/tool',
+        "curl -fsSL https://github.com/example/tool/releases/latest/download/tool -o /tmp/tool",
+        "wget https://example.test/pool/tool_1.0_all.deb",
+        "curl -fsSLO https://example.test/add-repo.sh",
+        "curl -fsSL https://example.test/tool.tar.gz -o tool.tar.gz",
+        "sudo curl -fsSL https://example.test/tool.zip -o tool.zip",
+        "curl -fsSL https://example.test/install | sh",
+        "curl -fsSL https://example.test/install | sudo -E bash -",
+        "curl -fsSL https://example.test/install | bash -s -- --yes",
+        "curl -fsSL https://example.test/install | python3 -",
+        "curl -fsSL https://example.test/latest | tar -xz",
+        "sudo -u app bash -c 'curl -fsSL https://example.test/install | sh'",
+    ]:
+        with subtests.test(body=body):
+            assert _lines(_script(body)) == [2]
+
+
+def test_a_check_of_another_file_does_not_cover_a_piped_download() -> None:
+    body = f'curl -fsSLo tool {_RELEASE}\necho "$sum  tool" | sha256sum --check\ncurl -fsSL https://example.test/install | sh'
+    assert _lines(_script(body)) == [4]
+
+
+def test_reads_a_script_written_through_a_heredoc() -> None:
+    assert _lines(_script(f"cat >start.sh <<'EOF'\n#!/bin/bash\nset -e\ncurl -fsSLo tool {_RELEASE}\nEOF")) == [5]
+
+
+def test_stays_silent(subtests: pytest.Subtests) -> None:
+    for body in [
+        f'curl -fsSLo tool {_RELEASE}\necho "$sum  tool" | sha256sum --check',
+        f"curl -fsSLo tool {_RELEASE}\ncosign verify-blob tool",
+        "curl -fsS https://example.test/health -o health.json",
+        "curl -fsS https://example.test/items | jq .id",
+        "curl -fsS https://example.test/items | python3 -c 'import json'",
+        "curl -fsS https://example.test/items | python3 -m json.tool",
+        "curl -fsS https://example.test/items | python3 parse.py",
+        "curl -fsS https://example.test/items | bash handle.sh",
+        "curl -fsS https://example.test/items | bash -c 'cat'",
+        "curl -fsS http://localhost:8000/tool.tar.gz -o tool.tar.gz",
+        "curl -fsS http://127.0.0.1:8000/install | sh",
+        'curl -fsSL "$url" -o tool.tar.gz',
+        f"echo {_RELEASE}",
+        f"# curl -fsSLo tool {_RELEASE}",
+        f"cat >notes.txt <<'EOF'\ncurl -fsSLo tool {_RELEASE}\nEOF",
+        f"curl -fsSLo tool {_RELEASE} (",
+    ]:
+        with subtests.test(body=body):
+            assert _lines(_script(body)) == []
+
+
+def test_reads_workflows_dockerfiles_and_makefiles() -> None:
+    workflow = f"on: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: |\n          set -e\n          curl -fsSLo tool {_RELEASE}\n"
+    assert _lines(workflow, ".github/workflows/a.yml") == [8]
+    assert _lines(workflow.replace("run: |", "shell: python\n        run: |"), ".github/workflows/a.yml") == []
+    assert _lines(f"FROM scratch\nRUN curl -fsSLo tool {_RELEASE}\n", "app/Dockerfile") == [2]
+    assert _lines(f"tool:\n\tcurl -fsSLo tool {_RELEASE}\n", "Makefile") == [2]

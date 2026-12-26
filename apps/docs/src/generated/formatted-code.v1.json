@@ -47176,6 +47176,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:require-download-checksum": {
+      "sourceSha256": "e1d69fa6cbfa21d5eee0c38df8445f6e9cd2268ab549ad3bb83e6e53c51d5877",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncurl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o /tmp/tool\necho \"$TOOL_SHA256  /tmp/tool\" | sha256sum --check\ninstall -m 0755 /tmp/tool /usr/local/bin/tool\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "checked-release",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The script stops when the file is not the expected one"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncurl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o /tmp/tool\ninstall -m 0755 /tmp/tool /usr/local/bin/tool\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "unchecked-release",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The release file is installed as it arrives"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:slack-event-text-in-mrkdwn": {
       "sourceSha256": "0df39ab87b41e6f3ab9163f98462ea7dbc2fe562f07eec67633bdba51d921df5",
       "examples": [
