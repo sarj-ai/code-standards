@@ -37275,6 +37275,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-no-key-update-lock": {
+      "sourceSha256": "b166a47d24e93480a322f1d0b8a52c3ea656ecbbfa4382ed8d115948c6a234e0",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/job_store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nclass JobStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def claim(self) -> None:\n        async with self._pool.connection() as conn:\n            await conn.execute(\n                \"\"\"\n                WITH due AS (\n                    SELECT id FROM job WHERE claimed_at IS NULL ORDER BY id LIMIT 1 FOR NO KEY UPDATE\n                )\n                UPDATE job SET claimed_at = NOW() FROM due WHERE job.id = due.id\n                \"\"\"\n            )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/job_store.py",
+          "id": "claim-with-no-key-update",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The lock has the strength of the update"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/job_store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nclass JobStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def claim(self) -> None:\n        async with self._pool.connection() as conn:\n            await conn.execute(\n                \"\"\"\n                WITH due AS (\n                    SELECT id FROM job WHERE claimed_at IS NULL ORDER BY id LIMIT 1 FOR UPDATE\n                )\n                UPDATE job SET claimed_at = NOW() FROM due WHERE job.id = due.id\n                \"\"\"\n            )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/job_store.py",
+          "id": "claim-with-update",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A claim locks rows it only updates"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-nominal-id-types": {
       "sourceSha256": "fe33303965bee61a6629d5124c30d719af589ddae1cb7c01c96b9799d8167f22",
       "examples": [

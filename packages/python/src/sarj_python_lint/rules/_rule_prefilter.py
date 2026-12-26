@@ -387,6 +387,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "prefer-named-state-transition": RulePrefilter("prod"),
         "prefer-native-string-check": RulePrefilter(None, ((False, ("validate_python",)),)),
         "prefer-next-over-search-loop": RulePrefilter(None, ((False, ("for",)),)),
+        "prefer-no-key-update-lock": RulePrefilter("prod", ((False, ("psycopg", "asyncpg")), (True, ("update",)))),
         "prefer-nominal-index-key": RulePrefilter(None, ((False, ("dict", "Dict", "Mapping")),)),
         "prefer-nominal-mapping-keys": RulePrefilter("prod"),
         "prefer-nominal-route-parameter": RulePrefilter("prod"),

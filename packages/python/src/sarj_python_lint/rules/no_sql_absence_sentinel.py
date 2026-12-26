@@ -1,4 +1,3 @@
-import ast
 import re
 from typing import TYPE_CHECKING, Final, final, override
 
@@ -14,7 +13,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._sql import sql_string_value
-from sarj_python_lint.rules._store_sql import sql_child, sql_children
+from sarj_python_lint.rules._store_sql import imports_postgres_driver, sql_child, sql_children, string_expressions
 
 
 if TYPE_CHECKING:
@@ -25,7 +24,6 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_POSTGRES_DRIVERS: Final = frozenset({"asyncpg", "psycopg", "psycopg2", "psycopg_pool"})
 _FORMAT_HOLE: Final = re.compile(r"(?<!\{)\{(?:[A-Za-z_]\w*|\d*)\}(?!\})")
 _HOLE: Final = "__sarj_sql_hole__"
 _PAIR: Final = 2
@@ -127,11 +125,11 @@ class NoSqlAbsenceSentinel(Rule):
             context.tree is None
             or context.generated
             or is_test_path(context.path)
-            or not _imports_postgres_driver(context)
+            or not imports_postgres_driver(context)
         ):
             return []
         diagnostics: list[Diagnostic] = []
-        for node in _sql_strings(context):
+        for node in string_expressions(context):
             text = sql_string_value(node, interpolation_placeholder=_HOLE)
             if text is None or "coalesce" not in text.lower() or not _may_have_sentinel_fallback(text):
                 continue
@@ -151,26 +149,6 @@ class NoSqlAbsenceSentinel(Rule):
                 )
             )
         return diagnostics
-
-
-def _imports_postgres_driver(context: PythonFileContext) -> bool:
-    for node in context.nodes(ast.Import, ast.ImportFrom):
-        if isinstance(node, ast.Import):
-            modules = [alias.name for alias in node.names]
-        else:
-            modules = [node.module] if node.module is not None and node.level == 0 else []
-        if any(module.split(".", 1)[0] in _POSTGRES_DRIVERS for module in modules):
-            return True
-    return False
-
-
-def _sql_strings(context: PythonFileContext) -> Iterator[ast.expr]:
-    for node in context.nodes(ast.Constant, ast.JoinedStr, ast.TemplateStr):
-        if isinstance(node, ast.Constant) and (
-            not isinstance(node.value, str) or isinstance(context.parents.get(node), ast.JoinedStr | ast.TemplateStr)
-        ):
-            continue
-        yield node
 
 
 _NEG_ONE_FALLBACK_RE = re.compile(r"-\s*\(?\s*1\b")

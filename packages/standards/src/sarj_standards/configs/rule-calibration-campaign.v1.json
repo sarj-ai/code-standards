@@ -3028,6 +3028,14 @@
       "outcome": "Warn on a synchronous first-match for/if/return loop followed by a side-effect-free default return and suggest next over a generator expression. Async loops, yield, walrus, awaited conditions, constant results and non-name targets are excluded. No autofix."
     },
     {
+      "task": "rule-audit/python/prefer-no-key-update-lock",
+      "family": "python",
+      "ruleId": "prefer-no-key-update-lock",
+      "state": "pending",
+      "evidence": "Run on every Python file of three consumer repositories (7,046 files): 7 findings (5, 1 and 1), all read against the schema built from the migrations and all correct: each is the only statement on its own connection, and it updates the rows it locks without changing a key that a foreign key references. One clears a column of a unique index that no foreign key references, where the UPDATE raises the lock itself. On PostgreSQL 18 an upsert of a row hit a one-second lock timeout while another transaction held an uncommitted insert referencing that row, and returned in 3.5 ms with FOR NO KEY UPDATE. Two independent reviews led to exclusions: statements that share a connection with other work, SKIP LOCKED or NOWAIT statements, queries built from parts, and key columns in any letter case.",
+      "outcome": "Introduce at WARNING with a suggested edit. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/prefer-nominal-id-types",
       "family": "python",
       "ruleId": "prefer-nominal-id-types",

@@ -3525,6 +3525,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("prefer-no-key-update-lock"),
+        module="sarj_python_lint.rules.prefer_no_key_update_lock",
+        class_name="PreferNoKeyUpdateLock",
+        code="SARJ816",
+        description="Lock rows with FOR NO KEY UPDATE when the statement only updates their non-key columns.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("prefer-nominal-id-types"),
         module="sarj_python_lint.rules.prefer_nominal_id_types",
         class_name="PreferNominalIdTypes",
