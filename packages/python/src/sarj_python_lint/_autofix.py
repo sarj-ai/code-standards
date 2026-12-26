@@ -10,7 +10,6 @@ from itertools import pairwise
 import re
 import tokenize
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
-from unicodedata import normalize
 
 from sarj_rule_contracts import TextEdit, apply_edits
 from sarj_rule_contracts.files import fix_file
@@ -18,6 +17,7 @@ from sarj_rule_contracts.files import fix_file
 from sarj_python_lint._autofix_aliases import AliasFixes
 from sarj_python_lint._autofix_annotations import AnnotationFixes
 from sarj_python_lint._autofix_comments import CommentFixes
+from sarj_python_lint._autofix_comprehensions import ComprehensionFixes
 from sarj_python_lint._autofix_declared_contracts import DeclaredContractFixes
 from sarj_python_lint._autofix_declared_tests import fixes as declared_test_fixes
 from sarj_python_lint._autofix_discards import DiscardFixes
@@ -53,7 +53,7 @@ from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence, Set as AbstractSet
+    from collections.abc import Callable, Collection, Iterable, Iterator, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint.rule_base import Diagnostic, Rule
@@ -108,18 +108,6 @@ _LOADING_NODES: Final = (
 _MAX_FIX_PASSES: Final = 256
 _TRIPLE_QUOTE_LENGTH: Final = 3
 _REPEATED_TEST: Final = re.compile(r"\b(?:autouse|pytestmark|pytest_generate_tests)\b")
-_PURE_STRING_TRANSFORMS: Final[Mapping[str, str]] = {
-    "strip": "stripped_value",
-    "lower": "lowered_value",
-    "upper": "uppered_value",
-    "lstrip": "left_stripped_value",
-    "rstrip": "right_stripped_value",
-    "casefold": "casefolded_value",
-    "capitalize": "capitalized_value",
-    "title": "titled_value",
-    "swapcase": "swapped_case_value",
-    "expandtabs": "expanded_value",
-}
 _BUILTIN_CLASSES: Final = frozenset(
     {"str", "bytes", "bytearray", "int", "float", "complex", "bool", "dict", "list", "set", "tuple", "frozenset"}
 )
@@ -175,6 +163,10 @@ class _Source:
     @cached_property
     def commentary(self) -> CommentFixes:
         return CommentFixes(self.context, test_comment_locations=self.test_comment_locations)
+
+    @cached_property
+    def comprehensions(self) -> ComprehensionFixes:
+        return ComprehensionFixes(self.context)
 
     @cached_property
     def declared_contracts(self) -> DeclaredContractFixes:
@@ -262,78 +254,12 @@ def _comment_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
 
 
 def _comprehension_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
-    for node in source.context.nodes(ast.ListComp):
-        generator = _literal_string_generator(node, diagnostic)
-        if generator is None or not isinstance(generator.target, ast.Name):
-            continue
-        call = generator.ifs[0]
-        if not isinstance(call, ast.Call) or ast.dump(node.elt) != ast.dump(call):
-            continue
-        stem = _cache_binding_name(call, generator.target, source)
-        if stem is None or not _closed_comprehension_return(node, source):
-            continue
-        name = _fresh_comprehension_name(stem, source.text)
-        return [source.replace(node.elt, name), source.replace(call, f"({name} := {source.segment(call)})")]
-    return []
-
-
-def _cache_binding_name(call: ast.Call, target: ast.Name, source: _Source) -> str | None:
-    if call.keywords:
-        return None
-    match call:
-        case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr=method), args=[]):
-            return _PURE_STRING_TRANSFORMS.get(method) if name == target.id else None
-        case ast.Call(func=ast.Name(id="len"), args=[ast.Name(id=name)]) if name == target.id:
-            if (
-                source.context.imports.builtin_is_unshadowed("len")
-                and source.parameters.provenance.binding("len", call) is None
-                and source.parameters.provenance.builtin_namespace_untouched
-            ):
-                return "value_length"
-        case _:
-            return None
-    return None
-
-
-def _literal_string_generator(node: ast.ListComp, diagnostic: Diagnostic) -> ast.comprehension | None:
-    if len(node.generators) != 1:
-        return None
-    generator = node.generators[0]
-    if generator.is_async or len(generator.ifs) != 1 or not _at(generator.ifs[0], diagnostic):
-        return None
-    if not isinstance(generator.iter, (ast.List, ast.Tuple)):
-        return None
-    return (
-        generator
-        if all(isinstance(value, ast.Constant) and isinstance(value.value, str) for value in generator.iter.elts)
-        else None
-    )
-
-
-def _closed_comprehension_return(node: ast.ListComp, source: _Source) -> bool:
-    statement = source.context.parents.get(node)
-    owner = source.context.parents.get(statement) if statement is not None else None
-    if not isinstance(statement, ast.Return) or not isinstance(owner, ast.FunctionDef):
-        return False
-    return (
-        owner.body == [statement]
-        and bool(source.parameters.closed_calls(owner))
-        and not source.comments_between(node.lineno, _last_line(node))
-    )
-
-
-def _fresh_comprehension_name(stem: str, text: str) -> str:
-    occupied = {
-        normalize("NFKC", token.string)
-        for token in tokenize.generate_tokens(StringIO(text, newline="").readline)
-        if token.type == tokenize.NAME
-    }
-    name = stem
-    suffix = 2
-    while name in occupied:
-        name = f"{stem}_{suffix}"
-        suffix += 1
-    return name
+    if (binding := source.comprehensions.binding(diagnostic)) is None:
+        return []
+    return [
+        source.replace(binding.first, f"({binding.name} := {source.segment(binding.first)})"),
+        *(source.replace(repeat, binding.name) for repeat in binding.repeats),
+    ]
 
 
 def _literal_loop_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
