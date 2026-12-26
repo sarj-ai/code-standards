@@ -537,6 +537,7 @@
       "optional-resource-reference",
       "prefer-ephemeral-google-token",
       "prefer-terraform-data",
+      "prefer-write-only-kubernetes-secret",
       "prefer-write-only-secret",
       "prefer-write-only-sql-password",
       "redundant-depends-on",
@@ -1455,7 +1456,8 @@
       "SARJ280",
       "SARJ281",
       "SARJ282",
-      "SARJ283"
+      "SARJ283",
+      "SARJ284"
     ],
     "text": [
       "SARJ300",

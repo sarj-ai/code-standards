@@ -52,6 +52,7 @@
 {"code":"SARJ262","family":"iac","id":"optional-resource-reference","source":"packages/iac/src/sarj_iac_lint/rules/optional_resource_reference.py","test":"packages/iac/tests/rules/test_optional_resource_reference.py"},
 {"code":"SARJ283","family":"iac","id":"prefer-ephemeral-google-token","source":"packages/iac/src/sarj_iac_lint/rules/prefer_ephemeral_google_token.py","test":"packages/iac/tests/rules/test_prefer_ephemeral_google_token.py"},
 {"code":"SARJ247","family":"iac","id":"prefer-terraform-data","source":"packages/iac/src/sarj_iac_lint/rules/prefer_terraform_data.py","test":"packages/iac/tests/rules/test_prefer_terraform_data.py"},
+{"code":"SARJ284","family":"iac","id":"prefer-write-only-kubernetes-secret","source":"packages/iac/src/sarj_iac_lint/rules/prefer_write_only_kubernetes_secret.py","test":"packages/iac/tests/rules/test_prefer_write_only_kubernetes_secret.py"},
 {"code":"SARJ246","family":"iac","id":"prefer-write-only-secret","source":"packages/iac/src/sarj_iac_lint/rules/prefer_write_only_secret.py","test":"packages/iac/tests/rules/test_prefer_write_only_secret.py"},
 {"code":"SARJ282","family":"iac","id":"prefer-write-only-sql-password","source":"packages/iac/src/sarj_iac_lint/rules/prefer_write_only_sql_password.py","test":"packages/iac/tests/rules/test_prefer_write_only_sql_password.py"},
 {"code":"SARJ243","family":"iac","id":"redundant-depends-on","source":"packages/iac/src/sarj_iac_lint/rules/redundant_depends_on.py","test":"packages/iac/tests/rules/test_redundant_depends_on.py"},
