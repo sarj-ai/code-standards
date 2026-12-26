@@ -172,7 +172,9 @@ def _named_table(
     if context.tree is None or not _has_container_rows(context.tree, reference.id):
         return None
     provenance = context.static_resource_provenance
-    if isinstance(owner, ast.ClassDef) and (owner.bases or "pytest_generate_tests" in provenance.bindings.get(owner, {})):
+    if isinstance(owner, ast.ClassDef) and (
+        owner.bases or "pytest_generate_tests" in provenance.bindings.get(owner, {})
+    ):
         return None
     binding = provenance.binding(reference.id, reference)
     if (
@@ -223,10 +225,7 @@ def _only_passed_as_argvalues(context: PythonFileContext, read: ast.Name) -> boo
 
 def _decorator_calls(context: PythonFileContext) -> list[ast.Call]:
     return [
-        dec
-        for node in context.nodes(*_DECORATED_NODES)
-        for dec in node.decorator_list
-        if isinstance(dec, ast.Call)
+        dec for node in context.nodes(*_DECORATED_NODES) for dec in node.decorator_list if isinstance(dec, ast.Call)
     ]
 
 
