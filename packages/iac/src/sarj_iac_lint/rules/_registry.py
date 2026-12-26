@@ -64,6 +64,7 @@ from sarj_iac_lint.rules.require_deletion_protection import RequireDeletionProte
 from sarj_iac_lint.rules.require_helm_chart_version import RequireHelmChartVersion
 from sarj_iac_lint.rules.require_https_proxy_tls_policy import RequireHttpsProxyTlsPolicy
 from sarj_iac_lint.rules.require_kubernetes_image_digest import RequireKubernetesImageDigest
+from sarj_iac_lint.rules.require_kubernetes_job_deadline import RequireKubernetesJobDeadline
 from sarj_iac_lint.rules.require_kubernetes_object_reference import RequireKubernetesObjectReference
 from sarj_iac_lint.rules.require_load_balancing_scheme import RequireLoadBalancingScheme
 from sarj_iac_lint.rules.require_log_metric_reference import RequireLogMetricReference
@@ -165,5 +166,6 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoCloudArmorCaptureGroup.id: NoCloudArmorCaptureGroup,
         WorkloadIdentityDisplayNameLength.id: WorkloadIdentityDisplayNameLength,
         RequireNamespacePodSecurityLevel.id: RequireNamespacePodSecurityLevel,
+        RequireKubernetesJobDeadline.id: RequireKubernetesJobDeadline,
     }
 )
