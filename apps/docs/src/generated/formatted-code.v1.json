@@ -2462,6 +2462,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-secret-value-data-source": {
+      "sourceSha256": "f64457e920bd35e1ccc2e34907d1984298a0880269c1d88d0a2368b627b5b648",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "data \"google_secret_manager_secret_version\" \"db\" {\n  secret            = \"db-password\"\n  fetch_secret_data = false\n}\n\nephemeral \"google_secret_manager_secret_version\" \"db\" {\n  secret  = data.google_secret_manager_secret_version.db.secret\n  version = data.google_secret_manager_secret_version.db.version\n}\n\nresource \"google_sql_user\" \"api\" {\n  name                = \"api\"\n  instance            = var.instance\n  password_wo         = ephemeral.google_secret_manager_secret_version.db.secret_data\n  password_wo_version = data.google_secret_manager_secret_version.db.version\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "ephemeral-value",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "State holds the version number, not the password"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "data \"google_secret_manager_secret_version\" \"db\" {\n  secret = \"db-password\"\n}\n\nresource \"google_sql_user\" \"api\" {\n  name     = \"api\"\n  instance = var.instance\n  password = data.google_secret_manager_secret_version.db.secret_data\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "stored-value",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The data source saves the password in state"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-silent-prefix-removal": {
       "sourceSha256": "ec606c90fa56fd286f96d932dbdaa342a4113fe1fb2bbc9fd250a2fc2ce2227e",
       "examples": [
