@@ -989,7 +989,7 @@ const RULES = {
   "@sarj/no-busy-label-in-closing-action": "warn",
   "@sarj/no-react-fc": "error",
   "@sarj/no-zustand-unselected-store": "error",
-  "@sarj/require-hook-memo-justification": "warn",
+  "@sarj/require-hook-memo-justification": "error",
   "@sarj/no-bare-return-from-test-catch": "error",
   "@sarj/no-bespoke-api-case-conversion": "error",
   "@sarj/no-boolean-selector-parameter": "warn",
