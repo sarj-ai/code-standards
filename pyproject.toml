@@ -14,7 +14,7 @@ classifiers = [
   "Programming Language :: Python :: 3.14",
   "Topic :: Software Development :: Quality Assurance",
 ]
-dependencies = ["sarj-rule-contracts==0.13.0", "sarj-sql-lint==0.99.0", "packaging==26.4", "ruff>=0.17.8", "sqlglot==30.41.0", "typer==0.29.5"]
+dependencies = ["sarj-rule-contracts==0.14.0", "sarj-sql-lint==0.100.0", "packaging==26.4", "ruff>=0.17.8", "sqlglot==30.41.0", "typer==0.29.5"]
 
 [tool.ruff]
 extend = ".ruff-strict.toml"
