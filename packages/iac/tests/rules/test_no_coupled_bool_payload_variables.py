@@ -238,6 +238,29 @@ def test_documented_examples() -> None:
             id="enabled-branch-payload-stays-coupled-beside-an-alternative",
         ),
         pytest.param(
+            _bool_vars("hosted", "external_url"),
+            (
+                "locals {\n"
+                "  external = var.external_url\n"
+                "  url      = var.hosted ? module.app[0].url : local.external\n"
+                "}\n"
+            ),
+            0,
+            id="local-wrapped-payload-is-the-alternative-source",
+        ),
+        pytest.param(
+            _bool_vars("extras_disabled", "extras", payload_type="list(string)", default="[]"),
+            "locals {\n  all = var.extras_disabled ? local.base : concat(local.base, var.extras)\n}\n",
+            1,
+            id="shared-base-value-is-not-an-alternative-source",
+        ),
+        pytest.param(
+            _bool_vars("anonymous", "token"),
+            ('locals {\n  url = var.anonymous ? "${module.app.host}" : "${module.app.host}?token=${var.token}"\n}\n'),
+            1,
+            id="shared-base-value-in-templates-is-not-an-alternative-source",
+        ),
+        pytest.param(
             _bool_vars("skip_validation", "token"),
             'locals {\n  token = var.skip_validation ? "disabled" : var.token\n}\n',
             1,

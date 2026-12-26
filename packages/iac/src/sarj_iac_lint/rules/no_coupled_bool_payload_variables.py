@@ -125,7 +125,7 @@ class NoCoupledBoolPayloadVariables(Rule):
                 "values are not inspected."
             ),
             (
-                "A payload read only while the boolean is off, where the other ternary branch reads a different value "
+                "A payload read only while the boolean is off, where the other ternary branch reads a value of its own "
                 "(var.hosted ? module.app.url : var.external_url), is an alternative source and is not reported."
             ),
         ),
@@ -660,12 +660,17 @@ def _replaced_sources(
     flag = strip_outer_parentheses(condition[1:] if negated else condition)
     if len(flag) != 1 or flag[0].removeprefix("var.") not in bool_vars:
         return _EMPTY_REFS
-    enabled_branch, disabled_refs = (ternary.else_branch, then_refs) if negated else (ternary.then_branch, else_refs)
-    return disabled_refs if _reads_a_value(enabled_branch) else _EMPTY_REFS
+    enabled, disabled, disabled_refs = (
+        (ternary.else_branch, ternary.then_branch, then_refs)
+        if negated
+        else (ternary.then_branch, ternary.else_branch, else_refs)
+    )
+    return disabled_refs if _references(enabled) - _references(disabled) else _EMPTY_REFS
 
 
-def _reads_a_value(parts: tuple[str, ...]) -> bool:
-    return any(_REFERENCE_RE.match(lexeme) or template_expressions(lexeme) for lexeme in parts)
+def _references(parts: tuple[str, ...]) -> frozenset[str]:
+    embedded = (inner for lexeme in parts for expr in template_expressions(lexeme) for inner in safe_tokens(expr))
+    return frozenset(lexeme for lexeme in (*parts, *embedded) if _REFERENCE_RE.match(lexeme))
 
 
 def _iter_ternaries(parts: tuple[str, ...]) -> Iterator[TernaryParts]:
