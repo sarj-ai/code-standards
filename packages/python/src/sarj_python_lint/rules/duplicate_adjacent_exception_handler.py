@@ -45,7 +45,7 @@ _BUILTIN_EXCEPTIONS = frozenset(
 _MESSAGES = MappingProxyType[Severity, str](
     {
         Severity.ERROR: "Adjacent exception handlers have identical translations; consider one tuple handler, preserving intentional separate error contracts.",
-        Severity.WARNING: "Adjacent handlers repeat a translation. Before combining them, check that evaluating all exception types eagerly is safe.",
+        Severity.WARNING: "Adjacent handlers repeat a translation. Combine them only if you can safely evaluate all types eagerly and build a flat tuple of exception classes.",
     }
 )
 _BAD = "try:\n    action()\nexcept ValueError as error:\n    raise RuntimeError('invalid') from error\nexcept TypeError as error:\n    raise RuntimeError('invalid') from error\n"
@@ -67,7 +67,7 @@ class DuplicateAdjacentExceptionHandler(ProjectRule):
             "Safe fixes merge only comment-free adjacent handlers using proven unshadowed builtin exception names; first-party classes and documented translation seams remain review-only.",
             "Only ordinary try statements with adjacent handlers, matching executable bodies and comments are compared. Exception groups and bare re-raise/pass handlers are excluded.",
             "Errors require identical bindings and simple names or tuples of unshadowed builtin or statically resolved first-party Exception subclasses, with stable declarations/imports initialized before the enclosing module statement. Declarations after a callable's definition are unresolved and excluded.",
-            "Warnings compare dotted types on stable imports with other such types or builtins, including flat tuples. Exception targets may differ when their reads are confined to the respective handlers. Verify all lookups are safe to evaluate eagerly before combining.",
+            "Warnings compare dotted types on stable imports with other such types or builtins, including flat tuples. Exception targets may differ when their reads are confined to the respective handlers. Verify all lookups are safe to evaluate eagerly. An imported attribute may itself be a tuple, so flatten it before combining.",
             "Dynamic namespace access, explicit builtin access, generated/vendor sources and intervening handlers are excluded. External mutations and the identity of imported attributes are not resolved.",
         ),
         examples={
@@ -183,15 +183,17 @@ def _duplicate_level(
         isinstance(first.body[0], ast.Pass) or (isinstance(first.body[0], ast.Raise) and first.body[0].exc is None)
     ):
         return None
+    dotted = _has_dotted_type(first.type) or _has_dotted_type(second.type)
     if (
-        not _same_body(first, second, provenance)
+        (not dotted and first.name != second.name)
+        or not _same_body(first, second, provenance)
         or any((first.end_lineno or first.lineno) < comment.line < second.lineno for comment in comments)
         or _comments(first, comments) != _comments(second, comments)
     ):
         return None
-    if _has_dotted_type(first.type) or _has_dotted_type(second.type):
+    if dotted:
         return _review_level(first.type, second.type, provenance)
-    if first.name != second.name or not {
+    if not {
         node.id for node in walk_ast(first.type) if isinstance(node, ast.Name)
     }.isdisjoint(node.id for node in walk_ast(second.type) if isinstance(node, ast.Name)):
         return None
@@ -222,7 +224,7 @@ def _review_type(expression: ast.expr, provenance: ResourceProvenance) -> str | 
 def _same_body(first: ast.ExceptHandler, second: ast.ExceptHandler, provenance: ResourceProvenance) -> bool:
     if len(first.body) != len(second.body) or type(first.body[0]) is not type(second.body[0]):
         return False
-    body = second.body
+    replacements: dict[int, ast.Name] = {}
     if first.name != second.name:
         if (
             not first.name
@@ -234,8 +236,11 @@ def _same_body(first: ast.ExceptHandler, second: ast.ExceptHandler, provenance: 
         replacements = {
             id(read): ast.Name(id=first.name, ctx=ast.Load()) for read in provenance.reads.get(second.name, ())
         }
-        body = deepcopy(body, replacements)
-    return ast.dump(ast.Module(body=first.body, type_ignores=[])) == ast.dump(ast.Module(body=body, type_ignores=[]))
+    try:
+        body = deepcopy(second.body, replacements) if replacements else second.body
+        return ast.dump(ast.Module(body=first.body, type_ignores=[])) == ast.dump(ast.Module(body=body, type_ignores=[]))
+    except RecursionError:
+        return False
 
 
 def _local_target(handler: ast.ExceptHandler, provenance: ResourceProvenance) -> bool:

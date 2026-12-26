@@ -152,14 +152,33 @@ def test_imported_types_require_review(subtests: pytest.Subtests) -> None:
         _DOTTED.replace("httpx.TimeoutException", "(httpx.ConnectTimeout, httpx.ReadTimeout)"),
         _DOTTED.replace("httpx.ConnectError", "(httpx.ConnectError, ConnectionError)"),
         _DOTTED.replace("httpx.", "api.errors.").replace("import httpx", "from vendor import api"),
+        _DOTTED.replace("import httpx", "import ftplib")
+        .replace("httpx.TimeoutException", "ftplib.all_errors")
+        .replace("httpx.ConnectError", "ValueError"),
     ]:
         with subtests.test(source=source):
             path = Path("app/service.py")
             [finding] = DuplicateAdjacentExceptionHandler().check(path, source)
             assert (finding.line, finding.col, finding.severity) == (8, 5, Severity.WARNING)
             assert "eagerly" in finding.message
+            assert "flat tuple" in finding.message
             assert not finding.fixes
             assert fix_source(path, source, rule_ids=["duplicate-adjacent-exception-handler"]) == source
+
+
+@pytest.mark.parametrize("first", ["ValueError", "httpx.TimeoutException"])
+def test_deeply_chained_expression_does_not_abort_comparison(first: str) -> None:
+    source = (
+        "import httpx\n"
+        "def translate(action):\n"
+        "    try:\n"
+        "        action()\n"
+        f"    except {first} as left:\n"
+        "        return str(left)\n"
+        "    except TypeError as right:\n"
+        "        return str(right)" + ".strip()" * 140 + "\n"
+    )
+    assert DuplicateAdjacentExceptionHandler().check(Path("app/service.py"), source) == []
 
 
 def test_unstable_lookups_or_distinct_translations_are_excluded(subtests: pytest.Subtests) -> None:
