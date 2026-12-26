@@ -51,6 +51,26 @@ def _missing_import(module: str, symbol: str, context: PythonFileContext, *, bef
     return _new_import(module, symbol, tree.body, context)
 
 
+def runtime_abc_import(
+    symbols: Sequence[str], context: PythonFileContext, *, before_line: int
+) -> tuple[TextEdit, ...] | None:
+    tree = context.tree
+    if tree is None:
+        return None
+    if (existing := _from_import(_ABC_MODULE, tree)) is None:
+        added = _new_import(_ABC_MODULE, ", ".join(symbols), tree.body, context)
+        return None if added is None else (added,)
+    if existing.lineno >= before_line or any(alias.asname and alias.name in symbols for alias in existing.names):
+        return None
+    texts: dict[tuple[int, int], str] = {}
+    for symbol in symbols:
+        if (edit := _extended_import(existing, symbol, context)) is None:
+            return None
+        point = (edit.start_line, edit.start_col)
+        texts[point] = texts.get(point, "") + edit.replacement
+    return tuple(_insert(line, column, text) for (line, column), text in texts.items())
+
+
 def _from_import(module: str, tree: ast.Module) -> ast.ImportFrom | None:
     return next(
         (
@@ -84,7 +104,7 @@ def _extended_import(statement: ast.ImportFrom, symbol: str, context: PythonFile
     if statement.end_lineno == statement.lineno:
         return import_edit(names, symbol)
     lines = context.source_lines
-    if _may_have_comment(lines[statement.lineno - 1 : statement.end_lineno]) or any(
+    if may_have_comment(lines[statement.lineno - 1 : statement.end_lineno]) or any(
         alias.end_lineno != alias.lineno for alias in names
     ):
         return None
@@ -103,7 +123,7 @@ def _extended_import(statement: ast.ImportFrom, symbol: str, context: PythonFile
     return _insert(following.lineno, following.col_offset + 1, f"{symbol},{_newline(context)}{indent}")
 
 
-def _may_have_comment(lines: Sequence[str]) -> bool:
+def may_have_comment(lines: Sequence[str]) -> bool:
     text = "\n".join(line.rstrip("\r\n") for line in lines)
     try:
         return any(token.type == tokenize.COMMENT for token in tokenize.generate_tokens(StringIO(text).readline))

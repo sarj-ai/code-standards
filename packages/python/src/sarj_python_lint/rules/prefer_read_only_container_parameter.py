@@ -1,8 +1,9 @@
 import ast
 from collections import defaultdict
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from io import StringIO
+import re
 import tokenize
 from typing import TYPE_CHECKING, Final, Literal, final, override
 
@@ -27,6 +28,7 @@ from sarj_python_lint.rules._namespace_access import names_can_be_rebound
 from sarj_python_lint.rules._nullable_outcome import nullable_annotation
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._pydantic_strictness import single_non_none
+from sarj_python_lint.rules._runtime_abc_import import move_to_runtime
 from sarj_python_lint.rules._runtime_names import RuntimeNames
 from sarj_python_lint.rules.no_erased_enum_argument import (
     _ArgumentResolver,  # pyright: ignore[reportPrivateUsage] -- reuse the first-party call slot resolver.
@@ -79,7 +81,7 @@ class _HeadImport:
 class _EligibleFix:
     target: _FindingTarget
     head_import: _HeadImport
-    import_edits: tuple[TextEdit, ...]
+    import_edits: tuple[TextEdit, ...] | None
 
 
 _READ_ONLY_TYPE: Final[Mapping[str, _ReadOnlyType]] = {
@@ -168,6 +170,9 @@ _SIGNATURE_KEEPING_DECORATORS: Final = frozenset(
     }
 )
 _SLOT_KEEPING_DECORATORS: Final = _SIGNATURE_KEEPING_DECORATORS | {"abc.abstractmethod"}
+_CLASS_CONSTANTS: Final = frozenset(
+    {"typing.ClassVar", "typing.Final", "typing_extensions.ClassVar", "typing_extensions.Final"}
+)
 _PROTOCOLS: Final = frozenset({"typing.Protocol", "typing_extensions.Protocol"})
 _OPTIONAL: Final = frozenset({"typing.Optional", "typing_extensions.Optional"})
 _UNION: Final = frozenset({"typing.Union", "typing_extensions.Union"})
@@ -825,10 +830,12 @@ def _same_reference(left: ast.expr, right: ast.expr) -> bool:
     return False
 
 
-def _keeps_signature(decorator: ast.expr, names: RuntimeNames) -> bool:
+def _keeps_signature(
+    decorator: ast.expr, names: RuntimeNames, allowed: frozenset[str] = _SIGNATURE_KEEPING_DECORATORS
+) -> bool:
     if isinstance(decorator, ast.Name) and names.builtin(decorator):
-        return f"builtins.{decorator.id}" in _SIGNATURE_KEEPING_DECORATORS
-    return names.qualified(decorator) in _SIGNATURE_KEEPING_DECORATORS
+        return f"builtins.{decorator.id}" in allowed
+    return names.qualified(decorator) in allowed
 
 
 def _plain_body(function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
@@ -1062,9 +1069,10 @@ class _AutofixPlanner:
             _EligibleFix(target, head_import, import_edits)
             for target in self._targets
             if (import_edits := self._import_edits(target, tree, has_future=has_future)) is not None
+            or self._may_move_import(target, tree)
             if (head_import := self._eligible_head_import(target, local_bases, provenance)) is not None
         ]
-        eligible = self._consistent(eligible, provenance)
+        eligible = self._with_moved_imports(self._consistent(eligible, provenance), tree, provenance)
         if not eligible:
             return {}
         digest = python_source_hash(self._context.source)
@@ -1075,8 +1083,86 @@ class _AutofixPlanner:
                 continue
             kind = item.target.candidate.kind
             edit = TextEdit(head.lineno, head.col_offset + 1, head.end_lineno, head.end_col_offset + 1, kind.value)
-            planned[item.target] = (Fix(f"Use {kind.value}", AutofixPolicy.SAFE, digest, (*item.import_edits, edit)),)
+            edits = (*(item.import_edits or ()), edit)
+            planned[item.target] = (Fix(f"Use {kind.value}", AutofixPolicy.SAFE, digest, edits),)
         return planned
+
+    def _may_move_import(self, target: _FindingTarget, tree: ast.Module) -> bool:
+        name = target.candidate.kind.value
+        return (
+            target.candidate.kind is not _ReadOnlyType.COLLECTION
+            and is_unshadowed(name, target.function, self._context, tree)
+            and self._is_checker_import(name, tree)
+            and not self._is_quoted(name)
+            and not any(
+                self._may_change_a_contract(read) for read in self._context.binding_inventory.reads.get(name, ())
+            )
+        )
+
+    def _is_checker_import(self, name: str, tree: ast.Module) -> bool:
+        bindings = self._context.binding_inventory.bindings.get(tree, {}).get(name, ())
+        return bool(bindings) and all(
+            _abc_import_binding(binding, name, self._context, self._names, tree) == "type_checking"
+            for binding in bindings
+        )
+
+    def _may_change_a_contract(self, read: ast.expr) -> bool:
+        node: ast.AST = read
+        owner = self._context.parents.get(node)
+        while owner is not None and not isinstance(owner, ast.stmt | ast.arguments):
+            node, owner = owner, self._context.parents.get(owner)
+        match owner:
+            case ast.arguments():
+                function = self._context.parents.get(owner)
+            case ast.FunctionDef() | ast.AsyncFunctionDef() if node is owner.returns:
+                function = owner
+            case ast.AnnAssign() if node is owner.annotation:
+                return isinstance(self._context.parents.get(owner), ast.ClassDef) and not self._is_class_constant(owner)
+            case ast.TypeAlias():
+                return True
+            case _:
+                return False
+        return isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef) and not self._is_plainly_private(function)
+
+    def _is_class_constant(self, field: ast.AnnAssign) -> bool:
+        head = field.annotation.value if isinstance(field.annotation, ast.Subscript) else field.annotation
+        return self._names.qualified(head) in _CLASS_CONSTANTS
+
+    def _is_plainly_private(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+        return (
+            self._stays_private(function)
+            and all(
+                _keeps_signature(decorator, self._names, _SLOT_KEEPING_DECORATORS)
+                for decorator in function.decorator_list
+            )
+            and _only_called(function.name, self._context)
+            and not _passed_as_attribute(function.name, self._context)
+        )
+
+    def _is_quoted(self, name: str) -> bool:
+        word = re.compile(rf"\b{name}\b")
+        return any(
+            isinstance(node.value, str)
+            and word.search(node.value)
+            and not isinstance(self._context.parents.get(node), ast.Expr)
+            for node in self._context.nodes(ast.Constant)
+        )
+
+    def _with_moved_imports(
+        self, eligible: Sequence[_EligibleFix], tree: ast.Module, provenance: ResourceProvenance
+    ) -> list[_EligibleFix]:
+        if all(item.import_edits is not None for item in eligible):
+            return list(eligible)
+        moved = {item.target.candidate.kind.value for item in eligible if item.import_edits is None}
+        missing = {item.target.candidate.kind.value for item in eligible if item.import_edits}
+        edits = move_to_runtime(moved, missing, self._context, before_line=self._first_owner_line(eligible, tree))
+        if edits is None:
+            return self._consistent([item for item in eligible if item.import_edits is not None], provenance)
+        return [replace(item, import_edits=() if item.import_edits == () else edits) for item in eligible]
+
+    def _first_owner_line(self, eligible: Sequence[_EligibleFix], tree: ast.Module) -> int:
+        owners = [_top_level_statement(item.target.function, self._context, tree) for item in eligible]
+        return min((owner.lineno for owner in owners if owner is not None), default=0)
 
     def _consistent(self, eligible: Sequence[_EligibleFix], provenance: ResourceProvenance) -> list[_EligibleFix]:
         current = list(eligible)

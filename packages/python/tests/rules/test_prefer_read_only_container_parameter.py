@@ -866,10 +866,6 @@ def test_autofix_respects_suppression_and_unicode_separator(tmp_path: Path) -> N
     "source",
     [
         pytest.param(
-            "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from collections.abc import Sequence\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
-            id="type-checking-without-future-annotations",
-        ),
-        pytest.param(
             "def count(items: list[str]) -> int:\n    return len(items)\n\nfrom collections.abc import Sequence\n",
             id="runtime-import-after-function",
         ),

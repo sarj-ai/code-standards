@@ -13,6 +13,10 @@ if TYPE_CHECKING:
 
 
 TYPE_CHECKING_NAMES: Final = frozenset({"typing.TYPE_CHECKING", "typing_extensions.TYPE_CHECKING"})
+_ABC_MODULE: Final = "collections.abc"
+_PACKAGES_FASTAPI_RESOLVES: Final = frozenset(
+    {"dataclasses", "enum", "fastapi", "pydantic", "pydantic_core", "starlette", "typing", "typing_extensions"}
+)
 _BUILTIN_NAMES: Final = frozenset(dir(builtins))
 _CONTAINERS: Final = frozenset({"dict", "frozenset", "list", "set", "tuple", "type"})
 _PLAIN_PARTS: Final = (ast.Name, ast.Attribute, ast.Constant, ast.Tuple, ast.BinOp, ast.BitOr, ast.Load)
@@ -45,9 +49,30 @@ def _names_only_the_checker_knows(
         for part in walk_ast(annotation)
         if isinstance(part, ast.Name) and _only_the_checker_knows(part.id, function, context, names)
     }
-    return known != set() and all(
+    if not known or _may_resolve_elsewhere(annotation, known, context):
+        return False
+    return all(
         isinstance(part, _PLAIN_PARTS) or (isinstance(part, ast.Subscript) and _is_plain_head(part.value, known, names))
         for part in walk_ast(annotation)
+    )
+
+
+def _may_resolve_elsewhere(annotation: ast.expr, known: AbstractSet[ast.Name], context: PythonFileContext) -> bool:
+    sources = {
+        alias.asname or alias.name: statement.module or ""
+        for statement in context.nodes(ast.ImportFrom)
+        for alias in statement.names
+    }
+    is_one_container = (
+        isinstance(annotation, ast.Subscript)
+        and isinstance(annotation.value, ast.Name)
+        and sources.get(annotation.value.id) == _ABC_MODULE
+        and not any(isinstance(part, ast.Name) and part.id == "Any" for part in walk_ast(annotation))
+    )
+    return all(
+        (module := sources.get(name.id, "")).partition(".")[0] in _PACKAGES_FASTAPI_RESOLVES
+        or (module == _ABC_MODULE and not is_one_container)
+        for name in known
     )
 
 

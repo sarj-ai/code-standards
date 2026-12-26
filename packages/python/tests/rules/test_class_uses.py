@@ -128,7 +128,7 @@ def test_class_that_a_framework_can_read_is_left(tmp_path: Path, subtests: pytes
             assert _fix(path, source) == source
 
 
-def test_type_checking_import_does_not_serve_a_method_that_a_base_class_may_read(tmp_path: Path) -> None:
+def test_method_that_a_base_class_may_read_gets_a_runtime_import(tmp_path: Path) -> None:
     (tmp_path / "pyproject.toml").write_text(
         '[project]\nname = "app"\nversion = "1"\nrequires-python = ">=3.14"\n', encoding="utf-8"
     )
@@ -136,7 +136,9 @@ def test_type_checking_import_does_not_serve_a_method_that_a_base_class_may_read
         f"from typing import TYPE_CHECKING\n\nfrom tools import BaseTool\n\nif TYPE_CHECKING:\n    {_IMPORT}\n\n"
         "class Search(BaseTool):\n    def _run(self, words: list[str]) -> int:\n        return len(words)\n"
     )
-    assert _fix(tmp_path / "app.py", source) == source
+    fixed = _fix(tmp_path / "app.py", source)
+    assert fixed.startswith(f"{_IMPORT}\nfrom tools import BaseTool\n\n\nclass Search")
+    assert "words: Sequence[str]" in fixed
 
 
 def test_expressions_that_cannot_rebind_a_name_do_not_stop_the_fixer(tmp_path: Path, subtests: pytest.Subtests) -> None:
@@ -179,15 +181,15 @@ def test_type_checking_import_serves_private_functions_on_python_314(tmp_path: P
     head = f"from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    {_IMPORT}\n\n"
     private, private_fixed = _COUNT.replace("count", "_count"), _COUNTED.replace("count", "_count")
     for minimum, source, expected in [
-        ("3.14", private, private_fixed),
-        ("3.13", private, private),
-        ("3.14", _COUNT, _COUNT),
+        ("3.14", private, head + private_fixed),
+        ("3.13", private, f"{_IMPORT}\n\n{private_fixed}"),
+        ("3.14", _COUNT, f"{_IMPORT}\n\n{_COUNTED}"),
     ]:
         with subtests.test(minimum=minimum, source=source):
             (tmp_path / "pyproject.toml").write_text(
                 f'[project]\nname = "app"\nversion = "1"\nrequires-python = ">={minimum}"\n', encoding="utf-8"
             )
-            assert _fix(tmp_path / "app.py", head + source) == head + expected
+            assert _fix(tmp_path / "app.py", head + source) == expected
 
 
 def test_module_without_imports_gets_its_first_import(tmp_path: Path, subtests: pytest.Subtests) -> None:
