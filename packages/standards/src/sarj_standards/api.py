@@ -15,7 +15,7 @@ import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- latest updates execute a fixed uvx argv.
 import threading
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, Protocol, Self, TypeGuard
+from typing import TYPE_CHECKING, Final, Literal, Protocol, Self, TypeGuard
 import weakref
 
 from ._meta import __version__ as __version__
@@ -93,6 +93,8 @@ if TYPE_CHECKING:
     from .libs.linting.embedded_sql import EmbeddedSQLPass
     from .libs.linting.runner import GroupedPaths
 
+
+type _AnalysisFailureKind = Literal["baseline-failure", "invalid-input", "stale-baseline-digest"]
 
 _INVALID_EXIT = 2
 _INTERRUPTED_EXIT = 130
@@ -895,7 +897,7 @@ def _with_stale_baseline(
     )
 
 
-def _failed_analysis(root: Path, kind: str, message: str) -> AnalysisReport:
+def _failed_analysis(root: Path, kind: _AnalysisFailureKind, message: str) -> AnalysisReport:
     issue = ExecutionIssue("sarj-standards", kind, message)
     tool = ToolReport("sarj-standards", Completion.FAILED, issues=(issue,))
     return AnalysisReport(root, Completion.FAILED, Conclusion.INCONCLUSIVE, (tool,))

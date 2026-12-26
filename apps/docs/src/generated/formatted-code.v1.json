@@ -36445,7 +36445,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-literal-argument-domain": {
-      "sourceSha256": "1c446b4e5acdba0582954a3c3f827c5df72503f64be8f37840eaa0db8057db59",
+      "sourceSha256": "e2dc9e5d8eb6c1bfcec0554ab226317ece56c9559a8fa3ce0d069316d95203de",
       "examples": [
         {
           "expectedCount": 2,
