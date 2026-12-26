@@ -1229,9 +1229,6 @@
     "node-test/no-assert-in-describe": {
       "level": "error"
     },
-    "node-test/no-assert-in-hook": {
-      "level": "error"
-    },
     "node-test/no-assert-match-string": {
       "level": "error"
     },
@@ -2161,6 +2158,7 @@
     "node-test/consistent-test-context-name": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "node-test/hooks-order": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "node-test/max-assertions": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
+    "node-test/no-assert-in-hook": "Reports a sensible afterEach check, such as that every expected HTTP request was made.",
     "node-test/no-async-fn-without-await": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "node-test/no-compound-assertion": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
     "node-test/no-conditional-assertion": "Style preference, duplicate of an enabled rule, or a runtime newer than supported consumers.",
