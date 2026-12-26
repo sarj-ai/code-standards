@@ -893,6 +893,7 @@
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
       "repeated-instruction-text",
+      "require-download-checksum",
       "slack-event-text-in-mrkdwn",
       "subshell-masked-pipeline-failure",
       "test-file-outside-testpaths",
@@ -1466,7 +1467,8 @@
       "SARJ331",
       "SARJ332",
       "SARJ333",
-      "SARJ334"
+      "SARJ334",
+      "SARJ335"
     ]
   },
   "retired": [
