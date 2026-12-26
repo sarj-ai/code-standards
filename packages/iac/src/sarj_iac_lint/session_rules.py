@@ -10,6 +10,7 @@ from sarj_iac_lint.rules.no_nullable_boolean_variable import NoNullableBooleanVa
 from sarj_iac_lint.rules.no_plaintext_secret_env import NoPlaintextSecretEnv
 from sarj_iac_lint.rules.no_reserved_serverless_env_name import NoReservedServerlessEnvName
 from sarj_iac_lint.rules.no_string_absence_sentinel import NoStringAbsenceSentinel
+from sarj_iac_lint.rules.no_template_file_data_source import NoTemplateFileDataSource
 from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
 from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
 from sarj_iac_lint.rules.prefer_write_only_sql_password import PreferWriteOnlySqlPassword
@@ -35,6 +36,7 @@ SESSION_RULES: Final = MappingProxyType(
         NoPlaintextSecretEnv.id: NoPlaintextSecretEnv,
         NoReservedServerlessEnvName.id: NoReservedServerlessEnvName,
         NoStringAbsenceSentinel.id: NoStringAbsenceSentinel,
+        NoTemplateFileDataSource.id: NoTemplateFileDataSource,
         PreferWriteOnlySecret.id: PreferWriteOnlySecret,
         PreferWriteOnlySqlPassword.id: PreferWriteOnlySqlPassword,
         RequireBoundedTerraformVersion.id: RequireBoundedTerraformVersion,

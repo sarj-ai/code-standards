@@ -40,6 +40,7 @@
 {"code":"SARJ278","family":"iac","id":"no-secret-value-data-source","source":"packages/iac/src/sarj_iac_lint/rules/no_secret_value_data_source.py","test":"packages/iac/tests/rules/test_no_secret_value_data_source.py"},
 {"code":"SARJ273","family":"iac","id":"no-silent-prefix-removal","source":"packages/iac/src/sarj_iac_lint/rules/no_silent_prefix_removal.py","test":"packages/iac/tests/rules/test_no_silent_prefix_removal.py"},
 {"code":"SARJ245","family":"iac","id":"no-string-absence-sentinel","source":"packages/iac/src/sarj_iac_lint/rules/no_string_absence_sentinel.py","test":"packages/iac/tests/rules/test_no_string_absence_sentinel.py"},
+{"code":"SARJ285","family":"iac","id":"no-template-file-data-source","source":"packages/iac/src/sarj_iac_lint/rules/no_template_file_data_source.py","test":"packages/iac/tests/rules/test_no_template_file_data_source.py"},
 {"code":"SARJ216","family":"iac","id":"no-terraform-comments","source":"packages/iac/src/sarj_iac_lint/rules/no_terraform_comments.py","test":"packages/iac/tests/rules/test_no_terraform_comments.py"},
 {"code":"SARJ210","family":"iac","id":"no-terraform-data-condition","source":"packages/iac/src/sarj_iac_lint/rules/no_terraform_data_condition.py","test":"packages/iac/tests/rules/test_no_terraform_data_condition.py"},
 {"code":"SARJ222","family":"iac","id":"no-terraform-guard-blocks","source":"packages/iac/src/sarj_iac_lint/rules/no_terraform_guard_blocks.py","test":"packages/iac/tests/rules/test_no_terraform_guard_blocks.py"},

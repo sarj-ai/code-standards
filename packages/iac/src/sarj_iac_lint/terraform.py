@@ -222,6 +222,8 @@ def _declarations(
             yield from _declarations(item, remaining, (*path, index), labels)
     elif remaining:
         for label, item in _mapping(value).items():
+            if label == "//":
+                continue
             yield from _declarations(item, remaining - 1, (*path, label), (*labels, label))
     else:
         yield labels, _mapping(value), path
@@ -254,7 +256,7 @@ def _body(
             _hcl.Attribute(name, _attribute(kind, name, value, literal=literal), point.line, point.col, point.line)
         )
         if _project_body(kind, name, value):
-            label_count = _label_count(kind, name, value)
+            label_count = _label_count(kind, name, value, depth=depth)
             for nested_labels, body, nested_path in _declarations(value, label_count, location):
                 children.append(
                     _body(
@@ -280,9 +282,11 @@ def _body(
     )
 
 
-def _label_count(kind: str, name: str, value: JSONValue) -> int:
-    if name == "backend" and kind == "terraform":
+def _label_count(kind: str, name: str, value: JSONValue, *, depth: int) -> int:
+    if depth == 0 and name == "backend" and kind == "terraform":
         return 1
+    if depth == 0 and name == "data" and kind == "check":
+        return 2
     if name == "dynamic" and isinstance(value, dict) and all(_is_block_body(item) for item in value.values()):
         return 1
     return 0

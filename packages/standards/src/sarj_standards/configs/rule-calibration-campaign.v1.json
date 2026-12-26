@@ -329,6 +329,14 @@
       "outcome": "Introduce SARJ245 at WARNING without autofix; independent precision labels decide a separate error promotion."
     },
     {
+      "task": "rule-audit/iac/no-template-file-data-source",
+      "family": "iac",
+      "ruleId": "no-template-file-data-source",
+      "state": "pending",
+      "evidence": "data \"template_file\" requires the archived hashicorp/template provider (archived in 2020 with no darwin_arm64 binary) and is replaced by Terraform's built-in templatefile() and templatestring() functions. Fourteen verified real sites were observed in public Google Cloud Terraform modules (including terraform-google-lb-http), and zero in internal product repositories. Focused unit tests cover top-level and check-scoped HCL and Terraform JSON declarations (standard and ordered list forms), quoted and unquoted labels, Unicode escapes, multiple blocks, override files, inline sarj-noqa suppressions, and near misses including JSON // comment keys, resource blocks, template_cloudinit_config, templatefile(), comments, strings, non-Terraform files, and malformed HCL/JSON.",
+      "outcome": "Introduce SARJ285 at WARNING without autofix: migrating from data \"template_file\" to templatefile() or templatestring() requires updating references and removing hashicorp/template provider declarations once no other template_* blocks remain. Evaluate error promotion after broader field calibration."
+    },
+    {
       "task": "rule-audit/iac/no-terraform-comments",
       "family": "iac",
       "ruleId": "no-terraform-comments",
