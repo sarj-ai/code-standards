@@ -1191,12 +1191,16 @@ def cmd_check(args: _Args) -> int:
     if not args.staged or args.jobs == 1 or args.selected_rules or args.tools_only:
         return _run_check(args, root, scope)
     from sarj_standards.libs.linting import (  # ruff: ignore[import-outside-top-level] -- only parallel staged checks start the repository checks early.
-        format_only,
         repository_process,
     )
 
-    with repository_process.started(root), format_only.kept_proof():
-        return _run_check(args, root, scope)
+    with repository_process.started(root):
+        from sarj_standards.libs.linting import (  # ruff: ignore[import-outside-top-level] -- this slow import runs beside the started repository checks.
+            format_only,
+        )
+
+        with format_only.kept_proof():
+            return _run_check(args, root, scope)
 
 
 def _run_check(args: _Args, root: Path, scope: _CheckScope) -> int:
