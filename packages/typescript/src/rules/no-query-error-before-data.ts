@@ -14,9 +14,8 @@ import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-query-error-before-data";
 const QUERY_PACKAGE = /^@tanstack\/[a-z-]*query/u;
-// A mutation never refetches, and `useQueries` returns an array or whatever its `combine` makes.
-const QUERY_HOOK = /^use(?!Queries$)(?!.*Mutation$)[A-Z]/u;
-const QUERY_RESULT_TYPE = /\bUse\w*QueryResult\b/u;
+// A mutation never refetches, and `useQueries` and `useSuspenseQueries` return an array or whatever its `combine` makes.
+const QUERY_HOOK = /^use(?!.*(?:Queries|Mutation)$)[A-Z]/u;
 
 export default defineRule({
   meta: {
@@ -121,5 +120,5 @@ function isQueryResult(source: SourceCode, declaration: Node): boolean {
   const owner = enclosingFunction(declaration);
   return declaration.type === "Identifier" && owner !== null && owner.params.some((parameter: Node) =>
     parameter.range[0] <= declaration.range[0] && declaration.range[1] <= parameter.range[1] &&
-    QUERY_RESULT_TYPE.test(source.getText(parameter)));
+    new RegExp(`(?<![\\w$])${declaration.name.replaceAll("$", String.raw`\$`)}\\??:\\s*Use\\w*QueryResult\\b`, "u").test(source.getText(parameter)));
 }

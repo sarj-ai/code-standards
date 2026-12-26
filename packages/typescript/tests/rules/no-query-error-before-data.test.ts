@@ -35,6 +35,8 @@ ruleTester().run("no-query-error-before-data", rule, {
     { name: "an awaited response", filename, code: `${QUERY_IMPORT}\nexport async function load(api) { const response = await api.load(); if (response.isError) throw new Error("failed"); return response.data; }` },
     { name: "plain props", filename, code: `${QUERY_IMPORT}\nexport function Notes({ data, isError }) { if (isError) return <p>Failed</p>; return <p>{data.length}</p>; }` },
     { name: "a mutation result as a parameter", filename, code: `import type { UseMutationResult } from "@tanstack/react-query";\nexport function Saved({ save }: { save: UseMutationResult<string> }) { if (save.isError) return <p>Failed</p>; return <p>{save.data}</p>; }` },
+    { name: "a mutation beside a query in one parameter", filename, code: `import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query";\nexport function Saved({ notes, save }: { notes: UseQueryResult<string>; save: UseMutationResult<string> }) { if (save.isError) return <p>Failed</p>; return <p>{notes.data}{save.data}</p>; }` },
+    { name: "combined suspense queries", filename, code: inNotes("const { data, isError } = useSuspenseQueries(options); if (isError) return <p>Failed</p>; return <p>{data.length}</p>;") },
     { name: "combined queries", filename, code: inNotes("const { data, isError } = useQueries(options); if (isError) return <p>Failed</p>; return <p>{data.length}</p>;") },
     { name: "a test file", filename: "src/components/call-notes.test.tsx", code: inNotes(`const notes = useQuery(options); if (notes.isError) return <p>Failed</p>; ${LOADED}`) },
   ],
