@@ -83,6 +83,7 @@ from sarj_python_lint.rules.no_generic_json_parser import NoGenericJsonParser
 from sarj_python_lint.rules.no_generic_single_export_module import NoGenericSingleExportModule
 from sarj_python_lint.rules.no_guarded_flag_pair import NoGuardedFlagPair
 from sarj_python_lint.rules.no_hand_run_coroutine_test import NoHandRunCoroutineTest
+from sarj_python_lint.rules.no_hidden_blocking_call_in_async import NoHiddenBlockingCallInAsync
 from sarj_python_lint.rules.no_hidden_constructor_fallback import (
     NoHiddenConstructorFallback,
 )
@@ -499,6 +500,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoNonemptyOnlyAssertion.id: NoNonemptyOnlyAssertion,
         NoLengthAssertBeforeUnpacking.id: NoLengthAssertBeforeUnpacking,
         NoAssertAllOfPossiblyEmpty.id: NoAssertAllOfPossiblyEmpty,
+        NoHiddenBlockingCallInAsync.id: NoHiddenBlockingCallInAsync,
         NoTrailingBareReturn.id: NoTrailingBareReturn,
         NoBareMockCallAssertion.id: NoBareMockCallAssertion,
         PreferConnectionExecute.id: PreferConnectionExecute,

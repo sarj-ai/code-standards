@@ -144,6 +144,7 @@
       "no-generic-single-export-module",
       "no-guarded-flag-pair",
       "no-hand-run-coroutine-test",
+      "no-hidden-blocking-call-in-async",
       "no-hidden-constructor-fallback",
       "no-http-exception-in-services",
       "no-http-exception-not-found",
@@ -1334,7 +1335,8 @@
       "SARJ814",
       "SARJ815",
       "SARJ816",
-      "SARJ817"
+      "SARJ817",
+      "SARJ818"
     ],
     "sql": [
       "SARJ101",
