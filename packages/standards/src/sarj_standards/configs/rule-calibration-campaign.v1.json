@@ -5483,6 +5483,14 @@
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce the existing finite native props contract, stable single-use alias convention or explicit limit/version field-domain policy. Preserve partial type-information abstentions, valid sentinels and existing safe-fix boundaries. Broader field calibration retains its existing state."
     },
     {
+      "task": "rule-audit/typescript/no-redundant-mock-clear-hook",
+      "family": "typescript",
+      "ruleId": "no-redundant-mock-clear-hook",
+      "state": "complete",
+      "evidence": "Vitest 5.0 made clearMocks the default, and the installed 5.x runner clears every mock in onBeforeTryTask, ahead of the beforeEach hooks. Two consumer web apps on Vitest 5 have 252 findings; 30 read at random were all redundant, and a review of every removal found no lost check. Clears inside a test, after a call in the same hook, or in teardown whose other calls are not known to leave mocks alone stay silent.",
+      "outcome": "Shipped as a warning with a safe autofix that removes the call, an emptied hook and the Vitest imports only they used; a second run over both apps reports nothing. The rule stays silent below Vitest 5 and when the version is unknown. The fix is withheld next to comments, for a hook without braces around it and where lines without semicolons would join. Hooks in setup files that call a mock, and clearMocks set to false, are documented limits."
+    },
+    {
       "task": "rule-audit/typescript/no-redundant-optional-array-default",
       "family": "typescript",
       "ruleId": "no-redundant-optional-array-default",
