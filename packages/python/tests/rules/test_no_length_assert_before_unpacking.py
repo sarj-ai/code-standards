@@ -1,10 +1,12 @@
+from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 
 import pytest
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
-from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.autofix import fix_source
+from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules.no_length_assert_before_unpacking import NoLengthAssertBeforeUnpacking
 
 
@@ -189,3 +191,208 @@ def test_ignores_other_modules(tmp_path: Path, filename: str) -> None:
     source = f"{_HEAD}    assert len(found) == 1\n    match = found[0]\n"
 
     assert _analyze(tmp_path, source, filename=filename) == []
+
+
+_REPEATED: Final = """\
+async def test_search(store):
+    results = [row async for row in store if row.active]
+    assert len(results) == 1
+    assert results[0].name == "شاي"
+    assert results[0].metadata["region"] is None
+"""
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (
+            _REPEATED,
+            """\
+async def test_search(store):
+    [only_match] = [row async for row in store if row.active]
+    assert only_match.name == "شاي"
+    assert only_match.metadata["region"] is None
+""",
+        ),
+        (
+            """\
+async def test_search(store):
+    results = await store.search()
+    assert len(results) == 1
+    assert results[0].name == "شاي"
+    assert results[0].score == 0.5
+""",
+            """\
+async def test_search(store):
+    [only_match] = await store.search()
+    assert only_match.name == "شاي"
+    assert only_match.score == 0.5
+""",
+        ),
+        (
+            """\
+async def test_search(store):
+    async with store:
+        results = store.rows
+        assert len(results) == 1
+        assert results[0].name == "شاي"
+        assert results[0].score == 0.5
+""",
+            """\
+async def test_search(store):
+    async with store:
+        [only_match] = store.rows
+        assert only_match.name == "شاي"
+        assert only_match.score == 0.5
+""",
+        ),
+    ],
+)
+def test_suggests_naming_the_only_match(tmp_path: Path, source: str, expected: str) -> None:
+    [finding] = _analyze(tmp_path, source)
+    [fix] = finding.fixes
+    assert (finding.code, fix.safety) == ("SARJ815", AutofixPolicy.SUGGESTION)
+    fixed = apply_fixes(source, [replace(fix, safety=AutofixPolicy.SAFE)])
+    assert fixed == expected
+    assert _analyze(tmp_path, fixed) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _REPEATED.replace("active]", "active]  # retained"),
+        _REPEATED.replace("store):", "store, only_match):"),
+        _REPEATED.replace("store):", "store, \uff4f\uff4e\uff4c\uff59_\uff4d\uff41\uff54\uff43\uff48):"),
+        _REPEATED.replace("active]\n    ", "active]; "),
+        _REPEATED.replace("assert len(results) == 1\n    ", "assert len(results) == 1; "),
+        _REPEATED.replace("assert len(results) == 1", "assert (\n        len(results) == 1\n    )"),
+    ],
+)
+def test_preserves_comments_bindings_and_shared_lines(tmp_path: Path, source: str) -> None:
+    [finding] = _analyze(tmp_path, source)
+    assert finding.fixes == ()
+
+
+def test_safe_autofix_only_rewrites_direct_unpacking(tmp_path: Path) -> None:
+    source = """\
+def test_mixed(store, found):
+    assert len(found) == 1
+    match = found[0]
+    assert match.score == 0.5
+    results = store.get()
+    assert len(results) == 1
+    assert results[0].name == "شاي"
+    assert results[0].score == 0.5
+"""
+    findings = _analyze(tmp_path, source)
+    assert len(findings) == 2
+    fixed = fix_source(tmp_path / "tests/test_search.py", source, rule_ids=[NoLengthAssertBeforeUnpacking.id])
+    assert (
+        fixed
+        == """\
+def test_mixed(store, found):
+    [match] = found
+    assert match.score == 0.5
+    results = store.get()
+    assert len(results) == 1
+    assert results[0].name == "شاي"
+    assert results[0].score == 0.5
+"""
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _REPEATED.replace("[row async for row in store if row.active]", "{0: store}"),
+        _REPEATED.replace("[row async for row in store if row.active]", "dict(store)"),
+        _REPEATED.replace("[row async for row in store if row.active]", "Counter(store)"),
+        _REPEATED.replace("results = ", "results: dict[int, str]\n    results = "),
+        _REPEATED.replace("results = ", "results: dict[int, str] = "),
+        _REPEATED.replace("store):", "store, results):"),
+        _REPEATED.replace("== 1", "== 2"),
+        _REPEATED.replace("== 1", "== 1, store"),
+        _REPEATED.replace("== 1", "== True"),
+        _REPEATED.replace("len(results)", "len(store)"),
+        _REPEATED.replace("results[0].name", "store[0].name"),
+        _REPEATED.replace("results[0].name", "results[False].name"),
+        _REPEATED.replace("results[0].name", "results[-1].name"),
+        _REPEATED.replace('== "شاي"', "== results[0].other"),
+        _REPEATED + "    assert results[0].active\n",
+        _REPEATED.replace("is None", "is None, store"),
+        _REPEATED.replace("assert len", "store.close()\n    assert len"),
+        _REPEATED.replace("store):", "store, len):"),
+        _REPEATED.replace("results = ", "len = store.count\n    results = "),
+        _REPEATED.replace("results = ", "from custom import len\n    results = "),
+        "from .custom import len\n" + _REPEATED,
+        _REPEATED.replace("test_search", "helper"),
+        _REPEATED.replace("results = ", "global results\n    results = "),
+        """\
+def outer():
+    results = []
+    def test_search(store):
+        nonlocal results
+        results = store.get()
+        assert len(results) == 1
+        assert results[0].name == "شاي"
+        assert results[0].score == 0.5
+    return test_search
+""",
+        """\
+try:
+    def test_inside_try(store):
+        results = store.get()
+        assert len(results) == 1
+        assert results[0].name == "شاي"
+        assert results[0].score == 0.5
+finally:
+    pass
+""",
+        """\
+with pytest.raises(ValueError):
+    def test_inside_raises(store):
+        results = store.get()
+        assert len(results) == 1
+        assert results[0].name == "شاي"
+        assert results[0].score == 0.5
+""",
+        _REPEATED + "    consume(results)\n",
+        _REPEATED + "    results = []\n",
+        _REPEATED + "    def later():\n        return results\n",
+        """\
+def test_search(store):
+    try:
+        results = store.get()
+        assert len(results) == 1
+        assert results[0].name == "شاي"
+        assert results[0].score == 0.5
+    finally:
+        store.close()
+""",
+        """\
+def test_search(store):
+    with pytest.raises(ValueError):
+        results = store.get()
+        assert len(results) == 1
+        assert results[0].name == "شاي"
+        assert results[0].score == 0.5
+""",
+        """\
+def test_search(store):
+    def check():
+        results = store.get()
+        assert len(results) == 1
+        assert results[0].name == "شاي"
+        assert results[0].score == 0.5
+    check()
+""",
+        """\
+def test_search(store):
+    results = store.get()
+    assert len(results) == 1
+    assert results[0].name == "شاي"
+""",
+    ],
+)
+def test_requires_a_local_sequence_used_only_in_indexed_assertions(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, source) == []

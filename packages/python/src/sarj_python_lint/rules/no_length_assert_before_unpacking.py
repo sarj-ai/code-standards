@@ -21,13 +21,14 @@ from sarj_python_lint.rules._one_line import on_one_line
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Sequence
 
     from pydantic import NonNegativeInt
 
     from sarj_python_lint._file_context import PythonFileContext
 
 
+_MINIMUM_READS: Final = 2
 _PATH: Final = "tests/test_search.py"
 _HEAD: Final = """\
 from app.search import search
@@ -43,6 +44,9 @@ _COUNTED: Final = (
 )
 _NAMED: Final = _HEAD + "    first, second = found\n    assert first.score > second.score\n"
 _READ_IN_PLACE: Final = _HEAD + "    assert len(found) == 1\n    assert found[0].score == 0.5\n"
+_REPEATED_INDEX: Final = (
+    _HEAD + '    assert len(found) == 1\n    assert found[0].title == "Green tea"\n    assert found[0].score == 0.5\n'
+)
 _MAPPING_TYPES: Final = frozenset(
     {
         "dict",
@@ -87,9 +91,14 @@ class NoLengthAssertBeforeUnpacking(Rule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             (
-                "Reports `assert len(x) == n` with a literal `n` only when the next statement unpacks `x` into `n` "
+                "Reports `assert len(x) == n` with a literal `n` when the next statement unpacks `x` into `n` "
                 "plain targets, or when `n` is 1 and the next statement is `name = x[0]`. `x` must be a name, an "
                 "attribute or a literal subscript, so evaluating it once instead of twice changes nothing."
+            ),
+            (
+                "Also reports a local assignment `x = ...` followed by `assert len(x) == 1` and two or more "
+                "consecutive `assert x[0]...` comparisons in a `test_` function when `x` is only used there and is "
+                "not a recognised mapping. Its edit is a suggestion (`[only_match] = ...`) so you can choose a name."
             ),
             (
                 "Reports nothing for an assertion with a message, in a file that names `AssertionError`, or inside "
@@ -135,6 +144,14 @@ class NoLengthAssertBeforeUnpacking(Rule):
                 expected_count=0,
                 public=True,
             ),
+            "repeated-index-read": RuleExample(
+                title="Repeated reads of element zero after a length-one check",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _REPEATED_INDEX},
+                focus_path=_PATH,
+                expected_count=1,
+                public=False,
+            ),
         },
     )
     description = documentation.summary
@@ -149,11 +166,13 @@ class NoLengthAssertBeforeUnpacking(Rule):
             or not context.path.stem.startswith("test_")
         ):
             return []
-        found = list(_unpackings(context.tree, context.source))
-        if not found:
+        mappings = _mapping_names(context.tree)
+        found = list(_unpackings(context.tree, context.source, mappings))
+        repeated = list(_repeated_reads(context, mappings))
+        if not found and not repeated:
             return []
         comments = comment_line_numbers(context.source)
-        return [
+        diagnostics = [
             Diagnostic(
                 path=context.path,
                 line=check.lineno,
@@ -171,10 +190,201 @@ class NoLengthAssertBeforeUnpacking(Rule):
             )
             for check, assignment, replacement in found
         ]
+        diagnostics.extend(
+            Diagnostic(
+                path=context.path,
+                line=match.check.lineno,
+                col=match.check.col_offset + 1,
+                code=self.code,
+                message=f"unpack the one match instead of repeatedly reading `{match.target.id}[0]`",
+                severity=Severity.WARNING,
+                fixes=_suggest_unpacking(match, context, comments),
+            )
+            for match in repeated
+        )
+        return diagnostics
 
 
-def _unpackings(tree: ast.Module, source: str) -> Iterator[_Unpacking]:
-    mappings = _mapping_names(tree)
+class _RepeatedRead(NamedTuple):
+    target: ast.Name
+    check: ast.Assert
+    reads: tuple[ast.Subscript, ...]
+
+
+def _repeated_reads(context: PythonFileContext, mappings: frozenset[str]) -> Iterator[_RepeatedRead]:
+    if context.tree is None or not context.imports.builtin_is_unshadowed("len") or _imports_name(context, "len"):
+        return
+    for function in _test_functions(context.tree):
+        excluded = _excluded_names(function)
+        for block in _function_blocks(function):
+            for index, (assignment, check) in enumerate(pairwise(block)):
+                if (
+                    found := _match_repeated_read(
+                        assignment,
+                        check,
+                        block[index + 2 :],
+                        function=function,
+                        excluded=excluded,
+                        mappings=mappings,
+                    )
+                ) is not None:
+                    yield found
+
+
+def _imports_name(context: PythonFileContext, name: str) -> bool:
+    return any(
+        (alias.asname or alias.name.partition(".")[0]) == name
+        for node in context.nodes(ast.Import, ast.ImportFrom)
+        for alias in node.names
+    )
+
+
+def _test_functions(tree: ast.Module) -> Iterator[ast.FunctionDef | ast.AsyncFunctionDef]:
+    for statement in tree.body:
+        match statement:
+            case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name) if name.startswith("test_"):
+                yield statement
+            case ast.ClassDef(body=class_body):
+                for member in class_body:
+                    if isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef) and member.name.startswith("test_"):
+                        yield member
+            case _:
+                pass
+
+
+def _excluded_names(function: ast.FunctionDef | ast.AsyncFunctionDef) -> frozenset[str]:
+    scoped = {name for node in walk_ast(function) if isinstance(node, ast.Global | ast.Nonlocal) for name in node.names}
+    return _parameter_names(function) | scoped
+
+
+def _match_repeated_read(
+    assignment: ast.stmt,
+    check: ast.stmt,
+    following: Sequence[ast.stmt],
+    *,
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    excluded: frozenset[str],
+    mappings: frozenset[str],
+) -> _RepeatedRead | None:
+    match assignment:
+        case ast.Assign(targets=[ast.Name() as target]):
+            pass
+        case _:
+            return None
+    if (
+        not isinstance(check, ast.Assert)
+        or target.id in excluded
+        or _is_mapping(target, mappings)
+        or (counted := _single_item_name(check, target.id)) is None
+    ):
+        return None
+    reads = tuple(_indexed_assertions(following, target.id))
+    if len(reads) < _MINIMUM_READS:
+        return None
+    uses = {node for node in walk_ast(function) if isinstance(node, ast.Name) and node.id == target.id}
+    if uses != {target, counted} | {read.value for read in reads}:
+        return None
+    return _RepeatedRead(target, check, reads)
+
+
+def _single_item_name(check: ast.Assert, name: str) -> ast.Name | None:
+    if (
+        (length := _asserted_length(check)) is not None
+        and length.size == 1
+        and isinstance(length.counted, ast.Name)
+        and length.counted.id == name
+    ):
+        return length.counted
+    return None
+
+
+def _parameter_names(function: ast.FunctionDef | ast.AsyncFunctionDef) -> frozenset[str]:
+    arguments = function.args
+    names = [arg.arg for arg in (*arguments.posonlyargs, *arguments.args, *arguments.kwonlyargs)]
+    if arguments.vararg is not None:
+        names.append(arguments.vararg.arg)
+    if arguments.kwarg is not None:
+        names.append(arguments.kwarg.arg)
+    return frozenset(names)
+
+
+def _function_blocks(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[list[ast.stmt]]:
+    yield function.body
+    for statement in function.body:
+        yield from _nested_blocks(statement)
+
+
+def _nested_blocks(node: ast.AST) -> Iterator[list[ast.stmt]]:
+    match node:
+        case ast.Try() | ast.TryStar() | ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
+            return
+        case ast.With(items=items) | ast.AsyncWith(items=items) if any(
+            _expects_failure(item.context_expr) for item in items
+        ):
+            return
+        case ast.With(body=body) | ast.AsyncWith(body=body) | ast.match_case(body=body):
+            blocks = [body]
+        case (
+            ast.If(body=body, orelse=orelse)
+            | ast.For(body=body, orelse=orelse)
+            | ast.AsyncFor(body=body, orelse=orelse)
+            | ast.While(body=body, orelse=orelse)
+        ):
+            blocks = [body, orelse]
+        case _:
+            blocks = []
+    yield from blocks
+    for child in children(node):
+        if isinstance(child, ast.stmt | ast.match_case):
+            yield from _nested_blocks(child)
+
+
+def _indexed_assertions(body: Sequence[ast.stmt], name: str) -> Iterator[ast.Subscript]:
+    for statement in body:
+        if (
+            not isinstance(statement, ast.Assert)
+            or statement.msg is not None
+            or not isinstance(statement.test, ast.Compare)
+            or (read := _first_element(statement.test.left, name)) is None
+        ):
+            return
+        yield read
+
+
+def _first_element(expression: ast.expr, name: str) -> ast.Subscript | None:
+    while isinstance(expression, ast.Attribute | ast.Subscript):
+        match expression:
+            case ast.Subscript(value=ast.Name(id=owner), slice=ast.Constant(value=int(index))) if (
+                owner == name and index == 0 and not isinstance(index, bool)
+            ):
+                return expression
+            case _:
+                expression = expression.value
+    return None
+
+
+def _suggest_unpacking(match: _RepeatedRead, context: PythonFileContext, comments: frozenset[int]) -> tuple[Fix, ...]:
+    target, check, reads = match
+    if (
+        "only_match" in context.symbol_source
+        or check.end_lineno != check.lineno
+        or check.end_col_offset is None
+        or not comments.isdisjoint(range(target.lineno, (reads[-1].end_lineno or reads[-1].lineno) + 1))
+    ):
+        return ()
+    line_bytes = context.source_lines[check.lineno - 1].encode("utf-8")
+    if line_bytes[: check.col_offset].strip() or line_bytes[check.end_col_offset :].strip():
+        return ()
+    edits = [TextEdit(check.lineno, 1, check.lineno + 1, 1, "")]
+    for node in (target, *reads):
+        if node.end_lineno is None or node.end_col_offset is None:
+            return ()
+        replacement = "[only_match]" if node is target else "only_match"
+        edits.append(TextEdit(node.lineno, node.col_offset + 1, node.end_lineno, node.end_col_offset + 1, replacement))
+    return (Fix("Name the single match", AutofixPolicy.SUGGESTION, python_source_hash(context.source), tuple(edits)),)
+
+
+def _unpackings(tree: ast.Module, source: str, mappings: frozenset[str]) -> Iterator[_Unpacking]:
     for block in _blocks(tree):
         for check, assignment in pairwise(block):
             if (
