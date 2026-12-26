@@ -17940,7 +17940,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-react-state-machine": {
-      "sourceSha256": "18f2240d43c8a1261a1612bef1e5ea944710c26dd415ad474cd147149af94631",
+      "sourceSha256": "8178cc1f3d21feaec13c481d214c0461de4e74f5435d5e565975c39d885fc89c",
       "examples": [
         {
           "expectedCount": 0,
