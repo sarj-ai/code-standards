@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import dotted_parts, is_none as _is_none
+from sarj_python_lint.rules._collection_relations import only_judges_members_together
 from sarj_python_lint.rules._validator_hook_shapes import (
     ModelShape,
     helpers,
@@ -166,6 +167,21 @@ _OFFSET_BAD = (
 _OFFSET_GOOD = (
     "from pydantic import AwareDatetime, BaseModel\n\n\nclass Booking(BaseModel):\n    starts_at: AwareDatetime\n"
 )
+_RELATION = (
+    "from typing import Self\n\nfrom pydantic import BaseModel, model_validator\n\n\n"
+    "class Skill(BaseModel):\n    wording: str\n    enabled: bool\n\n\n"
+    "class Agent(BaseModel):\n    tasks: tuple[str, ...]\n    skills: tuple[Skill, ...]\n\n"
+    "    @model_validator(mode='after')\n    def _skills_fit_the_tasks(self) -> Self:\n"
+)
+_RELATION_GOOD = _RELATION + (
+    "        for skill in self.skills:\n"
+    "            if any(task.count(skill.wording) != 1 for task in self.tasks):\n"
+    "                raise ValueError('each task must hold the wording once')\n        return self\n"
+)
+_RELATION_BAD = _RELATION + (
+    "        if self.tasks and any(not skill.enabled for skill in self.skills):\n"
+    "            raise ValueError('an agent with tasks needs enabled skills')\n        return self\n"
+)
 
 
 @final
@@ -184,6 +200,7 @@ class NoPydanticValidatorDecorator(ProjectRule):
             "Reports import-proven field_validator, model_validator, validator and root_validator decorators, and validator metadata written inline in a class field annotation.",
             "Named module-level Annotated aliases, serializers and generated sources are not reported.",
             "A hook with a ValidationInfo parameter that reads its context, or passes it to a call, depends on caller-supplied validation context that no field type can carry, and is not reported. Nor is a hook that reads the clock (datetime.now, utcnow or today), directly or through one called helper.",
+            "A model validator is not reported when every raising guard calls a predicate on members of two different collection fields together, such as how often a skill's wording occurs in a task's text: no field type or variant model can state the result. The guard tests the call itself or compares it with a non-zero constant. Direct membership, inclusion, difference and equality tests between collections are still reported, and so are helpers given a set, list or mapping built from a collection, since a flag on the member, one mapping or a list of pairs often states those.",
             "Advice follows one level of called helpers in the same module, the same class or a resolved project module, so a hook that delegates a duplicate, clock or bound check is classified by the helper's body.",
             "Ordering advice recognizes field pairs in direct or chained comparisons, including a single local assignment to a field or field difference. When top-level raising guards in a model hook cover several recognized concerns, each additional concern gets a warning at its guard. Nested guards and conditions joined in one guard are not split.",
             "A check that a datetime has no UTC offset (`.tzinfo is None` or `.utcoffset() is None`) is reported as AwareDatetime advice: in a raising guard of a field or model validator, of a module function passed to AfterValidator or a sibling, or in a non-validator method of a direct BaseModel subclass that tests a field annotated as plain datetime. A method that converts naive values with replace(tzinfo=...) or astimezone is left alone, since assuming a zone for legacy input is a deliberate choice.",
@@ -242,6 +259,24 @@ class NoPydanticValidatorDecorator(ProjectRule):
                 files={"app/dashboard.py": _DASHBOARD_GOOD},
                 focus_path="app/dashboard.py",
                 expected_count=0,
+            ),
+            "members-of-two-collections": RuleExample(
+                scenario="agent-skills",
+                title="Each task must hold every skill's wording once, which no field type can state",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/agents.py": _RELATION_GOOD},
+                focus_path="app/agents.py",
+                expected_count=0,
+                public=True,
+            ),
+            "members-of-one-collection": RuleExample(
+                scenario="agent-skills",
+                title="A rule about one collection belongs in the type of its members",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/agents.py": _RELATION_BAD},
+                focus_path="app/agents.py",
+                expected_count=1,
+                public=True,
             ),
             "offset-guard-alias": RuleExample(
                 title="A named alias hand-checks that a start time carries a UTC offset",
@@ -320,6 +355,8 @@ def _diagnosed_hook(
     if not active:
         return
     finding = _hook_advice(function, decorators[0][1], bodies, context)
+    if finding.message is _CROSS_FIELD and not finding.supplemental and only_judges_members_together(function):
+        return
     for decorator in active:
         yield decorator, finding.message, Severity.ERROR
     yield from finding.supplemental

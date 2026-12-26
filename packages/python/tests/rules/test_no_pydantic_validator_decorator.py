@@ -481,3 +481,58 @@ def test_offset_hook_advice_names_aware_datetime(hook: str) -> None:
 )
 def test_offset_negatives_stay_silent(source: str) -> None:
     assert NoPydanticValidatorDecorator().check(Path("app/models.py"), source) == []
+
+
+def _relation_hook(body: str) -> str:
+    return (
+        "from pydantic import BaseModel, model_validator\n"
+        "class Agent(BaseModel):\n    @model_validator(mode='after')\n    def check(self):\n"
+        + "".join(f"        {line}\n" for line in body.splitlines())
+        + "        return self\n"
+    )
+
+
+_PREDICATE = "for skill in self.skills:\n    if any(task.count(skill.wording) != 1 for task in self.tasks):\n        raise ValueError"
+_NAMES = "names = {tool.name for tool in self.tools}\n"
+_RELATIONS = {
+    "occurrences of nested members": "for skill in self.skills:\n    for wording in skill.rewrites:\n        if any(task.count(wording) != 1 for task in self.instructions.task.values()):\n            raise ValueError",
+    "nested loops": "for skill in self.skills:\n    for language, task in self.tasks.items():\n        for wording in skill.rewrites_for(language):\n            if task.count(wording) != 1:\n                raise ValueError",
+    "function": "for skill in self.skills:\n    for task in self.tasks:\n        if skill.active and collide(task, skill):\n            raise ValueError",
+    "whole view": "pairs = [(skill, wording) for skill in self.skills for wording in skill.rewrites]\nfor (skill, wording), (other, second) in combinations(pairs, 2):\n    if together(skill, other) and collide(self.tasks.values(), wording, second):\n        raise ValueError",
+}
+_OTHER_GUARDS = {
+    "constant member": "if 'voice' in self.channels and any(tool.app for tool in self.tools):\n    raise ValueError",
+    "scalar field": "if any(tool.wait > self.limit for tool in self.tools):\n    raise ValueError",
+    "scalar argument": "if any(accepts(tool, self.limit) for tool in self.tools):\n    raise ValueError",
+    "two members of one collection": "for tool, other in combinations(self.tools, 2):\n    if collide(tool, other):\n        raise ValueError",
+    "lengths": "if len(self.tools) != len(self.routes):\n    raise ValueError",
+    "subset": "if not set(self.required) <= set(self.properties):\n    raise ValueError",
+    "subset of names": f"{_NAMES}for name in self.enabled:\n    if name not in names:\n        raise ValueError",
+    "subset by method": f"{_NAMES}if not set(self.enabled).issubset(names):\n    raise ValueError",
+    "subset by count": "names = [tool.name for tool in self.tools]\nfor name in self.enabled:\n    if names.count(name) == 0:\n        raise ValueError",
+    "subset by helper": f"{_NAMES}if missing(set(self.enabled), names):\n    raise ValueError",
+    "subset by helper in a loop": f"{_NAMES}for name in self.enabled:\n    if is_unknown(name, names):\n        raise ValueError",
+    "set method of a member": "for route in self.routes:\n    for tool in self.tools:\n        if route.needs.difference(tool.provides):\n            raise ValueError",
+    "no occurrence": "for profile in self.profiles:\n    for tool in self.tools:\n        if profile.tools.count(tool.name) == 0:\n            raise ValueError",
+    "lookup": "tools = {tool.name: tool for tool in self.tools}\nfor route in self.routes:\n    if tools.get(route.tool) == None:\n        raise ValueError",
+    "equal keys": "if {t.id for t in self.tools} != {r.id for r in self.routes}:\n    raise ValueError",
+    "both differences": f"{_NAMES}used = {{r.tool for r in self.routes}}\nif names - used or used - names:\n    raise ValueError",
+    "side list": "for tool in self.tools:\n    if tool.name in self.required and not tool.enabled:\n        raise ValueError",
+    "parallel collections": "if any(differ(a, b) for a, b in zip(self.tools, self.routes)):\n    raise ValueError",
+    "type test": "for tool in self.tools:\n    for route in self.routes:\n        if isinstance(tool, type(route)):\n            raise ValueError",
+    "listed fields": "for control in (self.link, self.button):\n    if clash(control, self.id):\n        raise ValueError",
+    "range": "for index in range(self.count):\n    if any(clash(index, tool) for tool in self.tools):\n        raise ValueError",
+    "alternative": "for skill in self.skills:\n    for task in self.tasks:\n        if collide(task, skill) or skill.blank:\n            raise ValueError",
+    "second guard": f"{_PREDICATE}\nif self.mode == self.other:\n    raise ValueError",
+    "else": f"{_PREDICATE}\n    else:\n        raise TypeError",
+    "delegated": f"{_PREDICATE}\nself.check_mode()",
+    "rewrites": f"{_PREDICATE}\nself.tools = ()",
+}
+
+
+def test_only_predicates_over_two_collections_stay_silent(subtests: pytest.Subtests) -> None:
+    for expected, table in enumerate((_RELATIONS, _OTHER_GUARDS)):
+        for name, body in table.items():
+            with subtests.test(name):
+                findings = NoPydanticValidatorDecorator().check(Path("app/models.py"), _relation_hook(body))
+                assert [finding.severity for finding in findings] == [Severity.ERROR] * expected
