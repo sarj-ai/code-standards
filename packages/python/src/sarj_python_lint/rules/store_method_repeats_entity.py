@@ -79,7 +79,8 @@ class StoreMethodRepeatsEntity(Rule):
                 "A finding needs the words right after the leading verb to be that entity, optionally followed by a "
                 "qualifier starting with a preposition (`for`, `by`, `with`, ...). A different noun "
                 "(`list_refunds_for_line`) or an adjective before the entity (`count_unpaid_invoices`) is not "
-                "reported. `set_`, `is_` and `has_` methods are skipped because their noun usually names a state."
+                "reported. `set_`, `is_` and `has_` methods are skipped because their noun usually names a state, and so are "
+                "methods that start with a preposition (`for_call`), where dropping the entity would leave no name."
             ),
             (
                 "A method named after the type it returns (`open_run` returning `OpenRun`) is not reported: its first "
@@ -88,7 +89,13 @@ class StoreMethodRepeatsEntity(Rule):
             (
                 "Renaming changes callers across the project, so `--fix` never does it. "
                 "`sarj-python-lint rename-store-methods ROOT` plans the renames that the complete Python tree proves "
-                "unambiguous and lists the rest with a reason; add `--write` to apply them."
+                "unambiguous and lists the rest with a reason; add `--write` to apply them, and `--method OLD=NEW` to pick a "
+                "name that other classes already use."
+            ),
+            (
+                "A bare `get`, `create`, `insert`, `upsert`, `update` or `delete` is also checked by SARJ556, which asks "
+                "for the matching `_many` method. Where the store has no bulk form, a qualifier such as `get_by_id` "
+                "satisfies both rules."
             ),
         ),
         examples={
@@ -169,7 +176,7 @@ def _plural_forms(word: str) -> Iterator[str]:
 
 def _renamed(name: str, spellings: frozenset[str]) -> str | None:
     verb, *rest = name.split("_")
-    if not verb or not rest or verb in _STATE_VERBS:
+    if not verb or not rest or verb in _STATE_VERBS | _QUALIFIERS:
         return None
     for end in range(len(rest), 0, -1):
         qualifier = rest[end:]

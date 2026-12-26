@@ -64,9 +64,8 @@ def test_line_breaks_and_form_feeds_do_not_move_an_edit() -> None:
     assert plan.sources[Path("app/router.py")] == router.replace("store.settle_order", "store.settle")
 
 
-@pytest.mark.parametrize(
-    "extra",
-    [
+def test_keeps_a_name_used_as_anything_but_a_method(subtests: pytest.Subtests) -> None:
+    for extra in [
         "NAME = 'settle_order'\n",
         "PATCH = 'app.store.OrderStore.settle_order'\n",
         "def go(name: str) -> str:\n    return f'{name}.settle_order()'\n",
@@ -87,12 +86,11 @@ def test_line_breaks_and_form_feeds_do_not_move_an_edit() -> None:
         "from app.jobs import settle_order\n",
         "class Fake:\n    if True:\n        def settle_order(self) -> None: ...\n",
         "class Fake:\n    def go(self) -> None:\n        global settle_order\n",
-    ],
-)
-def test_keeps_a_name_used_as_anything_but_a_method(extra: str) -> None:
-    outcome = _plan(extra)
-    assert outcome.renames == ()
-    assert outcome.reasons[0].startswith("it is also used as something other than a method")
+    ]:
+        with subtests.test(extra=extra):
+            outcome = _plan(extra)
+            assert outcome.renames == ()
+            assert outcome.reasons[0].startswith("it is also used as something other than a method")
 
 
 @pytest.mark.parametrize(
@@ -109,9 +107,8 @@ def test_keeps_a_name_whose_replacement_is_already_in_the_tree(extra: str) -> No
     assert _plan(extra) == _Outcome((), ("`settle` already appears in the tree",))
 
 
-@pytest.mark.parametrize(
-    ("extra", "reason"),
-    [
+def test_keeps_a_name_the_tree_does_not_prove(subtests: pytest.Subtests) -> None:
+    for extra, reason in [
         ("class Ledger:\n    def settle_order(self) -> None: ...\n", "unrelated classes also define it"),
         (
             "import sdk\nclass Row(sdk.Base):\n    def go(self) -> None:\n        self.settle_order()\n",
@@ -150,17 +147,15 @@ def test_keeps_a_name_whose_replacement_is_already_in_the_tree(extra: str) -> No
             "from sdk.stores import OrderStore\nclass Fake(OrderStore):\n    def settle_order(self) -> None: ...\n",
             "`Fake` has a base class",
         ),
-    ],
-)
-def test_keeps_a_name_the_tree_does_not_prove(extra: str, reason: str) -> None:
-    outcome = _plan(extra)
-    assert outcome.renames == ()
-    assert outcome.reasons[0].startswith(reason)
+    ]:
+        with subtests.test(extra=extra, reason=reason):
+            outcome = _plan(extra)
+            assert outcome.renames == ()
+            assert outcome.reasons[0].startswith(reason)
 
 
-@pytest.mark.parametrize(
-    "extra",
-    [
+def test_keeps_a_name_called_on_anything_not_shown_to_be_an_owner(subtests: pytest.Subtests) -> None:
+    for extra in [
         "import app.jobs\napp.jobs.settle_order()\n",
         "from app import jobs\njobs.settle_order()\n",
         "def go(client) -> None:\n    client.settle_order()\n",
@@ -194,17 +189,15 @@ def test_keeps_a_name_the_tree_does_not_prove(extra: str, reason: str) -> None:
         "import sdk\nclass Client(sdk.Client): ...\ndef go(client: Client) -> None:\n    client.settle_order()\n",
         "from app.store import OrderStore\nfrom sdk import Client\ndef go(store: OrderStore) -> None: ...\ndef stop(store: Client) -> None:\n    store.settle_order()\n",
         "from app.store import OrderStore\nfrom sdk import Client\ndef go(store: OrderStore) -> None:\n    client = store or Client()\n    client.settle_order()\n",
-    ],
-)
-def test_keeps_a_name_called_on_anything_not_shown_to_be_an_owner(extra: str) -> None:
-    outcome = _plan(extra)
-    assert outcome.renames == ()
-    assert outcome.reasons[0].startswith("nothing shows that `")
+    ]:
+        with subtests.test(extra=extra):
+            outcome = _plan(extra)
+            assert outcome.renames == ()
+            assert outcome.reasons[0].startswith("nothing shows that `")
 
 
-@pytest.mark.parametrize(
-    ("owner", "caller"),
-    [
+def test_keeps_a_name_reached_through_a_library_object_from_another_file(subtests: pytest.Subtests) -> None:
+    for owner, caller in [
         (
             "from sdk import Api\ndef get_api() -> Api: ...\n",
             "from app.extra_0 import get_api\nget_api().store.settle_order()\n",
@@ -228,12 +221,11 @@ def test_keeps_a_name_called_on_anything_not_shown_to_be_an_owner(extra: str) ->
             "from app.store import OrderStore\ndef go(store: OrderStore) -> None:\n    store.settle_order()\n",
             "from sdk import Api\nclass Jobs:\n    def __init__(self) -> None:\n        self._api = Api()\n    def go(self) -> None:\n        self._api.store.settle_order()\n",
         ),
-    ],
-)
-def test_keeps_a_name_reached_through_a_library_object_from_another_file(owner: str, caller: str) -> None:
-    outcome = _plan(owner, caller)
-    assert outcome.renames == ()
-    assert outcome.reasons[0].startswith("nothing shows that `")
+    ]:
+        with subtests.test(owner=owner, caller=caller):
+            outcome = _plan(owner, caller)
+            assert outcome.renames == ()
+            assert outcome.reasons[0].startswith("nothing shows that `")
 
 
 def test_a_file_named_like_a_library_is_not_that_library() -> None:
@@ -257,9 +249,8 @@ def test_keeps_a_name_when_another_file_ties_the_receiver_to_a_library(client: s
     assert _plan(base, report).reasons == ("nothing shows that `self.store` in app/extra_1.py is one of its owners",)
 
 
-@pytest.mark.parametrize(
-    "extra",
-    [
+def test_follows_a_call_back_to_its_owner(subtests: pytest.Subtests) -> None:
+    for extra in [
         "from app.store import OrderStore as Base\ndef go(store: 'Base | None') -> None:\n    store.settle_order()\n",
         "from unittest import mock\nfrom app import store\norders = mock.AsyncMock(spec=store.OrderStore)\norders.settle_order()\n",
         "from collections.abc import Sequence\nfrom typing import Optional\nfrom app import store\ndef go(orders: Sequence[Optional[store.OrderStore]]) -> None:\n    orders[0].settle_order()\n",
@@ -274,15 +265,13 @@ def test_keeps_a_name_when_another_file_ties_the_receiver_to_a_library(client: s
         "from typing import cast\nfrom app.store import OrderStore\ndef go(item: object) -> None:\n    cast('OrderStore', item).settle_order()\n",
         "def go(deps) -> None:\n    deps.store.settle_order()\n",
         "from app.store import OrderStore\ndef go(stores: dict[str, OrderStore]) -> None:\n    stores['a'].settle_order()\n",
-    ],
-)
-def test_follows_a_call_back_to_its_owner(extra: str) -> None:
-    assert _plan(extra).renames == ("settle_order",)
+    ]:
+        with subtests.test(extra=extra):
+            assert _plan(extra).renames == ("settle_order",)
 
 
-@pytest.mark.parametrize(
-    ("store", "reason"),
-    [
+def test_keeps_a_name_with_no_safe_replacement(subtests: pytest.Subtests) -> None:
+    for store, reason in [
         (
             "class OrderStore:\n    def get_order(self) -> None: ...\n    close = get_order\n",
             "it is also used as something other than a method",
@@ -317,7 +306,6 @@ def test_follows_a_call_back_to_its_owner(extra: str) -> None:
         ),
         ("class HookStore:\n    def register_hook(self) -> None: ...\n", "`register` is a Python name"),
         ("class OrderStore:\n    def list_orders(self) -> None: ...\n", "`list` is a Python name"),
-        ("class OrderStore:\n    def for_order(self) -> None: ...\n", "`for` is a Python name"),
         (
             "class OrderStore:\n    def get_order(self) -> None: ...\n    def get_orders(self) -> None: ...\n",
             "`get_orders` would also become `get`",
@@ -326,12 +314,49 @@ def test_follows_a_call_back_to_its_owner(extra: str) -> None:
             "class OrderStore:\n    def get_order(self) -> None: ...\nclass NoteStore:\n    def get_note(self) -> None: ...\n",
             "`get_order` would also become `get`",
         ),
-    ],
-)
-def test_keeps_a_name_with_no_safe_replacement(store: str, reason: str) -> None:
-    outcome = _plan(store=store)
-    assert outcome.renames == ()
-    assert outcome.reasons[0].startswith(reason)
+    ]:
+        with subtests.test(store=store, reason=reason):
+            outcome = _plan(store=store)
+            assert outcome.renames == ()
+            assert outcome.reasons[0].startswith(reason)
+
+
+_ORDERS = """from app.store import OrderStore
+class CountedOrderStore(OrderStore):
+    count: int
+    def drop_order(self) -> None: ...
+def go(store: CountedOrderStore) -> None:
+    store.drop_order()
+"""
+
+
+def test_a_chosen_name_may_be_used_elsewhere_but_not_on_the_store(subtests: pytest.Subtests) -> None:
+    sources = {
+        Path("app/store.py"): _STORE,
+        Path("app/caller.py"): _CALLER,
+        Path("app/orders.py"): _ORDERS,
+        Path("app/other.py"): "class Door:\n    def close(self) -> None: ...\n",
+    }
+    for chosen, renamed in [
+        ({"settle_order": "close"}, ["settle_order"]),
+        ({"settle_order": "list"}, ["settle_order"]),
+        ({"settle_order": "close", "drop_order": "discard"}, ["drop_order", "settle_order"]),
+        ({"settle_order": "close", "drop_order": "close"}, []),
+        ({"settle_order": "count"}, []),
+        ({"settle_order": "drop_order"}, []),
+        ({"settle_order": "drop_order", "drop_order": "discard"}, []),
+        ({"settle_order": "close_order"}, []),
+    ]:
+        with subtests.test(chosen=chosen):
+            plan = plan_renames(sources, chosen=chosen)
+            assert [item.old for item in plan.renames] == renamed
+            assert not any(old in source for source in {**sources, **plan.sources}.values() for old in renamed)
+
+
+def test_an_unchosen_rename_does_not_take_a_chosen_name() -> None:
+    sources = {Path("app/store.py"): _STORE, Path("app/caller.py"): _CALLER, Path("app/orders.py"): _ORDERS}
+    plan = plan_renames(sources, methods=["settle_order"], chosen={"drop_order": "settle"})
+    assert [item.old for item in plan.renames] == ["drop_order"]
 
 
 def test_command_writes_only_when_asked(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
@@ -354,6 +379,7 @@ def test_command_rejects_an_empty_tree_an_unreported_name_and_unreadable_source(
     assert main(["rename-store-methods", str(tmp_path)]) == 2
     (tmp_path / "store.py").write_text(_STORE, encoding="utf-8")
     assert main(["rename-store-methods", str(tmp_path), "--method", "close"]) == 2
+    assert main(["rename-store-methods", str(tmp_path), "--method", "settle_order="]) == 2
     (tmp_path / "broken.py").write_text("def (", encoding="utf-8")
     assert main(["rename-store-methods", str(tmp_path), "--write"]) == 2
     assert (tmp_path / "store.py").read_text(encoding="utf-8") == _STORE
