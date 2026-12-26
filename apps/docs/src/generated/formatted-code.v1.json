@@ -39174,7 +39174,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-precise-object-contract": {
-      "sourceSha256": "c3731850a139385585942f42e7f9793128fee6c4a9c78b978a3663a25ce55a04",
+      "sourceSha256": "6f0176d8da9b14e4f8590e391a192cb1086d7053a4f58d4e9ef8b6c13ccbba3f",
       "examples": [
         {
           "expectedCount": 0,

@@ -31,6 +31,7 @@ if TYPE_CHECKING:
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._local_source import LocalSourceFacts
+    from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
 
 type _Function = ast.FunctionDef | ast.AsyncFunctionDef
@@ -42,6 +43,7 @@ _TYPE_TARGETS = frozenset(
 )
 _CONTAINERS = frozenset({"dict", "list", "set", "frozenset", "tuple"})
 _MAPPINGS = frozenset({"collections.abc.Mapping", "typing.Mapping", "typing_extensions.Mapping"})
+_ITERABLES = frozenset({"collections.abc.Iterable", "typing.Iterable"})
 _PARSERS = frozenset(
     {
         "ast.literal_eval",
@@ -249,10 +251,31 @@ class OpaqueContractFacts:
         if resolved is None or not isinstance(resolved.expression, ast.Subscript):
             return False
         node = resolved.expression
-        return self.facts.qualified(node.value, resolved.at) in {
-            "collections.abc.Iterable",
-            "typing.Iterable",
-        } and _unknown_slot(node.slice, self.facts, resolved.at)
+        return self.facts.qualified(node.value, resolved.at) in _ITERABLES and _unknown_slot(
+            node.slice, self.facts, resolved.at
+        )
+
+    def accepts_iterable_rows(self, call: ast.Call) -> bool:
+        if (source := self._source(call.func)) is None:
+            return False
+        owner, function = source
+        positional = (*function.args.posonlyargs, *function.args.args)
+        if (
+            not positional
+            or (annotation := positional[0].annotation) is None
+            or (resolved := owner.facts.resolve_annotation(annotation)) is None
+        ):
+            return False
+        match resolved.expression:
+            case ast.Subscript(value=outer, slice=ast.Subscript(value=inner, slice=item)):
+                return (
+                    owner.facts.qualified(outer, resolved.at) in _ITERABLES
+                    and owner.facts.qualified(inner, resolved.at) in _ITERABLES
+                    and builtin_object(item, owner.facts, resolved.at)
+                    and _iterates_rows(owner, positional[0])
+                )
+            case _:
+                return False
 
     def _parameter_iterations(self, parameter: ast.arg, function: _Function) -> list[ast.For] | None:
         loops: list[ast.For] = []
@@ -912,9 +935,13 @@ class OpaqueContractFacts:
 
     def _imported_source(self, qualified: str) -> tuple[OpaqueContractFacts, ast.FunctionDef] | None:
         module, _, name = qualified.rpartition(".")
+        owner = self.source_module(module)
+        return owner.export(name) if owner is not None else None
+
+    def source_module(self, module: str) -> OpaqueContractFacts | None:
         path = self.local_source.resolve_module(self.context.path, module, 0, facts=self.context.session.first_party)
         if path is not None and (owner := self.modules.get(path.resolve())) is not None:
-            return owner.export(name)
+            return owner
         if len(self.modules) >= _MAX_GUARDS:
             return None
         loaded = self.local_source.read_module(path) if path is not None else None
@@ -922,15 +949,13 @@ class OpaqueContractFacts:
             return None
         from sarj_python_lint._file_context import PythonFileContext  # ruff: ignore[import-outside-top-level] -- source loading runs after AnalysisSession initialization.
 
-        context = PythonFileContext(loaded.path, loaded.source, self.context.session)
-        owner = OpaqueContractFacts(
-            context,
+        return OpaqueContractFacts(
+            (context := PythonFileContext(loaded.path, loaded.source, self.context.session)),
             MappingShapeFacts(context),
             local_source=self.local_source,
             modules=self.modules,
             budget=self.budget,
         )
-        return owner.export(name)
 
     def export(self, name: str) -> tuple[OpaqueContractFacts, ast.FunctionDef] | None:
         bindings = self.facts.provenance.bindings.get(self.context.tree, {}).get(name, ())
@@ -1089,10 +1114,10 @@ class OpaqueContractFacts:
         return refinement is not None and _unchecked_target(refinement)
 
     def _delegated_raw(self, call: ast.Call, checked: frozenset[ast.arg]) -> set[ast.arg]:
-        if not any(self.parameter(value) in checked for value in (*call.args, *(item.value for item in call.keywords))):
-            return set()
-        source = self._source(call.func)
-        if source is None:
+        if (
+            not any(self.parameter(value) in checked for value in (*call.args, *(item.value for item in call.keywords)))
+            or (source := self._source(call.func)) is None
+        ):
             return set()
         owner, target = source
         positional = (*target.args.posonlyargs, *target.args.args)
@@ -1490,3 +1515,87 @@ def _fallback(node: ast.expr | None, context: PythonFileContext) -> bool:
         case _:
             pass
     return False
+
+
+def all_binding_reads(name: str, binding: ast.AST, provenance: ResourceProvenance) -> list[ast.Name]:
+    seen: set[int] = set()
+    reads: list[ast.Name] = []
+    for read in provenance.binding_reads(name, binding):
+        if id(read) not in seen:
+            seen.add(id(read))
+            reads.append(read)
+    for read in provenance.reads.get(name, ()):
+        if id(read) not in seen and _may_read_binding(read, binding, provenance):
+            seen.add(id(read))
+            reads.append(read)
+    return reads
+
+
+def _may_read_binding(read: ast.Name, binding: ast.AST, provenance: ResourceProvenance) -> bool:
+    name = read.id
+    if provenance.runtime_binding(name, read) is binding:
+        return True
+    scope = provenance.scope(read)
+    while isinstance(scope, ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp | ast.Lambda):
+        if not (
+            isinstance(scope, ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp)
+            and _in_first_iter(read, scope, provenance)
+        ) and name in provenance.bindings.get(scope, {}):
+            return False
+        scope = provenance.scope(scope)
+    while scope is not None:
+        if not isinstance(scope, ast.ClassDef) and (nodes := provenance.bindings.get(scope, {}).get(name)):
+            return binding in nodes
+        scope = provenance.scope(scope)
+    return False
+
+
+def _in_first_iter(
+    node: ast.AST,
+    comprehension: ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp,
+    provenance: ResourceProvenance,
+) -> bool:
+    if not comprehension.generators:
+        return False
+    first_iter = comprehension.generators[0].iter
+    current: ast.AST | None = node
+    while current is not None and current is not comprehension:
+        if current is first_iter:
+            return True
+        current = provenance.parents.get(current)
+    return False
+
+
+def _iterates_rows(owner: OpaqueContractFacts, parameter: ast.arg) -> bool:
+    provenance = owner.facts.provenance
+    if parameter.arg in provenance.external_bindings or _has_aug_assign(parameter.arg, parameter, provenance):
+        return False
+    reads = all_binding_reads(parameter.arg, parameter, provenance)
+    for read in reads:
+        loop = owner.context.parents.get(read)
+        if (
+            not (
+                isinstance(loop, ast.For | ast.comprehension)
+                and loop.iter is read
+                and isinstance(loop.target, ast.Name)
+            )
+            or loop.target.id in provenance.external_bindings
+            or _has_aug_assign(loop.target.id, loop.target, provenance)
+        ):
+            return False
+        rows = all_binding_reads(loop.target.id, loop.target, provenance)
+        if not rows:
+            return False
+        for row in rows:
+            inner = owner.context.parents.get(row)
+            if not isinstance(inner, ast.For | ast.comprehension) or inner.iter is not row:
+                return False
+    return bool(reads)
+
+
+def _has_aug_assign(name: str, binding: ast.AST, provenance: ResourceProvenance) -> bool:
+    scope = provenance.scope(binding)
+    return any(
+        isinstance(provenance.parents.get(node), ast.AugAssign)
+        for node in provenance.bindings.get(scope, {}).get(name, ())
+    )
