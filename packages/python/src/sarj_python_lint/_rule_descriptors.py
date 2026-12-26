@@ -78,6 +78,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-assert-all-of-possibly-empty"),
+        module="sarj_python_lint.rules.no_assert_all_of_possibly_empty",
+        class_name="NoAssertAllOfPossiblyEmpty",
+        code="SARJ817",
+        description="Compare the set of values in a test instead of asserting `all(...)` on what may be empty.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-trailing-bare-return"),
         module="sarj_python_lint.rules.no_trailing_bare_return",
         class_name="NoTrailingBareReturn",

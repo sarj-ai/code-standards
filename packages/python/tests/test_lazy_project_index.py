@@ -42,10 +42,10 @@ def test_project_index_build_and_snapshot_parse_units_lazily(tmp_path: Path) -> 
     loaded = {selected: selected.read_text(encoding="utf-8")}
     project = ProjectIndexSet.build([selected], loaded)
 
-    assert all(unit.parsed_tree_if_loaded() is None for unit in project.source_units)
+    assert {unit.parsed_tree_if_loaded() for unit in project.source_units} == {None}
 
     restored = ProjectIndexSet.from_source_snapshot(project.source_snapshot())
-    assert all(unit.parsed_tree_if_loaded() is None for unit in restored.source_units)
+    assert {unit.parsed_tree_if_loaded() for unit in restored.source_units} == {None}
 
     service_unit = project.unit(selected)
     assert service_unit is not None

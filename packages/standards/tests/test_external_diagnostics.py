@@ -552,7 +552,7 @@ def test_mobile_analyzers_use_manifest_destinations_and_pinned_mintfile(tmp_path
 
     reports = _analyze([swift, kotlin], tmp_path, runner, "swiftformat", "swiftlint", "ktlint", "detekt")
 
-    assert all(report.completion is Completion.COMPLETE for report in reports)
+    assert {report.completion for report in reports} == {Completion.COMPLETE}
     _assert_swift_commands(seen, mintfile, swift_config, format_config)
     assert any(f"--editorconfig={editorconfig}" in command for command in seen if command[0] == "ktlint")
     assert all("--log-level=none" in command for command in seen if command[0] == "ktlint")
@@ -634,7 +634,7 @@ def test_mobile_analyzers_ignore_same_language_files_outside_manifest_destinatio
         "mobile-security",
     )
 
-    assert all(report.completion is Completion.COMPLETE for report in reports)
+    assert {report.completion for report in reports} == {Completion.COMPLETE}
     flattened = {argument for command in seen for argument in command}
     assert str(included_swift) in flattened
     assert str(included_kotlin) in flattened
@@ -1334,8 +1334,8 @@ def test_signal_terminated_tool_is_an_execution_failure(tmp_path: Path) -> None:
 
     reports = _analyze([source], tmp_path, _always(ProcessOutput(-9, "[]", "")))
 
-    assert all(report.completion is Completion.FAILED for report in reports)
-    assert all(report.issues[0].exit_code == -9 for report in reports)
+    assert {report.completion for report in reports} == {Completion.FAILED}
+    assert {report.issues[0].exit_code for report in reports} == {-9}
 
 
 def test_finding_exit_without_diagnostics_fails_the_external_protocol(tmp_path: Path) -> None:
@@ -1351,8 +1351,8 @@ def test_finding_exit_without_diagnostics_fails_the_external_protocol(tmp_path: 
 
     reports = _analyze([source], tmp_path, empty_finding_exit)
 
-    assert all(report.completion is Completion.FAILED for report in reports)
-    assert all(report.issues[0].kind == "protocol-mismatch" for report in reports)
+    assert {report.completion for report in reports} == {Completion.FAILED}
+    assert {report.issues[0].kind for report in reports} == {"protocol-mismatch"}
 
 
 def test_basedpyright_parser_rejects_unknown_severity(tmp_path: Path) -> None:
@@ -1411,7 +1411,7 @@ def test_malformed_nested_json_becomes_a_bounded_tool_failure(tmp_path: Path) ->
 
     reports = _analyze([source], tmp_path, _always(ProcessOutput(0, "[" * 100_000, "")))
 
-    assert all(report.completion is Completion.FAILED for report in reports)
+    assert {report.completion for report in reports} == {Completion.FAILED}
     assert all(len(report.issues[0].message) <= 1024 for report in reports)
 
 
@@ -1638,7 +1638,7 @@ def test_basedpyright_uses_the_project_environment_for_import_resolution(tmp_pat
 
     reports = _analyze([source], tmp_path, runner)
 
-    assert all(report.completion is Completion.COMPLETE for report in reports)
+    assert {report.completion for report in reports} == {Completion.COMPLETE}
     assert runner.calls[1][0][0] == str(analyzer)
 
 
@@ -1674,7 +1674,7 @@ def test_basedpyright_prefers_a_parent_environment_over_a_nested_package_manifes
 
     reports = _analyze([source], tmp_path, runner)
 
-    assert all(report.completion is Completion.COMPLETE for report in reports)
+    assert {report.completion for report in reports} == {Completion.COMPLETE}
     assert runner.calls[1] == ((str(analyzer), "--outputjson", "--baselinemode=discard", str(source)), project)
 
 
@@ -1735,7 +1735,7 @@ def test_python_tools_use_the_adopted_config_for_files_outside_its_directory(tmp
 
     reports = _analyze([source], tmp_path, runner)
 
-    assert all(report.completion is Completion.COMPLETE for report in reports)
+    assert {report.completion for report in reports} == {Completion.COMPLETE}
     assert runner.calls == [
         (
             (
