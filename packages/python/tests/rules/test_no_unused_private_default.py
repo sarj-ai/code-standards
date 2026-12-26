@@ -264,6 +264,8 @@ def test_an_option_that_only_a_test_sets_is_accepted(tmp_path: Path) -> None:
         ("sleep(min(poll, 1))", 0),
         ("time.sleep(1)", 1),
         ("wait(poll)", 1),
+        ("job.wait(poll)", 1),
+        ("time.sleep(job)", 1),
     ],
 )
 def test_a_parameter_that_sets_a_sleep_is_accepted(tmp_path: Path, statement: str, count: int) -> None:
