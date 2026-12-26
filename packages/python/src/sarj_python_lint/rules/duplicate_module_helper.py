@@ -532,11 +532,8 @@ def _record_structural_anchor(
 
 
 def _unrelated(context: PythonFileContext, project: ProjectIndexSet, other: Path) -> bool:
-    nominal_project, first_party = context.session.nominal_project, context.session.first_party
-    here = _resolved(context.path)
-    return nominal_project.proves_unrelated(here, other, first_party, project) and nominal_project.proves_unrelated(
-        other, here, first_party, project
-    )
+    session = context.session
+    return session.nominal_project.proves_unlinked(_resolved(context.path), other, session.first_party, project)
 
 
 def _grouped(candidates: tuple[_Candidate, ...]) -> Mapping[str, tuple[_Helper, ...]]:
