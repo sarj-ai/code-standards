@@ -29,15 +29,12 @@ class ConstantUses:
         return self._sources is not None and self._is_only_read(name, self._sources)
 
     def may_be_written(self, name: str) -> bool:
-        if self._sources is None:
-            return False
-        reaching = re.compile(rf"\.\s*{re.escape(name)}\b|\bimport\b[^=]*\b{re.escape(name)}\b|\bimport\s*\(?\s*\*")
-        return not self._is_only_read(name, [text for text in self._sources if reaching.search(text)])
+        return self._sources is not None and not self._is_only_read(name, self._sources)
 
     def _is_only_read(self, name: str, sources: Sequence[str]) -> bool:
         word = re.compile(rf"\b{re.escape(name)}\b")
         named = [text for text in sources if word.search(text)]
-        if len(named) > _MOST_PARSED_FILES:
+        if name not in self._names or len(named) > _MOST_PARSED_FILES:
             return False
         trees = [self._parsed(text) for text in named]
         return all(tree is not None and not _needs_a_dict(tree, name) for tree in trees)
@@ -61,8 +58,10 @@ def _needs_a_dict(tree: ast.Module, name: str) -> bool:
     is_visible = not name.startswith("_") or not imported.isdisjoint({name, "*"})
     bare = names if is_visible else frozenset[str]()
     parents = parent_map(tree)
+    renamed = {alias.asname for node in nodes(tree, ast.Import, ast.ImportFrom) for alias in node.names}
+    defined = {node.name for node in nodes(tree, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)}
     return (
-        not imported.isdisjoint(READING_CALLS - {_PROXY})
+        not (imported | renamed | defined).isdisjoint(READING_CALLS - {_PROXY})
         or any(
             unread_names(node, parents, bare, names)
             for node in nodes(tree, ast.Name, ast.Attribute, ast.Global, ast.Nonlocal, ast.ImportFrom)
@@ -73,7 +72,7 @@ def _needs_a_dict(tree: ast.Module, name: str) -> bool:
         )
         or any(
             _declares(node, name) and (name in imported or isinstance(parents.get(node), ast.ClassDef))
-            for node in nodes(tree, ast.AnnAssign)
+            for node in nodes(tree, ast.AnnAssign, ast.FunctionDef)
         )
     )
 
@@ -88,8 +87,12 @@ def _is_a_use(node: ast.Name | ast.Attribute, name: str, bare: frozenset[str]) -
             return False
 
 
-def _declares(node: ast.AnnAssign, name: str) -> bool:
-    return isinstance(node.target, ast.Name) and node.target.id == name
+def _declares(node: ast.AnnAssign | ast.FunctionDef, name: str) -> bool:
+    match node:
+        case ast.FunctionDef(name=declared) | ast.AnnAssign(target=ast.Name(id=declared)):
+            return declared == name
+        case _:
+            return False
 
 
 def _is_plain_read(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:

@@ -46,6 +46,9 @@ _WRITTEN_ELSEWHERE: Mapping[str, str] = {
     "local_name": "from app.table import LABELS\n\n\ndef names() -> bool:\n    table = LABELS\n    return table.keys() == {'a'}\n",
     "largest": "from app.table import LABELS\n\nmax(LABELS, OTHER, key=len)['x'] = 'y'\n",
     "own_filter": "from app.table import LABELS\nfrom tools import filter\n\nfilter(LABELS)\n",
+    "renamed_filter": "from app.table import LABELS\nfrom tools import pick as filter\n\nfilter(LABELS)\n",
+    "local_filter": "from app.table import LABELS\n\n\ndef filter(table: dict[str, str]) -> None: ...\n\n\nfilter(LABELS)\n",
+    "property": "class Table(Protocol):\n    @property\n    def LABELS(self) -> dict[str, str]: ...\n",
     "protocol": "class Table(Protocol):\n    LABELS: dict[str, str]\n",
     "declared_first": "LABELS: dict[str, str]\nfrom app.table import LABELS\n",
     "fallback": "try:\n    from app.table import LABELS\nexcept ImportError:\n    LABELS = {}\n",
@@ -96,6 +99,10 @@ def test_public_constant_stays_without_a_repository_or_when_exported(tmp_path: P
 def test_private_constant_stays_when_another_file_writes_to_it(tmp_path: Path, subtests: pytest.Subtests) -> None:
     others = {
         "imported": ("from app.table import _LABELS\n\n_LABELS['x'] = 'y'\n", False),
+        "comment_in_the_import": (
+            "from app.table import (\n    # key = name\n    _LABELS,\n)\n\n_LABELS['x'] = 'y'\n",
+            False,
+        ),
         "exported_again": ("from app import _LABELS\n\n_LABELS['x'] = 'y'\n", False),
         "broken": ("from app.table import _LABELS\n\n_LABELS[\n", False),
         "module": ("from app import table\n\ntable._LABELS['x'] = 'y'\n", False),
@@ -127,7 +134,9 @@ def test_class_constant_stays_when_a_subclass_elsewhere_declares_it(tmp_path: Pa
             root.mkdir()
             field = f"    {name}: ClassVar[dict[str, str]] = {{'a': 'b'}}\n"
             source = f"from collections.abc import Mapping\nfrom typing import ClassVar\n\n\nclass _Base:\n{field}"
-            path = _checkout(root, source, f"from app.table import _Base\n\n\nclass Child(_Base):\n{field}")
+            path = _checkout(
+                root, source, f"from app.table import _Base\n\nLIMIT = 3\n\n\nclass Child(_Base):\n{field}"
+            )
             assert _fix(path, source) == source
 
 
@@ -155,3 +164,11 @@ def test_undeclared_public_dictionary_follows_the_same_proof(tmp_path: Path, sub
                 root = tmp_path / case
                 root.mkdir()
                 assert _fix(_checkout(root, source, other), source, _IMMUTABLE_RULE) == expected
+
+
+def test_conditional_dictionary_beside_another_one_follows_the_same_proof(tmp_path: Path) -> None:
+    header = "import sys\nfrom collections.abc import Mapping\nfrom typing import Final\n\n"
+    source = f"{header}OTHER = {{'q': 'r'}}\nif sys.argv:\n    LABELS = {{'a': 'b'}}\n"
+    writer = "from app.table import LABELS\n\nLABELS['x'] = 'y'\n"
+    fixed = _fix(_checkout(tmp_path, source, writer), source, _IMMUTABLE_RULE)
+    assert fixed == source.replace("OTHER =", "OTHER: Final[Mapping[str, str]] =")

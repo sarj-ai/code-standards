@@ -274,7 +274,8 @@ class _ConstantFixes:
 
     @cached_property
     def _uses(self) -> ConstantUses:
-        bound = [name for statement in self._tree.body for name, value in _bindings(statement) if _builds_a_dict(value)]
+        statements = _module_statements(self._tree.body)
+        bound = [name for statement in statements for name, value in _bindings(statement) if _builds_a_dict(value)]
         return ConstantUses(self._context, [name for name in bound if _CONSTANT_NAME.fullmatch(name)])
 
     def _written(self, name: str) -> bool:
