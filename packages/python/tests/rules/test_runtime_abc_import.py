@@ -169,6 +169,7 @@ def test_leaves_the_import_when_the_move_is_unclear(tmp_path: Path, subtests: py
         "guard_ends_the_file": f"{_TYPING}\n\n{_COUNT}\n\n{_GUARD}",
         "guard_ends_the_file_without_a_newline": f"{_TYPING}\n\n{_COUNT}\n\n{_GUARD.rstrip()}",
         "runtime_alias": f"from collections.abc import Sequence as Seq\n{_TYPING}\n\n{_GUARD}\n\nX: Seq[int] = ()\n\n\n{_COUNT}",
+        "collection_that_fastapi_rejects": f"{_TYPING}\n\nif TYPE_CHECKING:\n    from collections.abc import Collection\n\n\ndef count(items: set[str]) -> int:\n    return len(items)\n",
         "semicolon": f"{_TYPING}\n\nif TYPE_CHECKING:\n    from collections.abc import Sequence; import re\n\n\n{_COUNT}",
         "backslash": f"{_TYPING}\n\nif TYPE_CHECKING:\n    from collections.abc import \\\n        Sequence\n\n\n{_COUNT}",
         "guard_below_the_function": f"{_TYPING}\nfrom app import x\n\n\n{_COUNT}\n\n{_GUARD}from collections.abc import Mapping\n",

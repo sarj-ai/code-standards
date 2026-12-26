@@ -1090,7 +1090,8 @@ class _AutofixPlanner:
     def _may_move_import(self, target: _FindingTarget, tree: ast.Module) -> bool:
         name = target.candidate.kind.value
         return (
-            is_unshadowed(name, target.function, self._context, tree)
+            target.candidate.kind is not _ReadOnlyType.COLLECTION
+            and is_unshadowed(name, target.function, self._context, tree)
             and self._is_checker_import(name, tree)
             and not self._is_quoted(name)
             and not any(
@@ -1152,7 +1153,7 @@ class _AutofixPlanner:
     ) -> list[_EligibleFix]:
         if all(item.import_edits is not None for item in eligible):
             return list(eligible)
-        moved = {name for item in eligible if self._is_checker_import(name := item.target.candidate.kind.value, tree)}
+        moved = {item.target.candidate.kind.value for item in eligible if item.import_edits is None}
         missing = {item.target.candidate.kind.value for item in eligible if item.import_edits}
         edits = move_to_runtime(moved, missing, self._context, before_line=self._first_owner_line(eligible, tree))
         if edits is None:

@@ -91,16 +91,25 @@ def test_annotations_that_may_be_evaluated_get_a_runtime_import(tmp_path: Path, 
 def test_name_that_a_framework_imports_itself_does_not_stop_evaluation(
     tmp_path: Path, subtests: pytest.Subtests
 ) -> None:
-    for annotation, is_fixed in {
+    for annotation, uses_checker_import in {
         "Sequence[str] | str": False,
         "Sequence": False,
         "Sequence[Any]": False,
         "Sequence[str]": True,
         "Sequence[Job] | str": True,
+        "Literal['a', 'b']": False,
+        "Union[Sequence[str], str]": False,
+        "BaseModel | str": False,
+        "Union[Job, str]": True,
     }.items():
         with subtests.test(annotation):
             body = f"def count(items: list[int], names: {annotation}) -> int:\n    return len(items) + len(names)\n"
-            assert (_FIXED in _fix(tmp_path, body)) is is_fixed
+            header = _HEADER.replace(
+                "    from models",
+                "    from typing import Literal, Union\n\n    from pydantic import BaseModel\n    from models",
+            )
+            fixed = _fix(tmp_path, body, header=header)
+            assert (_FIXED in fixed and _CHECKER_IMPORT in fixed) is uses_checker_import
 
 
 def test_nested_function_that_is_only_called_uses_the_type_checking_import(tmp_path: Path) -> None:
