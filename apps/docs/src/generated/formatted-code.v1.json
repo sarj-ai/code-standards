@@ -15828,7 +15828,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-coded-error-result": {
-      "sourceSha256": "8ec19e55fd1b72ece59e687fbcee8201b464265b70cc22581dec4dbe207e3554",
+      "sourceSha256": "542ffae3e2be4c81eaf8adfabae398cac69cfa0df82eb7cfbfec26b468ab844e",
       "examples": [
         {
           "expectedCount": 0,

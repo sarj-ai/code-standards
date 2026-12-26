@@ -773,12 +773,37 @@ function callbackResult(node: Node): boolean {
 }
 
 function declaresContract(node: Node, names: readonly string[]): boolean {
-  const alias = parentOf(node);
-  return (
-    alias?.type === "TSTypeAliasDeclaration" &&
-    alias.typeAnnotation === node &&
-    names.includes(alias.id.name)
-  );
+  if (names.length === 0) return false;
+  let child: Node = node;
+  for (
+    let parent = parentOf(node);
+    parent !== null;
+    parent = parentOf(parent)
+  ) {
+    if (parent.type === "TSTypeAliasDeclaration")
+      return parent.typeAnnotation === child && names.includes(parent.id.name);
+    if (
+      parent.type === "TSParenthesizedType" &&
+      parent.typeAnnotation === child
+    ) {
+      child = parent;
+      continue;
+    }
+    if (
+      parent.type === "TSTypeParameterInstantiation" &&
+      parent.params.length === 1 &&
+      parent.params[0] === child
+    ) {
+      const ref = parentOf(parent);
+      if (ref?.type === "TSTypeReference" && ref.typeArguments === parent) {
+        child = ref;
+        parent = ref;
+        continue;
+      }
+    }
+    return false;
+  }
+  return false;
 }
 
 export default defineRule({
