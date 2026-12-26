@@ -504,6 +504,7 @@
       "no-environment-conditional",
       "no-escaped-json",
       "no-hardcoded-deployment-location",
+      "no-ignored-cloud-run-revision",
       "no-ignored-declared-attribute",
       "no-ignored-rendered-file",
       "no-increase-over-log-metric",
@@ -1469,7 +1470,8 @@
       "SARJ282",
       "SARJ283",
       "SARJ284",
-      "SARJ285"
+      "SARJ285",
+      "SARJ286"
     ],
     "text": [
       "SARJ300",

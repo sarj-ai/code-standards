@@ -147,6 +147,14 @@
       "outcome": "Retain SARJ219 at ERROR under the explicit deployment-input policy. Resolve complete-module aliases and structured templates in native HCL and Terraform JSON, with curated placement, networking, DNS and deployment-identifier contexts. Preserve explicit composition roots, tfvars, backend restrictions, provider/protocol constants, module sources, examples and schema data; require intentional documented reusable defaults. Prefer existing resources, discovery or inputs over duplicate variables or constant-local evasion. No literal-to-binding autofix establishes equivalence for every supported input; unknown provider contexts and functions remain documented limits."
     },
     {
+      "task": "rule-audit/iac/no-ignored-cloud-run-revision",
+      "family": "iac",
+      "ruleId": "no-ignored-cloud-run-revision",
+      "state": "pending",
+      "evidence": "Seeded from two prior consumer apply failures where ignoring template[0].revision caused Cloud Run to reject template updates with 409 AlreadyExists; SARJ286 reports all 4 pre-fix resources across both historical revisions and 0 after their fixes. Across 789 Terraform files in three consumer heads, SARJ286 reports 4 resources (1, 0, and 3), all inspected (isolated corpus scan: 6.4s warm across 789 files, 0 errors): 3 are unintentional leftovers beside auto-named deployers and 1 is a documented exception beside an explicit --revision-suffix deployer that acknowledges the 409 tradeoff. Labeled positives cover bracket, legacy dotted, string-key, multiline, override, and Terraform JSON forms; labeled near misses cover other ignored template fields, ignore_changes = all, whole template and template[0] entries, revision prefix and child paths, labels named revision, string or non-zero indexes, commented entries, heredocs, Cloud Run v2 jobs, Cloud Run v1 services, data sources, tfvars, invalid JSON entries, and malformed HCL.",
+      "outcome": "Introduce SARJ286 at WARNING without autofix: removing template[0].revision changes plan behavior after external deployments and requires reviewing delivery workflows before promoting to error."
+    },
+    {
       "task": "rule-audit/iac/no-ignored-declared-attribute",
       "family": "iac",
       "ruleId": "no-ignored-declared-attribute",

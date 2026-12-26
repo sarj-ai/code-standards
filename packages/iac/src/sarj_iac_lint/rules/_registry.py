@@ -19,6 +19,7 @@ from sarj_iac_lint.rules.no_duplicate_deployment_literal import NoDuplicateDeplo
 from sarj_iac_lint.rules.no_environment_conditional import NoEnvironmentConditional
 from sarj_iac_lint.rules.no_escaped_json import NoEscapedJson
 from sarj_iac_lint.rules.no_hardcoded_deployment_location import NoHardcodedDeploymentLocation
+from sarj_iac_lint.rules.no_ignored_cloud_run_revision import NoIgnoredCloudRunRevision
 from sarj_iac_lint.rules.no_ignored_declared_attribute import NoIgnoredDeclaredAttribute
 from sarj_iac_lint.rules.no_ignored_rendered_file import NoIgnoredRenderedFile
 from sarj_iac_lint.rules.no_increase_over_log_metric import NoIncreaseOverLogMetric
@@ -105,6 +106,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PreferTerraformData.id: PreferTerraformData,
         RequireBoundedTerraformVersion.id: RequireBoundedTerraformVersion,
         NoAuthoritativeIam.id: NoAuthoritativeIam,
+        NoIgnoredCloudRunRevision.id: NoIgnoredCloudRunRevision,
         NoIgnoredDeclaredAttribute.id: NoIgnoredDeclaredAttribute,
         NoLiteralKeyOptionBag.id: NoLiteralKeyOptionBag,
         PreferWriteOnlyKubernetesSecret.id: PreferWriteOnlyKubernetesSecret,
