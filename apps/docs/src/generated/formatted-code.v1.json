@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "2d5ece7d31103a2edb55a4448b16d1eae41f7bd9a33aff1533b78a1d959696de",
+  "cliSha256": "b456182f70feced84c0bb99c973ce30732704221d4fc336c296457166a02cd18",
   "formatterVersions": {
     "prettier": "3.10.3",
     "prettierPluginSh": "0.20.2",
@@ -7650,6 +7650,42 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"max\": {\n      \"description\": \"Maximum number of statements allowed in one try body.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-filler-toast": {
+      "sourceSha256": "092561fe7bc33452aa7b8f52980b5a259b6b64b4430ebf5ac5328351c4449046",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "delete-variable.ts",
+              "source": "import { toast } from \"sonner\";\n\nexport function report(error: string | null) {\n  if (error === null) toast(\"Variable deleted\");\n  else toast.error(\"Could not delete the variable\", { description: error });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "delete-variable.ts",
+          "id": "accepts-fact-as-title",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The title says what happened"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "delete-variable.ts",
+              "source": "import { toast } from \"sonner\";\n\nexport function report() {\n  toast(\"Success\", { description: \"Variable deleted successfully\" });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "delete-variable.ts",
+          "id": "rejects-status-title",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A status word as the title, and a filler adverb"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-first-party-module-mock": {
       "sourceSha256": "ac12e173dfbda87bff99c983738bfb4b592db20c22c11e06252ef68f50c00898",
       "examples": [
@@ -10809,7 +10845,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-query-error-before-data": {
-      "sourceSha256": "e71063d4501b0a9e4d71840ca2a5c683ea3185fa14d6753c7211efee6637a028",
+      "sourceSha256": "fa2c1d2a65fd3cb5ec1073307215da2d53387cda1ddf6a5b7db8584713bef20f",
       "examples": [
         {
           "expectedCount": 0,
@@ -18344,7 +18380,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-total-union-record": {
-      "sourceSha256": "b4fd9dd85bf853a2a2c0bd3b44b727249e52ff8fb7896cd4d295ef3cbca5fbc0",
+      "sourceSha256": "3c878c22b187ca3c1794dd5d446745ae1b7186d5bddb123e46b3974e36f16ec1",
       "examples": [
         {
           "expectedCount": 0,
@@ -18377,12 +18413,7 @@
               "source": "export type State = \"failed\" | \"passed\";\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "label.ts",
-              "source": "import type { State } from \"./states.js\";\nconst LABELS: Readonly<Record<State, string>> = {\n  failed: \"Failed\",\n  passed: \"Passed\",\n};\nexport const label = (state: State) => LABELS[state];\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "label.ts",
           "id": "complete-partial-record-before",
           "outcome": "reject",
@@ -18420,12 +18451,7 @@
               "source": "export type State = \"failed\" | \"passed\";\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "label.ts",
-              "source": "import type { State } from \"./states.js\";\nconst LABELS: Record<State, string> = { failed: \"Failed\", passed: \"Passed\" };\nexport const label = (state: State) => LABELS[state];\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "label.ts",
           "id": "complete-string-record-before",
           "outcome": "reject",
@@ -42210,7 +42236,7 @@
       "optionsSchemaSource": null
     },
     "python:require-precise-factory-signature": {
-      "sourceSha256": "0008ef73e5a8e2f631e47f4ff4ec8adf1d5a8b097141d2ff3ddcd78204a8cd19",
+      "sourceSha256": "8b630aa60fc9890cddaaa756c6cc9826d4cd89200110f4ac94ef053ba430d744",
       "examples": [
         {
           "expectedCount": 0,
@@ -42226,6 +42252,21 @@
           "outcome": "accept",
           "scenarioId": "partial-erasure",
           "title": "Direct partial construction keeps native argument checking"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/deploy.py",
+              "source": "from collections.abc import Callable\n\n\ndef command(tool: str, *args: str, capture: bool = False) -> str:\n    return tool\n\n\ndef version(run: Callable[..., str] = command) -> str:\n    return run(\"git\", \"version\", capture=True)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/deploy.py",
+          "id": "erased-default-function",
+          "outcome": "reject",
+          "scenarioId": "default-function",
+          "title": "The default function's signature is known but its parameter accepts any call"
         },
         {
           "expectedCount": 1,
@@ -42271,6 +42312,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Factory declares its keyword contract"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/deploy.py",
+              "source": "from typing import Protocol\n\n\nclass Run(Protocol):\n    def __call__(self, tool: str, *args: str, capture: bool = False) -> str: ...\n\n\ndef command(tool: str, *args: str, capture: bool = False) -> str:\n    return tool\n\n\ndef version(run: Run = command) -> str:\n    return run(\"git\", \"version\", capture=True)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/deploy.py",
+          "id": "protocol-default-function",
+          "outcome": "accept",
+          "scenarioId": "default-function",
+          "title": "A callable Protocol carries the default function's arguments"
         }
       ],
       "optionsSchemaSource": null
@@ -47738,6 +47794,7 @@
     "bootstrap": "[ci]\nbootstrap = [\"yarn generate\", \"uv run --project python generate-api\"]\n",
     "usage": {
       "commit-message": "code-standards commit-message [-h] COMMIT_MSG_FILE\n",
+      "squash-message": "code-standards squash-message [-h]\n",
       "doctor": "code-standards doctor [-h] [--format OUTPUT_FORMAT] [--repair] [--no-install]\n",
       "setup": "code-standards setup [-h] [--hooks HOOKS] [--python-dest PYTHON_DEST] [--typescript-dest TYPESCRIPT_DEST] [--swift-dest SWIFT_DEST] [--kotlin-dest KOTLIN_DEST] [--dry-run] [--force] [--no-install] [--tools-only] [--commit-policy-only] [--config ONLY ...] [--enable-repository-rule ENABLE_REPOSITORY_RULE ...]\n",
       "analyze": "code-standards analyze [-h] [--external] [--staged] [--prepared-only] [--trust-repository-code] [--prepared-devops PREPARED_DEVOPS ...] [--prepared-target PREPARED_TARGET ...] [--format OUTPUT_FORMAT] [--output OUTPUT] [FILES ...]\n",

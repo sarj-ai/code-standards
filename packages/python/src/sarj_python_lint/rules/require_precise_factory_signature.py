@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar, final, override
 
 from sarj_python_lint.rule_base import (
@@ -20,6 +21,8 @@ from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_su
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -34,7 +37,7 @@ class RequirePreciseFactorySignature(ProjectRule):
     code = "SARJ473"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
         default_level=Severity.ERROR,
-        summary="Keep fixed keyword factory calls behind a precise callable signature.",
+        summary="Give an injected callable a precise signature when its calls or its default show one.",
         rationale="Callable[..., T] and functools.partial[T] erase argument checking at injected boundaries, so misspelled keywords and incompatible factories pass strict typing and can fail at runtime.",
         remediation=(
             "If factory substitution is unnecessary, call the existing constructor directly. Otherwise reuse an "
@@ -47,11 +50,34 @@ class RequirePreciseFactorySignature(ProjectRule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Private module-level functions with closed, statically resolved direct callers block as errors. Public, async, or escaped callable contracts retain advisory findings so published dynamic APIs are preserved.",
+            "A `Callable[..., T]` parameter is also an error when its default is an undecorated first-party module function without type parameters that does not take both `*args` and `**kwargs`: that function already states the contract. An import the project index cannot resolve, or a name an enclosing function or class binds again, is not reported. Defaults that are lambdas, methods, partials, classes or third-party functions are not considered by this check.",
             "Only undecorated module-level functions with proven standard Callable[..., OwnedClass] or functools.partial[OwnedClass] parameters directly called with at least one named keyword are considered. Imported classes require scanned first-party declarations; direct partial construction and calls remain native type-checker ownership. A constructor parameter stored once on a private self field is also considered, as a warning, when every use of that field in the file is a direct fixed-keyword call from a method of the same class.",
             "Tests, test support, generated code, unresolved/string/generic annotations, positional-only calls, unpacking, forwarding, nested captures, rebinding and ambiguous imports are excluded. Import capture checks are conservative across the file, so an unrelated local pattern, exception or walrus binding can prevent a warning.",
             "A fixed call demonstrates signature erasure, not a current runtime defect. Genuine dynamic APIs can use a reasoned suppression. No autofix: the correct contract depends on whether classes or function factories are intended.",
         ),
         examples={
+            "erased-default-function": RuleExample(
+                title="The default function's signature is known but its parameter accepts any call",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/deploy.py": "from collections.abc import Callable\ndef command(tool: str, *args: str, capture: bool = False) -> str:\n    return tool\ndef version(run: Callable[..., str] = command) -> str:\n    return run('git', 'version', capture=True)\n"
+                },
+                focus_path="app/deploy.py",
+                expected_count=1,
+                scenario="default-function",
+                public=True,
+            ),
+            "protocol-default-function": RuleExample(
+                title="A callable Protocol carries the default function's arguments",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/deploy.py": "from typing import Protocol\nclass Run(Protocol):\n    def __call__(self, tool: str, *args: str, capture: bool = False) -> str: ...\ndef command(tool: str, *args: str, capture: bool = False) -> str:\n    return tool\ndef version(run: Run = command) -> str:\n    return run('git', 'version', capture=True)\n"
+                },
+                focus_path="app/deploy.py",
+                expected_count=0,
+                scenario="default-function",
+                public=True,
+            ),
             "erased-factory": RuleExample(
                 title="Keyword arguments escape checking",
                 outcome=ExampleOutcome.MATCH,
@@ -105,6 +131,14 @@ class RequirePreciseFactorySignature(ProjectRule):
             return []
         if any(alias.name == "*" for node in context.nodes(ast.ImportFrom) for alias in node.names):
             return []
+        findings = self._default_findings(context)
+        reported = {(finding.line, finding.col) for finding in findings}
+        findings.extend(
+            finding for finding in self._factory_findings(tree, context) if (finding.line, finding.col) not in reported
+        )
+        return sorted(findings, key=lambda finding: (finding.line, finding.col))
+
+    def _factory_findings(self, tree: ast.Module, context: PythonFileContext) -> list[Diagnostic]:
         findings: list[Diagnostic] = []
         for node in tree.body:
             match node:
@@ -126,7 +160,30 @@ class RequirePreciseFactorySignature(ProjectRule):
                             pass
                 case _:
                     pass
-        return sorted(findings, key=lambda finding: (finding.line, finding.col))
+        return findings
+
+    def _default_findings(self, context: PythonFileContext) -> list[Diagnostic]:
+        return [
+            Diagnostic(
+                path=context.path,
+                line=default.argument.lineno,
+                col=default.argument.col_offset + 1,
+                code=self.code,
+                message=(
+                    f"`{default.argument.arg}` defaults to `{ast.unparse(default.value)}`, whose signature is known, but its "
+                    "`Callable[..., T]` annotation accepts any arguments; declare a callable Protocol with the "
+                    "arguments this code passes."
+                ),
+                severity=Severity.ERROR,
+            )
+            for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
+            for default in _defaults(function)
+            if isinstance(annotation := default.argument.annotation, ast.Subscript)
+            and context.module_imports.resolved_qualified_name(annotation.value) in _CALLABLES
+            and _erased_result(annotation, context) is not None
+            and _known_function(default.value, context)
+            and not _shadowed(function, default.value, context)
+        ]
 
     def _function_findings(
         self,
@@ -164,7 +221,74 @@ class RequirePreciseFactorySignature(ProjectRule):
         return findings
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Default:
+    argument: ast.arg
+    value: ast.expr
+
+
+def _defaults(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[_Default]:
+    positional = (*function.args.posonlyargs, *function.args.args)
+    arguments = (*positional[len(positional) - len(function.args.defaults) :], *function.args.kwonlyargs)
+    for argument, value in zip(arguments, (*function.args.defaults, *function.args.kw_defaults), strict=True):
+        if value is not None:
+            yield _Default(argument=argument, value=value)
+
+
+def _known_function(default: ast.expr, context: PythonFileContext) -> bool:
+    tree, project = context.tree, context.session.project
+    if tree is None or not isinstance(default, (ast.Name, ast.Attribute)):
+        return False
+    root = _root(default)
+    if root is None or _captured_import_root(root, context):
+        return False
+    if root not in context.module_imports.bindings:
+        return isinstance(default, ast.Name) and _plain_function(tree, default.id)
+    if project is None or (unit := project.unit_or_source(context.path, context.source, tree)) is None:
+        return False
+    symbol = project.resolve(unit, default)
+    declaration = project.source_unit(symbol.module) if symbol is not None else None
+    return (
+        symbol is not None
+        and declaration is not None
+        and declaration.tree is not None
+        and _plain_function(declaration.tree, symbol.name)
+    )
+
+
+def _shadowed(function: ast.FunctionDef | ast.AsyncFunctionDef, default: ast.expr, context: PythonFileContext) -> bool:
+    root, owner = _root(default), None
+    scope = context.parents.get(function)
+    while scope is not None:
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            owner = scope
+        scope = context.parents.get(scope)
+    return root is not None and owner is not None and any(_binds_name(node, root) for node in walk(owner))
+
+
+def _plain_function(tree: ast.Module, name: str) -> bool:
+    definitions = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
+    bindings = [
+        node
+        for node in tree.body
+        if any(_binds_name(child, name) for child in ((node,) if isinstance(node, definitions) else walk(node)))
+    ]
+    match bindings:
+        case [
+            ast.FunctionDef(decorator_list=[], type_params=[], args=arguments)
+            | ast.AsyncFunctionDef(decorator_list=[], type_params=[], args=arguments)
+        ]:
+            return arguments.vararg is None or arguments.kwarg is None
+        case _:
+            return False
+
+
 def _factory_result(annotation: ast.expr | None, context: PythonFileContext) -> ast.Name | ast.Attribute | None:
+    result = _erased_result(annotation, context)
+    return result if isinstance(result, (ast.Name, ast.Attribute)) else None
+
+
+def _erased_result(annotation: ast.expr | None, context: PythonFileContext) -> ast.expr | None:
     if not isinstance(annotation, ast.Subscript):
         return None
     carrier = context.module_imports.resolved_qualified_name(annotation.value)
@@ -177,8 +301,6 @@ def _factory_result(annotation: ast.expr | None, context: PythonFileContext) -> 
     elif carrier == "functools.partial":
         result = annotation.slice
     else:
-        return None
-    if not isinstance(result, (ast.Name, ast.Attribute)):
         return None
     root = _root(annotation.value)
     if (root is not None and _captured_import_root(root, context)) or any(

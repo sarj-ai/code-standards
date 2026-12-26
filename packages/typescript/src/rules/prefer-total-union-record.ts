@@ -403,7 +403,7 @@ function finiteKeyUnion(keyTypes: readonly Type[], nullishFlags: number): Set<st
 export default defineRule({
   meta: {
     type: "suggestion",
-    fixable: "code",
+    hasSuggestions: true,
     docs: { description: "Declare a total record for closed registries indexed by a finite string union.", url: docsUrl(NAME) },
     schema: [],
     messages: {
@@ -470,8 +470,13 @@ export default defineRule({
             node: finding.node,
             messageId: finding.messageId,
             data: finding.data,
+            // The table's type reaches code through inference, where the edit can stop compiling, so callers decide.
             ...(replacement !== null && {
-              fix: (fixer: Fixer) => fixer.replaceText(replacement.target, replacement.text),
+              suggest: [{
+                messageId: finding.messageId,
+                data: finding.data,
+                fix: (fixer: Fixer) => fixer.replaceText(replacement.target, replacement.text),
+              }],
             }),
           });
         }

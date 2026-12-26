@@ -1033,8 +1033,11 @@
     "@sarj/no-form-get-values-in-render": {
       "level": "error"
     },
-    "@sarj/no-query-error-before-data": {
+    "@sarj/no-filler-toast": {
       "level": "warn"
+    },
+    "@sarj/no-query-error-before-data": {
+      "level": "error"
     },
     "@sarj/no-static-heavy-client-import": {
       "level": "error"

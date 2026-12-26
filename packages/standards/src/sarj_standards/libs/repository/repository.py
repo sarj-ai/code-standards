@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from fnmatch import fnmatch
 from functools import lru_cache
 import hashlib
-from itertools import batched
+from itertools import batched, pairwise
 import json
 import os
 from pathlib import Path
@@ -13,7 +14,7 @@ import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- fixed-argument git queries are required repository inputs.
 import tomllib
-from typing import Final
+from typing import Final, NamedTuple, override
 
 import yaml
 
@@ -61,6 +62,15 @@ _MANAGED_ROOT_CONFIGS: Final = (
     ("pyright.strict.json", "pyright.strict.json"),
     (".basedpyright-strict.json", "basedpyright.strict.json"),
 )
+
+
+class _RuleKey(NamedTuple):
+    family: str
+    rule: str
+
+    @override
+    def __str__(self) -> str:
+        return f"{self.family}/{self.rule}"
 
 
 @dataclass(frozen=True, slots=True)
@@ -414,7 +424,26 @@ def check_file_conventions(root: Path, policy: RepositoryPolicy) -> list[Finding
         findings.extend(_check_rule_family(root, family))
     findings.extend(_check_config_copies(root, tracked, policy.canonical_config_dir))
     findings.extend(_check_config_references(root, tracked, policy))
+    findings.extend(_check_calibration_tasks(root, policy.canonical_config_dir))
     return findings
+
+
+def _check_calibration_tasks(root: Path, config_dir: str) -> list[Finding]:
+    relative = f"{config_dir}/rule-calibration-campaign.v1.json"
+    if not (root / relative).is_file():
+        return []
+    tasks = _rule_keys(root / relative, "tasks", "ruleId")
+    rules = _rule_keys(root / config_dir / "rule-inventory.v1.json", "rules", "id")
+    messages = [f"{task} must come before {previous}" for previous, task in pairwise(tasks) if task < previous]
+    messages += [f"{task} has more than one task" for task, count in Counter(tasks).items() if count > 1]
+    messages += [f"{rule} has no task" for rule in sorted(set(rules) - set(tasks))]
+    messages += [f"{task} is not a live rule" for task in sorted(set(tasks) - set(rules))]
+    return [Finding("file-conventions", relative, message) for message in messages]
+
+
+def _rule_keys(path: Path, field: str, name: str) -> list[_RuleKey]:
+    entries = [as_table(entry) for entry in list_field(as_table(parse_json(_read_text(path) or "{}")), field)]
+    return [_RuleKey(str(entry.get("family", "")), str(entry.get(name, ""))) for entry in entries]
 
 
 def check_versions(root: Path, policy: RepositoryPolicy) -> list[Finding]:
