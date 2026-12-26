@@ -126,6 +126,7 @@ import { NO_PLACEHOLDER_ANALYTICS_ID_DOCUMENTATION } from "./no-placeholder-anal
 import { NO_POSITIONAL_TUPLE_RETURN_DOCUMENTATION } from "./no-positional-tuple-return.js";
 import { NO_PRODUCTION_BROWSER_SOURCE_MAPS_DOCUMENTATION } from "./no-production-browser-source-maps.js";
 import { NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION } from "./no-quadratic-lookup-in-loop.js";
+import { NO_QUERY_ERROR_BEFORE_DATA_DOCUMENTATION } from "./no-query-error-before-data.js";
 import { NO_RAW_ENV_DOCUMENTATION } from "./no-raw-env.js";
 import { NO_RAW_FETCH_OUTSIDE_CLIENTS_DOCUMENTATION } from "./no-raw-fetch-outside-clients.js";
 import { NO_RAW_HISTORY_SEARCH_MANIPULATION_DOCUMENTATION } from "./no-raw-history-search-manipulation.js";
@@ -438,6 +439,7 @@ export const RULE_DOCUMENTATION = {
   "no-positional-tuple-return": NO_POSITIONAL_TUPLE_RETURN_DOCUMENTATION,
   "no-production-browser-source-maps": NO_PRODUCTION_BROWSER_SOURCE_MAPS_DOCUMENTATION,
   "no-quadratic-lookup-in-loop": NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION,
+  "no-query-error-before-data": NO_QUERY_ERROR_BEFORE_DATA_DOCUMENTATION,
   "no-raw-env": NO_RAW_ENV_DOCUMENTATION,
   "no-raw-fetch-outside-clients": NO_RAW_FETCH_OUTSIDE_CLIENTS_DOCUMENTATION,
   "no-raw-history-search-manipulation": NO_RAW_HISTORY_SEARCH_MANIPULATION_DOCUMENTATION,
