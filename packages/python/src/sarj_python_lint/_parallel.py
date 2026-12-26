@@ -12,6 +12,7 @@ import warnings
 from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint._collector import retained_allocations, start_worker
 from sarj_python_lint._prepared_sources import NeedsSerialSourceError, PreparedSourceInputs
+from sarj_python_lint.orphans import end_with_parent
 from sarj_python_lint.rule_base import Diagnostic, ProjectRule, Rule
 from sarj_python_lint.rules._local_source import LOCAL_SOURCE_CACHE_LIMIT
 from sarj_python_lint.rules._paths import clear_path_caches
@@ -57,6 +58,7 @@ def _initialize(  # ruff: ignore[too-many-positional-parameters] -- worker initi
     judged_rule_codes: frozenset[str] = frozenset(),
 ) -> None:
     global _state  # ruff: ignore[global-statement] -- each spawned process owns one initialized session.
+    end_with_parent()
     rules = [rule_type() for rule_type in rule_types]
     source_inputs = (
         None
