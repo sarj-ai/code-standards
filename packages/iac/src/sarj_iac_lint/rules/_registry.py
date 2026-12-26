@@ -69,6 +69,7 @@ from sarj_iac_lint.rules.require_load_balancing_scheme import RequireLoadBalanci
 from sarj_iac_lint.rules.require_log_metric_reference import RequireLogMetricReference
 from sarj_iac_lint.rules.require_namespace_pod_security_level import RequireNamespacePodSecurityLevel
 from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceReference
+from sarj_iac_lint.rules.require_pinned_env_secret_version import RequirePinnedEnvSecretVersion
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.require_prevent_destroy import RequirePreventDestroyOnIrreplaceable
 from sarj_iac_lint.rules.require_uptime_check_create_first import RequireUptimeCheckCreateFirst
@@ -159,6 +160,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         RequireUptimeCheckCreateFirst.id: RequireUptimeCheckCreateFirst,
         NoSecretValueDataSource.id: NoSecretValueDataSource,
         NoValidationOfNewLogMetric.id: NoValidationOfNewLogMetric,
+        RequirePinnedEnvSecretVersion.id: RequirePinnedEnvSecretVersion,
         NoIgnoredRenderedFile.id: NoIgnoredRenderedFile,
         NoCloudArmorCaptureGroup.id: NoCloudArmorCaptureGroup,
         WorkloadIdentityDisplayNameLength.id: WorkloadIdentityDisplayNameLength,

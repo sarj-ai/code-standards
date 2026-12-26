@@ -4120,6 +4120,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-pinned-env-secret-version": {
+      "sourceSha256": "7cc0124ef6fb47aa71b51b3c0a0394c111dd543d0a803b8e9bebb20910c6c030",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    containers {\n      image = var.image\n\n      env {\n        name = \"API_KEY\"\n        value_source {\n          secret_key_ref {\n            secret  = google_secret_manager_secret.api_key.secret_id\n            version = google_secret_manager_secret_version.api_key.version\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "fixed-version",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A new value goes out as a new revision"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    containers {\n      image = var.image\n\n      env {\n        name = \"API_KEY\"\n        value_source {\n          secret_key_ref {\n            secret  = google_secret_manager_secret.api_key.secret_id\n            version = \"latest\"\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "latest",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Instances of one revision can hold different values"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-precise-variable-type": {
       "sourceSha256": "7893701f4331472652a6008a8ae6f9354db5173fa123f39cdf4a75cfc6593a85",
       "examples": [
@@ -11857,6 +11893,55 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The property already supplies the name"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-redundant-mock-clear-hook": {
+      "sourceSha256": "301eae7212fad254fdb03ad35620db9ccdc847201542ef6fd463813d39f721b0",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true, \"devDependencies\": { \"vitest\": \"^5.1.2\" } }\n"
+            },
+            {
+              "path": "save.test.ts",
+              "source": "import { beforeEach, expect, it, vi } from \"vitest\";\n\nconst save = vi.fn();\n\nbeforeEach(() => {\n  save.mockResolvedValue(\"saved\");\n});\n\nit(\"saves once\", async () => {\n  await expect(save(\"draft\")).resolves.toBe(\"saved\");\n  expect(save).toHaveBeenCalledExactlyOnceWith(\"draft\");\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "save.test.ts",
+          "id": "accepts-setup-only",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The hook sets the state a test starts from"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true, \"devDependencies\": { \"vitest\": \"^5.1.2\" } }\n"
+            },
+            {
+              "path": "save.test.ts",
+              "source": "import { beforeEach, expect, it, vi } from \"vitest\";\n\nconst save = vi.fn();\n\nbeforeEach(() => {\n  vi.clearAllMocks();\n});\n\nit(\"saves once\", () => {\n  save(\"draft\");\n  expect(save).toHaveBeenCalledExactlyOnceWith(\"draft\");\n});\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "save.test.ts",
+              "source": "import { expect, it, vi } from \"vitest\";\n\nconst save = vi.fn();\n\nit(\"saves once\", () => {\n  save(\"draft\");\n  expect(save).toHaveBeenCalledExactlyOnceWith(\"draft\");\n});\n"
+            }
+          ],
+          "focusPath": "save.test.ts",
+          "id": "rejects-second-clear",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The hook clears what Vitest has already cleared"
         }
       ],
       "optionsSchemaSource": null
@@ -30208,7 +30293,7 @@
       "optionsSchemaSource": null
     },
     "python:no-quadratic-lookup-in-loop": {
-      "sourceSha256": "d625b1e4e8142d5f67cdffa8dd82ec4bef81a0c5f7661407f7c6f7d13d725a6d",
+      "sourceSha256": "13e769623d854fa378391851a2a206ae2de26c9073e3806ad6bffd53dc20ede3",
       "examples": [
         {
           "expectedCount": 1,
@@ -33388,8 +33473,23 @@
       "optionsSchemaSource": null
     },
     "python:no-unused-private-default": {
-      "sourceSha256": "1b35a507537e4f7841e59a7fcf73765cb9508e9a8c481fd871296b65850231dc",
+      "sourceSha256": "dbe81cfd6d9dedfd2af2a7c45b83f0912c735d7b2d6d942ceb3e74f148f7b4d6",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/reminders.py",
+              "source": "class Reminders:\n    def first(self, name: str, language: str) -> str:\n        return self._reminder(name, language)\n\n    def _reminder(self, name: str, language: str = \"en\") -> str:\n        return f\"{name} ({language})\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reminders.py",
+          "id": "every-call-of-the-method-passes-it",
+          "outcome": "reject",
+          "scenarioId": "method",
+          "title": "Every call of the method passes the language"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -33409,6 +33509,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Both calls pass the language"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/reminders.py",
+              "source": "class Reminders:\n    def first(self, name: str, language: str) -> str:\n        return self._reminder(name, language)\n\n    def _reminder(self, name: str, language: str) -> str:\n        return f\"{name} ({language})\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reminders.py",
+          "id": "method-without-a-default",
+          "outcome": "accept",
+          "scenarioId": "method",
+          "title": "The method requires the language"
         },
         {
           "expectedCount": 1,
@@ -36929,7 +37044,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-module-level-constant": {
-      "sourceSha256": "3fea554001f0e13f1f94feb4a3e03c5be52c1285b48564fa41be37f4158b182f",
+      "sourceSha256": "84f26bfc77bd6277dd3c18ba1f94512c73e16118ee9cefa83ab555d3f05519eb",
       "examples": [
         {
           "expectedCount": 0,
@@ -36966,7 +37081,7 @@
           "files": [
             {
               "path": "service.py",
-              "source": "import re\n\n\n_DIGEST_PATTERN = re.compile(r\"[0-9a-f]{64}\")\n\n\ndef are_digests(digests):\n    return all(_DIGEST_PATTERN.fullmatch(digest) for digest in digests)\n"
+              "source": "import re\n\n\n_SHA256_PATTERN = re.compile(r\"[0-9a-f]{64}\")\n\n\ndef are_digests(digests):\n    return all(_SHA256_PATTERN.fullmatch(digest) for digest in digests)\n"
             }
           ],
           "fixedFiles": [],
@@ -36987,7 +37102,7 @@
           "fixedFiles": [
             {
               "path": "service.py",
-              "source": "import re\n\n\n_DIGEST_PATTERN = re.compile(r\"[0-9a-f]{64}\")\n\n\ndef are_digests(digests):\n    return all(_DIGEST_PATTERN.fullmatch(digest) for digest in digests)\n"
+              "source": "import re\n\n\n_SHA256_PATTERN = re.compile(r\"[0-9a-f]{64}\")\n\n\ndef are_digests(digests):\n    return all(_SHA256_PATTERN.fullmatch(digest) for digest in digests)\n"
             }
           ],
           "focusPath": "service.py",
@@ -39538,7 +39653,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-semantic-temporal-types": {
-      "sourceSha256": "3f9b1451d5cab6da80989d9ceff3f8fb070085c60becb2c14402e80a1167c4d4",
+      "sourceSha256": "e19f8cf20607d18991738f9dc0ec843f9500b49364361900e68c9277772b3ffd",
       "examples": [
         {
           "expectedCount": 2,
@@ -40636,7 +40751,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-walrus-comprehension-filter": {
-      "sourceSha256": "dc6fd38ff024af124f55cb92f37d60425a9c1fd801531878c09fa3727e946f74",
+      "sourceSha256": "72deb94bedcd2d52860970caea2c8c78ea839a856f48633213e50b39bfb2c5b4",
       "examples": [
         {
           "expectedCount": 0,
@@ -47482,7 +47597,7 @@
       "optionsSchemaSource": null
     },
     "text:require-download-checksum": {
-      "sourceSha256": "ae0fb7da261bd91ce5078bc40d372946df11aaa260ec577e00f6fed1761647a7",
+      "sourceSha256": "d1a4e3d378796c7c08765e45a78ec61fb571af27738ce3c8cbced5994062687c",
       "examples": [
         {
           "expectedCount": 0,

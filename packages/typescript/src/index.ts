@@ -143,6 +143,7 @@ import noReduceAccumulatorCopy from "./rules/no-reduce-accumulator-copy.js";
 import noRedundantCnWrapper from "./rules/no-redundant-cn-wrapper.js";
 import noRedundantConsumerUnion from "./rules/no-redundant-consumer-union.js";
 import noRedundantLocalAlias from "./rules/no-redundant-local-alias.js";
+import noRedundantMockClearHook from "./rules/no-redundant-mock-clear-hook.js";
 import noRedundantOptionalArrayDefault from "./rules/no-redundant-optional-array-default.js";
 import noRedundantOrConflictingTailwind from "./rules/no-redundant-or-conflicting-tailwind.js";
 import noRenamedDefaultImport from "./rules/no-renamed-default-import.js";
@@ -457,6 +458,7 @@ const RULES = {
   "no-redundant-cn-wrapper": noRedundantCnWrapper,
   "no-redundant-consumer-union": noRedundantConsumerUnion,
   "no-redundant-local-alias": noRedundantLocalAlias,
+  "no-redundant-mock-clear-hook": noRedundantMockClearHook,
   "no-redundant-optional-array-default": noRedundantOptionalArrayDefault,
   "no-redundant-or-conflicting-tailwind": noRedundantOrConflictingTailwind,
   "no-renamed-default-import": noRenamedDefaultImport,

@@ -216,11 +216,11 @@ class PreferWalrusComprehensionFilter(Rule):
         category=RuleCategory.PERFORMANCE,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Autofix only handles a private nested ordinary synchronous nongenerator helper whose entire body returns one list comprehension over literal exact strings, with one identical call as its filter and result: proven builtin len, or zero-argument strip/lower/upper/lstrip/rstrip/casefold/capitalize/title/swapcase/expandtabs. Exact direct callers, fresh file-wide binding names, and absence of known frame or metadata capabilities are required; public, escaped, generic, variadic, and effectful shapes remain for review.",
-            "Containing callables must also be ordinary synchronous nongenerators with proven inert execution; unknown callouts, properties, overloads, reachable frame-exporting exceptions, and helper references crossing additional function, class, lambda, or comprehension scopes prevent fixes.",
+            "Safe fixes bind the call where the filter first runs it and reuse the name in the rest of the filter and in the result. They cover strip, lower, upper, casefold, removeprefix and similar string methods called directly on a loop variable, and fullmatch, match and search on a name assigned once from re.compile. Arguments must be plain names or literals.",
+            "Calls to other functions, attribute receivers, a filter that can skip the call, a comprehension inside another comprehension's iterable, a generator expression that is not consumed on the spot, pattern matches stored under an unannotated variable, comments inside the call or type-checker and lint suppressions beside it, self-documenting f-strings, comprehensions that already bind a name or await, and functions that use locals, vars, dir, eval or exec remain review-only. The fix assumes that a loop variable with these string methods holds text.",
             "Only single-generator comprehensions inside non-test callable bodies are analyzed; generated code and nested or deferred expression scopes are excluded.",
             "Nested calls, differing sibling calls, unsafe short-circuit branches, and recognized type-inspection, consuming, or nondeterministic calls are excluded.",
-            "General findings cannot prove referential transparency. Outside the exact literal-string autofix subset, a named expression binds in the containing callable, so the chosen name must be fresh and reviewed.",
+            "General findings cannot prove referential transparency. A named expression binds in the containing callable, so the chosen name must be fresh and reviewed.",
         ),
         examples={
             "repeated-comprehension-call": RuleExample(
@@ -244,13 +244,13 @@ class PreferWalrusComprehensionFilter(Rule):
                 public=True,
             ),
             "safe-autofix": RuleExample(
-                title="A closed helper normalizes exact literal strings once",
+                title="A string method on the loop variable runs once",
                 outcome=ExampleOutcome.MATCH,
                 files={
-                    "app/values.py": "def normalized():\n    def _normalized():\n        return [value.strip() for value in (' a ', '', ' b ') if value.strip()]\n    return _normalized()\n"
+                    "app/values.py": "def normalized(text):\n    return [part.strip() for part in text.split(',') if part.strip()]\n"
                 },
                 fixed_files={
-                    "app/values.py": "def normalized():\n    def _normalized():\n        return [stripped_value for value in (' a ', '', ' b ') if (stripped_value := value.strip())]\n    return _normalized()\n"
+                    "app/values.py": "def normalized(text):\n    return [stripped_part for part in text.split(',') if (stripped_part := part.strip())]\n"
                 },
                 focus_path="app/values.py",
                 expected_count=1,
