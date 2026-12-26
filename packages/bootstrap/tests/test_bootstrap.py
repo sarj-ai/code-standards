@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass
 import os
@@ -456,13 +457,16 @@ class _Launcher:
             finally:
                 process.kill()
 
-    def run(self, repo: str) -> None:
-        subprocess.run(
-            [sys.executable, "-c", "import sarj_standards_bootstrap as b; raise SystemExit(b.main(['analyze']))"],
+    def run(self, repo: str, *, before: str = "", redirect: str = "") -> subprocess.CompletedProcess[str]:
+        launch = f"{before}\nimport sarj_standards_bootstrap as b; raise SystemExit(b.main(['analyze']))"
+        return subprocess.run(
+            ["/bin/sh", "-c", f'exec "$0" -c "$1" {redirect}', sys.executable, launch],
             cwd=self.root / repo,
             env=self.environment(),
             check=False,
             capture_output=True,
+            text=True,
+            timeout=20,
         )
 
     def install_newer_release(self, bundle: str) -> None:
@@ -471,6 +475,10 @@ class _Launcher:
         os.utime(self.old_env() / ".sarj-ready.json", (1000, 1000))
         _manifest(self.root / "new", bundle=bundle)
         self.run("new")
+
+    def in_use_lock(self) -> Path:
+        env = self.old_env()
+        return env.with_name(f"{env.name}.in-use.lock")
 
     def old_env(self) -> Path:
         [stamp] = self.root.glob("cache/sarj/standards-envs/v1-9.8.7-*/.sarj-ready.json")
@@ -537,3 +545,106 @@ def test_a_failed_installation_leaves_the_environment_that_another_one_builds(la
     launcher.run("old")
 
     assert env.is_dir()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX persistent venv cache")
+def test_two_commands_share_an_environment(launcher: _Launcher) -> None:
+    import fcntl  # ruff: ignore[import-outside-top-level] -- POSIX lock only.
+
+    with launcher.in_use_lock().open("a+", encoding="utf-8") as other_command:
+        fcntl.flock(other_command, fcntl.LOCK_SH)
+
+        assert launcher.run("old").returncode == 11
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX persistent venv cache")
+def test_an_environment_deleted_just_before_its_use_is_built_again(launcher: _Launcher) -> None:
+    import fcntl  # ruff: ignore[import-outside-top-level] -- POSIX lock only.
+
+    env = launcher.old_env()
+    with (
+        ThreadPoolExecutor(max_workers=1) as pool,
+        launcher.in_use_lock().open("a+", encoding="utf-8") as deletion,
+    ):
+        fcntl.flock(deletion, fcntl.LOCK_EX)
+        started = pool.submit(launcher.run, "old")
+        time.sleep(1)
+        shutil.rmtree(env)
+        fcntl.flock(deletion, fcntl.LOCK_UN)
+
+        assert started.result().returncode == 11
+
+
+_REPORT_REMOVALS = """
+import fcntl, shutil
+remove = shutil.rmtree
+def rmtree(path, **options):
+    with open(f"{path}.lock", "a+") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print("removed under the lock", flush=True)
+        else:
+            print("removed without the lock", flush=True)
+    remove(path, **options)
+shutil.rmtree = rmtree
+"""
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX persistent venv cache")
+def test_a_failed_build_is_removed_before_another_one_can_start(
+    launcher: _Launcher, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (launcher.old_env() / ".sarj-ready.json").unlink()
+    monkeypatch.setenv("FAKE_UV_FAIL", "1")
+
+    output = launcher.run("old", before=_REPORT_REMOVALS).stdout
+
+    assert output.count("removed under the lock") == 2
+    assert "removed without the lock" not in output
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX persistent venv cache")
+def test_a_lock_that_cannot_be_opened_stops_nobody(launcher: _Launcher) -> None:
+    lock = launcher.in_use_lock()
+    lock.unlink(missing_ok=True)
+    lock.symlink_to(lock)
+
+    assert launcher.run("old").returncode == 11
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX persistent venv cache")
+def test_closed_streams_stay_closed_for_the_command(launcher: _Launcher) -> None:
+    script, taken = launcher.old_env() / "bin" / "code-standards", launcher.root / "taken"
+    script.write_text(
+        f"#!/bin/sh\n(exec 9>&1) && touch '{taken}'\n(exec 9>&2) && touch '{taken}'\nexit 11\n", encoding="utf-8"
+    )
+
+    assert launcher.run("old", redirect=">&- 2>&-").returncode == 11
+    assert not taken.exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX persistent venv cache")
+def test_a_machine_that_cannot_cache_gets_no_files(launcher: _Launcher) -> None:
+    shutil.rmtree(launcher.root / "cache")
+    (launcher.root / "tools" / "uv").unlink()
+
+    assert launcher.run("old").returncode == 13
+    assert not (launcher.root / "cache").exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX persistent venv cache")
+def test_a_ready_environment_needs_no_uv(launcher: _Launcher) -> None:
+    (launcher.root / "tools" / "uv").unlink()
+
+    assert launcher.run("old").returncode == 11
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX persistent venv cache")
+def test_a_lock_that_is_read_only_here_keeps_no_idle_environment(launcher: _Launcher) -> None:
+    env = launcher.old_env()
+    launcher.in_use_lock().chmod(0o444)
+
+    launcher.install_newer_release("9.9.8")
+
+    assert not env.exists()

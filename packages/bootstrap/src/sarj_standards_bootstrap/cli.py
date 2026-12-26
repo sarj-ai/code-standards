@@ -44,6 +44,7 @@ _STAGED: Final = "--staged"
 _WHOLE_COMMIT_OPTIONS: Final = frozenset({_STAGED, "--fix", "--trust-repository-code"})
 _TOOL_CHECK_STOP_SECONDS: Final = 2
 _CACHE_SCHEMA: Final = 1
+_FIRST_FREE_DESCRIPTOR: Final = 3
 _READY_STAMP: Final = ".sarj-ready.json"
 _ENV_KEY_DIGEST_CHARS: Final = 12
 _MAX_CACHED_ENVS: Final = 4
@@ -444,13 +445,16 @@ def _cached_command(
         return None
     python_version = _python_version(selected_bundle)
     env_dir = _cache_root(environment) / _env_key(selected_bundle, python_version, environment)
+    uv = _sibling_uv(uvx)
+    if uv is None and not env_dir.is_dir():
+        return None
     _keep_env_until_this_process_ends(env_dir)
     executable = _verified_cached_executable(env_dir, selected_bundle, python_version)
     if executable is not None:
         _touch_stamp(env_dir)
-    elif (uv := _sibling_uv(uvx)) is None or (
-        executable := _provision_env(uv, env_dir, selected_bundle, python_version, environment)
-    ) is None:
+    elif (
+        uv is None or (executable := _provision_env(uv, env_dir, selected_bundle, python_version, environment)) is None
+    ):
         return None
     _prepend_bin_to_path(executable.parent, environment)
     return (str(executable), "--root", str(root), *arguments)
@@ -525,8 +529,8 @@ def _touch_stamp(env_dir: Path) -> None:
         pass
 
 
-def _in_use_lock(env_dir: Path) -> Path:
-    return env_dir.with_name(f"{env_dir.name}.in-use.lock")
+def _open_in_use_lock(env_dir: Path) -> int:
+    return os.open(env_dir.with_name(f"{env_dir.name}.in-use.lock"), os.O_RDONLY | os.O_CREAT, 0o644)
 
 
 def _keep_env_until_this_process_ends(env_dir: Path) -> None:
@@ -534,11 +538,18 @@ def _keep_env_until_this_process_ends(env_dir: Path) -> None:
 
     try:
         env_dir.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        never_closed = os.open(_in_use_lock(env_dir), os.O_RDWR | os.O_CREAT, 0o600)
-        fcntl.fcntl(never_closed, fcntl.F_SETFD, 0)
-        fcntl.flock(never_closed, fcntl.LOCK_SH)
+        fcntl.flock(_clear_of_standard_streams(_open_in_use_lock(env_dir)), fcntl.LOCK_SH)
     except OSError:
         pass
+
+
+def _clear_of_standard_streams(opened: int) -> int:
+    import fcntl  # ruff: ignore[import-outside-top-level] -- POSIX cache locking only.
+
+    try:
+        return fcntl.fcntl(opened, fcntl.F_DUPFD, _FIRST_FREE_DESCRIPTOR)
+    finally:
+        os.close(opened)
 
 
 def _sibling_uv(uvx: str) -> Path | None:
@@ -679,7 +690,7 @@ def _remove_unlocked_env(cache_root: Path, entry: Path) -> None:
     import fcntl  # ruff: ignore[import-outside-top-level] -- POSIX cache pruning only.
 
     lock_path = cache_root / f"{entry.name}.lock"
-    with lock_path.open("a+", encoding="utf-8") as install, _in_use_lock(entry).open("a+", encoding="utf-8") as in_use:
+    with lock_path.open("a+", encoding="utf-8") as install, os.fdopen(_open_in_use_lock(entry)) as in_use:
         try:
             fcntl.flock(install, fcntl.LOCK_EX | fcntl.LOCK_NB)
             fcntl.flock(in_use, fcntl.LOCK_EX | fcntl.LOCK_NB)
