@@ -88,6 +88,21 @@ def test_annotations_that_may_be_evaluated_get_a_runtime_import(tmp_path: Path, 
             assert _is_evaluable(_fix(tmp_path / case, body, other=hands_on))
 
 
+def test_name_that_a_framework_imports_itself_does_not_stop_evaluation(
+    tmp_path: Path, subtests: pytest.Subtests
+) -> None:
+    for annotation, is_fixed in {
+        "Sequence[str] | str": False,
+        "Sequence": False,
+        "Sequence[Any]": False,
+        "Sequence[str]": True,
+        "Sequence[Job] | str": True,
+    }.items():
+        with subtests.test(annotation):
+            body = f"def count(items: list[int], names: {annotation}) -> int:\n    return len(items) + len(names)\n"
+            assert (_FIXED in _fix(tmp_path, body)) is is_fixed
+
+
 def test_nested_function_that_is_only_called_uses_the_type_checking_import(tmp_path: Path) -> None:
     body = "def run() -> int:\n    def count(items: list[int]) -> int:\n        return len(items)\n\n    return count([1])\n"
     assert _FIXED in _fix(tmp_path, body)

@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
 
 TYPE_CHECKING_NAMES: Final = frozenset({"typing.TYPE_CHECKING", "typing_extensions.TYPE_CHECKING"})
+_MODULES_A_FRAMEWORK_IMPORTS: Final = frozenset({"collections.abc", "typing", "typing_extensions"})
 _BUILTIN_NAMES: Final = frozenset(dir(builtins))
 _CONTAINERS: Final = frozenset({"dict", "frozenset", "list", "set", "tuple", "type"})
 _PLAIN_PARTS: Final = (ast.Name, ast.Attribute, ast.Constant, ast.Tuple, ast.BinOp, ast.BitOr, ast.Load)
@@ -45,10 +46,25 @@ def _names_only_the_checker_knows(
         for part in walk_ast(annotation)
         if isinstance(part, ast.Name) and _only_the_checker_knows(part.id, function, context, names)
     }
-    return known != set() and all(
+    if not known or _may_resolve_elsewhere(annotation, known, context):
+        return False
+    return all(
         isinstance(part, _PLAIN_PARTS) or (isinstance(part, ast.Subscript) and _is_plain_head(part.value, known, names))
         for part in walk_ast(annotation)
     )
+
+
+def _may_resolve_elsewhere(annotation: ast.expr, known: AbstractSet[ast.Name], context: PythonFileContext) -> bool:
+    takes_any_value = not isinstance(annotation, ast.Subscript) or any(
+        isinstance(part, ast.Name) and part.id == "Any" for part in walk_ast(annotation)
+    )
+    imported = {
+        alias.asname or alias.name
+        for statement in context.nodes(ast.ImportFrom)
+        if statement.module in _MODULES_A_FRAMEWORK_IMPORTS
+        for alias in statement.names
+    }
+    return takes_any_value and all(name.id in imported for name in known)
 
 
 def _is_plain_head(head: ast.expr, known: AbstractSet[ast.Name], names: RuntimeNames) -> bool:
