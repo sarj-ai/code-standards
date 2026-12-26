@@ -2224,6 +2224,14 @@
       "outcome": "Promote SARJ554 to ERROR after its warning release as an organization style policy. Preserve branch/context normalization and meaningful snapshots through the existing explained exact-code exception. No autofix or semantic-equivalence claim is provided."
     },
     {
+      "task": "rule-audit/python/no-redundant-hypothesis-fixture-suppression",
+      "family": "python",
+      "ruleId": "no-redundant-hypothesis-fixture-suppression",
+      "state": "pending",
+      "evidence": "Reviewed all three findings on generated tests in three consumer snapshots. The two functions and one method take no fixtures. The suggested edits kept the other suppression and all 32 tests in the two affected modules passed. All 37 valid review examples stayed silent, including 16 that failed when the suppression was removed.",
+      "outcome": "Introduce at WARNING with a suggestion. External plugins and wrappers may expose fixtures or inspect settings. Keep shared settings outside the rule."
+    },
+    {
       "task": "rule-audit/python/no-redundant-local-alias",
       "family": "python",
       "ruleId": "no-redundant-local-alias",

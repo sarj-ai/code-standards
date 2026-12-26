@@ -570,5 +570,6 @@
   "SARJ817": "no-assert-all-of-possibly-empty",
   "SARJ818": "no-hidden-blocking-call-in-async",
   "SARJ819": "prefer-contextlib-closing",
-  "SARJ820": "no-default-only-field"
+  "SARJ820": "no-default-only-field",
+  "SARJ821": "no-redundant-hypothesis-fixture-suppression"
 }

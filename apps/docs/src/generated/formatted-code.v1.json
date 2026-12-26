@@ -31766,6 +31766,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-redundant-hypothesis-fixture-suppression": {
+      "sourceSha256": "48a1b0d4e7d8a11fc9087e9d28437ef44a08a1b599a73d979f0f2cb81d21d416",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_round_trip.py",
+              "source": "from hypothesis import HealthCheck, given, settings, strategies as st\n\n\n@given(st.integers())\n@settings(suppress_health_check=[HealthCheck.too_slow])\ndef test_round_trip(number: int) -> None:\n    assert int(str(number)) == number\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_round_trip.py",
+          "id": "fixture-check-enabled",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only the unrelated check is suppressed"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_round_trip.py",
+              "source": "from hypothesis import HealthCheck, given, settings, strategies as st\n\n\n@given(st.integers())\n@settings(\n    suppress_health_check=[HealthCheck.too_slow, HealthCheck.function_scoped_fixture]\n)\ndef test_round_trip(number: int) -> None:\n    assert int(str(number)) == number\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_round_trip.py",
+          "id": "generated-arguments",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Only Hypothesis supplies arguments"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-redundant-local-alias": {
       "sourceSha256": "4da966947460ede3bba2954338ce9b8eb1c896fed9dd65787f926457e1fc0395",
       "examples": [
