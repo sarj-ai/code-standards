@@ -564,6 +564,7 @@
       "workload-identity-display-name-length"
     ],
     "oxlint": [
+      "agree-noun-with-count",
       "directive-no-duplicate-disable",
       "directive-no-restricted-disable",
       "directive-no-use",

@@ -1203,6 +1203,7 @@ const RULES = {
   "@sarj/no-form-get-values-in-render": "error",
   "@sarj/no-query-error-before-data": "error",
   "@sarj/no-filler-toast": "warn",
+  "@sarj/agree-noun-with-count": "warn",
   "@sarj/no-unreleased-object-url-state": "error",
   "@sarj/no-mirroring-query-data-in-state": "error",
   "@sarj/no-raw-history-search-manipulation": "warn",

@@ -4449,6 +4449,14 @@
       "outcome": "Ship SARJ326 at WARNING with 3/3 agreed precision. Promotion to error needs a wider sample after a warning release."
     },
     {
+      "task": "rule-audit/typescript/agree-noun-with-count",
+      "family": "typescript",
+      "ruleId": "agree-noun-with-count",
+      "state": "pending",
+      "evidence": "Six repositories, about 27,000 TypeScript files: about 420 counts in front of a fixed plural and 107 plurals built from a suffix. All in the two product dashboards and about 80 random ones elsewhere were read, half of them by a second reader: each prints a wrong singular when the count is 1. Reading earlier drafts removed plural helpers, database intervals, class names, limits from constants, means, verbs and nouns such as news.",
+      "outcome": "Introduce at WARNING without a fixer, because the replacement needs each project's own plural helper. Promotion to error follows once the consumers are clean. Counts whose name does not say so, calls other than formatters, and languages other than English remain known false negatives."
+    },
+    {
       "task": "rule-audit/typescript/directive-no-duplicate-disable",
       "family": "typescript",
       "ruleId": "directive-no-duplicate-disable",

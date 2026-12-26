@@ -4605,6 +4605,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:agree-noun-with-count": {
+      "sourceSha256": "eee4d1bf9991e663c14cb076243ec9c7659094d5d7de3174e98c462e0336b2df",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "rule-summary.tsx",
+              "source": "import { counted } from \"./counted\";\n\nexport function RuleSummary({ rules }: { rules: readonly string[] }) {\n  return <p>{counted(rules.length, \"rule\")}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "rule-summary.tsx",
+          "id": "accepts-chosen-noun",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A helper chooses the noun"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "rule-summary.tsx",
+              "source": "export function RuleSummary({\n  others,\n  rules,\n}: {\n  others: number;\n  rules: readonly string[];\n}) {\n  return (\n    <p title={`and ${others} other${others === 1 ? \"\" : \"s\"}`}>{rules.length} rules</p>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "rule-summary.tsx",
+          "id": "rejects-fixed-plural",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A fixed plural, and a plural built from a suffix"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:directive-no-duplicate-disable": {
       "sourceSha256": "ac2f8af20a3645536b41ed535dec840e8e8878c0208fe831fbe0ec1156161d27",
       "examples": [
