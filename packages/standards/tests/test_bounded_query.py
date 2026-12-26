@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 _SECOND = 1_000_000_000
 _BURN_FOREVER = "while True: pass"
 _CLONE_CALLS = {"x86_64": 56, "aarch64": 220}
-_BLOCK_THEN_SLEEP = """
+_BLOCK_THEN = """
 import ctypes, os, time
 SIGCHLD, CLONE_VFORK = 17, 0x4000
 for _ in range({blocks}):
@@ -31,10 +31,10 @@ for _ in range({blocks}):
         os._exit(0)
     assert child > 0
     os.waitpid(child, 0)
-    busy_until = time.process_time() + 0.5 / {blocks}
+    busy_until = time.process_time() + 0.7 / {blocks}
     while time.process_time() < busy_until: pass
 print('finished', flush=True)
-time.sleep({asleep})
+{then}
 """
 _BURN_AT_LOW_PRIORITY = "import os, time\nos.nice(10)\nwhile time.process_time() < 0.3: pass\nprint('finished')"
 
@@ -78,6 +78,17 @@ def test_time_blocked_on_the_disk_is_told_from_sleep_and_cpu_time(tmp_path: Path
     assert waited.total_seconds() == pytest.approx(0.2 * 20 + 0.5 * 20 * 6 / 10)
 
 
+@pytest.mark.parametrize("state", ["S", "T", "Z", ""], ids=["asleep", "stopped", "exited", "unreadable"])
+def test_time_after_a_disk_wait_is_not_left_out(tmp_path: Path, state: str) -> None:
+    clock = QueueClock.start(7, 100.0, proc=tmp_path)
+    _thread(tmp_path, running=0, waiting=0, state="D")
+    clock.waited(101.0)
+    _thread(tmp_path, running=0, waiting=0, state=state)
+    clock.waited(110.0)
+
+    assert clock.waited(120.0).total_seconds() == pytest.approx(1)
+
+
 def test_a_system_without_scheduler_statistics_reports_no_waiting(tmp_path: Path) -> None:
     assert QueueClock.start(7, 100.0, proc=tmp_path).waited(110.0) == timedelta(0)
 
@@ -116,20 +127,25 @@ def test_a_short_query_that_gets_no_cpu_still_answers() -> None:
     assert _run(_BURN_AT_LOW_PRIORITY).stdout == b"finished\n"
 
 
-def _block_then_sleep(*, blocks: int, asleep: int) -> str:
+def _block_then(then: str, *, blocks: int) -> str:
     clone = _CLONE_CALLS.get(platform.machine())
     if sys.platform != "linux" or clone is None:
         pytest.skip("needs the Linux clone call to block a process like a disk read does")
-    return _BLOCK_THEN_SLEEP.format(clone=clone, blocks=blocks, asleep=asleep)
+    return _BLOCK_THEN.format(clone=clone, blocks=blocks, then=then)
 
 
 @pytest.mark.parametrize("blocks", [1, 250], ids=["one long wait", "many short waits"])
 def test_a_query_that_waits_for_the_disk_still_answers(blocks: int) -> None:
-    assert _run(_block_then_sleep(blocks=blocks, asleep=0)).stdout == b"finished\n"
+    assert _run(_block_then("pass", blocks=blocks)).stdout == b"finished\n"
 
 
-def test_a_query_that_hangs_after_waiting_for_the_disk_is_stopped() -> None:
-    code = _block_then_sleep(blocks=1, asleep=30)
+@pytest.mark.parametrize(
+    "hang",
+    ["time.sleep(30)", "os.kill(os.getpid(), 19)", "if os.fork() == 0: time.sleep(12)"],
+    ids=["asleep", "stopped", "exited with a child that holds the output"],
+)
+def test_a_query_that_hangs_after_waiting_for_the_disk_is_stopped(hang: str) -> None:
+    code = _block_then(hang, blocks=1)
     started = time.monotonic()
 
     with pytest.raises(subprocess.TimeoutExpired):

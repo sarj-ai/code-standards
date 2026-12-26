@@ -18,7 +18,6 @@ _PROC: Final = Path("/proc")
 _NANOSECONDS: Final = 1_000_000_000
 _RUNNABLE: Final = "R"
 _BLOCKED: Final = "D"
-_ASLEEP: Final = "S"
 _SAMPLE: Final = timedelta(milliseconds=100)
 
 
@@ -37,7 +36,7 @@ class QueueClock:
     _sampled_at: float
     _last: _Schedule = _Schedule()
     _seen_blocked: float = 0.0
-    _seen_asleep: float = 0.0
+    _seen_idle: float = 0.0
 
     @classmethod
     def start(cls, pid: int, now: float, *, proc: Path = _PROC) -> Self:
@@ -47,8 +46,8 @@ class QueueClock:
         current = _schedule(self.leader)
         if current.state == _BLOCKED:
             self._seen_blocked += now - self._sampled_at
-        elif current.state == _ASLEEP:
-            self._seen_asleep += now - self._sampled_at
+        elif current.state != _RUNNABLE:
+            self._seen_idle += now - self._sampled_at
         self._sampled_at = now
         if current != self._last:
             self._last, self._changed_at = current, now
@@ -58,7 +57,7 @@ class QueueClock:
         return timedelta(seconds=queued + off_cpu * self._blocked_share())
 
     def _blocked_share(self) -> float:
-        seen = self._seen_blocked + self._seen_asleep
+        seen = self._seen_blocked + self._seen_idle
         return self._seen_blocked / seen if seen else 0.0
 
 
