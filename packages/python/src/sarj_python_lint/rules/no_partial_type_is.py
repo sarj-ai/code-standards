@@ -41,7 +41,7 @@ _BAD = (
     "def is_positive(value: object) -> TypeIs[int]:\n"
     "    return isinstance(value, int) and value > 0\n"
 )
-_GOOD = _BAD.replace("TypeIs", "TypeGuard")
+_GOOD = "def is_positive(value: object) -> bool:\n    return isinstance(value, int) and value > 0\n"
 
 
 @final
@@ -56,9 +56,9 @@ class NoPartialTypeIs(Rule):
             "member of its target type, making callers incorrectly exclude that type in the false branch."
         ),
         remediation=(
-            "Use an ordinary bool return for a value filter. Ensure every accepted value satisfies the declared target. Use TypeGuard for an intentional partial "
-            "predicate only when its true branch is sound; TypeIs must recognize exactly the target values. "
-            "Check false-branch callers when changing the narrowing contract."
+            "Return bool for a value filter. Review both branches at each call site because bool does not narrow "
+            "the argument. If callers need narrowing, check the type separately with isinstance or a TypeIs "
+            "predicate that recognizes exactly the target values, then apply the value filter."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -81,8 +81,8 @@ class NoPartialTypeIs(Rule):
                 expected_count=1,
                 public=True,
             ),
-            "partial-type-guard": RuleExample(
-                title="TypeGuard permits an intentional partial predicate",
+            "positive-value-filter": RuleExample(
+                title="Return bool to filter for positive integers",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={"app/guards.py": _GOOD},
                 focus_path="app/guards.py",
