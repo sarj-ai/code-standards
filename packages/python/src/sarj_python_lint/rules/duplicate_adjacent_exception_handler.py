@@ -193,9 +193,9 @@ def _duplicate_level(
         return None
     if dotted:
         return _review_level(first.type, second.type, provenance)
-    if not {
-        node.id for node in walk_ast(first.type) if isinstance(node, ast.Name)
-    }.isdisjoint(node.id for node in walk_ast(second.type) if isinstance(node, ast.Name)):
+    if not {node.id for node in walk_ast(first.type) if isinstance(node, ast.Name)}.isdisjoint(
+        node.id for node in walk_ast(second.type) if isinstance(node, ast.Name)
+    ):
         return None
     return Severity.ERROR
 
@@ -238,7 +238,9 @@ def _same_body(first: ast.ExceptHandler, second: ast.ExceptHandler, provenance: 
         }
     try:
         body = deepcopy(second.body, replacements) if replacements else second.body
-        return ast.dump(ast.Module(body=first.body, type_ignores=[])) == ast.dump(ast.Module(body=body, type_ignores=[]))
+        return ast.dump(ast.Module(body=first.body, type_ignores=[])) == ast.dump(
+            ast.Module(body=body, type_ignores=[])
+        )
     except RecursionError:
         return False
 
