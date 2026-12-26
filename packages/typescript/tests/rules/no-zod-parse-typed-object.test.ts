@@ -13,6 +13,10 @@ const TYPED_DEFAULT_EXAMPLE = 'import { z } from "zod"; const RowSchema = z.obje
 
 TESTER.run("no-zod-parse-typed-object", rule, typed({
   valid: [
+    { name: "form shows refinement issues without reading parsed data", code: 'import { z } from "zod"; const DraftSchema = z.object({ title: z.string().trim().min(1) }); export function issues(title: string) { const result = DraftSchema.safeParse({ title }); return result.success ? [] : result.error.issues; }' },
+    { name: "standalone safe parse reads issues directly", code: KNOWN + 'const issues = z.safeParse(RowSchema, row).error?.issues;' },
+    { name: "awaited safe parse reads only issues", code: KNOWN + 'const result = await RowSchema.spa(row); const issues = result.error?.issues;' },
+    { name: "type queries do not consume parsed data", code: KNOWN + 'const result = RowSchema.safeParse(row); type Result = typeof result; const issues = result.error?.issues;' },
     { name: "unknown boundary", code: UNKNOWN_BOUNDARY_EXAMPLE },
     { name: "unknown response", code: ROW + 'declare function load(): Promise<unknown>; async function read() { return RowSchema.parse(await load()); }' },
     { name: "untyped response", code: ROW + 'declare const row: any; const value = RowSchema.parse(row);' },
@@ -47,6 +51,17 @@ TESTER.run("no-zod-parse-typed-object", rule, typed({
     { name: "Server Action directive after another directive", code: '"use strict";\n"use server";\n' + KNOWN + 'const value = RowSchema.parse(row);' },
   ],
   invalid: [
+    { name: "error reporting and data consumption", code: KNOWN + 'const result = RowSchema.safeParse(row); const value = result.success ? result.data : result.error.issues;', output: null, errors: [ERROR] },
+    { name: "checking success alone", code: KNOWN + 'const result = RowSchema.safeParse(row); const valid = result.success;', output: null, errors: [ERROR] },
+    { name: "writing issues does not display them", code: KNOWN + 'const result = RowSchema.safeParse(row); if (!result.success) result.error.issues = [];', output: null, errors: [ERROR] },
+    { name: "writing an issue property", code: KNOWN + 'const result = RowSchema.safeParse(row); if (!result.success) result.error.issues.length = 0;', output: null, errors: [ERROR] },
+    { name: "reassigned result", code: KNOWN + 'let result = RowSchema.safeParse(row); result = RowSchema.safeParse(null); const issues = result.error?.issues;', output: null, errors: [ERROR] },
+    { name: "the whole result escapes", code: KNOWN + 'const result = RowSchema.safeParse(row); const issues = result.error?.issues; export const value = result;', output: null, errors: [ERROR] },
+    { name: "exported result with local issue reporting", code: KNOWN + 'export const result = RowSchema.safeParse(row); const issues = result.error?.issues;', output: null, errors: [ERROR] },
+    { name: "later export of the result", code: KNOWN + 'const result = RowSchema.safeParse(row); const issues = result.error?.issues; export { result };', output: null, errors: [ERROR] },
+    { name: "ordinary parse has an error field", code: 'import { z } from "zod"; const Schema = z.object({error: z.object({issues: z.string()})}); const issues = Schema.parse({error: {issues: "a"}}).error.issues;', output: null, errors: [ERROR] },
+    { name: "single quoted spa alias", code: KNOWN + "const result = await RowSchema['spa'](row);", output: null, errors: [ERROR] },
+    { name: "template literal spa alias", code: KNOWN + 'const result = await RowSchema[ `spa` ](row);', output: null, errors: [ERROR] },
     { name: "documented typed service result", code: TYPED_SERVICE_EXAMPLE, output: null, errors: [ERROR] },
     { name: "documented typed result with a default", code: TYPED_DEFAULT_EXAMPLE, output: null, errors: [ERROR] },
     ...["parse", "safeParse", "parseAsync", "safeParseAsync"].map(method => ({

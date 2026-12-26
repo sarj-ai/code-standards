@@ -15920,7 +15920,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-zod-parse-typed-object": {
-      "sourceSha256": "af8db0a3e872fa7c2c48678690a079ba59123bf86e0208d40a07eae29a3a95eb",
+      "sourceSha256": "0634f238eec4c2fc8fad385abf940517f0d33056990f5162ba0441dd6d2a19c5",
       "examples": [
         {
           "expectedCount": 1,

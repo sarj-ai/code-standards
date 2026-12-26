@@ -14,14 +14,17 @@
 import type { Node as TsNode } from "tsrs/ast";
 import type { Signature, Symbol as TsSymbol, Type } from "tsrs/sync";
 
-import { defineRule, type ESTree } from "../types.js";
-import { unwrapExpression } from "../utils/ast.js";
+import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { type NativeTypes, nativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
+import { stableValueBinding, typeOnlyReference, writtenMember } from "../utils/stable-value-binding.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { type TsrsServices, tsrsServices } from "../utils/tsrs-services.js";
 
 import { hasDirective } from "./_import-binding.js";
+import { zodFactory } from "./_zod-schema.js";
 import {
   cachedIsAssignable,
   cachedPropertyMap,
@@ -422,6 +425,43 @@ function sameShape(env: Env, input: Type, output: Type, location: TsNode): boole
   return compare(input, output);
 }
 
+function readProperty(node: Node, name: string): ESTree.MemberExpression | null {
+  const value = outerExpression(node);
+  const member = parentOf(value);
+  return member?.type === "MemberExpression" && member.object === value && getPropertyName(member) === name &&
+    !writtenMember(member) ? member : null;
+}
+
+function readsIssues(node: Node): boolean {
+  const error = readProperty(node, "error");
+  return error !== null && readProperty(error, "issues") !== null;
+}
+
+/** Form validation needs refinement issues even when all input fields already have the right types. */
+function onlyReportsIssues(call: ESTree.CallExpression, source: Readonly<SourceCode>): boolean {
+  const callee = unwrapExpression(call.callee);
+  const method = zodFactory(callee, source) ?? getPropertyName(callee);
+  if (method !== "safeParse" && method !== "safeParseAsync" && method !== "spa") return false;
+  const parent = parentOf(outerExpression(call));
+  if (method !== "safeParse" && parent?.type !== "AwaitExpression") return false;
+  const result = outerExpression(parent?.type === "AwaitExpression" ? parent : call);
+  if (readsIssues(result)) return true;
+  const binding = parentOf(result);
+  if (binding?.type !== "VariableDeclarator" || binding.init !== result || binding.id.type !== "Identifier") return false;
+  const declaration = parentOf(binding);
+  if (declaration?.type !== "VariableDeclaration" || declaration.kind !== "const" ||
+    parentOf(declaration)?.type === "ExportNamedDeclaration") return false;
+  const variable = findVariable(source.getScope(binding.id), binding.id.name);
+  if (variable === null || variable.defs.length !== 1) return false;
+  let hasIssues = false;
+  return stableValueBinding(variable, (reference) => {
+    if (typeOnlyReference(reference) || readProperty(reference.identifier, "success") !== null) return true;
+    if (!readsIssues(reference.identifier)) return false;
+    hasIssues = true;
+    return true;
+  }) && hasIssues;
+}
+
 function isZodDeclaration(signature: Signature | undefined): boolean {
   const path = signature?.declaration?.path;
   return path !== undefined && DECLARATION_FILE.test(path) && path.replaceAll("\\", "/").includes("/node_modules/zod/");
@@ -521,7 +561,7 @@ export default defineRule({
         const text = context.sourceCode.text;
         // A "use server" module exports Server Actions: their typed parameters are client-controlled input,
         // which require-schema-for-server-action-input asks to parse.
-        if ((!text.includes("parse") && !text.includes("Parse") && !text.includes(".spa") && !text.includes("[\"spa\"]")) || isGeneratedFile(file, text) || isTestFile(file) || isStoryFile(file) ||
+        if ((!text.includes("parse") && !text.includes("Parse") && !text.includes(".spa") && !/["'`]spa["'`]/u.test(text)) || isGeneratedFile(file, text) || isTestFile(file) || isStoryFile(file) ||
           (text.includes("use server") && hasDirective(context.sourceCode.ast, "use server"))) return false;
         tsrs = tsrsServices(context);
         return tsrs !== null;
@@ -537,7 +577,9 @@ export default defineRule({
         const found = tsrs.run((file) => resolve(nativeTypes(file)));
         if (found === null) return;
         candidates.forEach((candidate, i) => {
-          if (found[i] === true) context.report({ node: candidate.node, messageId: "typedObject" });
+          if (found[i] === true && !onlyReportsIssues(candidate.node, context.sourceCode)) {
+            context.report({ node: candidate.node, messageId: "typedObject" });
+          }
         });
       },
     };
