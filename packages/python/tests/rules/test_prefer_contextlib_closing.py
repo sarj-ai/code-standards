@@ -675,3 +675,9 @@ def test_nested_blocks_without_the_returned_value_stay(tmp_path: Path) -> None:
     inner = _PLAIN.replace("x", "y")
     source = _source("if out:\n    return 1\n" + _PLAIN.replace("    x.read()\n", indent(inner, "    ")))
     assert [finding.fixes for finding in _analyze(tmp_path, source)] == [(), ()]
+
+
+def test_reads_a_long_chain_that_always_returns(tmp_path: Path) -> None:
+    arms = "".join(f"    {'elif' if arm else 'if'} host == {arm}:\n        return {arm}\n" for arm in range(1200))
+    source = _source(_PLAIN.replace("    x.read()\n", f"{arms}    else:\n        return x\n"))
+    assert [len(finding.fixes) for finding in _analyze(tmp_path, source)] == [1]

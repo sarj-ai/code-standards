@@ -269,6 +269,11 @@ def _function(body: str) -> str:
             "elif lock:\n    with lock:\n        outbox.clear()\n",
             id="nested-arms-become-equal",
         ),
+        pytest.param(
+            "if user:\n    outbox.append(\n        'a',\n        user,\n    )\n    return\n"
+            'elif lock:\n    outbox.append("a", user)\n',
+            id="arms-equal-in-another-layout",
+        ),
         pytest.param("if user.startswith('v'):\n    user = user[1:]\n    return\n", id="prefix"),
     ],
 )

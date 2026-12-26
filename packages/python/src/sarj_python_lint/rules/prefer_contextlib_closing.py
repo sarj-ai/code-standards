@@ -448,7 +448,12 @@ def _ends_the_function(statement: ast.stmt, scope: ast.AST, context: PythonFileC
 
 
 def _reaches_its_end(body: Sequence[ast.stmt]) -> bool:
-    match body[-1]:
+    last = body[-1]
+    while isinstance(last, ast.If) and last.orelse:
+        if _reaches_its_end(last.body):
+            return True
+        last = last.orelse[-1]
+    match last:
         case (
             ast.Return()
             | ast.Raise()
@@ -459,8 +464,6 @@ def _reaches_its_end(body: Sequence[ast.stmt]) -> bool:
             return False
         case ast.With(body=inner) | ast.AsyncWith(body=inner) | ast.Try(body=inner):
             return _reaches_its_end(inner)
-        case ast.If(body=inner, orelse=orelse):
-            return not orelse or _reaches_its_end(inner) or _reaches_its_end(orelse)
         case ast.Match(cases=cases):
             return any(_reaches_its_end(case.body) for case in cases)
         case _:

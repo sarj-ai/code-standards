@@ -1,7 +1,7 @@
 import ast
 import builtins
 from collections.abc import Sequence
-from itertools import zip_longest
+import re
 from typing import TYPE_CHECKING, Final, NamedTuple
 
 
@@ -9,6 +9,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 
+_TRAILING_COMMA: Final = re.compile(r",(?=[)\]}])")
 _SIMPLE: Final = (
     ast.AnnAssign,
     ast.Assert,
@@ -118,9 +119,15 @@ def _keeps_the_larger(test: ast.expr, target: ast.expr, value: ast.expr, lines: 
 def _text(node: ast.expr, lines: Sequence[str]) -> str:
     first, *rest = lines[node.lineno - 1 : node.end_lineno]
     if not rest:
-        return first.encode()[node.col_offset : node.end_col_offset].decode()
+        return _without_layout(first.encode()[node.col_offset : node.end_col_offset].decode())
     last = rest.pop()
-    return "".join((first.encode()[node.col_offset :].decode(), *rest, last.encode()[: node.end_col_offset].decode()))
+    return _without_layout(
+        "".join((first.encode()[node.col_offset :].decode(), *rest, last.encode()[: node.end_col_offset].decode()))
+    )
+
+
+def _without_layout(text: str) -> str:
+    return _TRAILING_COMMA.sub("", "".join(text.split()).replace("'", '"'))
 
 
 def _removes_an_affix(test: ast.expr, value: ast.expr) -> bool:
@@ -137,17 +144,11 @@ def _removes_an_affix(test: ast.expr, value: ast.expr) -> bool:
 def _arms_become_equal(branch: ast.If, lines: Sequence[str]) -> bool:
     match branch.orelse:
         case [ast.If(body=following)]:
-            return all(
-                first == second
-                for first, second in zip_longest(
-                    _lines_without_returns(branch.body, lines), _lines_without_returns(following, lines)
-                )
-            )
+            return _text_without_returns(branch.body, lines) == _text_without_returns(following, lines)
         case _:
             return False
 
 
-def _lines_without_returns(arm: Sequence[ast.stmt], lines: Sequence[str]) -> Iterator[str]:
-    for number in range(arm[0].lineno, (arm[-1].end_lineno or arm[-1].lineno) + 1):
-        if (text := lines[number - 1].rstrip()).lstrip() not in {"", "return"}:
-            yield text
+def _text_without_returns(arm: Sequence[ast.stmt], lines: Sequence[str]) -> str:
+    kept = lines[arm[0].lineno - 1 : arm[-1].end_lineno]
+    return _without_layout("".join(line for line in kept if line.strip() != "return"))
