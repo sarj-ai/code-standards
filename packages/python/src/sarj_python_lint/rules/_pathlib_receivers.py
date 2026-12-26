@@ -1,21 +1,22 @@
 import ast
+from collections import defaultdict
+from functools import cached_property
 from typing import TYPE_CHECKING, final
 
-from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
 from sarj_python_lint.rules._ast_index import walk
-from sarj_python_lint.rules._ast_names import enclosing_scope, self_field
+from sarj_python_lint.rules._ast_names import enclosing_scope, is_none, self_field
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._runtime_names import RuntimeNames
 
 
-_PATHLIB = frozenset({"pathlib"})
 _CONSTRUCTORS = frozenset({"pathlib.Path", "pathlib.Path.cwd", "pathlib.Path.home", "importlib.resources.files"})
-_PATH_ATTRIBUTES = frozenset({"parent", "parents"})
-_RUFF_REPORTED = frozenset({"absolute", "expanduser", "resolve"})
-_PATH_METHODS = _RUFF_REPORTED | {"glob", "iterdir", "joinpath", "rglob", "with_name", "with_suffix"}
+_RUFF_REPORTED = frozenset({"absolute", "expanduser", "glob", "iterdir", "resolve", "rglob"})
+_PATH_METHODS = _RUFF_REPORTED | {"joinpath", "with_name", "with_suffix"}
 
 
 @final
@@ -24,110 +25,120 @@ class PathReceivers:
         self._context = context
         self._names = names
 
-    def is_path(self, node: ast.expr | None, seen: frozenset[ast.AST] = frozenset()) -> bool:
+    def path_sources(self, expression: ast.expr) -> set[ast.AST] | None:
+        pending: list[ast.AST] = [expression]
+        seen: set[ast.AST] = set()
+        while pending:
+            if (node := pending.pop()) in seen:
+                continue
+            seen.add(node)
+            if (sources := self._sources(node)) is None:
+                return None
+            pending.extend(sources)
+        return seen
+
+    def ruff_reports(self, method: ast.expr) -> bool:
+        if not isinstance(method, ast.Attribute):
+            return False
+        return self._ruff_infers(method.value, annotated=method.attr != "open") or any(
+            isinstance(node, ast.Attribute)
+            and node.attr in _RUFF_REPORTED
+            and node.lineno == method.lineno
+            and self._ruff_infers(node.value, annotated=True)
+            for source in self.path_sources(method.value) or ()
+            for node in walk(source)
+        )
+
+    def _ruff_infers(self, receiver: ast.expr, *, annotated: bool) -> bool:
+        if not isinstance(receiver, ast.Name):
+            return self._constructs_path(receiver)
+        declarations = [item for item in self._names.declarations(receiver) if _line(item) <= receiver.lineno]
+        match [self._context.parents.get(item) if isinstance(item, ast.Name) else item for item in declarations]:
+            case [ast.arg(annotation=annotation) | ast.AnnAssign(annotation=annotation)]:
+                return annotated and not isinstance(annotation, ast.Constant)
+            case [ast.Assign(value=value) | ast.NamedExpr(value=value)]:
+                return self._constructs_path(value)
+            case _:
+                return False
+
+    def _constructs_path(self, value: ast.expr) -> bool:
+        return isinstance(value, ast.Call) and self._names.imported_qualified(value.func) == "pathlib.Path"
+
+    def _sources(self, node: ast.AST) -> Sequence[ast.AST] | None:
         match node:
-            case ast.Name():
-                declarations = self._names.declarations(node)
-                return bool(declarations) and all(
-                    item in seen or self._declares_path(item, seen | {item}) for item in declarations
-                )
-            case ast.BinOp(left=value) | ast.Subscript(value=value):
-                return self.is_path(value, seen)
+            case ast.Name(ctx=ast.Load()):
+                return self._names.declarations(node) or None
+            case ast.Attribute(value=value, attr=name, ctx=ast.Load()) if name in {"parent", "parents"}:
+                return (value,)
+            case ast.Attribute(ctx=ast.Load()):
+                return self._fields.get((self._class(node), self_field(node)))
+            case ast.arg(annotation=annotation):
+                return self._annotated(annotation)
+            case ast.Name() | ast.Attribute():
+                return self._declared(node)
+            case (
+                ast.BinOp(left=value)
+                | ast.Subscript(value=value)
+                | ast.NamedExpr(value=value)
+                | ast.Call(func=ast.Name(id="sorted"), args=[value, *_])
+                | ast.ListComp(elt=value)
+                | ast.GeneratorExp(elt=value)
+            ):
+                return (value,)
             case ast.BoolOp(values=values):
-                return all(self.is_path(value, seen) for value in values)
-            case ast.Attribute(value=value, attr=name) if name in _PATH_ATTRIBUTES:
-                return self.is_path(value, seen)
-            case ast.Attribute():
-                return self._is_path_field(node, seen)
-            case ast.Call(func=ast.Name(id="sorted"), args=[value, *_]):
-                return self.is_path(value, seen)
-            case ast.ListComp(elt=value) | ast.GeneratorExp(elt=value):
-                return self.is_path(value, seen)
-            case ast.Call(func=function) if self._returns_path(function):
-                return True
+                return values
             case ast.Call(func=function):
-                return self._names.imported_qualified(function) in _CONSTRUCTORS or (
-                    isinstance(function, ast.Attribute)
-                    and function.attr in _PATH_METHODS
-                    and self.is_path(function.value, seen)
-                )
+                return self._called(function)
             case _:
-                return False
+                return None
 
-    def ruff_reports(self, receiver: ast.expr) -> bool:
-        if any(isinstance(node, ast.Attribute) and node.attr in _RUFF_REPORTED for node in walk(receiver)):
-            return True
-        match receiver:
-            case ast.Call(func=function):
-                return self._names.imported_qualified(function) == "pathlib.Path"
-            case ast.Name():
-                pass
-            case _:
-                return False
-        earlier = [item for item in self._names.declarations(receiver) if _line(item) <= receiver.lineno]
-        match earlier:
-            case [ast.arg(annotation=annotation)]:
-                return not isinstance(annotation, ast.Constant)
-            case [ast.Name() as target]:
-                declaration = self._context.parents.get(target)
-                if isinstance(declaration, ast.AnnAssign):
-                    return not isinstance(declaration.annotation, ast.Constant)
-                return (
-                    isinstance(declaration, ast.Assign | ast.NamedExpr)
-                    and isinstance(declaration.value, ast.Call)
-                    and self._names.imported_qualified(declaration.value.func) == "pathlib.Path"
-                )
-            case _:
-                return False
-
-    def _declares_path(self, declaration: ast.AST, seen: frozenset[ast.AST]) -> bool:
-        if isinstance(declaration, ast.arg):
-            return self._mentions_path(declaration.annotation)
-        match self._context.parents.get(declaration):
+    def _declared(self, target: ast.AST) -> Sequence[ast.AST] | None:
+        match self._context.parents.get(target):
             case ast.AnnAssign(annotation=annotation):
-                return self._mentions_path(annotation)
+                return self._annotated(annotation)
             case (
                 ast.Assign(value=value)
                 | ast.NamedExpr(value=value)
                 | ast.For(iter=value)
                 | ast.comprehension(iter=value)
             ):
-                return self.is_path(value, seen)
+                return (value,)
             case _:
-                return False
+                return None
 
-    def _returns_path(self, function: ast.expr) -> bool:
+    def _called(self, function: ast.expr) -> Sequence[ast.AST] | None:
+        if self._names.imported_qualified(function) in _CONSTRUCTORS:
+            return ()
+        if isinstance(function, ast.Attribute):
+            return (function.value,) if function.attr in _PATH_METHODS else None
         match self._names.declarations(function) if isinstance(function, ast.Name) else ():
             case [ast.FunctionDef(returns=annotation)]:
-                return self._mentions_path(annotation)
+                return self._annotated(annotation)
             case _:
-                return False
+                return None
 
-    def _is_path_field(self, field: ast.Attribute, seen: frozenset[ast.AST]) -> bool:
-        if (name := self_field(field)) is None:
-            return False
-        owner = enclosing_scope(self._context.parents, field, (ast.ClassDef,))
-        declarations = [
-            *self._context.binding_inventory.bindings.get(owner, {}).get(name, ()),
-            *(
-                node
-                for node in self._context.nodes(ast.Attribute)
-                if isinstance(node.ctx, ast.Store)
-                and self_field(node) == name
-                and enclosing_scope(self._context.parents, node, (ast.ClassDef,)) is owner
-            ),
+    def _annotated(self, annotation: ast.expr | None) -> Sequence[ast.AST] | None:
+        imports = self._context.annotation_imports
+        members = [
+            imports.resolves(member, sources=frozenset({"pathlib"}), symbol="Path")
+            for member in self._context.annotation_semantics.transparent_members(annotation)
+            if not is_none(member)
         ]
-        return bool(declarations) and all(
-            item in seen or self._declares_path(item, seen | {item}) for item in declarations
-        )
+        return () if members and all(members) else None
 
-    def _mentions_path(self, annotation: ast.expr | None) -> bool:
-        parsed = AnnotationSemantics.parse(annotation)
-        return parsed is not None and any(
-            isinstance(node, ast.Name | ast.Attribute)
-            and self._context.annotation_imports.resolves(node, sources=_PATHLIB, symbol="Path")
-            for node in walk(parsed)
-        )
+    @cached_property
+    def _fields(self) -> Mapping[tuple[ast.AST | None, str | None], Sequence[ast.AST]]:
+        fields: dict[tuple[ast.AST | None, str | None], list[ast.AST]] = defaultdict(list)
+        for owner in self._context.nodes(ast.ClassDef):
+            for name, declarations in self._context.binding_inventory.bindings.get(owner, {}).items():
+                fields[owner, name].extend(declarations)
+        for node in self._context.nodes(ast.Attribute):
+            if isinstance(node.ctx, ast.Store) and (name := self_field(node)) is not None:
+                fields[self._class(node), name].append(node)
+        return fields
+
+    def _class(self, node: ast.AST) -> ast.AST | None:
+        return enclosing_scope(self._context.parents, node, (ast.ClassDef,))
 
 
 def _line(node: ast.AST) -> int:

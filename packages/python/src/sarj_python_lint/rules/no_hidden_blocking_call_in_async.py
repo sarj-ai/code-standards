@@ -32,35 +32,21 @@ if TYPE_CHECKING:
 
 
 _VERBS = ("delete", "get", "head", "options", "patch", "post", "put", "request")
-_UNREPORTED_BY_RUFF = frozenset(
-    {
-        "httpx.stream",
-        "shutil.copy",
-        "shutil.copy2",
-        "shutil.copyfile",
-        "shutil.copytree",
-        "shutil.make_archive",
-        "shutil.move",
-        "shutil.rmtree",
-        "urllib.request.urlretrieve",
-    }
-)
+_WAITING = ("call", "check_call", "check_output", "getoutput", "getstatusoutput", "run")
+_FILE_OPERATIONS = ("copy", "copy2", "copyfile", "copytree", "make_archive", "move", "rmtree")
+_UNREPORTED_BY_RUFF = frozenset({"urllib.request.urlretrieve", *(f"shutil.{name}" for name in _FILE_OPERATIONS)})
 _BLOCKING = _UNREPORTED_BY_RUFF | {
+    "httpx.stream",
     "os.system",
-    "subprocess.call",
-    "subprocess.check_call",
-    "subprocess.check_output",
-    "subprocess.getoutput",
-    "subprocess.getstatusoutput",
-    "subprocess.run",
     "time.sleep",
     "urllib.request.urlopen",
+    *(f"subprocess.{name}" for name in _WAITING),
     *(f"{module}.{verb}" for module in ("httpx", "requests") for verb in _VERBS),
 }
 _PATH_METHODS = frozenset({"open", "read_bytes", "read_text", "write_bytes", "write_text"})
 _OVERRIDE = frozenset({"typing.override", "typing_extensions.override"})
 _LOOP_OWNERS = frozenset(
-    {"anyio.run", "asyncclick.command", "asyncclick.group", "asyncio.Runner", "asyncio.run", "uvloop.run"}
+    {"anyio.run", "asyncclick.command", "asyncclick.group", "asyncio.Runner", "asyncio.run", "trio.run", "uvloop.run"}
 )
 _READS_ON_LOOP = """from pathlib import Path
 
@@ -73,7 +59,8 @@ async def show_prompt(name: str) -> str:
 _READS_IN_THREAD = _READS_ON_LOOP.replace("from", "import asyncio\nfrom", 1).replace(
     "return load_prompt(name)", "return await asyncio.to_thread(load_prompt, name)"
 )
-_LIFECYCLE_DECORATORS = frozenset({"asynccontextmanager", "lifespan", "on_event"})
+_LIFECYCLE_DECORATORS = frozenset({"asynccontextmanager", "before_serving", "lifespan", "on_event"})
+_LIFECYCLE_LISTS = frozenset({"on_cleanup", "on_shutdown", "on_startup"})
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 
 
@@ -118,12 +105,12 @@ class NoHiddenBlockingCallInAsync(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Blocking calls: `time.sleep`, the waiting `subprocess` functions, `os.system`, module-level `requests` and `httpx` functions, `urllib.request.urlopen` and `urlretrieve`, the copying, moving and deleting functions of `shutil`, the builtin `open`, and reading, writing or opening a pathlib path. A path counts only when its annotation, constructor or derivation from another path is visible in the file.",
+            "Blocking calls: `time.sleep`, the waiting `subprocess` functions, `os.system`, module-level `requests` and `httpx` functions, `urllib.request.urlopen` and `urlretrieve`, the copying, moving and deleting functions of `shutil`, the builtin `open`, and reading, writing or opening a pathlib path. A path counts only when the file shows it: annotated `Path` or `Path | None`, constructed, or derived from such a path. A collection annotated `list[Path]` does not count.",
             "Follows calls to functions and `self` or `cls` methods of the same file, and to functions imported from a local module that block directly or through functions of their own file. It reports one call for each function that blocks; other calls appear once that one is fixed.",
-            "A blocking call written directly in `async def` belongs to Ruff's ASYNC rules. This rule adds the forms they miss: derived paths such as `(self._root / name).read_text()`, `shutil` functions, `urlretrieve` and `httpx.stream`.",
+            "A blocking call written directly in `async def` belongs to Ruff's ASYNC rules. This rule adds forms that Ruff 0.17 does not report: paths it cannot infer, such as `(self._root / name).read_text()`, `open()` on an annotated path, `shutil` functions and `urlretrieve`. An awaited call never counts.",
             "Abstains for generators, functions with any decorator other than staticmethod, classmethod or override (a cache reads once), methods that a class in the same file overrides or that are assigned, names bound more than once, and functions passed by reference. An override in another file is not seen.",
-            "Skips tests, generated files, lifespans and startup or shutdown hooks (by decorator, `add_event_handler` or `on_startup.append`), functions that only those await, and files that run their own loop through asyncio.run, asyncio.Runner, run_until_complete, anyio.run, uvloop.run or an asyncclick command.",
-            "Does not see an entry point in another file, a loop in its own thread, or a guard that reads once. Reads of `/proc` and `os.devnull` count. Methods called on another object or on a class, inherited methods, constructors and calls through a second module are not followed.",
+            "Skips tests, generated files, lifespans and startup or shutdown hooks (by decorator, `add_event_handler`, `on_startup.append` or an `on_startup=[...]` argument), functions that only those await, and files that run their own loop through asyncio.run, asyncio.Runner, run_until_complete, anyio.run, trio.run, uvloop.run or an asyncclick command.",
+            "Does not see an entry point in another file, a loop in its own thread, or a guard that reads once. A blocking call counts even in a branch that never runs on the loop, such as a debug flag or a check for a running loop, and so do reads of `/proc` and `os.devnull`. Methods called on another object or on a class, inherited methods, constructors and calls through a second module are not followed.",
         ),
         examples={
             "helper-reads-a-file": RuleExample(
@@ -203,26 +190,20 @@ class _Module:
 
     @property
     def owns_loop(self) -> bool:
-        return "run_until_complete" in self.calls_by_name or any(
-            self.names.imported_qualified(call.func) in _LOOP_OWNERS
-            for name in {owner.rpartition(".")[-1] for owner in _LOOP_OWNERS}
-            for call in self.calls_by_name.get(name, ())
-        )
+        return "run_until_complete" in self.calls_by_name or not _LOOP_OWNERS.isdisjoint(self.qualified.values())
+
+    @cached_property
+    def qualified(self) -> Mapping[ast.Call, str | None]:
+        return {call: self.names.imported_qualified(call.func) for call in self.calls}
 
     def direct_calls(self) -> Mapping[ast.Call, str]:
         return {
             call: f"`{primitive}` blocks the event loop here; await it through `asyncio.to_thread`."
             for call in self.calls
-            if self._runs_on_loop(self.owner(call))
-            and (primitive := self._primitive(call)) is not None
-            and (
-                primitive in _UNREPORTED_BY_RUFF
-                or (
-                    primitive.startswith("Path.")
-                    and isinstance(call.func, ast.Attribute)
-                    and not self.paths.ruff_reports(call.func.value)
-                )
-            )
+            if (primitive := self._primitive(call)) is not None
+            and self._runs_on_loop(self.owner(call))
+            and (primitive in _UNREPORTED_BY_RUFF or primitive.startswith("Path."))
+            and not self.paths.ruff_reports(call.func)
         }
 
     def hidden_calls(self) -> Mapping[ast.Call, str]:
@@ -258,11 +239,10 @@ class _Module:
     def roots(self) -> Mapping[ast.FunctionDef, _Blocker]:
         roots: dict[ast.FunctionDef, _Blocker] = {}
         for call in self.calls:
-            owner = self.owner(call)
-            if not isinstance(owner, ast.FunctionDef) or owner in roots:
+            if (primitive := self._primitive(call)) is None:
                 continue
-            if (primitive := self._primitive(call)) is not None and _runs_when_called(owner, self.names):
-                roots[owner] = _Blocker(self.context.path, (owner.name,), primitive)
+            if isinstance(owner := self.owner(call), ast.FunctionDef) and _runs_when_called(owner, self.names):
+                roots.setdefault(owner, _Blocker(self.context.path, (owner.name,), primitive))
         return roots
 
     def module_blockers(self) -> Mapping[str, _Blocker]:
@@ -270,13 +250,10 @@ class _Module:
         pending = deque(blockers)
         while pending:
             function = pending.popleft()
-            for call in self._calls_to(function):
-                owner = self.owner(call)
-                if (
-                    isinstance(owner, ast.FunctionDef)
-                    and owner not in blockers
-                    and _runs_when_called(owner, self.names)
-                ):
+            for owner in map(self.owner, self._calls_to(function)):
+                if owner in blockers or not isinstance(owner, ast.FunctionDef):
+                    continue
+                if _runs_when_called(owner, self.names):
                     blockers[owner] = replace(blocker := blockers[function], helpers=(owner.name, *blocker.helpers))
                     pending.append(owner)
         return {
@@ -293,49 +270,57 @@ class _Module:
         return scope
 
     def _runs_on_loop(self, owner: ast.AST | None) -> bool:
-        return isinstance(owner, ast.AsyncFunctionDef) and not self._starts_or_stops(owner, frozenset())
+        return isinstance(owner, ast.AsyncFunctionDef) and owner not in self._lifecycle
 
-    def _starts_or_stops(self, function: ast.AST | None, seen: frozenset[ast.AST]) -> bool:
-        if not isinstance(function, ast.AsyncFunctionDef) or function in seen:
-            return False
-        if any(
-            terminal_name(decorator.func if isinstance(decorator, ast.Call) else decorator) in _LIFECYCLE_DECORATORS
+    @cached_property
+    def _lifecycle(self) -> set[ast.AST | None]:
+        functions = self.context.nodes(ast.AsyncFunctionDef)
+        users: dict[str, list[ast.AST | None]] = {function.name: [] for function in functions}
+        for node in self.context.nodes(ast.Name, ast.Attribute):
+            if (name := terminal_name(node)) in users:
+                users[name].append(self._user(node))
+        found: set[ast.AST | None] = {
+            function
+            for function in functions
             for decorator in function.decorator_list
-        ):
-            return True
-        references = [
-            node for node in self.context.nodes(ast.Name, ast.Attribute) if terminal_name(node) == function.name
-        ]
-        return bool(references) and all(
-            self._starts_or_stops_through(reference, seen | {function}) for reference in references
-        )
+            if terminal_name(decorator.func if isinstance(decorator, ast.Call) else decorator) in _LIFECYCLE_DECORATORS
+        }
+        found.add(self.context.tree)
+        while steps := {
+            function
+            for function in functions
+            if function not in found and (used := users[function.name]) and found.issuperset(used)
+        }:
+            found |= steps
+        return found
 
-    def _starts_or_stops_through(self, reference: ast.expr, seen: frozenset[ast.AST]) -> bool:
-        match self.context.parents.get(reference):
-            case ast.Call(func=called) as call if called is reference:
-                starts_background_task = not isinstance(self.context.parents.get(call), ast.Await)
-                return not starts_background_task and self._starts_or_stops(self.owner(call), seen)
-            case (
-                ast.Call(func=ast.Attribute(attr="add_event_handler"))
-                | ast.Call(
-                    func=ast.Attribute(
-                        value=ast.Attribute(attr="on_startup" | "on_shutdown" | "on_cleanup"), attr="append"
-                    )
-                )
-            ):
-                return True
+    def _user(self, reference: ast.expr) -> ast.AST | None:
+        parent = self.context.parents.get(reference)
+        match parent, self.context.parents.get(parent) if parent else None:
+            case ast.Call(func=called) as call, ast.Await() if called is reference:
+                return self.owner(call)
+            case ast.Call(func=ast.Attribute(attr="add_event_handler")), _:
+                return self.context.tree
+            case (ast.Call(func=ast.Attribute(value=ast.Attribute(attr=name), attr="append")), _) | (
+                ast.List(),
+                ast.keyword(arg=str(name)),
+            ) if name in _LIFECYCLE_LISTS:
+                return self.context.tree
             case _:
-                return False
+                return None
 
     def _primitive(self, call: ast.Call) -> str | None:
+        if isinstance(self.context.parents.get(call), ast.Await):
+            return None
         match call.func:
             case ast.Name(id="open") as function if self.names.builtin(function):
                 return "open"
-            case ast.Attribute(value=receiver, attr=name) if name in _PATH_METHODS and self.paths.is_path(receiver):
+            case ast.Attribute(value=receiver, attr=name) if name in _PATH_METHODS and self.paths.path_sources(
+                receiver
+            ):
                 return f"Path.{name}"
-            case function:
-                qualified = self.names.imported_qualified(function)
-                return qualified if qualified in _BLOCKING else None
+            case _:
+                return qualified if (qualified := self.qualified[call]) in _BLOCKING else None
 
     def _calls_to(self, function: ast.FunctionDef) -> list[ast.Call]:
         return [call for call in self.calls_by_name.get(function.name, ()) if self._target(call.func) is function]
@@ -354,7 +339,7 @@ class _Module:
         return declarations[0] if len(declarations) == 1 else None
 
     def _replaced(self, owner: ast.ClassDef, name: str) -> bool:
-        if any(node.attr == name and isinstance(node.ctx, ast.Store) for node in self.context.nodes(ast.Attribute)):
+        if name in self._assigned_attributes:
             return True
         pending = [owner]
         seen: set[ast.ClassDef] = set()
@@ -367,6 +352,10 @@ class _Module:
                         return True
                     pending.append(child)
         return False
+
+    @cached_property
+    def _assigned_attributes(self) -> frozenset[str]:
+        return frozenset(node.attr for node in self.context.nodes(ast.Attribute) if isinstance(node.ctx, ast.Store))
 
     def _imported_calls(self) -> Mapping[_Imported, list[ast.Call]]:
         calls: dict[_Imported, list[ast.Call]] = defaultdict(list)

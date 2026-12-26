@@ -1,3 +1,5 @@
+from collections import Counter
+import sys
 from typing import TYPE_CHECKING, Final
 
 import pytest
@@ -10,6 +12,7 @@ from sarj_python_lint.rules.no_hidden_blocking_call_in_async import NoHiddenBloc
 
 if TYPE_CHECKING:
     from pathlib import Path
+    from types import FrameType
 
     from sarj_python_lint.rule_base import Diagnostic
 
@@ -141,6 +144,10 @@ def test_helper_that_does_not_block(tmp_path: Path, body: str) -> None:
         pytest.param(_HELPER + _CALLER + "anyio.run(show)\n", id="anyio-program"),
         pytest.param(_HELPER + _CALLER + "with asyncio.Runner() as r:\n    r.run(show())\n", id="runner-program"),
         pytest.param(_HELPER + _CALLER + "import uvloop\nuvloop.run(show())\n", id="uvloop-program"),
+        pytest.param(_HELPER + _CALLER + "import trio\ntrio.run(show)\n", id="trio-program"),
+        pytest.param(_HELPER + _CALLER + "from asyncio import run as go\ngo(show())\n", id="renamed-program"),
+        pytest.param(_HELPER + "@app.before_serving\n" + _CALLER, id="serving-hook"),
+        pytest.param(_HELPER + _CALLER + "app = FastAPI(on_startup=[show])\n", id="listed-startup-hook"),
         pytest.param(_HELPER + _CALLER + "make_loop().run_until_complete(show())\n", id="own-loop-program"),
         pytest.param(
             "import asyncclick as click\n" + _HELPER + "@click.command()\n" + _CALLER, id="asyncclick-program"
@@ -173,11 +180,10 @@ def test_startup_step_that_a_request_also_calls(tmp_path: Path) -> None:
     assert [line for line, _ in _found(tmp_path, source)] == [4]
 
 
-def test_background_task_that_a_lifespan_starts(tmp_path: Path) -> None:
+@pytest.mark.parametrize("start", ["asyncio.create_task(show())", "await tasks.start(show)"])
+def test_background_task_that_a_lifespan_starts(tmp_path: Path, start: str) -> None:
     source = (
-        _HELPER
-        + _CALLER
-        + "@contextlib.asynccontextmanager\nasync def lifespan():\n    asyncio.create_task(show())\n    yield\n"
+        _HELPER + _CALLER + "@contextlib.asynccontextmanager\nasync def lifespan():\n" + f"    {start}\n    yield\n"
     )
 
     assert [line for line, _ in _found(tmp_path, source)] == [4]
@@ -193,6 +199,38 @@ def test_async_functions_that_call_each_other(tmp_path: Path) -> None:
     source = _HELPER + "async def show():\n    load()\n    await again()\nasync def again():\n    await show()\n"
 
     assert [line for line, _ in _found(tmp_path, source)] == [4]
+
+
+def test_long_and_repeated_startup_chains(tmp_path: Path) -> None:
+    steps = "".join(f"async def step{i}():\n    await step{i + 1}()\n    await step{i + 1}()\n" for i in range(1500))
+    source = f"{_HELPER}@app.on_event('startup')\nasync def start():\n    await step0()\n{steps}async def step1500():\n    load()\n"
+
+    assert _found(tmp_path, source) == []
+
+
+def test_path_rebound_many_times(tmp_path: Path) -> None:
+    source = _direct("path = root / name\n" + "        path = path / name\n" * 60 + "        path.read_text()")
+
+    assert len(_found(tmp_path, source)) == 1
+
+
+def test_listed_function_that_is_not_a_startup_hook(tmp_path: Path) -> None:
+    assert len(_found(tmp_path, _HELPER + _CALLER + "app = FastAPI(handlers=[show])\n")) == 1
+
+
+def test_looks_for_owners_only_when_a_call_blocks(tmp_path: Path) -> None:
+    called: Counter[str] = Counter()
+
+    def record(frame: FrameType, event: str, _: object) -> None:
+        called[frame.f_code.co_qualname] += event == "call"
+
+    sys.setprofile(record)
+    try:
+        _check(tmp_path, "async def show(x):\n    print(x)\n    str(x)\n    len(x)\n")
+    finally:
+        sys.setprofile(None)
+
+    assert (called["_Module._primitive"] > 0, called["_Module.owner"]) == (True, 0)
 
 
 def test_recursive_helper_without_an_async_caller(tmp_path: Path) -> None:
@@ -367,39 +405,53 @@ def test_near_misses_of_another_module(tmp_path: Path, helper: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "setup",
+    ("setup", "primitive"),
     [
-        pytest.param("(root / name).read_text()", id="joined"),
-        pytest.param("(self._root / name).read_text()", id="annotated-field"),
-        pytest.param("self.home.write_text('')", id="class-field"),
-        pytest.param("self.cache.read_bytes()", id="assigned-field"),
-        pytest.param("Path(__file__).with_name('a').read_bytes()", id="with-name"),
-        pytest.param("root.parent.read_text()", id="parent"),
-        pytest.param("Path(__file__).parents[1].read_bytes()", id="parents"),
-        pytest.param("Path.cwd().read_text()", id="cwd"),
-        pytest.param("resources.files('app').joinpath('a').read_text()", id="resource"),
-        pytest.param("path = root / name; path.write_text('')", id="derived-local"),
-        pytest.param("path = root.with_name(name); path.read_text()", id="renamed-local"),
-        pytest.param("path = Path(name); path = path / name; path.read_text()", id="rebound-to-a-path"),
-        pytest.param("[path.read_text() for path in paths]", id="annotated-collection"),
-        pytest.param("[path.read_text() for path in sorted(root.glob('*'))]", id="sorted-glob"),
-        pytest.param("[path.read_text() for path in sorted(root / n for n in name)]", id="generated-paths"),
-        pytest.param("for path in root.iterdir():\n            path.read_text()", id="loop"),
-        pytest.param("path: 'Path' = root / name; path.read_text()", id="quoted-local"),
-        pytest.param("(path := root / name).exists(); path.read_text()", id="assignment-expression"),
-        pytest.param("all_paths = [root / n for n in name]; all_paths[0].read_text()", id="built-list"),
-        pytest.param("locate(name).read_text()", id="annotated-return"),
-        pytest.param("quoted.read_text()", id="quoted-annotation"),
-        pytest.param("(maybe or root).read_text()", id="fallback"),
-        pytest.param("(root / name).open()", id="open"),
-        pytest.param("shutil.rmtree(name)", id="rmtree"),
-        pytest.param("httpx.stream('GET', name)", id="stream"),
+        pytest.param("(root / name).read_text()", "Path.read_text", id="joined"),
+        pytest.param("(self._root / name).read_text()", "Path.read_text", id="annotated-field"),
+        pytest.param("self.home.write_text('')", "Path.write_text", id="class-field"),
+        pytest.param("self.cache.read_bytes()", "Path.read_bytes", id="assigned-field"),
+        pytest.param("Path(__file__).with_name('a').read_bytes()", "Path.read_bytes", id="with-name"),
+        pytest.param("root.parent.read_text()", "Path.read_text", id="parent"),
+        pytest.param("Path(__file__).parents[1].read_bytes()", "Path.read_bytes", id="parents"),
+        pytest.param("Path.cwd().read_text()", "Path.read_text", id="cwd"),
+        pytest.param("resources.files('app').joinpath('a').read_text()", "Path.read_text", id="resource"),
+        pytest.param("path = root / name; path.write_text('')", "Path.write_text", id="derived-local"),
+        pytest.param("path = root.with_name(name); path.read_text()", "Path.read_text", id="renamed-local"),
+        pytest.param(
+            "path = Path(name); path = path / name; path.read_text()", "Path.read_text", id="rebound-to-a-path"
+        ),
+        pytest.param(
+            "[path.read_text() for path in sorted((root / name).glob('*'))]", "Path.read_text", id="sorted-glob"
+        ),
+        pytest.param(
+            "[path.read_text() for path in sorted(root / n for n in name)]", "Path.read_text", id="generated-paths"
+        ),
+        pytest.param("for path in root.iterdir():\n            path.read_text()", "Path.read_text", id="loop"),
+        pytest.param("path: 'Path' = root / name; path.read_text()", "Path.read_text", id="quoted-local"),
+        pytest.param("(path := root / name).exists(); path.read_text()", "Path.read_text", id="assignment-expression"),
+        pytest.param(
+            "all_paths = [root / n for n in name]; all_paths[0].read_text()", "Path.read_text", id="built-list"
+        ),
+        pytest.param("locate(name).read_text()", "Path.read_text", id="annotated-return"),
+        pytest.param("quoted.read_text()", "Path.read_text", id="quoted-annotation"),
+        pytest.param("(maybe or root).read_text()", "Path.read_text", id="fallback"),
+        pytest.param("(root / name).open()", "Path.open", id="open"),
+        pytest.param("root.open()", "Path.open", id="open-annotated-parameter"),
+        pytest.param("path: Path = root / name; path.open()", "Path.open", id="open-annotated-local"),
+        pytest.param("(path := root / name).open()", "Path.open", id="open-assignment-expression"),
+        pytest.param("(path := Path(name)).read_text()", "Path.read_text", id="read-assignment-expression"),
+        pytest.param("self._root.resolve().read_text()", "Path.read_text", id="resolved-field"),
+        pytest.param(
+            "path = root.resolve()\n        path.read_text()", "Path.read_text", id="resolved-on-another-line"
+        ),
+        pytest.param("shutil.rmtree(name)", "shutil.rmtree", id="rmtree"),
     ],
 )
-def test_direct_call_that_ruff_misses(tmp_path: Path, setup: str) -> None:
-    [(_, message)] = _found(tmp_path, _direct(setup))
+def test_direct_call_that_ruff_misses(tmp_path: Path, setup: str, primitive: str) -> None:
+    [finding] = _check(tmp_path, _IMPORTS + _direct(setup))
 
-    assert message.endswith("blocks the event loop here")
+    assert finding.message == (f"`{primitive}` blocks the event loop here; await it through `asyncio.to_thread`.")
 
 
 @pytest.mark.parametrize(
@@ -414,6 +466,10 @@ def test_direct_call_that_ruff_misses(tmp_path: Path, setup: str) -> None:
         pytest.param("root.resolve().read_text()", id="resolved"),
         pytest.param("root.absolute().read_text()", id="absolute"),
         pytest.param("root.expanduser().read_text()", id="expanded"),
+        pytest.param("(root.resolve() / name).open()", id="resolved-parent"),
+        pytest.param("Path(name).open()", id="constructor-open"),
+        pytest.param("path = Path(name); path.open()", id="constructed-local-open"),
+        pytest.param("[path.read_text() for path in root.glob('*')]", id="glob-on-the-same-line"),
         pytest.param("time.sleep(1)", id="sleep"),
         pytest.param("open(name)", id="builtin-open"),
     ],
@@ -435,6 +491,12 @@ def test_direct_call_that_ruff_reports(tmp_path: Path, setup: str) -> None:
         pytest.param("(anyio.Path('a') / name).read_text()", id="async-path"),
         pytest.param("anywhere(name).read_text()", id="unannotated-return"),
         pytest.param("unknown.read_text()", id="undefined"),
+        pytest.param("[path.read_text() for path in paths]", id="element-of-a-collection"),
+        pytest.param("remote[root].read_text()", id="mapping-with-path-keys"),
+        pytest.param("(either / name).read_text()", id="quoted-union"),
+        pytest.param("find(root).open()", id="callable-that-takes-a-path"),
+        pytest.param("await (root / name).read_text()", id="awaited"),
+        pytest.param("httpx.stream('GET', name)", id="stream"),
     ],
 )
 def test_direct_call_on_an_unproven_path(tmp_path: Path, setup: str) -> None:
@@ -453,7 +515,8 @@ def _direct(body: str) -> str:
         "        self.cache = root / 'cache'\n"
         "        self.mixed = root\n"
         "        self.mixed = name\n"
-        "    async def show(self, name, root: Path, paths: list[Path], quoted: 'Path', maybe: Path | None):\n"
+        "    async def show(self, name, root: Path, paths: list[Path], quoted: 'Path', maybe: Path | None,\n"
+        "                   remote: dict[Path, Blob], either: 'Path | Blob', find: Callable[[Path], Blob]):\n"
         f"        {body}\n"
         "class Other:\n"
         "    def __init__(self, name):\n"
