@@ -32,6 +32,7 @@ from sarj_standards.libs.diagnostics import (
     Conclusion,
     CoverageNotice,
     Diagnostic,
+    ExecutionIssue,
     Location,
     Position,
     Region,
@@ -377,6 +378,32 @@ def test_baseline_fix_leaves_an_edit_on_the_line_of_another_accepted_error(
     assert "not fixed: batch/module.py: an edit would touch a line with another accepted error" in output.err
     assert module.read_text(encoding="utf-8") == f"def limit(value):\n    wait(1_000_000)\n{held}"
     assert _accepted_rules(git_root) == {"no-dynamic-builtins", "numeric-literal-separators"}
+
+
+def test_baseline_fix_changes_nothing_when_the_accepted_errors_cannot_be_read(git_root: Path) -> None:
+    source = 'def limit(value):\n    return getattr(value, "limit", 3000000)\n'
+    module = _accept_python(git_root, source)
+    failed = ToolReport(
+        "sarj-python-lint",
+        Completion.FAILED,
+        issues=(ExecutionIssue("sarj-python-lint", "killed", "the linter stopped"),),
+    )
+    standards = api.Standards(git_root)
+    reports = iter([report_from_tools(git_root, (failed,))])
+
+    def analyze_after_a_failure(paths: Sequence[str], rules: tuple[str, ...] | None) -> AnalysisReport:
+        return next(reports, None) or standards.analyze(paths, mode=api.AnalysisMode.CORPUS, rules=rules)
+
+    with pytest.raises(ValueError, match="the linter stopped"):
+        autofix.fix_baselined(
+            git_root,
+            [str(module)],
+            selector="python:numeric-literal-separators",
+            source="sarj-python-lint",
+            analyze=analyze_after_a_failure,
+        )
+
+    assert module.read_text(encoding="utf-8") == source
 
 
 def test_baseline_fix_ignores_errors_of_a_rule_the_repository_turned_off(git_root: Path) -> None:

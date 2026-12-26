@@ -413,11 +413,12 @@ def fix_baselined(
     original_ledger = ledger.read_bytes()
     repository_policy = Policy.from_manifest(root, adopted)
     scope = _baselined_scope(repository_policy, paths, ledger=ledger, selector=selector, source=source)
-    held = (
-        _held_lines(root, ledger, scope, analyze(scope.compared, scope.rules), source=source, policy=repository_policy)
-        if scope.moves_blocks or (scope.candidates and source == _PYTHON_SOURCE)
-        else None
-    )
+    held = None
+    if scope.moves_blocks or (scope.candidates and source == _PYTHON_SOURCE):
+        accepted = analyze(scope.compared, scope.rules)
+        if not scope.moves_blocks:
+            _require_complete(accepted, selector)
+        held = _held_lines(root, ledger, scope, accepted, source=source, policy=repository_policy)
     plan_with = partial(
         _plan,
         root,
@@ -670,11 +671,7 @@ def _finding_counts(
 ) -> Counter[_Finding]:
     from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- only baselined fixes compare findings.
 
-    problems = [issue.message for issue in report.issues]
-    problems.extend(coverage.reason for coverage in report.coverage if coverage.blocking)
-    if problems:
-        msg = f"cannot verify {selector} on the selected files: {', '.join(problems)}"
-        raise ValueError(msg)
+    _require_complete(report, selector)
     selected = {Path(path).relative_to(root).as_posix() for path in paths}
     rule = selector.partition(":")[2]
     return Counter(
@@ -694,6 +691,14 @@ def _finding_counts(
         and diagnostic.fingerprint is not None
         and baseline.is_baselineable(diagnostic)
     )
+
+
+def _require_complete(report: AnalysisReport, selector: str) -> None:
+    problems = [issue.message for issue in report.issues]
+    problems.extend(coverage.reason for coverage in report.coverage if coverage.blocking)
+    if problems:
+        msg = f"cannot verify {selector} on the selected files: {', '.join(problems)}"
+        raise ValueError(msg)
 
 
 def _compares_modules(diagnostic: Diagnostic) -> bool:
