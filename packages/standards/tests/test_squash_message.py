@@ -1,0 +1,181 @@
+from __future__ import annotations
+
+import json
+import time
+from typing import TYPE_CHECKING
+
+import pytest
+from typer.testing import CliRunner
+
+from sarj_standards.cli.main import build_app, cmd_squash_message
+from sarj_standards.libs.repository.squash_message import MAXIMUM_MESSAGE_BYTES, PullRequestText, squash_message
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+
+_CLAUDE = "Co-Authored-By: Claude Code <noreply@example.invalid>"
+
+
+def _message(body: str, commit_bodies: Sequence[str] = (), *, commit_author: str = "octo") -> str:
+    author = {"login": commit_author, "name": "Commit Author", "email": f"{commit_author}@example.invalid"}
+    return squash_message(
+        PullRequestText.model_validate(
+            {
+                "author": {"login": "octo"},
+                "body": body,
+                "commits": [{"messageBody": text, "authors": [author]} for text in commit_bodies],
+            }
+        )
+    )
+
+
+def test_keeps_the_reason_risk_and_proof_and_drops_what_only_reviewers_need() -> None:
+    body = """<!-- Keep the three sections. -->
+## What & why
+
+<!-- State the problem. -->
+A null name was read out as "None".
+
+![before](https://example.invalid/a.png)
+
+## Scope accounting
+| File | Reason |
+|---|---|
+| a.py | required |
+
+## Risk and rollback
+Low. Revert to roll back.
+
+## Promotion prerequisites
+None
+
+## Test evidence
+
+| | Before | After |
+|---|---|---|
+| "Hello None" | 1 | 0 |
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+<!-- codesmith:footer -->
+---
+<sup>Open in codesmith</sup>
+<!-- /codesmith:footer -->
+"""
+
+    assert (
+        _message(body)
+        == """A null name was read out as "None".
+
+Risk and rollback:
+Low. Revert to roll back.
+
+Test evidence:
+| | Before | After |
+|---|---|---|
+| "Hello None" | 1 | 0 |
+"""
+    )
+
+
+def test_each_trailer_appears_once_after_the_text() -> None:
+    commits = (
+        f"First.\n\nBREAKING CHANGE: the old key is gone\nRefs: ABC-1\n{_CLAUDE}",
+        f"Second.\n\nCo-authored-by: Claude Opus <NOREPLY@example.invalid>\nRefs: ABC-1\n{_CLAUDE}",
+    )
+
+    assert _message("Reason.", commits) == (
+        f"Reason.\n\nBREAKING CHANGE: the old key is gone\nRefs: ABC-1\n{_CLAUDE}\n"
+    )
+
+
+def test_credits_a_commit_author_who_did_not_open_the_pull_request() -> None:
+    assert _message("Reason.", ("",), commit_author="hubot") == (
+        "Reason.\n\nCo-authored-by: Commit Author <hubot@example.invalid>\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("```sh\n# not a heading\n<!-- kept -->\n```", id="fence"),
+        pytest.param("```sh\n# unclosed", id="unclosed-fence"),
+        pytest.param("Strip `<!--` markers.\n\nThis stays.", id="comment-marker-in-code"),
+        pytest.param("```\nReason.\n\nCo-authored-by: Example <e@example.invalid>\n```", id="trailer-in-fence"),
+        pytest.param("The parser\nfixes: the null name.", id="trailer-word-in-a-sentence"),
+        pytest.param("Tests: the answer and its header,\neach refusal.", id="prose-that-looks-like-a-trailer"),
+    ],
+)
+def test_text_that_only_looks_like_markup_stays(body: str) -> None:
+    assert _message(body) == f"{body}\n"
+
+
+def test_a_long_text_ends_after_a_whole_paragraph_and_keeps_its_trailers() -> None:
+    paragraph = "ع" * 700
+
+    message = _message("\n\n".join([paragraph] * 4), (_CLAUDE,))
+
+    assert message == f"{paragraph}\n\n{paragraph}\n\n(Shortened: the pull request has the rest.)\n\n{_CLAUDE}\n"
+    assert len(message.encode()) < MAXIMUM_MESSAGE_BYTES
+
+
+def test_footers_survive_a_dropped_section_and_keep_their_second_line() -> None:
+    footer = (
+        "BREAKING CHANGE: /v1 is gone\n  and callers must move\nCloses #12\nCo-authored-by: Mona <mona@example.invalid>"
+    )
+
+    assert _message(f"Reason.\n\n## Checklist\n- [x] read\n\n{footer}") == f"Reason.\n\n{footer}\n"
+
+
+def test_breaking_change_in_an_earlier_commit_survives() -> None:
+    commit = f"Text.\n\nBREAKING CHANGE: the key is gone\nand callers must move.\n\nFixes #12\n{_CLAUDE}"
+
+    assert _message("Reason.", (commit, "Fixes: typo")) == (
+        f"Reason.\n\nBREAKING CHANGE: the key is gone\nand callers must move.\nFixes #12\n{_CLAUDE}\nFixes: typo\n"
+    )
+
+
+def test_one_paragraph_over_the_limit_is_cut_between_words() -> None:
+    message = _message("word " * 1_000)
+
+    assert message.endswith("word word\n\n(Shortened: the pull request has the rest.)\n")
+
+
+def test_hostile_text_takes_linear_time() -> None:
+    body = "Reason.\n" + "![" * 30_000 + "\n# a" + " " * 30_000 + "b"
+    started = time.process_time()
+
+    _message(body)
+
+    assert time.process_time() - started < 5
+
+
+@pytest.mark.parametrize("body", ["", "<!-- State the problem. -->\n## Summary\n\n## Risk\nN/A", _CLAUDE])
+def test_a_pull_request_that_explains_nothing_has_no_message(body: str) -> None:
+    assert not _message(body)
+
+
+@pytest.mark.parametrize(
+    ("body", "status", "output", "error"),
+    [
+        pytest.param("## Summary\nReason.", 0, "Reason.\n", "", id="explained"),
+        pytest.param(
+            "",
+            1,
+            "",
+            "error: the pull request text explains nothing; say there what changed and why\n",
+            id="unexplained",
+        ),
+    ],
+)
+def test_command_reads_the_answer_of_gh(body: str, status: int, output: str, error: str) -> None:
+    answer = json.dumps({"author": {"login": "octo", "is_bot": False}, "body": body, "commits": []})
+    statuses: list[int] = []
+
+    result = CliRunner().invoke(
+        build_app(lambda _: statuses.append(cmd_squash_message()) or 0), ["squash-message"], input=answer
+    )
+
+    assert (statuses, result.stdout, result.stderr) == ([status], output, error)

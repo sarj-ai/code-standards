@@ -1,0 +1,159 @@
+from collections.abc import Iterator
+import re
+from typing import Final, NewType
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+_CLOUD_BUILD_VALUE_BYTES: Final = 4_000
+_SUBJECT_BYTES: Final = 500
+MAXIMUM_MESSAGE_BYTES: Final = _CLOUD_BUILD_VALUE_BYTES - _SUBJECT_BYTES
+
+_MINIMUM_PROSE_BYTES: Final = 1_000
+_SHORTENED: Final = "(Shortened: the pull request has the rest.)"
+
+_CODE_OR_COMMENT = re.compile(
+    r"(?P<fence>^ {0,3}(?P<mark>`{3,}|~{3,})(?P<language>[^\n`]*)\n.*?(?:^ {0,3}(?P=mark)[`~]*[ \t]*$|\Z))"
+    r"|(?P<inline>`[^`\n]+`)|<!--.*?-->",
+    re.MULTILINE | re.DOTALL,
+)
+_BOT_FOOTER = re.compile(r"^<!-- codesmith:footer -->.*?(?:^<!-- /codesmith:footer -->|\Z)", re.MULTILINE | re.DOTALL)
+_FENCE_LINE = re.compile(r"[ \t]*(?:```[^`]*|~~~.*)$")
+_HEADING = re.compile(r"#{1,6}[ \t]+(?P<title>\S.*)$")
+_IMAGE = re.compile(r"!\[[^\]\n]{0,300}\]\([^)\n]{0,1000}\)|<img\b[^>\n]{0,1000}>")
+_GENERATED = re.compile(r"^(?:🤖 )?Generated with \[?Claude Code\b.*$", re.MULTILINE)
+_EMPTY_ANSWER = re.compile(r"[-*\s]*(?:none|n/?a|not applicable)[.*\s]*", re.IGNORECASE)
+_TRAILER = re.compile(
+    r"(?:[A-Za-z]+(?:-[A-Za-z]+)*-(?:by|id|session)|BREAKING[ -]CHANGE): \S"
+    r"|(?:Refs|Closes|Fixes|Resolves|Linear|Ticket)(?:: \S| (?:#|[A-Z]+-)\d)",
+    re.IGNORECASE,
+)
+_CO_AUTHOR = re.compile(r"co-authored-by: .*<(?P<email>[^>]+)>", re.IGNORECASE)
+_LEAD_TITLES: Final = frozenset({"what & why", "what and why", "summary", "what", "change"})
+_REVIEW_ONLY_TITLES: Final = frozenset(
+    {"scope accounting", "design and visual evidence", "screenshots", "diagram", "checklist"}
+)
+
+
+_GitEmail = NewType("_GitEmail", str)
+
+
+class _GitHubRecord(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+
+class _PullRequestAuthor(_GitHubRecord):
+    login: str
+
+
+class _CommitAuthor(_GitHubRecord):
+    login: str | None = None
+    name: str
+    email: _GitEmail
+
+
+class _Commit(_GitHubRecord):
+    message_body: str = Field(alias="messageBody")
+    authors: tuple[_CommitAuthor, ...]
+
+
+class PullRequestText(_GitHubRecord):
+    author: _PullRequestAuthor
+    body: str
+    commits: tuple[_Commit, ...]
+
+
+def squash_message(pull_request: PullRequestText) -> str:
+    body = _BOT_FOOTER.sub("", pull_request.body.replace("\r\n", "\n"))
+    body = _GENERATED.sub("", _CODE_OR_COMMENT.sub(_without_comment, body)).strip()
+    footer = _footer(body)
+    prose = "\n\n".join(_sections(body.removesuffix(footer)))
+    if not prose:
+        return ""
+    trailers = "\n".join(_unique_trailers((*_commit_trailers(pull_request), *_trailers(footer))))
+    kept = _whole_paragraphs(prose, max(MAXIMUM_MESSAGE_BYTES - len(trailers.encode()), _MINIMUM_PROSE_BYTES))
+    return "\n\n".join(part for part in (kept, trailers) if part) + "\n"
+
+
+def _without_comment(match: re.Match[str]) -> str:
+    if match["inline"] is not None:
+        return match["inline"]
+    fence = match["fence"]
+    return "" if fence is None or match["language"].strip() == "mermaid" else fence
+
+
+def _footer(text: str) -> str:
+    paragraphs = text.split("\n\n")
+    start = len(paragraphs)
+    while start and _TRAILER.match(paragraphs[start - 1]) and "```" not in paragraphs[start - 1]:
+        start -= 1
+    return "\n\n".join(paragraphs[start:])
+
+
+def _trailers(footer: str) -> Iterator[str]:
+    trailer = ""
+    for line in footer.split("\n"):
+        if _TRAILER.match(line):
+            if trailer:
+                yield trailer
+            trailer = line.rstrip()
+        elif line.strip():
+            trailer += f"\n{line.rstrip()}"
+    if trailer:
+        yield trailer
+
+
+def _sections(body: str) -> Iterator[str]:
+    title = ""
+    lines: list[str] = []
+    in_fence = False
+    for line in body.split("\n"):
+        if _FENCE_LINE.match(line):
+            in_fence = not in_fence
+        heading = None if in_fence else _HEADING.match(line)
+        if heading is None:
+            lines.append(line)
+            continue
+        if rendered := _section(title, "\n".join(lines)):
+            yield rendered
+        title, lines = heading["title"].strip("#*_: \t"), []
+    if rendered := _section(title, "\n".join(lines)):
+        yield rendered
+
+
+def _section(title: str, content: str) -> str:
+    text = re.sub(r"\n{3,}", "\n\n", _IMAGE.sub("", content)).strip().removesuffix("\n---").strip("\n")
+    name = title.casefold()
+    if not text or text == "---" or _EMPTY_ANSWER.fullmatch(text) or name in _REVIEW_ONLY_TITLES:
+        return ""
+    return text if not title or name in _LEAD_TITLES else f"{title}:\n{text}"
+
+
+def _commit_trailers(pull_request: PullRequestText) -> Iterator[str]:
+    for commit in pull_request.commits:
+        yield from _trailers(_footer(commit.message_body.replace("\r\n", "\n").strip()))
+        for author in commit.authors:
+            opened_it = bool(author.login) and author.login == pull_request.author.login
+            if author.name and author.email and not opened_it and not author.name.endswith("[bot]"):
+                yield f"Co-authored-by: {author.name} <{author.email}>"
+
+
+def _unique_trailers(trailers: tuple[str, ...]) -> Iterator[str]:
+    seen: set[str] = set()
+    for trailer in trailers:
+        co_author = _CO_AUTHOR.match(trailer)
+        key = (co_author["email"] if co_author else trailer).casefold()
+        if key not in seen:
+            seen.add(key)
+            yield trailer
+
+
+def _whole_paragraphs(prose: str, maximum_bytes: int) -> str:
+    kept = ""
+    for paragraph in prose.split("\n\n"):
+        longer = f"{kept}\n\n{paragraph}" if kept else paragraph
+        if len(longer.encode()) > maximum_bytes:
+            kept = kept or longer.encode()[:maximum_bytes].decode(errors="ignore").rpartition(" ")[0]
+            return f"{kept}\n\n{_SHORTENED}"
+        kept = longer
+    return kept
