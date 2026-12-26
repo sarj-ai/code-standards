@@ -443,7 +443,7 @@ def _check_calibration_tasks(root: Path, config_dir: str) -> list[Finding]:
 
 def _rule_keys(path: Path, field: str, name: str) -> list[_RuleKey]:
     entries = [as_table(entry) for entry in list_field(as_table(parse_json(_read_text(path) or "{}")), field)]
-    return [_RuleKey(text_field(entry, "family") or "", text_field(entry, name) or "") for entry in entries]
+    return [_RuleKey(str(entry.get("family", "")), str(entry.get(name, ""))) for entry in entries]
 
 
 def check_versions(root: Path, policy: RepositoryPolicy) -> list[Finding]:
