@@ -64,6 +64,7 @@ if TYPE_CHECKING:
 _UNUSED_PROVIDER: Final = re.compile(r"provider '([^']+)' is declared in required_providers but not used")
 SUPPORTED: Final = frozenset({"actionlint", "hadolint", "terraform", "tflint", "compose"})
 _ACTION_FORMAT: Final = "{{json .}}"
+_QUEUE_KEY_NOT_YET_KNOWN_TO_ACTIONLINT: Final = '^unexpected key "queue" for "concurrency" section'
 _CONFIGS: Final = Path(__file__).resolve().parents[2] / "configs"
 _GOOGLE_PLUGIN: Final = re.compile(r"ruleset.google \(0\.41\.0\)")
 _ABSENT_LOCKED_PROVIDERS: Final = "Providers from the Terraform lock file are not installed"
@@ -286,6 +287,8 @@ def _actionlint_report(
                 (
                     "-format",
                     _ACTION_FORMAT,
+                    "-ignore",
+                    _QUEUE_KEY_NOT_YET_KNOWN_TO_ACTIONLINT,
                     "-config-file",
                     str(config),
                     f"-shellcheck={shellcheck_path}",

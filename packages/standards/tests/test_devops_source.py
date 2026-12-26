@@ -112,6 +112,19 @@ def test_actionlint_preserves_declared_runners_without_importing_ignores(tmp_pat
     assert configurations == [{"self-hosted-runner": {"labels": ["blacksmith-2vcpu-ubuntu-2404"]}}]
 
 
+@pytest.mark.parametrize(("key", "findings"), [("queue", 0), ("queues", 1)])
+def test_actionlint_accepts_the_concurrency_queue_github_documents(tmp_path: Path, key: str, findings: int) -> None:
+    _file(
+        tmp_path,
+        ".github/workflows/test.yml",
+        f"on: push\njobs:\n  deploy:\n    runs-on: ubuntu-latest\n    concurrency:\n      group: deploy\n"
+        f"      {key}: max\n    steps:\n      - run: 'true'\n",
+    )
+    [report] = analyze_sources(root=tmp_path, paths=(".github/workflows/test.yml",), selected=frozenset({"actionlint"}))
+    assert report.completion is Completion.COMPLETE
+    assert len(report.diagnostics) == findings
+
+
 @pytest.mark.parametrize("declaration", ["labels: [1]", 'labels: [""]', "labels: blacksmith"])
 def test_actionlint_invalid_runner_labels_fail_closed(tmp_path: Path, declaration: str) -> None:
     _file(tmp_path, ".github/workflows/test.yml")
