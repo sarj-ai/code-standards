@@ -35589,6 +35589,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-contextlib-closing": {
+      "sourceSha256": "e058d8a16330bf4d1ec5fbb777c0aece9121c879cb1e8a647198e11fc56daf6c",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "from collections.abc import AsyncGenerator\n\n\nasync def play(frames_of: AsyncGenerator[bytes], out: list[bytes]) -> None:\n    frames = trimmed(frames_of)\n    try:\n        async for frame in frames:\n            out.append(frame)\n    finally:\n        await frames.aclose()\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/speech.py",
+              "source": "from collections.abc import AsyncGenerator\nfrom contextlib import aclosing\n\n\nasync def play(frames_of: AsyncGenerator[bytes], out: list[bytes]) -> None:\n    async with aclosing(trimmed(frames_of)) as frames:\n        async for frame in frames:\n            out.append(frame)\n"
+            }
+          ],
+          "focusPath": "app/speech.py",
+          "id": "closed-in-finally",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An async generator closed by hand"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "def read(primary: Host, standby: Host) -> bytes:\n    connection = connect(primary)\n    try:\n        if not connection.ready:\n            connection.close()\n            connection = connect(standby)\n        return connection.read()\n    finally:\n        connection.close()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/speech.py",
+          "id": "name-is-bound-again",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The block replaces the connection, so the finally closes another object"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-contextvar-token-with": {
       "sourceSha256": "c34e6af91dedc4e5e3ed747b6a9be4d00c1a30a898110602b5b6a09cfb9bf3e1",
       "examples": [

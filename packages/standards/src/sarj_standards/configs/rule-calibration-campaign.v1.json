@@ -2782,6 +2782,14 @@
       "outcome": "Promote SARJ011 to error without expanding detection or adding an autofix. Preserve the calibrated provenance, alias, sentinel, generated/test, and ambiguity exclusions. For opaque credentials, compare consistently encoded UTF-8 bytes with hmac.compare_digest; passwords still require the password-hashing verification API. Exact reasoned suppressions remain available for deliberate compatibility boundaries."
     },
     {
+      "task": "rule-audit/python/prefer-contextlib-closing",
+      "family": "python",
+      "ruleId": "prefer-contextlib-closing",
+      "state": "pending",
+      "evidence": "Run on three consumer repositories (branches of 2026-12-26) and this repository: 122 consumer findings (108, 12 and 2; 19 in production code, 103 in tests) and 3 here, fixed. All 125 are an assignment directly before a try whose finally only closes that name. The autofix changed 108 consumer findings; Ruff's strict preset gives the same counts before and after it. Async generators that yield inside the block stay silent because ASYNC119 rejects the rewrite.",
+      "outcome": "Introduce at WARNING with a safe autofix. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/prefer-contextvar-token-with",
       "family": "python",
       "ruleId": "prefer-contextvar-token-with",
