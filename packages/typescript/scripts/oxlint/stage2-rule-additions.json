@@ -367,23 +367,23 @@
       "note": "React Compiler check, as in ashStack"
     },
     "prefer-object-spread": {
-      "level": "warn",
+      "level": "error",
       "note": "Modern construct: object spread over Object.assign({}, ...)."
     },
     "prefer-exponentiation-operator": {
-      "level": "warn",
+      "level": "error",
       "note": "Modern construct: exponentiation over Math.pow()."
     },
     "prefer-numeric-literals": {
-      "level": "warn",
+      "level": "error",
       "note": "Modern construct: binary, octal and hexadecimal literals over radix parsing of constants."
     },
     "no-object-constructor": {
-      "level": "warn",
+      "level": "error",
       "note": "Modern construct: object literals over Object()."
     },
     "unicorn/no-new-array": {
-      "level": "warn",
+      "level": "error",
       "note": "Modern construct: replace ambiguous new Array(value) with [value] for one element or Array.from({ length: value }) for allocation."
     },
     "unicorn/numeric-separators-style": {
@@ -395,11 +395,11 @@
       "note": "Modern construct: append() over appendChild()."
     },
     "unicorn/prefer-dom-node-remove": {
-      "level": "warn",
+      "level": "error",
       "note": "Modern construct: remove() over removeChild()."
     },
     "unicorn/prefer-modern-dom-apis": {
-      "level": "warn",
+      "level": "error",
       "note": "Modern construct: modern DOM replacement and insertion methods."
     },
     "jsx-a11y/alt-text": {
@@ -1410,7 +1410,7 @@
       "level": "error"
     },
     "operator-assignment": {
-      "level": "warn"
+      "level": "error"
     },
     "oxc/branches-sharing-code": {
       "level": "warn"
@@ -1482,7 +1482,7 @@
       "level": "error"
     },
     "prefer-regex-literals": {
-      "level": "warn"
+      "level": "error"
     },
     "promise/always-return": {
       "level": "error"

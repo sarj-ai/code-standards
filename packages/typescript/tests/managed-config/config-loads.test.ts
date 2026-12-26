@@ -277,8 +277,8 @@ const FILES: Readonly<Record<string, string>> = {
   ].join("\n"),
   "src/promise-params.js": "export const value = Promise.resolve(1, 2).then();\n",
   "src/promise-params-valid.js": "export const value = Promise.resolve(1).then((result) => result);\n",
-  "src/modern-constructs.ts": "export const combined = Object.assign({}, { active: true });\nexport const power = Math.pow(2, 3);\nexport const number = parseInt(\"111110111\", 2);\nexport const object = new Object();\nexport const array = new Array(\"entry\");\nexport const population = 1000000;\nexport function update(parent: Element, child: Element, replacement: Element): void {\n  parent.appendChild(child);\n  parent.removeChild(child);\n  parent.replaceChild(replacement, child);\n}\n",
-  "src/modern-constructs-valid.ts": "export const combined = { ...{ active: true } };\nexport const power = 2 ** 3;\nexport const number = 0b1_1111_0111;\nexport const object = {};\nexport const array = [\"entry\"];\nexport const population = 1_000_000;\nexport function update(parent: Element, child: Element, replacement: Element): void {\n  parent.append(child);\n  child.remove();\n  child.replaceWith(replacement);\n}\n",
+  "src/modern-constructs.ts": "export const combined = Object.assign({}, { active: true });\nexport const power = Math.pow(2, 3);\nexport const number = parseInt(\"111110111\", 2);\nexport const object = new Object();\nexport const array = new Array(\"entry\");\nexport const population = 1000000;\nexport function update(parent: Element, child: Element, replacement: Element): void {\n  parent.appendChild(child);\n  parent.removeChild(child);\n  parent.replaceChild(replacement, child);\n}\nexport const digit = new RegExp(\"[0-9]\", \"u\");\nexport function sum(values: readonly number[]): number {\n  let total = 0;\n  for (const value of values) total = total + value;\n  return total;\n}\n",
+  "src/modern-constructs-valid.ts": "export const combined = { ...{ active: true } };\nexport const power = 2 ** 3;\nexport const number = 0b1_1111_0111;\nexport const object = {};\nexport const array = [\"entry\"];\nexport const population = 1_000_000;\nexport function update(parent: Element, child: Element, replacement: Element): void {\n  parent.append(child);\n  child.remove();\n  child.replaceWith(replacement);\n}\nexport const digit = /[0-9]/u;\nexport function sum(values: readonly number[]): number {\n  let total = 0;\n  for (const value of values) total += value;\n  return total;\n}\n",
   "src/new-upstream-rules.ts": "class Session { constructor(readonly id: string) {} }\nexport const session: Session = { id: \"guest\" };\nexport function run(input: string, verbose = false, options = { retries: 1 }) { return { input, verbose, options }; }\nexport function combine(enabled: boolean, overrides: Record<string, string>) { return { ...enabled && overrides }; }\n",
   "src/new-upstream-rules-valid.ts": "class Session { constructor(readonly id: string) {} }\nexport const session: Session = new Session(\"guest\");\nexport function run(input: string, { verbose = false, retries = 1 } = {}) { return { input, verbose, retries }; }\nexport function combine(enabled: boolean, overrides: Record<string, string>) { return { ...(enabled && overrides) }; }\n",
   "src/regexp-match.js": "export const match = \"abc\".match(/b/);\n",
@@ -315,10 +315,11 @@ interface Diagnostic {
   readonly code?: string;
   readonly message: string;
   readonly filename: string;
+  readonly severity: string;
 }
 
 let consumer = "";
-let codes: ReadonlyMap<string, ReadonlySet<string>> = new Map();
+let severities: ReadonlyMap<string, ReadonlyMap<string, string>> = new Map();
 let problems: readonly string[] = [];
 
 beforeAll(async () => {
@@ -346,12 +347,12 @@ beforeAll(async () => {
     throw new Error(`oxlint exited ${String(result.status)}\n${result.stderr}${result.stdout}`);
   }
   const { diagnostics } = JSON.parse(result.stdout) as { diagnostics: readonly Diagnostic[] };
-  const byFile = new Map<string, Set<string>>();
-  for (const { code, filename } of diagnostics) {
+  const byFile = new Map<string, Map<string, string>>();
+  for (const { code, filename, severity } of diagnostics) {
     if (code === undefined || code === "") continue;
-    byFile.set(filename, (byFile.get(filename) ?? new Set()).add(code));
+    byFile.set(filename, (byFile.get(filename) ?? new Map<string, string>()).set(code, severity));
   }
-  codes = byFile;
+  severities = byFile;
   problems = diagnostics.filter(({ code }) => code === undefined || code === "").map(({ message }) => message.split("\n")[0] ?? "");
 }, 120_000);
 
@@ -359,7 +360,8 @@ afterAll(async () => {
   await rm(consumer, { recursive: true, force: true });
 });
 
-const codesOf = (path: string): readonly string[] => [...(codes.get(path) ?? [])].toSorted();
+const codesOf = (path: string): readonly string[] => [...(severities.get(path)?.keys() ?? [])].toSorted();
+const errorsOf = (path: string): readonly string[] => codesOf(path).filter((code) => severities.get(path)?.get(code) === "error");
 
 describe("the managed Oxlint config in a consumer", () => {
   it("runs the newly available native and upstream rules without rejecting valid boundaries", () => {
@@ -371,19 +373,26 @@ describe("the managed Oxlint config in a consumer", () => {
     expect(codesOf("src/async-cleanup.ts")).not.toContain("unicorn-js(no-async-promise-finally)");
   });
 
-  it("runs native modern-construct warnings and accepts their alternatives", () => {
+  it("reports old constructs as errors and accepts their modern forms", () => {
     const expected = [
       "eslint(prefer-object-spread)",
       "eslint(prefer-exponentiation-operator)",
       "eslint(prefer-numeric-literals)",
       "eslint(no-object-constructor)",
       "unicorn(no-new-array)",
-      "unicorn(numeric-separators-style)",
-      "unicorn(prefer-dom-node-append)",
       "unicorn(prefer-dom-node-remove)",
       "unicorn(prefer-modern-dom-apis)",
+      "eslint(prefer-regex-literals)",
+      "eslint(operator-assignment)",
     ];
+    expect(errorsOf("src/modern-constructs.ts")).toEqual(expect.arrayContaining(expected));
+    expect(codesOf("src/modern-constructs-valid.ts").filter(code => expected.includes(code))).toEqual([]);
+  });
+
+  it("keeps ungrouped digits and appendChild as warnings", () => {
+    const expected = ["unicorn(numeric-separators-style)", "unicorn(prefer-dom-node-append)"];
     expect(codesOf("src/modern-constructs.ts")).toEqual(expect.arrayContaining(expected));
+    expect(errorsOf("src/modern-constructs.ts").filter(code => expected.includes(code))).toEqual([]);
     expect(codesOf("src/modern-constructs-valid.ts").filter(code => expected.includes(code))).toEqual([]);
   });
 

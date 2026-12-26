@@ -25,11 +25,12 @@ await test("accepts the projection of the same catalog", () => {
   assert.doesNotThrow(() => { assertRulesCurrent(catalog.rules, projected); });
 });
 
+const firstWithUnreadField = { ...first, unread: true };
 const edits: readonly (readonly [string, Rule])[] = [
   ["metadata", { ...first, summary: `${first.summary} Edited.` }],
   ["options", { ...first, optionsSchema: { type: "null" } }],
   ["an example", { ...first, examples: first.examples.map((example) => ({ ...example, title: "Edited" })) }],
-  ["a field this app does not read", Object.assign({}, first, { unread: true })],
+  ["a field this app does not read", firstWithUnreadField],
 ];
 for (const [change, edited] of edits) {
   await test(`rejects a projection after ${change} of one rule changed`, () => {
