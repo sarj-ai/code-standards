@@ -1,5 +1,5 @@
 // vitest: shared-module-graph
-import { describe, expect, it } from "vitest";
+import { chai, describe, expect, it } from "vitest";
 
 import rule from "../../src/rules/prefer-whole-object-assertion.js";
 import { ruleTester, withDefaults } from "./_tester.js";
@@ -462,7 +462,7 @@ describe("prefer-whole-object-assertion autofix soundness", () => {
   it("preserves absent-property semantics instead of adding a presence assertion (runtime fact)", () => {
     const user: { name: string; missing?: string } = { name: "Ada" };
     expect(user.missing).toBeUndefined();
-    expect(() => expect(user).toMatchObject({ name: "Ada", missing: undefined })).toThrow();
+    expect(() => expect(user).toMatchObject({ name: "Ada", missing: undefined })).toThrow(chai.AssertionError);
   });
 
   it("does not declare a fixer", () => {
@@ -474,7 +474,7 @@ describe("prefer-whole-object-assertion autofix soundness", () => {
     expect(rows).toHaveLength(3);
     expect(rows[0]).toEqual("a");
     expect(rows[1]).toEqual("b");
-    expect(() => expect(rows).toEqual(["a", "b"])).toThrow();
+    expect(() => expect(rows).toEqual(["a", "b"])).toThrow(chai.AssertionError);
   });
 
   describe("__proto__ is a prototype setter, not a key", () => {

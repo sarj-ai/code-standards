@@ -1904,7 +1904,7 @@
       "level": "error"
     },
     "vitest/require-to-throw-message": {
-      "level": "warn"
+      "level": "error"
     },
     "vitest/warn-todo": {
       "level": "error"
