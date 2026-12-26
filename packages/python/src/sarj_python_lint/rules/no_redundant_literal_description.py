@@ -46,6 +46,7 @@ _DOMAIN_CLAUSE = re.compile(
 _LISTED_DOMAIN = re.compile(r"\A|[,:(]|\bcan\s+be\b", re.IGNORECASE)
 _QUOTED_VALUE = re.compile(r"(?P<quote>['\"`])(?P<value>.+?)(?P=quote)")
 _IDENTIFIER_VALUE = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
+_VALUE_SIGN = re.compile(r"[^\W_A-Za-z]|[%‰°$\u20a0-\u20cf\u00a2-\u00a5\ufdfc]")
 _NAME_FILLER = frozenset({"a", "an", "at", "for", "of", "the"})
 
 
@@ -75,7 +76,7 @@ class NoRedundantLiteralDescription(Rule):
             "Descriptions are reported only when a narrow clause repeats the complete domain without mapping or rationale.",
             "A bare list of the complete domain, on its own or after a comma, colon, parenthesis or 'can be', is a review-only warning.",
             "ERROR requires an inert direct model with no json_schema_extra options; custom construction, schema metadata, local aliases and Enum annotations retain WARNING with schema-ownership review guidance.",
-            "Name restatement is a review-only warning: every word of a digit-free literal description, apart from articles and of/for/at, must match a field, model or annotation name part.",
+            "Name restatement is a review-only warning: every word of a literal description, apart from articles and of/for/at, must match a field, model or annotation name part. A digit, a percent, degree or currency sign, or a non-ASCII letter keeps it.",
             "Test and generated files are excluded.",
         ),
         examples={
@@ -294,7 +295,7 @@ def _declared_name_stems(statement: ast.AnnAssign, owners: tuple[str, ...], impo
 
 
 def _restates_names(description: str, names: frozenset[str]) -> bool:
-    if re.search(r"\d", description):
+    if _VALUE_SIGN.search(description):
         return False
     words = [match.group(0).lower() for match in WORD_RE.finditer(description)]
     content = [word for word in words if word not in _NAME_FILLER]

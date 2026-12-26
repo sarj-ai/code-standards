@@ -419,6 +419,18 @@ def test_fastapi_parameter_description_that_adds_something_is_kept(parameter: st
     assert _parameter(parameter) == []
 
 
+@pytest.mark.parametrize(
+    "description", [*(f"Last name ({sign})" for sign in "%‰°$€£¥₹﷼"), "Last name (الاسم)", "Last name 2"]
+)
+def test_unit_signs_digits_and_other_scripts_keep_a_model_field_description(description: str) -> None:
+    source = f"""\
+        from pydantic import BaseModel, Field
+        class Person(BaseModel):
+            last_name: str = Field(description={description!r})
+    """
+    assert _check(source) == []
+
+
 @pytest.mark.parametrize("description", ["`last_name`", "Last/name", "Last name *", "Last name?"])
 def test_signs_do_not_excuse_a_model_field_description(description: str) -> None:
     source = f"""\
