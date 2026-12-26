@@ -19,6 +19,7 @@ check:
   - CKV_K8S_31
   - CKV_K8S_37
   - CKV_K8S_39
+  - CKV_K8S_42
   - CKV_K8S_43
   - CKV_K8S_49
 download-external-modules: false
