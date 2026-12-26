@@ -180,9 +180,7 @@ def test_ktlint_uses_the_official_style_without_wildcard_imports() -> None:
 
 def test_mobsfscan_gates_actionable_findings_without_product_policy_noise() -> None:
     raw = _yaml_object((_CONFIGS / "mobsf.strict.yml").read_text(encoding="utf-8"))
-    loaded = _MobileConfigurations.model_validate(raw).root
-    assert len(loaded) == 1
-    config = loaded[0]
+    [config] = _MobileConfigurations.model_validate(raw).root
     assert config["ignore-rules"] == []
     assert config["severity-filter"] == ["WARNING", "ERROR"]
     assert config["severity-overrides"] == {}

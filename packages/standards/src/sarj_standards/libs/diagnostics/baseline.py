@@ -90,10 +90,10 @@ class Provenance:
     catalog_digest: str
 
 
+_OWN_SOURCE: Final = "packages/standards/src/sarj_standards"
 STALE_DIGEST: Final = (
     "diagnostic baseline policy digest does not match the executing Standards bundle. The rules still ran and accepted "
-    "counts still apply. After fixing any finding, run `code-standards baseline update --budget {name} --output {name}`; "
-    "in the code-standards repository, set provenance.catalogDigest to {expected}"
+    "counts still apply. After fixing any finding, run `code-standards baseline update --budget {name} --output {name}`"
 )
 
 
@@ -856,9 +856,14 @@ def bundled_catalog_digest() -> str:
     return catalog_digest(Path(__file__).parents[2] / "configs")
 
 
-def newer_catalog_digest(budget: Budget) -> str | None:
-    expected = bundled_catalog_digest()
-    return None if budget.provenance is None or budget.provenance.catalog_digest == expected else expected
+def has_stale_catalog_digest(budget: Budget, root: Path) -> bool:
+    if budget.provenance is None or _release_stamp_writes_the_digest(root):
+        return False
+    return budget.provenance.catalog_digest != bundled_catalog_digest()
+
+
+def _release_stamp_writes_the_digest(root: Path) -> bool:
+    return (root / _OWN_SOURCE).resolve() == Path(__file__).resolve().parents[2]
 
 
 def catalog_digest(configs: Path) -> str:

@@ -59,7 +59,7 @@ from sarj_standards.libs.staged_git import staged_environment
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 from sarj_standards.libs.yaml_boundary import parse_yaml
 
-from . import mobile_tools, oxlint, oxlint_overlay, security_tools, stylelint
+from . import mobile_tools, oxlint, oxlint_overlay, oxlint_results, security_tools, stylelint
 from .cpu_wait import CpuWaitClock
 from .execution_plan import RuffProjectPlan, ShellCheckFamilyPlan
 from .process import (
@@ -843,31 +843,43 @@ def _typescript_reports(
             ToolReport("oxlint", Completion.FAILED, issues=(ExecutionIssue("oxlint", "project-limit", message),))
         )
         commands = ()
-    limited = _SharedTimeLimit(runner)
-    environment = {**_analysis_environment(), "NODE_OPTIONS": _node_options()}
-    for command in commands:
-        with _SUPPRESSIONS_LOCK:
-            report = _invoke_oxlint(
-                command,
-                root=root,
-                runner=limited,
-                local_tools=local_tools,
-                trust=trust,
-                request=request,
-                environment=environment,
-            )
-        if pass_on_unpruned_suppressions:
-            report = replace(
-                report,
-                diagnostics=tuple(item for item in report.diagnostics if item.rule_id != oxlint.UNUSED_SUPPRESSION),
-            )
-        reports.append(report)
+    invoke = partial(
+        _invoke_oxlint,
+        root=root,
+        runner=_SharedTimeLimit(runner),
+        local_tools=local_tools,
+        trust=trust,
+        request=request,
+        environment={**_analysis_environment(), "NODE_OPTIONS": _node_options()},
+    )
+    finished = _run_killed_projects_again(commands, invoke)
+    reports.extend(map(_without_unpruned_suppressions, finished) if pass_on_unpruned_suppressions else finished)
     if request.rules is None:
         from . import oxfmt  # ruff: ignore[import-outside-top-level] -- oxfmt imports this module's process helpers.
 
         projects = tuple(oxlint.config_directory(command) for command in commands)
         reports.extend(oxfmt.reports(inputs, projects, root=root, runner=runner, trust=trust))
     return reports
+
+
+def _run_killed_projects_again(
+    commands: Sequence[Command], invoke: Callable[[Command], ToolReport]
+) -> tuple[ToolReport, ...]:
+    def run(command: Command) -> ToolReport:
+        with _SUPPRESSIONS_LOCK:
+            return invoke(command)
+
+    first = tuple(map(run, commands))
+    return tuple(
+        _after_second_run(report, run(command)) if oxlint.was_killed(report) else report
+        for command, report in zip(commands, first, strict=True)
+    )
+
+
+def _without_unpruned_suppressions(report: ToolReport) -> ToolReport:
+    return replace(
+        report, diagnostics=tuple(item for item in report.diagnostics if item.rule_id != oxlint.UNUSED_SUPPRESSION)
+    )
 
 
 def _oxlint_commands(root: Path, files: Sequence[str], trust: TrustMode) -> oxlint.OxlintSelection:
@@ -892,6 +904,10 @@ class _SharedTimeLimit:
     @property
     def capabilities(self) -> ProcessCapabilities:
         return self._runner.capabilities
+
+    def exclude(self, seconds: float) -> None:
+        self._deadline += seconds
+        self._ceiling += seconds
 
     def start_project(self) -> bool:
         now = monotonic()
@@ -933,12 +949,14 @@ def _invoke_oxlint(
             command = Command(
                 command.label, _local_node_binary_argv("oxlint", command.argv, command.cwd, root), command.cwd
             )
-        report = oxlint.run_oxlint(
+        report = oxlint_results.reused_or_run(
             command,
             root=root,
             runner=runner,
+            exclude_from_limit=runner.exclude,
             environment=environment,
             request=request,
+            run=partial(oxlint.run_oxlint, command, root=root, runner=runner, environment=environment, request=request),
         )
     except subprocess.TimeoutExpired as exc:
         message = (
@@ -955,6 +973,16 @@ def _invoke_oxlint(
         invocation_id=invocation,
         duration_ms=round((monotonic() - started) * _MILLISECONDS_PER_SECOND),
         file_count=report.file_count or file_count,
+    )
+
+
+def _after_second_run(killed: ToolReport, second: ToolReport) -> ToolReport:
+    if second.completion is Completion.COMPLETE:
+        return second
+    return replace(
+        second,
+        diagnostics=second.diagnostics or killed.diagnostics,
+        issues=(*killed.issues, *(issue for issue in second.issues if issue not in killed.issues)),
     )
 
 

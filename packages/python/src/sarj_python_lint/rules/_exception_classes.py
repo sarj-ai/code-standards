@@ -29,7 +29,7 @@ def _builtin_exception_names() -> frozenset[str]:
     return frozenset(names)
 
 
-_BUILTIN_EXCEPTIONS = _builtin_exception_names()
+BUILTIN_EXCEPTION_NAMES = _builtin_exception_names()
 _MAX_DEPTH = 16
 _HANDLER_REGISTRATIONS = frozenset({"exception_handler", "add_exception_handler"})
 _FULL_CLASS_SCAN_THRESHOLD = 64
@@ -241,7 +241,7 @@ class ExceptionClassFacts:
         pending = list(self._classes[name][0].bases) if name in self._classes else []
         while pending and len(seen) < _MAX_DEPTH:
             base = pending.pop()
-            if base in seen or base in _BUILTIN_EXCEPTIONS:
+            if base in seen or base in BUILTIN_EXCEPTION_NAMES:
                 continue
             seen[base] = None
             self._ensure_class_def(base)
@@ -266,7 +266,7 @@ class ExceptionClassFacts:
         if depth > _MAX_DEPTH or len(found) != 1 or not found[0].bases:
             return False
         bases = found[0].bases
-        return all(base in _BUILTIN_EXCEPTIONS or self._exception_ancestry(base, depth + 1) for base in bases)
+        return all(base in BUILTIN_EXCEPTION_NAMES or self._exception_ancestry(base, depth + 1) for base in bases)
 
 
 def exception_class_facts(context: PythonFileContext) -> ExceptionClassFacts:

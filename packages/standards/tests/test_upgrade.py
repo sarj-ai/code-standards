@@ -1617,7 +1617,6 @@ def test_update_migrates_legacy_wiring_before_the_single_dependency_install(
     status = _main(["update", str(tmp_path)])
 
     assert status == 0
-    assert len(observed_policies) == 1
     [rewritten] = observed_policies
     approvals = manifest.typescript_age_gate_preapprovals()
     if versioned:

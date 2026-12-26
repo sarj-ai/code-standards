@@ -101,9 +101,43 @@ RULE_TESTER.run("no-restated-jsdoc", rule, {
       output: "\nexport function getUserById(id: string) { return id; }",
       errors: [restatesSignature("export function getUserById(id: string) { return id; }")],
     },
+    { name: "only suggests deleting the direction of a map", code: "/** Map from user to id. */\nexport const userIdMap = new Map();", output: null, errors: [restatesSignature("export const userIdMap = new Map();")] },
+    { name: "only suggests deleting a direction between two parameters", code: "/** Convert user to account. */\nexport function convert(user: unknown, account: unknown) { return [user, account]; }", output: null, errors: [restatesSignature("export function convert(user: unknown, account: unknown) { return [user, account]; }")] },
+    { name: "only suggests deleting a reversed direction", code: "/** Convert id to user. */\nexport function convertUserToId(value: unknown) { return value; }", output: null, errors: [restatesSignature("export function convertUserToId(value: unknown) { return value; }")] },
+    { name: "only suggests deleting an untyped collection", code: "/** @param users Array of users. */\nexport function saveUsers(users) { return users; }", output: null, errors: [restatesSignature("export function saveUsers(users) { return users; }")] },
+    { name: "only suggests deleting a promise of an inferred return", code: "/** @returns Promise of the user. */\nexport function loadUser() { return user; }", output: null, errors: [restatesSignature("export function loadUser() { return user; }")] },
+    { name: "only suggests deleting which state is meant", code: "/** The current user. */\nexport const user = read();", output: null, errors: [restatesSignature("export const user = read();")] },
+    { name: "only suggests deleting a plural the name does not have", code: "/** Get the users. */\nexport function getUser() { return user; }", output: null, errors: [restatesSignature("export function getUser() { return user; }")] },
+    { name: "only suggests deleting an agent named after the action", code: "/** The user loader. */\nexport function loadUser() { return user; }", output: null, errors: [restatesSignature("export function loadUser() { return user; }")] },
+    {
+      name: "deletes a direction that the name spells in the same order",
+      code: "/** Converts the user to an id. */\nexport function convertUserToId(value: unknown) { return value; }", output: "\nexport function convertUserToId(value: unknown) { return value; }",
+      errors: [restatesSignature("export function convertUserToId(value: unknown) { return value; }")],
+    },
+    {
+      name: "deletes a lookup by the only parameter",
+      code: "/** Get the user by id. */\nexport function getUser(id: string) { return id; }", output: "\nexport function getUser(id: string) { return id; }",
+      errors: [restatesSignature("export function getUser(id: string) { return id; }")],
+    },
+    ...[
+      ["which value comes back", "/** @returns The user. */", "export function saveUser(user) { return user; }"],
+      ["a direction that contradicts the name", "/** Converts user to id. */", "export function convertIdToUser(id: string) { return id; }"],
+      ["a destination", "/** Move to the folder. */", "export function move(folder: string) { return folder; }"],
+      ["a unit", "/** Price (€). */", "export const price = 1;"],
+      ["a state", "/** The deleted user. */", "export const deleteUser = 1;"],
+    ].map(([what, doc, declaration]) => ({
+      name: `only suggests deleting ${what}`, code: `${doc}\n${declaration}`, output: null, errors: [restatesSignature(declaration ?? "")],
+    })),
+    ...[
+      ["/** Renders the user card. */", "export function renderUserCard() { return 1; }"],
+      ["/** Returns the user. */", "export function getUser() { return 1; }"],
+      ["/** Creates a new user. */", "export function createUser() { return 1; }"],
+    ].map(([doc, declaration]) => ({
+      name: `deletes ${doc}`, code: `${doc}\n${declaration}`, output: `\n${declaration}`, errors: [restatesSignature(declaration ?? "")],
+    })),
     // Description plus parroting `@param` / `@returns`.
     {
-      code: "/**\n * Formats the amount.\n * @param amount The amount.\n * @returns The amount.\n */\nexport function formatAmount(amount: number) { return amount; }", output: "\n\n\n\n\nexport function formatAmount(amount: number) { return amount; }",
+      code: "/**\n * Formats the amount.\n * @param amount The amount.\n * @returns\n */\nexport function formatAmount(amount: number) { return amount; }", output: "\n\n\n\n\nexport function formatAmount(amount: number) { return amount; }",
       errors: [restatesSignature("export function formatAmount(amount: number) { return amount; }")],
     },
 

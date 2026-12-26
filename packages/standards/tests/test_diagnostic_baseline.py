@@ -630,8 +630,7 @@ def test_promotions_preserve_published_warning_debt_without_accepting_new_findin
     standards = api.Standards(git_root)
     raw = standards.analyze([filename], mode=api.AnalysisMode.RAW, rules=[selector])
     assert raw.exit_code == 1
-    assert len(raw.diagnostics) == 1
-    finding = raw.diagnostics[0]
+    [finding] = raw.diagnostics
     assert finding.fingerprint == published_fingerprint
     assert finding.severity is Severity.ERROR
     baseline_path = git_root / "diagnostic-baseline.json"
@@ -899,7 +898,6 @@ def test_a_stale_baseline_digest_fails_without_hiding_a_finding(tmp_path: Path, 
     assert "baseline update --budget diagnostic-baseline.json --output diagnostic-baseline.json`" in issue.message
     assert "Fix the findings above too." in unfinished_steps_text(report)
     assert "policy digest does not match" in issue.message
-    assert issue.message.endswith(f"set provenance.catalogDigest to {baseline.bundled_catalog_digest()}")
 
 
 def test_a_stale_baseline_digest_fails_even_when_the_code_is_clean(tmp_path: Path) -> None:
@@ -909,6 +907,31 @@ def test_a_stale_baseline_digest_fails_even_when_the_code_is_clean(tmp_path: Pat
 
     assert not report.diagnostics
     assert (report.exit_code, [issue.kind for issue in report.issues]) == (2, ["stale-baseline-digest"])
+
+
+@pytest.mark.parametrize("external", [False, True])
+def test_code_standards_itself_leaves_the_digest_to_the_release_stamp(tmp_path: Path, *, external: bool) -> None:
+    selected = _planted_beside_an_accepted_finding(tmp_path, digest="e" * 64)
+    own_source = tmp_path / "packages/standards/src/sarj_standards"
+    own_source.parent.mkdir(parents=True)
+    own_source.symlink_to(Path(baseline.__file__).parents[2], target_is_directory=True)
+
+    report = api.Standards(tmp_path).analyze(selected, external=external)
+
+    assert "stale-baseline-digest" not in {issue.kind for issue in report.issues}
+    assert {item.location.path for item in report.diagnostics if item.source == "sarj-python-lint"} == {"planted.py"}
+    assert report.exit_code != 0
+
+
+def test_standards_installed_inside_a_repository_still_checks_its_digest(tmp_path: Path) -> None:
+    accepted, _planted = _planted_beside_an_accepted_finding(tmp_path, digest="e" * 64)
+    installed = tmp_path / ".venv/lib/python3.14/site-packages/sarj_standards"
+    installed.parent.mkdir(parents=True)
+    installed.symlink_to(Path(baseline.__file__).parents[2], target_is_directory=True)
+
+    report = api.Standards(tmp_path).analyze([accepted])
+
+    assert [issue.kind for issue in report.issues] == ["stale-baseline-digest"]
 
 
 def test_the_advised_command_repairs_the_digest_without_accepting_a_new_finding(
