@@ -526,6 +526,7 @@
       "no-secret-value-data-source",
       "no-silent-prefix-removal",
       "no-string-absence-sentinel",
+      "no-template-file-data-source",
       "no-terraform-comments",
       "no-terraform-data-condition",
       "no-terraform-guard-blocks",
@@ -1464,7 +1465,8 @@
       "SARJ281",
       "SARJ282",
       "SARJ283",
-      "SARJ284"
+      "SARJ284",
+      "SARJ285"
     ],
     "text": [
       "SARJ300",

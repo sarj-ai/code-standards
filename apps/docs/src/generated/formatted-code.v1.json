@@ -2660,6 +2660,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-template-file-data-source": {
+      "sourceSha256": "df063b557fb9c080af7500b3fe59ec2276910d1c534c096ebed59fd827a0c683",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "data \"template_file\" \"init\" {\n  template = file(\"${path.module}/init.sh.tftpl\")\n\n  vars = {\n    service = var.service_name\n  }\n}\n\nlocals {\n  init_script = data.template_file.init.rendered\n}\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"service_name\" {\n  type = string\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "template-file-data-source",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "template_file requires the archived hashicorp/template provider"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "locals {\n  init_script = templatefile(\"${path.module}/init.sh.tftpl\", {\n    service = var.service_name\n  })\n}\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"service_name\" {\n  type = string\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "templatefile-function",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "templatefile() renders the template with no external provider"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-terraform-comments": {
       "sourceSha256": "6f1dd34f4f76412e7b0cf841c4f616776368e8cdc0c6a756484ba2a7612b8db8",
       "examples": [

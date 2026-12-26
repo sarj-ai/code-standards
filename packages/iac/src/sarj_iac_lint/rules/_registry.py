@@ -42,6 +42,7 @@ from sarj_iac_lint.rules.no_retest_on_long_promql_lookback import NoRetestOnLong
 from sarj_iac_lint.rules.no_secret_value_data_source import NoSecretValueDataSource
 from sarj_iac_lint.rules.no_silent_prefix_removal import NoSilentPrefixRemoval
 from sarj_iac_lint.rules.no_string_absence_sentinel import NoStringAbsenceSentinel
+from sarj_iac_lint.rules.no_template_file_data_source import NoTemplateFileDataSource
 from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
 from sarj_iac_lint.rules.no_terraform_data_condition import NoTerraformDataCondition
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks
@@ -111,6 +112,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         PreferWriteOnlySqlPassword.id: PreferWriteOnlySqlPassword,
         RequirePreciseVariableType.id: RequirePreciseVariableType,
         NoStringAbsenceSentinel.id: NoStringAbsenceSentinel,
+        NoTemplateFileDataSource.id: NoTemplateFileDataSource,
         NoProjectPrivilegedRoleForServiceAccount.id: NoProjectPrivilegedRoleForServiceAccount,
         NoContainerRunAsNonRootOverride.id: NoContainerRunAsNonRootOverride,
         RequireComputedPodTemplateAnnotations.id: RequireComputedPodTemplateAnnotations,
