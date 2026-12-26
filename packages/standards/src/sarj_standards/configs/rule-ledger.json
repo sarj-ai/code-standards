@@ -551,6 +551,7 @@
       "require-log-metric-reference",
       "require-namespace-pod-security-level",
       "require-namespace-reference",
+      "require-pinned-env-secret-version",
       "require-precise-variable-type",
       "require-prevent-destroy-on-irreplaceable",
       "require-uptime-check-create-first",
@@ -1443,7 +1444,8 @@
       "SARJ276",
       "SARJ277",
       "SARJ278",
-      "SARJ279"
+      "SARJ279",
+      "SARJ280"
     ],
     "text": [
       "SARJ300",
