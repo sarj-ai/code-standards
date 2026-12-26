@@ -169,6 +169,21 @@ RULE_TESTER.run("enforce-file-structure", rule, {
   ],
   invalid: [
     {
+      code: "const names = log\nimport type { A } from \"./a\";\nimport type { B } from \"./b\";\n[\"x\"].forEach(names)\n",
+      output: null,
+      errors: [{ messageId: "importsFirst" }],
+    },
+    {
+      code: "const total = start\nimport type { A } from \"./lib\"\n(function run() {})()\n",
+      output: null,
+      errors: [{ messageId: "importsFirst" }],
+    },
+    {
+      code: "const names = log\nimport type { A } from \"./lib\"\n;[\"x\"].forEach(names)\n",
+      output: null,
+      errors: [{ messageId: "importsFirst" }],
+    },
+    {
       name: "keeps CRLF when moving type-only imports",
       filename: NON_ACTION_FILENAME,
       code: "export {};\r\nconst value = 1;\r\nimport type { Row } from './row.js';",

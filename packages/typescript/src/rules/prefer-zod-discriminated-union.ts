@@ -199,7 +199,7 @@ export default defineRule({
   meta: {
     type: "suggestion",
     docs: { description: SUMMARY, url: docsUrl(NAME) },
-    fixable: "code",
+    hasSuggestions: true,
     schema: [],
     messages: {
       reuseTag: "Use z.discriminatedUnion with the shared literal {{tag}} field.",
@@ -234,7 +234,7 @@ export default defineRule({
         const tags = commonTags(variants);
         const [tag] = tags;
         if (tag === undefined) return;
-        const canFix =
+        const canSuggest =
           tags.length === 1 &&
           callee.type === "MemberExpression" &&
           !callee.optional &&
@@ -243,15 +243,20 @@ export default defineRule({
           (node.typeArguments === null || node.typeArguments === undefined) &&
           input !== undefined &&
           !hasExplicitTypeAnnotation(node);
-        if (canFix) {
+        if (canSuggest) {
           context.report({
             node,
             messageId: "reuseTag",
             data: { tag },
-            fix: (fixer) => [
-              fixer.replaceText(callee.property, "discriminatedUnion"),
-              fixer.insertTextBefore(input, `${JSON.stringify(tag)}, `),
-            ],
+            // Issues and the JSON schema change with the union, so callers decide.
+            suggest: [{
+              messageId: "reuseTag",
+              data: { tag },
+              fix: (fixer) => [
+                fixer.replaceText(callee.property, "discriminatedUnion"),
+                fixer.insertTextBefore(input, `${JSON.stringify(tag)}, `),
+              ],
+            }],
           });
           return;
         }
