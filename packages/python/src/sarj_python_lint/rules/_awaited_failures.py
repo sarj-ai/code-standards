@@ -22,6 +22,10 @@ def is_inside(node: ast.AST, blocks: AbstractSet[ast.AST], context: PythonFileCo
     return current is not None
 
 
+def attempt_blocks(context: PythonFileContext) -> frozenset[ast.With | ast.AsyncWith]:
+    return frozenset(_attempts(context))
+
+
 def awaited_blocks(context: PythonFileContext) -> frozenset[ast.AST]:
     awaited: set[ast.AST] = {*context.nodes(ast.Lambda), *_attempts(context)}
     reads = _reads_by_name(context)

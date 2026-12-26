@@ -521,3 +521,1246 @@ def test_search(store):
 )
 def test_requires_a_local_sequence_used_only_in_indexed_assertions(tmp_path: Path, source: str) -> None:
     assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """\
+def test_waits_for_one_event(eventually, snapshots) -> None:
+    for index, attempt in enumerate(eventually()):
+        with attempt:
+            events = snapshots[index]
+            assert len(events) == 1
+            event = events[0]
+            assert event == "done"
+""",
+        """\
+def test_waits_for_one_event_repeated(eventually, snapshots) -> None:
+    for index, attempt in enumerate(eventually()):
+        with attempt:
+            events = snapshots[index]
+            assert len(events) == 1
+            assert events[0].status == "done"
+            assert events[0].code == 200
+""",
+        """\
+def test_waits_for_attribute_chain(eventually, persist) -> None:
+    for attempt in eventually():
+        with attempt:
+            assert len(persist.awaited) == 1
+            assert persist.awaited[0].call_id == "c-1"
+            assert persist.awaited[0].org_id == "o-1"
+""",
+    ],
+)
+def test_skips_diagnostics_inside_attempt_blocks(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """\
+from unittest.mock import patch
+
+
+@patch("os.getcwd", return_value="/tmp")
+def test_patched_function(_cwd: object) -> None:
+    found = ["Green tea"]
+    assert len(found) == 1
+    match = found[0]
+    assert match == "Green tea"
+""",
+        """\
+from pytest import mark
+
+
+@mark.parametrize("title", ["Green tea"])
+def test_imported_mark(title: str) -> None:
+    found = [title]
+    assert len(found) == 1
+    match = found[0]
+    assert match == title
+""",
+        """\
+def test_passed_check(eventually, store) -> None:
+    def check():
+        found = store.rows
+        assert len(found) == 1
+        first = found[0]
+        assert first.done
+    eventually(check)
+""",
+        """\
+@retried
+def test_decorated(store) -> None:
+    found = store.rows
+    assert len(found) == 1
+    first = found[0]
+    assert first.done
+""",
+    ],
+)
+def test_reports_without_autofix_in_non_attempt_awaited_blocks(tmp_path: Path, source: str) -> None:
+    [finding] = _analyze(tmp_path, source)
+    assert (finding.code, finding.severity, finding.fixes) == ("SARJ815", Severity.WARNING, ())
+
+
+def test_assertion_error_in_one_test_does_not_silence_unrelated_tests(tmp_path: Path) -> None:
+    source = """\
+import pytest
+
+
+def test_guard_rejects_bad_state() -> None:
+    with pytest.raises(AssertionError):
+        assert False
+
+
+def test_unrelated_test() -> None:
+    found = ["Green tea"]
+    assert len(found) == 1
+    match = found[0]
+    assert match == "Green tea"
+
+
+def test_unrelated_repeated(persist) -> None:
+    assert len(persist.awaited) == 1
+    assert persist.awaited[0].call_id == "c-1"
+    assert persist.awaited[0].org_id == "o-1"
+
+
+class TestSuite:
+    def _helper(self, found) -> str:
+        assert len(found) == 1
+        match = found[0]
+        return match
+
+    def test_helper_raises(self) -> None:
+        with pytest.raises(AssertionError):
+            self._helper([])
+
+    def test_sibling_still_checked(self) -> None:
+        found = ["Green tea"]
+        assert len(found) == 1
+        match = found[0]
+        assert match == "Green tea"
+"""
+    findings = _analyze(tmp_path, source)
+    assert [(f.line, f.code, f.severity) for f in findings] == [
+        (11, "SARJ815", Severity.WARNING),
+        (34, "SARJ815", Severity.WARNING),
+        (17, "SARJ815", Severity.WARNING),
+    ]
+    fixed = fix_source(tmp_path / "tests/test_search.py", source, rule_ids=[NoLengthAssertBeforeUnpacking.id])
+    assert "[match] = found" in fixed
+    assert "def _helper(self, found) -> str:\n        assert len(found) == 1" in fixed
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """\
+import pytest
+
+
+def _assert_one(found):
+    assert len(found) == 1
+    match = found[0]
+    return match
+
+
+def test_helper_raises() -> None:
+    with pytest.raises(AssertionError):
+        _assert_one([])
+""",
+        """\
+import builtins
+
+
+def test_builtins_assertion_error(found) -> None:
+    try:
+        pass
+    except builtins.AssertionError:
+        pass
+    assert len(found) == 1
+    match = found[0]
+""",
+        """\
+import pytest
+
+
+@pytest.mark.xfail(raises=AssertionError)
+def test_xfail_function(found) -> None:
+    assert len(found) == 1
+    match = found[0]
+""",
+        """\
+import pytest
+
+
+@pytest.mark.xfail(raises=AssertionError)
+class TestXfailClass:
+    def test_method(self, found) -> None:
+        assert len(found) == 1
+        match = found[0]
+""",
+        """\
+import pytest
+
+pytestmark = pytest.mark.xfail(raises=AssertionError)
+
+
+def test_module_xfail(found) -> None:
+    assert len(found) == 1
+    match = found[0]
+""",
+        """\
+import pytest
+
+
+def test_nested_helper_with_raises(found) -> None:
+    def inner():
+        assert len(found) == 1
+        match = found[0]
+        return match
+
+    with pytest.raises(AssertionError):
+        inner()
+""",
+    ],
+)
+def test_skips_scopes_and_helpers_when_assertion_error_applies(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "expected_expr"),
+    [
+        (
+            """\
+def test_records_one_awaited_call(persist) -> None:
+    assert len(persist.awaited) == 1
+    assert persist.awaited[0].call_id == "c-1"
+    assert persist.awaited[0].org_id == "o-1"
+""",
+            "persist.awaited",
+        ),
+        (
+            """\
+def test_nested_attribute_chain(factory) -> None:
+    assert len(factory.state.players) == 1
+    assert factory.state.players[0].name == "Alice"
+    assert factory.state.players[0].ready
+""",
+            "factory.state.players",
+        ),
+        (
+            """\
+class TestRecorder:
+    async def test_self_events(self) -> None:
+        assert len(self.events) == 1
+        assert self.events[0].kind == "start"
+        assert self.events[0].ok
+""",
+            "self.events",
+        ),
+        (
+            """\
+def test_container_still_read_later(persist, expected) -> None:
+    assert len(persist.awaited) == 1
+    assert persist.awaited[0].call_id == "c-1"
+    assert persist.awaited[0].org_id == "o-1"
+    assert persist.awaited == [expected]
+""",
+            "persist.awaited",
+        ),
+    ],
+)
+def test_reports_repeated_reads_on_attribute_containers(tmp_path: Path, source: str, expected_expr: str) -> None:
+    [finding] = _analyze(tmp_path, source)
+    assert finding.code == "SARJ815"
+    assert finding.severity == Severity.WARNING
+    assert finding.message == f"unpack the one match instead of repeatedly reading `{expected_expr}[0]`"
+    assert finding.fixes == ()
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """\
+def test_single_read(persist) -> None:
+    assert len(persist.awaited) == 1
+    assert persist.awaited[0].call_id == "c-1"
+""",
+        """\
+def test_assert_with_message(persist) -> None:
+    assert len(persist.awaited) == 1, "expected one"
+    assert persist.awaited[0].call_id == "c-1"
+    assert persist.awaited[0].org_id == "o-1"
+""",
+        """\
+def test_other_index(persist) -> None:
+    assert len(persist.awaited) == 1
+    assert persist.awaited[0].call_id == "c-1"
+    assert persist.awaited[0].org_id == "o-1"
+    assert persist.awaited[1].call_id == "c-2"
+""",
+        """\
+def test_sliced(persist) -> None:
+    assert len(persist.awaited) == 1
+    assert persist.awaited[0].call_id == "c-1"
+    assert persist.awaited[0].org_id == "o-1"
+    assert persist.awaited[0:1]
+""",
+        """\
+def test_mutated_with_method(persist, event) -> None:
+    persist.awaited.append(event)
+    assert len(persist.awaited) == 1
+    assert persist.awaited[0].call_id == "c-1"
+    assert persist.awaited[0].org_id == "o-1"
+""",
+        """\
+def test_rebound_attribute(persist, event) -> None:
+    persist.awaited = [event]
+    assert len(persist.awaited) == 1
+    assert persist.awaited[0].call_id == "c-1"
+    assert persist.awaited[0].org_id == "o-1"
+""",
+        """\
+def test_deleted_attribute(persist) -> None:
+    assert len(persist.awaited) == 1
+    assert persist.awaited[0].call_id == "c-1"
+    assert persist.awaited[0].org_id == "o-1"
+    del persist.awaited
+""",
+        """\
+def test_index_written(persist, event) -> None:
+    assert len(persist.awaited) == 1
+    assert persist.awaited[0].call_id == "c-1"
+    assert persist.awaited[0].org_id == "o-1"
+    persist.awaited[0] = event
+""",
+        """\
+class TestMapped:
+    def setup_method(self) -> None:
+        self.events: dict[int, str] = {0: "tea"}
+
+    def test_mapping_attribute(self) -> None:
+        assert len(self.events) == 1
+        assert self.events[0] == "tea"
+        assert self.events[0].startswith("t")
+""",
+        """\
+def test_call_in_chain(persist) -> None:
+    assert len(persist.get().awaited) == 1
+    assert persist.get().awaited[0].call_id == "c-1"
+    assert persist.get().awaited[0].org_id == "o-1"
+""",
+        """\
+def test_shadowed_in_lambda(persist, other) -> None:
+    assert len(persist.awaited) == 1
+    assert persist.awaited[0].call_id == "c-1"
+    assert (lambda persist: persist.awaited[0].org_id)(other) == "o-1"
+""",
+        """\
+def test_shadowed_in_comprehension(persist, others) -> None:
+    assert len(persist.awaited) == 1
+    assert persist.awaited[0].call_id == "c-1"
+    assert [persist.awaited[0].org_id for persist in others]
+""",
+        """\
+def test_shadowed_len(persist, len) -> None:
+    assert len(persist.awaited) == 1
+    assert persist.awaited[0].call_id == "c-1"
+    assert persist.awaited[0].org_id == "o-1"
+""",
+        """\
+def test_inside_try(persist) -> None:
+    try:
+        assert len(persist.awaited) == 1
+        assert persist.awaited[0].call_id == "c-1"
+        assert persist.awaited[0].org_id == "o-1"
+    finally:
+        pass
+""",
+        """\
+def helper_not_a_test(persist) -> None:
+    assert len(persist.awaited) == 1
+    assert persist.awaited[0].call_id == "c-1"
+    assert persist.awaited[0].org_id == "o-1"
+""",
+        """\
+def test_debug_fstring(persist) -> None:
+    assert len(persist.awaited) == 1
+    assert persist.awaited[0].call_id == "c-1"
+    assert f"{persist.awaited[0].org_id = }"
+""",
+    ],
+)
+def test_ignores_unsafe_attribute_container_repeated_reads(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """\
+def _load_by_index() -> dict[int, str]:
+    return {0: "Green tea"}
+
+
+def test_reads_slot_zero_from_mapping() -> None:
+    rows = _load_by_index()
+    assert len(rows) == 1
+    match = rows[0]
+    assert match == "Green tea"
+""",
+        """\
+from collections.abc import Mapping
+
+
+def _load_by_index(store) -> Mapping[int, str]:
+    return store.raw()
+
+
+def test_annotated_mapping_return(store) -> None:
+    rows = _load_by_index(store)
+    assert len(rows) == 1
+    match = rows[0]
+    assert match == "Green tea"
+""",
+        """\
+from collections import Counter, OrderedDict, defaultdict
+from collections.abc import MutableMapping
+
+
+def _load_counter(store) -> Counter[int]:
+    return store.raw()
+
+
+def _load_default(store) -> defaultdict[int, str]:
+    return store.raw()
+
+
+def _load_ordered(store) -> OrderedDict[int, str]:
+    return store.raw()
+
+
+def _load_mutable(store) -> MutableMapping[int, str]:
+    return store.raw()
+
+
+def test_various_mapping_annotations(store) -> None:
+    for rows in (_load_counter(store),):
+        pass
+    a = _load_counter(store)
+    assert len(a) == 1
+    x = a[0]
+    b = _load_default(store)
+    assert len(b) == 1
+    y = b[0]
+    c = _load_ordered(store)
+    assert len(c) == 1
+    z = c[0]
+    d = _load_mutable(store)
+    assert len(d) == 1
+    w = d[0]
+""",
+        """\
+def _load_unannotated():
+    return {0: "Green tea"}
+
+
+def test_unannotated_dict_return() -> None:
+    rows = _load_unannotated()
+    assert len(rows) == 1
+    match = rows[0]
+    assert match == "Green tea"
+""",
+        """\
+def _load_via_local():
+    result = dict([(0, "Green tea")])
+    return result
+
+
+def _load_transitive():
+    return _load_via_local()
+
+
+def test_transitive_mapping_return() -> None:
+    rows = _load_transitive()
+    assert len(rows) == 1
+    match = rows[0]
+    assert match == "Green tea"
+""",
+        """\
+async def _load_async() -> dict[int, str]:
+    return {0: "Green tea"}
+
+
+async def test_async_mapping_return() -> None:
+    rows = await _load_async()
+    assert len(rows) == 1
+    match = rows[0]
+    assert match == "Green tea"
+""",
+        """\
+class _Store:
+    def load(self) -> dict[int, str]:
+        return {0: "Green tea"}
+
+
+def test_method_mapping_return() -> None:
+    store = _Store()
+    rows = store.load()
+    assert len(rows) == 1
+    match = rows[0]
+    assert match == "Green tea"
+""",
+        """\
+def _load_by_index() -> dict[int, str]:
+    return {0: "Green tea"}
+
+
+def test_repeated_read_on_mapping_return() -> None:
+    rows = _load_by_index()
+    assert len(rows) == 1
+    assert rows[0] == "Green tea"
+    assert rows[0].startswith("Green")
+""",
+    ],
+)
+def test_ignores_function_returned_mappings(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, source) == []
+
+
+def test_still_reports_list_of_dicts_return_and_unrelated_method_name(tmp_path: Path) -> None:
+    source = """\
+def _load_rows() -> list[dict[int, str]]:
+    return [{0: "Green tea"}]
+
+
+def get() -> dict[int, str]:
+    return {0: "Green tea"}
+
+
+def test_non_mapping_returns(store) -> None:
+    rows = _load_rows()
+    assert len(rows) == 1
+    first = rows[0]
+    other = store.get()
+    assert len(other) == 1
+    second = other[0]
+    assert first and second
+"""
+    findings = _analyze(tmp_path, source)
+    assert [(f.line, f.code) for f in findings] == [(11, "SARJ815"), (14, "SARJ815")]
+
+
+def test_checks_suffix_test_modules(tmp_path: Path) -> None:
+    source = """\
+def test_single_event() -> None:
+    sentry_events = [{"type": "RuntimeError"}]
+    assert len(sentry_events) == 1
+    event = sentry_events[0]
+    assert event["type"] == "RuntimeError"
+"""
+    [finding] = _analyze(tmp_path, source, filename="tests/events_test.py")
+    assert (finding.code, finding.severity) == ("SARJ815", Severity.WARNING)
+    fixed = apply_fixes(source, finding.fixes)
+    assert "[event] = sentry_events" in fixed
+    assert _analyze(tmp_path, fixed, filename="tests/events_test.py") == []
+
+
+def test_still_ignores_conftest_module(tmp_path: Path) -> None:
+    source = f"{_HEAD}    assert len(found) == 1\n    match = found[0]\n"
+    assert _analyze(tmp_path, source, filename="tests/conftest.py") == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """\
+class Store:
+    def __init__(self) -> None:
+        self.by_index: dict[int, str] = {0: "Green tea"}
+
+
+def test_store_mapping() -> None:
+    store = Store()
+    assert len(store.by_index) == 1
+    match = store.by_index[0]
+    assert match == "Green tea"
+""",
+        """\
+class Store:
+    def __init__(self) -> None:
+        self.by_index: dict[int, object] = {0: object()}
+
+
+def test_store_repeated_mapping() -> None:
+    store = Store()
+    assert len(store.by_index) == 1
+    assert store.by_index[0].title == "Green tea"
+    assert store.by_index[0].score == 0.5
+""",
+        """\
+class Store:
+    by_index: dict[int, str]
+
+
+def test_annotated_store_parameter(store: Store) -> None:
+    assert len(store.by_index) == 1
+    match = store.by_index[0]
+    assert match == "Green tea"
+""",
+        """\
+class BaseStore:
+    def __init__(self) -> None:
+        self.by_index = {0: "Green tea"}
+
+
+class ChildStore(BaseStore):
+    pass
+
+
+def test_inherited_store_mapping() -> None:
+    store = ChildStore()
+    rows = store.by_index
+    assert len(rows) == 1
+    match = rows[0]
+    assert match == "Green tea"
+""",
+        """\
+type IndexMap = dict[int, str]
+
+
+def _load() -> IndexMap:
+    return {0: "Green tea"}
+
+
+def test_type_alias_copy_and_local_alias() -> None:
+    base = _load()
+    copied = base.copy()
+    alias = copied
+    assert len(alias) == 1
+    match = alias[0]
+    assert match == "Green tea"
+""",
+    ],
+)
+def test_ignores_class_mapping_attributes_aliases_copies_and_type_aliases(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, source) == []
+
+
+def test_mapping_methods_are_scoped_per_class(tmp_path: Path) -> None:
+    source = """\
+class Metrics:
+    def get(self) -> dict[str, int]:
+        return {"hits": 1}
+
+
+class Queue:
+    def get(self) -> list[str]:
+        return ["job-1"]
+
+
+def test_unrelated_class_method_still_reported() -> None:
+    items = Queue().get()
+    assert len(items) == 1
+    item = items[0]
+    assert item == "job-1"
+
+    metrics = Metrics()
+    counts = metrics.get()
+    assert len(counts) == 1
+    hit = counts[0]
+    assert hit == 1
+"""
+    [finding] = _analyze(tmp_path, source)
+    assert (finding.line, finding.code) == (13, "SARJ815")
+    fixed = apply_fixes(source, finding.fixes)
+    assert "[item] = items" in fixed
+    assert "assert len(counts) == 1" in fixed
+
+
+def test_ignores_attribute_container_mutated_by_receiver_call_in_assertions(tmp_path: Path) -> None:
+    source = """\
+class Queue:
+    def __init__(self) -> None:
+        self.events = ["first"]
+
+    def replace(self) -> str:
+        self.events = ["second"]
+        return "second"
+
+
+def test_attr_mutated_between_assertions() -> None:
+    q = Queue()
+    assert len(q.events) == 1
+    assert q.events[0] == "first"
+    assert q.replace() == q.events[0]
+"""
+    assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """\
+import pytest
+
+
+def test_check_single(found: list[str] | None = None) -> None:
+    items = ["ok"] if found is None else found
+    assert len(items) == 1
+    item = items[0]
+    assert item == "ok"
+
+
+def test_caller_expects_assertion_error() -> None:
+    with pytest.raises(AssertionError):
+        test_check_single([])
+""",
+        """\
+import pytest
+
+
+def test_check_single(found: list[str] | None = None) -> None:
+    items = ["ok"] if found is None else found
+    assert len(items) == 1
+    item = items[0]
+    assert item == "ok"
+
+
+def test_caller_passes_test_to_raises() -> None:
+    pytest.raises(AssertionError, test_check_single, [])
+""",
+    ],
+)
+def test_skips_referenced_test_functions_when_file_mentions_assertion_error(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """\
+class Store:
+    @property
+    def by_index(self) -> dict[int, str]:
+        return {0: "Green tea"}
+
+
+def test_property_mapping() -> None:
+    store = Store()
+    assert len(store.by_index) == 1
+    match = store.by_index[0]
+    assert match == "Green tea"
+""",
+        """\
+import functools
+
+
+class Store:
+    @functools.cached_property
+    def by_index(self):
+        return {0: "Green tea"}
+
+
+def test_cached_property_repeated_mapping() -> None:
+    store = Store()
+    assert len(store.by_index) == 1
+    assert store.by_index[0] == "Green tea"
+    assert store.by_index[0].startswith("Green")
+""",
+        """\
+class Store:
+    def __init__(self) -> None:
+        self.by_index: dict[int, str] = {0: "Green tea"}
+
+
+class Harness:
+    def __init__(self) -> None:
+        self.store = Store()
+
+
+def test_nested_class_attr_mapping() -> None:
+    harness = Harness()
+    assert len(harness.store.by_index) == 1
+    match = harness.store.by_index[0]
+    assert match == "Green tea"
+""",
+        """\
+class Store:
+    def __init__(self) -> None:
+        self.by_index: dict[int, str] = {0: "Green tea"}
+
+
+class Harness:
+    @property
+    def store(self) -> Store:
+        return Store()
+
+
+def test_nested_property_class_attr_mapping() -> None:
+    harness = Harness()
+    assert len(harness.store.by_index) == 1
+    match = harness.store.by_index[0]
+    assert match == "Green tea"
+""",
+        """\
+import pytest
+
+
+@pytest.fixture
+def by_index() -> dict[int, str]:
+    return {0: "Green tea"}
+
+
+def test_fixture_mapping(by_index) -> None:
+    assert len(by_index) == 1
+    match = by_index[0]
+    assert match == "Green tea"
+""",
+        """\
+from pytest import fixture
+
+
+@fixture
+def by_index():
+    yield {0: "Green tea"}
+
+
+def test_yield_fixture_mapping(by_index) -> None:
+    assert len(by_index) == 1
+    match = by_index[0]
+    assert match == "Green tea"
+""",
+        """\
+import pytest
+
+
+class Store:
+    def __init__(self) -> None:
+        self.by_index: dict[int, str] = {0: "Green tea"}
+
+
+@pytest.fixture
+def store():
+    yield Store()
+
+
+def test_fixture_class_mapping_attr(store) -> None:
+    assert len(store.by_index) == 1
+    match = store.by_index[0]
+    assert match == "Green tea"
+""",
+        """\
+import pytest
+
+
+@pytest.fixture(name="indexed_rows")
+def _make_indexed_rows() -> dict[int, str]:
+    return {0: "Green tea"}
+
+
+def test_named_fixture_mapping(indexed_rows) -> None:
+    assert len(indexed_rows) == 1
+    match = indexed_rows[0]
+    assert match == "Green tea"
+""",
+    ],
+)
+def test_ignores_property_nested_class_and_fixture_mappings(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, source) == []
+
+
+def test_explicit_list_annotation_overrides_same_named_fixture(tmp_path: Path) -> None:
+    source = """\
+import pytest
+
+
+@pytest.fixture
+def by_index() -> dict[int, str]:
+    return {0: "Green tea"}
+
+
+def test_explicit_list(by_index: list[str]) -> None:
+    assert len(by_index) == 1
+    match = by_index[0]
+    assert match == "Green tea"
+"""
+    [finding] = _analyze(tmp_path, source)
+    assert (finding.line, finding.code) == (10, "SARJ815")
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """\
+class Queue:
+    def __init__(self) -> None:
+        self.events = ["first"]
+
+
+def _replace(q: Queue) -> str:
+    q.events = ["second"]
+    return "second"
+
+
+def test_helper_mutates_between_assertions() -> None:
+    q = Queue()
+    assert len(q.events) == 1
+    assert q.events[0] == "first"
+    assert _replace(q) == q.events[0]
+""",
+        """\
+def test_helper_mutates_via_keyword_arg(q, replace) -> None:
+    assert len(q.events) == 1
+    assert q.events[0] == "first"
+    assert replace(queue=q) == q.events[0]
+""",
+        """\
+def test_helper_mutates_via_starred_arg(q, replace) -> None:
+    assert len(q.events) == 1
+    assert q.events[0] == "first"
+    assert replace(*q.events) == q.events[0]
+""",
+    ],
+)
+def test_ignores_attribute_container_passed_to_call_in_assertions(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, source) == []
+
+
+def test_still_reports_attribute_container_when_element_is_passed_to_call(tmp_path: Path) -> None:
+    source = """\
+def test_element_calls_allowed(persist, Event) -> None:
+    assert len(persist.awaited) == 1
+    assert isinstance(persist.awaited[0], Event)
+    assert persist.awaited[0].call_id.startswith("c-")
+"""
+    [finding] = _analyze(tmp_path, source)
+    assert finding.code == "SARJ815"
+    assert finding.message == "unpack the one match instead of repeatedly reading `persist.awaited[0]`"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """\
+import pytest
+
+
+class TestStore:
+    @pytest.fixture
+    def by_index(self) -> dict[int, str]:
+        return {0: "Green tea"}
+
+    def test_class_fixture(self, by_index) -> None:
+        assert len(by_index) == 1
+        match = by_index[0]
+        assert match == "Green tea"
+""",
+        """\
+import pytest
+
+
+class Store:
+    def __init__(self) -> None:
+        self.by_index = {0: "Green tea"}
+
+
+class TestSuite:
+    @pytest.fixture
+    def store(self):
+        yield Store()
+
+    def test_class_fixture_yield_class(self, store) -> None:
+        assert len(store.by_index) == 1
+        match = store.by_index[0]
+        assert match == "Green tea"
+""",
+        """\
+import unittest
+
+
+class TestMapping(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.by_index = {0: "Green tea"}
+
+    def test_lookup(self) -> None:
+        assert len(self.by_index) == 1
+        match = self.by_index[0]
+        assert match == "Green tea"
+""",
+        """\
+from types import SimpleNamespace
+
+
+def _seed_store(store) -> None:
+    store.by_index = {0: "Green tea"}
+
+
+def test_reads_seeded_mapping() -> None:
+    store = SimpleNamespace()
+    _seed_store(store)
+    assert len(store.by_index) == 1
+    match = store.by_index[0]
+    assert match == "Green tea"
+""",
+        """\
+import pytest
+from types import SimpleNamespace
+
+
+@pytest.fixture
+def store():
+    s = SimpleNamespace()
+    s.by_index = {0: "Green tea"}
+    return s
+
+
+def test_fixture_mutates_attr_to_dict(store) -> None:
+    assert len(store.by_index) == 1
+    match = store.by_index[0]
+    assert match == "Green tea"
+""",
+        """\
+class IndexedRows(dict[int, str]):
+    pass
+
+
+def test_dict_subclass() -> None:
+    rows = IndexedRows({0: "Green tea"})
+    assert len(rows) == 1
+    match = rows[0]
+    assert match == "Green tea"
+""",
+        """\
+from collections import UserDict
+
+
+def test_user_dict() -> None:
+    rows = UserDict({0: "Green tea"})
+    assert len(rows) == 1
+    match = rows[0]
+    assert match == "Green tea"
+""",
+        """\
+from typing import ClassVar, Final
+
+
+class Store:
+    BY_INDEX: ClassVar[dict[int, str]] = load_map()
+
+
+def test_final_and_classvar(store: Store) -> None:
+    rows: Final[dict[int, str]] = load_map()
+    assert len(rows) == 1
+    match = rows[0]
+    assert match == "Green tea"
+
+    assert len(store.BY_INDEX) == 1
+    second = store.BY_INDEX[0]
+    assert second == "Green tea"
+""",
+        """\
+def test_string_union() -> None:
+    rows: "None | dict[int, str]" = load_map()
+    assert rows is not None
+    assert len(rows) == 1
+    match = rows[0]
+    assert match == "Green tea"
+""",
+        """\
+class Store:
+    def __init__(self) -> None:
+        self.by_index: dict[int, str] = {0: "Green tea"}
+
+
+def _make_store():
+    store = Store()
+    return store
+
+
+def test_helper_returning_local_class_var() -> None:
+    store = _make_store()
+    assert len(store.by_index) == 1
+    match = store.by_index[0]
+    assert match == "Green tea"
+""",
+        """\
+class Store:
+    @classmethod
+    def build(cls) -> "Store":
+        return cls()
+
+    def by_index(self) -> dict[int, str]:
+        return {0: "Green tea"}
+
+
+def test_classmethod_factory_and_chained_call() -> None:
+    store = Store.build()
+    rows = store.by_index()
+    assert len(rows) == 1
+    match = rows[0]
+    assert match == "Green tea"
+""",
+        """\
+import pytest
+
+
+@pytest.mark.parametrize("rows", [{0: "Green tea"}])
+def test_parametrized_dict(rows) -> None:
+    assert len(rows) == 1
+    match = rows[0]
+    assert match == "Green tea"
+""",
+        """\
+def test_closure_mutates_prefix() -> None:
+    class State:
+        def __init__(self, events):
+            self.events = events
+
+    class Harness:
+        def __init__(self):
+            self.state = State(["first"])
+
+    harness = Harness()
+
+    def advance():
+        harness.state = State(["second"])
+        return "second"
+
+    assert len(harness.state.events) == 1
+    assert harness.state.events[0] == "first"
+    assert advance() == harness.state.events[0]
+""",
+    ],
+)
+def test_ignores_advanced_mapping_and_mutation_patterns(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """\
+from builtins import AssertionError as AE
+import pytest
+
+
+@pytest.mark.xfail(raises=AE)
+def test_xfail_aliased(found) -> None:
+    assert len(found) == 1
+    match = found[0]
+    assert match == "Green tea"
+""",
+        """\
+import pytest
+
+
+@pytest.fixture
+def expect_assertion():
+    with pytest.raises(AssertionError):
+        yield
+
+
+def test_wrapped_by_fixture(expect_assertion, found) -> None:
+    assert len(found) == 1
+    match = found[0]
+    assert match == "Green tea"
+""",
+        """\
+import pytest
+
+
+@pytest.fixture
+def expect_assertion():
+    with pytest.raises(AssertionError):
+        yield
+
+
+@pytest.mark.usefixtures("expect_assertion")
+def test_wrapped_by_usefixtures(found) -> None:
+    assert len(found) == 1
+    match = found[0]
+    assert match == "Green tea"
+""",
+        """\
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def expect_assertion():
+    with pytest.raises(AssertionError):
+        yield
+
+
+def test_wrapped_by_autouse_fixture(found) -> None:
+    assert len(found) == 1
+    match = found[0]
+    assert match == "Green tea"
+""",
+        """\
+import pytest
+
+
+class TestAutoFixture:
+    @pytest.fixture(autouse=True)
+    def expect_assertion(self):
+        with pytest.raises(AssertionError):
+            yield
+
+    def test_in_class(self, found) -> None:
+        assert len(found) == 1
+        match = found[0]
+        assert match == "Green tea"
+""",
+    ],
+)
+def test_skips_aliased_assertion_error_and_assertion_error_fixtures(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, source) == []
+
+
+def test_fixture_catching_assertion_error_does_not_silence_unrelated_test(tmp_path: Path) -> None:
+    source = """\
+import pytest
+
+
+@pytest.fixture
+def expect_assertion():
+    with pytest.raises(AssertionError):
+        yield
+
+
+def test_uses_it(expect_assertion, found) -> None:
+    assert len(found) == 1
+    match = found[0]
+    assert match == "Green tea"
+
+
+def test_unrelated(found) -> None:
+    assert len(found) == 1
+    match = found[0]
+    assert match == "Green tea"
+"""
+    [finding] = _analyze(tmp_path, source)
+    assert (finding.line, finding.code) == (17, "SARJ815")
+
+
+def test_module_mapping_shadowed_by_typed_list_param_is_still_reported(tmp_path: Path) -> None:
+    source = """\
+rows = {0: "Green tea"}
+
+
+def test_shadowed_param(rows: list[str]) -> None:
+    assert len(rows) == 1
+    match = rows[0]
+    assert match == "Green tea"
+"""
+    [finding] = _analyze(tmp_path, source)
+    assert (finding.line, finding.code) == (5, "SARJ815")
