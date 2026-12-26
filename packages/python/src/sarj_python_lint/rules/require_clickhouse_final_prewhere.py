@@ -48,15 +48,19 @@ _WHERE_RE: Final = re.compile(r"\bWHERE\b", re.IGNORECASE)
 _PREWHERE_RE: Final = re.compile(r"\bPREWHERE\b", re.IGNORECASE)
 _IDENT_RE: Final = r'(?:`[^`]+`|"[^"]+"|[\w.]+)'
 _ALIAS_RE: Final = r'(?:`[^`]+`|"[^"]+"|\w+)'
+_CLAUSE_KEYWORD_RE: Final = (
+    r"AS|WHERE|PREWHERE|ON|USING|JOIN|LEFT|RIGHT|INNER|OUTER|FULL|CROSS|GLOBAL|ANY|ALL|"
+    r"ASOF|SEMI|ANTI|ARRAY|SAMPLE|GROUP|ORDER|HAVING|LIMIT|SETTINGS|UNION|FORMAT|WINDOW|QUALIFY|FINAL"
+)
 _FINAL_CLAUSE_RE: Final = re.compile(
-    rf"\b(?:FROM|JOIN)\s+{_IDENT_RE}(?:\s+(?:AS\s+{_ALIAS_RE}|(?!AS\b){_ALIAS_RE}))?\s+FINAL\b",
+    rf"\b(?:FROM|JOIN)\s+{_IDENT_RE}(?:\s+(?:AS\s+{_ALIAS_RE}|(?!{_CLAUSE_KEYWORD_RE}\b){_ALIAS_RE}))?\s+FINAL\b",
     re.IGNORECASE,
 )
 _PREWHERE_IF_FINAL_SETTING_RE: Final = re.compile(r"\boptimize_move_to_prewhere_if_final\b", re.IGNORECASE)
 _SETTING_KEY: Final = "optimize_move_to_prewhere_if_final"
 _FINAL_SETTING_KEY: Final = "final"
 _SCOPE_BOUNDARIES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
-_FUNCTIONS: Final = (ast.FunctionDef, ast.AsyncFunctionDef)
+_COMPREHENSIONS: Final = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 _PATH: Final = "app/event_store.py"
 _MESSAGE: Final = (
     "ClickHouse FINAL query with WHERE omits `optimize_move_to_prewhere_if_final`. "
@@ -299,27 +303,49 @@ def _callee_name(call: ast.Call) -> str | None:
 def _scope_bindings(
     call: ast.Call, context: PythonFileContext, module_bindings: Mapping[str, ast.expr | None]
 ) -> dict[str, ast.expr | None]:
-    enclosing_functions: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
+    enclosing_scopes: list[ast.AST] = []
     parent: ast.AST | None = context.parents.get(call)
     while parent is not None:
-        if isinstance(parent, _FUNCTIONS):
-            enclosing_functions.append(parent)
+        if isinstance(parent, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, *_COMPREHENSIONS)):
+            enclosing_scopes.append(parent)
         parent = context.parents.get(parent)
     merged: dict[str, ast.expr | None] = dict(module_bindings)
-    for fn in reversed(enclosing_functions):
-        merged.update(_collect_function_bindings(fn))
+    for scope in reversed(enclosing_scopes):
+        merged.update(_collect_inner_scope_bindings(scope))
     return merged
 
 
-def _collect_function_bindings(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> dict[str, ast.expr | None]:
-    bindings = _collect_scope_bindings(fn.body)
-    for arg in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs):
+def _collect_inner_scope_bindings(scope: ast.AST) -> dict[str, ast.expr | None]:
+    match scope:
+        case ast.FunctionDef() | ast.AsyncFunctionDef():
+            bindings = _collect_scope_bindings(scope.body)
+            _invalidate_arguments(bindings, scope.args)
+            return bindings
+        case ast.Lambda(args=args):
+            bindings: dict[str, ast.expr | None] = {}
+            _invalidate_arguments(bindings, args)
+            return bindings
+        case (
+            ast.ListComp(generators=gens)
+            | ast.SetComp(generators=gens)
+            | ast.DictComp(generators=gens)
+            | ast.GeneratorExp(generators=gens)
+        ):
+            bindings = {}
+            for gen in gens:
+                _invalidate_target(bindings, gen.target)
+            return bindings
+        case _:
+            return {}
+
+
+def _invalidate_arguments(bindings: dict[str, ast.expr | None], args: ast.arguments) -> None:
+    for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs):
         bindings[arg.arg] = None
-    if fn.args.vararg is not None:
-        bindings[fn.args.vararg.arg] = None
-    if fn.args.kwarg is not None:
-        bindings[fn.args.kwarg.arg] = None
-    return bindings
+    if args.vararg is not None:
+        bindings[args.vararg.arg] = None
+    if args.kwarg is not None:
+        bindings[args.kwarg.arg] = None
 
 
 def _collect_scope_bindings(statements: Sequence[ast.stmt]) -> dict[str, ast.expr | None]:
@@ -354,7 +380,7 @@ def _record_scope_node(bindings: dict[str, ast.expr | None], node: ast.AST) -> N
             bindings[name] = None if name in bindings else value
         case ast.AnnAssign(target=target):
             _invalidate_target(bindings, target)
-        case ast.AugAssign(target=target):
+        case ast.AugAssign(target=target) | ast.NamedExpr(target=target):
             _invalidate_target(bindings, target)
         case ast.For(target=target) | ast.AsyncFor(target=target):
             _invalidate_target(bindings, target)
@@ -403,11 +429,11 @@ def _recover_text(node: ast.expr, bindings: Mapping[str, ast.expr | None], depth
         case ast.Name(id=name):
             return _recover_text(bound, bindings, depth + 1) if (bound := bindings.get(name)) is not None else None
         case ast.JoinedStr(values=values) | ast.TemplateStr(values=values):
-            return _recover_parts(values, bindings, depth + 1, " ")
+            return _recover_parts(values, bindings, depth + 1, "")
         case ast.BinOp(op=ast.Add(), left=left, right=right):
-            return _join_optional(
-                (_recover_text(left, bindings, depth + 1), _recover_text(right, bindings, depth + 1)), ""
-            )
+            left_text = _recover_text(left, bindings, depth + 1)
+            right_text = _recover_text(right, bindings, depth + 1)
+            return None if left_text is None or right_text is None else left_text + right_text
         case ast.Call() as call:
             return _recover_call_text(call, bindings, depth + 1)
         case _:
@@ -485,7 +511,7 @@ def _should_report(
     sql_pos_index: int | None,
     bindings: Mapping[str, ast.expr | None],
 ) -> bool:
-    if any(kw.arg is None for kw in call.keywords):
+    if any(kw.arg is None for kw in call.keywords) or any(isinstance(arg, ast.Starred) for arg in call.args):
         return False
     cleaned = strip_sql_noise(sql_text, mask_double_quotes=False)
     if not _WHERE_RE.search(cleaned) or _PREWHERE_RE.search(cleaned) or _PREWHERE_IF_FINAL_SETTING_RE.search(cleaned):

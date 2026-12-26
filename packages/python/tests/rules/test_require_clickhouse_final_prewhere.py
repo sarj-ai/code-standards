@@ -127,7 +127,11 @@ def test_accepts_alias_named_final_and_unrelated_asynch_prefix() -> None:
 from clickhouse_connect.driver.asyncclient import AsyncClient
 
 async def run(client: AsyncClient) -> object:
-    return await client.query("SELECT final.id FROM orders AS final WHERE final.id = 1")
+    await client.query("SELECT final.id FROM orders AS final WHERE final.id = 1")
+    await client.query("SELECT id FROM orders WHERE final = 1")
+    await client.query("SELECT a.id FROM orders a JOIN items ON final = a.id WHERE a.org = 1")
+    prefix = "staging_"
+    return await client.query(f"SELECT id FROM {prefix}final WHERE id = 1")
 """
     unrelated_import = """\
 from app.http import AsyncHttpClient
@@ -137,6 +141,36 @@ async def run(client: AsyncHttpClient) -> object:
 """
     assert _run(alias_source) == []
     assert _run(unrelated_import) == []
+
+
+def test_flags_fstring_database_prefix_final_query() -> None:
+    source = """\
+from clickhouse_connect.driver.asyncclient import AsyncClient
+
+async def run(client: AsyncClient, db: str) -> object:
+    return await client.query(f"SELECT id FROM {db}.orders FINAL WHERE id = 1")
+"""
+    assert _run(source) == ["SARJ823"]
+
+
+def test_accepts_starred_args_walrus_dynamic_concat_and_shadowed_scopes() -> None:
+    source = """\
+from clickhouse_connect.driver.asyncclient import AsyncClient
+
+async def run(client: AsyncClient, rest: tuple[object, ...], suffix: str, queries: list[str]) -> object:
+    await client.query("SELECT id FROM events FINAL WHERE id = 1", *rest)
+    await client.query("SELECT id FROM events FINAL WHERE id = 1 " + suffix)
+
+    sql = "SELECT id FROM events FINAL WHERE id = 1"
+    if (sql := sql + " SETTINGS optimize_move_to_prewhere_if_final = 1"):
+        await client.query(sql)
+
+    outer = "SELECT id FROM events FINAL WHERE id = 1"
+    _ = [client.query(outer) for outer in queries]
+    _ = (lambda outer: client.query(outer))("SELECT 1")
+    return None
+"""
+    assert _run(source) == []
 
 
 def test_accepts_mutated_bindings_dynamic_settings_kwargs_and_positional_settings() -> None:
