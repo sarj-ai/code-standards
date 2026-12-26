@@ -7,7 +7,7 @@ export const NO_CLIENT_SIDE_DATA_FETCHING_DOCUMENTATION = {
   rationale:
     "Effect-driven reads begin after rendering and can create request waterfalls, duplicate fetches, and loading-state layout shifts.",
   remediation:
-    "Fetch in a React Server Component or Server Action, or use a client cache such as SWR or React Query.",
+    "Load the data in a React Server Component, or with a client cache such as React Query or SWR. Keep Server Actions for writes.",
   category: "performance",
   limitations: [
     "The rule recognizes common fetch clients syntactically and exempts analytics endpoints and non-GET `fetch` calls.",
