@@ -37,6 +37,7 @@ from sarj_python_lint.rules._inline_proofs import (
 )
 from sarj_python_lint.rules._logging import LOG_METHODS
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._plain_records import PlainRecords
 from sarj_python_lint.rules._runtime_names import RuntimeNames
 
 
@@ -165,7 +166,7 @@ class InlineSingleUseLocal(Rule):
             "The name must be bound exactly once in the function, must not be global, nonlocal or captured by a nested scope, and every read must be in the header of the immediately following statement (the whole simple statement, an if test, for iterable, with items or match subject).",
             "Reads inside lambdas, comprehensions, conditional expressions, non-first boolean operands, while tests and compound-statement bodies are excluded because inlining would change how often or whether the value is evaluated.",
             "The matcher excludes calls, awaits, yields, assignment expressions, comprehensions, subscripts and non-callee attribute reads evaluated before the first read. Callable lookup and implicit operations can still affect evaluation order.",
-            "Single reads have an inline edit when removing the assignment preserves syntax and comments. The edit is applied when only constants, unchanged locals, builtins, names the module binds once, and attributes of imported modules, of classes, of built-in containers and compiled patterns, or methods of the same class are read first; moving a call after another method lookup requires manual review. So does an object that could be freed earlier than before: beyond a simple read, the value must be plain data, such as a string, parsed JSON, a validated model, or the result of a function or method in the same file whose return annotation names only plain data.",
+            "Single reads have an inline edit when removing the assignment preserves syntax and comments. The edit is applied when only constants, unchanged locals, builtins, names the module binds once, and attributes of imported modules, of classes, of built-in containers and compiled patterns, methods of the same class, or methods that the declared type of a name defines are read first; moving a call after another method lookup requires manual review. So does an object that could be freed earlier than before: beyond a simple read, the value must be plain data, such as a string, parsed JSON, a validated model, or the result of a function or method, in this file or an imported first-party one, whose return annotation names only plain data.",
             "The fix keeps the assignment when removing it would create code that Ruff asks to fold or simplify (such as SIM102, SIM105, SIM108, SIM110, SIM117, PLR5501, C414, G004), or inline a call with a literal string or f-string argument into a raise, which can trigger Ruff EM101 or EM102.",
             "`return name` is owned by Ruff RET504, assertions are excluded because optimized runs remove them, and exception-constructor arguments in `raise` are excluded because Ruff EM101/EM102 require the message variable.",
             "The `:=` form is suggested only when two or three reads sit inside the next statement's top-level call and the first read is a direct argument of that call. Comments between the statements, suppressions, generated files and stubs are respected.",
@@ -228,6 +229,7 @@ class InlineSingleUseLocal(Rule):
             return []
         comments = comment_line_numbers(context.source)
         diagnostics: list[Diagnostic] = []
+        records = PlainRecords(context)
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
             for finding in _function_findings(function, context.source_lines, comments):
                 assignment = finding.assignment
@@ -249,7 +251,7 @@ class InlineSingleUseLocal(Rule):
                         self.code,
                         message,
                         severity=Severity.ERROR,
-                        fixes=_fixes(context, finding, comments),
+                        fixes=_fixes(context, finding, comments, records),
                     )
                 )
         return sorted(diagnostics, key=lambda item: (item.line, item.col))
@@ -303,7 +305,9 @@ def _finding(
     return _Finding(assignment, name, segment, walrus, first, consumer, prefix, usage)
 
 
-def _fixes(context: PythonFileContext, finding: _Finding, comments: frozenset[int]) -> tuple[Fix, ...]:
+def _fixes(
+    context: PythonFileContext, finding: _Finding, comments: frozenset[int], records: PlainRecords
+) -> tuple[Fix, ...]:
     read = finding.read
     assignment = finding.assignment
     if finding.walrus or read.end_col_offset is None or assignment.end_lineno != assignment.lineno:
@@ -337,7 +341,7 @@ def _fixes(context: PythonFileContext, finding: _Finding, comments: frozenset[in
     return (
         Fix(
             "Inline the single-use local",
-            AutofixPolicy.SAFE if _prefix_unaffected(context, finding) else AutofixPolicy.SUGGESTION,
+            AutofixPolicy.SAFE if _prefix_unaffected(context, finding, records) else AutofixPolicy.SUGGESTION,
             python_source_hash(context.source),
             (
                 TextEdit(assignment.lineno, 1, assignment.lineno + 1, 1, ""),
@@ -470,20 +474,20 @@ def _views_keys(value: ast.expr) -> bool:
     return isinstance(value, ast.Call) and terminal_name(value.func) == "keys"
 
 
-def _prefix_unaffected(context: PythonFileContext, finding: _Finding) -> bool:
+def _prefix_unaffected(context: PythonFileContext, finding: _Finding, records: PlainRecords) -> bool:
     if finding.prefix is None:
         return False
     before = [node for node in finding.prefix if isinstance(node, ast.expr) and not isinstance(node, ast.Constant)]
     if all(isinstance(node, ast.Name) and node.id in finding.usage.stable_parameters for node in before):
-        return not _builds_resource(finding.assignment.value) or _plain_data(context, finding.assignment.value)
+        return not _builds_resource(finding.assignment.value) or _plain_data(context, records, finding.assignment.value)
     return (
-        all(_keeps_meaning(node, context, finding) for node in before)
-        and _plain_data(context, finding.assignment.value)
-        and not any(module in context.source for module in ("ctypes", "weakref"))
+        all(_keeps_meaning(node, context, finding, records) for node in before)
+        and _plain_data(context, records, finding.assignment.value)
+        and records.stays_the_same(finding.assignment.value, before)
     )
 
 
-def _keeps_meaning(node: ast.expr, context: PythonFileContext, finding: _Finding) -> bool:
+def _keeps_meaning(node: ast.expr, context: PythonFileContext, finding: _Finding, records: PlainRecords) -> bool:
     match node:
         case ast.Name(id=name):
             return (
@@ -497,7 +501,12 @@ def _keeps_meaning(node: ast.expr, context: PythonFileContext, finding: _Finding
             return (
                 builtin_instance(owner, context)
                 or own_method(node, context) is not None
-                or (_namespace(owner, context) and not replaces_attribute(name, context))
+                or (
+                    _namespace(owner, context)
+                    and not replaces_attribute(name, context)
+                    and not records.may_be_reassigned(node)
+                )
+                or (records.has_fixed_method(node) and not replaces_attribute(name, context))
             )
         case _:
             return False
@@ -516,23 +525,23 @@ def _builds_resource(value: ast.expr) -> bool:
     return any(name.endswith("open") or _CLASS_NAME.fullmatch(name) for name in names)
 
 
-def _plain_data(context: PythonFileContext, value: ast.expr) -> bool:
+def _plain_data(context: PythonFileContext, records: PlainRecords, value: ast.expr) -> bool:
     match value:
         case ast.Await(value=ast.Call() as inner):
-            return declares_plain_data(context, value) or _plain_data(context, inner)
+            return (declares_plain_data(context, value) or records.holds(value)) or _plain_data(context, records, inner)
         case ast.Attribute(value=inner) | ast.Subscript(value=inner):
-            return _plain_data(context, inner)
+            return _plain_data(context, records, inner)
         case ast.BinOp(left=left, right=right):
-            return _plain_data(context, left) and _plain_data(context, right)
+            return _plain_data(context, records, left) and _plain_data(context, records, right)
         case ast.Call(func=ast.Name() as callee) if RuntimeNames(context).builtin(callee):
             return callee.id in _SCALAR_BUILTINS or (
                 callee.id in _COLLECTIONS | {"max", "min"}
-                and all(_plain_data(context, argument) for argument in _call_arguments(value))
+                and all(_plain_data(context, records, argument) for argument in _call_arguments(value))
             )
         case ast.Call(func=ast.Name(id=name) | ast.Attribute(attr=name)):
             return (
                 name in _DATA_CALLS
-                or declares_plain_data(context, value)
+                or (declares_plain_data(context, value) or records.holds(value))
                 or RuntimeNames(context).imported_qualified(value.func) == "os.open"
             )
         case _:

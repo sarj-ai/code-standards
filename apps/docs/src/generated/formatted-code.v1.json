@@ -22292,7 +22292,7 @@
       "optionsSchemaSource": null
     },
     "python:fastapi-explicit-openapi-contract": {
-      "sourceSha256": "971f116d8a9720c0e947741a639d57dfe235e3c952e582321b3bd3b7114eb61d",
+      "sourceSha256": "d198a672c571e37fd47eb12b8901eec86677c31e562f3e30fbe842dcb7c72a58",
       "examples": [
         {
           "expectedCount": 0,
@@ -22695,7 +22695,7 @@
       "optionsSchemaSource": null
     },
     "python:inline-single-use-local": {
-      "sourceSha256": "13ee34b32e2b1dddb5e52fc85997399004c7f88aebfe3afac854a77d9e0e5b17",
+      "sourceSha256": "fb13759a710adbf1fe33ff0d94901078579cdb00b3530afee9cd754b0430f964",
       "examples": [
         {
           "expectedCount": 0,
