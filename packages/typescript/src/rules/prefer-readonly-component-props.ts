@@ -8,10 +8,11 @@ import type { Node as TsNode, SourceFile, TypeNode } from "tsrs/ast";
 import type { Symbol as TsSymbol, Type } from "tsrs/sync";
 
 import { type Context, defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { forEachAstChild, parentOf, unwrapExpression, type VisitorKeys } from "../utils/ast.js";
+import { forEachAstChild, isWrittenOrDeleted, parentOf, unwrapExpression, type VisitorKeys } from "../utils/ast.js";
 import { declarationNode, nativeTypes, type NativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { stableConstInitializer } from "../utils/stable-value-binding.js";
 import { getPropertyName } from "../utils/static-string.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
 
@@ -71,6 +72,7 @@ export default defineRule({
     const componentParamTypes = new Set<string>();
     const reported = new Set<ESTree.TSPropertySignature>();
     let allowJsx = false;
+    let writtenNames: ReadonlySet<string> | null = null;
 
     function inspectStatement(statement: ESTree.Statement): void {
       if (statement.type === "ExportNamedDeclaration") {
@@ -241,13 +243,15 @@ export default defineRule({
         }
         reported.add(member);
         const name = member.key.type === "Identifier" ? member.key.name : source.getText(member.key);
+        writtenNames ??= writtenMemberNames(source);
         const firstFinding = wrapper === undefined;
         if (firstFinding) wrapper = literal === undefined ? null : readonlyWrapperSuggestion(literal, context) ?? null;
+        const fixable = !(preferWrapper && wrapper) && !writtenNames.has(getPropertyName(member) ?? name);
         context.report({
           node: member,
           messageId: "mutableComponentProp",
           data: { name },
-          ...(!(preferWrapper && wrapper) && ({ fix: (fixer: Fixer) => fixer.insertTextBefore(member.key, "readonly ") })),
+          ...(fixable && ({ fix: (fixer: Fixer) => fixer.insertTextBefore(member.key, "readonly ") })),
           ...(!!(firstFinding && wrapper) && ({ suggest: [wrapper] })),
         });
       }
@@ -259,6 +263,7 @@ export default defineRule({
         exportedPropsNames.clear();
         componentParamTypes.clear();
         reported.clear();
+        writtenNames = null;
         const text = context.sourceCode.text;
         if (isTestFile(context) || isGeneratedFile(context, text) || NON_TS_JS_EXT.test(context.filename)) {
           return false;
@@ -274,6 +279,25 @@ export default defineRule({
     };
   },
 });
+
+/** Every property name this file assigns, updates or deletes on some object: a `readonly` there may no longer compile. */
+function writtenMemberNames(source: SourceCode): ReadonlySet<string> {
+  const names = new Set<string>();
+  const visit = (node: Node): void => {
+    if (node.type === "MemberExpression" && isWrittenOrDeleted(node) && !isFreshValue(node.object, source)) names.add(getPropertyName(node) ?? source.getText(node.property));
+    forEachAstChild(node, source.visitorKeys, visit);
+  };
+  visit(source.ast);
+  return names;
+}
+
+/** `const area = document.createElement("textarea")`: the called code chose the type, not a props contract. */
+function isFreshValue(object: Node, source: SourceCode): boolean {
+  const value = unwrapExpression(object);
+  if (value.type !== "Identifier") return false;
+  const declared = stableConstInitializer(source, value)?.declaration;
+  return declared?.id.typeAnnotation == null && (declared?.init?.type === "CallExpression" || declared?.init?.type === "NewExpression");
+}
 
 function readonlyWrapperSuggestion(literal: ESTree.TSTypeLiteral, context: Context): Suggestion | undefined {
   const source = context.sourceCode;

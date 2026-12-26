@@ -119,9 +119,24 @@ RULE_TESTER.run("no-restated-jsdoc", rule, {
       code: "/** Get the user by id. */\nexport function getUser(id: string) { return id; }", output: "\nexport function getUser(id: string) { return id; }",
       errors: [restatesSignature("export function getUser(id: string) { return id; }")],
     },
+    ...[
+      ["which value comes back", "/** @returns The user. */", "export function saveUser(user) { return user; }"],
+      ["a direction that contradicts the name", "/** Converts user to id. */", "export function convertIdToUser(id: string) { return id; }"],
+      ["a destination", "/** Move to the folder. */", "export function move(folder: string) { return folder; }"],
+      ["a unit", "/** Price (€). */", "export const price = 1;"],
+      ["a state", "/** The deleted user. */", "export const deleteUser = 1;"],
+    ].map(([what, doc, declaration]) => ({
+      name: `only suggests deleting ${what}`, code: `${doc}\n${declaration}`, output: null, errors: [restatesSignature(declaration ?? "")],
+    })),
+    ...[
+      ["/** Renders the user card. */", "export function renderUserCard() { return 1; }"],
+      ["/** Creates a new user. */", "export function createUser() { return 1; }"],
+    ].map(([doc, declaration]) => ({
+      name: `deletes ${doc}`, code: `${doc}\n${declaration}`, output: `\n${declaration}`, errors: [restatesSignature(declaration ?? "")],
+    })),
     // Description plus parroting `@param` / `@returns`.
     {
-      code: "/**\n * Formats the amount.\n * @param amount The amount.\n * @returns The amount.\n */\nexport function formatAmount(amount: number) { return amount; }", output: "\n\n\n\n\nexport function formatAmount(amount: number) { return amount; }",
+      code: "/**\n * Formats the amount.\n * @param amount The amount.\n * @returns\n */\nexport function formatAmount(amount: number) { return amount; }", output: "\n\n\n\n\nexport function formatAmount(amount: number) { return amount; }",
       errors: [restatesSignature("export function formatAmount(amount: number) { return amount; }")],
     },
 

@@ -149,6 +149,10 @@ ruleTester().run("prefer-readonly-component-props", rule, withDefaults({ filenam
     },
   ],
   invalid: [
+    { name: "leaves code alone that the edit would stop from compiling: writeProp", code: "export interface BoxProps { n: number } export function Box(props: BoxProps) { props.n = 2; return <div>{props.n}</div>; }", output: null, errors: [{ messageId: "mutableComponentProp" }] },
+    { name: "leaves code alone that the edit would stop from compiling: del", code: "export interface BoxProps { n?: number } export function Box(props: BoxProps) { delete props.n; props[\"n\"] = 1; return <div>{props.n}</div>; }", output: null, errors: [{ messageId: "mutableComponentProp" }] },
+    { name: "leaves code alone that the edit would stop from compiling: pick", code: "export interface BoxProps { n: number } export function Box(props: BoxProps) { const s: Pick<BoxProps, \"n\"> = { n: 1 }; s.n++; return <div>{props.n}{s.n}</div>; }", output: null, errors: [{ messageId: "mutableComponentProp" }] },
+    { name: "leaves code alone that the edit would stop from compiling: destructWrite", code: "export interface BoxProps { n: number } export function Box(props: BoxProps) { [props.n] = [1]; ({ a: props.n } = { a: 2 }); return <div>{props.n}</div>; }", output: null, errors: [{ messageId: "mutableComponentProp" }] },
     {
       name: "reports and autofixes mutable exported *Props interface",
       code: "export interface ButtonProps { label: string; readonly count: number; }",

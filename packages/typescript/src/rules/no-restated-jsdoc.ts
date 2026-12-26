@@ -42,7 +42,7 @@ const BEHAVIORAL_PROSE_RE = /\b(?:not|no|never|if|when|unless|must|should|may|ca
 
 /** Words whose loss tells a reader nothing. Every other word must stand in the declaration before the fixer deletes it. */
 const EMPTY_WORDS: ReadonlySet<string> = new Set(
-  `the a an this that of for is are and return returns function method component hook class
+  `the a an this that of for is are and function method component hook class
    prop props param parameter argument arg value given provided specified`.split(/\s+/),
 );
 /** Words that relate what stands before them to what follows, so their order carries meaning. */
@@ -50,6 +50,8 @@ const RELATION_WORDS: ReadonlySet<string> = new Set(
   "to from into by per over on in at with via as".split(" "),
 );
 const PLURAL_RE = /s$/u;
+const PARTICIPLE_RE = /ed$/u;
+const SYMBOL_RE = /[^\p{L}\p{M}\s.,]/u;
 const AGENT_RE = /ers?$/u;
 
 const TYPE_PREFIX_RE = /^\{[^}]*\}\s*/;
@@ -274,30 +276,33 @@ function addsNoWord({ describedText, paramTags, returnTags }: JsDocClaims, { nam
   const declared = [splitIdentifier(name), ...params.map(splitIdentifier)];
   const [firstParam, ...otherParams] = params;
   const soleParam = new Set(firstParam !== undefined && otherParams.length === 0 ? splitIdentifier(firstParam) : []);
+  if (returnTags.some((tag) => tag.text.trim() !== "")) return false;
   const texts = [
     describedText,
-    ...returnTags.map((tag) => tag.text),
     ...paramTags.map((tag) => PARAM_TAG_RE.exec(tag.text)?.[2] ?? tag.text),
   ];
   return texts.every((text) => standsInNames(text, declared, soleParam));
 }
 
 function standsInNames(text: string, declared: readonly (readonly string[])[], soleParam: ReadonlySet<string>): boolean {
-  const words = (text.match(WORD_RE) ?? []).map((word) => word.toLowerCase()).filter((word) => !EMPTY_WORDS.has(word));
+  if (SYMBOL_RE.test(text)) return false;
+  const words = (text.toLowerCase().replace(/\b(creates?(?: an?)?) new\b/u, "$1").match(WORD_RE) ?? [])
+    .filter((word) => !EMPTY_WORDS.has(word));
   return words.every((word, index) => {
     if (!RELATION_WORDS.has(word)) return declared.flat().some((part) => sameWord(word, part, index === 0));
     const before = words[index - 1];
     const after = words[index + 1];
     if (before === undefined || after === undefined) return false;
-    return soleParam.has(after) || declared.some((parts) => parts.some((part, at) =>
+    return word === "by" && soleParam.has(after) || declared.some((parts) => parts.some((part, at) =>
       part === word && sameWord(before, parts[at - 1] ?? "", at === 1) && sameWord(after, parts[at + 1] ?? "", false)));
   });
 }
 
 /** One word in two verb forms. A plural noun, or `loader` beside `load`, is another word. */
 function sameWord(word: string, part: string, isVerb: boolean): boolean {
-  if (word === part) return true;
+  if (word === part || isVerb && word === `${part}s`) return true;
   return stem(word) === stem(part) && !AGENT_RE.test(word) && !AGENT_RE.test(part) &&
+    PARTICIPLE_RE.test(word) === PARTICIPLE_RE.test(part) &&
     (isVerb || PLURAL_RE.test(word) === PLURAL_RE.test(part));
 }
 

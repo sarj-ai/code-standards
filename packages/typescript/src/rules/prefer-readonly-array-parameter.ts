@@ -1,10 +1,13 @@
 /** @fileoverview prefer-readonly-array-parameter — Declare array parameters readonly when the body only reads them. */
 
+import type { Fixer } from "@oxlint/plugins";
+
 import { defineRule, type ESTree, type Node, type SourceCode, tsVariable } from "../types.js";
 import { outerExpression, parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { isConstDeclaration } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { ZOD_SCHEMA_NAME_RE } from "../utils/zod.js";
 import { ZOD_PARSE_METHODS, zodSchemaChain } from "./_zod-schema.js";
@@ -51,7 +54,9 @@ export default defineRule({
           node: annotation,
           messageId: "readonlyArrayParameter",
           data: { name: binding.type === "Identifier" ? binding.name : "" },
-          fix: fixer => fixer.insertTextBefore(annotation, "readonly "),
+          ...(parameterTypeIsFree(parameter, fn, context.sourceCode) && {
+            fix: (fixer: Fixer) => fixer.insertTextBefore(annotation, "readonly "),
+          }),
         });
       }
     }
@@ -66,6 +71,39 @@ export default defineRule({
     };
   },
 });
+
+/** Whether no other code takes its own type from this parameter: a callback that receives the array, `typeof fn`, or a reassigned binding. */
+function parameterTypeIsFree(parameter: Node, fn: FunctionNode, source: SourceCode): boolean {
+  const binding = parameter.type === "AssignmentPattern" ? parameter.left : parameter;
+  const handsArrayOn = source.getDeclaredVariables(fn)
+    .find((variable) => variable.identifiers.includes(binding as ESTree.BindingIdentifier))
+    ?.references.some((reference) => callbackReceivesArray(reference.identifier, source)) ?? true;
+  if (handsArrayOn) return false;
+  const owner = fn.type === "FunctionDeclaration" ? fn : parentOf(outerExpression(fn));
+  if (owner?.type !== "FunctionDeclaration" && owner?.type !== "VariableDeclarator") return true;
+  if (owner.type === "VariableDeclarator" && !isConstDeclaration(parentOf(owner))) return false;
+  const name = owner.id;
+  return name?.type !== "Identifier" || !source.getDeclaredVariables(owner)
+    .find((variable) => variable.name === name.name)
+    ?.references.some((reference) => parentOf(reference.identifier)?.type === "TSTypeQuery");
+}
+
+/** `rows.map((row, index, all) => …)` hands the array itself to its callback, `reduce` one place later. */
+function callbackReceivesArray(identifier: Node, source: SourceCode): boolean {
+  const member = parentOf(outerExpression(identifier));
+  if (member?.type !== "MemberExpression") return false;
+  let callee = outerExpression(member);
+  const chain = parentOf(callee);
+  if (chain?.type === "ChainExpression") callee = outerExpression(chain);
+  const call = parentOf(callee);
+  if (call?.type !== "CallExpression" || call.callee !== callee) return false;
+  const [callback] = call.arguments;
+  const inline = callback?.type === "ArrowFunctionExpression" || callback?.type === "FunctionExpression";
+  const received = inline ? callback : callback === undefined ? null : localFunction(callback, source);
+  if (received === null) return false;
+  const arrayIndex = (getPropertyName(member) ?? "").startsWith("reduce") ? 3 : 2;
+  return received.params.length > arrayIndex || received.params.some((item) => item.type === "RestElement");
+}
 
 function onlyReads(parameter: Node, fn: FunctionNode, source: SourceCode, visiting: Set<Node> = new Set([parameter])): boolean {
   const binding = parameter.type === "AssignmentPattern" ? parameter.left : parameter;
@@ -188,7 +226,8 @@ function readsLocalArgument(call: ESTree.CallExpression, value: Node, source: So
 function localFunction(callee: Node, source: SourceCode): FunctionNode | null {
   if (callee.type !== "Identifier") return null;
   const [definition, extra] = findVariable(source.getScope(callee), callee.name)?.defs ?? [];
-  const node = extra === undefined ? definition?.node : undefined;
+  // A parameter's definition node is the function that declares it.
+  const node = extra === undefined && (definition?.type as string) !== "Parameter" ? definition?.node : undefined;
   if (node?.type === "FunctionDeclaration") return node;
   if (node?.type !== "VariableDeclarator") return null;
   const declaration = parentOf(node);

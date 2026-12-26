@@ -43,6 +43,11 @@ ruleTester({ cwd: FIXTURES }).run("prefer-total-union-record", rule, typed({
     { name: "abstains with no compiler services", code: CLOSED_LOOKUP, settings: { sarj: { typeAware: false } } },
   ],
   invalid: [
+    { name: "leaves code alone that the edit would stop from compiling: letLookup", code: "type Kind = \"a\" | \"b\"; const T: Record<string, number> = { a: 1, b: 2 }; export function f(k: Kind, c: boolean) { let v = T[k]; if (c) v = undefined; return v; }", output: null, errors: [{ messageId: "total" }] },
+    { name: "leaves code alone that the edit would stop from compiling: partialLet", code: "type Kind = \"a\" | \"b\"; const T: Partial<Record<Kind, number>> = { a: 1, b: 2 }; export function f(k: Kind, c: boolean) { let v = T[k]; if (c) v = undefined; return v; }", output: null, errors: [{ messageId: "partial" }] },
+    { name: "leaves code alone that the edit would stop from compiling: partialArr", code: "type Kind = \"a\" | \"b\"; const T: Partial<Record<Kind, number>> = { a: 1, b: 2 }; export function f(k: Kind) { const o = [T[k]]; o.push(undefined); return o; }", output: null, errors: [{ messageId: "partial" }] },
+    { name: "leaves code alone that the edit would stop from compiling: partialRet", code: "type Kind = \"a\" | \"b\"; const T: Partial<Record<Kind, number>> = { a: 1, b: 2 }; function g() { return T; } export function f() { const o = g(); delete o.b; return o; }", output: null, errors: [{ messageId: "partial" }] },
+    { name: "leaves code alone that the edit would stop from compiling: partialSpread", code: "type Kind = \"a\" | \"b\"; const T: Partial<Record<Kind, number>> = { a: 1, b: 2 }; export function f() { const o = { ...T }; o.a = undefined; delete o.b; return o; }", output: null, errors: [{ messageId: "partial" }] },
     {
       name: "reports on the declaration line so eslint-disable-next-line suppresses the diagnostic and autofix under oxlint",
       code: [

@@ -225,6 +225,18 @@ RULE_TESTER.run("directive-no-duplicate-disable", rule, {
       errors: [duplicateRule("no-console")],
     },
     {
+      name: "never turns a rule-specific directive into a blanket one",
+      code: "/* eslint-disable no-console */\nconsole.log(1); // eslint-disable-line no-console - prints\n",
+      output: null,
+      errors: [duplicateRule("no-console")],
+    },
+    {
+      name: "deletes a duplicate in one run when its reason stays in a directive that only loses a rule",
+      code: "/* eslint-disable no-console */\nconsole.log(alert(1)); // eslint-disable-line no-console, no-alert -- CLI output\nconsole.log(2); // eslint-disable-line no-console -- CLI output\n",
+      output: "/* eslint-disable no-console */\nconsole.log(alert(1)); // eslint-disable-line no-alert -- CLI output\nconsole.log(2);\n",
+      errors: [duplicateRule("no-console"), duplicateRule("no-console")],
+    },
+    {
       name: "deletes a duplicate whose reason the earlier directive also gives",
       code: "/* eslint-disable no-console -- the CLI prints its report */\nconsole.log(report); // eslint-disable-line no-console --  the CLI prints its report\n",
       output: "/* eslint-disable no-console -- the CLI prints its report */\nconsole.log(report);\n",

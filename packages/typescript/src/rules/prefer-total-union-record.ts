@@ -10,6 +10,7 @@ import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
 import { stableValueBinding, typeOnlyReference, writtenMember } from "../utils/stable-value-binding.js";
 import { getPropertyName } from "../utils/static-string.js";
+import { lookupTypeStaysLocal, tableTypeStaysLocal } from "../utils/table-type-uses.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
 import { findTypeBinding } from "../utils/type-binding.js";
 import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
@@ -24,6 +25,7 @@ interface Registry {
   readonly initializer: ESTree.ObjectExpression;
   readonly exported: boolean;
   readonly indices: readonly ESTree.Expression[];
+  readonly lookupsStayLocal: boolean;
   readonly staticKeys: ReadonlySet<string>;
 }
 
@@ -172,7 +174,7 @@ function registryLookups(reads: readonly ESTree.MemberExpression[]) {
       return undefined;
     }
   }
-  return indices.length > 0 ? { staticKeys, indices } : undefined;
+  return indices.length > 0 ? { staticKeys, indices, lookupsStayLocal: reads.every(lookupTypeStaysLocal) } : undefined;
 }
 
 function registryAdvice(candidate: Registry, native: NativeTypes, sourceCode: SourceCode): ReportFinding | undefined {
@@ -219,14 +221,14 @@ function registryAdvice(candidate: Registry, native: NativeTypes, sourceCode: So
 }
 
 function registryReplacement(
-  { annotation, exported }: Registry,
+  { annotation, exported, lookupsStayLocal }: Registry,
   keyType: Type,
   aliasSymbol: TsSymbol,
   native: NativeTypes,
   sourceCode: SourceCode,
 ): TextReplacement | null {
   const alias = aliasSymbol.name;
-  if (exported || sourceCode.getCommentsInside(annotation).length > 0 || keyType.getAliasTypeArguments().length > 0 ||
+  if (exported || !lookupsStayLocal || sourceCode.getCommentsInside(annotation).length > 0 || keyType.getAliasTypeArguments().length > 0 ||
     !aliasResolvesToSymbol(sourceCode, annotation, alias, aliasSymbol, native)) return null;
   const { type: innerDeclared, readonlyName } = unwrapReadonly(annotation.typeAnnotation);
   if (innerDeclared.type === "TSTypeReference") {
@@ -322,6 +324,7 @@ function partialReplacement(
     native.file.symbolsOf(readonlyNames).every((symbol) => native.file.isDefaultLibrarySymbol(symbol));
   if (exported || sourceCode.getCommentsInside(annotation).length > 0 || !readonlyBuiltin ||
     !partialReferencesSafe(variable, sourceCode, exportedNames) ||
+    !tableTypeStaysLocal(variable, sourceCode, { spreadIsSafe: false, acceptsRead: lookupTypeStaysLocal }) ||
     !partialValuesMatchContract(initializer, valueTypeNode, native)) return null;
   return { target: partialNode, text: sourceCode.getText(partialInnerNode) };
 }
