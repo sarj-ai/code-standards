@@ -27,7 +27,7 @@ def test_documented_examples() -> None:
     [
         ("created_ms: int", "datetime"),
         ("expires_ms: int = 0", "AwareDatetime"),
-        ("deleted_seconds: float", "datetime"),
+        ("timestamp_seconds: float", "datetime"),
         ("ttl_seconds: int = 60", "timedelta"),
         ("duration_ms: float = 0", "timedelta"),
         ("timeout_seconds: float | None = None", "timedelta"),

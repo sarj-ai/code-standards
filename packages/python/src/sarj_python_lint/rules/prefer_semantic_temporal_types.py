@@ -30,10 +30,10 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 _UNITS = frozenset({"ms", "milliseconds", "us", "microseconds", "s", "seconds", "minutes", "hours"})
-_INSTANTS = frozenset({"created", "updated", "expires", "expired", "deleted", "received", "sent"})
+_INSTANTS = frozenset({"created", "updated", "expires", "expired", "deleted", "received", "sent", "timestamp"})
 _DURATIONS = frozenset({"ttl", "duration", "timeout", "elapsed", "delay", "interval", "latency"})
-_AMOUNTS = frozenset({"received", "sent"})
-_SPELLED_OUT_UNITS = frozenset({"seconds", "minutes", "hours"})
+_AMOUNT_NAMES = frozenset(f"{role}_{unit}" for role in ("received", "sent") for unit in ("seconds", "minutes", "hours"))
+_OFFSET_NAMES = frozenset({"timestamp_ms", "timestamp_milliseconds"})
 _NUMERIC_TYPES = frozenset({"int", "float"})
 _PYDANTIC_NUMBERS = frozenset(
     f"{bound}{number}"
@@ -64,7 +64,7 @@ class PreferSemanticTemporalTypes(ProjectRule):
             "Numeric annotations require both a temporal role token and an explicit unit suffix; nanosecond units are excluded because timedelta and datetime hold only microseconds. Named aliases over int or float (type statements, TypeAlias, plain Annotated assignments, local or imported) are resolved, so a DurationSeconds alias is still a number. A timedelta field in a Pydantic model serializes as an ISO 8601 duration by default, which changes a published JSON schema: keep the wire format with a PlainSerializer or a separate wire model when consumers expect seconds. The rule checks parameters, return annotations using the function name, and annotated fields of import-proven dataclasses, Pydantic models and settings, and NamedTuples. TypedDict fields are skipped: nothing converts a typed dictionary on its way to JSON, SQL or logs, so its numbers are already the serialized form.",
             "A function that takes a timedelta and returns a number in its named unit is the conversion this rule asks for, so its return type is skipped. Names such as sent_seconds count an amount of time that was sent or received rather than an instant. Pydantic numbers such as NonNegativeInt and PositiveFloat are reported as warnings.",
             "String fields ending in _at or _timestamp receive ISO datetime advice only on import-proven Pydantic models and settings. Names identify candidates for review. The rule supports transparent Optional and Annotated forms and excludes class metadata, generated files, tests, and signed numeric defaults.",
-            "Parameters declared as Typer or Click options or arguments are skipped because those parsers read numbers, not timedelta. Numeric durations are errors; numeric instants and ISO string instants are warnings, because their names are weaker evidence. A numeric timestamp_ms is not reported: in practice it counts from the start of a call or recording, not from an epoch. Convert numeric or ISO datetime values at external boundaries or use an explained local exception where the primitive is required. The rule has no autofix because a change can affect accepted values, timezone semantics, or JSON representation.",
+            "Parameters declared as Typer or Click options or arguments are skipped because those parsers read numbers, not timedelta. Numeric durations are errors; numeric instants and ISO string instants are warnings, because their names are weaker evidence. A numeric timestamp in milliseconds is not reported: in practice it counts from the start of a call or recording, not from an epoch. Convert numeric or ISO datetime values at external boundaries or use an explained local exception where the primitive is required. The rule has no autofix because a change can affect accepted values, timezone semantics, or JSON representation.",
             "When selected together, this temporal advice supersedes the generic SARJ530 numeric-domain warning at the same field. Exact-code suppressions retain the generic warning when temporal advice is suppressed.",
         ),
         examples={
@@ -349,10 +349,9 @@ def _temporal_kind(name: str) -> str | None:
     tokens = name.lower().split("_")
     if not tokens or tokens[-1] not in _UNITS:
         return None
-    instants = _INSTANTS - _AMOUNTS if tokens[-1] in _SPELLED_OUT_UNITS else _INSTANTS
-    instant = not instants.isdisjoint(tokens[:-1])
+    instant = not _INSTANTS.isdisjoint(tokens[:-1])
     duration = not _DURATIONS.isdisjoint(tokens[:-1])
-    if instant == duration:
+    if instant == duration or "_".join(tokens[-2:]) in _AMOUNT_NAMES | _OFFSET_NAMES:
         return None
     return "instant" if instant else "duration"
 
