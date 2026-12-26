@@ -64,7 +64,9 @@ def table_contracts(source: str) -> Iterator[TableContract]:
 
 def column_key(column: exp.Column | exp.ColumnDef) -> str:
     identifier = child(column, "this")
-    return normalize_sql_identifier(identifier.sql(dialect="postgres")) if identifier is not None else ""
+    return (
+        normalize_sql_identifier(identifier.sql(dialect="postgres", comments=False)) if identifier is not None else ""
+    )
 
 
 def child(node: exp.Expr, key: str) -> exp.Expr | None:
