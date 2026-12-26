@@ -360,3 +360,72 @@ def test_a_serial_check_after_fixes_starts_no_second_process(
 
     assert cli.main(["--root", str(repository), "check", "--staged", "--fix", "--jobs", "1"]) == 1
     assert capsys.readouterr().out.count("LIB008") == 1
+
+
+def test_python_only_staged_check_starts_analysis_before_native_fixes(
+    repository: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _plan_commands(monkeypatch)
+    analysis_started = threading.Event()
+    recorded: list[bool] = []
+    analyze = Standards.analyze
+
+    def observed_analyze(self: Standards, *arguments: Sequence[str], **options: bool) -> AnalysisReport:
+        recorded.append(threading.current_thread() is not threading.main_thread())
+        analysis_started.set()
+        return analyze(self, *arguments, **options)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- signal when background analysis enters alongside native fixes.
+        Standards, "analyze", observed_analyze
+    )
+    started_before_native_fixes: list[bool] = []
+    apply = autofix.apply_native_fixes
+
+    def observed(
+        root: Path, paths: Sequence[str], *, policy: Policy | None = None, staged: bool = False, terraform: bool = False
+    ) -> autofix.NativeFixes:
+        started_before_native_fixes.append(analysis_started.wait(timeout=10))
+        return apply(root, paths, policy=policy, staged=staged, terraform=terraform)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- observe the real fixers' order against early Python overlap.
+        autofix, "apply_native_fixes", observed
+    )
+
+    assert cli.main(["--root", str(repository), "check", "--staged", "--fix"]) == 1
+
+    assert started_before_native_fixes == [True]
+    assert recorded == [True]
+
+
+def test_native_fix_cancels_early_analysis_before_external_formatters(
+    repository: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (repository / "module.py").write_text("from __future__ import annotations\n\n\nvalue = 1\n")
+    _git(repository, "add", "module.py")
+    cancelled_before_format: list[bool] = []
+    observed_cancel: list[object] = []
+
+    class _RecordingOverlap(cli._CheckBesideFixes):  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- verify cancellation happens before _execute_all runs.
+        def cancel(self) -> None:
+            observed_cancel.append(True)
+            super().cancel()
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- wrap the real overlap controller to observe early cancel timing.
+        cli, "_CheckBesideFixes", _RecordingOverlap
+    )
+    execute_all = autofix._execute_all  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- verify cancel precedes external formatters.
+
+    def observed_execute(
+        commands: Sequence[lifecycle.Command], *, machine_output: bool, past_missing_tools: bool
+    ) -> autofix.FixResult:
+        cancelled_before_format.append(bool(observed_cancel))
+        return execute_all(commands, machine_output=machine_output, past_missing_tools=past_missing_tools)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- record whether cancel ran before external formatters started.
+        autofix, "_execute_all", observed_execute
+    )
+    _plan_commands(monkeypatch)
+
+    assert cli.main(["--root", str(repository), "check", "--staged", "--fix"]) == 1
+
+    assert cancelled_before_format == [True]

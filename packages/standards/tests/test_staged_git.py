@@ -14,6 +14,7 @@ import pytest
 
 from sarj_standards import api
 from sarj_standards.cli.main import main, staged_file_names, staged_fix_paths
+from sarj_standards.libs import staged_git
 from sarj_standards.libs.diagnostics.baseline import changed_line_scope
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.linting import external, repo_standards
@@ -652,3 +653,43 @@ def _tracked_source_images(root: Path) -> Mapping[str, _SourceImage]:
         for name in names
         if name
     }
+
+
+def test_git_paths_combines_rev_parse_and_falls_back_on_line_count_mismatch(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    root = tmp_path / "repository"
+    _repository(root)
+    env = staged_git.isolated_environment()
+    calls: list[tuple[str, ...]] = []
+    original = staged_git._index_context  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- count rev-parse subprocesses directly.
+
+    def counted(executable: str, cwd: Path, environment: Mapping[str, str], *arguments: str) -> bytes:
+        calls.append(arguments)
+        return original(executable, cwd, environment, *arguments)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- count combined rev-parse queries on the real Git repo.
+        staged_git, "_index_context", counted
+    )
+    resolved = staged_git._git_paths(  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- test combined rev-parse helper directly.
+        root, ("--absolute-git-dir", "--show-toplevel"), env
+    )
+    assert resolved == ((root / ".git").resolve(), root.resolve())
+    assert len(calls) == 1
+
+    calls.clear()
+
+    def mismatched(executable: str, cwd: Path, environment: Mapping[str, str], *arguments: str) -> bytes:
+        calls.append(arguments)
+        if len(arguments) > 2:
+            return b"one\ntwo\nthree\n"
+        return original(executable, cwd, environment, *arguments)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- force the line-count fallback path to verify per-option recovery.
+        staged_git, "_index_context", mismatched
+    )
+    fallback = staged_git._git_paths(  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- verify fallback returns exact resolved paths.
+        root, ("--absolute-git-dir", "--show-toplevel"), env
+    )
+    assert fallback == ((root / ".git").resolve(), root.resolve())
+    assert len(calls) == 3

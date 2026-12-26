@@ -37,18 +37,38 @@ function suppressionMatches(line, kind, key) {
   return !rules || rules.split(/[,\s]+/).some((id) => id === key || `react-doctor/${id}` === key);
 }
 
-export function scanSecurity(root, core, config, excluded = [], isExcluded = () => false, parser) {
-  const rules = core.REACT_DOCTOR_SCAN_RULES.filter(
+export function scanSecurity(
+  root,
+  core,
+  config,
+  excluded = [],
+  isExcluded = () => false,
+  parser,
+  options = {},
+) {
+  const preparedRules = core.REACT_DOCTOR_SCAN_RULES.filter(
     (entry) => ruleSeverity(entry, config) !== "off",
-  );
+  ).map((entry) => ({
+    entry,
+    override: severityOverride(entry, config),
+    isArtifactSecretLeak: entry.id === "artifact-secret-leak",
+  }));
+  if (preparedRules.length === 0) return [];
   const files = [...securityFiles(root, core, excluded, isExcluded)];
-  const ignored = rules.some((entry) => entry.rule.committedFilesOnly)
-    ? gitIgnored(root, files.map((file) => file.absolutePath))
-    : new Set();
+  // Every regular file in a staged snapshot comes from the active Git index,
+  // so `git check-ignore` (without --no-index) never marks it as ignored.
+  const ignored =
+    !options?.staged && preparedRules.some(({ entry }) => entry.rule.committedFilesOnly)
+      ? gitIgnored(
+          root,
+          files.map((file) => file.absolutePath),
+        )
+      : new Set();
+  const ignoreFiles = config.ignore?.files ?? [];
   const diagnostics = new Map();
   for (const file of files) {
-    for (const diagnostic of scanFile(file, rules, config, parser, ignored.has(file.absolutePath)))
-      diagnostics.set(JSON.stringify(diagnostic), diagnostic);
+    if (ignoreFiles.some((pattern) => matchesSourceGlob(file.relativePath, pattern))) continue;
+    scanFileInto(file, preparedRules, config, parser, ignored.has(file.absolutePath), diagnostics);
   }
   return [...diagnostics.values()];
 }
@@ -89,9 +109,11 @@ function isLargeMinified(path, size) {
     const count = readSync(descriptor, buffer, 0, buffer.length, 0);
     const prefix = buffer.toString("utf8", 0, count);
     const lines = prefix.split("\n");
-    return (
-      Math.max(...lines.map((line) => line.length)) > 1000 && prefix.length / lines.length > 500
-    );
+    let maxLength = 0;
+    for (const line of lines) {
+      if (line.length > maxLength) maxLength = line.length;
+    }
+    return maxLength > 1000 && prefix.length / lines.length > 500;
   } finally {
     closeSync(descriptor);
   }
@@ -136,13 +158,33 @@ function ignoredRule(entry, config) {
   return config.ignore?.rules?.some((id) => id === entry.key || id === entry.id) ?? false;
 }
 
-function scanFile(file, rules, config, parser, ignored) {
-  return rules.flatMap((entry) => {
-    if (entry.rule.committedFilesOnly && ignored) return [];
-    const content =
-      entry.id === "artifact-secret-leak" ? reactDoctorArtifactPem(file, parser) : file.content;
-    return scanRule(file, entry, config, content);
-  });
+function scanFileInto(file, preparedRules, config, parser, ignored, diagnostics) {
+  for (const { entry, override, isArtifactSecretLeak } of preparedRules) {
+    if (entry.rule.committedFilesOnly && ignored) continue;
+    let target = file;
+    if (isArtifactSecretLeak) {
+      const content = reactDoctorArtifactPem(file, parser);
+      if (content !== file.content) target = { ...file, content };
+    }
+    const findings = entry.rule.scan(target);
+    if (findings.length === 0) continue;
+    for (const finding of findings) {
+      const severity = override ?? finding.severity ?? entry.rule.severity;
+      if (hideWarning(severity, override, config) || ignoredFinding(file, finding, entry.key, config))
+        continue;
+      const diagnostic = {
+        filePath: file.relativePath,
+        rule: entry.id,
+        severity: severity === "warn" ? "warning" : "error",
+        message: finding.message,
+        line: finding.line,
+        column: finding.column,
+        sourcePosition: scanPosition(file.content, finding),
+        help: finding.help ?? entry.rule.recommendation,
+      };
+      diagnostics.set(JSON.stringify(diagnostic), diagnostic);
+    }
+  }
 }
 
 // One Git process for every candidate: a process per file cost minutes on large repositories.
@@ -161,26 +203,6 @@ function gitIgnored(root, files) {
     if (error.status === 1) return new Set();
     throw error;
   }
-}
-
-function scanRule(file, entry, config, content) {
-  const override = severityOverride(entry, config);
-  return entry.rule.scan({ ...file, content }).flatMap((finding) => {
-    const severity = override ?? finding.severity ?? entry.rule.severity;
-    if (hideWarning(severity, override, config) || ignoredFinding(file, finding, entry.key, config)) return [];
-    return [
-      {
-        filePath: file.relativePath,
-        rule: entry.id,
-        severity: severity === "warn" ? "warning" : "error",
-        message: finding.message,
-        line: finding.line,
-        column: finding.column,
-        sourcePosition: scanPosition(file.content, finding),
-        help: finding.help ?? entry.rule.recommendation,
-      },
-    ];
-  });
 }
 
 function scanPosition(content, finding) {

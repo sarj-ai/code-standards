@@ -52,12 +52,17 @@ class CheckBesideFixes(Protocol):
 
     def release(self) -> None: ...
 
+    def cancel(self) -> None: ...
+
 
 class NoCheckBesideFixes:
     def start(self) -> None:
         return
 
     def release(self) -> None:
+        return
+
+    def cancel(self) -> None:
         return
 
 
@@ -146,6 +151,7 @@ class BaselineFixResult:
 class _Selection:
     formatter: tuple[str, ...]
     native: tuple[str, ...]
+    python: tuple[str, ...]
     typescript: tuple[str, ...]
     iac: tuple[str, ...]
 
@@ -250,7 +256,9 @@ def _started_overlap(
     oxlint_fixes = oxlint and _oxlint_owns(root, [path for path, name in relative.items() if name not in held])
     if oxlint_fixes and not suppressed.isdisjoint(relative.values()):
         overlap.check = _NO_CHECK
-    if oxlint and selection.typescript and not oxlint_fixes and not selection.iac:
+    early_ts = oxlint and bool(selection.typescript) and not oxlint_fixes
+    early_py = bool(selection.python) and not oxlint_fixes
+    if (early_ts or early_py) and not selection.iac:
         overlap.start()
     return overlap
 
@@ -269,8 +277,11 @@ class _CheckOverlap:
     def release(self) -> None:
         if self.before is None:
             self.start()
-        if self.before is not None and not self.rewrote:
-            self.check.release()
+        if self.before is not None:
+            if self.rewrote:
+                self.check.cancel()
+            else:
+                self.check.release()
 
     @property
     def rewrote(self) -> bool:
@@ -413,6 +424,7 @@ def _selection(root: Path, paths: Sequence[str], *, policy: Policy, default_scop
             )
         ),
         tuple(dict.fromkeys((*python, *native_other))),
+        python,
         tuple(grouped.typescript),
         tuple(grouped.iac),
     )

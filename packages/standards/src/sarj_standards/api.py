@@ -544,7 +544,7 @@ class Standards:
                 parallel=staged and jobs > 1,
             )
 
-        combined = _grouped_analysis(
+        combined = _finalize_external_analysis(
             self.root,
             native_analysis,
             external_analysis,
@@ -564,37 +564,28 @@ class Standards:
                 rule_selection=rule_selection,
                 repository_wide=repository_wide,
             ),
-        )
-        changed_scope = _analysis_changed_scope(
-            self.root,
-            combined,
-            baseline_budget,
-            staged=staged,
-            shell_format=paths is None and not staged,
-            trusted=normalized_trust is TrustMode.TRUSTED,
-            sources=active_selected,
-        )
-        combined = _with_shell_format_severity(combined, paths=paths, staged=staged, changed_scope=changed_scope)
-        combined = _with_warning_severity(
-            combined,
-            _warning_rule_keys(normalized_mode, rule_selection)
-            if normalized_mode in _POLICY_OR_OBSERVE_MODES
-            else frozenset(),
+            mode=normalized_mode,
+            rule_selection=rule_selection,
             upstream_rules=upstream_rules,
+            paths=paths,
+            staged=staged,
+            trusted=normalized_trust is TrustMode.TRUSTED,
+            budget=baseline_budget,
+            sources=active_selected,
         )
         return _validated_initial_import(
             _with_coverage(
                 _with_stale_baseline(
                     _with_failed_comparison(
                         _without_baselined_diagnostics(
-                            combined,
+                            combined.report,
                             baseline_budget.counts,
-                            changed_scope=changed_scope,
+                            changed_scope=combined.scope,
                             provenance=baseline_budget.provenance,
                             base_analysis=base_analysis,
                         ),
                         baseline_budget,
-                        changed_scope,
+                        combined.scope,
                         paths=paths,
                         staged=staged,
                     ),
@@ -605,7 +596,7 @@ class Standards:
             ),
             import_context,
             staged=staged,
-            changed_scope=changed_scope,
+            changed_scope=combined.scope,
         )
 
     def run(
@@ -993,6 +984,9 @@ def _with_failed_comparison(
     )
 
 
+_EARLY_CHANGED_SCOPE_LIMIT: Final = 16
+
+
 def _analysis_changed_scope(
     root: Path,
     report: AnalysisReport,
@@ -1002,11 +996,23 @@ def _analysis_changed_scope(
     shell_format: bool = False,
     trusted: bool = False,
     sources: Sequence[str] = (),
+    precomputed: diagnostic_baseline.ChangedLineScope | None = None,
+    precomputed_paths: frozenset[str] = frozenset(),
+    precomputed_format_checked: bool = False,
 ) -> diagnostic_baseline.ChangedLineScope | None:
     paths = frozenset(item.location.path for item in _compared_findings(report, budget, shell_format=shell_format))
     if not paths:
         return None
     proved = trusted and bool(budget.counts)
+    if isinstance(precomputed, diagnostic_baseline.KnownChangedLines) and paths.issubset(precomputed_paths):
+        return _reuse_precomputed_scope(
+            root,
+            precomputed,
+            paths=paths,
+            precomputed_paths=precomputed_paths,
+            staged=staged,
+            need_format_check=proved and not precomputed_format_checked,
+        )
     overlap = proved and staged and not initial_import.locks_index()
     reported = paths.intersection(Path(source).relative_to(root).as_posix() for source in sources if overlap)
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="format-proof") as worker:
@@ -1018,6 +1024,33 @@ def _analysis_changed_scope(
             )
             scope = replace(scope, paths=scope.paths - equivalent)
     return scope
+
+
+def _reuse_precomputed_scope(
+    root: Path,
+    precomputed: diagnostic_baseline.KnownChangedLines,
+    *,
+    paths: frozenset[str],
+    precomputed_paths: frozenset[str],
+    staged: bool,
+    need_format_check: bool,
+) -> diagnostic_baseline.KnownChangedLines:
+    scope = precomputed if paths == precomputed_paths else _narrow_changed_scope(precomputed, paths)
+    if need_format_check:
+        return replace(scope, paths=scope.paths - _format_only_paths(root, scope.paths, staged=staged))
+    return scope
+
+
+def _narrow_changed_scope(
+    scope: diagnostic_baseline.KnownChangedLines,
+    paths: frozenset[str],
+) -> diagnostic_baseline.KnownChangedLines:
+    return diagnostic_baseline.KnownChangedLines(
+        paths=scope.paths & paths,
+        lines={path: value for path, value in scope.lines.items() if path in paths},
+        identical_renames=scope.identical_renames & paths,
+        cuts={path: value for path, value in scope.cuts.items() if path in paths},
+    )
 
 
 def _format_only_paths(root: Path, paths: frozenset[str], *, staged: bool) -> frozenset[str]:
@@ -1178,10 +1211,12 @@ class _BaseAnalysis:
         parallel: bool,
         baselined: bool,
     ) -> Self:
+        if staged or not parallel or not baselined:
+            return cls(root, analysis, staged, None)
         relative = (Path(path).relative_to(root) for path in python_files)
         sources = sorted(path.as_posix() for path in relative if "tests" not in path.parts)
-        blobs = diagnostic_baseline.base_sources(root, sources, staged=staged) if parallel and baselined else {}
-        changed_selection = staged or all(_differs(root / path, raw) for path, raw in blobs.items())
+        blobs = diagnostic_baseline.base_sources(root, sources, staged=False)
+        changed_selection = all(_differs(root / path, raw) for path, raw in blobs.items())
         speculation = _Speculation.start(root, analysis, blobs) if blobs and changed_selection else None
         return cls(root, analysis, staged, speculation)
 
@@ -1397,6 +1432,110 @@ def _selection_policy(root: Path, adopted: Manifest | None, normalized_mode: Ana
             else Policy.from_manifest(root, adopted)
         )
     )
+
+
+@dataclass(frozen=True, slots=True)
+class _FinalizedExternal:
+    report: AnalysisReport
+    scope: diagnostic_baseline.ChangedLineScope | None
+
+
+def _finalize_external_analysis(
+    root: Path,
+    native: Callable[[], tuple[ToolReport, ...]],
+    external: Callable[[], tuple[ToolReport, ...]],
+    *,
+    jobs: int,
+    sql_pass: EmbeddedSQLPass,
+    policy: Policy,
+    repository: Callable[[], tuple[ToolReport, ...]] | None,
+    mode: AnalysisMode,
+    rule_selection: RuleSelection | None,
+    upstream_rules: UpstreamRules,
+    paths: Sequence[str] | None,
+    staged: bool,
+    trusted: bool,
+    budget: diagnostic_baseline.Budget,
+    sources: Sequence[str],
+) -> _FinalizedExternal:
+    want_warnings = mode in _POLICY_OR_OBSERVE_MODES
+    empty_warnings: frozenset[RuleSelector] = frozenset()
+    candidate_paths: frozenset[str] = (
+        _staged_scope_candidates(root, sources, budget, staged=staged) if jobs > 1 else frozenset()
+    )
+    precompute_format_only = trusted and len(candidate_paths) == 1
+    if jobs <= 1 or (not want_warnings and not candidate_paths):
+        combined = _grouped_analysis(
+            root, native, external, jobs=jobs, sql_pass=sql_pass, policy=policy, repository=repository
+        )
+        precomputed_scope: diagnostic_baseline.ChangedLineScope | None = None
+        warnings = _warning_rule_keys(mode, rule_selection) if want_warnings else empty_warnings
+    else:
+        from .libs.linting.process import (  # ruff: ignore[import-outside-top-level] -- only parallel external analysis overlaps tail metadata queries.
+            current_cancellation,
+            initialize_process_cancellation,
+            wait_for_fixes,
+        )
+
+        def prepare_staged_scope() -> diagnostic_baseline.ChangedLineScope | None:
+            wait_for_fixes()
+            scope = diagnostic_baseline.changed_line_scope(root, staged=True, paths=candidate_paths)
+            if precompute_format_only and isinstance(scope, diagnostic_baseline.KnownChangedLines):
+                equivalent = _format_only_paths(root, scope.paths, staged=True)
+                return replace(scope, paths=scope.paths - equivalent)
+            return scope
+
+        with ThreadPoolExecutor(
+            max_workers=2,
+            thread_name_prefix="tail-prep",
+            initializer=initialize_process_cancellation,
+            initargs=(current_cancellation(),),
+        ) as prep_pool:
+            early_warnings = (
+                prep_pool.submit(copy_context().run, _warning_rule_keys, mode, rule_selection)
+                if want_warnings
+                else None
+            )
+            early_scope = prep_pool.submit(copy_context().run, prepare_staged_scope) if candidate_paths else None
+            combined = _grouped_analysis(
+                root, native, external, jobs=jobs, sql_pass=sql_pass, policy=policy, repository=repository
+            )
+            precomputed_scope = early_scope.result() if early_scope is not None else None
+            warnings = early_warnings.result() if early_warnings is not None else empty_warnings
+    changed_scope = _analysis_changed_scope(
+        root,
+        combined,
+        budget,
+        staged=staged,
+        shell_format=paths is None and not staged,
+        trusted=trusted,
+        sources=sources,
+        precomputed=precomputed_scope,
+        precomputed_paths=candidate_paths,
+        precomputed_format_checked=precompute_format_only,
+    )
+    combined = _with_shell_format_severity(combined, paths=paths, staged=staged, changed_scope=changed_scope)
+    combined = _with_warning_severity(combined, warnings, upstream_rules=upstream_rules)
+    return _FinalizedExternal(combined, changed_scope)
+
+
+def _staged_scope_candidates(
+    root: Path,
+    sources: Sequence[str],
+    budget: diagnostic_baseline.Budget,
+    *,
+    staged: bool,
+) -> frozenset[str]:
+    if (
+        not staged
+        or not budget.counts
+        or not budget.paths
+        or initial_import.locks_index()
+        or len(sources) > _EARLY_CHANGED_SCOPE_LIMIT
+    ):
+        return frozenset()
+    relatives = (Path(source).relative_to(root).as_posix() for source in sources)
+    return budget.paths.intersection(relatives)
 
 
 def _grouped_analysis(

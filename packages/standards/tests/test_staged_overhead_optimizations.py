@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -10,7 +11,14 @@ import yaml
 
 from sarj_standards.libs.adoption import doctor, manifest, scaffold
 from sarj_standards.libs.diagnostics import Completion
-from sarj_standards.libs.linting import analysis, repo_standards
+from sarj_standards.libs.linting import (
+    analysis,
+    format_only,
+    format_only_state,
+    iac_guard_contracts,
+    repo_standards,
+    repository_process,
+)
 from sarj_standards.libs.yaml_boundary import parse_yaml
 
 
@@ -152,3 +160,25 @@ def test_revision_analysis_skips_repository_wide_iac_outputs(tmp_path: Path, mon
     )
 
     assert report.completion is Completion.COMPLETE
+
+
+def test_staged_startup_helpers_keep_heavy_modules_lazy() -> None:
+    assert format_only.kept_proof is format_only_state.kept_proof
+    assert (
+        repository_process._CONTRACT_PATH  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- verify the lazy path constant matches the canonical contract path.
+        == iac_guard_contracts.CONTRACT_PATH
+    )
+    probe = (
+        "import sys; "
+        "import sarj_standards.libs.linting.format_only_state; "
+        "import sarj_standards.libs.linting.repository_process; "
+        "loaded = sorted(m for m in ("
+        "'yaml', 'pydantic', "
+        "'sarj_standards.libs.linting.format_only', "
+        "'sarj_standards.libs.linting.iac_guard_contracts', "
+        "'sarj_standards.libs.diagnostics'"
+        ") if m in sys.modules); "
+        "assert not loaded, loaded"
+    )
+    completed = subprocess.run([sys.executable, "-c", probe], check=False, capture_output=True, text=True, timeout=15)
+    assert completed.returncode == 0, completed.stderr
