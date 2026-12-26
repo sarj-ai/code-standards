@@ -123,6 +123,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("prefer-contextlib-closing"),
+        module="sarj_python_lint.rules.prefer_contextlib_closing",
+        class_name="PreferContextlibClosing",
+        code="SARJ819",
+        description="Close an object with `with closing(...)` or `async with aclosing(...)`, not with try/finally.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("pytest-large-table-as-cases"),
         module="sarj_python_lint.rules.pytest_large_table_as_cases",
         class_name="PytestLargeTableAsCases",

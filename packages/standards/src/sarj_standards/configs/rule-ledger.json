@@ -293,6 +293,7 @@
       "prefer-configured-cloud-scope",
       "prefer-connection-execute",
       "prefer-constant-time-secret-compare",
+      "prefer-contextlib-closing",
       "prefer-contextvar-token-with",
       "prefer-coordinated-state-owner",
       "prefer-dataclass-slots",
@@ -1339,7 +1340,8 @@
       "SARJ815",
       "SARJ816",
       "SARJ817",
-      "SARJ818"
+      "SARJ818",
+      "SARJ819"
     ],
     "sql": [
       "SARJ101",
