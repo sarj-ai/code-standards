@@ -16,6 +16,8 @@ from sarj_iac_lint.terraform import TerraformSession, is_terraform_override, ter
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from sarj_iac_lint._hcl import Block
+
 _ADDRESS_PARTS = 2
 _SUBSCRIPTION = "google_pubsub_subscription"
 _EXPIRATION_POLICY = "expiration_policy"
@@ -112,6 +114,15 @@ class RequirePubsubSubscriptionExpirationPolicy(Rule):
             )
             for block in top
             if block.type == "resource" and len(block.labels) == _ADDRESS_PARTS and block.labels[0] == _SUBSCRIPTION
-            if block.child(_EXPIRATION_POLICY) is None
-            and not any(child.type == "dynamic" and child.labels == (_EXPIRATION_POLICY,) for child in block.blocks)
+            if not _declares_policy(block)
         ]
+
+
+def _declares_policy(block: Block) -> bool:
+    if block.child(_EXPIRATION_POLICY) is not None:
+        return True
+    return any(
+        child.labels == (_EXPIRATION_POLICY,) or (not child.labels and child.child(_EXPIRATION_POLICY) is not None)
+        for child in block.blocks
+        if child.type == "dynamic"
+    )

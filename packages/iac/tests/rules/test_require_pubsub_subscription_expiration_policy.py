@@ -31,6 +31,14 @@ def test_documented_examples() -> None:
             '{"resource": {"google_pubsub_subscription": {"events": {"expiration_policy": []}}}}',
             1,
         ),
+        (
+            Path("main.tf.json"),
+            (
+                '{"resource":{"google_pubsub_subscription":{"events":{"dynamic":'
+                '[{"retry_policy":{"for_each":[1],"content":{}}}]}}}}'
+            ),
+            1,
+        ),
     ],
 )
 def test_reports_omitted_policy(path: Path, source: str, line: int) -> None:
@@ -67,6 +75,13 @@ def test_leaves_ttl_validation_to_provider_and_skips_unrelated_blocks(subtests: 
             (
                 '{"resource":{"google_pubsub_subscription":{"events":{"dynamic":'
                 '{"expiration_policy":{"for_each":[1],"content":{"ttl":""}}}}}}}'
+            ),
+        ),
+        (
+            Path("main.tf.json"),
+            (
+                '{"resource":{"google_pubsub_subscription":{"events":{"dynamic":'
+                '[{"expiration_policy":{"for_each":[1],"content":{"ttl":""}}}]}}}}'
             ),
         ),
         (Path("main.tf"), 'data "google_pubsub_subscription" "existing" {}'),
