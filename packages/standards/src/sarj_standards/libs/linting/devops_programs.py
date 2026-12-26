@@ -18,7 +18,7 @@ from yaml.events import AliasEvent, MappingStartEvent, ScalarEvent, SequenceStar
 from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
 from sarj_standards.libs.diagnostics import SourceDocument
-from sarj_standards.libs.json_boundary import parse_json_result
+from sarj_standards.libs.json_boundary import parse_json_result, parse_unique_json
 from sarj_standards.libs.linting.kubernetes_context import CONTAINER_KINDS, POD_SPEC_PATHS
 from sarj_standards.libs.linting.toml_literals import parse_toml_string_lines
 from sarj_standards.libs.result import Failure, Result, Success
@@ -39,6 +39,7 @@ type ShellParser = Callable[[str], Mapping[str, JsonValue]]
 _MAX_DEPTH = 32
 _MAX_NODES = 100_000
 _WORKFLOW_PATH_COMPONENTS = 3
+_JSON_CONSUMER_KEYS = frozenset({"runs", "steps", "apiVersion", "services", "kind", "<<"})
 _MAKE_UNKNOWN = "\0make_unknown\0"
 _MAKE_EMPTY = "\0make_empty\0"
 WORKFLOW_EXPRESSION_RE = re.compile(r"\$\{\{(?:[^'}]++|'(?:[^']++|'')*+'|}(?!}))*+\}\}")
@@ -1301,6 +1302,12 @@ def _make_recipe_contexts(lines: Sequence[str]) -> dict[int, tuple[Mapping[str, 
 
 
 def _yaml_blocks(relative: str, source: str, *, platform: str) -> list[ExecutionBlock]:
+    if (
+        relative.casefold().endswith(".json")
+        and not (relative.startswith(".github/workflows/") and len(relative.split("/")) == _WORKFLOW_PATH_COMPONENTS)
+        and _json_has_no_consumer_blocks(source)
+    ):
+        return []
     loader = _OccurrenceLoader(source)
     try:
         documents: list[Node | None] = []
@@ -1320,6 +1327,16 @@ def _yaml_blocks(relative: str, source: str, *, platform: str) -> list[Execution
             for block in blocks
         ]
     return blocks
+
+
+def _json_has_no_consumer_blocks(source: str) -> bool:
+    if 1 + 2 * source.count(":") + source.count("[") + source.count(",") > _MAX_NODES:
+        return False
+    try:
+        parsed = parse_unique_json(source)
+    except ValueError, RecursionError:
+        return False
+    return not isinstance(parsed, dict) or _JSON_CONSUMER_KEYS.isdisjoint(parsed)
 
 
 def _yaml_consumer_blocks(relative: str, document: Node, *, platform: str) -> list[ExecutionBlock]:

@@ -990,20 +990,33 @@ def _analysis_changed_scope(
     precomputed: diagnostic_baseline.ChangedLineScope | None = None,
     precomputed_paths: frozenset[str] = frozenset(),
     precomputed_format_checked: bool = False,
+    precomputed_all_changed: frozenset[str] | None = None,
+    precomputed_renamed: bool = False,
 ) -> diagnostic_baseline.ChangedLineScope | None:
     paths = frozenset(item.location.path for item in _compared_findings(report, budget, shell_format=shell_format))
     if not paths:
         return None
     proved = trusted and bool(budget.counts)
-    if isinstance(precomputed, diagnostic_baseline.KnownChangedLines) and paths.issubset(precomputed_paths):
-        return _reuse_precomputed_scope(
-            root,
-            precomputed,
-            paths=paths,
-            precomputed_paths=precomputed_paths,
-            staged=staged,
-            need_format_check=proved and not precomputed_format_checked,
-        )
+    if isinstance(precomputed, diagnostic_baseline.KnownChangedLines):
+        if precomputed_renamed:
+            return _reuse_precomputed_scope(
+                root,
+                precomputed,
+                paths=precomputed.paths,
+                precomputed_paths=precomputed.paths,
+                staged=staged,
+                need_format_check=proved and not precomputed_format_checked and bool(precomputed.paths),
+            )
+        relevant = paths if precomputed_all_changed is None else (paths & precomputed_all_changed)
+        if relevant.issubset(precomputed_paths):
+            return _reuse_precomputed_scope(
+                root,
+                precomputed,
+                paths=relevant,
+                precomputed_paths=precomputed_paths,
+                staged=staged,
+                need_format_check=proved and not precomputed_format_checked and bool(relevant),
+            )
     overlap = proved and staged and not initial_import.locks_index()
     reported = paths.intersection(Path(source).relative_to(root).as_posix() for source in sources if overlap)
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="format-proof") as worker:
@@ -1365,6 +1378,13 @@ class _FinalizedExternal:
     scope: diagnostic_baseline.ChangedLineScope | None
 
 
+@dataclass(frozen=True, slots=True)
+class _TailPrepResult:
+    combined: AnalysisReport
+    precomputed_staged: diagnostic_baseline.PrecomputedStagedScope | None
+    warnings: frozenset[RuleSelector]
+
+
 def _finalize_external_analysis(
     root: Path,
     native: Callable[[], tuple[ToolReport, ...]],
@@ -1384,64 +1404,124 @@ def _finalize_external_analysis(
     sources: Sequence[str],
 ) -> _FinalizedExternal:
     want_warnings = mode in _POLICY_OR_OBSERVE_MODES
-    empty_warnings: frozenset[RuleSelector] = frozenset()
+    can_precompute_scope = staged and jobs > 1 and bool(budget.counts) and not initial_import.locks_index()
     candidate_paths: frozenset[str] = (
-        _staged_scope_candidates(root, sources, budget, staged=staged) if jobs > 1 else frozenset()
+        _staged_scope_candidates(root, sources, budget, staged=staged) if can_precompute_scope else frozenset()
     )
     precompute_format_only = trusted and len(candidate_paths) == 1
-    if jobs <= 1 or (not want_warnings and not candidate_paths):
-        combined = _grouped_analysis(
-            root, native, external, jobs=jobs, sql_pass=sql_pass, policy=policy, repository=repository
-        )
-        precomputed_scope: diagnostic_baseline.ChangedLineScope | None = None
-        warnings = _warning_rule_keys(mode, rule_selection) if want_warnings else empty_warnings
-    else:
-        from .libs.linting.process import (  # ruff: ignore[import-outside-top-level] -- only parallel external analysis overlaps tail metadata queries.
-            current_cancellation,
-            initialize_process_cancellation,
-            wait_for_fixes,
-        )
-
-        def prepare_staged_scope() -> diagnostic_baseline.ChangedLineScope | None:
-            wait_for_fixes()
-            scope = diagnostic_baseline.changed_line_scope(root, staged=True, paths=candidate_paths)
-            if precompute_format_only and isinstance(scope, diagnostic_baseline.KnownChangedLines):
-                equivalent = _format_only_paths(root, scope.paths, staged=True)
-                return replace(scope, paths=scope.paths - equivalent)
-            return scope
-
-        with ThreadPoolExecutor(
-            max_workers=2,
-            thread_name_prefix="tail-prep",
-            initializer=initialize_process_cancellation,
-            initargs=(current_cancellation(),),
-        ) as prep_pool:
-            early_warnings = (
-                prep_pool.submit(copy_context().run, _warning_rule_keys, mode, rule_selection)
-                if want_warnings
-                else None
-            )
-            early_scope = prep_pool.submit(copy_context().run, prepare_staged_scope) if candidate_paths else None
-            combined = _grouped_analysis(
-                root, native, external, jobs=jobs, sql_pass=sql_pass, policy=policy, repository=repository
-            )
-            precomputed_scope = early_scope.result() if early_scope is not None else None
-            warnings = early_warnings.result() if early_warnings is not None else empty_warnings
+    result = _run_with_tail_prep(
+        root,
+        native,
+        external,
+        jobs=jobs,
+        sql_pass=sql_pass,
+        policy=policy,
+        repository=repository,
+        mode=mode,
+        rule_selection=rule_selection,
+        want_warnings=want_warnings,
+        can_precompute_scope=can_precompute_scope,
+        candidate_paths=candidate_paths,
+        precompute_format_only=precompute_format_only,
+    )
+    precomputed_staged = result.precomputed_staged
     changed_scope = _analysis_changed_scope(
         root,
-        combined,
+        result.combined,
         budget,
         staged=staged,
         shell_format=paths is None and not staged,
         trusted=trusted,
         sources=sources,
-        precomputed=precomputed_scope,
+        precomputed=None if precomputed_staged is None else precomputed_staged.scope,
         precomputed_paths=candidate_paths,
-        precomputed_format_checked=precompute_format_only,
+        precomputed_format_checked=precompute_format_only
+        and (precomputed_staged is None or not precomputed_staged.renamed),
+        precomputed_all_changed=None if precomputed_staged is None else precomputed_staged.all_changed_paths,
+        precomputed_renamed=False if precomputed_staged is None else precomputed_staged.renamed,
     )
-    combined = _with_shell_format_severity(combined, paths=paths, staged=staged, changed_scope=changed_scope)
-    combined = _with_warning_severity(combined, warnings, upstream_rules=upstream_rules)
+    combined = _with_shell_format_severity(result.combined, paths=paths, staged=staged, changed_scope=changed_scope)
+    combined = _with_warning_severity(combined, result.warnings, upstream_rules=upstream_rules)
     return _FinalizedExternal(combined, changed_scope)
+
+
+def _run_with_tail_prep(
+    root: Path,
+    native: Callable[[], tuple[ToolReport, ...]],
+    external: Callable[[], tuple[ToolReport, ...]],
+    *,
+    jobs: int,
+    sql_pass: EmbeddedSQLPass,
+    policy: Policy,
+    repository: Callable[[], tuple[ToolReport, ...]] | None,
+    mode: AnalysisMode,
+    rule_selection: RuleSelection | None,
+    want_warnings: bool,
+    can_precompute_scope: bool,
+    candidate_paths: frozenset[str],
+    precompute_format_only: bool,
+) -> _TailPrepResult:
+    empty_warnings: frozenset[RuleSelector] = frozenset()
+    if jobs <= 1 or (not want_warnings and not can_precompute_scope):
+        combined = _grouped_analysis(
+            root, native, external, jobs=jobs, sql_pass=sql_pass, policy=policy, repository=repository
+        )
+        warnings = _warning_rule_keys(mode, rule_selection) if want_warnings else empty_warnings
+        return _TailPrepResult(combined, None, warnings)
+    from .libs.linting.process import (  # ruff: ignore[import-outside-top-level] -- only parallel external analysis overlaps tail metadata queries.
+        current_cancellation,
+        initialize_process_cancellation,
+    )
+
+    with ThreadPoolExecutor(
+        max_workers=2,
+        thread_name_prefix="tail-prep",
+        initializer=initialize_process_cancellation,
+        initargs=(current_cancellation(),),
+    ) as prep_pool:
+        early_warnings = (
+            prep_pool.submit(copy_context().run, _warning_rule_keys, mode, rule_selection) if want_warnings else None
+        )
+        early_scope = (
+            prep_pool.submit(
+                copy_context().run,
+                _prepare_staged_scope,
+                root,
+                candidate_paths,
+                precompute_format_only=precompute_format_only,
+            )
+            if can_precompute_scope
+            else None
+        )
+        combined = _grouped_analysis(
+            root, native, external, jobs=jobs, sql_pass=sql_pass, policy=policy, repository=repository
+        )
+        return _TailPrepResult(
+            combined,
+            early_scope.result() if early_scope is not None else None,
+            early_warnings.result() if early_warnings is not None else empty_warnings,
+        )
+
+
+def _prepare_staged_scope(
+    root: Path,
+    candidate_paths: frozenset[str],
+    *,
+    precompute_format_only: bool,
+) -> diagnostic_baseline.PrecomputedStagedScope:
+    from .libs.linting.process import wait_for_fixes  # ruff: ignore[import-outside-top-level] -- only parallel external analysis overlaps tail metadata queries.
+
+    wait_for_fixes()
+    pre = diagnostic_baseline.precompute_staged_changed_scope(root, candidate_paths)
+    if (
+        precompute_format_only
+        and not pre.renamed
+        and isinstance(pre.scope, diagnostic_baseline.KnownChangedLines)
+        and pre.scope.paths
+    ):
+        equivalent = _format_only_paths(root, pre.scope.paths, staged=True)
+        return replace(pre, scope=replace(pre.scope, paths=pre.scope.paths - equivalent))
+    return pre
 
 
 def _staged_scope_candidates(

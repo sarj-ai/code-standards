@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -38,7 +40,7 @@ from sarj_standards.libs.diagnostics.failure import failure_text
 from sarj_standards.libs.filesystem import contained_path as _contained_path
 from sarj_standards.libs.rules import RuleEngine, RuleId, RuleSelection
 
-from .process import raise_if_cancelled
+from .process import current_cancellation, initialize_process_cancellation, raise_if_cancelled
 from .read_tracking import tracked_reads
 from .result_cache import (
     KEEP_PER_UNIT,
@@ -348,60 +350,19 @@ def analyze(
         return AnalysisReport(root, Completion.FAILED, Conclusion.INCONCLUSIVE, (tool,))
 
     sources = SourceCatalog() if revision is None else _RevisionSources(revision)
-    iac_contracts = _iac_contracts(
-        root, staged=staged, enabled=use_guard_contracts and revision is None, has_sources=bool(routed.iac)
-    )
-    reports = tuple(
-        report
-        for report in (
-            iac_contracts.report,
-            _iac_outputs_report(
-                root,
-                staged=staged,
-                rule_ids=_selected_ids(rule_selection, RuleEngine.IAC),
-                revision_only=revision is not None,
-            ),
-            _native_report(
-                "sarj-python-lint",
-                "sarj_python_lint",
-                routed.python,
-                root,
-                sources=sources,
-                python_baseline=python_baseline,
-                rule_ids=_selected_ids(rule_selection, RuleEngine.PYTHON),
-                only_python_rules=python_rules,
-                python_jobs=python_jobs,
-                use_cache=revision is None,
-            ),
-            _native_report(
-                "sarj-sql-lint",
-                "sarj_sql_lint",
-                routed.sql,
-                root,
-                sources=sources,
-                rule_ids=_selected_ids(rule_selection, RuleEngine.SQL),
-            ),
-            _native_report(
-                "sarj-iac-lint",
-                "sarj_iac_lint",
-                routed.iac,
-                root,
-                sources=sources,
-                rule_ids=_iac_file_rules(_selected_ids(rule_selection, RuleEngine.IAC)),
-                guard_contracts=iac_contracts.contracts,
-                module_summaries=module_summaries,
-                policy=policy,
-                staged=staged,
-            ),
-            _text_report(
-                routed,
-                root,
-                sources=sources,
-                rule_ids=_selected_ids(rule_selection, RuleEngine.TEXT),
-                use_cache=revision is None,
-            ),
-        )
-        if report is not None
+    reports = _collect_native_reports(
+        routed,
+        root=root,
+        sources=sources,
+        python_baseline=python_baseline,
+        policy=policy,
+        rule_selection=rule_selection,
+        python_jobs=python_jobs,
+        staged=staged,
+        use_guard_contracts=use_guard_contracts,
+        module_summaries=module_summaries,
+        revision_only=revision is not None,
+        python_rules=python_rules,
     )
     report = report_from_tools(root, reports)
     if policy is None:
@@ -431,6 +392,109 @@ def analyze(
         for item in report.tools
     )
     return report_from_tools(root, filtered, coverage=report.coverage)
+
+
+def _collect_native_reports(
+    routed: GroupedPaths,
+    *,
+    root: Path,
+    sources: SourceCatalog,
+    python_baseline: Path | None,
+    policy: Policy | None,
+    rule_selection: RuleSelection | None,
+    python_jobs: int,
+    staged: bool,
+    use_guard_contracts: bool,
+    module_summaries: bool,
+    revision_only: bool,
+    python_rules: frozenset[RuleId] | None,
+) -> tuple[ToolReport, ...]:
+    iac_rule_ids = _selected_ids(rule_selection, RuleEngine.IAC)
+    overlap_outputs = (
+        not revision_only
+        and not routed.iac
+        and (iac_rule_ids is None or not _IAC_PROJECT_RULES.isdisjoint(iac_rule_ids))
+    )
+    pool_context = (
+        ThreadPoolExecutor(
+            max_workers=1,
+            thread_name_prefix="iac-outputs",
+            initializer=initialize_process_cancellation,
+            initargs=(current_cancellation(),),
+        )
+        if overlap_outputs
+        else nullcontext()
+    )
+    with pool_context as outputs_pool:
+        outputs_future = (
+            outputs_pool.submit(_iac_outputs_report, root, staged=staged, rule_ids=iac_rule_ids, revision_only=False)
+            if outputs_pool is not None
+            else None
+        )
+        iac_contracts = _iac_contracts(
+            root, staged=staged, enabled=use_guard_contracts and not revision_only, has_sources=bool(routed.iac)
+        )
+        python_report = _native_report(
+            "sarj-python-lint",
+            "sarj_python_lint",
+            routed.python,
+            root,
+            sources=sources,
+            python_baseline=python_baseline,
+            rule_ids=_selected_ids(rule_selection, RuleEngine.PYTHON),
+            only_python_rules=python_rules,
+            python_jobs=python_jobs,
+            use_cache=not revision_only,
+        )
+        sql_report = _native_report(
+            "sarj-sql-lint",
+            "sarj_sql_lint",
+            routed.sql,
+            root,
+            sources=sources,
+            rule_ids=_selected_ids(rule_selection, RuleEngine.SQL),
+        )
+        iac_report = _native_report(
+            "sarj-iac-lint",
+            "sarj_iac_lint",
+            routed.iac,
+            root,
+            sources=sources,
+            rule_ids=_iac_file_rules(iac_rule_ids),
+            guard_contracts=iac_contracts.contracts,
+            module_summaries=module_summaries,
+            policy=policy,
+            staged=staged,
+        )
+        text_report = _text_report(
+            routed,
+            root,
+            sources=sources,
+            rule_ids=_selected_ids(rule_selection, RuleEngine.TEXT),
+            use_cache=not revision_only,
+        )
+        outputs_report = (
+            outputs_future.result()
+            if outputs_future is not None
+            else _iac_outputs_report(
+                root,
+                staged=staged,
+                rule_ids=iac_rule_ids,
+                revision_only=revision_only,
+            )
+        )
+    return tuple(
+        report
+        for report in (
+            iac_contracts.report,
+            outputs_report,
+            python_report,
+            sql_report,
+            iac_report,
+            text_report,
+        )
+        if report is not None
+    )
 
 
 def _selected_ids(selection: RuleSelection | None, engine: RuleEngine) -> frozenset[str] | None:
