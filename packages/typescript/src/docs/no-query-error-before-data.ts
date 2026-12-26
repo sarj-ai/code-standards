@@ -8,7 +8,7 @@ export const NO_QUERY_ERROR_BEFORE_DATA_DOCUMENTATION = {
   rationale:
     "When a query that already has data fails a refetch (on window focus, after an invalidation, on an interval), TanStack Query keeps `data` and sets `isError`; it names that state `isRefetchError`. A component that returns its error view on `isError` before it reads `data` then replaces an open record, a list or a half-filled form with an error because one background request failed. Tests that only fail the first load never see it.",
   remediation:
-    "Exit on `isLoadingError`, which is true only when there is an error and no data to show, or test `isError` together with `data === undefined` or with the kind of error when a refused read must hide the content. When old data must never be shown, for example before a confirmation, say so with `isLoadingError || isRefetchError`. Report a failed refetch beside the content. There is no autofix because what a failed refresh should show belongs to the feature.",
+    "Exit on `isLoadingError`, which is true only when there is an error and no data to show, or test `isError` together with `data === undefined` or with the kind of error when a refused read must hide the content. When old data would mislead, for example a list that gates a save or says what is missing, say so with `isLoadingError || isRefetchError`. Report a failed refetch beside the content. There is no autofix because what a failed refresh should show belongs to the feature.",
   category: "correctness",
   limitations: [
     "Only files that import from a `@tanstack/*-query` package are inspected, so a component that receives the result as a prop from another file and imports nothing from the package is missed.",
