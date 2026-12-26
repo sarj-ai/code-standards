@@ -46927,7 +46927,7 @@
       "optionsSchemaSource": null
     },
     "sql:prefer-constrained-status": {
-      "sourceSha256": "be9947e1710756f1f957f35e885f1b8cdc794769af11f0732ede7155c970658b",
+      "sourceSha256": "b001cd926c0b9656e77a9298426ea6b86406556b88c715a6c4fafb235434eebf",
       "examples": [
         {
           "expectedCount": 1,

@@ -1,15 +1,20 @@
 from dataclasses import dataclass, field, replace
 from functools import lru_cache
-from itertools import starmap
+from itertools import chain, starmap
 from operator import attrgetter
 import re
 from typing import TYPE_CHECKING, NamedTuple
 
+from sarj_sql_lint._postgres_ctas import mask_copy_input
 from sarj_sql_lint.rule_base import (
+    dbmate_section_boundaries,
+    declared_dialect,
     dollar_quoted_spans,
     in_dbmate_down_section,
     mask_sql_comments,
     mask_sql_literals_and_comments,
+    normalize_sql_identifier,
+    sql_comments,
 )
 from sarj_sql_lint.rules._constraint_analysis import (
     alter_table,
@@ -21,17 +26,23 @@ from sarj_sql_lint.rules._constraint_analysis import (
     sequence,
     table_actions,
 )
-from sarj_sql_lint.rules._org_schema import migration_root, natural_order, relation_key
+from sarj_sql_lint.rules._copy_input import mask_top_level_sql
+from sarj_sql_lint.rules._org_schema import (
+    migration_root,
+    natural_order,
+    relation_key,
+    up_statements as top_level_statements,
+)
 from sarj_sql_lint.rules._schema_invariants import AddedColumn, AlteredDefault
 from sarj_sql_lint.rules.require_fk_index import up_statements
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Collection, Iterable, Iterator, Sequence
     from pathlib import Path
 
     from sarj_sql_lint.rules._constraint_analysis import Token
-    from sarj_sql_lint.rules._schema_invariants import TableDef
+    from sarj_sql_lint.rules._schema_invariants import TableDef, TableKey
 
 
 _ALTER = re.compile(r"\bALTER\s+TABLE\b", re.IGNORECASE)
@@ -53,6 +64,11 @@ _SWEEP_FILTER = re.compile(
 _EXECUTE = re.compile(r"\bEXECUTE\s+\w+\s*[;(]", re.IGNORECASE)
 _SWEEP_EXCEPTION = re.compile(r"\b(?:FILTER|CONTINUE|EXIT|RETURN)\b", re.IGNORECASE)
 _LIKE = re.compile(r"\bLIKE\b", re.IGNORECASE)
+_RESOLUTION_CHANGE = re.compile(
+    r'\b(?:ALTER\s+SCHEMA|SET_CONFIG|SEARCH_PATH|PG_TEMP(?:_\d+)?|SET\s+(?:(?:LOCAL|SESSION)\s+)?SCHEMA)\b|\bU&"',
+    re.IGNORECASE,
+)
+_AMBIGUOUS_DROP = re.compile(r"\b(?:ROLLBACK|ABORT|TEMP(?:ORARY)?)\b", re.IGNORECASE)
 _MAX_LATER_FILES = 2_000
 _MAX_FILE_BYTES = 1_000_000
 
@@ -319,20 +335,128 @@ def _copies_defaults(tokens: Sequence[Token], cursor: int) -> bool:
 def later_sources(path: Path) -> Iterator[str]:
     if (root := migration_root(path)) is None:
         return
-    position = natural_order(path.relative_to(root).as_posix())
-    later = sorted(
-        (order, candidate)
-        for candidate in root.rglob("*.sql")
-        if (order := natural_order(candidate.relative_to(root).as_posix())) > position
-        and _DOWN_FILE.search(candidate.name) is None
-        and _DOWN_DIRECTORIES.isdisjoint(part.lower() for part in candidate.relative_to(root).parts[:-1])
-    )
-    for _, candidate in later[:_MAX_LATER_FILES]:
+    for candidate in _later_paths(path, root, root.rglob("*.sql"))[:_MAX_LATER_FILES]:
         try:
             if candidate.stat().st_size <= _MAX_FILE_BYTES:
                 yield candidate.read_text(encoding="utf-8", errors="replace")
         except OSError:
             continue
+
+
+def dropped_columns_later(path: Path, declaration: str, table: TableKey) -> frozenset[str]:
+    schema, name = map(_unquoted, table)
+    targets: set[tuple[str, ...]] = {(schema, name)}
+    if schema == "public":
+        targets.add((name,))
+    dropped: set[str] = set()
+    spelling = name.replace('"', '""').lower()
+    for index, raw_source in enumerate(chain((declaration,), _sibling_sources(path))):
+        if raw_source is None:
+            return frozenset()
+        actions = _forward_column_actions(raw_source, targets, spelling, sibling=index > 0)
+        if actions is None:
+            return frozenset()
+        for action in actions:
+            if index and (column := _changed_column_name(action)) is not None:
+                if consume(action, 0, "ADD"):
+                    dropped.discard(column)
+                else:
+                    dropped.add(column)
+    return frozenset(normalize_sql_identifier('"' + item.replace('"', '""') + '"') for item in dropped)
+
+
+def _sibling_sources(path: Path) -> Iterator[str | None]:
+    if (root := migration_root(path)) is None:
+        return
+    try:
+        for index, candidate in enumerate(_later_paths(path, root, path.parent.glob("*.sql"))):
+            if index >= _MAX_LATER_FILES or candidate.stat().st_size > _MAX_FILE_BYTES:
+                yield None
+                return
+            yield candidate.read_text(encoding="utf-8")
+    except OSError, UnicodeError:
+        yield None
+
+
+def _later_paths(path: Path, root: Path, candidates: Iterable[Path]) -> list[Path]:
+    position = natural_order(path.relative_to(root).as_posix())
+    later = sorted(
+        (order, candidate)
+        for candidate in candidates
+        if (order := natural_order(candidate.relative_to(root).as_posix())) > position
+        and _DOWN_FILE.search(candidate.name) is None
+        and _DOWN_DIRECTORIES.isdisjoint(part.lower() for part in candidate.relative_to(root).parts[:-1])
+    )
+    return [candidate for _, candidate in later]
+
+
+def _forward_column_actions(
+    raw_source: str, targets: Collection[tuple[str, ...]], spelling: str, *, sibling: bool
+) -> list[list[Token]] | None:
+    if declared_dialect(raw_source) not in {None, "postgresql"} or (
+        sibling and not _may_affect_table(raw_source.lower(), spelling)
+    ):
+        return []
+    source = mask_top_level_sql(_forward_ddl(mask_copy_input(raw_source)))
+    if _RESOLUTION_CHANGE.search(source):
+        return None
+    if sibling and spelling not in source.lower():
+        return []
+    actions = _column_actions(source, targets)
+    if (actions or not sibling) and _AMBIGUOUS_DROP.search(source):
+        return None
+    for action in actions:
+        if consume(action, 0, "RENAME") or sequence(action, 0, ("SET", "SCHEMA")):
+            return None
+    return actions
+
+
+def _may_affect_table(folded: str, spelling: str) -> bool:
+    return ("alter" in folded and spelling in folded) or any(
+        marker in folded for marker in ("schema", "set_config", "search_path", "pg_temp", 'u&"')
+    )
+
+
+def _forward_ddl(source: str) -> str:
+    boundaries = dbmate_section_boundaries(source)
+    parts = [source[: boundaries[0][0]] if boundaries else source]
+    for index, (offset, directive) in enumerate(boundaries):
+        if directive.group("section") == "up":
+            end = boundaries[index + 1][0] if index + 1 < len(boundaries) else len(source)
+            parts.append(source[offset:end])
+    forward = "\n;\n".join(parts)
+    if _OTHER_DOWN_SECTION.search(forward):
+        lines = forward.split("\n")
+        for comment in sql_comments(forward, mask_dollar_literals=True):
+            if not comment.block and _OTHER_DOWN_SECTION.match(lines[comment.line - 1]):
+                return "\n".join(lines[: comment.line - 1])
+    return forward
+
+
+def _column_actions(source: str, targets: Collection[tuple[str, ...]]) -> list[list[Token]]:
+    return [
+        action
+        for statement in top_level_statements(source)
+        if (altered := table_actions(statement.tokens)) is not None and altered[0][-2:] in targets
+        for action in sorted(altered[1], key=lambda segment: consume(segment, 0, "ADD"))
+    ]
+
+
+def _changed_column_name(action: Sequence[Token]) -> str | None:
+    adding = consume(action, 0, "ADD")
+    if (not adding and not consume(action, 0, "DROP")) or consume(action, 1, "CONSTRAINT"):
+        return None
+    cursor = 2 if consume(action, 1, "COLUMN") else 1
+    guard = ("IF", "NOT", "EXISTS") if adding else ("IF", "EXISTS")
+    if sequence(action, cursor, guard):
+        cursor += len(guard)
+    parsed = identifier(action, cursor)
+    if parsed is None or len(parsed[0]) != 1:
+        return None
+    name, end = parsed
+    if consume(action, end, "CASCADE") or consume(action, end, "RESTRICT"):
+        end += 1
+    return name[0] if adding or end == len(action) else None
 
 
 def _drops_column(action: Sequence[Token], column: str) -> bool:
