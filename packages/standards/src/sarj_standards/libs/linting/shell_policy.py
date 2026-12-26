@@ -81,38 +81,32 @@ def _writes_script(before: bytes, source: str) -> bool:
     try:
         tree = parse_shell(source)
     except ShellParseError, ShellSyntaxError:
-        return False
+        return True
     for node in shell_nodes(dict(tree)):
         match node:
-            case {"Type": "CallExpr", "Args": list() as args} if _printf_at(args, before, script.start()):
-                return True
+            case {"Hash": {"Offset": int(start)}, "End": {"Offset": int(end)}} if start < script.start() < end:
+                return False
+            case {"Type": "CallExpr", "Args": list() as args} if _search_argument(args, before, script.start()):
+                return False
             case _:
                 pass
-    return False
+    return True
 
 
-def _printf_at(args: Sequence[JsonValue], before: bytes, offset: int) -> bool:
+def _search_argument(args: Sequence[JsonValue], before: bytes, offset: int) -> bool:
     words: list[str] = []
     for arg in args:
         match arg:
             case {"Pos": {"Offset": int(start)}, "End": {"Offset": int(end)}} if start <= offset:
-                words.append(before[start:end].decode("utf-8", errors="surrogateescape"))
                 if start == offset:
-                    return _runs_printf(words)
+                    break
+                words.append(before[start:end].decode("utf-8", errors="surrogateescape"))
             case _:
-                break
-    return False
-
-
-def _runs_printf(words: Sequence[str]) -> bool:
+                return False
+    else:
+        return False
     try:
         command = unwrap_command(shlex.split(" ".join(words)))
     except ValueError:
         return False
-    match command:
-        case ("printf",) | ("builtin", "printf") | ("builtin", "--", "printf"):
-            return True
-        case (program, "printf"):
-            return PurePosixPath(program).name in {"busybox", "toybox"}
-        case _:
-            return False
+    return bool(command) and PurePosixPath(command[0]).name in {"grep", "egrep", "fgrep"}
