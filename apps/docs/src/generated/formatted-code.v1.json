@@ -30720,8 +30720,38 @@
       "optionsSchemaSource": null
     },
     "python:no-pydantic-validator-decorator": {
-      "sourceSha256": "5034e71f3c337c03f1d3c58584f1c9f9db71df246e3b8ed930b5fdb261277e9a",
+      "sourceSha256": "d4e0ef199d5fb4784464da0ffa4bb36ef8082304fa1dd0b790546384453a3d9b",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/agents.py",
+              "source": "from typing import Self\n\nfrom pydantic import BaseModel, model_validator\n\n\nclass Skill(BaseModel):\n    wording: str\n    enabled: bool\n\n\nclass Agent(BaseModel):\n    tasks: tuple[str, ...]\n    skills: tuple[Skill, ...]\n\n    @model_validator(mode=\"after\")\n    def _skills_fit_the_tasks(self) -> Self:\n        if self.tasks and any(not skill.enabled for skill in self.skills):\n            raise ValueError(\"an agent with tasks needs enabled skills\")\n        return self\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/agents.py",
+          "id": "members-of-one-collection",
+          "outcome": "reject",
+          "scenarioId": "agent-skills",
+          "title": "A rule about one collection belongs in the type of its members"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/agents.py",
+              "source": "from typing import Self\n\nfrom pydantic import BaseModel, model_validator\n\n\nclass Skill(BaseModel):\n    wording: str\n    enabled: bool\n\n\nclass Agent(BaseModel):\n    tasks: tuple[str, ...]\n    skills: tuple[Skill, ...]\n\n    @model_validator(mode=\"after\")\n    def _skills_fit_the_tasks(self) -> Self:\n        for skill in self.skills:\n            if any(task.count(skill.wording) != 1 for task in self.tasks):\n                raise ValueError(\"each task must hold the wording once\")\n        return self\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/agents.py",
+          "id": "members-of-two-collections",
+          "outcome": "accept",
+          "scenarioId": "agent-skills",
+          "title": "Each task must hold every skill's wording once, which no field type can state"
+        },
         {
           "expectedCount": 0,
           "files": [
