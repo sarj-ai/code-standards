@@ -4,10 +4,12 @@ import json
 import threading
 from typing import TYPE_CHECKING, Final
 
+from pathspec import PathSpec
 import pytest
 
 from sarj_standards.libs.diagnostics import Completion, TrustMode
 from sarj_standards.libs.linting.external import analyze_external
+from sarj_standards.libs.linting.policy import Policy
 from sarj_standards.libs.linting.process import ProcessCapabilities, ProcessOutput, ProcessRequest, ToolResolution
 
 
@@ -27,6 +29,7 @@ class _Machine:
     def __init__(self, **answers: list[ProcessOutput]) -> None:
         self._answers = answers
         self.runs: list[str] = []
+        self.type_check_arguments: list[tuple[str, ...]] = []
         self.type_check_was_killed = threading.Event()
 
     def run(self, request: ProcessRequest) -> ProcessOutput:
@@ -34,6 +37,7 @@ class _Machine:
             assert self.type_check_was_killed.wait(timeout=30)
             self.runs.append("other tool")
             return ProcessOutput(0, "[]", "")
+        self.type_check_arguments.append(request.argv)
         project = request.cwd.name
         self.runs.append(project)
         answer = self._answers[project].pop(0)
@@ -129,3 +133,48 @@ def test_the_repeat_waits_until_the_other_tools_are_done(repository: Path) -> No
     assert {report.completion for report in reports.values()} == {Completion.COMPLETE}
     assert "other tool" in machine.runs
     assert machine.runs[-2:] == ["first", "second"]
+
+
+def test_a_repeated_folder_check_judges_the_folder_again(repository: Path) -> None:
+    machine = _Machine(first=[_KILLED, _CLEAN])
+
+    analyze_external(
+        [str(repository / "first")],
+        root=repository,
+        trust=TrustMode.TRUSTED,
+        capabilities=frozenset({"pyright"}),
+        runner=machine,
+    )
+
+    [original, repeated] = machine.type_check_arguments
+    assert original[1:] == ("--outputjson",)
+    assert repeated == original
+
+
+def test_a_repeat_keeps_the_order_and_the_accepted_exclusions(repository: Path) -> None:
+    machine = _Machine(
+        first=[_KILLED, _violation(repository / "first/app.py")], second=[_violation(repository / "second/app.py")]
+    )
+
+    reports = analyze_external(
+        [str(repository / name / "app.py") for name in ("first", "second")],
+        root=repository,
+        trust=TrustMode.TRUSTED,
+        capabilities=frozenset({"pyright"}),
+        runner=machine,
+        policy=Policy(
+            repository, PathSpec.from_lines("gitignore", ()), frozenset({"basedpyright:reportAssignmentType"}), ()
+        ),
+    )
+
+    assert [(str(report.invocation_id), len(report.diagnostics)) for report in reports] == [
+        ("basedpyright:first", 0),
+        ("basedpyright:second", 0),
+    ]
+
+
+def test_the_type_checkers_own_words_are_kept(repository: Path) -> None:
+    killed = ProcessOutput(247, "", "out of heap")
+    report = _type_checks(repository, _Machine(first=[killed, killed], second=[_CLEAN]))["basedpyright:first"]
+
+    assert "out of heap" in report.issues[0].message

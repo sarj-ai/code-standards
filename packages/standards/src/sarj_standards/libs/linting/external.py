@@ -590,6 +590,27 @@ def _with_killed_type_checks_repeated(
     return [repeated.get(report.invocation_id, report) for report in reports]
 
 
+def _type_check_invocation(project: Path, root: Path) -> InvocationId:
+    return InvocationId(f"basedpyright:{project.relative_to(root).as_posix()}")
+
+
+def _with_kill_named(report: ToolReport) -> ToolReport:
+    return replace(
+        report,
+        issues=tuple(
+            replace(
+                issue,
+                kind=oxlint.KILLED,
+                message=f"{report.name} was killed by SIGKILL before it finished, so these files were not judged; "
+                f"often the machine ran out of memory ({issue.message})",
+            )
+            if issue.exit_code in _KILLED_EXIT_CODES
+            else issue
+            for issue in report.issues
+        ),
+    )
+
+
 def _source_reports(
     contained: tuple[str, ...],
     routed: GroupedPaths,
@@ -1029,7 +1050,7 @@ def _invoke_oxlint(
 
 
 def _after_second_run(first: ToolReport, second: ToolReport) -> ToolReport:
-    if second.completion is not Completion.FAILED:
+    if second.completion is Completion.COMPLETE:
         return second
     return replace(
         second,
@@ -1939,7 +1960,7 @@ def _invoke_python_projects(
     reports: list[ToolReport] = []
     for project, scoped_files in projects:
         argv = basedpyright_argv(project, scoped_files, project_mode=project_mode)
-        invocation = _type_check_invocation(project, root)
+        project_id = InvocationId(project.relative_to(root).as_posix()) or None
         if (issue := _project_executable_trust_issue(name, argv, trust=trust, runner=runner)) is not None:
             reports.append(
                 ToolReport(
@@ -1947,7 +1968,7 @@ def _invoke_python_projects(
                     Completion.FAILED,
                     issues=(issue,),
                     analyzer_id=AnalyzerId(name),
-                    invocation_id=invocation,
+                    invocation_id=InvocationId(name if project_id is None else f"{name}:{project_id}"),
                     file_count=len(scoped_files),
                 )
             )
@@ -1959,36 +1980,13 @@ def _invoke_python_projects(
             root=root,
             runner=runner,
             parser=parser,
+            invocation_id=project_id,
             file_count=len(scoped_files),
         )
         if wait_before_bound:
             wait_for_fixes()
-        reports.append(
-            _bound_python_project_report(
-                replace(_with_kill_named(report), invocation_id=invocation), scoped_files, root=root
-            )
-        )
+        reports.append(_bound_python_project_report(_with_kill_named(report), scoped_files, root=root))
     return tuple(reports)
-
-
-def _type_check_invocation(project: Path, root: Path) -> InvocationId:
-    return InvocationId(f"basedpyright:{project.relative_to(root).as_posix()}")
-
-
-def _with_kill_named(report: ToolReport) -> ToolReport:
-    if all(issue.exit_code not in _KILLED_EXIT_CODES for issue in report.issues):
-        return report
-    message = (
-        f"{report.name} was killed by SIGKILL before it finished, so these files were not judged; "
-        "often the machine ran out of memory"
-    )
-    return replace(
-        report,
-        issues=tuple(
-            replace(issue, kind=oxlint.KILLED, message=message) if issue.exit_code in _KILLED_EXIT_CODES else issue
-            for issue in report.issues
-        ),
-    )
 
 
 def _bound_python_project_report(report: ToolReport, files: Sequence[str], *, root: Path) -> ToolReport:
