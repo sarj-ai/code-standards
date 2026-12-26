@@ -4,7 +4,7 @@ set -euo pipefail
 root=$(git rev-parse --show-toplevel)
 cd "$root"
 selected=()
-paths=(packages .github)
+paths=(packages/{contracts,python,sql,iac,standards}/{src,tests})
 for engine in python sql iac text; do
   folder="packages/$engine/src/*/rules"
   [[ $engine != text ]] || folder=packages/standards/src/sarj_standards/libs/linting/text_rules

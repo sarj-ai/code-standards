@@ -8,7 +8,7 @@ changed=$(git diff --no-renames --diff-filter=d --name-only HEAD^1 HEAD -- "${so
 related=$(uv run --project packages/standards python .github/scripts/ci_related_sources.py "${sources[@]/#/--source=}" <<<"$changed")
 codes=$(grep '/rules/' <<<"$changed" | xargs -r sed -nE 's/^    code\b[^"]*"(SARJ[0-9]+)"$/\1/p' | paste -sd '|' || true)
 if [[ -n "$codes" ]]; then
-  suppressing=$(git grep -lE "# sarj-noqa:.*\b($codes)\b" -- 'packages/*.py' '.github/*.py' || true)
+  suppressing=$(git grep -lE "# sarj-noqa:.*\b($codes)\b" -- packages/{contracts,python,sql,iac,standards}/{src,tests}/'*.py' || true)
   related=$(sort -u <<<"$related${suppressing:+$'\n'$suppressing}")
 fi
 if [[ -z "$related" ]]; then

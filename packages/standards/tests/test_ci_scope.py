@@ -743,6 +743,12 @@ def test_related_check_reads_the_source_folders_that_main_checks() -> None:
     sources = re.search(r"^sources=\((.+)\)$", script, re.MULTILINE)
     assert sources is not None
     assert sources[1].split() == re.findall(r'^  "(packages/\w+/src)",$', manifest, re.MULTILINE)
+    folders = re.findall(r'^  "(packages/\w+/(?:src|tests))",$', manifest, re.MULTILINE)
+    pattern = "packages/{contracts,python,sql,iac,standards}/{src,tests}"
+    printed = subprocess.run(("bash", "-c", f"echo {pattern}"), check=True, capture_output=True, text=True, timeout=30)
+    assert sorted(printed.stdout.split()) == sorted(folders)
+    assert pattern in script
+    assert pattern in SCRIPT.with_name("ci-check-changed-rules.sh").read_text()
 
 
 def test_related_check_leaves_out_what_main_changed_meanwhile(tmp_path: Path) -> None:
