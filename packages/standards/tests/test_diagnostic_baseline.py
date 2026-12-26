@@ -2144,6 +2144,32 @@ def test_a_finished_line_comparison_reports_only_the_new_finding(
     assert [item.location.path for item in report.diagnostics] == ["planted.py"] * planted
 
 
+@pytest.mark.parametrize(
+    ("paths", "staged", "region", "kinds"),
+    [
+        (None, False, None, ["line-comparison-failure"]),
+        (["a.sh"], False, None, []),
+        (None, True, None, []),
+        (["a.sh"], True, Region(Position(0, 0, 0), Position(0, 1, 1)), ["line-comparison-failure"]),
+    ],
+    ids=("whole-repository", "named-file", "staged-file", "staged-lines"),
+)
+def test_a_failed_line_comparison_without_a_baseline_names_shell_formatting(
+    tmp_path: Path, paths: list[str] | None, *, staged: bool, region: Region | None, kinds: list[str]
+) -> None:
+    finding = Diagnostic(
+        "format", "unformatted", Severity.ERROR, "shfmt", Location("a.sh", region=region), rule_id="format"
+    )
+    report = report_from_tools(tmp_path, (ToolReport("shfmt", Completion.COMPLETE, diagnostics=(finding,)),))
+    scope = baseline.UnavailableChangedLines("git diff failed")
+
+    checked = api._with_failed_comparison(report, baseline.Budget({}, None), scope, paths=paths, staged=staged)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- shfmt is not installed everywhere.
+
+    assert [issue.kind for issue in checked.issues] == kinds
+    assert all("shell formatting of unchanged lines" in issue.message for issue in checked.issues)
+    assert "already be accepted" not in unfinished_steps_text(checked)
+
+
 @pytest.mark.usefixtures("failing_git_diff")
 def test_a_failed_line_comparison_does_not_stop_a_check_with_only_warnings(git_root: Path) -> None:
     source = git_root / "app.py"

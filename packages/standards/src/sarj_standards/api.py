@@ -95,7 +95,11 @@ if TYPE_CHECKING:
 
 
 type _AnalysisFailureKind = Literal[
-    "baseline-comparison-failure", "baseline-failure", "invalid-input", "stale-baseline-digest"
+    "baseline-comparison-failure",
+    "baseline-failure",
+    "invalid-input",
+    "line-comparison-failure",
+    "stale-baseline-digest",
 ]
 
 _INVALID_EXIT = 2
@@ -974,13 +978,16 @@ def _with_failed_comparison(
         or all(item.severity is not Severity.ERROR for item in compared)
     ):
         return report
+    kind: _AnalysisFailureKind = "baseline-comparison-failure" if budget.counts else "line-comparison-failure"
+    effect = (
+        "no accepted finding was recognized" if budget.counts else "shell formatting of unchanged lines is an error too"
+    )
     problem = (
-        f"could not read which lines changed ({changed_scope.reason}), so every line counted as changed "
-        "and no accepted finding was recognized"
+        f"could not read which lines changed ({changed_scope.reason}), so every line counted as changed and {effect}"
     )
     return report_from_tools(
         report.root,
-        (*report.tools, *_failed_analysis(report.root, "baseline-comparison-failure", problem).tools),
+        (*report.tools, *_failed_analysis(report.root, kind, problem).tools),
         coverage=report.coverage,
     )
 
