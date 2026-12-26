@@ -10,6 +10,7 @@ from sarj_sql_lint.rule_base import (
     in_dbmate_down_section,
     mask_sql_comments,
     mask_sql_literals_and_comments,
+    sql_relation_key,
 )
 from sarj_sql_lint.rules._constraint_analysis import (
     alter_table,
@@ -167,6 +168,20 @@ def later_defaults(
     return tuple(_later_history(path, source, declaration, (column,), default=default).live_defaults())
 
 
+def is_unique_dropped_later(path: Path, table: str, columns: Sequence[str]) -> bool:
+    key = sql_relation_key(table)
+    names = {"_".join((*key[-1:], *columns, "key")), f"{key[-1]}_pkey"}
+    return any(
+        _dropped_constraint(action) in names
+        for text in later_sources(path)
+        for event in _table_statements(text)
+        if isinstance(event, _TableStatement)
+        and (altered := table_actions(event.tokens)) is not None
+        and relation_key(altered[0]) == relation_key(key)
+        for action in altered[1]
+    )
+
+
 def is_rollback(path: Path, source: str, offset: int) -> bool:
     return (
         _DOWN_FILE.search(path.name) is not None
@@ -196,7 +211,7 @@ def _later_history(
         history.dropped = False
     for statement in following:
         history.apply(statement)
-    for text in _later_sources(path):
+    for text in later_sources(path):
         if history.dropped and not history.copies:
             break
         for statement in _table_statements(text):
@@ -262,7 +277,7 @@ def _copies_defaults(tokens: Sequence[Token], cursor: int) -> bool:
     return copied
 
 
-def _later_sources(path: Path) -> Iterator[str]:
+def later_sources(path: Path) -> Iterator[str]:
     if (root := migration_root(path)) is None:
         return
     position = natural_order(path.relative_to(root).as_posix())

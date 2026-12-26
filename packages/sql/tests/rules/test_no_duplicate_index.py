@@ -42,9 +42,8 @@ CREATE INDEX second_idx ON PUBLIC.event ( owner_id desc nulls last, name TEXT_PA
     assert "first_idx" in findings[0].message
 
 
-@pytest.mark.parametrize(
-    ("first", "second"),
-    [
+def test_equivalent_btree_column_order_reports_one_exact_duplicate(subtests: pytest.Subtests) -> None:
+    for first, second in [
         ("a, b DESC", "a ASC, b DESC NULLS FIRST"),
         ('"desc", "a""b"', '"desc"ASC /* default */ NULLS LAST, "a""b"NULLS LAST'),
         ("a NULLS FIRST, b", "a ASC NULLS FIRST, b ASC NULLS LAST"),
@@ -62,12 +61,13 @@ CREATE INDEX second_idx ON PUBLIC.event ( owner_id desc nulls last, name TEXT_PA
         ('name "a""b"', 'name "a""b"ASC'),
         ('name COLLATE "desc"', 'name COLLATE "desc" NULLS LAST'),
         ("name ops$tag DESC", "name ops$tag DESC NULLS FIRST"),
-    ],
-)
-def test_equivalent_btree_column_order_reports_one_exact_duplicate(first: str, second: str) -> None:
-    [finding] = _check(f"CREATE INDEX first_idx ON event({first});\nCREATE INDEX second_idx ON event({second});")
-    assert (finding.line, finding.col, finding.severity) == (2, 1, DefaultLevel.ERROR)
-    assert "duplicates" in finding.message
+    ]:
+        with subtests.test(first=first, second=second):
+            [finding] = _check(
+                f"CREATE INDEX first_idx ON event({first});\nCREATE INDEX second_idx ON event({second});"
+            )
+            assert (finding.line, finding.col, finding.severity) == (2, 1, DefaultLevel.ERROR)
+            assert "duplicates" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -497,9 +497,8 @@ def test_unquoted_index_keys_only_fold_ascii_case(left: str, right: str, expecte
     assert len(_check(source)) == expected
 
 
-@pytest.mark.parametrize(
-    ("first", "second"),
-    [
+def test_quoted_and_bare_btree_column_spellings_report_one_exact_duplicate(subtests: pytest.Subtests) -> None:
+    for first, second in [
         ('"organization_id"', "organization_id"),
         ("organization_id", '"organization_id"'),
         ('"organization_id"', "ORGANIZATION_ID"),
@@ -510,12 +509,13 @@ def test_unquoted_index_keys_only_fold_ascii_case(left: str, right: str, expecte
         ('"name" text_pattern_ops', "name text_pattern_ops"),
         ('"name" COLLATE "C"', 'name COLLATE "C"'),
         ('"name" text_pattern_ops DESC', "name text_pattern_ops desc"),
-    ],
-)
-def test_quoted_and_bare_btree_column_spellings_report_one_exact_duplicate(first: str, second: str) -> None:
-    [finding] = _check(f"CREATE INDEX first_idx ON event({first});\nCREATE INDEX second_idx ON event({second});")
-    assert (finding.line, finding.col, finding.severity) == (2, 1, DefaultLevel.ERROR)
-    assert "duplicates `first_idx`" in finding.message
+    ]:
+        with subtests.test(first=first, second=second):
+            [finding] = _check(
+                f"CREATE INDEX first_idx ON event({first});\nCREATE INDEX second_idx ON event({second});"
+            )
+            assert (finding.line, finding.col, finding.severity) == (2, 1, DefaultLevel.ERROR)
+            assert "duplicates `first_idx`" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -575,9 +575,8 @@ def test_quoted_btree_column_spelling_keeps_warning_comparisons(source: str, mes
     assert message in finding.message
 
 
-@pytest.mark.parametrize(
-    ("source", "path"),
-    [
+def test_quoted_btree_column_spelling_respects_drops_names_sources_and_methods(subtests: pytest.Subtests) -> None:
+    for source, path in [
         ('CREATE INDEX a_idx ON t("a");\nDROP INDEX a_idx;\nCREATE INDEX b_idx ON t(a);', MIGRATION),
         ('CREATE INDEX i ON t("a");\nCREATE INDEX IF NOT EXISTS i ON t(a);', MIGRATION),
         ('CREATE INDEX a_idx ON t("a");\nCREATE INDEX b_idx ON t(a);', Path("queries/read.sql")),
@@ -602,10 +601,9 @@ def test_quoted_btree_column_spelling_keeps_warning_comparisons(source: str, mes
             ),
             MIGRATION,
         ),
-    ],
-)
-def test_quoted_btree_column_spelling_respects_drops_names_sources_and_methods(source: str, path: Path) -> None:
-    assert _check(source, path) == []
+    ]:
+        with subtests.test(source=source, path=path):
+            assert _check(source, path) == []
 
 
 @pytest.mark.parametrize(
@@ -814,3 +812,84 @@ def test_constraint_copy_preserves_existing_strict_prefix_diagnostic() -> None:
         "Index `short_idx` is a strict left prefix of `long_idx` on table `t`; "
         "the pair may overlap, so verify the exact query plan before retaining both."
     )
+
+
+@pytest.mark.parametrize(
+    ("later", "expected"),
+    [
+        pytest.param("DROP INDEX CONCURRENTLY IF EXISTS account_email_idx;\n", 0, id="copy-dropped"),
+        pytest.param("DROP INDEX public.account_email_idx;\n", 0, id="default-schema"),
+        pytest.param("DROP INDEX other_idx, account_email_idx;\n", 0, id="one-of-several"),
+        pytest.param("DROP INDEX audit.account_email_idx;\n", 1, id="other-schema"),
+        pytest.param("DROP INDEX other_idx;\n", 1, id="other-index"),
+        pytest.param("SELECT 1;\n-- migrate:down\nDROP INDEX account_email_idx;\n", 1, id="rollback-only"),
+        pytest.param("-- DROP INDEX account_email_idx;\n", 1, id="comment"),
+        pytest.param("ALTER TABLE account DROP CONSTRAINT IF EXISTS account_email_key;\n", 0, id="constraint-dropped"),
+        pytest.param("ALTER TABLE other DROP CONSTRAINT account_email_key;\n", 1, id="constraint-of-other-table"),
+        pytest.param(
+            "SELECT 1;\n-- migrate:down\nALTER TABLE account DROP CONSTRAINT account_email_key;\n",
+            1,
+            id="constraint-rollback-only",
+        ),
+    ],
+)
+def test_index_dropped_by_a_later_migration_is_not_a_copy(tmp_path: Path, later: str, expected: int) -> None:
+    created = _migration(
+        tmp_path,
+        "002_account.sql",
+        "CREATE TABLE account (email text UNIQUE);\nCREATE INDEX account_email_idx ON account(email);\n",
+    )
+    _migration(tmp_path, "003_drop.sql", later)
+    assert len(NoDuplicateIndex().check(created, created.read_text())) == expected
+
+
+def test_index_dropped_by_an_earlier_migration_is_still_a_copy(tmp_path: Path) -> None:
+    _migration(tmp_path, "001_drop.sql", "DROP INDEX IF EXISTS second_idx;\n")
+    created = _migration(
+        tmp_path,
+        "002_event.sql",
+        "CREATE INDEX first_idx ON event(owner_id);\nCREATE INDEX second_idx ON event(owner_id);\n",
+    )
+    [finding] = NoDuplicateIndex().check(created, created.read_text())
+    assert (finding.line, finding.severity) == (3, DefaultLevel.ERROR)
+
+
+def test_remaining_copies_are_compared_after_a_later_drop(tmp_path: Path) -> None:
+    created = _migration(
+        tmp_path,
+        "002_event.sql",
+        "CREATE INDEX first_idx ON event(owner_id);\n"
+        "CREATE INDEX second_idx ON event(owner_id);\n"
+        "CREATE INDEX third_idx ON event(owner_id);\n",
+    )
+    _migration(tmp_path, "003_drop.sql", "DROP INDEX first_idx;\n")
+    [finding] = NoDuplicateIndex().check(created, created.read_text())
+    assert finding.message == "Index `third_idx` duplicates `second_idx` on table `event`; remove the later index."
+
+
+def test_rollback_index_is_not_removed_by_a_later_drop(tmp_path: Path) -> None:
+    created = _migration(
+        tmp_path,
+        "002_event.sql",
+        "SELECT 1;\n-- migrate:down\nCREATE INDEX first_idx ON event(owner_id);\nCREATE INDEX second_idx ON event(owner_id);\n",
+    )
+    _migration(tmp_path, "003_drop.sql", "DROP INDEX second_idx;\n")
+    assert len(NoDuplicateIndex().check(created, created.read_text())) == 1
+
+
+@pytest.mark.parametrize(("dropped", "expected"), [("first_idx", 0), ("audit.first_idx", 0), ("public.first_idx", 1)])
+def test_later_drop_finds_an_index_in_another_schema(tmp_path: Path, dropped: str, expected: int) -> None:
+    created = _migration(
+        tmp_path,
+        "002_event.sql",
+        "CREATE INDEX first_idx ON audit.event(owner_id);\nCREATE INDEX second_idx ON audit.event(owner_id);\n",
+    )
+    _migration(tmp_path, "003_drop.sql", f"DROP INDEX {dropped};\n")
+    assert len(NoDuplicateIndex().check(created, created.read_text())) == expected
+
+
+def _migration(root: Path, name: str, body: str) -> Path:
+    path = root / "db" / "migrations" / name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"-- migrate:up\n{body}")
+    return path
