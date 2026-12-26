@@ -22035,7 +22035,7 @@
       "optionsSchemaSource": null
     },
     "python:duplicate-adjacent-exception-handler": {
-      "sourceSha256": "3f1b93ba21e2e0a7f3add824a26fb19e685180a2ab68603d7315fd26212851d6",
+      "sourceSha256": "da9662633e312cfcbd26d303ee8f27636ad07d30a788bfbd154f1af341ac3301",
       "examples": [
         {
           "expectedCount": 0,

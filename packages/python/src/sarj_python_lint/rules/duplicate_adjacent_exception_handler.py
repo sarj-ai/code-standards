@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 import builtins
 from collections.abc import Sequence
+from copy import deepcopy
 from types import MappingProxyType
 from typing import (
     TYPE_CHECKING,
@@ -22,6 +23,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_names import root_name
 from sarj_python_lint.rules._closed_helpers import dynamic_namespace, stable_class
 from sarj_python_lint.rules._paths import is_generated
 from sarj_python_lint.rules._project_index import ProjectIndexSet
@@ -30,6 +32,7 @@ from sarj_python_lint.rules._suppression_comments import scan_comments
 
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
+    from sarj_python_lint.rule_base import DiagnosticSeverity
     from sarj_python_lint.rules._project_index import SourceUnit, SymbolRef
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
     from sarj_python_lint.rules._suppression_comments import Comment
@@ -38,6 +41,12 @@ if TYPE_CHECKING:
 _BUILTIN_NAMESPACE = MappingProxyType[str, object](vars(builtins))
 _BUILTIN_EXCEPTIONS = frozenset(
     name for name, value in _BUILTIN_NAMESPACE.items() if isinstance(value, type) and issubclass(value, Exception)
+)
+_MESSAGES = MappingProxyType[Severity, str](
+    {
+        Severity.ERROR: "Adjacent exception handlers have identical translations; consider one tuple handler, preserving intentional separate error contracts.",
+        Severity.WARNING: "Adjacent handlers repeat a translation. Combine them only if you can safely evaluate all types eagerly and build a flat tuple of exception classes.",
+    }
 )
 _BAD = "try:\n    action()\nexcept ValueError as error:\n    raise RuntimeError('invalid') from error\nexcept TypeError as error:\n    raise RuntimeError('invalid') from error\n"
 _GOOD = "try:\n    action()\nexcept (ValueError, TypeError) as error:\n    raise RuntimeError('invalid') from error\n"
@@ -50,15 +59,16 @@ class DuplicateAdjacentExceptionHandler(ProjectRule):
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
         default_level=Severity.ERROR,
         summary="Adjacent exception handlers repeat the same executable translation.",
-        rationale="Repeating one translation for adjacent statically known exception classes creates extra branches to maintain without different behavior.",
+        rationale="Repeating one translation for adjacent exception classes creates extra branches to maintain without different behavior.",
         remediation="Consider one tuple handler for the adjacent exception types. Preserve distinct messages, cleanup, ordering, and intentional independently maintained translations.",
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.SAFE,
         limitations=(
             "Safe fixes merge only comment-free adjacent handlers using proven unshadowed builtin exception names; first-party classes and documented translation seams remain review-only.",
-            "Only ordinary try statements with adjacent handlers, identical exception bindings, executable ASTs and comments are compared; exception groups and bare re-raise/pass handlers are excluded.",
-            "Handler types must be simple names or tuples of unshadowed builtin or statically resolved first-party Exception subclasses, with stable declarations/imports initialized before the enclosing module statement. Declarations after a callable's definition are unresolved and excluded.",
-            "Dynamic or explicit builtin namespace access, unknown external exception classes, generated/vendor sources, different comments, and intervening handlers are excluded. Unseen external builtin mutations are not resolved.",
+            "Only ordinary try statements with adjacent handlers, matching executable bodies and comments are compared. Exception groups and bare re-raise/pass handlers are excluded.",
+            "Errors require identical bindings and simple names or tuples of unshadowed builtin or statically resolved first-party Exception subclasses, with stable declarations/imports initialized before the enclosing module statement. Declarations after a callable's definition are unresolved and excluded.",
+            "Warnings compare dotted types on stable imports with other such types or builtins, including flat tuples. Exception targets may differ when their reads are confined to the respective handlers. Verify all lookups are safe to evaluate eagerly. An imported attribute may itself be a tuple, so flatten it before combining.",
+            "Dynamic namespace access, explicit builtin access, generated/vendor sources and intervening handlers are excluded. External mutations and the identity of imported attributes are not resolved.",
         ),
         examples={
             **{
@@ -118,6 +128,9 @@ class DuplicateAdjacentExceptionHandler(ProjectRule):
         tree = context.tree
         if context.generated or tree is None or "except" not in context.symbol_source or dynamic_namespace(context):
             return []
+        statements = [statement for statement in context.nodes(ast.Try) if len(statement.handlers) > 1]
+        if not statements:
+            return []
         project = context.session.project or ProjectIndexSet.single(context.path, context.source)
         unit = project.unit_or_source(context.path, context.source, tree)
         provenance = context.resource_provenance
@@ -125,52 +138,125 @@ class DuplicateAdjacentExceptionHandler(ProjectRule):
             return []
         comments = scan_comments(context.source)
         findings: list[Diagnostic] = []
-        for statement in context.nodes(ast.Try):
+        for statement in statements:
             previous: ast.ExceptHandler | None = None
-            reported = False
+            reported = None
             for handler in statement.handlers:
                 safe = _safe_types(handler.type, context, provenance, project, unit, seen=set())
-                if previous is not None and safe and _same_translation(previous, handler, comments):
-                    if not reported and not context.suppressions.is_suppressed(handler.lineno, self.code):
-                        findings.append(
-                            Diagnostic(
-                                path=context.path,
-                                line=handler.lineno,
-                                col=handler.col_offset + 1,
-                                code=self.code,
-                                severity=Severity.ERROR,
-                                message="Adjacent exception handlers have identical translations; consider one tuple handler, preserving intentional separate error contracts.",
-                            )
+                current = handler if safe or _has_dotted_type(handler.type) else None
+                level = _duplicate_level(previous, current, comments, provenance)
+                if (
+                    level is not None
+                    and level != reported
+                    and not context.suppressions.is_suppressed(handler.lineno, self.code)
+                ):
+                    findings.append(
+                        Diagnostic(
+                            path=context.path,
+                            line=handler.lineno,
+                            col=handler.col_offset + 1,
+                            code=self.code,
+                            severity=level,
+                            message=_MESSAGES[level],
                         )
-                    reported = True
-                else:
-                    reported = False
-                previous = handler if safe else None
+                    )
+                reported = level
+                previous = current
         return sorted(findings, key=lambda finding: (finding.line, finding.col))
 
 
-def _same_translation(first: ast.ExceptHandler, second: ast.ExceptHandler, comments: list[Comment]) -> bool:
-    if (
-        first.name != second.name
-        or not first.body
-        or first.type is None
-        or second.type is None
-        or not {node.id for node in walk_ast(first.type) if isinstance(node, ast.Name)}.isdisjoint(
-            node.id for node in walk_ast(second.type) if isinstance(node, ast.Name)
-        )
-    ):
-        return False
+def _has_dotted_type(expression: ast.expr | None) -> bool:
+    return isinstance(expression, ast.Attribute) or (
+        isinstance(expression, ast.Tuple) and any(isinstance(item, ast.Attribute) for item in expression.elts)
+    )
+
+
+def _duplicate_level(
+    first: ast.ExceptHandler | None,
+    second: ast.ExceptHandler | None,
+    comments: list[Comment],
+    provenance: ResourceProvenance,
+) -> DiagnosticSeverity | None:
+    if first is None or second is None or first.type is None or second.type is None or not first.body:
+        return None
     if len(first.body) == 1 and (
         isinstance(first.body[0], ast.Pass) or (isinstance(first.body[0], ast.Raise) and first.body[0].exc is None)
     ):
-        return False
-    if ast.dump(ast.Module(body=first.body, type_ignores=[])) != ast.dump(
-        ast.Module(body=second.body, type_ignores=[])
+        return None
+    dotted = _has_dotted_type(first.type) or _has_dotted_type(second.type)
+    if (
+        (not dotted and first.name != second.name)
+        or not _same_body(first, second, provenance)
+        or any((first.end_lineno or first.lineno) < comment.line < second.lineno for comment in comments)
+        or _comments(first, comments) != _comments(second, comments)
     ):
+        return None
+    if dotted:
+        return _review_level(first.type, second.type, provenance)
+    if not {node.id for node in walk_ast(first.type) if isinstance(node, ast.Name)}.isdisjoint(
+        node.id for node in walk_ast(second.type) if isinstance(node, ast.Name)
+    ):
+        return None
+    return Severity.ERROR
+
+
+def _review_level(left: ast.expr, right: ast.expr, provenance: ResourceProvenance) -> DiagnosticSeverity | None:
+    types = [
+        _review_type(item, provenance)
+        for expression in (left, right)
+        for item in (expression.elts if isinstance(expression, ast.Tuple) else (expression,))
+    ]
+    return None if None in types or len(types) != len(set(types)) else Severity.WARNING
+
+
+def _review_type(expression: ast.expr, provenance: ResourceProvenance) -> str | None:
+    context = provenance.context
+    if isinstance(expression, ast.Name) and is_builtin_exception_type(expression, context, provenance):
+        return expression.id
+    if not isinstance(expression, ast.Attribute) or (root := root_name(expression)) is None:
+        return None
+    binding = provenance.runtime_binding(root, expression)
+    if not isinstance(binding, ast.alias) or not _initialized_before(binding, expression, context):
+        return None
+    return provenance.runtime_import_name(expression)
+
+
+def _same_body(first: ast.ExceptHandler, second: ast.ExceptHandler, provenance: ResourceProvenance) -> bool:
+    if len(first.body) != len(second.body) or type(first.body[0]) is not type(second.body[0]):
         return False
-    if any((first.end_lineno or first.lineno) < comment.line < second.lineno for comment in comments):
+    replacements: dict[int, ast.Name] = {}
+    if first.name != second.name:
+        if (
+            not first.name
+            or not second.name
+            or not _local_target(first, provenance)
+            or not _local_target(second, provenance)
+        ):
+            return False
+        replacements = {
+            id(read): ast.Name(id=first.name, ctx=ast.Load()) for read in provenance.reads.get(second.name, ())
+        }
+    try:
+        body = deepcopy(second.body, replacements) if replacements else second.body
+        return ast.dump(ast.Module(body=first.body, type_ignores=[])) == ast.dump(
+            ast.Module(body=body, type_ignores=[])
+        )
+    except RecursionError:
         return False
-    return _comments(first, comments) == _comments(second, comments)
+
+
+def _local_target(handler: ast.ExceptHandler, provenance: ResourceProvenance) -> bool:
+    name = handler.name
+    scope = provenance.scope(handler)
+    return (
+        name is not None
+        and isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef)
+        and provenance.runtime_binding(name, handler) is handler
+        and all(
+            provenance.scope(read) is scope and provenance.contains(handler, read)
+            for read in provenance.reads.get(name, ())
+        )
+    )
 
 
 def _comments(handler: ast.ExceptHandler, comments: Sequence[Comment]) -> list[str]:
@@ -262,7 +348,7 @@ def _first_party_exception(
     )
 
 
-def _initialized_before(binding: ast.ClassDef | ast.alias, read: ast.Name, context: PythonFileContext) -> bool:
+def _initialized_before(binding: ast.ClassDef | ast.alias, read: ast.expr, context: PythonFileContext) -> bool:
     declaration = context.parents.get(binding) if isinstance(binding, ast.alias) else binding
     boundary: ast.AST = read
     while (parent := context.parents.get(boundary)) is not None and parent is not context.tree:

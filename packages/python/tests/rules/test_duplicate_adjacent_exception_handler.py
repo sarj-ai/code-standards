@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
 
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.duplicate_adjacent_exception_handler import DuplicateAdjacentExceptionHandler
@@ -128,6 +129,95 @@ def test_three_handlers_emit_one_stable_group() -> None:
     findings = rule.check(Path("app/service.py"), source)
     assert findings == rule.check(Path("app/service.py"), source)
     assert [(item.line, item.col) for item in findings] == [(5, 1)]
+
+
+_DOTTED = """import httpx
+async def dispatch(client, call_id):
+    try:
+        await client.post(call_id)
+    except httpx.TimeoutException as timeout:
+        message = f"Carrier unreachable for {call_id}"
+        raise RuntimeError(message) from timeout
+    except httpx.ConnectError as failed:
+        message = f"Carrier unreachable for {call_id}"
+        raise RuntimeError(message) from failed
+"""
+
+
+def test_imported_types_require_review(subtests: pytest.Subtests) -> None:
+    for source in [
+        _DOTTED,
+        _DOTTED.replace("failed", "timeout"),
+        _DOTTED.replace("httpx.ConnectError", "ConnectionError"),
+        _DOTTED.replace("httpx.TimeoutException", "(httpx.ConnectTimeout, httpx.ReadTimeout)"),
+        _DOTTED.replace("httpx.ConnectError", "(httpx.ConnectError, ConnectionError)"),
+        _DOTTED.replace("httpx.", "api.errors.").replace("import httpx", "from vendor import api"),
+        _DOTTED.replace("import httpx", "import ftplib")
+        .replace("httpx.TimeoutException", "ftplib.all_errors")
+        .replace("httpx.ConnectError", "ValueError"),
+    ]:
+        with subtests.test(source=source):
+            path = Path("app/service.py")
+            [finding] = DuplicateAdjacentExceptionHandler().check(path, source)
+            assert (finding.line, finding.col, finding.severity) == (8, 5, Severity.WARNING)
+            assert "eagerly" in finding.message
+            assert "flat tuple" in finding.message
+            assert not finding.fixes
+            assert fix_source(path, source, rule_ids=["duplicate-adjacent-exception-handler"]) == source
+
+
+@pytest.mark.parametrize("first", ["ValueError", "httpx.TimeoutException"])
+def test_deeply_chained_expression_does_not_abort_comparison(first: str) -> None:
+    source = (
+        "import httpx\n"
+        "def translate(action):\n"
+        "    try:\n"
+        "        action()\n"
+        f"    except {first} as left:\n"
+        "        return str(left)\n"
+        "    except TypeError as right:\n"
+        "        return str(right)" + ".strip()" * 140 + "\n"
+    )
+    assert DuplicateAdjacentExceptionHandler().check(Path("app/service.py"), source) == []
+
+
+def test_unstable_lookups_or_distinct_translations_are_excluded(subtests: pytest.Subtests) -> None:
+    for source in [
+        _DOTTED.replace("import httpx", "if enabled: import httpx"),
+        _DOTTED.replace("import httpx", "") + "import httpx\n",
+        _DOTTED.replace("client, call_id", "client, call_id, httpx"),
+        _DOTTED + "httpx.ConnectError = substitute\n",
+        _DOTTED + "setattr(httpx, 'ConnectError', substitute)\n",
+        _DOTTED.replace("httpx.ConnectError", "httpx.TimeoutException"),
+        _DOTTED.replace("httpx.ConnectError", "lookup().ConnectError"),
+        _DOTTED.replace("httpx.ConnectError", "(httpx.ConnectError, *others)"),
+        _DOTTED.replace("httpx.ConnectError", "(httpx.ConnectError, httpx.TimeoutException)"),
+        _DOTTED.replace("httpx.ConnectError", "(httpx.ConnectError, unknown.Error)"),
+        _DOTTED.replace("httpx.ConnectError", "(httpx.ConnectError, (ValueError,))"),
+        _DOTTED.replace("client, call_id", "client, call_id, failed"),
+        _DOTTED.replace("    try:", "    global timeout\n    try:"),
+        _DOTTED + "    return failed\n",
+        _DOTTED.replace("from failed", "from timeout"),
+        _DOTTED.replace("from failed", "from transform(failed)"),
+        _DOTTED.replace("from timeout", "from (lambda: timeout)()").replace("from failed", "from (lambda: failed)()"),
+        _DOTTED.replace("from failed", "from failed  # separate contract"),
+        _DOTTED.replace("    try:", "    observe(locals())\n    try:"),
+    ]:
+        with subtests.test(source=source):
+            assert DuplicateAdjacentExceptionHandler().check(Path("app/service.py"), source) == []
+
+
+def test_warning_does_not_hide_an_existing_error_or_change_its_fix() -> None:
+    source = "import api\n" + _BASE.replace(
+        "except ValueError",
+        "except api.Invalid as error:\n    raise RuntimeError('invalid') from error\nexcept ValueError",
+    )
+    path = Path("app/service.py")
+    findings = DuplicateAdjacentExceptionHandler().check(path, source)
+    assert [(item.line, item.severity) for item in findings] == [(6, Severity.WARNING), (8, Severity.ERROR)]
+    fixed = fix_source(path, source, rule_ids=["duplicate-adjacent-exception-handler"])
+    assert "except api.Invalid as error:" in fixed
+    assert "except (ValueError, TypeError) as error:" in fixed
 
 
 @pytest.mark.parametrize("mutation", ["", "First = external\n", "if enabled:\n    class First(Exception): pass\n"])
