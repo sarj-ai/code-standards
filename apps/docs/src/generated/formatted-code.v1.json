@@ -2958,7 +2958,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-unreachable-environment-default": {
-      "sourceSha256": "c76032c595bd89c76aaa00df39c9410c41753b49156e2b24d6b31f9249dfa08c",
+      "sourceSha256": "5c514a8c715a9c7c287497a7cc9ca1b1d21f358654ea14760fda3d00f3f3c1ba",
       "examples": [
         {
           "expectedCount": 1,
@@ -22780,7 +22780,7 @@
       "optionsSchemaSource": null
     },
     "python:no-bare-mock-call-assertion": {
-      "sourceSha256": "b82d45c0c657e5e4ec12d2913d264a082661a74a312ac7f517d0e929518f1e7c",
+      "sourceSha256": "006882e8bcf34fc43cd63abd4c40fac11fe0e80cb26b3e2f47e1b7adb8336c34",
       "examples": [
         {
           "expectedCount": 0,
@@ -28875,7 +28875,7 @@
       "optionsSchemaSource": null
     },
     "python:no-nonempty-only-assertion": {
-      "sourceSha256": "636bc9d59484f1dab18900652b20678b4d5dc179bac3c1a9c53de44815cbecde",
+      "sourceSha256": "641886e3dd07fbcc75de658b1ff0f2236a24bde2c62dc70bb42ddbec920be81e",
       "examples": [
         {
           "expectedCount": 0,

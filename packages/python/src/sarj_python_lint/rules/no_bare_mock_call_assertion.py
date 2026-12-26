@@ -66,7 +66,7 @@ class NoBareMockCallAssertion(Rule):
     id = "no-bare-mock-call-assertion"
     code = "SARJ811"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Assert the arguments of a mocked call, not only that the call happened.",
         rationale=(
             "`mock.assert_called_once()` passes whatever the code under test passed to the mock, so a call with the "
@@ -156,7 +156,7 @@ class NoBareMockCallAssertion(Rule):
                         f"`{attr}()` passes for any arguments of the call; assert them with "
                         f"`{_WITH_ARGUMENTS[attr]}(...)` or compare the recorded call in this test"
                     ),
-                    severity=Severity.WARNING,
+                    severity=Severity.ERROR,
                 )
             )
         return diagnostics
