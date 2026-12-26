@@ -34542,7 +34542,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unused-private-default": {
-      "sourceSha256": "dbe81cfd6d9dedfd2af2a7c45b83f0912c735d7b2d6d942ceb3e74f148f7b4d6",
+      "sourceSha256": "5d6f4849266db959024b1d59e59ab2591a85569d8f10923b11ae83f9dd7e2332",
       "examples": [
         {
           "expectedCount": 1,
@@ -34578,6 +34578,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Both calls pass the language"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_reminders.py",
+              "source": "def _reminder(name: str) -> Reminder:\n    return Reminder(name=name, language=\"en\")\n\n\ndef test_title() -> None:\n    assert _reminder(\"Weekly\").title == \"Weekly (en)\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_reminders.py",
+          "id": "fixed-test-keyword",
+          "outcome": "accept",
+          "scenarioId": "test-helper",
+          "title": "The constructor names the fixed language"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_reminders.py",
+              "source": "def _reminder(name: str, language: str = \"en\") -> Reminder:\n    return Reminder(name=name, language=language)\n\n\ndef test_title() -> None:\n    assert _reminder(\"Weekly\").title == \"Weekly (en)\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_reminders.py",
+          "id": "fixed-test-option",
+          "outcome": "reject",
+          "scenarioId": "test-helper",
+          "title": "A test helper forwards a language no test sets"
         },
         {
           "expectedCount": 0,

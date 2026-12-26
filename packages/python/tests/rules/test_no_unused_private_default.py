@@ -356,3 +356,94 @@ def test_a_parameter_that_sets_a_sleep_is_accepted(tmp_path: Path, statement: st
     path = tmp_path / "jobs.py"
     path.write_text(f"def _wait(job, poll=0.25):\n    {statement}\n\n\n_wait('export')\n", encoding="utf-8")
     assert len(analyze([_RULE], [path])) == count
+
+
+_FORWARDED = "def _greet(*, tone='kind'):\n    return Greeting(tone=tone)\n\n\n_greet()\n"
+_ASYNC_FORWARDED = (
+    "async def _greet(*, tone='kind'):\n    return Greeting(tone=tone)\n\n\n"
+    "async def test_run():\n    await _greet()\n    await _greet()\n"
+)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_FORWARDED, id="single-call-factory"),
+        pytest.param(_ASYNC_FORWARDED, id="async-shared-helper"),
+        pytest.param(
+            _FORWARDED.replace("'kind'", "True").replace("return ", "record()\n    return ") + "_greet()\n",
+            id="multi-statement-bool-helper",
+        ),
+    ],
+)
+def test_warns_without_editing_a_fixed_test_keyword(tmp_path: Path, source: str) -> None:
+    path = tmp_path / "test_greeting.py"
+    path.write_text(source, encoding="utf-8")
+    [finding] = analyze([_RULE, "unused-test-factory-option"], [path])
+    assert (finding.code, finding.severity, finding.fixes) == ("SARJ807", Severity.WARNING, ())
+    assert "No call of `_greet` passes `tone`" in finding.message
+
+
+def test_shared_test_factory_belongs_to_sarj443(tmp_path: Path) -> None:
+    path = tmp_path / "test_greeting.py"
+    path.write_text(_FORWARDED + "_greet()\n", encoding="utf-8")
+    [finding] = analyze([_RULE, "unused-test-factory-option"], [path])
+    assert finding.code == "SARJ443"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_FORWARDED.replace("return ", "record()\n    return ") + "_greet(tone='dry')\n", id="overridden"),
+        pytest.param(_FORWARDED + "partial(_greet, tone='dry')\n", id="partial"),
+        pytest.param(_FORWARDED + "register(_greet)\n", id="callback"),
+        pytest.param(_FORWARDED + "_greet(**options)\n", id="unpacked"),
+        pytest.param(_FORWARDED.replace("tone=tone", "style=tone"), id="renamed"),
+        pytest.param(_FORWARDED.replace("tone=tone", "tone=tone.upper()"), id="transformed"),
+        pytest.param(_FORWARDED.replace("tone=tone", "tone=tone, style=tone"), id="twice"),
+        pytest.param(_FORWARDED.replace("tone=tone", ""), id="unused"),
+        pytest.param(
+            _FORWARDED.replace("return Greeting(tone=tone)", "class Sub(tone=tone):\n        pass\n    return Sub"),
+            id="class-keyword",
+        ),
+        pytest.param(_FORWARDED.replace("return ", "tone = choose()\n    return "), id="rebound"),
+        pytest.param(
+            _FORWARDED.replace("return ", "if flag:\n        tone = 'dry'\n    return "),
+            id="conditionally-rebound",
+        ),
+        pytest.param(
+            _FORWARDED.replace(
+                "return ",
+                "def tweak():\n        nonlocal tone\n        tone = 'dry'\n    tweak()\n    return ",
+            ),
+            id="nonlocal-rebound",
+        ),
+        pytest.param(_FORWARDED.replace("return ", "def nested(tone):\n        return "), id="shadowed"),
+        pytest.param(_FORWARDED.replace("'kind'", "None"), id="none"),
+        pytest.param(_FORWARDED.replace("'kind'", "3"), id="number"),
+        pytest.param(_FORWARDED.replace("'kind'", "DEFAULT"), id="constant"),
+        pytest.param(_FORWARDED.replace("'kind'", "time.time"), id="callable"),
+        pytest.param(_FORWARDED.replace("tone", "tenant_id"), id="tenant"),
+        pytest.param(_FORWARDED.replace("tone", "phone_number"), id="phone"),
+        pytest.param(_FORWARDED.replace("tone", "email"), id="email"),
+        pytest.param(_FORWARDED.replace("tone", "owner"), id="owner"),
+        pytest.param(_FORWARDED.replace("tone", "permission"), id="permission"),
+        pytest.param(_FORWARDED.replace("tone", "clock"), id="clock"),
+        pytest.param(_FORWARDED.replace("tone", "sleeper"), id="sleeper"),
+        pytest.param(_FORWARDED.replace("tone", "limit"), id="limit"),
+        pytest.param(_FORWARDED.replace("):", "):  # sarj-noqa: SARJ807 -- fixture contract"), id="suppressed"),
+        pytest.param(
+            _METHOD.replace("return name, tone", "return Greeting(tone=tone)").replace(", 'dry'", ""), id="method"
+        ),
+    ],
+)
+def test_keeps_other_test_options(tmp_path: Path, source: str) -> None:
+    path = tmp_path / "test_greeting.py"
+    path.write_text(source, encoding="utf-8")
+    assert analyze([_RULE], [path]) == []
+
+
+def test_skips_conftest_options(tmp_path: Path) -> None:
+    path = tmp_path / "conftest.py"
+    path.write_text(_FORWARDED, encoding="utf-8")
+    assert analyze([_RULE], [path]) == []

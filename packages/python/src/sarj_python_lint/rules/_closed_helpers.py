@@ -44,6 +44,28 @@ def executable_body(function: ast.FunctionDef) -> list[ast.stmt]:
     )
 
 
+def returns_construction(body: list[ast.stmt]) -> bool:
+    if body and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant):
+        body = body[1:]
+    if not body or not isinstance(body[-1], ast.Return):
+        return False
+    assigned: dict[str, ast.expr] = {}
+    for statement in body[:-1]:
+        match statement:
+            case ast.Assign(targets=[ast.Name(id=name)], value=value):
+                assigned[name] = value
+            case ast.AnnAssign(target=ast.Name(id=name), value=value) if value is not None:
+                assigned[name] = value
+            case _:
+                return False
+    value = body[-1].value
+    seen: set[str] = set()
+    while isinstance(value, ast.Name) and value.id not in seen:
+        seen.add(value.id)
+        value = assigned.get(value.id)
+    return isinstance(value, ast.Call)
+
+
 def closed_references(
     context: PythonFileContext, function: ast.FunctionDef | ast.AsyncFunctionDef, provenance: ResourceProvenance
 ) -> list[ast.Name] | None:
