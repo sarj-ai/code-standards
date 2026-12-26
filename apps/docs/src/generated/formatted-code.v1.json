@@ -32412,6 +32412,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-trailing-bare-return": {
+      "sourceSha256": "390ca1be368695985b013d366ffa714dc5ee567eacc106f258aceb575511e2f0",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/notify.py",
+              "source": "def notify(user: str, outbox: list[str]) -> None:\n    try:\n        outbox.append(user)\n        return\n    except ValueError:\n        outbox.clear()\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/notify.py",
+              "source": "def notify(user: str, outbox: list[str]) -> None:\n    try:\n        outbox.append(user)\n    except ValueError:\n        outbox.clear()\n"
+            }
+          ],
+          "focusPath": "app/notify.py",
+          "id": "return-that-ends-the-last-block",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A bare return at the end of the last try body"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/notify.py",
+              "source": "def notify(user: str, outbox: list[str]) -> None:\n    if not user:\n        outbox.clear()\n        return\n    outbox.append(user)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/notify.py",
+          "id": "return-that-skips-code",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A bare return that skips the rest of the function"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-trailing-numeric-unit-assignment-comment": {
       "sourceSha256": "d03b5cc30d9e792f5d75ba49604d1fc34ae68824433d51b65724370f17f70752",
       "examples": [
