@@ -30923,7 +30923,7 @@
       "optionsSchemaSource": null
     },
     "python:no-raw-source-text-test-oracle": {
-      "sourceSha256": "18941500841db77ea84d373fccd967077fe1181350c896e8c4a29863403ff604",
+      "sourceSha256": "e3158af83fa24631c3ee69d8d0a8308d47132b7f0c59c8c2220f868b65f23269",
       "examples": [
         {
           "expectedCount": 0,

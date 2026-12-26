@@ -100,6 +100,7 @@ class IacSourceCoupledTest(Rule):
                 IAC_SOURCE_SUFFIXES,
                 module_path_tuples=module_tuples,
                 module_paths=frozenset(),
+                module_glob_roots=None,
                 ephemeral_fixtures=ephemeral_fixtures,
                 imports=imports,
                 suppression_code=self.code,
