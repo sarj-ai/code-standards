@@ -328,17 +328,44 @@ def test_glob_loses_provenance_on_mutation_or_nonlocal_write(body: str) -> None:
     )
 
 
-@pytest.mark.parametrize(("setter", "expected"), [("monkeypatch.setattr", 0), ("setattr", 0), ("record", 1)])
-def test_glob_requires_an_unpatched_module_directory(setter: str, expected: int) -> None:
+@pytest.mark.parametrize(
+    ("setup", "expected"),
+    [
+        ("monkeypatch.setattr(sys.modules[__name__], 'OUTPUT', tmp_path)", 0),
+        ("setattr(sys.modules[__name__], 'OUTPUT', tmp_path)", 0),
+        ("monkeypatch.setattr(f'{__name__}.OUTPUT', tmp_path)", 0),
+        ("monkeypatch.setitem(globals(), 'OUTPUT', tmp_path)", 0),
+        ("record(sys.modules[__name__], 'OUTPUT', tmp_path)", 1),
+    ],
+)
+def test_glob_requires_an_unpatched_module_directory(setup: str, expected: int) -> None:
     findings = check(f"""
         import sys
         OUTPUT = Path(__file__).parent / "outputs"
         def test_export(tmp_path, monkeypatch):
-            {setter}(sys.modules[__name__], "OUTPUT", tmp_path)
+            {setup}
             for path in sorted(OUTPUT.glob("*.toml")):
                 assert "upload" in path.read_text()
     """)
     assert len(findings) == expected
+
+
+@pytest.mark.parametrize(
+    ("module", "setup"),
+    [
+        ("tests/goldens/test_export.py", ""),
+        ("tests/test_export.py", "monkeypatch.setattr(sys.modules[__name__], '__file__', str(tmp_path / 'app.py'))"),
+    ],
+)
+def test_glob_skips_a_patched_file_and_representation_siblings(module: str, setup: str) -> None:
+    source = f"""
+        import sys
+        def test_export(tmp_path, monkeypatch):
+            {setup}
+            for path in Path(__file__).parent.glob("*.toml"):
+                assert "upload" in path.read_text()
+    """
+    assert check(source, path=module) == []
 
 
 def test_glob_read_leaves_structural_checks_and_post_loop_values_alone() -> None:

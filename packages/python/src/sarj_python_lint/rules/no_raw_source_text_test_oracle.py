@@ -242,12 +242,12 @@ class NoRawSourceTextTestOracle(ProjectRule):
                 source_basenames=GENERAL_SOURCE_BASENAMES,
                 module_path_tuples=module_tuples,
                 module_paths=module_paths,
+                module_glob_roots=glob_roots,
                 ephemeral_fixtures=ephemeral_fixtures,
                 imports=imports,
                 suppression_code=self.code,
                 suppression_lines=source_lines,
                 unittest_style=unittest_style,
-                module_glob_roots=glob_roots,
             ).analyze(function, string_bags=string_bags)
         ]
         return [
@@ -547,12 +547,12 @@ class FunctionAnalyzer(ast.NodeVisitor):
         source_basenames: frozenset[str] = frozenset(),
         module_path_tuples: Mapping[str, int] = _EMPTY_PATH_TUPLES,
         module_paths: frozenset[str],
+        module_glob_roots: frozenset[str] | None,
         ephemeral_fixtures: frozenset[str],
         imports: ImportIndex | None = None,
         suppression_code: str | None = None,
         suppression_lines: list[str] | None = None,
         unittest_style: bool = False,
-        module_glob_roots: frozenset[str] | None = None,
     ) -> None:
         self._bag_scope: _BagScope | None = None
         self._bags: set[str] = set()
@@ -1313,7 +1313,7 @@ def _glob_directory(node: ast.expr, roots: AbstractSet[str], api: _ApiProvenance
 
 
 def _module_glob_roots(context: PythonFileContext, tree: ast.Module, imports: ImportIndex) -> frozenset[str] | None:
-    if context.has_wildcard_import:
+    if context.has_wildcard_import or not _REPRESENTATION_DIRS.isdisjoint(part.lower() for part in context.path.parts):
         return None
     api = _ApiProvenance(imports, frozenset())
     roots: set[str] = set()
@@ -1330,8 +1330,9 @@ def _source_glob_loops(
     function: ast.FunctionDef | ast.AsyncFunctionDef, api: _ApiProvenance, sources: _SourceKinds, roots: frozenset[str]
 ) -> set[ast.For]:
     counts = Counter(_enclosing_scope_bindings(function.body))
+    if (unsafe := _glob_collection_escapes(function, counts)) is None:
+        return set()
     directories = set(roots - api.shadowed)
-    unsafe = _glob_collection_escapes(function, directories, counts)
     globs: set[str] = set()
     filtered: set[str] = set()
     loops: set[ast.For] = set()
@@ -1352,9 +1353,7 @@ def _source_glob_loops(
     return loops
 
 
-def _glob_collection_escapes(
-    function: ast.FunctionDef | ast.AsyncFunctionDef, directories: set[str], counts: Counter[str]
-) -> set[str]:
+def _glob_collection_escapes(function: ast.FunctionDef | ast.AsyncFunctionDef, counts: Counter[str]) -> set[str] | None:
     safe_reads: set[ast.expr] = set()
     for node in walk_ast(function):
         match node:
@@ -1362,8 +1361,8 @@ def _glob_collection_escapes(
                 safe_reads.add(value)
             case ast.Nonlocal(names=names):
                 counts.update(names)
-            case ast.Call(func=func, args=[_, ast.Constant(value=str(field)), *_]) if terminal_name(func) == "setattr":
-                directories.discard(field)
+            case ast.Call(func=func) if terminal_name(func) in {"setattr", "setitem"}:
+                return None
             case _:
                 pass
     return {
