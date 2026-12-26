@@ -12,6 +12,7 @@ import venv
 import pytest
 import yaml
 
+from sarj_standards.libs.linting.devops_tools import MISE_REFS
 from sarj_standards.libs.release.tags import RELEASE_TARGETS
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 
@@ -715,6 +716,18 @@ def test_native_plugin_attestation_fetch_uses_the_workflow_token(workflow: str, 
     )
     assert is_object_mapping(environment := step.get("env"))
     assert environment["GITHUB_TOKEN"] == "${{ github.token }}"
+
+
+@pytest.mark.parametrize("job", ["package-tests", "python-compatibility"])
+def test_kube_linter_is_cached_before_the_native_tools_are_installed(job: str) -> None:
+    steps = _steps("ci.yml", job)
+    names = [step.get("name") for step in steps]
+    cache = names.index("Cache native test tools")
+    assert is_object_mapping(options := steps[cache]["with"])
+    folder = MISE_REFS["kube-linter"].replace(":", "-").replace("/", "-")
+    assert f"~/.local/share/mise/installs/{folder}" in str(options["path"]).splitlines()
+    assert "libs/linting/devops_tools.py" in str(options["key"])
+    assert cache < names.index("Install and attest integration native tools")
 
 
 def test_native_verify_phases_run_every_make_verify_target_once() -> None:
