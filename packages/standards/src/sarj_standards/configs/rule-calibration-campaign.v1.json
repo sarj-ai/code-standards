@@ -5762,6 +5762,14 @@
       "outcome": "Preserve original error severity at user request; exclude shadowed undefined and review fallback contracts manually."
     },
     {
+      "task": "rule-audit/typescript/no-server-data-in-effect",
+      "family": "typescript",
+      "ruleId": "no-server-data-in-effect",
+      "state": "pending",
+      "evidence": "Three product repositories hold 15 findings, all read: each effect awaits a server action, a client helper or a read passed as a prop, and puts the answer into state of the same component. Effects that read a chosen file, load a component or Sentry, renew a session, or follow a subscription stay unreported.",
+      "outcome": "Introduce at WARNING without a fixer, because the query key and the enabled condition need the author. Promotion to error follows once the consumers are clean. Answers handed to a prop callback or to a bundle of setters, and reads started from setTimeout, remain known false negatives."
+    },
+    {
       "task": "rule-audit/typescript/no-server-env-in-client-component",
       "family": "typescript",
       "ruleId": "no-server-env-in-client-component",

@@ -6290,7 +6290,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"actionModules\": {\n      \"description\": \"Regular expressions matched against import specifiers that export Server Actions.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-client-side-data-fetching": {
-      "sourceSha256": "0174b544afc2742b9dbd9562f8b7437318bc5622b0c4b94d730b6c16f2524058",
+      "sourceSha256": "dbbac85b07c64293c0e881c890f57df64821a27c2650dbd527af199f4cf31ef6",
       "examples": [
         {
           "expectedCount": 0,
@@ -13452,6 +13452,50 @@
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"logFunctions\": { \"items\": { \"type\": \"string\" }, \"type\": \"array\" },\n    \"loggerNames\": { \"items\": { \"type\": \"string\" }, \"type\": \"array\" }\n  },\n  \"type\": \"object\"\n}\n"
+    },
+    "oxlint:no-server-data-in-effect": {
+      "sourceSha256": "3c2f386bdcc9698bb20a56ac4049f34f1d9c257ce26bd7f95e0dbe578ff3c357",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{\n  \"private\": true,\n  \"dependencies\": { \"@tanstack/react-query\": \"5.90.0\", \"react\": \"19.2.0\" }\n}\n"
+            },
+            {
+              "path": "src/approvers.tsx",
+              "source": "\"use client\";\nimport { useEffect, useState } from \"react\";\n\nimport { listApprovers } from \"./approver-actions\";\n\nexport function Approvers({ scenarioId }: { scenarioId: string }) {\n  const [names, setNames] = useState<readonly string[]>([]);\n  useEffect(() => {\n    let current = true;\n    const load = async () => {\n      const found = await listApprovers(scenarioId);\n      if (current) setNames(found);\n    };\n    load().catch(console.error);\n    return () => {\n      current = false;\n    };\n  }, [scenarioId]);\n  return <p>{names.join(\", \")}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/approvers.tsx",
+          "id": "action-answer-in-state",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The effect loads the approvers and stores them"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{\n  \"private\": true,\n  \"dependencies\": { \"@tanstack/react-query\": \"5.90.0\", \"react\": \"19.2.0\" }\n}\n"
+            },
+            {
+              "path": "src/approvers.tsx",
+              "source": "\"use client\";\nimport { useQuery } from \"@tanstack/react-query\";\n\nimport { listApprovers } from \"./approver-actions\";\n\nexport function Approvers({ scenarioId }: { scenarioId: string }) {\n  const { data: names = [] } = useQuery({\n    queryKey: [\"approvers\", scenarioId],\n    queryFn: () => listApprovers(scenarioId),\n  });\n  return <p>{names.join(\", \")}</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/approvers.tsx",
+          "id": "query-loads-the-answer",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A query loads them, once per scenario"
+        }
+      ],
+      "optionsSchemaSource": null
     },
     "oxlint:no-server-env-in-client-component": {
       "sourceSha256": "92f87bb354828fe8c3cf8b456c9a91f982fce8b6d7c17e25c15cc5980c198436",

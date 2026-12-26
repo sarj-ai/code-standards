@@ -115,6 +115,10 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
         "failures can be hidden. Call `event.preventDefault()` in `onClick` and close after the work settles, or use a "
         "regular `Button` instead."
     ),
+    "oxlint:@sarj/no-client-side-data-fetching": (
+        "Avoid direct data fetching inside useEffect / useLayoutEffect. This causes waterfalls and layout shifts. "
+        "Prefer React Server Components, Server Actions, or client-side caching libraries like SWR or React Query."
+    ),
     "oxlint:@sarj/no-log-only-catch": (
         "Empty catch silently swallows the error. Rethrow it, handle it, or add a comment explaining why it is safe to "
         "ignore."

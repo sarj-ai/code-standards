@@ -61,7 +61,7 @@ function isEffectHookCall(node: ESTree.CallExpression): boolean {
   return false;
 }
 
-function isFetchCall(node: ESTree.CallExpression): boolean {
+export function isFetchCall(node: ESTree.CallExpression): boolean {
   const callee = unwrapExpression(node.callee);
   if (callee.type === "MemberExpression") {
     if (isGlobalFetchMember(callee)) return isGetRequest(node.arguments[1]);
@@ -102,7 +102,7 @@ function isFetchLibraryMethod(callee: ESTree.MemberExpression): boolean {
 }
 
 /** Whether a request's options leave the method GET: no options object, no static method, or an explicit GET. */
-function isGetRequest(options: Node | undefined): boolean {
+export function isGetRequest(options: Node | undefined): boolean {
   if (options === undefined) return true;
   const method = readMethodProperty(options);
   return method === null || method === "GET";
@@ -119,7 +119,7 @@ function readMethodProperty(options: Node): string | null {
   return value === null ? null : value.toUpperCase();
 }
 
-function isAnalyticsCall(node: ESTree.CallExpression): boolean {
+export function isAnalyticsCall(node: ESTree.CallExpression): boolean {
   const url = extractUrlString(node).toLowerCase();
   if (url === "") return false;
   // Split into path segments and file-extension parts; exempt only when a
@@ -158,7 +158,7 @@ export default defineRule({
     schema: [],
     messages: {
       noClientFetch:
-        "Avoid direct data fetching inside useEffect / useLayoutEffect. This causes waterfalls and layout shifts. Prefer React Server Components, Server Actions, or client-side caching libraries like SWR or React Query.",
+        "Don't fetch inside useEffect or useLayoutEffect: the request only starts after the first render, and an old answer can replace a newer one. Load the data in a server component, or with `useQuery`. A Server Action is for writes; calling one here has the same problem.",
     },
   },
   createOnce(context) {
