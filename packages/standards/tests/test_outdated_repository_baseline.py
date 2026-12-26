@@ -256,7 +256,7 @@ def test_the_repair_asks_to_stage_a_fix_that_only_commit_all_would_include(
 
     assert _repair(repository) == 2
 
-    assert "stage your change first" in capsys.readouterr().err
+    assert "stage it and run this again" in capsys.readouterr().err
     assert (repository / _BASELINE).read_bytes() == recorded
     _git(repository, "add", "--all")
     assert _repair(repository) == 0
@@ -274,7 +274,8 @@ def test_a_deleted_baseline_file_is_named_as_an_unstaged_change(
     assert f"{_BASELINE} has changes that are not staged" in capsys.readouterr().err
 
 
-def test_a_row_that_depends_on_the_base_branch_is_kept(repository: Path) -> None:
+@pytest.mark.parametrize("commits_since", [0, 1])
+def test_a_row_that_the_pull_request_may_still_need_is_kept(repository: Path, commits_since: int) -> None:
     rule = "repository/artifacts/migration-consolidation"
     manifest = _manifest("vendor/tool-1.cjs").replace(f'["{_RULE}"]', f'["{_RULE}", "{rule}"]')
     _write(repository, _MANIFEST, manifest)
@@ -291,6 +292,10 @@ def test_a_row_that_depends_on_the_base_branch_is_kept(repository: Path) -> None
     _git(repository, "add", ".")
     _git(repository, "commit", "-m", "test: accept migrations")
     kept = _fingerprints(repository)
+    for number in range(commits_since):
+        _write(repository, f"between-{number}.txt", "between\n")
+        _git(repository, "add", ".")
+        _git(repository, "commit", "-m", "test: continue")
     _write(repository, "note.txt", "later\n")
     _git(repository, "add", ".")
 
@@ -298,7 +303,29 @@ def test_a_row_that_depends_on_the_base_branch_is_kept(repository: Path) -> None
 
     assert report.exit_code == 2
     assert [issue.kind for issue in report.issues] == [_OUTDATED]
-    assert "depends on the base branch" in report.issues[0].message
+    assert "may still be needed for the whole pull request" in report.issues[0].message
     assert "baseline repository`" not in report.issues[0].message
     assert _repair(repository) == 2
     assert _fingerprints(repository) == kept
+
+
+def test_a_fixed_broken_link_is_removed_although_its_rule_also_compares(repository: Path) -> None:
+    rule = "repository/documentation/local-links"
+    _write(repository, _MANIFEST, _manifest("vendor/tool-1.cjs").replace(f'["{_RULE}"]', f'["{_RULE}", "{rule}"]'))
+    _write(repository, "guide.md", "# Guide\n\n[gone](missing.md)\n")
+    _git(repository, "add", ".")
+    found = analyze_repository(RepositoryAnalysisRequest(root=repository, staged=True))
+    accepted = json.dumps(baseline_dict(baseline_from_report(found, include_warnings=True)), indent=2) + "\n"
+    assert len(parse_baseline_bytes(accepted.encode()).fingerprints) == 3
+    _write(repository, _BASELINE, accepted)
+    _git(repository, "add", ".")
+    _git(repository, "commit", "-m", "test: accept a broken link")
+    _write(repository, "guide.md", "# Guide\n")
+    _git(repository, "add", ".")
+
+    assert f"{rule} in guide.md" in _check(repository).issues[0].message
+    assert _repair(repository) == 0
+
+    assert len(_fingerprints(repository)) == 2
+    _git(repository, "add", ".")
+    assert _check(repository).exit_code == 0

@@ -3203,15 +3203,22 @@ def _repair_repository_baseline(root: Path) -> int:
     from sarj_standards.libs.linting import repo_standards  # ruff: ignore[import-outside-top-level] -- only this command repairs the repository baseline.
 
     try:
-        changed = repo_standards.repair_staged_baseline(root)
+        repair = repo_standards.repair_staged_baseline(root)
     except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    if not changed:
+    if repair.changed:
+        names = " ".join(path.as_posix() for path in repair.changed)
+        print(f"updated {names}; no finding was added. Next: git add {names}")
+    if repair.kept_rows:
+        print(
+            f"error: kept {repair.kept_rows} row(s) that the whole pull request may still need; they still stop the "
+            "check, which names them",
+            file=sys.stderr,
+        )
+        return 2
+    if not repair.changed:
         print("the repository baseline is up to date")
-        return 0
-    names = " ".join(path.as_posix() for path in changed)
-    print(f"updated {names}; no finding was added. Next: git add {names}")
     return 0
 
 

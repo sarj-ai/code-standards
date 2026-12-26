@@ -90,6 +90,12 @@ _COMPARISON_RULES = frozenset(
         _MARKDOWN_GROWTH_RULE,
     }
 )
+_LOCAL_LINKS_RULE: Final = "repository/documentation/local-links"
+_REMOVED_PATH_ANCHOR: Final = ".code"
+_BASE_DEPENDENT_RULES: Final = (_COMPARISON_RULES - {_LOCAL_LINKS_RULE}) | {
+    "repository/documentation/added-markdown",
+    "repository/documentation/markdown-only-change",
+}
 _NEW_MIGRATIONS = "new-migration-revisions"
 _MERGE_TIMEOUT_SECONDS = 60
 _COMMIT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
@@ -186,11 +192,12 @@ def _outdated_message(
     if resolved:
         parts.append(f"{len(resolved)} accepted finding(s) no longer occur: {_listed_findings(resolved, before)}")
     if comparison.scope_changed or resolved:
-        parts.append(f"{_REPAIR_STEPS} and repeat this command")
+        parts.append(f"{_REPAIR_STEPS} and commit again without naming paths")
     if undecided:
         parts.append(
-            f"{_listed_findings(sorted(undecided), before)} depends on the base branch, so this commit cannot show "
-            "whether it is resolved; delete its row by hand only if the whole pull request no longer has it"
+            f"{len(undecided)} more row(s) match nothing here, but may still be needed for the whole pull request: "
+            f"{_listed_findings(sorted(undecided), before)}. Delete such a row by hand only if a check against the "
+            "base branch no longer reports it"
         )
     return ". ".join(parts)
 
@@ -212,7 +219,14 @@ def _findings_before(request: RepositoryAnalysisRequest) -> dict[str, Repository
 
 
 def _undecided(resolved: Sequence[str], before: Mapping[str, RepositoryDiagnostic]) -> frozenset[str]:
-    return frozenset(item for item in resolved if item in before and str(before[item].rule_id) in _COMPARISON_RULES)
+    return frozenset(item for item in resolved if item not in before or _depends_on_the_base(before[item]))
+
+
+def _depends_on_the_base(item: RepositoryDiagnostic) -> bool:
+    rule = str(item.rule_id)
+    return rule in _BASE_DEPENDENT_RULES or (
+        rule == _LOCAL_LINKS_RULE and item.manifest_anchor.endswith(_REMOVED_PATH_ANCHOR)
+    )
 
 
 def _tracked_contents(root: Path, paths: Sequence[Path], *, staged: bool) -> dict[Path, bytes]:
@@ -243,7 +257,13 @@ def is_staged_scope_outdated(root: Path) -> bool:
     )
 
 
-def repair_staged_baseline(root: Path) -> tuple[Path, ...]:
+@dataclass(frozen=True, slots=True)
+class BaselineRepair:
+    changed: tuple[Path, ...]
+    kept_rows: int
+
+
+def repair_staged_baseline(root: Path) -> BaselineRepair:
     unstaged = _unstaged_names(root)
     contents = _staged_repair_inputs(root, unstaged)
     request = RepositoryAnalysisRequest(root=root, staged=True, as_of=datetime.now(UTC).date())
@@ -256,16 +276,12 @@ def repair_staged_baseline(root: Path) -> tuple[Path, ...]:
         repaired[_NEXT_BASELINE] = upcoming
     changed = tuple(path for path, content in repaired.items() if content != contents[path])
     if not changed and unstaged:
-        message = (
-            "nothing to repair for the staged files, but other files have unstaged changes; stage your change first"
-        )
-        raise ValueError(message)
-    if not changed and comparison.outdated:
-        message = f"nothing was changed: the rows left in {_BASELINE.as_posix()} depend on the base branch"
+        message = "nothing to repair for the staged files; if your fix is not staged yet, stage it and run this again"
         raise ValueError(message)
     for path in changed:
         (root / path).write_bytes(repaired[path])
-    return changed
+    kept = frozenset(comparison.resolved) & frozenset(parse_baseline_bytes(comparison.repaired).fingerprints)
+    return BaselineRepair(changed, len(kept))
 
 
 def _unstaged_names(root: Path) -> frozenset[str]:
