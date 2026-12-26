@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import json
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- catch bounded native runner failures.
 import sys
@@ -245,16 +245,15 @@ def _map_response(batch: tuple[_Query, ...], response: SQLResponse) -> _BatchRep
 
 
 def _run_worker(request: SQLRequest, *, root: Path, deadline: float, runner: ProcessExecutor) -> SQLResponse:
-    output = runner.run(
-        process_request(
-            (sys.executable, "-I", "-m", "sarj_standards.libs.linting.sqlfluff_worker"),
-            cwd=root,
-            input_bytes=request.model_dump_json().encode("utf-8"),
-            max_input_bytes=MAX_INPUT_BYTES,
-            timeout_seconds=_TIMEOUT_SECONDS,
-            deadline=deadline,
-        )
+    limited = process_request(
+        (sys.executable, "-I", "-m", "sarj_standards.libs.linting.sqlfluff_worker"),
+        cwd=root,
+        input_bytes=request.model_dump_json().encode("utf-8"),
+        max_input_bytes=MAX_INPUT_BYTES,
+        timeout_seconds=_TIMEOUT_SECONDS,
+        deadline=deadline,
     )
+    output = runner.run(replace(limited, max_wall_seconds=_ANALYSIS_SECONDS))
     if output.returncode or output.stderr.strip():
         message = "SQL worker returned an execution failure"
         raise ValueError(message)
