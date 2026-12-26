@@ -566,21 +566,27 @@ def _baselined_scope(
     if engine.codes[rule] == _DECLARATION_CODE:
         return _declaration_scope(scoped, rule, engine.paths, candidates)
     rules = (
-        _accepted_python_rules(ledger, frozenset(map(policy.relative, candidates)))
+        (*_accepted_python_rules(ledger, frozenset(map(policy.relative, candidates)), besides=rule), selector)
         if candidates and source == _PYTHON_SOURCE
         else (selector,)
     )
     return _BaselinedScope(scoped, rule, candidates, candidates, rules, moves_blocks=False)
 
 
-def _accepted_python_rules(ledger: Path, paths: frozenset[str]) -> tuple[str, ...]:
+def _accepted_python_rules(ledger: Path, paths: frozenset[str], *, besides: str) -> tuple[str, ...]:
     from sarj_python_lint.rules import REGISTRY  # ruff: ignore[import-outside-top-level] -- only baselined Python fixes compare the other accepted rules.
 
     from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- load accepted rows only for baselined fixes.
 
     rows = baseline.matching_rows(ledger, selectors=frozenset(), paths=paths)
     return tuple(
-        sorted({f"python:{row.rule_id}" for row in rows if row.source == _PYTHON_SOURCE and row.rule_id in REGISTRY})
+        sorted(
+            {
+                f"python:{row.rule_id}"
+                for row in rows
+                if row.source == _PYTHON_SOURCE and row.rule_id in REGISTRY.keys() - {besides}
+            }
+        )
     )
 
 
