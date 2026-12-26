@@ -47713,7 +47713,7 @@
       "optionsSchemaSource": null
     },
     "sql:require-org-column-on-child": {
-      "sourceSha256": "3702a6aff9e0dd265592522f9c61f5fd07aad45836f11e62635f7ef4ba641ff4",
+      "sourceSha256": "43d92f5dd28e0f94cc6567c46b3668dfc2fbe6533717fed6008373198515b996",
       "examples": [
         {
           "expectedCount": 0,

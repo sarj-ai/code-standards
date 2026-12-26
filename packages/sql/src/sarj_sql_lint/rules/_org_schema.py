@@ -6,21 +6,23 @@ from pathlib import Path
 import re
 from typing import TYPE_CHECKING, NamedTuple
 
+from sarj_sql_lint._postgres_ctas import mask_copy_input
 from sarj_sql_lint.rule_base import (
     dollar_quoted_spans,
     is_dump_file,
     is_generated_migration,
     is_postgres_migration,
     mask_sql,
+    mask_sql_comments,
     mask_sql_literals_and_comments,
     normalize_sql_identifier,
-    source_location,
     sql_comments,
 )
 from sarj_sql_lint.rules._constraint_analysis import (
     TableKey,
     Token,
     consume,
+    embedded_alter_tokens,
     identifier,
     matching_paren,
     sequence,
@@ -39,7 +41,9 @@ if TYPE_CHECKING:
 ORG_COLUMN = "organization_id"
 
 _NON_NEWLINE = re.compile(r"[^\r\n]")
-_DOWN_SECTION = re.compile(r"^\s*(?:migrate:down\b|\+goose\s+down\b)", re.IGNORECASE)
+_SEMICOLON = re.compile(r";")
+_DOWN_SECTION = re.compile(r"^\s*(?:migrate:down\b|\+(?:goose|migrate)\s+down\b)", re.IGNORECASE)
+_DOWN_DIRECTORIES = frozenset({"down", "rollback", "rollbacks"})
 _MIGRATION_ROOT_NAMES = frozenset({"migrations", "migration", "migrate", "drizzle", "changesets"})
 _NON_PRODUCTION = frozenset({"test", "tests", "testing", "__tests__", "fixtures", "vendor", "node_modules"})
 _MAX_TREE_FILES = 2_000
@@ -49,12 +53,55 @@ _QUALIFIED_PARTS = 2
 _DIGIT_WIDTH = 20
 _DIGITS = re.compile(r"(\d+)")
 _LEADING_COLUMN = re.compile(r'\s*("(?:[^"]|"")+"|[A-Za-z_][A-Za-z0-9_$]*)')
-_BODY_KEY = re.compile(
-    r"\bALTER\s+TABLE\s+(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?P<table>[\w.\"]+)\s+ADD\s+(?:CONSTRAINT\s+[\w\"]+\s+)?"
-    r"UNIQUE\s*\(\s*(?P<first>\w+)\s*,\s*(?P<second>\w+)\s*\)",
-    re.IGNORECASE,
-)
+_DO_HEAD = re.compile(r"""\bDO(?:\s+LANGUAGE\s+(?:'[^']*'|"[^"]*"|\w+))?\s*$""", re.IGNORECASE)
+_AMBIGUOUS_BLOCK = re.compile(r"\b(?:ROLLBACK|ABORT)\b", re.IGNORECASE)
 _NOT_COLUMNS = frozenset({"CONSTRAINT", "PRIMARY", "UNIQUE", "FOREIGN", "CHECK", "EXCLUDE", "LIKE"})
+
+
+class CreateOrgTable(NamedTuple):
+    table: str
+    declared: bool
+    required: bool
+    keyed: bool
+    start: int
+
+
+class DropOrgTable(NamedTuple):
+    table: str
+    start: int
+
+
+class AddOrgColumn(NamedTuple):
+    table: str
+    required: bool
+    start: int
+
+
+class SetOrgNotNull(NamedTuple):
+    table: str
+    required: bool
+    start: int
+
+
+class DropOrgColumn(NamedTuple):
+    table: str
+    start: int
+
+
+class AddOrgKey(NamedTuple):
+    table: str
+    start: int
+
+
+class RenameOrgTable(NamedTuple):
+    table: str
+    target: str
+    start: int
+
+
+type OrgEvent = (
+    CreateOrgTable | DropOrgTable | AddOrgColumn | SetOrgNotNull | DropOrgColumn | AddOrgKey | RenameOrgTable
+)
 
 
 class ForeignKey(NamedTuple):
@@ -90,34 +137,53 @@ class OrgTables:
     required: frozenset[str]
     keyed: frozenset[str]
 
-    def union(self, other: OrgTables) -> OrgTables:
-        return OrgTables(self.declared | other.declared, self.required | other.required, self.keyed | other.keyed)
+
+def is_down_migration_path(path: Path) -> bool:
+    name = path.name.casefold()
+    if name == "down.sql" or name.endswith(".down.sql"):
+        return True
+    root = migration_root(path)
+    return root is not None and not _DOWN_DIRECTORIES.isdisjoint(
+        part.casefold() for part in path.relative_to(root).parts[:-1]
+    )
 
 
 def is_authored_migration(path: Path, source: str) -> bool:
     return (
         _NON_PRODUCTION.isdisjoint(part.casefold() for part in path.parts)
+        and not is_down_migration_path(path)
         and not is_dump_file(source, path)
         and not is_generated_migration(path, source)
         and is_postgres_migration(path, source)
     )
 
 
-def up_statements(source: str) -> Iterator[Statement]:
-    masked = mask_sql_literals_and_comments(source, mask_dollar_literals=True)
-    for start, end in dollar_quoted_spans(source):
-        masked = masked[:start] + _NON_NEWLINE.sub(" ", masked[start:end]) + masked[end:]
+def _forward_source(source: str) -> str:
     down_line = next(
-        (comment.line for comment in sql_comments(source) if not comment.block and _DOWN_SECTION.match(comment.body)),
+        (
+            comment.line
+            for comment in sql_comments(source, mask_dollar_literals=True)
+            if not comment.block and _DOWN_SECTION.match(comment.body)
+        ),
         None,
     )
+    if down_line is None:
+        return source
+    return "".join(source.splitlines(keepends=True)[: down_line - 1])
+
+
+def up_statements(source: str) -> Iterator[Statement]:
+    yield from _up_statements_from_forward(_forward_source(source))
+
+
+def _up_statements_from_forward(forward: str) -> Iterator[Statement]:
+    masked = mask_sql_literals_and_comments(forward, mask_dollar_literals=True)
+    for start, end in dollar_quoted_spans(forward):
+        masked = masked[:start] + _NON_NEWLINE.sub(" ", masked[start:end]) + masked[end:]
     start = 0
-    for end in (*[match.start() for match in re.finditer(r";", mask_sql(masked))], len(masked)):
+    for end in (*[match.start() for match in _SEMICOLON.finditer(mask_sql(masked))], len(masked)):
         tokens = tokenize(masked[start:end])
         if tokens:
-            offset = start + tokens[0].start
-            if down_line is not None and source_location(source, offset).line >= down_line:
-                return
             yield Statement(tuple(tokens), start)
         start = end + 1
 
@@ -355,34 +421,264 @@ def relation_key(table: TableKey) -> str:
     return ".".join(parts) if len(parts) == _QUALIFIED_PARTS else f"public.{parts[0]}"
 
 
-def org_scoped_tables(source: str) -> OrgTables:
-    declared: set[str] = set()
-    required: set[str] = set()
-    keyed: set[str] = set()
-    for facts in table_facts(source):
-        name = relation_key(facts.table)
-        if ORG_COLUMN in facts.columns:
-            declared.add(name)
-        if ORG_COLUMN in facts.not_null:
-            required.add(name)
-        if any(_is_org_id_key(key) for key in facts.unique_keys):
-            keyed.add(name)
-    if "unique" in source.casefold():
-        keyed.update(
-            relation_of(index.table)
-            for index in parse_indexes(source)
+def org_events(source: str) -> tuple[OrgEvent, ...]:
+    forward = _forward_source(source)
+    events: list[OrgEvent] = []
+    for statement in _up_statements_from_forward(forward):
+        events.extend(_statement_org_events(statement))
+    if "unique" in forward.casefold():
+        events.extend(
+            AddOrgKey(relation_of(index.table), index.start)
+            for index in parse_indexes(forward)
             if index.unique and not index.predicate and _is_org_id_key(tuple(leading_column(key) for key in index.keys))
         )
-    keyed.update(_body_keyed_tables(source))
-    return OrgTables(frozenset(declared), frozenset(required), frozenset(keyed))
+    events.extend(_do_block_events(forward))
+    events.sort(key=lambda event: event.start)
+    return tuple(events)
 
 
-def _body_keyed_tables(source: str) -> Iterator[str]:
-    code = mask_sql_literals_and_comments(source)
-    for start, end in dollar_quoted_spans(source):
-        for match in _BODY_KEY.finditer(code[start:end]):
-            if _is_org_id_key((match.group("first").casefold(), match.group("second").casefold())):
-                yield relation_of(match.group("table"))
+def _statement_org_events(statement: Statement) -> Iterator[OrgEvent]:
+    if (created := _create_facts(statement)) is not None:
+        if not created.temporary:
+            yield CreateOrgTable(
+                relation_key(created.table),
+                ORG_COLUMN in created.columns,
+                ORG_COLUMN in created.not_null,
+                any(_is_org_id_key(key) for key in created.unique_keys),
+                created.start,
+            )
+        return
+    if dropped := _dropped_tables(statement.tokens):
+        offset = statement.start + statement.tokens[0].start
+        for table in dropped:
+            yield DropOrgTable(relation_key(table), offset)
+        return
+    yield from _alter_org_events(statement.tokens, statement.start)
+
+
+def _dropped_tables(tokens: Sequence[Token]) -> tuple[TableKey, ...]:
+    if not sequence(tokens, 0, ("DROP", "TABLE")):
+        return ()
+    cursor = 4 if sequence(tokens, 2, ("IF", "EXISTS")) else 2
+    tables: list[TableKey] = []
+    while cursor < len(tokens):
+        if (parsed := identifier(tokens, cursor)) is None:
+            return ()
+        tables.append(parsed[0])
+        cursor = parsed[1]
+        if cursor >= len(tokens):
+            break
+        if tokens[cursor].text == ",":
+            cursor += 1
+            continue
+        if consume(tokens, cursor, "CASCADE") or consume(tokens, cursor, "RESTRICT"):
+            break
+        return ()
+    return tuple(tables)
+
+
+@dataclass(frozen=True, slots=True)
+class _ColumnRename:
+    old: str
+    new: str
+
+
+def _alter_org_events(tokens: Sequence[Token], base: int) -> Iterator[OrgEvent]:
+    if not tokens or (altered := table_actions(tokens)) is None:
+        return
+    table, actions = altered
+    name = relation_key(table)
+    offset = base + tokens[0].start
+    if len(actions) == 1:
+        if (renamed := _renamed_table(table, actions[0])) is not None:
+            yield RenameOrgTable(name, renamed, offset)
+            return
+        if (column_rename := _renamed_column(actions[0])) is not None:
+            if column_rename.old == ORG_COLUMN and column_rename.new != ORG_COLUMN:
+                yield DropOrgColumn(name, offset)
+            elif column_rename.new == ORG_COLUMN and column_rename.old != ORG_COLUMN:
+                yield AddOrgColumn(name, required=False, start=offset)
+            return
+    for action in actions:
+        yield from _alter_action_org_events(name, action, offset)
+
+
+def _alter_action_org_events(name: str, action: list[Token], offset: int) -> Iterator[OrgEvent]:
+    if consume(action, 0, "ADD") and len(action) > 1:
+        item = action[1:]
+        if _column_definition(item) == ORG_COLUMN:
+            yield AddOrgColumn(name, _requires_value(item), offset)
+        if any(_is_org_id_key(key) for key in _unique_keys(item)):
+            yield AddOrgKey(name, offset)
+        return
+    if (nullability := _org_nullability_change(action)) is not None:
+        yield SetOrgNotNull(name, nullability, offset)
+        return
+    if _drops_org_column(action):
+        yield DropOrgColumn(name, offset)
+
+
+def _renamed_table(table: TableKey, action: Sequence[Token]) -> str | None:
+    if sequence(action, 0, ("RENAME", "TO")):
+        parsed = identifier(action, 2)
+        if parsed is not None and len(parsed[0]) == 1 and parsed[1] == len(action):
+            return relation_key((*table[:-1], *parsed[0]))
+    if sequence(action, 0, ("SET", "SCHEMA")):
+        parsed = identifier(action, 2)
+        if parsed is not None and len(parsed[0]) == 1 and parsed[1] == len(action):
+            return f"{parsed[0][0]}.{relation_name(table)}"
+    return None
+
+
+def _renamed_column(action: Sequence[Token]) -> _ColumnRename | None:
+    if not consume(action, 0, "RENAME"):
+        return None
+    cursor = 2 if consume(action, 1, "COLUMN") else 1
+    if (old := identifier(action, cursor)) is None or len(old[0]) != 1 or not consume(action, old[1], "TO"):
+        return None
+    new = identifier(action, old[1] + 1)
+    if new is not None and len(new[0]) == 1 and new[1] == len(action):
+        return _ColumnRename(old[0][0], new[0][0])
+    return None
+
+
+def _org_nullability_change(action: Sequence[Token]) -> bool | None:
+    if not consume(action, 0, "ALTER"):
+        return None
+    cursor = 2 if consume(action, 1, "COLUMN") else 1
+    if (parsed := identifier(action, cursor)) is None or parsed[0] != (ORG_COLUMN,):
+        return None
+    if sequence(action, parsed[1], ("SET", "NOT", "NULL")):
+        return True
+    if sequence(action, parsed[1], ("DROP", "NOT", "NULL")):
+        return False
+    return None
+
+
+def _drops_org_column(action: Sequence[Token]) -> bool:
+    if not consume(action, 0, "DROP") or consume(action, 1, "CONSTRAINT"):
+        return False
+    cursor = 2 if consume(action, 1, "COLUMN") else 1
+    if sequence(action, cursor, ("IF", "EXISTS")):
+        cursor += 2
+    parsed = identifier(action, cursor)
+    return parsed is not None and parsed[0] == (ORG_COLUMN,)
+
+
+def _do_block_events(forward: str) -> Iterator[OrgEvent]:
+    spans = dollar_quoted_spans(forward)
+    if not spans:
+        return
+    uncommented = mask_sql_comments(forward)
+    for start, end in spans:
+        statement_start = uncommented.rfind(";", 0, start) + 1
+        if _DO_HEAD.search(uncommented, statement_start, start) is None:
+            continue
+        raw = forward[start:end]
+        tag_end = raw.find("$", 1) + 1
+        inner = raw[tag_end : len(raw) - tag_end]
+        masked = mask_sql_literals_and_comments(inner, mask_dollar_literals=True)
+        for inner_start, inner_end in dollar_quoted_spans(inner):
+            masked = masked[:inner_start] + _NON_NEWLINE.sub(" ", masked[inner_start:inner_end]) + masked[inner_end:]
+        if _AMBIGUOUS_BLOCK.search(masked) is not None:
+            continue
+        yield from _chunked_do_events(masked, start + tag_end)
+
+
+def _chunked_do_events(masked: str, body_offset: int) -> Iterator[OrgEvent]:
+    chunk_start = 0
+    for chunk_end in (*[match.start() for match in _SEMICOLON.finditer(mask_sql(masked))], len(masked)):
+        if tokens := tokenize(masked[chunk_start:chunk_end]):
+            yield from _do_statement_events(tokens, body_offset + chunk_start)
+        chunk_start = chunk_end + 1
+
+
+def _do_statement_events(tokens: list[Token], base: int) -> Iterator[OrgEvent]:
+    if not tokens:
+        return
+    if table_actions(tokens) is not None:
+        yield from _alter_org_events(tokens, base)
+        return
+    if embedded := embedded_alter_tokens(tokens):
+        yield from _alter_org_events(embedded, base)
+        return
+    if dropped := _dropped_tables(tokens) or _dropped_tables(_embedded_drop_tokens(tokens)):
+        offset = base + tokens[0].start
+        for table in dropped:
+            yield DropOrgTable(relation_key(table), offset)
+
+
+def _embedded_drop_tokens(tokens: Sequence[Token]) -> Sequence[Token]:
+    depth = 0
+    for index, token in enumerate(tokens):
+        if token.text == "(":
+            depth += 1
+        elif token.text == ")":
+            depth -= 1
+        elif (
+            depth == 0
+            and index >= 1
+            and sequence(tokens, index, ("DROP", "TABLE"))
+            and tokens[index - 1].text.upper() in {"BEGIN", "THEN", "ELSE", "LOOP"}
+        ):
+            return tokens[index:]
+    return ()
+
+
+@dataclass(slots=True)
+class OrgTableState:
+    declared: set[str]
+    required: set[str]
+    keyed: set[str]
+
+    def apply(self, event: OrgEvent) -> None:
+        match event:
+            case CreateOrgTable():
+                if event.declared:
+                    self.declared.add(event.table)
+                if event.required:
+                    self.required.add(event.table)
+                if event.keyed:
+                    self.keyed.add(event.table)
+            case DropOrgTable():
+                self.declared.discard(event.table)
+                self.required.discard(event.table)
+                self.keyed.discard(event.table)
+            case AddOrgColumn():
+                self.declared.add(event.table)
+                if event.required:
+                    self.required.add(event.table)
+            case SetOrgNotNull():
+                if event.required:
+                    self.declared.add(event.table)
+                    self.required.add(event.table)
+                else:
+                    self.required.discard(event.table)
+            case DropOrgColumn():
+                self.declared.discard(event.table)
+                self.required.discard(event.table)
+                self.keyed.discard(event.table)
+            case AddOrgKey():
+                self.keyed.add(event.table)
+            case RenameOrgTable():
+                for bucket in (self.declared, self.required, self.keyed):
+                    if event.table in bucket:
+                        bucket.discard(event.table)
+                        bucket.add(event.target)
+
+    def apply_preserving_names(self, event: OrgEvent) -> None:
+        match event:
+            case DropOrgTable() | DropOrgColumn():
+                return
+            case RenameOrgTable():
+                for bucket in (self.declared, self.required, self.keyed):
+                    if event.table in bucket:
+                        bucket.add(event.target)
+            case CreateOrgTable() | AddOrgColumn() | SetOrgNotNull() | AddOrgKey():
+                self.apply(event)
+
+    def snapshot(self) -> OrgTables:
+        return OrgTables(frozenset(self.declared), frozenset(self.required), frozenset(self.keyed))
 
 
 def _is_org_id_key(columns: tuple[str, ...]) -> bool:
@@ -406,11 +702,18 @@ class _FileVersion:
 
 
 @lru_cache(maxsize=4_096)
-def _file_org_tables(version: _FileVersion) -> OrgTables:
+def _file_org_events(version: _FileVersion) -> tuple[OrgEvent, ...]:
     try:
-        return org_scoped_tables(version.path.read_text(encoding="utf-8", errors="replace"))
+        source = version.path.read_text(encoding="utf-8", errors="replace")
     except OSError:
-        return OrgTables(frozenset(), frozenset(), frozenset())
+        return ()
+    if (
+        is_dump_file(source, version.path)
+        or is_generated_migration(version.path, source)
+        or not is_postgres_migration(version.path, source)
+    ):
+        return ()
+    return org_events(mask_copy_input(source))
 
 
 def natural_order(relative: str) -> tuple[str, ...]:
@@ -423,27 +726,88 @@ def migration_root(path: Path) -> Path | None:
     return next((parent for parent in path.parents if parent.name.lower() in _MIGRATION_ROOT_NAMES), None)
 
 
-def known_org_tables(path: Path, source: str) -> OrgTables:
-    tables = org_scoped_tables(source)
+@dataclass(frozen=True, slots=True)
+class _OrderedFile:
+    order: tuple[str, ...]
+    version: _FileVersion
+    resolved: Path
+    skipped: bool
+
+
+@dataclass(frozen=True, slots=True)
+class SiblingMigrations:
+    earlier_versions: tuple[_FileVersion, ...]
+    later_versions: tuple[_FileVersion, ...]
+
+    def earlier_events(self) -> Iterator[tuple[OrgEvent, ...]]:
+        for version in self.earlier_versions:
+            yield _file_org_events(version)
+
+    def later_events(self) -> Iterator[tuple[OrgEvent, ...]]:
+        for version in self.later_versions:
+            yield _file_org_events(version)
+
+
+def sibling_migrations(path: Path) -> SiblingMigrations:
     if (root := migration_root(path)) is None:
-        return tables
+        return SiblingMigrations((), ())
     try:
         current = path.resolve()
-        candidates = sorted(root.rglob("*.sql"))[:_MAX_TREE_FILES]
         position = natural_order(path.relative_to(root).as_posix())
+        candidates = sorted(root.rglob("*.sql"))[:_MAX_TREE_FILES]
     except OSError:
-        return tables
+        return SiblingMigrations((), ())
+    earlier: list[_OrderedFile] = []
+    later: list[_OrderedFile] = []
     for candidate in candidates:
-        try:
-            stat = candidate.stat()
-            if (
-                candidate.resolve() == current
-                or candidate.name.casefold().endswith(".down.sql")
-                or natural_order(candidate.relative_to(root).as_posix()) > position
-                or stat.st_size > _MAX_FILE_BYTES
-            ):
-                continue
-        except OSError, ValueError:
+        if (entry := _read_sibling_meta(candidate, root)) is None or entry.skipped or entry.resolved == current:
             continue
-        tables = tables.union(_file_org_tables(_FileVersion(candidate, stat.st_ctime_ns, stat.st_mtime_ns)))
-    return tables
+        if entry.order > position:
+            later.append(entry)
+        else:
+            earlier.append(entry)
+    earlier.sort(key=lambda item: item.order)
+    later.sort(key=lambda item: item.order)
+    return SiblingMigrations(
+        tuple(item.version for item in earlier),
+        tuple(item.version for item in later),
+    )
+
+
+def _read_sibling_meta(candidate: Path, root: Path) -> _OrderedFile | None:
+    try:
+        relative = candidate.relative_to(root)
+        resolved = candidate.resolve()
+        stat = candidate.stat()
+    except OSError, ValueError:
+        return None
+    name = candidate.name.casefold()
+    parent_parts = {part.casefold() for part in relative.parts[:-1]}
+    skipped = (
+        name == "down.sql"
+        or name.endswith(".down.sql")
+        or not _DOWN_DIRECTORIES.isdisjoint(parent_parts)
+        or not _NON_PRODUCTION.isdisjoint(parent_parts)
+        or stat.st_size > _MAX_FILE_BYTES
+    )
+    return _OrderedFile(
+        natural_order(relative.as_posix()),
+        _FileVersion(candidate, stat.st_ctime_ns, stat.st_mtime_ns),
+        resolved,
+        skipped,
+    )
+
+
+def state_from_events(file_events: Iterator[tuple[OrgEvent, ...]]) -> OrgTableState:
+    state = OrgTableState(set(), set(), set())
+    for events in file_events:
+        for event in events:
+            state.apply(event)
+    return state
+
+
+def known_org_tables(path: Path, source: str) -> OrgTables:
+    state = state_from_events(sibling_migrations(path).earlier_events())
+    for event in org_events(source):
+        state.apply_preserving_names(event)
+    return state.snapshot()

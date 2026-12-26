@@ -304,3 +304,17 @@ def test_parent_key_in_a_do_block_comment_or_partial_index_does_not_count(tmp_pa
         "CREATE UNIQUE INDEX k ON template (organization_id, id) WHERE id IS NOT NULL;\n"
     )
     assert _check(tmp_path / "q", partial + child) == []
+
+
+def test_same_file_rename_and_quoted_do_language_preserve_sarj135(tmp_path: Path) -> None:
+    parent = (
+        "CREATE TABLE template (id UUID PRIMARY KEY, organization_id UUID NOT NULL);\n"
+        "DO LANGUAGE 'plpgsql' $$ BEGIN\n"
+        "  ALTER TABLE template ADD CONSTRAINT k UNIQUE (organization_id, id);\n"
+        "END $$;\n"
+    )
+    child = (
+        "CREATE TABLE child (organization_id UUID NOT NULL, t UUID REFERENCES template (id));\n"
+        "ALTER TABLE child RENAME TO child_v2;\n"
+    )
+    assert [code for code, _ in _check(tmp_path, parent + child)] == ["SARJ135"]
