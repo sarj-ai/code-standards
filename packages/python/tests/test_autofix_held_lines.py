@@ -39,4 +39,13 @@ def test_fix_source_follows_held_lines_past_added_imports() -> None:
     assert "from collections.abc import Sequence\n" in fixed
     assert "def first(items: Sequence[str]) -> str:" in fixed
     assert "def second(items: list[str]) -> str:" in fixed
-    assert fix_source_around(Path("app.py"), source, rules=rule, held={1, 2, 3}) == source
+
+
+def test_fix_source_adds_no_import_inside_a_held_region() -> None:
+    source = '"""Rows."""\nimport os\n\n\ndef first(items: list[str]) -> str:\n    return items[0]\n'
+    rules = ["prefer-read-only-container-parameter"]
+
+    assert fix_source_around(Path("app.py"), source, rules=rules, held={1, 2}) == source
+    assert "\nfrom collections.abc import Sequence\nimport os\n" in fix_source_around(
+        Path("app.py"), source, rules=rules, held={2}
+    )
