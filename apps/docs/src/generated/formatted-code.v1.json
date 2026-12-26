@@ -4405,7 +4405,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-prevent-destroy-on-irreplaceable": {
-      "sourceSha256": "b1910f812e4ff427fd240df0e027707eee7edc27067f24f67f7849accdf1bcd0",
+      "sourceSha256": "42ef223a0f6c38215ed0f9c51a5eb3faa79e9833bc3b7f11dc4b025d40da8b5b",
       "examples": [
         {
           "expectedCount": 0,
