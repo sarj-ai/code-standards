@@ -67,6 +67,10 @@ def test_documented_examples() -> None:
             "found: list[dict[str, int]]\n    assert len(found) == 1\n    m = found[0]",
             "found: list[dict[str, int]]\n    [m] = found",
         ),
+        (
+            "found = store.predict()\n    assert len(found) == 1\n    m = found[0]",
+            "found = store.predict()\n    [m] = found",
+        ),
         ("other = {}\n    assert len(found) == 1\n    m = found[0]", "other = {}\n    [m] = found"),
         ("print('شاي')\n    assert len(found) == 1\n    m = found[0]", "print('شاي')\n    [m] = found"),
     ],

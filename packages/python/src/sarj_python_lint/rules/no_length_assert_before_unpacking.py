@@ -42,7 +42,20 @@ _COUNTED: Final = (
 )
 _NAMED: Final = _HEAD + "    first, second = found\n    assert first.score > second.score\n"
 _READ_IN_PLACE: Final = _HEAD + "    assert len(found) == 1\n    assert found[0].score == 0.5\n"
-_MAPPING_TYPES: Final = ("dict", "Dict", "Mapping", "Counter", "ChainMap")
+_MAPPING_TYPES: Final = frozenset(
+    {
+        "dict",
+        "Dict",
+        "defaultdict",
+        "DefaultDict",
+        "OrderedDict",
+        "Mapping",
+        "MutableMapping",
+        "MappingProxyType",
+        "Counter",
+        "ChainMap",
+    }
+)
 
 
 class _Length(NamedTuple):
@@ -86,7 +99,7 @@ class NoLengthAssertBeforeUnpacking(Rule):
             (
                 "The type of `x` is not resolved. A mapping whose key is `0` would be unpacked into its key, and a "
                 "class with `__getitem__` whose `__iter__` gives other values would change meaning. An `x` that the "
-                "module builds as a dictionary, `Counter` or `defaultdict`, or annotates as a mapping, is skipped."
+                "module builds as a dictionary, `Counter` or `defaultdict`, or annotates as a mapping, in the usual forms, is skipped."
             ),
             (
                 "A type checker that narrows a union of tuples by the length assertion loses that narrowing. A "
@@ -305,7 +318,7 @@ def _builds_mapping(value: ast.expr) -> bool:
 def _is_mapping_type(annotation: ast.expr) -> bool:
     match annotation:
         case ast.Name(id=name) | ast.Attribute(attr=name) | ast.Constant(value=str(name)):
-            return name.partition("[")[0].endswith(_MAPPING_TYPES)
+            return name.partition("[")[0].rpartition(".")[2] in _MAPPING_TYPES
         case ast.Subscript(value=generic):
             return _is_mapping_type(generic)
         case ast.BinOp(left=left, right=right):
