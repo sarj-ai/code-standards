@@ -534,6 +534,7 @@
       "no-terraform-comments",
       "no-terraform-data-condition",
       "no-terraform-guard-blocks",
+      "no-timeout-on-serverless-backend",
       "no-unreachable-environment-default",
       "no-unrestricted-global-internal-load-balancer",
       "no-unused-module-default",
@@ -1483,7 +1484,8 @@
       "SARJ286",
       "SARJ287",
       "SARJ288",
-      "SARJ289"
+      "SARJ289",
+      "SARJ290"
     ],
     "text": [
       "SARJ300",

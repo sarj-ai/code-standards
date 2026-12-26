@@ -47,6 +47,7 @@ from sarj_iac_lint.rules.no_template_file_data_source import NoTemplateFileDataS
 from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
 from sarj_iac_lint.rules.no_terraform_data_condition import NoTerraformDataCondition
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks
+from sarj_iac_lint.rules.no_timeout_on_serverless_backend import NoTimeoutOnServerlessBackend
 from sarj_iac_lint.rules.no_unreachable_environment_default import NoUnreachableEnvironmentDefault
 from sarj_iac_lint.rules.no_unrestricted_global_internal_load_balancer import NoUnrestrictedGlobalInternalLoadBalancer
 from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault
@@ -99,6 +100,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         RequirePubsubSubscriptionExpirationPolicy.id: RequirePubsubSubscriptionExpirationPolicy,
         RequireUniformBucketLevelAccess.id: RequireUniformBucketLevelAccess,
+        NoTimeoutOnServerlessBackend.id: NoTimeoutOnServerlessBackend,
         NoReplaceOnFile.id: NoReplaceOnFile,
         RequireKubernetesImageDigest.id: RequireKubernetesImageDigest,
         NoUnrestrictedGlobalInternalLoadBalancer.id: NoUnrestrictedGlobalInternalLoadBalancer,

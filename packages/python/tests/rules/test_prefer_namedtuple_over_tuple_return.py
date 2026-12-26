@@ -495,3 +495,149 @@ def test_public_method_sort_keys_are_scoped_to_their_receiver(usage: str) -> Non
         f"{usage}\n"
     )
     assert [item.line for item in findings] == [3]
+
+
+def test_exempts_only_the_direct_ordering_key_method(subtests: pytest.Subtests) -> None:
+    cases = [
+        "    def order(self, rows): return sorted(rows, key=self._rank)",
+        "    def order(self, rows):\n        items = []\n        items.extend(rows)\n        items.sort(key=self._rank)",
+        "    def order(self, rows: list[Row]): rows.sort(key=self._rank, reverse=True)",
+        "    def order(self, rows: 'list[Row]'): rows.sort(key=self._rank)",
+        "    from builtins import list as Rows\n    def order(self, rows: Rows[Row]): rows.sort(key=self._rank)",
+        "    def order(self, rows):\n        items: list[Row] = rows.copy()\n        items.sort(key=self._rank)",
+        "    @classmethod\n    def first(cls, rows): return min(rows, key=cls._rank)",
+        "    def last(self, /, rows): return max(rows, key=self._rank)",
+        "    def order(self, groups): return [sorted(rows, key=self._rank) for rows in groups]",
+        "    def order(self, rows):\n        def inner(): return sorted(rows, key=self._rank)\n        return inner()",
+        "def order(ordering: Ordering, rows): return sorted(rows, key=ordering._rank)",
+        "from heapq import merge as combine\nordered = combine(left, right, key=Ordering._rank)",
+        "import bisect as search\nsearch.insort_left(rows, item, key=Ordering()._rank)",
+    ]
+    for usage in cases:
+        with subtests.test(usage):
+            findings = _check(
+                "class Other:\n    def _rank(self, row: Row) -> tuple[str, int]: ...\n"
+                "class Ordering:\n    @classmethod\n    def _rank(cls, row: Row) -> tuple[str, int]: ...\n"
+                f"{usage}\n"
+            )
+            assert [item.line for item in findings] == [2]
+
+
+def test_keeps_records_when_the_ordering_call_or_receiver_is_unproven(subtests: pytest.Subtests) -> None:
+    cases = [
+        "    def use(self): return dict(key=self.rank)",
+        "    def use(self, rows, sorted): return sorted(rows, key=self.rank)",
+        "    def use(self, rows, encoder): return encoder.max(rows, key=self.rank)",
+        "    def use(self, encoder: Encoder): return encoder.sort(key=self.rank)",
+        "    rows: Queue\n    def use(self): return self.rows.sort(key=self.rank)",
+        "    def use(self, rows: list[Row]):\n        rows = Queue()\n        rows.sort(key=self.rank)",
+        "    def use(self, sink: Queue):\n        from builtins import list as Queue\n        sink.sort(key=self.rank)",
+        (
+            "    from builtins import list as Queue\n"
+            "    def use(self):\n        def emit(sink: Queue): return sink.sort(key=self.rank)"
+        ),
+        "    def use(self, rows): return sorted(rows, key=self().rank)",
+        "    def use(self, rows):\n        def inner(self: Other): return sorted(rows, key=self.rank)",
+        "    @static\n    def use(other: Other, rows): return sorted(rows, key=other.rank)",
+        "def use(Ordering: Other, rows): return sorted(rows, key=Ordering.rank)",
+        "from app import merge\nordered = merge(left, right, key=Ordering().rank)",
+    ]
+    for usage in cases:
+        with subtests.test(usage):
+            findings = _check(
+                "from builtins import staticmethod as static\n"
+                "class Ordering:\n    def rank(self, row: Row) -> tuple[str, int]: ...\n"
+                f"{usage}\n"
+            )
+            assert [item.line for item in findings] == [3]
+
+
+def test_public_subclass_list_sort_keys_keep_their_exemption(subtests: pytest.Subtests) -> None:
+    cases = [
+        "    rows: list[str]\n    def order(self): self.rows.sort(key=self.rank)",
+        "    def __init__(self, rows): self.rows: list[str] = rows.copy()\n    def order(self): self.rows.sort(key=self.rank)",
+        "    def order(self, rows):\n        items = list[str](rows)\n        items.sort(key=self.rank)",
+        "    def order(self, rows: list[str], extra):\n        rows += extra\n        rows.sort(key=self.rank)",
+        "    def order(self, rows: list[str]):\n        rows = list(rows)\n        rows.sort(key=self.rank)",
+        "    def order(self, rows):\n        items: list[str]\n        items = rows.copy()\n        items.sort(key=self.rank)",
+    ]
+    for usage in cases:
+        with subtests.test(usage):
+            assert not _check(
+                "from abc import ABC\nclass Catalog(ABC):\n"
+                "    def rank(self, text: str) -> tuple[int, str]: ...\n"
+                f"{usage}\n"
+            )
+
+
+def test_public_subclass_record_passed_as_arbitrary_keyword_remains_a_warning() -> None:
+    findings = _check(
+        "from abc import ABC\nclass Registry(ABC):\n"
+        "    def build(self, row: Row) -> tuple[str, int]: ...\n"
+        "    def install(self): return register(key=self.build)\n"
+    )
+    assert [item.severity for item in findings] == [Severity.WARNING]
+
+
+@pytest.mark.parametrize(
+    "decorator",
+    ["typing.final", "typing_extensions.override", "property", "functools.cached_property", "abstractmethod"],
+)
+def test_known_decorators_preserve_the_method_receiver(decorator: str) -> None:
+    assert not _check(
+        "import typing, typing_extensions, functools\nfrom abc import ABC, abstractmethod\nclass Ordering(ABC):\n"
+        "    rows: list[Row]\n"
+        "    def rank(self, row: Row) -> tuple[str, int]: ...\n"
+        f"    @{decorator}\n    def order(self): return sorted(self.rows, key=self.rank)\n"
+    )
+
+
+def test_key_parameter_annotation_resolves_outside_function_body() -> None:
+    findings = _check(
+        "class Ordering:\n    def rank(self, row: Row) -> tuple[str, int]: ...\n"
+        "def order(by: Ordering, rows):\n"
+        "    class Ordering:\n        def rank(self, row: Row) -> tuple[str, int]: ...\n"
+        "    return sorted(rows, key=by.rank)\n"
+    )
+    assert [item.line for item in findings] == [5]
+
+
+def test_nested_function_annotation_does_not_capture_an_enclosing_class_member() -> None:
+    findings = _check(
+        "class Ordering:\n    def rank(self, row: Row) -> int: ...\n"
+        "class Catalog:\n    class Ordering:\n        def rank(self, row: Row) -> tuple[str, int]: ...\n"
+        "    def order(self, rows):\n"
+        "        def inner(by: Ordering): return sorted(rows, key=by.rank)\n"
+        "        return inner(Ordering())\n"
+    )
+    assert [item.line for item in findings] == [5]
+
+
+def test_comparing_key_prefixes_preserves_the_ordering_exemption() -> None:
+    assert not _check(
+        "class Ordering:\n    def rank(self, row: Row) -> tuple[str, int]: ...\n"
+        "    def order(self, rows): return sorted(rows, key=self.rank)\n"
+        "    def tied(self, a, b): return self.rank(a)[:-1] == self.rank(b)[:-1]\n"
+    )
+
+
+@pytest.mark.parametrize(
+    "use",
+    [
+        "label, size = self.rank(row)",
+        "return self.rank(row)[0]",
+        "return describe(*self.rank(row))",
+        "by = Catalog()\n        return by.rank(row)[0]",
+        "by: Catalog = Catalog()\n        label, size = by.rank(row)",
+        "match self.rank(row):\n            case (label, size): return label",
+    ],
+)
+def test_direct_positional_reads_keep_the_record_finding_for_that_method_only(use: str) -> None:
+    findings = _check(
+        "class Catalog:\n    def rank(self, row: Row) -> tuple[str, int]: ...\n"
+        "    def order(self, rows): return sorted(rows, key=self.rank)\n"
+        f"    def describe(self, row):\n        {use}\n"
+        "class Ordering:\n    def rank(self, row: Row) -> tuple[str, int]: ...\n"
+        "    def order(self, rows): return sorted(rows, key=self.rank)\n"
+    )
+    assert [item.line for item in findings] == [2]
