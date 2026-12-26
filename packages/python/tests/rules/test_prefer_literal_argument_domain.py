@@ -137,6 +137,8 @@ def test_skips_open_or_inconsistent_segmented_values(tmp_path: Path, parameter: 
         "callback = _emit",
         "__all__ = ['_emit']",
         "register('app.channel._emit')",
+        "register('app.channel: _emit')",
+        "register('app.channel:_emit [events]')",
         "import pkgutil\ndef extension(name):\n    return pkgutil.resolve_name('app.handoff:_emit')(name)",
         "def extension(name):\n    from app.handoff import _emit as dispatch\n    return dispatch(name)",
         "def unrelated(_emit):\n    _emit('channel.closed')",

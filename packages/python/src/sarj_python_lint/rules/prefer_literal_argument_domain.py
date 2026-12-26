@@ -32,6 +32,7 @@ type _Function = ast.FunctionDef | ast.AsyncFunctionDef
 type _Domain = frozenset[str | None] | None
 
 _TOKEN: Final = re.compile(r"[a-z][a-z0-9_]{0,40}")
+_REFERENCE_WORD: Final = re.compile(r"\w+")
 _KIND_SEPARATOR: Final = re.compile(r"[.-]")
 _OPEN_PARAMETER: Final = re.compile(
     r"(^|_)(attr|attribute|builtin|code|description|env|event|field|key|label|lang|language|locale|log|member|message|"
@@ -583,7 +584,7 @@ def _referenced_by_name(function: _Function, context: PythonFileContext) -> bool
         any(alias.name == function.name for alias in context.nodes(ast.alias))
         or any(function.name in pattern.kwd_attrs for pattern in context.nodes(ast.MatchClass))
         or any(
-            isinstance(node.value, str) and function.name in node.value.replace(":", ".").split(".")
+            isinstance(node.value, str) and function.name in _REFERENCE_WORD.findall(node.value)
             for node in context.nodes(ast.Constant)
         )
     )
