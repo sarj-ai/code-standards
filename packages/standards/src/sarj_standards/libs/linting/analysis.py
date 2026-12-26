@@ -36,7 +36,7 @@ from sarj_standards.libs.diagnostics import (
 )
 from sarj_standards.libs.diagnostics.failure import failure_text
 from sarj_standards.libs.filesystem import contained_path as _contained_path
-from sarj_standards.libs.rules import RuleEngine, RuleSelection
+from sarj_standards.libs.rules import RuleEngine, RuleId, RuleSelection
 
 from .process import raise_if_cancelled
 from .read_tracking import tracked_reads
@@ -336,6 +336,7 @@ def analyze(
     use_guard_contracts: bool = True,
     module_summaries: bool = False,
     revision: Mapping[Path, bytes] | None = None,
+    python_rules: frozenset[RuleId] | None = None,
 ) -> AnalysisReport:
     root = root.resolve()
     try:
@@ -368,6 +369,7 @@ def analyze(
                 sources=sources,
                 python_baseline=python_baseline,
                 rule_ids=_selected_ids(rule_selection, RuleEngine.PYTHON),
+                only_python_rules=python_rules,
                 python_jobs=python_jobs,
                 use_cache=revision is None,
             ),
@@ -571,8 +573,9 @@ def _native_report(
     policy: Policy | None = None,
     staged: bool = False,
     use_cache: bool = True,
+    only_python_rules: frozenset[RuleId] | None = None,
 ) -> ToolReport | None:
-    if not files or rule_ids == frozenset():
+    if not files or frozenset() in {rule_ids, only_python_rules}:
         return None
     raise_if_cancelled(None)
 
@@ -590,6 +593,7 @@ def _native_report(
             module_summaries=module_summaries,
             policy=policy,
             staged=staged,
+            only_python_rules=only_python_rules,
         )
 
     try:
@@ -632,6 +636,7 @@ def _run_native(
     module_summaries: bool = False,
     policy: Policy | None = None,
     staged: bool = False,
+    only_python_rules: frozenset[RuleId] | None = None,
 ) -> ToolReport:
     started = time.monotonic()
     analyzer, registry = _load_native(package)
@@ -659,6 +664,7 @@ def _run_native(
             root=root,
             jobs=python_jobs if len(paths) >= _PARALLEL_PYTHON_FILES else 1,
             sources=sources,
+            only=only_python_rules,
         )
     elif package == "sarj_iac_lint":
         from sarj_iac_lint.__main__ import analyze as analyze_iac  # ruff: ignore[import-outside-top-level] -- selected IaC engine only.

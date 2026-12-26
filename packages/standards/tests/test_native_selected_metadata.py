@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     import pytest
-    from sarj_rule_contracts import SourceCatalog
+    from sarj_rule_contracts import RuleId, SourceCatalog
 
 
 def test_selected_python_analysis_imports_only_its_rule_implementation(tmp_path: Path) -> None:
@@ -57,8 +57,9 @@ def test_selected_metadata_preserves_global_diagnostic_fallback(
         root: Path | None = None,
         jobs: int = 1,
         sources: SourceCatalog | None = None,
+        only: frozenset[RuleId] | None = None,
     ) -> list[PythonDiagnostic]:
-        findings = original(rule_ids, paths, baseline=baseline, root=root, jobs=jobs, sources=sources)
+        findings = original(rule_ids, paths, baseline=baseline, root=root, jobs=jobs, sources=sources, only=only)
         return [*findings, PythonDiagnostic(path, 1, 1, "native-global", "Global analyzer diagnostic")]
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- add an engine-wide diagnostic after real analysis; preserve actual source capture and selected findings.

@@ -2,22 +2,18 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
-from concurrent.futures import Future, ThreadPoolExecutor
-from contextlib import suppress
+from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import partial
-import multiprocessing
 import os
 from pathlib import Path
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- latest updates execute a fixed uvx argv.
 import sys
-import threading
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, Literal, Protocol, Self, TypeGuard, override
-import weakref
+from typing import TYPE_CHECKING, Final, Literal, Protocol, TypeGuard, override
 
 from ._meta import __version__ as __version__
 from .libs.adoption import launcher
@@ -87,9 +83,6 @@ from .libs.typed_containers import is_object_list, is_object_mapping
 
 
 if TYPE_CHECKING:
-    from multiprocessing.connection import Connection
-    from multiprocessing.process import BaseProcess
-
     from .libs.adoption.manifest import Manifest, Profile
     from .libs.linting.embedded_sql import EmbeddedSQLPass
     from .libs.linting.runner import GroupedPaths
@@ -106,7 +99,8 @@ type _AnalysisFailureKind = Literal[
 _INVALID_EXIT = 2
 _INTERRUPTED_EXIT = 130
 _NO_UPSTREAM_RULES = UpstreamRules()
-_REVISION_ANALYZERS = frozenset({"sarj-python-lint", "sarj-sql-lint", "sarj-iac-lint", "sarj-text-lint"})
+_PYTHON_ANALYZER: Final = "sarj-python-lint"
+_REVISION_ANALYZERS = frozenset({_PYTHON_ANALYZER, "sarj-sql-lint", "sarj-iac-lint", "sarj-text-lint"})
 _EXTERNAL_ENGINE_CAPABILITIES: Mapping[RuleEngine, str] = MappingProxyType(
     {RuleEngine.OXLINT: "typescript", RuleEngine.CHECKOV: "checkov", RuleEngine.ZIZMOR: "zizmor"}
 )
@@ -452,7 +446,7 @@ class Standards:
             prepared = _prepared_reports(self.root, adopted, prepared_devops, prepared_targets, trust=normalized_trust)
             return (*native.tools, *prepared)
 
-        base_analysis = _BaseAnalysis.start(
+        base_analysis = _BaseAnalysis(
             self.root,
             partial(
                 _analyze_revision,
@@ -462,10 +456,7 @@ class Standards:
                 use_guard_contracts=normalized_mode in _POLICY_OR_OBSERVE_MODES,
                 module_summaries=adopted is not None and adopted.terraform_module_summaries,
             ),
-            selected_groups.python,
             staged=staged,
-            parallel=jobs > 1,
-            baselined=bool(baseline_budget.counts),
         )
 
         coverage = _selection_coverage(
@@ -1096,13 +1087,15 @@ def _with_shell_format_severity(
     return report_from_tools(report.root, tools, coverage=report.coverage)
 
 
-class _RevisionAnalysis(Protocol):
-    def __call__(self, paths: Sequence[str], /, *, revision: Mapping[Path, bytes]) -> AnalysisReport: ...
-
-
 class _TreeAnalysis(Protocol):
     def __call__(
-        self, paths: Sequence[str], /, *, revision: Mapping[Path, bytes], root: Path = ...
+        self,
+        paths: Sequence[str],
+        /,
+        *,
+        revision: Mapping[Path, bytes],
+        python_rules: frozenset[RuleId],
+        root: Path = ...,
     ) -> AnalysisReport: ...
 
 
@@ -1116,6 +1109,7 @@ def _analyze_revision(
     use_guard_contracts: bool,
     module_summaries: bool,
     revision: Mapping[Path, bytes],
+    python_rules: frozenset[RuleId],
 ) -> AnalysisReport:
     return analyze_paths(
         paths,
@@ -1125,72 +1119,8 @@ def _analyze_revision(
         use_guard_contracts=use_guard_contracts,
         module_summaries=module_summaries,
         revision=revision,
+        python_rules=python_rules,
     )
-
-
-def _revision_report(analysis: _RevisionAnalysis, root: Path, blobs: Mapping[str, bytes]) -> AnalysisReport:
-    return analysis(sorted(blobs), revision={(root / path).resolve(): raw for path, raw in blobs.items()})
-
-
-_KILLED_FIRST: Final = "1000"
-
-
-def _send_revision_report(
-    sender: Connection, analysis: _RevisionAnalysis, root: Path, blobs: Mapping[str, bytes]
-) -> None:
-    _offer_memory_first(Path("/proc/self/oom_score_adj"))
-    sender.send(_revision_report(analysis, root, blobs))
-
-
-def _offer_memory_first(score: Path) -> None:
-    with suppress(OSError):
-        score.write_text(_KILLED_FIRST, encoding="ascii")
-
-
-def _drain(receiver: Connection, received: Future[object]) -> None:
-    receive: Callable[[], object] = receiver.recv
-    try:
-        received.set_result(receive())
-    except BaseException as exc:  # ruff: ignore[catch-exception-or-base-exception] -- take() re-raises every receive failure, as an inline recv would.
-        received.set_exception(exc)
-    finally:
-        receiver.close()
-
-
-@dataclass(frozen=True, slots=True, weakref_slot=True)
-class _Speculation:
-    blobs: Mapping[str, bytes]
-    process: BaseProcess
-    receive: Callable[[], object]
-
-    @classmethod
-    def start(cls, root: Path, analysis: _RevisionAnalysis, blobs: Mapping[str, bytes]) -> Self:
-        context = multiprocessing.get_context("spawn")
-        receiver, sender = context.Pipe(duplex=False)
-        process = context.Process(target=_send_revision_report, args=(sender, analysis, root, blobs), daemon=True)
-        process.start()
-        sender.close()
-        received: Future[object] = Future()
-        speculation = cls(blobs, process, received.result)
-        weakref.finalize(speculation, process.terminate)
-        threading.Thread(target=_drain, args=(receiver, received), daemon=True).start()
-        return speculation
-
-    def take(self, blobs: Mapping[str, bytes]) -> AnalysisReport | None:
-        try:
-            report = self.receive() if blobs == self.blobs else None
-        except EOFError, OSError:
-            return None
-        finally:
-            self.process.terminate()
-        return report if isinstance(report, AnalysisReport) else None
-
-
-def _differs(path: Path, base: bytes) -> bool:
-    try:
-        return path.read_bytes() != base
-    except OSError:
-        return True
 
 
 @dataclass(frozen=True, slots=True)
@@ -1198,36 +1128,15 @@ class _BaseAnalysis:
     root: Path
     analysis: _TreeAnalysis
     staged: bool
-    speculation: _Speculation | None
 
-    @classmethod
-    def start(
-        cls,
-        root: Path,
-        analysis: _TreeAnalysis,
-        python_files: Sequence[str],
-        *,
-        staged: bool,
-        parallel: bool,
-        baselined: bool,
-    ) -> Self:
-        if staged or not parallel or not baselined:
-            return cls(root, analysis, staged, None)
-        relative = (Path(path).relative_to(root) for path in python_files)
-        sources = sorted(path.as_posix() for path in relative if "tests" not in path.parts)
-        blobs = diagnostic_baseline.base_sources(root, sources, staged=False)
-        changed_selection = all(_differs(root / path, raw) for path, raw in blobs.items())
-        speculation = _Speculation.start(root, analysis, blobs) if blobs and changed_selection else None
-        return cls(root, analysis, staged, speculation)
-
-    def report(self, files: frozenset[str]) -> AnalysisReport | None:
+    def report(self, files: frozenset[str], python_rules: frozenset[RuleId]) -> AnalysisReport | None:
         blobs = diagnostic_baseline.base_sources(self.root, sorted(files), staged=self.staged)
         if not blobs:
             return None
-        speculated = self.speculation.take(blobs) if self.speculation is not None else None
-        return speculated if speculated is not None else _revision_report(self.analysis, self.root, blobs)
+        revision = {(self.root / path).resolve(): raw for path, raw in blobs.items()}
+        return self.analysis(sorted(blobs), revision=revision, python_rules=python_rules)
 
-    def report_with_base_imports(self, files: frozenset[str]) -> AnalysisReport | None:
+    def report_with_base_imports(self, files: frozenset[str], python_rules: frozenset[RuleId]) -> AnalysisReport | None:
         if self.staged:
             return None
         from .libs.diagnostics.base_tree import (  # ruff: ignore[import-outside-top-level] -- only an error the base seems to have needs the whole base.
@@ -1236,7 +1145,7 @@ class _BaseAnalysis:
 
         try:
             with base_tree(self.root) as tree:
-                report = self.analysis(sorted(files), root=tree, revision={})
+                report = self.analysis(sorted(files), root=tree, revision={}, python_rules=python_rules)
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             problem = str(error)
         else:
@@ -1251,18 +1160,20 @@ class _BaseAnalysis:
 
 
 class _BaseReports(Protocol):
-    def report(self, files: frozenset[str]) -> AnalysisReport | None: ...
+    def report(self, files: frozenset[str], python_rules: frozenset[RuleId]) -> AnalysisReport | None: ...
 
-    def report_with_base_imports(self, files: frozenset[str]) -> AnalysisReport | None: ...
+    def report_with_base_imports(
+        self, files: frozenset[str], python_rules: frozenset[RuleId]
+    ) -> AnalysisReport | None: ...
 
 
 class _NoBaseReports(_BaseReports):
     @override
-    def report(self, files: frozenset[str]) -> AnalysisReport | None:
+    def report(self, files: frozenset[str], python_rules: frozenset[RuleId]) -> AnalysisReport | None:
         return None
 
     @override
-    def report_with_base_imports(self, files: frozenset[str]) -> AnalysisReport | None:
+    def report_with_base_imports(self, files: frozenset[str], python_rules: frozenset[RuleId]) -> AnalysisReport | None:
         return None
 
 
@@ -1361,15 +1272,29 @@ def _base_findings(
     def unaccepted(findings: Counter[tuple[str, str]]) -> Iterator[tuple[str, str]]:
         return (key for key, count in findings.items() if count > counts.get(key[1], 0))
 
-    paths = frozenset(path for path, _ in unaccepted(_native_findings(report, is_untouched)))
-    found = _complete_findings(base_analysis.report(paths), paths) if paths else Counter[tuple[str, str]]()
+    compared = frozenset(unaccepted(_native_findings(report, is_untouched)))
+    paths = frozenset(path for path, _ in compared)
+    python_rules = _python_rules_of(report, compared)
+    found = (
+        _complete_findings(base_analysis.report(paths, python_rules), paths) if paths else Counter[tuple[str, str]]()
+    )
     errors = _native_findings(report, lambda item: item.severity is Severity.ERROR and is_untouched(item))
     if excused := frozenset(key[0] for key in unaccepted(errors) if found[key]):
-        with_base_imports = base_analysis.report_with_base_imports(excused)
+        with_base_imports = base_analysis.report_with_base_imports(excused, python_rules)
         if with_base_imports is not None:
             kept = Counter({key: count for key, count in found.items() if key[0] not in excused})
             found = kept + (found & _complete_findings(with_base_imports, excused))
     return Counter({fingerprint: count for (_, fingerprint), count in found.items()})
+
+
+def _python_rules_of(report: AnalysisReport, findings: frozenset[tuple[str, str]]) -> frozenset[RuleId]:
+    return frozenset(
+        RuleId(item.rule_id)
+        for tool in report.tools
+        if tool.name == _PYTHON_ANALYZER
+        for item in tool.diagnostics
+        if item.rule_id is not None and (item.location.path, item.fingerprint) in findings
+    )
 
 
 def _complete_findings(report: AnalysisReport | None, paths: frozenset[str]) -> Counter[tuple[str, str]]:
