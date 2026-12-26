@@ -45,6 +45,8 @@ def test_documented_examples() -> None:
         ("all(n == 1 for _, n in rows.items())", "{n for _, n in rows.items()} == {1}"),
         ("all(r.ok is True for r in rows if r.a if r.b)", "{r.ok for r in rows if r.a if r.b} == {True}"),
         ("all(len(\n        row\n    ) == 1 for row in rows)", "{len(row) for row in rows} == {1}"),
+        ("all(row.state == store for row in rows)", "{row.state for row in rows} == {store}"),
+        ("all((a, b) == (1, 2) for (a, b) in rows)", "{(a, b) for (a, b) in rows} == {(1, 2)}"),
         ("all(row.code == -9 for row in rows)", "{row.code for row in rows} == {-9}"),
         ("all(row.state == 'شاي' for row in rows), rows", "{row.state for row in rows} == {'شاي'}, rows"),
     ],
@@ -68,6 +70,11 @@ def test_compares_the_set_of_values(tmp_path: Path, before: str, after: str) -> 
         "all(row.state == (1, ['paid']) for row in rows)",
         "all(row.state == read(store) for row in rows)",
         "all(row.total == pytest.approx(1.5) for row in rows)",
+        "all(row.total == mock.ANY for row in rows)",
+        "all(row.total == ANY for row in rows)",
+        "all(sorted(row.tags) == store for row in rows)",
+        "all([*row] == store for row in rows)",
+        "all((lambda: row) == store for row in rows)",
         "all(row.store is store for row in rows)",
         "all(row.store is store.current for row in rows)",
         "all(row.store is (store, 1) for row in rows)",
@@ -118,6 +125,19 @@ def test_reports_without_an_edit(tmp_path: Path, check: str) -> None:
         "[*others] = rows",
         "others = rows",
         "largest = max(store)",
+        "names = [row.id for row in rows]",
+        "rows = store.load(1, 2)",
+        "rows = NAMES.missing()",
+        "rows = range(3, store.size)",
+        "rows = store.rows * 2",
+        "assert store\n    rows = store['x']",
+        "assert store.rows\n    rows = store.rows['x']",
+        "first = rows['a']",
+        "rows[0] = 1",
+        "first = next(iter(store))",
+        "def keep(row):\n        rows.append(row)",
+        "on_row(lambda row: rows.append(row))",
+        "store.append(rows)",
     ],
 )
 def test_reports_what_proves_no_elements(tmp_path: Path, setup: str) -> None:
@@ -132,6 +152,21 @@ def test_reports_what_proves_no_elements(tmp_path: Path, setup: str) -> None:
         "assert rows",
         "assert len(rows) == 2",
         "assert store and rows",
+        "assert rows or store",
+        "names = [row.id for row in rows]\n    assert names == [1, 2]",
+        "names = [row.id for row in rows]\n    known = set(names)\n    assert known == {1, 2}",
+        "size = len(rows)\n    assert size == 2",
+        "first, last = [row for row in rows if row.id]",
+        "first = next(row for row in rows if row.id == 1)",
+        "largest = max(row.id for row in rows)",
+        "self.assertEqual(len(rows), 2)",
+        "rows = []\n    rows.append(1)",
+        "rows = []\n    for number in range(3):\n        rows.append(number)",
+        "rows = [1] * 3",
+        "rows = [store.run() for _ in range(REPEATS)]",
+        "rows = frozenset(reversed((1, 2)))",
+        "rows = iter(set((1, 2)))",
+        "rows = dict({'a': 1}).copy().keys()",
         "assert rows[0].id == 1",
         "assert [row.id for row in rows] == [1, 2]",
         "first = rows[0]",
@@ -186,8 +221,8 @@ def test_ignores_items_that_exist(tmp_path: Path, setup: str) -> None:
         "all(store.a == 1 for row in rows)",
         "all(row.a == 1 for group in rows for row in group)",
         "all([row.a == 1 for row in rows])",
-        "any(row.a == 1 for row in rows)",
-        "store.all(row.a == 1 for row in rows)",
+        "any(row.a == 1 for row in rows if all(row.b))",
+        "store.all(row.a == 1 for row in rows if row.b)",
         "not all(row.a == 1 for row in rows)",
         "all(row.a == 1 for row in rows) is store.paid",
         "{row.a for row in rows} <= {1}",
@@ -247,3 +282,20 @@ def test_ignores_other_modules(tmp_path: Path, filename: str) -> None:
     source = f"{_HEAD}    assert all(row.a == 1 for row in rows)\n"
 
     assert _analyze(tmp_path, source, filename=filename) == []
+
+
+def test_ignores_a_parametrized_class(tmp_path: Path) -> None:
+    source = """\
+@pytest.mark.parametrize("rows", [[], [1]])
+class TestOrders:
+    def test_orders(self, rows):
+        assert all(row == 1 for row in rows)
+"""
+
+    assert _analyze(tmp_path, source) == []
+
+
+def test_ignores_generated_modules(tmp_path: Path) -> None:
+    source = f"# @generated\n{_HEAD}    assert all(row.a == 1 for row in rows)\n"
+
+    assert _analyze(tmp_path, source) == []
