@@ -532,7 +532,7 @@ def test_shared_formatting_preserves_wire_keys_and_native_naming_enforcement(tmp
         )
         assert result.returncode in {0, 1}, result.stderr
         report = _NamingReport.model_validate_json(result.stdout)
-        assert all(item.code == "@sarj(require-camelcase-properties)" for item in report.diagnostics), report
+        assert {item.code for item in report.diagnostics} == {"@sarj(require-camelcase-properties)"}, report
         return report.diagnostics
 
     def emitted_payload() -> str:

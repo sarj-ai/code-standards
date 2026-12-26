@@ -1,0 +1,392 @@
+import ast
+from collections import defaultdict
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Final, NamedTuple, final, override
+
+from sarj_python_lint._fixes import python_source_hash
+from sarj_python_lint.rule_base import (
+    AutofixPolicy,
+    Diagnostic,
+    ExampleOutcome,
+    Fix,
+    Rule,
+    RuleCategory,
+    RuleDocumentation,
+    RuleExample,
+    Severity,
+    TextEdit,
+)
+from sarj_python_lint.rules._ast_index import children, walk as walk_ast
+from sarj_python_lint.rules._comments import comment_line_numbers
+from sarj_python_lint.rules._one_line import on_one_line
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from sarj_python_lint._file_context import PythonFileContext
+
+
+type _Function = ast.FunctionDef | ast.AsyncFunctionDef
+
+_PATH: Final = "tests/test_orders.py"
+_HEAD: Final = """\
+from app.orders import cancel_all
+
+
+def test_cancel_all_cancels_every_order(orders) -> None:
+    cancelled = cancel_all(orders)
+"""
+_EVERY: Final = _HEAD + '    assert all(order.status == "cancelled" for order in cancelled)\n'
+_VALUES: Final = _HEAD + '    assert {order.status for order in cancelled} == {"cancelled"}\n'
+_COUNTED: Final = (
+    _HEAD + '    assert len(cancelled) == 2\n    assert all(order.status == "cancelled" for order in cancelled)\n'
+)
+_SAME_ELEMENTS: Final = frozenset(
+    {"dict", "enumerate", "frozenset", "iter", "list", "reversed", "set", "sorted", "tuple"}
+)
+_VIEWS: Final = frozenset({"copy", "items", "keys", "values"})
+
+
+class _Claim(NamedTuple):
+    check: ast.Assert
+    generator: ast.GeneratorExp
+    operator: ast.cmpop
+    value: ast.expr
+    expected: ast.expr
+
+
+@final
+class NoAssertAllOfPossiblyEmpty(Rule):
+    id = "no-assert-all-of-possibly-empty"
+    code = "SARJ817"
+    documentation = RuleDocumentation(
+        default_level=Severity.WARNING,
+        summary="Compare the set of values in a test instead of asserting `all(...)` on what may be empty.",
+        rationale=(
+            '`assert all(order.status == "cancelled" for order in cancelled)` passes when `cancelled` is empty, so '
+            "the test stays green when the code under test returns nothing. "
+            '`assert {order.status for order in cancelled} == {"cancelled"}` is as short, fails for an empty result '
+            "and shows the wrong values when it fails."
+        ),
+        remediation=(
+            "Compare the set of values with the one expected value, or write `<=` instead of `==` when an empty "
+            "result is right too. When the values are not hashable, compare the whole list."
+        ),
+        category=RuleCategory.TESTING,
+        autofix=AutofixPolicy.SUGGESTION,
+        limitations=(
+            (
+                "Reports `assert all(value == expected for item in items)`, also with `is`, in a test function of "
+                "a `test_*.py` module when exactly one side reads the loop variable. Other conditions (`!=`, `in`, "
+                "`isinstance`, truthiness), several `for` clauses and `for` statements are not reported."
+            ),
+            (
+                "Stays silent when the function shows that `items` has elements: another assertion that reads it, "
+                "`items[0]`, an unpacking, `min`, `max` or `next`, a non-empty literal, a comprehension over one, an "
+                "UPPER_CASE or CapWords name, or an `if` that reads it. What that other assertion proves is "
+                "not judged, except that `is not None`, `isinstance`, `not in`, `not items` and another `all(...)` "
+                "prove nothing. With an `if` clause nothing counts as proof, because the filter can drop every element."
+            ),
+            (
+                "Elements that a fixture or a helper always provides are not recognised; the set comparison is still "
+                "the stronger check there. Assertions in helpers and fixtures, and in tests with a `parametrize` or "
+                "`given` decorator, are not read, because an empty result can be right for some of the inputs."
+            ),
+            (
+                "The edit is a suggestion: the values may not be hashable, and a test that was empty all along fails "
+                "after it. It is withheld next to comments, for an expected value that is not a constant, name, "
+                "attribute, `str(...)` or tuple of these, and for `is` with anything but a constant or an UPPER_CASE member."
+            ),
+        ),
+        examples={
+            "possibly-empty": RuleExample(
+                title="An empty result passes",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _EVERY},
+                focus_path=_PATH,
+                expected_count=1,
+                public=True,
+            ),
+            "set-of-values": RuleExample(
+                title="The set of values is compared",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={_PATH: _VALUES},
+                focus_path=_PATH,
+                expected_count=0,
+                public=True,
+            ),
+            "counted-first": RuleExample(
+                title="The number of elements is asserted",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={_PATH: _COUNTED},
+                focus_path=_PATH,
+                expected_count=0,
+                public=False,
+            ),
+        },
+    )
+    description = documentation.summary
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        if (
+            context.tree is None
+            or context.generated
+            or "all" not in context.symbol_source
+            or not context.path.stem.startswith("test_")
+        ):
+            return []
+        found = list(_unproven_claims(context.tree))
+        if not found:
+            return []
+        comments = comment_line_numbers(context.source)
+        return [self._diagnostic(context, claim, comments) for claim in found]
+
+    def _diagnostic(self, context: PythonFileContext, claim: _Claim, comments: frozenset[int]) -> Diagnostic:
+        test = claim.check.test
+        end = test.end_lineno or test.lineno
+        replacement = _replacement(claim, context.source)
+        items = ast.unparse(claim.generator.generators[0].iter)
+        return Diagnostic(
+            path=context.path,
+            line=claim.check.lineno,
+            col=claim.check.col_offset + 1,
+            code=self.code,
+            message=(
+                f"`all(...)` also passes when nothing in `{items}` is checked; "
+                + ("assert the elements or their number" if replacement is None else f"write `assert {replacement}`")
+            ),
+            severity=Severity.WARNING,
+            fixes=(
+                ()
+                if replacement is None or not comments.isdisjoint(range(test.lineno, end + 1))
+                else (
+                    Fix(
+                        "Compare the set of values",
+                        AutofixPolicy.SUGGESTION,
+                        python_source_hash(context.source),
+                        (TextEdit(test.lineno, test.col_offset + 1, end, (test.end_col_offset or 0) + 1, replacement),),
+                    ),
+                )
+            ),
+        )
+
+
+def _unproven_claims(tree: ast.Module) -> Iterator[_Claim]:
+    for function in _test_functions(tree):
+        claims = () if _runs_for_many_inputs(function) else tuple(_claims(function))
+        if claims:
+            evidence = _Evidence(function)
+            yield from (claim for claim in claims if not evidence.proves_elements(claim.generator.generators[0]))
+
+
+def _test_functions(node: ast.AST) -> Iterator[_Function]:
+    for child in children(node):
+        match child:
+            case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name) if name.startswith("test"):
+                yield child
+            case ast.ClassDef():
+                yield from _test_functions(child)
+            case _:
+                pass
+
+
+def _claims(function: _Function) -> Iterator[_Claim]:
+    for node in walk_ast(function):
+        match node:
+            case ast.Assert(
+                test=ast.Call(
+                    func=ast.Name(id="all"),
+                    args=[
+                        ast.GeneratorExp(
+                            elt=ast.Compare(left=left, ops=[ast.Eq() | ast.Is() as operator], comparators=[right]),
+                            generators=[clause],
+                        ) as generator
+                    ],
+                    keywords=[],
+                )
+            ):
+                items = _names(clause.target)
+                varies = (not items.isdisjoint(_names(left)), not items.isdisjoint(_names(right)))
+                if varies == (True, False):
+                    yield _Claim(node, generator, operator, left, right)
+                elif varies == (False, True):
+                    yield _Claim(node, generator, operator, right, left)
+            case _:
+                pass
+
+
+def _names(expression: ast.expr) -> frozenset[str]:
+    return frozenset(node.id for node in walk_ast(expression) if isinstance(node, ast.Name))
+
+
+@final
+class _Evidence:
+    def __init__(self, function: _Function) -> None:
+        self._read = frozenset(_read_expressions(function))
+        self._values: defaultdict[str, list[ast.expr]] = defaultdict(list)
+        for node in walk_ast(function):
+            match node:
+                case (
+                    ast.Assign(targets=[ast.Name(id=name)], value=value)
+                    | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
+                    | ast.NamedExpr(target=ast.Name(id=name), value=value)
+                ):
+                    self._values[name].append(value)
+                case _:
+                    pass
+
+    def proves_elements(self, clause: ast.comprehension) -> bool:
+        return not clause.ifs and self._has_elements(clause.iter, frozenset())
+
+    def _has_elements(self, items: ast.expr, seen: frozenset[str]) -> bool:
+        if ast.dump(items) in self._read:
+            return True
+        match items:
+            case ast.Name(id=name):
+                return self._name_has_elements(name, seen)
+            case ast.Attribute(attr=name):
+                return _is_constant_or_class(name)
+            case ast.Constant(value=str(text)):
+                return bool(text)
+            case ast.Tuple(elts=elements) | ast.List(elts=elements) | ast.Set(elts=elements):
+                return self._any_element(elements, seen)
+            case ast.Dict(keys=keys):
+                return any(key is not None for key in keys)
+            case (
+                ast.ListComp(generators=clauses)
+                | ast.SetComp(generators=clauses)
+                | ast.GeneratorExp(generators=clauses)
+                | ast.DictComp(generators=clauses)
+            ):
+                return all(not clause.ifs and self._has_elements(clause.iter, seen) for clause in clauses)
+            case ast.Subscript(value=value, slice=ast.Slice()):
+                return ast.dump(value) in self._read
+            case ast.Await(value=value):
+                return self._has_elements(value, seen)
+            case ast.Call():
+                return self._call_has_elements(items, seen)
+            case _:
+                return False
+
+    def _name_has_elements(self, name: str, seen: frozenset[str]) -> bool:
+        if _is_constant_or_class(name):
+            return True
+        match self._values.get(name):
+            case [value] if name not in seen:
+                return self._has_elements(value, seen | {name})
+            case _:
+                return False
+
+    def _call_has_elements(self, call: ast.Call, seen: frozenset[str]) -> bool:
+        match call:
+            case ast.Call(func=ast.Name(id="range"), args=arguments):
+                return all(isinstance(argument, ast.Constant) for argument in arguments)
+            case ast.Call(func=ast.Name(id="zip"), args=[_, *_] as arguments):
+                return all(self._has_elements(argument, seen) for argument in arguments)
+            case ast.Call(func=ast.Name(id=name), args=[argument, *_]) if name in _SAME_ELEMENTS:
+                return self._has_elements(argument, seen)
+            case ast.Call(func=ast.Attribute(value=value, attr=name), args=[]) if name in _VIEWS:
+                return self._has_elements(value, seen)
+            case ast.Call(func=ast.Name(id="gather") | ast.Attribute(attr="gather"), args=arguments):
+                return self._any_element(arguments, seen)
+            case _:
+                return False
+
+    def _any_element(self, elements: Sequence[ast.expr], seen: frozenset[str]) -> bool:
+        return any(
+            not isinstance(element, ast.Starred) or self._has_elements(element.value, seen) for element in elements
+        )
+
+
+def _is_constant_or_class(name: str) -> bool:
+    return name.lstrip("_")[:1].isupper()
+
+
+def _read_expressions(function: _Function) -> Iterator[str]:
+    for node in walk_ast(function):
+        match node:
+            case ast.Assert(test=test):
+                yield from _parts(*_telling_conditions(test))
+            case ast.If(test=test) | ast.IfExp(test=test):
+                yield from _parts(test)
+            case ast.expr() | ast.Assign() if (value := _element_source(node)) is not None:
+                yield ast.dump(value)
+            case _:
+                pass
+
+
+def _parts(*conditions: ast.expr) -> Iterator[str]:
+    for condition in conditions:
+        yield from (ast.dump(part) for part in walk_ast(condition) if isinstance(part, ast.expr))
+
+
+def _element_source(node: ast.expr | ast.Assign) -> ast.expr | None:
+    match node:
+        case (
+            ast.Subscript(value=value, slice=ast.Constant(value=int()) | ast.UnaryOp(), ctx=ast.Load())
+            | ast.Call(
+                func=ast.Name(id="max" | "min" | "next"),
+                args=[ast.Call(func=ast.Name(id="iter"), args=[value])] | [value],
+            )
+        ):
+            return value
+        case ast.Assign(targets=[ast.Tuple(elts=targets) | ast.List(elts=targets)], value=value) if any(
+            not isinstance(target, ast.Starred) for target in targets
+        ):
+            return value
+        case _:
+            return None
+
+
+def _telling_conditions(condition: ast.expr) -> Iterator[ast.expr]:
+    match condition:
+        case ast.BoolOp(op=ast.And(), values=values):
+            for value in values:
+                yield from _telling_conditions(value)
+        case (
+            ast.Call(func=ast.Name(id="all" | "isinstance"))
+            | ast.UnaryOp(op=ast.Not())
+            | ast.Compare(ops=[ast.IsNot() | ast.NotIn()])
+        ):
+            return
+        case _:
+            yield condition
+
+
+def _runs_for_many_inputs(function: _Function) -> bool:
+    return any(
+        isinstance(node, ast.Attribute | ast.Name)
+        and (node.attr if isinstance(node, ast.Attribute) else node.id) in {"given", "parametrize"}
+        for decorator in function.decorator_list
+        for node in walk_ast(decorator)
+    )
+
+
+def _replacement(claim: _Claim, source: str) -> str | None:
+    [clause] = claim.generator.generators
+    parts = [claim.value, clause.target, clause.iter, *clause.ifs, claim.expected]
+    if not _is_comparable(claim.expected, claim.operator) or any(
+        isinstance(part, ast.IfExp | ast.Lambda | ast.NamedExpr) for part in parts
+    ):
+        return None
+    value, target, items, *conditions, expected = (on_one_line(part, source) for part in parts)
+    if not conditions and value == target:
+        return f"set({items}) == {{{expected}}}"
+    kept = "".join(f" if {condition}" for condition in conditions)
+    return f"{{{value} for {target} in {items}{kept}}} == {{{expected}}}"
+
+
+def _is_comparable(expected: ast.expr, operator: ast.cmpop) -> bool:
+    match expected:
+        case ast.Constant() | ast.UnaryOp(operand=ast.Constant()):
+            return True
+        case ast.Attribute(attr=name):
+            return isinstance(operator, ast.Eq) or name.isupper()
+        case ast.Name() | ast.Call(func=ast.Name(id="str")):
+            return isinstance(operator, ast.Eq)
+        case ast.Tuple(elts=elements):
+            return isinstance(operator, ast.Eq) and all(_is_comparable(element, operator) for element in elements)
+        case _:
+            return False

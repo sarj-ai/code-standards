@@ -111,7 +111,7 @@ def test_removed_schema_artifact_fails_a_new_analysis(tmp_path: Path, monkeypatc
     assert first[0].completion is Completion.COMPLETE
     schema.unlink()
     removed = _reports(tmp_path, (_VALID, _VALID))
-    assert all(report.completion is Completion.FAILED for report in removed)
+    assert {report.completion for report in removed} == {Completion.FAILED}
     schema.write_bytes(original)
     assert _reports(tmp_path, (_VALID,)) == first
 

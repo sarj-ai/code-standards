@@ -22747,6 +22747,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-assert-all-of-possibly-empty": {
+      "sourceSha256": "b122c11964e11ded4b233f91ae9b613b95bff14c435eebfd4249e92fc4c46c0a",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_orders.py",
+              "source": "from app.orders import cancel_all\n\n\ndef test_cancel_all_cancels_every_order(orders) -> None:\n    cancelled = cancel_all(orders)\n    assert all(order.status == \"cancelled\" for order in cancelled)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_orders.py",
+          "id": "possibly-empty",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An empty result passes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_orders.py",
+              "source": "from app.orders import cancel_all\n\n\ndef test_cancel_all_cancels_every_order(orders) -> None:\n    cancelled = cancel_all(orders)\n    assert {order.status for order in cancelled} == {\"cancelled\"}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_orders.py",
+          "id": "set-of-values",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The set of values is compared"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-async-client-in-constructor": {
       "sourceSha256": "ddea8e75a2f8efa3a23ee30ba66210d42012e5e10cbebda61d339f3b2e62ff28",
       "examples": [

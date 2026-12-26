@@ -1704,7 +1704,7 @@ class TestRelease:  # ruff: ignore[too-many-public-methods] -- rollout state-mac
 
         outcomes = rollout.apply("5.8.1", registry, runner, dry_run=True)
 
-        assert all(item.state == "would-create" for item in outcomes)
+        assert {item.state for item in outcomes} == {"would-create"}
         assert not any(command[:3] == ("gh", "repo", "clone") for command in runner.commands)
 
     def test_full_clone_keeps_verification_refs_available(self) -> None:

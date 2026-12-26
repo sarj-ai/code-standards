@@ -1294,7 +1294,7 @@ def test_three():
 
 
 def test_diagnostics_carry_the_rule_code():
-    assert all(d.code == "SARJ067" for d in _check(_ASSERTED_NOT_CALLED))
+    assert {d.code for d in _check(_ASSERTED_NOT_CALLED)} == {"SARJ067"}
 
 
 def test_the_exact_overwrite_message():

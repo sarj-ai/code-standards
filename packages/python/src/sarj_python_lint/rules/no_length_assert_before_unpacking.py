@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import children, walk as walk_ast
 from sarj_python_lint.rules._comments import comment_line_numbers
+from sarj_python_lint.rules._one_line import on_one_line
 
 
 if TYPE_CHECKING:
@@ -185,14 +186,7 @@ def _unpackings(tree: ast.Module, source: str) -> Iterator[_Unpacking]:
                 continue
             targets = _unpacked_targets(assignment, length, source)
             if targets is not None:
-                yield _Unpacking(check, assignment, f"{targets} = {_on_one_line(length.counted, source)}")
-
-
-def _on_one_line(expression: ast.expr, source: str) -> str:
-    written = ast.get_source_segment(source, expression)
-    if written is None or len(written.splitlines()) != 1:
-        return ast.unparse(expression)
-    return written
+                yield _Unpacking(check, assignment, f"{targets} = {on_one_line(length.counted, source)}")
 
 
 def _asserted_length(check: ast.Assert) -> _Length | None:
@@ -277,7 +271,7 @@ def _unpacked_targets(assignment: ast.Assign, length: _Length, source: str) -> s
             and not any(isinstance(element, ast.Starred) for element in elements)
             and ast.dump(value) == wanted
         ):
-            return _on_one_line(target, source)
+            return on_one_line(target, source)
         case _:
             return None
 

@@ -1,0 +1,249 @@
+from dataclasses import replace
+from typing import TYPE_CHECKING, Final
+
+import pytest
+from sarj_rule_contracts.examples import verify_native_rule
+
+from sarj_python_lint.__main__ import analyze
+from sarj_python_lint._fixes import apply_fixes
+from sarj_python_lint.rule_base import AutofixPolicy, Severity
+from sarj_python_lint.rules.no_assert_all_of_possibly_empty import NoAssertAllOfPossiblyEmpty
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from sarj_python_lint.rule_base import Diagnostic
+
+
+_HEAD: Final = "def test_orders(store, rows) -> None:\n"
+
+
+def _analyze(root: Path, source: str, *, filename: str = "tests/test_orders.py") -> list[Diagnostic]:
+    target = root / filename
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(source, encoding="utf-8")
+    return analyze([NoAssertAllOfPossiblyEmpty.id], [target])
+
+
+def test_documented_examples() -> None:
+    assert verify_native_rule(NoAssertAllOfPossiblyEmpty, analyze) == 3
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("all(row.state == 'paid' for row in rows)", "{row.state for row in rows} == {'paid'}"),
+        ("all('paid' == row.state for row in rows)", "{row.state for row in rows} == {'paid'}"),
+        ("all(row.error is None for row in rows)", "{row.error for row in rows} == {None}"),
+        ("all(row.state is State.PAID for row in rows)", "{row.state for row in rows} == {State.PAID}"),
+        ("all(row.state == store.state for row in rows)", "{row.state for row in rows} == {store.state}"),
+        ("all(row.owner == str(store) for row in rows)", "{row.owner for row in rows} == {str(store)}"),
+        ("all((r.a, r.b) == (1, store.b) for r in rows)", "{(r.a, r.b) for r in rows} == {(1, store.b)}"),
+        ("all(state == 'paid' for state in rows)", "set(rows) == {'paid'}"),
+        ("all(row == 1 for row in rows if row)", "{row for row in rows if row} == {1}"),
+        ("all(n == 1 for _, n in rows.items())", "{n for _, n in rows.items()} == {1}"),
+        ("all(r.ok is True for r in rows if r.a if r.b)", "{r.ok for r in rows if r.a if r.b} == {True}"),
+        ("all(len(\n        row\n    ) == 1 for row in rows)", "{len(row) for row in rows} == {1}"),
+        ("all(row.code == -9 for row in rows)", "{row.code for row in rows} == {-9}"),
+        ("all(row.state == 'شاي' for row in rows), rows", "{row.state for row in rows} == {'شاي'}, rows"),
+    ],
+)
+def test_compares_the_set_of_values(tmp_path: Path, before: str, after: str) -> None:
+    source = f"{_HEAD}    assert {before}\n"
+    [finding] = _analyze(tmp_path, source)
+    [fix] = finding.fixes
+    fixed = apply_fixes(source, [replace(fix, safety=AutofixPolicy.SAFE)])
+
+    assert (finding.code, finding.severity, finding.line, finding.col) == ("SARJ817", Severity.WARNING, 2, 5)
+    assert fix.safety is AutofixPolicy.SUGGESTION
+    assert fixed == f"{_HEAD}    assert {after}\n"
+    assert _analyze(tmp_path, fixed) == []
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        "all(row.state == ['paid'] for row in rows)",
+        "all(row.state == (1, ['paid']) for row in rows)",
+        "all(row.state == read(store) for row in rows)",
+        "all(row.total == pytest.approx(1.5) for row in rows)",
+        "all(row.store is store for row in rows)",
+        "all(row.store is store.current for row in rows)",
+        "all(row.store is (store, 1) for row in rows)",
+        "all(row.store is str(store) for row in rows)",
+        "all(row.state == (1 if store else 2) for row in rows)",
+        "all(row.state == 1 for row in (rows if store else store.rows))",
+        "all(\n        row.state == 1  # paid\n        for row in rows\n    )",
+    ],
+)
+def test_reports_without_an_edit(tmp_path: Path, check: str) -> None:
+    [finding] = _analyze(tmp_path, f"{_HEAD}    assert {check}\n")
+
+    assert finding.fixes == ()
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        "rows = store.load()",
+        "rows = []",
+        "rows = [*store.rows]",
+        "rows = {**store.rows}",
+        "rows = ''",
+        "rows = [row for row in (1, 2) if row]",
+        "rows = [row for row in store.rows]",
+        "rows = [a for a in (1, 2) for _ in store.rows]",
+        "rows = [1]\n    rows = store.load()",
+        "rows: list[int] = store.load()",
+        "rows: list[int]",
+        "rows = await asyncio.gather(*store.tasks)",
+        "rows = await store.load()",
+        "rows = sorted(store.rows)",
+        "rows = zip((1, 2), store.rows)",
+        "rows = zip()",
+        "rows = range(store.size)",
+        "rows = store.rows.values()",
+        "rows = store.rows[1:]",
+        "rows = rows",
+        "assert rows is not None",
+        "assert isinstance(rows, list)",
+        "assert not rows",
+        "assert store.last not in rows",
+        "assert all(row for row in rows)",
+        "assert rows is not None and isinstance(rows, list)",
+        "assert store.rows",
+        "store.close(rows)",
+        "first = store[0]",
+        "[*others] = rows",
+        "others = rows",
+        "largest = max(store)",
+    ],
+)
+def test_reports_what_proves_no_elements(tmp_path: Path, setup: str) -> None:
+    source = f"async {_HEAD}    {setup}\n    assert all(row.state == 1 for row in rows)\n"
+
+    assert len(_analyze(tmp_path, source)) == 1
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        "assert rows",
+        "assert len(rows) == 2",
+        "assert store and rows",
+        "assert rows[0].id == 1",
+        "assert [row.id for row in rows] == [1, 2]",
+        "first = rows[0]",
+        "last = rows[-1]",
+        "first, *others = rows",
+        "[only] = rows",
+        "largest = max(rows)",
+        "smallest = min(rows)",
+        "first = next(iter(rows))",
+        "expected = 1 if rows else 2",
+        "if not rows:\n        store.close()",
+        "rows = [1, store]",
+        "rows = (1,)",
+        "rows = {1}",
+        "rows = [*store.rows, 1]",
+        "rows = [*(1, 2)]",
+        "rows = {'a': 1}",
+        "rows = 'tea'",
+        "rows: list[int] = [1]",
+        "print(rows := [1])",
+        "rows = [row for row in (1, 2)]",
+        "rows = {row for row in (1, 2)}",
+        "rows = {row: 1 for row in (1, 2)}",
+        "rows = tuple(row for row in (1, 2))",
+        "rows = await asyncio.gather(store.a(), store.b())",
+        "rows = await gather(*(store.read(n) for n in range(3)))",
+        "rows = list(enumerate(sorted({'a': 1}.items())))",
+        "rows = zip((1, 2), (3, 4), strict=True)",
+        "rows = [read(name) for name in NAMES]",
+        "rows = [read(kind) for kind in Kind]",
+        "rows = [read(name) for name in module.NAMES]",
+        "source = (1, 2)\n    rows = [read(name) for name in source]",
+        "assert store.rows\n    rows = store.rows[1:]",
+        "assert store.rows\n    rows = store.rows.values()",
+        "assert store.rows\n    rows = [read(row) for row in store.rows]",
+    ],
+)
+def test_ignores_items_that_exist(tmp_path: Path, setup: str) -> None:
+    source = f"async {_HEAD}    {setup}\n    assert all(row.state == 1 for row in rows)\n"
+
+    assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "check",
+    [
+        "all(row.state != 1 for row in rows)",
+        "all(row.state in store for row in rows)",
+        "all(1 < row.state == 2 for row in rows)",
+        "all(row.paid for row in rows)",
+        "all(row.a == row.b for row in rows)",
+        "all(store.a == 1 for row in rows)",
+        "all(row.a == 1 for group in rows for row in group)",
+        "all([row.a == 1 for row in rows])",
+        "any(row.a == 1 for row in rows)",
+        "store.all(row.a == 1 for row in rows)",
+        "not all(row.a == 1 for row in rows)",
+        "all(row.a == 1 for row in rows) is store.paid",
+        "{row.a for row in rows} <= {1}",
+    ],
+)
+def test_ignores_other_conditions(tmp_path: Path, check: str) -> None:
+    assert _analyze(tmp_path, f"{_HEAD}    assert {check}\n") == []
+
+
+@pytest.mark.parametrize(
+    "decorator",
+    ["pytest.mark.parametrize('store', [1, 2])", "parametrize('store', [1, 2])", "given(store=integers())"],
+)
+def test_ignores_a_test_that_runs_for_many_inputs(tmp_path: Path, decorator: str) -> None:
+    source = f"@{decorator}\n{_HEAD}    assert all(row == 1 for row in rows)\n"
+
+    assert _analyze(tmp_path, source) == []
+
+
+def test_reads_a_test_with_another_decorator(tmp_path: Path) -> None:
+    source = f"@pytest.mark.db\n{_HEAD}    assert all(row == 1 for row in rows)\n"
+
+    assert len(_analyze(tmp_path, source)) == 1
+
+
+def test_a_filter_can_drop_every_element(tmp_path: Path) -> None:
+    source = f"{_HEAD}    assert len(rows) == 2\n    assert all(row.a == 1 for row in rows if row.b)\n"
+
+    [finding] = _analyze(tmp_path, source)
+
+    assert finding.line == 3
+
+
+def test_reads_methods_and_nested_functions(tmp_path: Path) -> None:
+    source = """\
+class TestOrders:
+    async def test_orders(self, rows):
+        async with store:
+            assert all(row.a == 1 for row in rows)
+
+        def check():
+            assert all(row.a == 1 for row in rows)
+
+    def orders(self, rows):
+        assert all(row.a == 1 for row in rows)
+
+
+def _check(rows):
+    assert all(row.a == 1 for row in rows)
+"""
+
+    assert [finding.line for finding in _analyze(tmp_path, source)] == [4, 7]
+
+
+@pytest.mark.parametrize("filename", ["app/orders.py", "tests/helpers.py"])
+def test_ignores_other_modules(tmp_path: Path, filename: str) -> None:
+    source = f"{_HEAD}    assert all(row.a == 1 for row in rows)\n"
+
+    assert _analyze(tmp_path, source, filename=filename) == []

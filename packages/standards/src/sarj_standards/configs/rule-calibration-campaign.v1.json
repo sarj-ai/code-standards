@@ -901,6 +901,14 @@
       "outcome": "Introduce at ERROR without autofix. The repository owner reviewed the severity and chose error under exact error-first admission, because each finding is a measured cost and a cause of flaky checks. A case that needs its own import-time state takes a suppression naming that state."
     },
     {
+      "task": "rule-audit/python/no-assert-all-of-possibly-empty",
+      "family": "python",
+      "ruleId": "no-assert-all-of-possibly-empty",
+      "state": "pending",
+      "evidence": "Run on every Python test file of three consumer repositories (branches of 2026-12-26) and this repository: 38 findings (22, 9 and 7) and 26 here, now rewritten. All 64 read, none wrong: no test meant to accept an empty result. A first version also read helpers, fixtures and parametrized tests and reported 34 more. Running the rewritten tests showed 3 parametrized ones in which an empty result is right for one case, so tests that run for many inputs, helpers and fixtures are not read. Conditions other than equality (`!=`, `in`, `isinstance`, truthiness; about 400 sites) are not reported, because the set of values says nothing shorter there.",
+      "outcome": "Introduce at WARNING with a suggested edit: the values may not be hashable, and a test that never checked anything fails after it. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/no-async-client-in-constructor",
       "family": "python",
       "ruleId": "no-async-client-in-constructor",

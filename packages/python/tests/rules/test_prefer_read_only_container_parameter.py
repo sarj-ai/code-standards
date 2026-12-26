@@ -102,7 +102,7 @@ def sample(items: list[str], labels: dict[str, int]) -> int:
 def test_documented_examples() -> None:
     def analyze_examples(rule_ids: list[str], paths: list[Path]) -> list[Diagnostic]:
         findings = analyze(rule_ids, paths)
-        assert all(finding.severity is Severity.ERROR for finding in findings)
+        assert {finding.severity for finding in findings} == {Severity.ERROR}
         return findings
 
     verify_native_rule(PreferReadOnlyContainerParameter, analyze_examples)
