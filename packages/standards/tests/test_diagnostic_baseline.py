@@ -797,7 +797,7 @@ def test_promotions_preserve_published_warning_debt_without_accepting_new_findin
     assert [(item.location.path, item.severity) for item in changed.diagnostics] == [(new_filename, Severity.ERROR)]
     selection = ["--staged"] if staged else [filename, new_filename]
     assert cli_main(["--root", str(git_root), "check", "--rule", selector, *selection]) == 1
-    assert baseline_path.read_text() == document  # sarj-noqa: SARJ402 -- Preserve accepted baseline bytes.
+    assert baseline_path.read_text() == document
 
 
 def test_line_references_do_not_change_fingerprints_or_drop_published_debt(git_root: Path) -> None:
