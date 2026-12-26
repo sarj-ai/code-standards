@@ -181,7 +181,7 @@ def test_project_rule_guard_blocks_single_file_fix(module: Path) -> None:
     assert single_file_diags[0].code == "SARJ709"
     assert single_file_diags[0].fixes == ()
     assert fix_source(module, source, rule_ids=[_RULE]) == source
-    assert fix_source(module, source) == source
+    assert "# sarj-noqa: SARJ488 -- project rule\n" in fix_source(module, source)
 
     mixed_source = (
         "def first(values: dict[str, int]) -> int | None:\n"

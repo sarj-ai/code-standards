@@ -3,6 +3,8 @@ from __future__ import annotations
 import ast
 from typing import TYPE_CHECKING, Final
 
+from sarj_python_lint.rules._ast_index import walk as walk_ast
+
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Set as AbstractSet
@@ -46,6 +48,58 @@ def dynamic_namespace_access(
 def dynamic_file_namespace(nodes: Iterable[ast.AST], imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]) -> bool:
     indexed = tuple(nodes)
     return _has_namespace_reference(indexed, imports, parents, readers=_name_readers(indexed, imports))
+
+
+def names_can_be_rebound(nodes: Iterable[ast.AST], imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    indexed = tuple(nodes)
+    aliases = _namespace_api_aliases(indexed)
+    modules = _namespace_module_bindings(indexed)
+    readers = _name_readers(indexed, imports)
+    return any(
+        _namespace_reference(node, aliases, modules, imports, parents, readers=readers)
+        and not _leaves_module_names(node, imports, parents)
+        for node in indexed
+    )
+
+
+def _leaves_module_names(node: ast.AST, imports: ImportIndex, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    match node, parents.get(node):
+        case ast.Name(), ast.Attribute() as member:
+            return _leaves_module_names(member, imports, parents)
+        case ast.Name(id="vars"), ast.Call(func=function, args=[value], keywords=[]):
+            return function is node and imports.builtin_is_unshadowed("vars") and _is_a_plain_object(value, imports)
+        case ast.Attribute(attr="__dict__", value=value), _:
+            return _is_a_plain_object(value, imports)
+        case ast.Attribute(attr="__setattr__" | "__delattr__"), ast.Call(func=function, args=[ast.Name(id="self"), *_]):
+            return function is node
+        case (
+            ast.Attribute(attr="import_module") | ast.Name(id="import_module"),
+            ast.Call(func=function, args=arguments, keywords=[]),
+        ):
+            return function is node and not any(map(_names_this_module, arguments))
+        case ast.Attribute(attr="modules"), ast.Subscript(value=owner, slice=key):
+            return owner is node and not _names_this_module(key)
+        case _:
+            return False
+
+
+def _is_a_plain_object(value: ast.expr, imports: ImportIndex) -> bool:
+    return not any(
+        (isinstance(node, ast.Attribute) and node.attr == "__class__")
+        or (
+            isinstance(node, ast.Name)
+            and (node.id in {"cls", "type"} or node.id in imports.bindings or node.id.lstrip("_")[:1].isupper())
+        )
+        for node in walk_ast(value)
+    )
+
+
+def _names_this_module(expression: ast.expr) -> bool:
+    return any(
+        (isinstance(node, ast.Name) and node.id == "__name__")
+        or (isinstance(node, ast.Constant) and node.value == "__main__")
+        for node in walk_ast(expression)
+    )
 
 
 def _has_namespace_reference(

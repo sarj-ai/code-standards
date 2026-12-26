@@ -19,6 +19,7 @@ _ABC_MODULE: Final = "collections.abc"
 _TYPING_MODULE: Final = "typing"
 _SOURCES: Final = frozenset({_ABC_MODULE, _TYPING_MODULE, "typing_extensions"})
 _FUTURE_MODULE: Final = "__future__"
+_BLANK_LINES_BEFORE_A_DEFINITION: Final = 2
 
 
 def missing_abc_import(symbol: str, context: PythonFileContext, *, before_line: int) -> TextEdit | None:
@@ -107,10 +108,12 @@ def _may_have_comment(lines: Sequence[str]) -> bool:
 
 def _new_import(module: str, symbol: str, body: Sequence[ast.stmt], context: PythonFileContext) -> TextEdit | None:
     header = _header_imports(body)
-    if not header or _shares_a_line(body):
+    if _shares_a_line(body):
         return None
     newline = _newline(context)
     text = f"from {module} import {symbol}{newline}"
+    if not header:
+        return _first_import(text, body, context)
     standard = [statement for statement in header if _standard_library(statement)]
     if standard:
         return _among_standard_imports(module, standard, text, context)
@@ -118,6 +121,30 @@ def _new_import(module: str, symbol: str, body: Sequence[ast.stmt], context: Pyt
     if futures:
         return _insert_after(futures[-1], f"{newline}{text}", context)
     return _insert_before(header[0], f"{text}{newline}", context)
+
+
+def _first_import(text: str, body: Sequence[ast.stmt], context: PythonFileContext) -> TextEdit | None:
+    newline = _newline(context)
+    match body:
+        case [
+            ast.Expr(value=ast.Constant(value=str())) as docstring,
+            ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() as following,
+            *_,
+        ]:
+            between = context.source_lines[docstring.end_lineno or docstring.lineno : _first_line(following) - 1]
+            if any(line.strip() for line in between) or len(between) != _BLANK_LINES_BEFORE_A_DEFINITION:
+                return None
+            return _insert_after(docstring, f"{newline}{text}", context)
+        case [ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() as definition, *_] if _first_line(
+            definition
+        ) == 1 and not context.source.startswith("\ufeff"):
+            return _insert(1, 1, f"{text}{newline}{newline}")
+        case _:
+            return None
+
+
+def _first_line(statement: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> int:
+    return min([statement.lineno, *(decorator.lineno for decorator in statement.decorator_list)])
 
 
 def _header_imports(body: Sequence[ast.stmt]) -> list[ast.Import | ast.ImportFrom]:
