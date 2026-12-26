@@ -47213,7 +47213,7 @@
       "optionsSchemaSource": null
     },
     "text:require-download-checksum": {
-      "sourceSha256": "e760dd11d79e9d77ffa15891bfa7708990b95cd404590fdef969f5221c4bee62",
+      "sourceSha256": "ae0fb7da261bd91ce5078bc40d372946df11aaa260ec577e00f6fed1761647a7",
       "examples": [
         {
           "expectedCount": 0,

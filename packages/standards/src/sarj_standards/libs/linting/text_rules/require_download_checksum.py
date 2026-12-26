@@ -27,9 +27,9 @@ _DOWNLOADERS: Final = frozenset({"curl", "wget"})
 _SHELLS: Final = frozenset({"sh", "bash", "dash", "zsh"})
 _INTERPRETERS: Final = _SHELLS | {"python", "python3", "perl", "node"}
 _LOADERS: Final = _SHELLS | {"source", ".", "eval"}
-_NOT_A_DOWNLOAD: Final = frozenset({"-I", "--head", "--spider", "/dev/null", "-T", "--upload-file", "-X", "--request"})
+_NOT_A_DOWNLOAD: Final = frozenset({"-I", "-sI", "--head", "--spider", "/dev/null", "--upload-file", "DELETE", "PUT"})
 _VERIFIED: Final[re.Pattern[str]] = re.compile(
-    r"^(?!\s*#).*(?:\bsha(?:224|256|384|512)sum\b|\bshasum\b|\bb2sum\b|\bopenssl\s+dgst\b|\bgpgv\b|\bgpg\b.*--verify\b"
+    r"^(?!\s*#).*(?:\bsha(?:1|224|256|384|512)sum\b|\bshasum\b|\bb2sum\b|\bopenssl\s+(?:dgst|sha\d+)\b|\bgpgv\b|\s--verify\b"
     r"|\bcosign\b|\bminisign\b|\bslsa-verifier\b|\battestation\s+verify\b|\bhashlib\b)",
     re.MULTILINE,
 )
@@ -88,7 +88,7 @@ class RequireDownloadChecksum(Rule):
             "Reports a curl or wget call with a literal host that is piped into a shell, an interpreter or tar, or whose URL ends in a script, archive or package suffix or is a release download.",
             "For a saved file, any checksum or signature command in the file counts as the check, so one checked download hides an unchecked one beside it. A download that goes straight into a program can't be checked first and is always reported.",
             "A URL held in a variable is not followed, and a check in another file is not seen. A program whose URL has no known suffix and is no release download is not recognised when it is saved.",
-            "Scripts passed to bash -c and heredocs that start with a shell shebang are read; other heredoc text, Terraform templates and exec-form RUN lines are not.",
+            "Scripts passed to bash -c and heredocs that start with a shell shebang are read; other heredoc text, Terraform templates, exec-form RUN lines and RUN lines after a SHELL instruction are not.",
         ),
         references=("https://docs.docker.com/build/building/best-practices/#add-or-copy",),
         examples={
@@ -197,6 +197,8 @@ def _loaded(arguments: Sequence[JsonValue]) -> Iterator[_Download]:
         return
     for word, argument in zip(words[1:], arguments[len(arguments) - len(words) + 1 :], strict=True):
         if not word.startswith("-"):
+            if word != "$":
+                return
             yield from _downloads({"Word": argument}, _REMOTE_URL)
             return
 
