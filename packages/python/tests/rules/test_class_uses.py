@@ -232,3 +232,65 @@ def test_a_local_name_of_a_standard_library_caller_is_not_trusted(tmp_path: Path
         with subtests.test(body):
             source = f"{_IMPORT}import threading\nfrom threading import Thread\n\n\n{_COUNT}\n\n{body}"
             assert _fix(tmp_path / "app.py", source) == source
+
+
+def test_method_of_a_class_with_known_bases_or_a_dataclass_is_fixed(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    header = f"import abc\nfrom dataclasses import dataclass\n{_IMPORT}\nfrom bases import Base, Deep\nfrom pydantic import BaseModel\n\n\n"
+    bases = (
+        "import abc\nfrom typing import final\n\n\nclass Base(abc.ABC):\n    size: int = 0\n\n\nclass Deep(Base): ...\n"
+    )
+    method = "    def count(self, items: list[str]) -> int:\n        return len(items)\n"
+    heads = {
+        "qualified": "class Store(abc.ABC):\n",
+        "imported": "class Store(Base):\n",
+        "two_levels": "class Store(Deep):\n",
+        "model": "class Store(BaseModel):\n",
+        "dataclass": "@dataclass\nclass Store:\n",
+        "dataclass_options": "@dataclass(frozen=True, slots=True)\nclass Store(Base):\n",
+    }
+    for case, head in heads.items():
+        with subtests.test(case):
+            (tmp_path / case).mkdir()
+            source = f"{header}{head}{method}"
+            path = _checkout(tmp_path / case, store=source, bases=bases)
+            assert _COUNT_FIXED in _fix(path, source)
+
+
+def test_method_that_a_base_or_a_decorator_may_read_is_left(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    plain = "class Base:\n    size: int = 0\n"
+    cases = {
+        "foreign": ("from vendor import Base", "class Store(Base):", ""),
+        "hook": (
+            "from bases import Base",
+            "class Store(Base):",
+            "class Base:\n    def __init_subclass__(cls) -> None: ...\n",
+        ),
+        "keyword": ("from bases import Base", "class Store(Base):", "class Base(metaclass=Meta): ...\n"),
+        "decorated": ("from bases import Base", "class Store(Base):", f"@register\n{plain}"),
+        "foreign_above": (
+            "from bases import Base",
+            "class Store(Base):",
+            "from vendor import Top\n\n\nclass Base(Top): ...\n",
+        ),
+        "namespace": ("from bases import Base", "class Store(Base):", f"{plain}\n\nNAMES = dir(Base)\n"),
+        "signature": ("from bases import Base", "class Store(Base):", f"from inspect import signature\n\n\n{plain}"),
+        "vendor_dataclass": ("from vendor import dataclass", "@dataclass\nclass Store:", ""),
+    }
+    for case, (statement, head, bases) in cases.items():
+        with subtests.test(case):
+            (tmp_path / case).mkdir()
+            source = f"{_IMPORT}{statement}\n\n\n{head}\n    def count(self, items: list[str]) -> int:\n        return len(items)\n"
+            path = _checkout(tmp_path / case, store=source, bases=bases)
+            assert _COUNT_FIXED not in _fix(path, source)
+
+
+def test_constructor_that_a_model_or_a_dataclass_describes_is_left(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    constructor = "    def __init__(self, names: list[str]) -> None:\n        self.size = len(names)\n"
+    for case, head in {
+        "model": "from pydantic import BaseModel\n\n\nclass Store(BaseModel):\n",
+        "dataclass": "from dataclasses import dataclass\n\n\n@dataclass(init=False)\nclass Store:\n",
+    }.items():
+        with subtests.test(case):
+            (tmp_path / case).mkdir()
+            source = f"{_IMPORT}{head}{constructor}"
+            assert _INIT_FIXED not in _fix(_checkout(tmp_path / case, store=source), source)
