@@ -45,6 +45,17 @@ def test_multiline_bounded_type_reports_its_keyword_location(type_source: str) -
     assert [(item.line, item.col) for item in _check(source)] == [(2, 8)]
 
 
+def test_reports_mixed_case_type_after_copy_payload() -> None:
+    source = (
+        "COPY records FROM STDIN;\n"
+        "VARCHAR(255)\n"
+        "\\.\n"
+        "CREATE TABLE names (name CHARACTER /* keep the limit */\n"
+        "  VaRyInG(100));\n"
+    )
+    assert [(item.line, item.col) for item in _check(source)] == [(4, 26)]
+
+
 @pytest.mark.parametrize(
     "source",
     [

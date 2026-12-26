@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+_TYPE_WORD = re.compile(r"VARCHAR|VARYING", re.IGNORECASE)
 PATTERN = re.compile(
     r'(?P<type>\b(?:VARCHAR|CHAR(?:ACTER)?\s+VARYING))"?\s*\(',
     re.IGNORECASE,
@@ -177,6 +178,8 @@ class PreferTextOverVarchar(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
+        if _TYPE_WORD.search(source) is None:
+            return []
         source = mask_copy_input(source)
         if is_dump_file(source, path):
             return []
@@ -187,7 +190,9 @@ class PreferTextOverVarchar(Rule):
         types: list[int] = []
         masked = mask_sql_literals_and_comments(source, mask_dollar_literals=True)
         candidates = tuple(PATTERN.finditer(masked))
-        non_types = _non_type_name_spans(source) if candidates else None
+        if not candidates:
+            return []
+        non_types = _non_type_name_spans(source)
         starts = tuple(first for first, _ in non_types) if non_types is not None else ()
         code = mask_sql(source, mask_dollar_literals=True)
         for match in candidates:
