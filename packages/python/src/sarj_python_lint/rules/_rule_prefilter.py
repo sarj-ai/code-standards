@@ -309,6 +309,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-sys-path-mutation": RulePrefilter(None, ((False, ("sys",)),)),
         "no-task-spawn-in-constructor": RulePrefilter("prod"),
         "no-test-method-grafting": RulePrefilter("test"),
+        "no-trailing-bare-return": RulePrefilter(None, ((False, ("return",)),)),
         "no-transport-error-text-in-log": RulePrefilter("prod"),
         "no-type-checking-only-model-annotation": RulePrefilter("prod", ((False, ("TYPE_CHECKING",)),)),
         "no-unguarded-min-max": RulePrefilter("prod"),

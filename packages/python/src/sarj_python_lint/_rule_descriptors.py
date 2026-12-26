@@ -69,6 +69,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-trailing-bare-return"),
+        module="sarj_python_lint.rules.no_trailing_bare_return",
+        class_name="NoTrailingBareReturn",
+        code="SARJ814",
+        description="Delete a bare return at the end of a block after which the function ends anyway.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-bare-mock-call-assertion"),
         module="sarj_python_lint.rules.no_bare_mock_call_assertion",
         class_name="NoBareMockCallAssertion",

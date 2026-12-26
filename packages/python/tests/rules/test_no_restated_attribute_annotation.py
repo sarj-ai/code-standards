@@ -226,6 +226,10 @@ def test_keeps_qualifiers(tmp_path: Path, annotation: str) -> None:
     assert _analyze(tmp_path, _source(annotation, parameter="str")) == []
 
 
+def test_generated_file_is_skipped(tmp_path: Path) -> None:
+    assert _analyze(tmp_path, _PLAIN, header="# @generated\n") == []
+
+
 def test_name_bound_twice_is_not_trusted(tmp_path: Path) -> None:
     twice = "if T:\n    class Choice:\n        pass\nelse:\n    Choice = Literal['a']\n\n\n"
     assert _analyze(tmp_path, twice + _source("Choice")) == []
