@@ -96,3 +96,16 @@ def test_small_finished_projects_are_freed_together(tmp_path: Path) -> None:
         kept.append(sum(isinstance(item, ProjectIndexSet) for item in _live_objects()))
 
     assert max(kept) == 17
+
+
+@pytest.mark.usefixtures("automatic_collection_off")
+def test_a_small_analysis_inside_a_large_one_does_not_keep_the_large_project(tmp_path: Path) -> None:
+    rules = ["no-custom-control-flow-exception"]
+    _write(tmp_path / "large", _MANY_FILES)
+    _write(tmp_path / "small", _FILES)
+
+    with analysis():
+        assert analyze(rules, [tmp_path / "large/app/errors.py"], root=tmp_path / "large")
+        assert analyze(rules, [tmp_path / "small/app/errors.py"], root=tmp_path / "small")
+    with analysis():
+        assert not [item for item in _live_objects() if isinstance(item, ProjectIndexSet)]
