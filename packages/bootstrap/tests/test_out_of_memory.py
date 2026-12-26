@@ -28,6 +28,16 @@ out_of_memory.KERNEL_COUNTERS = Path('counters')
 cli.REPEAT_AFTER_SECONDS = float(sys.argv[1])
 raise SystemExit(cli.main(sys.argv[2:]))
 """
+_SIGNALS_ITSELF_BEFORE_THE_SECOND_START: Final = """\
+from pathlib import Path
+import os, signal, subprocess
+class Popen(subprocess.Popen):
+    def __init__(self, *arguments, **options):
+        if Path('runs').exists():
+            os.kill(os.getpid(), signal.SIGTERM)
+        super().__init__(*arguments, **options)
+subprocess.Popen = Popen
+"""
 _CHECK: Final = """\
 #!/bin/sh
 case "$*" in *--tools-only*) exit 2;; esac
@@ -57,7 +67,7 @@ class _Finished:
 class _Launcher:
     root: Path
 
-    def start(self, script: str, *arguments: str, pause: float = 0) -> subprocess.Popen[str]:
+    def start(self, script: str, *arguments: str, pause: float = 0, before: str = "") -> subprocess.Popen[str]:
         uvx = self.root / "uvx"
         uvx.write_text(f"{_CHECK}{script}", encoding="utf-8")
         uvx.chmod(0o755)
@@ -69,7 +79,7 @@ class _Launcher:
         environment.update(CI="false", SARJ_LOCAL_CHECK_STATE_DIR=str(self.root / "state"), UV_NO_CACHE="1")
         environment["PATH"] = f"{self.root}{os.pathsep}{environment['PATH']}"
         return subprocess.Popen(
-            [sys.executable, "-c", _LAUNCHER, str(pause), "check", *arguments],
+            [sys.executable, "-c", f"{before}{_LAUNCHER}", str(pause), "check", *arguments],
             cwd=self.root,
             env=environment,
             stdout=subprocess.PIPE,
@@ -160,6 +170,47 @@ def test_a_signal_during_the_pause_ends_the_launcher_without_a_second_run(launch
     assert launcher.runs() == ("run",)
 
 
+def test_a_signal_just_before_the_second_start_still_stops_the_second_run(launcher: _Launcher) -> None:
+    script = f'[ "$run" -gt 1 ] && exec sleep 15\n{_KILLED_FOR_MEMORY}'
+    with launcher.start(script, before=_SIGNALS_ITSELF_BEFORE_THE_SECOND_START) as process:
+        process.communicate(timeout=10)
+
+    assert process.returncode == -signal.SIGTERM
+
+
+def test_a_check_that_was_told_to_stop_is_not_repeated(launcher: _Launcher) -> None:
+    finished = launcher.finish(f"trap '' TERM; kill -TERM $PPID; sleep 1; {_KILLED_FOR_MEMORY}")
+
+    assert (finished.status, finished.runs) == (137, 1)
+
+
+def test_the_second_run_starts_only_after_the_pause(launcher: _Launcher) -> None:
+    started = time.monotonic()
+    with launcher.start(f'[ "$run" -gt 1 ] && exit 0\n{_KILLED_FOR_MEMORY}', pause=2) as process:
+        process.communicate(timeout=20)
+
+    assert process.returncode == 0
+    assert time.monotonic() - started >= 2
+
+
+def test_the_queue_slot_stays_taken_during_the_second_run(launcher: _Launcher) -> None:
+    import fcntl  # ruff: ignore[import-outside-top-level] -- POSIX locks only.
+
+    script = (
+        f'[ "$run" -gt 1 ] || {{ {_KILLED_FOR_MEMORY}}}\ntouch second; while [ ! -e release ]; do sleep 0.05; done\n'
+    )
+    with launcher.start(script) as process:
+        deadline = time.monotonic() + 10
+        while not (launcher.root / "second").exists() and time.monotonic() < deadline:
+            time.sleep(0.01)
+        with (launcher.root / "state/slot-0.lock").open("a+", encoding="utf-8") as slot:
+            with pytest.raises(BlockingIOError):
+                fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            (launcher.root / "release").touch()
+            process.communicate(timeout=10)
+            fcntl.flock(slot, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
 @pytest.mark.parametrize(
     ("options", "expected"),
     [
@@ -167,6 +218,8 @@ def test_a_signal_during_the_pause_ends_the_launcher_without_a_second_run(launch
         (("--staged", "--fix", "--trust-repository-code"), True),
         (("--trust-repository-code", "--", "src"), True),
         (("--fix", "src"), False),
+        (("--fix", "--", "--staged"), False),
+        (("--", "--format"), True),
         (("--format", "sarif"), False),
         (("--format=json",), False),
     ],

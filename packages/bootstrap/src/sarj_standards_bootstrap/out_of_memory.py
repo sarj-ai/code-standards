@@ -18,7 +18,8 @@ def out_of_memory_kills() -> int | None:
         return None
 
 
-def repeat_note(options: Sequence[str]) -> str | None:
+def repeat_note(arguments: Sequence[str]) -> str | None:
+    options = arguments[: arguments.index("--")] if "--" in arguments else arguments
     if any(option.startswith("--format") for option in options):
         return None
     note = "The same check starts once more in a few seconds; only the output below this line counts."
