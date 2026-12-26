@@ -1397,7 +1397,6 @@ def _invoke_text_tool(
     parser: ProtocolParser,
     finding_codes: frozenset[int],
     file_count: int,
-    fatal_codes: frozenset[int] = frozenset(),
     empty_payload: str = "",
     report_stream: Literal["stdout", "stderr"] = "stdout",
 ) -> ToolReport:
@@ -1407,7 +1406,7 @@ def _invoke_text_tool(
         if report_stream == "stderr":
             request = replace(request, max_stderr_bytes=request.max_stdout_bytes)
         output = runner.run(request)
-        if output.returncode in fatal_codes or output.returncode not in {0, *finding_codes}:
+        if output.returncode not in {0, *finding_codes}:
             message = redact_message(output.stderr.strip() or f"{name} exited {output.returncode}", root)
             issue = ExecutionIssue(name, "tool-failure", message, output.returncode)
             return ToolReport(name, Completion.FAILED, issues=(issue,))

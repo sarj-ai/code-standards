@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._closed_helpers import call_matches, closed_references, direct_call
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._private_default_edits import (
@@ -105,9 +106,11 @@ class NoUnusedPrivateDefault(ProjectRule):
                 "requires that default. Methods, nested functions and generic functions are not checked."
             ),
             (
-                "A parameter that no call passes is reported outside tests, when its default is a literal, a constant "
-                "named in capitals or a container of those. Other defaults, such as `asyncio.sleep`, are taken as "
-                "a dependency that a test may replace. There is no automatic edit for it."
+                "A parameter that no call passes is reported outside tests, when its default is a plain value: a "
+                "literal, a constant named in capitals, or a tuple, `timedelta` or `Decimal` of those. A function "
+                "such as `asyncio.sleep` is a dependency that a test may replace, a list, dictionary or set may hold "
+                "state between calls, and SARJ485 asks for a parameter that sets how long a loop sleeps, so none of "
+                "these is reported. There is no automatic edit."
             ),
             (
                 "`--fix` searches every file that Git tracks or would add for the name, and applies the edit when no other "
@@ -261,7 +264,9 @@ def _unused_defaults(function: Function, context: PythonFileContext) -> _UnusedD
         else tuple(
             option
             for option in (*optional, *keyword_only)
-            if option.parameter.arg not in by_some_call and _is_plain_value(option.default)
+            if option.parameter.arg not in by_some_call
+            and _is_plain_value(option.default)
+            and not _sets_a_sleep(function, option.parameter.arg)
         ),
     )
     return (
@@ -288,6 +293,20 @@ def _names_passed_by_each_call(
     return passed
 
 
+def _sets_a_sleep(function: Function, name: str) -> bool:
+    return any(
+        isinstance(node, ast.Name) and node.id == name
+        for call in walk_ast(function)
+        if isinstance(call, ast.Call)
+        and (
+            (isinstance(call.func, ast.Name) and call.func.id == "sleep")
+            or (isinstance(call.func, ast.Attribute) and call.func.attr == "sleep")
+        )
+        for argument in (*call.args, *(keyword.value for keyword in call.keywords))
+        for node in walk_ast(argument)
+    )
+
+
 def _is_plain_value(default: ast.expr) -> bool:
     match default:
         case ast.Constant():
@@ -298,12 +317,10 @@ def _is_plain_value(default: ast.expr) -> bool:
             return _is_plain_value(operand)
         case ast.BinOp(left=left, right=right):
             return _is_plain_value(left) and _is_plain_value(right)
-        case ast.Tuple(elts=elements) | ast.List(elts=elements) | ast.Set(elts=elements):
+        case ast.Tuple(elts=elements):
             return all(map(_is_plain_value, elements))
-        case ast.Dict(keys=keys, values=values):
-            return all(key is not None and _is_plain_value(key) for key in keys) and all(map(_is_plain_value, values))
-        case ast.Call(func=ast.Name(id="frozenset" | "tuple"), args=[], keywords=[]):
-            return True
+        case ast.Call(func=ast.Name(id="frozenset" | "tuple" | "timedelta" | "Decimal"), args=args, keywords=keywords):
+            return all(map(_is_plain_value, (*args, *(keyword.value for keyword in keywords))))
         case _:
             return False
 

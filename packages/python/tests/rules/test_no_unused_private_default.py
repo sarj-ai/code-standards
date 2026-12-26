@@ -203,14 +203,20 @@ def test_reports_without_an_edit(tmp_path: Path, default: str) -> None:
         ("LIMIT", 1),
         ("status.HTTP_400_BAD_REQUEST", 1),
         ("('ar', LIMIT)", 1),
-        ("{'ar': 1}", 1),
         ("frozenset()", 1),
+        ("tuple()", 1),
+        ("timedelta(seconds=5)", 1),
+        ("timedelta(seconds=unit)", 0),
+        ("frozenset(tones)", 0),
+        ("-version", 0),
+        ("unit * 60", 0),
+        ("[1]", 0),
+        ("{1}", 0),
+        ("{'ar': 1}", 0),
         ("asyncio.sleep", 0),
         ("version", 0),
         ("60 * unit", 0),
         ("('ar', version)", 0),
-        ("{'ar': version}", 0),
-        ("{**TONES}", 0),
         ("Tones()", 0),
         ("lambda: 1", 0),
     ],
@@ -249,3 +255,18 @@ def test_an_option_that_only_a_test_sets_is_accepted(tmp_path: Path) -> None:
         "from greeting import _greet\n\n_greet('Sara', tone='dry')\n", encoding="utf-8"
     )
     assert analyze([_RULE], [path]) == []
+
+
+@pytest.mark.parametrize(
+    ("statement", "count"),
+    [
+        ("time.sleep(poll)", 0),
+        ("sleep(min(poll, 1))", 0),
+        ("time.sleep(1)", 1),
+        ("wait(poll)", 1),
+    ],
+)
+def test_a_parameter_that_sets_a_sleep_is_accepted(tmp_path: Path, statement: str, count: int) -> None:
+    path = tmp_path / "jobs.py"
+    path.write_text(f"def _wait(job, poll=0.25):\n    {statement}\n\n\n_wait('export')\n", encoding="utf-8")
+    assert len(analyze([_RULE], [path])) == count
