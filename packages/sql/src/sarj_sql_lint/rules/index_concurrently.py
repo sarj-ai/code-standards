@@ -54,7 +54,11 @@ class IndexConcurrently(Rule):
     documentation = RuleDocumentation(
         summary="CREATE INDEX without CONCURRENTLY — locks the table against writes.",
         rationale="Building an index normally blocks writes to an existing PostgreSQL table for the duration of the build.",
-        remediation="Use CREATE INDEX CONCURRENTLY in a nontransactional migration.",
+        remediation=(
+            "Use CREATE INDEX CONCURRENTLY in a nontransactional migration. With dbmate, give every concurrent build "
+            "its own transaction:false section, after a section that drops the same index if it exists: any other "
+            "statement in the section starts an implicit transaction, and an interrupted build leaves an invalid index."
+        ),
         category=RuleCategory.PERFORMANCE,
         autofix=AutofixPolicy.NONE,
         limitations=(
@@ -63,6 +67,7 @@ class IndexConcurrently(Rule):
             "Valid catalog qualifiers use schema/relation identity; the current database is not resolved.",
             "Mixed qualified/unqualified references with the same relation name remain potentially fresh; search_path is not resolved. UTF-8 names use ASCII-only unquoted case folding; escaped Unicode identifiers and server-side name truncation are not resolved.",
             "Conditional creation and transaction boundaries are not re-evaluated by the same-file exemption.",
+            "There is no autofix: a concurrent build gives up the migration's transaction and timeouts, and PostgreSQL rejects it on a partitioned table, which one file cannot show.",
         ),
         examples={
             "blocking-index-build": RuleExample(
@@ -150,9 +155,10 @@ class IndexConcurrently(Rule):
                     col=location.column,
                     code=self.code,
                     message=(
-                        "Set `transaction:false` on this section’s `-- migrate:up` or `-- migrate:down` directive, replace `SET LOCAL` "
-                        "timeouts with session `SET`/`RESET`, and use `CREATE INDEX CONCURRENTLY` — "
-                        "dbmate otherwise runs it in a transaction where CONCURRENTLY is illegal."
+                        "Give this build its own dbmate `transaction:false` section, with no `SET` timeout or other "
+                        "statement, and use `CREATE INDEX CONCURRENTLY`. In the section before it, run "
+                        "`DROP INDEX CONCURRENTLY IF EXISTS` for the same index, so a retry replaces the invalid index "
+                        "an interrupted build leaves."
                         if dbmate_transactional(source, pos) is True
                         else "Use `CREATE INDEX CONCURRENTLY` — a plain CREATE INDEX locks the table against writes for the whole build."
                     ),

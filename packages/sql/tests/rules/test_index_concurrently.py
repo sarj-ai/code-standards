@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from sarj_sql_lint.rules.index_concurrently import IndexConcurrently
+from sarj_sql_lint.rules.invalid_concurrent_ddl import InvalidConcurrentDdl
 
 
 if TYPE_CHECKING:
@@ -36,13 +37,28 @@ def test_flags_unnamed_index_on_existing_table():
     assert len(_check(source)) == 1
 
 
+def test_dbmate_guidance_describes_a_migration_that_the_concurrent_ddl_rule_accepts() -> None:
+    source = (
+        "-- migrate:up transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS idx;\n"
+        "-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS idx;\n"
+        "-- migrate:up transaction:false\nCREATE INDEX CONCURRENTLY IF NOT EXISTS idx ON users(email);\n"
+        "-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS idx;\n"
+    )
+    path = Path("migrations/001_index.sql")
+
+    assert _check(source) == []
+    assert InvalidConcurrentDdl().check(path, source) == []
+    timeout = "transaction:false\nSET lock_timeout = '5s';\nCREATE"
+    assert len(InvalidConcurrentDdl().check(path, source.replace("transaction:false\nCREATE", timeout))) == 1
+
+
 def test_dbmate_transactional_migration_gets_compatible_paired_guidance() -> None:
     source = "-- migrate:up\nSET LOCAL lock_timeout = '2s';\nCREATE INDEX idx ON users(email);\n"
 
     (finding,) = _check(source)
 
-    assert "transaction:false" in finding.message
-    assert "SET`/`RESET" in finding.message
+    assert "its own dbmate `transaction:false` section" in finding.message
+    assert "DROP INDEX CONCURRENTLY IF EXISTS" in finding.message
 
 
 @pytest.mark.parametrize(
@@ -120,76 +136,70 @@ CREATE INDEX idx_orders_user ON public.orders (user_id);
     assert _check(src) == []
 
 
-@pytest.mark.parametrize(
-    ("created", "indexed", "expected"),
-    [
-        pytest.param("scratch.items", "app.items", 1, id="different-schemas"),
-        pytest.param('"App".items', "app.items", 1, id="quoted-schema-case"),
-        pytest.param('"Items"', "items", 1, id="quoted-table-case"),
-        pytest.param('"app.items"', "app.items", 1, id="quoted-dot-is-not-qualification"),
-        pytest.param("café", "caf", 1, id="unicode-name-does-not-prove-prefix"),
-        pytest.param("café", "café", 0, id="same-unquoted-unicode"),
-        pytest.param("CAFÉ", "cafÉ", 0, id="unicode-folds-ascii-only"),
-        pytest.param("CAFÉ", "café", 1, id="unicode-case-remains-distinct"),
-        pytest.param('"cafÉ"', "CAFÉ", 0, id="quoted-unicode-equivalent"),
-        pytest.param('"CAFÉ"', "CAFÉ", 1, id="quoted-unicode-preserves-ascii-case"),
-        pytest.param('"नमस्ते"', "नमस्ते", 0, id="unicode-combining-characters"),
-        pytest.param('"item\nname"', '"item\nname"', 0, id="quoted-newline"),
-        pytest.param("app /* explanation */ . items", "app", 1, id="comment-does-not-truncate-qualification"),
-        pytest.param("public.items", "items", 0, id="qualified-create-may-be-unqualified-target"),
-        pytest.param("items", "public.items", 0, id="unqualified-create-may-be-qualified-target"),
-        pytest.param("current_db.public.items", "public.items", 0, id="catalog-qualified-create"),
-        pytest.param("public.items", "current_db.public.items", 0, id="catalog-qualified-target"),
-        pytest.param('"current.db".public.items', "public.items", 0, id="quoted-catalog"),
-        pytest.param("current_db.scratch.items", "current_db.app.items", 1, id="catalog-distinct-schemas"),
-        pytest.param("current_db.scratch.items", "app.items", 1, id="catalog-create-distinct-schema"),
-        pytest.param("scratch.items", "current_db.app.items", 1, id="catalog-target-distinct-schema"),
-        pytest.param('current_db."App".items', "app.items", 1, id="catalog-preserves-quoted-schema"),
-        pytest.param("pg_temp.items", "pg_temp_3.items", 0, id="temp-alias-create"),
-        pytest.param("pg_temp_3.items", "pg_temp.items", 0, id="temp-alias-target"),
-        pytest.param('"pg_temp_3".items', "pg_temp.items", 0, id="quoted-numbered-temp-schema"),
-        pytest.param("current_db.pg_temp_3.items", "pg_temp.items", 0, id="catalog-temp-create"),
-        pytest.param("pg_temp_3.items", "current_db.pg_temp.items", 0, id="catalog-temp-target"),
-        pytest.param("public.items", "pg_temp_3.items", 0, id="explicit-temp-target-is-session-local"),
-        pytest.param("pg_temp_3.items", "public.items", 1, id="temp-and-ordinary-schemas-differ"),
-        pytest.param("pg_temp.items", "pg_temp_custom.items", 1, id="temp-like-schema-is-not-numbered"),
-        pytest.param("pg_temp.items", '"PG_TEMP_3".items', 1, id="quoted-uppercase-temp-like-schema"),
-        pytest.param("APP.ITEMS", "app.items", 0, id="unquoted-case-folds"),
-        pytest.param('"app"."items"', "app.items", 0, id="quoted-lowercase-equivalent"),
-        pytest.param("app . items", "app.items", 0, id="qualification-whitespace"),
-        pytest.param("app /* explanation */ . items", "app.items", 0, id="qualification-comments"),
-        pytest.param('"App"."Items"', '"App"."Items"', 0, id="same-quoted-case"),
-        pytest.param('"ap""p"."it""ems"', '"ap""p"."it""ems"', 0, id="escaped-identifier-quotes"),
-        pytest.param('"app data"."item data"', '"app data"."item data"', 0, id="quoted-identifier-spaces"),
-        pytest.param("app.it$ems", "app.it$ems", 0, id="dollar-in-unquoted-identifier"),
-    ],
-)
-def test_new_table_exemption_preserves_postgres_relation_identity(created: str, indexed: str, expected: int) -> None:
-    source = (
-        f"CREATE TABLE IF NOT EXISTS {created} (id bigint);\nCREATE INDEX IF NOT EXISTS items_idx ON {indexed}(id);\n"
-    )
+def test_new_table_exemption_preserves_postgres_relation_identity(subtests: pytest.Subtests) -> None:
+    for case, created, indexed, expected in [
+        ("different-schemas", "scratch.items", "app.items", 1),
+        ("quoted-schema-case", '"App".items', "app.items", 1),
+        ("quoted-table-case", '"Items"', "items", 1),
+        ("quoted-dot-is-not-qualification", '"app.items"', "app.items", 1),
+        ("unicode-name-does-not-prove-prefix", "café", "caf", 1),
+        ("same-unquoted-unicode", "café", "café", 0),
+        ("unicode-folds-ascii-only", "CAFÉ", "cafÉ", 0),
+        ("unicode-case-remains-distinct", "CAFÉ", "café", 1),
+        ("quoted-unicode-equivalent", '"cafÉ"', "CAFÉ", 0),
+        ("quoted-unicode-preserves-ascii-case", '"CAFÉ"', "CAFÉ", 1),
+        ("unicode-combining-characters", '"नमस्ते"', "नमस्ते", 0),
+        ("quoted-newline", '"item\nname"', '"item\nname"', 0),
+        ("comment-does-not-truncate-qualification", "app /* explanation */ . items", "app", 1),
+        ("qualified-create-may-be-unqualified-target", "public.items", "items", 0),
+        ("unqualified-create-may-be-qualified-target", "items", "public.items", 0),
+        ("catalog-qualified-create", "current_db.public.items", "public.items", 0),
+        ("catalog-qualified-target", "public.items", "current_db.public.items", 0),
+        ("quoted-catalog", '"current.db".public.items', "public.items", 0),
+        ("catalog-distinct-schemas", "current_db.scratch.items", "current_db.app.items", 1),
+        ("catalog-create-distinct-schema", "current_db.scratch.items", "app.items", 1),
+        ("catalog-target-distinct-schema", "scratch.items", "current_db.app.items", 1),
+        ("catalog-preserves-quoted-schema", 'current_db."App".items', "app.items", 1),
+        ("temp-alias-create", "pg_temp.items", "pg_temp_3.items", 0),
+        ("temp-alias-target", "pg_temp_3.items", "pg_temp.items", 0),
+        ("quoted-numbered-temp-schema", '"pg_temp_3".items', "pg_temp.items", 0),
+        ("catalog-temp-create", "current_db.pg_temp_3.items", "pg_temp.items", 0),
+        ("catalog-temp-target", "pg_temp_3.items", "current_db.pg_temp.items", 0),
+        ("explicit-temp-target-is-session-local", "public.items", "pg_temp_3.items", 0),
+        ("temp-and-ordinary-schemas-differ", "pg_temp_3.items", "public.items", 1),
+        ("temp-like-schema-is-not-numbered", "pg_temp.items", "pg_temp_custom.items", 1),
+        ("quoted-uppercase-temp-like-schema", "pg_temp.items", '"PG_TEMP_3".items', 1),
+        ("unquoted-case-folds", "APP.ITEMS", "app.items", 0),
+        ("quoted-lowercase-equivalent", '"app"."items"', "app.items", 0),
+        ("qualification-whitespace", "app . items", "app.items", 0),
+        ("qualification-comments", "app /* explanation */ . items", "app.items", 0),
+        ("same-quoted-case", '"App"."Items"', '"App"."Items"', 0),
+        ("escaped-identifier-quotes", '"ap""p"."it""ems"', '"ap""p"."it""ems"', 0),
+        ("quoted-identifier-spaces", '"app data"."item data"', '"app data"."item data"', 0),
+        ("dollar-in-unquoted-identifier", "app.it$ems", "app.it$ems", 0),
+    ]:
+        with subtests.test(case):
+            source = f"CREATE TABLE IF NOT EXISTS {created} (id bigint);\nCREATE INDEX IF NOT EXISTS items_idx ON {indexed}(id);\n"
 
-    assert len(_check(source)) == expected
+            assert len(_check(source)) == expected
 
 
-@pytest.mark.parametrize(
-    ("target", "expected"),
-    [
-        pytest.param("pg_temp.items", 0, id="current-temp-alias"),
-        pytest.param("pg_temp_3.items", 0, id="numbered-temp-schema"),
-        pytest.param('"pg_temp".items', 0, id="quoted-temp-alias"),
-        pytest.param("current_db.pg_temp.items", 0, id="catalog-temp-target"),
-        pytest.param('"PG_TEMP".items', 1, id="uppercase-schema-is-distinct"),
-        pytest.param('"PG_TEMP_3".items', 1, id="uppercase-numbered-schema-is-distinct"),
-        pytest.param("pg_temp_custom.items", 1, id="temp-like-name-is-ordinary"),
-        pytest.param('"pg_temp.items"', 1, id="quoted-dot-is-an-ordinary-table-name"),
-        pytest.param("public.items", 1, id="ordinary-table-still-requires-concurrency"),
-    ],
-)
-def test_explicit_temporary_targets_need_no_same_file_creation_proof(target: str, expected: int) -> None:
-    source = f"CREATE TABLE scratch.items(id int);\nCREATE INDEX items_idx ON {target}(id);\n"
+def test_explicit_temporary_targets_need_no_same_file_creation_proof(subtests: pytest.Subtests) -> None:
+    for case, target, expected in [
+        ("current-temp-alias", "pg_temp.items", 0),
+        ("numbered-temp-schema", "pg_temp_3.items", 0),
+        ("quoted-temp-alias", '"pg_temp".items', 0),
+        ("catalog-temp-target", "current_db.pg_temp.items", 0),
+        ("uppercase-schema-is-distinct", '"PG_TEMP".items', 1),
+        ("uppercase-numbered-schema-is-distinct", '"PG_TEMP_3".items', 1),
+        ("temp-like-name-is-ordinary", "pg_temp_custom.items", 1),
+        ("quoted-dot-is-an-ordinary-table-name", '"pg_temp.items"', 1),
+        ("ordinary-table-still-requires-concurrency", "public.items", 1),
+    ]:
+        with subtests.test(case):
+            source = f"CREATE TABLE scratch.items(id int);\nCREATE INDEX items_idx ON {target}(id);\n"
 
-    assert len(_check(source)) == expected
+            assert len(_check(source)) == expected
 
 
 @pytest.mark.parametrize("search_path", ["public", "another_schema"])

@@ -209,58 +209,54 @@ def test_reports_backfill_under_dbmate_schema_lock(section: str, update: str) ->
     assert "ACCESS EXCLUSIVE" in finding.message
 
 
-@pytest.mark.parametrize(
-    ("ddl", "update"),
-    [
-        ("ALTER TABLE account ADD COLUMN normalized TEXT;", ""),
-        ("", "UPDATE account SET normalized = LOWER(name) WHERE id >= 5 AND id < 10;"),
+def test_lock_check_requires_a_same_transaction_existing_table_backfill(subtests: pytest.Subtests) -> None:
+    for case, ddl, update in [
+        ("metadata-only", "ALTER TABLE account ADD COLUMN normalized TEXT;", ""),
+        ("separate-backfill", "", "UPDATE account SET normalized = LOWER(name) WHERE id >= 5 AND id < 10;"),
         (
+            "targeted-update",
             "ALTER TABLE account ADD COLUMN normalized TEXT;",
             "UPDATE account SET normalized = LOWER(name) WHERE id = 1 AND normalized IS NULL;",
         ),
         (
+            "other-schema",
             "ALTER TABLE archive.account ADD COLUMN normalized TEXT;",
             "UPDATE public.account SET normalized = LOWER(name);",
         ),
-        ('ALTER TABLE "Account" ADD COLUMN normalized TEXT;', "UPDATE account SET normalized = LOWER(name);"),
         (
+            "other-quoted-table",
+            'ALTER TABLE "Account" ADD COLUMN normalized TEXT;',
+            "UPDATE account SET normalized = LOWER(name);",
+        ),
+        (
+            "fresh-table",
             "CREATE TABLE account (name TEXT); ALTER TABLE account ADD COLUMN normalized TEXT;",
             "UPDATE account SET normalized = LOWER(name);",
         ),
         (
+            "non-null-default",
             "ALTER TABLE account ADD COLUMN normalized TEXT DEFAULT 'unknown';",
             "UPDATE account SET normalized = LOWER(name) WHERE normalized IS NULL;",
         ),
         (
+            "commit-boundary",
             "ALTER TABLE account ADD COLUMN normalized TEXT; COMMIT;",
             "UPDATE account SET normalized = LOWER(name);",
         ),
         (
+            "down-section",
             "ALTER TABLE account ADD COLUMN normalized TEXT;\n-- migrate:down",
             "UPDATE account SET normalized = LOWER(name);",
         ),
         (
+            "joined-update",
             "ALTER TABLE account ADD COLUMN normalized TEXT;",
             "UPDATE account SET normalized = source.name FROM source WHERE account.id = source.id;",
         ),
-        ("ALTER TABLE account ADD COLUMN;", "UPDATE account SET normalized = LOWER(name);"),
-    ],
-    ids=(
-        "metadata-only",
-        "separate-backfill",
-        "targeted-update",
-        "other-schema",
-        "other-quoted-table",
-        "fresh-table",
-        "non-null-default",
-        "commit-boundary",
-        "down-section",
-        "joined-update",
-        "malformed-ddl",
-    ),
-)
-def test_lock_check_requires_a_same_transaction_existing_table_backfill(ddl: str, update: str) -> None:
-    assert _check(f"-- migrate:up transaction:false\n{ddl}\n{update}\n") == []
+        ("malformed-ddl", "ALTER TABLE account ADD COLUMN;", "UPDATE account SET normalized = LOWER(name);"),
+    ]:
+        with subtests.test(case):
+            assert _check(f"-- migrate:up transaction:false\n{ddl}\n{update}\n") == []
 
 
 @pytest.mark.parametrize("option", ["", " transaction:false"])
@@ -303,47 +299,35 @@ def test_adjacent_check_validation_does_not_cross_statements_or_dbmate_sections(
     assert _check(f"-- migrate:up transaction:false\n{ADD_CHECK}\n{boundary}\n{VALIDATE_CHECK}") == []
 
 
-@pytest.mark.parametrize(
-    ("add", "validate"),
-    [
-        (ADD_CHECK.replace("account", "archive.account"), VALIDATE_CHECK.replace("account", "public.account")),
-        (ADD_CHECK.replace("positive_limit", '"Positive_Limit"'), VALIDATE_CHECK),
-        (ADD_CHECK, VALIDATE_CHECK.replace("positive_limit", "another_limit")),
-        (ADD_CHECK, VALIDATE_CHECK.replace("positive_limit", "public.positive_limit")),
+def test_check_validation_requires_same_relation_and_named_deferred_check(subtests: pytest.Subtests) -> None:
+    for case, add, validate in [
         (
+            "different-schema",
+            ADD_CHECK.replace("account", "archive.account"),
+            VALIDATE_CHECK.replace("account", "public.account"),
+        ),
+        ("quoted-case-sensitive-name", ADD_CHECK.replace("positive_limit", '"Positive_Limit"'), VALIDATE_CHECK),
+        ("different-name", ADD_CHECK, VALIDATE_CHECK.replace("positive_limit", "another_limit")),
+        ("qualified-constraint-name", ADD_CHECK, VALIDATE_CHECK.replace("positive_limit", "public.positive_limit")),
+        (
+            "foreign-key",
             ADD_CHECK.replace("CHECK (spending_limit > 0)", "FOREIGN KEY (profile_id) REFERENCES profile (id)"),
             VALIDATE_CHECK,
         ),
-        (ADD_CHECK.replace(") NOT VALID", " AND note = 'NOT VALID')"), VALIDATE_CHECK),
-        (ADD_CHECK.replace("NOT VALID", '"NOT" VALID'), VALIDATE_CHECK),
-        (ADD_CHECK.replace("NOT VALID", "NOT 'comment' VALID"), VALIDATE_CHECK),
-        (ADD_CHECK.replace("spending_limit > 0", ""), VALIDATE_CHECK),
-        (ADD_CHECK.replace("spending_limit > 0", ">"), VALIDATE_CHECK),
-        (ADD_CHECK.replace(") NOT VALID", " NOT VALID"), VALIDATE_CHECK),
-        (ADD_CHECK, VALIDATE_CHECK.replace(";", " 'invalid';")),
-    ],
-    ids=[
-        "different-schema",
-        "quoted-case-sensitive-name",
-        "different-name",
-        "qualified-constraint-name",
-        "foreign-key",
-        "not-valid-in-literal",
-        "quoted-keyword",
-        "literal-in-suffix",
-        "empty-check",
-        "invalid-check-expression",
-        "unclosed-check",
-        "extra-validation-argument",
-    ],
-)
-def test_check_validation_requires_same_relation_and_named_deferred_check(add: str, validate: str) -> None:
-    assert _check(f"-- migrate:up\n{add}\n{validate}") == []
+        ("not-valid-in-literal", ADD_CHECK.replace(") NOT VALID", " AND note = 'NOT VALID')"), VALIDATE_CHECK),
+        ("quoted-keyword", ADD_CHECK.replace("NOT VALID", '"NOT" VALID'), VALIDATE_CHECK),
+        ("literal-in-suffix", ADD_CHECK.replace("NOT VALID", "NOT 'comment' VALID"), VALIDATE_CHECK),
+        ("empty-check", ADD_CHECK.replace("spending_limit > 0", ""), VALIDATE_CHECK),
+        ("invalid-check-expression", ADD_CHECK.replace("spending_limit > 0", ">"), VALIDATE_CHECK),
+        ("unclosed-check", ADD_CHECK.replace(") NOT VALID", " NOT VALID"), VALIDATE_CHECK),
+        ("extra-validation-argument", ADD_CHECK, VALIDATE_CHECK.replace(";", " 'invalid';")),
+    ]:
+        with subtests.test(case):
+            assert _check(f"-- migrate:up\n{add}\n{validate}") == []
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_check_validation_requires_existing_table_and_executable_dbmate_pair(subtests: pytest.Subtests) -> None:
+    for source in [
         f"{ADD_CHECK}\n{VALIDATE_CHECK}",
         f"-- +goose Up\n{ADD_CHECK}\n{VALIDATE_CHECK}",
         f"-- dialect: mysql\n-- migrate:up\n{ADD_CHECK}\n{VALIDATE_CHECK}",
@@ -359,10 +343,9 @@ def test_check_validation_requires_same_relation_and_named_deferred_check(add: s
         f"-- migrate:up\nCOPY notes FROM STDIN;\n{ADD_CHECK}\n{VALIDATE_CHECK}\n\\.\nSELECT 1;",
         f"-- migrate:up\n{ADD_CHECK}\n",
         f"-- migrate:up\n{VALIDATE_CHECK}\n",
-    ],
-)
-def test_check_validation_requires_existing_table_and_executable_dbmate_pair(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
 def test_existing_phase_warning_takes_precedence_over_adjacent_check_validation() -> None:
@@ -430,38 +413,28 @@ def test_constraint_swap_is_not_a_contract_phase(swap: str) -> None:
     assert _check(source) == []
 
 
-@pytest.mark.parametrize(
-    "contract",
-    [
-        pytest.param(f"ALTER TABLE account {SWAPPED_CHECK};", id="never-added-back"),
-        pytest.param(f"ALTER TABLE account {SWAPPED_CHECK}; ALTER TABLE archive {WIDER_CHECK};", id="other-table"),
-        pytest.param(
-            f"ALTER TABLE account {SWAPPED_CHECK}, {WIDER_CHECK.replace('account_status', 'state')};", id="other-name"
-        ),
-        pytest.param(f"ALTER TABLE account {WIDER_CHECK}; ALTER TABLE account {SWAPPED_CHECK};", id="dropped-last"),
-        pytest.param(
-            f"ALTER TABLE account {SWAPPED_CHECK}; COMMIT; ALTER TABLE account {WIDER_CHECK};", id="other-transaction"
-        ),
-        pytest.param(
-            f"ALTER TABLE account {SWAPPED_CHECK}; {REWRITE} ALTER TABLE account {WIDER_CHECK};",
-            id="rewrite-between",
-        ),
-        pytest.param(f"ALTER TABLE account {SWAPPED_CHECK} CASCADE, {WIDER_CHECK};", id="cascade"),
-        pytest.param(f"ALTER TABLE account {SWAPPED_CHECK}, {WIDER_CHECK}, DROP COLUMN legacy;", id="dropped-column"),
-        pytest.param(
+def test_dropped_constraint_without_a_swap_stays_a_contract_phase(subtests: pytest.Subtests) -> None:
+    for case, contract in [
+        ("never-added-back", f"ALTER TABLE account {SWAPPED_CHECK};"),
+        ("other-table", f"ALTER TABLE account {SWAPPED_CHECK}; ALTER TABLE archive {WIDER_CHECK};"),
+        ("other-name", f"ALTER TABLE account {SWAPPED_CHECK}, {WIDER_CHECK.replace('account_status', 'state')};"),
+        ("dropped-last", f"ALTER TABLE account {WIDER_CHECK}; ALTER TABLE account {SWAPPED_CHECK};"),
+        ("other-transaction", f"ALTER TABLE account {SWAPPED_CHECK}; COMMIT; ALTER TABLE account {WIDER_CHECK};"),
+        ("rewrite-between", f"ALTER TABLE account {SWAPPED_CHECK}; {REWRITE} ALTER TABLE account {WIDER_CHECK};"),
+        ("cascade", f"ALTER TABLE account {SWAPPED_CHECK} CASCADE, {WIDER_CHECK};"),
+        ("dropped-column", f"ALTER TABLE account {SWAPPED_CHECK}, {WIDER_CHECK}, DROP COLUMN legacy;"),
+        (
+            "unique-key",
             "ALTER TABLE account DROP CONSTRAINT account_key, ADD CONSTRAINT account_key UNIQUE (tenant_id, name);",
-            id="unique-key",
         ),
-    ],
-)
-def test_dropped_constraint_without_a_swap_stays_a_contract_phase(contract: str) -> None:
-    [finding] = _check(f"{REWRITE}\n{contract}\n")
-    assert "CONTRACT" in finding.message
+    ]:
+        with subtests.test(case):
+            [finding] = _check(f"{REWRITE}\n{contract}\n")
+            assert "CONTRACT" in finding.message
 
 
-@pytest.mark.parametrize(
-    ("action", "contracts"),
-    [
+def test_only_narrowing_column_actions_are_contract(subtests: pytest.Subtests) -> None:
+    for action, contracts in [
         ("ADD COLUMN type TEXT", False),
         ("ADD COLUMN kind TEXT CHECK (type <> kind)", False),
         ("ALTER COLUMN type SET DEFAULT 'person'", False),
@@ -471,11 +444,10 @@ def test_dropped_constraint_without_a_swap_stays_a_contract_phase(contract: str)
         ("ALTER name SET DATA TYPE VARCHAR(20)", True),
         ('ALTER COLUMN "name" TYPE VARCHAR(20)', True),
         ("ALTER COLUMN type TYPE VARCHAR(20)", True),
-    ],
-)
-def test_only_narrowing_column_actions_are_contract(action: str, contracts: bool) -> None:
-    source = f"{REWRITE}\nALTER TABLE account {action};\n"
-    assert len(_check(source)) == contracts
+    ]:
+        with subtests.test(action=action, contracts=contracts):
+            source = f"{REWRITE}\nALTER TABLE account {action};\n"
+            assert len(_check(source)) == contracts
 
 
 def test_reports_check_validation_after_several_tables_are_altered() -> None:
@@ -498,3 +470,44 @@ def test_idempotent_constraint_drop_adds_no_phase() -> None:
         "ALTER TABLE account ADD CONSTRAINT account_status_check CHECK (status IN ('open', 'closed'));\n"
     )
     assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("index_ddl", "contracts"),
+    [
+        pytest.param(
+            "DROP INDEX CONCURRENTLY IF EXISTS account_status_idx; "
+            "CREATE INDEX CONCURRENTLY IF NOT EXISTS account_status_idx ON account (status);",
+            False,
+            id="retry-guard",
+        ),
+        pytest.param(
+            'DROP INDEX public."account_status_idx" RESTRICT; '
+            "CREATE UNIQUE INDEX account_status_idx ON account (status);",
+            False,
+            id="qualified-replacement",
+        ),
+        pytest.param("DROP INDEX account_status_idx;", True, id="never-rebuilt"),
+        pytest.param(
+            "CREATE INDEX account_status_idx ON account (status); DROP INDEX account_status_idx;",
+            True,
+            id="dropped-last",
+        ),
+        pytest.param(
+            "DROP INDEX account_status_idx; CREATE INDEX account_name_idx ON account (name);", True, id="other-name"
+        ),
+        pytest.param(
+            "DROP INDEX account_status_idx CASCADE; CREATE INDEX account_status_idx ON account (status);",
+            True,
+            id="cascade",
+        ),
+        pytest.param(
+            "DROP INDEX account_status_idx, account_name_idx; CREATE INDEX account_status_idx ON account (status);",
+            True,
+            id="several-targets",
+        ),
+    ],
+)
+def test_only_an_index_that_is_not_rebuilt_is_a_contract_phase(index_ddl: str, contracts: bool) -> None:
+    findings = _check(f"{REWRITE}\n{index_ddl}\n")
+    assert ["CONTRACT" in finding.message for finding in findings] == [True] * contracts

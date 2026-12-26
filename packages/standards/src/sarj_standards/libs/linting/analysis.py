@@ -148,6 +148,11 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
         "A failed or interrupted utterance completes the wait normally. "
         "Before {name}, check handle.exception() is None and that the speech was not interrupted."
     ),
+    "sarj-sql-lint:index-concurrently": (
+        "Set `transaction:false` on this section’s `-- migrate:up` or `-- migrate:down` directive, replace `SET LOCAL` "
+        "timeouts with session `SET`/`RESET`, and use `CREATE INDEX CONCURRENTLY` — "
+        "dbmate otherwise runs it in a transaction where CONCURRENTLY is illegal."
+    ),
 }
 _ADDED_TEXT: Final[Mapping[str, str]] = {
     "oxlint:@sarj/no-silent-zod-recovery": " Check deployed values first",
