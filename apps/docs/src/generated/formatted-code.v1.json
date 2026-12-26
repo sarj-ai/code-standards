@@ -18344,7 +18344,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-total-union-record": {
-      "sourceSha256": "b4fd9dd85bf853a2a2c0bd3b44b727249e52ff8fb7896cd4d295ef3cbca5fbc0",
+      "sourceSha256": "3c878c22b187ca3c1794dd5d446745ae1b7186d5bddb123e46b3974e36f16ec1",
       "examples": [
         {
           "expectedCount": 0,
@@ -18377,12 +18377,7 @@
               "source": "export type State = \"failed\" | \"passed\";\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "label.ts",
-              "source": "import type { State } from \"./states.js\";\nconst LABELS: Readonly<Record<State, string>> = {\n  failed: \"Failed\",\n  passed: \"Passed\",\n};\nexport const label = (state: State) => LABELS[state];\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "label.ts",
           "id": "complete-partial-record-before",
           "outcome": "reject",
@@ -18420,12 +18415,7 @@
               "source": "export type State = \"failed\" | \"passed\";\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "label.ts",
-              "source": "import type { State } from \"./states.js\";\nconst LABELS: Record<State, string> = { failed: \"Failed\", passed: \"Passed\" };\nexport const label = (state: State) => LABELS[state];\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "label.ts",
           "id": "complete-string-record-before",
           "outcome": "reject",
