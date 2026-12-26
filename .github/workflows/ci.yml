@@ -688,6 +688,11 @@ jobs:
         env:
           SARJ_STANDARDS_BASE: ${{ needs.changes.outputs.comparison-base }}
         run: uv run code-standards --root ../.. check --trust-repository-code --jobs 2
+      # The check above reports findings on changed lines. A changed caller or a new
+      # import can also put one on an unchanged line or in the module it imports.
+      - name: Check changed modules and the modules they import
+        if: needs.changes.outputs.reviewed-static != 'true' && github.event_name == 'pull_request'
+        run: bash ../../.github/scripts/ci-check-related-sources.sh
       - name: Record the successfully checked PR tree
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         run: bash ../../.github/scripts/ci-record-analysis.sh static "$RUNNER_TEMP/reviewed-static"
