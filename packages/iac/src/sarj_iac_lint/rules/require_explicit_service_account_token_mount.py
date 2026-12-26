@@ -265,6 +265,6 @@ def _members(
             merged.update(part)
         return merged
     members = object_members(resolved)
-    if members is None or any(key.startswith(('"', "(")) for key in members):
+    if members is None or any(key.startswith(('"', "(")) or "${" in key or "%{" in key for key in members):
         return None
     return members

@@ -359,3 +359,22 @@ def test_skips_explicit_and_unresolved_token_keys(token_mount_rule: Rule, pod_sp
         "  }\n}\n"
     )
     assert token_mount_rule.check(_MAIN, source) == []
+
+
+@pytest.mark.parametrize(
+    "key",
+    [
+        "${local.token}",
+        "automount${local.suffix}",
+        "%{if true}automountServiceAccountToken%{endif}",
+    ],
+)
+def test_skips_json_template_keys_that_can_set_automount(token_mount_rule: Rule, key: str) -> None:
+    source = (
+        '{"locals":{"token":"automountServiceAccountToken","suffix":"ServiceAccountToken"},'
+        '"resource":{"kubernetes_manifest":{"test":{"manifest":{'
+        '"apiVersion":"v1","kind":"ServiceAccount","metadata":{"name":"test"},'
+        f'"{key}":false'
+        "}}}}}"
+    )
+    assert token_mount_rule.check(_MAIN_JSON, source) == []
