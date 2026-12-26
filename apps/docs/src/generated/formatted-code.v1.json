@@ -42200,7 +42200,7 @@
       "optionsSchemaSource": null
     },
     "python:require-precise-factory-signature": {
-      "sourceSha256": "0008ef73e5a8e2f631e47f4ff4ec8adf1d5a8b097141d2ff3ddcd78204a8cd19",
+      "sourceSha256": "8b630aa60fc9890cddaaa756c6cc9826d4cd89200110f4ac94ef053ba430d744",
       "examples": [
         {
           "expectedCount": 0,
@@ -42216,6 +42216,21 @@
           "outcome": "accept",
           "scenarioId": "partial-erasure",
           "title": "Direct partial construction keeps native argument checking"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/deploy.py",
+              "source": "from collections.abc import Callable\n\n\ndef command(tool: str, *args: str, capture: bool = False) -> str:\n    return tool\n\n\ndef version(run: Callable[..., str] = command) -> str:\n    return run(\"git\", \"version\", capture=True)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/deploy.py",
+          "id": "erased-default-function",
+          "outcome": "reject",
+          "scenarioId": "default-function",
+          "title": "The default function's signature is known but its parameter accepts any call"
         },
         {
           "expectedCount": 1,
@@ -42261,6 +42276,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Factory declares its keyword contract"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/deploy.py",
+              "source": "from typing import Protocol\n\n\nclass Run(Protocol):\n    def __call__(self, tool: str, *args: str, capture: bool = False) -> str: ...\n\n\ndef command(tool: str, *args: str, capture: bool = False) -> str:\n    return tool\n\n\ndef version(run: Run = command) -> str:\n    return run(\"git\", \"version\", capture=True)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/deploy.py",
+          "id": "protocol-default-function",
+          "outcome": "accept",
+          "scenarioId": "default-function",
+          "title": "A callable Protocol carries the default function's arguments"
         }
       ],
       "optionsSchemaSource": null
