@@ -21,6 +21,8 @@ export interface RelativeModule {
   readonly zodNames: ReadonlySet<string>;
   /** Initializers of top-level `const` declarations by local name. */
   readonly constants: ReadonlyMap<string, Node>;
+  /** Top-level `const` declarations that carry an explicit type annotation on their binding identifier. */
+  readonly annotatedConstants: ReadonlySet<string>;
   /** Exported name to local name, or to the module it re-exports from. */
   readonly exports: ReadonlyMap<string, string | ModuleImport>;
   /** Local names imported from other relative modules. */
@@ -80,13 +82,22 @@ interface MutableModule {
   readonly path: string;
   readonly zodNames: Set<string>;
   readonly constants: Map<string, Node>;
+  readonly annotatedConstants: Set<string>;
   readonly exports: Map<string, string | ModuleImport>;
   readonly imports: Map<string, ModuleImport>;
   defaultName: string | null;
 }
 
 function readModule(path: string, program: ESTree.Program): RelativeModule {
-  const module: MutableModule = { path, zodNames: new Set(), constants: new Map(), exports: new Map(), imports: new Map(), defaultName: null };
+  const module: MutableModule = {
+    path,
+    zodNames: new Set(),
+    constants: new Map(),
+    annotatedConstants: new Set(),
+    exports: new Map(),
+    imports: new Map(),
+    defaultName: null,
+  };
   for (const statement of program.body) {
     if (statement.type === "ImportDeclaration") readImport(module, statement);
     else if (statement.type === "VariableDeclaration") readConstants(module, statement, false);
@@ -117,6 +128,7 @@ function readConstants(module: MutableModule, declaration: ESTree.Declaration | 
   for (const { id, init } of declaration.declarations) {
     if (id.type !== "Identifier" || init === null) continue;
     module.constants.set(id.name, init);
+    if (id.typeAnnotation != null) module.annotatedConstants.add(id.name);
     if (exported) module.exports.set(id.name, id.name);
   }
 }
