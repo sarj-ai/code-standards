@@ -693,6 +693,9 @@ jobs:
       - name: Check changed modules and the modules they import
         if: needs.changes.outputs.reviewed-static != 'true' && github.event_name == 'pull_request'
         run: bash ../../.github/scripts/ci-check-related-sources.sh
+      - name: Check every file with the changed rules
+        if: needs.changes.outputs.reviewed-static != 'true' && github.event_name == 'pull_request'
+        run: bash ../../.github/scripts/ci-check-changed-rules.sh
       - name: Record the successfully checked PR tree
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         run: bash ../../.github/scripts/ci-record-analysis.sh static "$RUNNER_TEMP/reviewed-static"

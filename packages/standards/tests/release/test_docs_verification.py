@@ -78,8 +78,10 @@ def test_complete_docs_gate_checks_projections_once_and_stops_on_failure(tmp_pat
     assert len(result.stdout.splitlines()) == len(expected)
 
 
-def test_docs_gate_without_site_changes_checks_projections_only(tmp_path: Path) -> None:
+@pytest.mark.parametrize("failure", ["none", "lint"])
+def test_docs_gate_without_site_changes_still_lints_the_site(tmp_path: Path, failure: str) -> None:
     signals = _fake_docs_tools(tmp_path)
-    result = _run_docs_gate(tmp_path, signals, FAILURE="none", DOCS_SITE_BUILD="false")
-    assert (signals / "order").read_text().splitlines() == ["examples", "catalog", "routing"]
-    assert result.returncode == 0
+    (signals / "types.started").touch()
+    result = _run_docs_gate(tmp_path, signals, FAILURE=failure, DOCS_SITE_BUILD="false")
+    assert (signals / "order").read_text().splitlines() == ["examples", "catalog", "routing", "lint"]
+    assert (result.returncode == 0) == (failure == "none")

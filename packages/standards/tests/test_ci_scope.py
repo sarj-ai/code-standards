@@ -725,7 +725,10 @@ def test_pull_requests_check_changed_modules_and_their_imports_before_the_proof(
     related = steps[names.index("Check changed modules and the modules they import")]
     assert related.condition == steps[names.index("Check changed files against repository standards")].condition
     assert related.run == "bash ../../.github/scripts/ci-check-related-sources.sh"
-    assert steps.index(related) < names.index("Record the successfully checked PR tree")
+    changed_rules = steps[names.index("Check every file with the changed rules")]
+    assert changed_rules.condition == related.condition
+    assert changed_rules.run == "bash ../../.github/scripts/ci-check-changed-rules.sh"
+    assert max(map(steps.index, (related, changed_rules))) < names.index("Record the successfully checked PR tree")
 
 
 def test_related_check_reads_the_source_folders_that_main_checks() -> None:
@@ -762,6 +765,56 @@ def test_related_check_leaves_out_what_main_changed_meanwhile(tmp_path: Path) ->
         timeout=30,
     ).stdout
     assert printed == "packages/python/src/mine.py\n"
+
+
+def test_changed_rules_check_every_file_and_the_files_that_suppress_them(tmp_path: Path) -> None:
+    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
+    rules = {
+        "python/src/lint/rules/kept.py": '    id = "kept"\n    code = "SARJ402"\n',
+        "python/src/lint/rules/removed.py": '    id = "removed"\n    code = "SARJ002"\n',
+        "sql/src/lint/rules/other.py": '    id: ClassVar[str] = "other"\n    code = "SARJ003"\n',
+        "python/src/lint/rules/_shared.py": "",
+    }
+    suppressing = {
+        "standards/tests/test_a.py": "x = 1  # sarj-noqa: SARJ429, SARJ402 -- reason\n",
+        "standards/tests/test_b.py": "x = 1  # sarj-noqa: SARJ429 -- SARJ4020\n",
+    }
+    git(tmp_path, "init", "--quiet", "--initial-branch=main")
+    for name, text in {**rules, **suppressing}.items():
+        path = tmp_path / "packages" / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    git(tmp_path, "add", ".")
+    git(tmp_path, *identity, "commit", "--quiet", "--message=base")
+    for name, text in rules.items():
+        (tmp_path / "packages" / name).write_text(text + "# changed\n")
+    (tmp_path / "packages/python/src/lint/rules/removed.py").unlink()
+    git(tmp_path, *identity, "commit", "--quiet", "--all", "--message=change")
+    uv = tmp_path / "bin/uv"
+    uv.parent.mkdir()
+    uv.write_text('#!/usr/bin/env bash\ncase "$*" in *related_sources*) cat;; *) echo "${@:8}"; exit 1;; esac\n')
+    uv.chmod(0o755)
+    printed: dict[str, list[str]] = {}
+    for script in ("ci-check-changed-rules.sh", "ci-check-related-sources.sh"):
+        result = subprocess.run(
+            ("bash", str(SCRIPT.with_name(script))),
+            cwd=tmp_path,
+            env={"PATH": f"{uv.parent}:{os.defpath}"},
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        assert result.returncode == 1, result.stderr
+        printed[script] = result.stdout.splitlines()
+    assert printed["ci-check-changed-rules.sh"][0] == "--rule python:kept --rule sql:other packages .github"
+    assert "::error::" in printed["ci-check-changed-rules.sh"][1]
+    assert printed["ci-check-related-sources.sh"][0].split() == [
+        "packages/python/src/lint/rules/_shared.py",
+        "packages/python/src/lint/rules/kept.py",
+        "packages/sql/src/lint/rules/other.py",
+        "packages/standards/tests/test_a.py",
+    ]
 
 
 def test_related_sources_are_changed_modules_and_what_they_import(tmp_path: Path) -> None:
