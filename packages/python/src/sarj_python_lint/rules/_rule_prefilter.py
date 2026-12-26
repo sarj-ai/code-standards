@@ -219,6 +219,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-invalid-pydantic-validator-return": RulePrefilter(None, ((False, ("field_validator",)),)),
         "no-json-schema-example-values": RulePrefilter("prod", ((False, ("json_schema_extra",)),)),
         "no-keyed-accessor-helper": RulePrefilter("prod", ((False, ("str",)), (False, ("def", "async")))),
+        "no-length-assert-before-unpacking": RulePrefilter("test", ((False, ("assert",)), (False, ("len",)))),
         "no-literal-flag-argument": RulePrefilter("prod", ((False, ("bool",)),)),
         "no-logical-or-fallback": RulePrefilter("prod"),
         "no-loguru-exc-info": RulePrefilter(None, ((False, ("exc_info",)),)),

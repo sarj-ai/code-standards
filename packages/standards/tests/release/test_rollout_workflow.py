@@ -836,13 +836,11 @@ def test_rollout_workflow_defaults_to_preservation_and_keeps_explicit_manual_cho
     assert _is_object(job)
     steps = job["steps"]
     assert _is_array(steps)
-    selected = [
+    [step] = [
         step
         for step in steps
         if _is_object(step) and step.get("name") == "Apply or reconcile the deterministic rollout"
     ]
-    assert len(selected) == 1
-    step = selected[0]
     assert _is_object(step)
     environment = step["env"]
     assert _is_object(environment)

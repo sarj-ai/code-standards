@@ -76,8 +76,7 @@ def test_adopted_project_routing_keeps_required_source_policy(tmp_path: Path, re
 
     assert len(reports) == 1
     assert reports[0].completion is Completion.COMPLETE
-    assert len(reports[0].diagnostics) == 1
-    finding = reports[0].diagnostics[0]
+    [finding] = reports[0].diagnostics
     assert finding.code == "TID251"
     assert finding.location.path == relative
     assert not baseline.is_baselineable(finding)

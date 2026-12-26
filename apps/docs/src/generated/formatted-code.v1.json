@@ -27830,6 +27830,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-length-assert-before-unpacking": {
+      "sourceSha256": "7b7a0df1c3a7556b23feb10446be0d4ef3fb41ff31ca66a4eec578d303a152f9",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_search.py",
+              "source": "from app.search import search\n\n\ndef test_search_scores_the_match() -> None:\n    found = search(\"tea\", titles=[\"Green tea\", \"Coffee\"])\n    assert len(found) == 1\n    assert found[0].score == 0.5\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_search.py",
+          "id": "read-in-place",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The element gets no name"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_search.py",
+              "source": "from app.search import search\n\n\ndef test_search_scores_the_match() -> None:\n    found = search(\"tea\", titles=[\"Green tea\", \"Coffee\"])\n    assert len(found) == 1\n    match = found[0]\n    assert match.score == 0.5\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "tests/test_search.py",
+              "source": "from app.search import search\n\n\ndef test_search_scores_the_match() -> None:\n    found = search(\"tea\", titles=[\"Green tea\", \"Coffee\"])\n    [match] = found\n    assert match.score == 0.5\n"
+            }
+          ],
+          "focusPath": "tests/test_search.py",
+          "id": "single-element",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The only element is read by index"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-literal-flag-argument": {
       "sourceSha256": "508cf76eca9d2f95cafd03491e44bc2d144016ba925d169dbe4db2ce5214400e",
       "examples": [

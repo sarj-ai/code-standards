@@ -347,6 +347,7 @@ from sarj_python_lint.rules.no_invalid_pydantic_bypass import NoInvalidPydanticB
 from sarj_python_lint.rules.no_invalid_pydantic_validator_return import NoInvalidPydanticValidatorReturn
 from sarj_python_lint.rules.no_json_schema_example_values import NoJsonSchemaExampleValues
 from sarj_python_lint.rules.no_keyed_accessor_helper import NoKeyedAccessorHelper
+from sarj_python_lint.rules.no_length_assert_before_unpacking import NoLengthAssertBeforeUnpacking
 from sarj_python_lint.rules.no_literal_flag_argument import NoLiteralFlagArgument
 from sarj_python_lint.rules.no_logical_or_fallback import NoLogicalOrFallback
 from sarj_python_lint.rules.no_magic_arithmetic import NoMagicArithmetic
@@ -493,6 +494,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoSingleClassWildcardMatch.id: NoSingleClassWildcardMatch,
         NoHandRunCoroutineTest.id: NoHandRunCoroutineTest,
         NoNonemptyOnlyAssertion.id: NoNonemptyOnlyAssertion,
+        NoLengthAssertBeforeUnpacking.id: NoLengthAssertBeforeUnpacking,
         NoBareMockCallAssertion.id: NoBareMockCallAssertion,
         PreferConnectionExecute.id: PreferConnectionExecute,
         PytestLargeTableAsCases.id: PytestLargeTableAsCases,
