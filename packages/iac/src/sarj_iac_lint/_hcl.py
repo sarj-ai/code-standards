@@ -724,9 +724,31 @@ class Token:
     col: int
 
 
+@dataclass(frozen=True, slots=True)
+class StructuralToken:
+    text: str
+    line: int
+    col: int
+    after_newline: bool
+
+
 def located_tokens(source: str) -> tuple[Token, ...]:
     newlines = _lexical_document(source).physical_newlines
     return tuple(Token(token.text, token.line, token.col) for token in _located_tokens(source, newlines))
+
+
+def structural_tokens(source: str) -> tuple[StructuralToken, ...]:
+    lexical = _lexical_document(source)
+    toks = _located_tokens(source, lexical.physical_newlines)
+    return tuple(
+        StructuralToken(
+            token.text,
+            token.line,
+            token.col,
+            index > 0 and _has_newline(lexical.newlines, toks[index - 1].end, token.start),
+        )
+        for index, token in enumerate(toks)
+    )
 
 
 def blocks(source: str) -> tuple[Block, ...]:
