@@ -94,7 +94,9 @@ if TYPE_CHECKING:
     from .libs.linting.runner import GroupedPaths
 
 
-type _AnalysisFailureKind = Literal["baseline-failure", "invalid-input", "stale-baseline-digest"]
+type _AnalysisFailureKind = Literal[
+    "baseline-comparison-failure", "baseline-failure", "invalid-input", "stale-baseline-digest"
+]
 
 _INVALID_EXIT = 2
 _INTERRUPTED_EXIT = 130
@@ -485,12 +487,18 @@ class Standards:
             return _validated_initial_import(
                 _with_coverage(
                     _with_stale_baseline(
-                        _without_baselined_diagnostics(
-                            combined,
-                            baseline_budget.counts,
-                            changed_scope=changed_scope,
-                            provenance=baseline_budget.provenance,
-                            base_analysis=base_analysis,
+                        _with_failed_comparison(
+                            _without_baselined_diagnostics(
+                                combined,
+                                baseline_budget.counts,
+                                changed_scope=changed_scope,
+                                provenance=baseline_budget.provenance,
+                                base_analysis=base_analysis,
+                            ),
+                            baseline_budget,
+                            changed_scope,
+                            paths=paths,
+                            staged=staged,
                         ),
                         baseline_budget,
                         adopted,
@@ -572,12 +580,18 @@ class Standards:
         return _validated_initial_import(
             _with_coverage(
                 _with_stale_baseline(
-                    _without_baselined_diagnostics(
-                        combined,
-                        baseline_budget.counts,
-                        changed_scope=changed_scope,
-                        provenance=baseline_budget.provenance,
-                        base_analysis=base_analysis,
+                    _with_failed_comparison(
+                        _without_baselined_diagnostics(
+                            combined,
+                            baseline_budget.counts,
+                            changed_scope=changed_scope,
+                            provenance=baseline_budget.provenance,
+                            base_analysis=base_analysis,
+                        ),
+                        baseline_budget,
+                        changed_scope,
+                        paths=paths,
+                        staged=staged,
                     ),
                     baseline_budget,
                     adopted,
@@ -934,6 +948,43 @@ def _validated_initial_import(
     )
 
 
+def _compared_findings(
+    report: AnalysisReport, budget: diagnostic_baseline.Budget, *, shell_format: bool
+) -> Iterator[Diagnostic]:
+    return (
+        item
+        for item in report.diagnostics
+        if (budget.counts and diagnostic_baseline.is_baselineable(item))
+        or (item.source == "shfmt" and item.rule_id == "format" and (shell_format or item.location.region is not None))
+    )
+
+
+def _with_failed_comparison(
+    report: AnalysisReport,
+    budget: diagnostic_baseline.Budget,
+    changed_scope: diagnostic_baseline.ChangedLineScope | None,
+    *,
+    paths: Sequence[str] | None,
+    staged: bool,
+) -> AnalysisReport:
+    compared = _compared_findings(report, budget, shell_format=paths is None and not staged)
+    if (
+        not isinstance(changed_scope, diagnostic_baseline.UnavailableChangedLines)
+        or initial_import.locks_index()
+        or all(item.severity is not Severity.ERROR for item in compared)
+    ):
+        return report
+    problem = (
+        f"could not read which lines changed ({changed_scope.reason}), so every line counted as changed "
+        "and no accepted finding was recognized"
+    )
+    return report_from_tools(
+        report.root,
+        (*report.tools, *_failed_analysis(report.root, "baseline-comparison-failure", problem).tools),
+        coverage=report.coverage,
+    )
+
+
 def _analysis_changed_scope(
     root: Path,
     report: AnalysisReport,
@@ -944,12 +995,7 @@ def _analysis_changed_scope(
     trusted: bool = False,
     sources: Sequence[str] = (),
 ) -> diagnostic_baseline.ChangedLineScope | None:
-    paths = frozenset(
-        item.location.path
-        for item in report.diagnostics
-        if (budget.counts and diagnostic_baseline.is_baselineable(item))
-        or (item.source == "shfmt" and item.rule_id == "format" and (shell_format or item.location.region is not None))
-    )
+    paths = frozenset(item.location.path for item in _compared_findings(report, budget, shell_format=shell_format))
     if not paths:
         return None
     proved = trusted and bool(budget.counts)

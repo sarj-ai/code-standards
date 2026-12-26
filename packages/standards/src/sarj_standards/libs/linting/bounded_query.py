@@ -52,6 +52,7 @@ def run_bounded_query(
     stdin: bytes | None,
     limit: timedelta,
     wall_limit: timedelta,
+    cwd: Path | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
     with nullcontext() if stdin is None else TemporaryFile() as source:
         if source is not None and stdin is not None:
@@ -59,6 +60,7 @@ def run_bounded_query(
             source.seek(0)
         with subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed argv from the caller and shell stays disabled.
             argv,
+            cwd=cwd,
             env=environment,
             stdin=source,
             stdout=subprocess.PIPE,

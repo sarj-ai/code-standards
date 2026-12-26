@@ -4,6 +4,7 @@ import ast
 from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from datetime import timedelta
 from functools import partial
 from hashlib import sha256
 import json
@@ -20,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, PositiveInt
 
 from sarj_standards.libs.filesystem import is_link_like
 from sarj_standards.libs.json_boundary import parse_unique_json
+from sarj_standards.libs.linting.bounded_query import run_bounded_query
 from sarj_standards.libs.staged_git import isolated_environment, staged_environment
 from sarj_standards.libs.typed_containers import is_object_mapping
 
@@ -47,6 +49,9 @@ _BATCH_HEADER = re.compile(rb"(?:[0-9a-f]{40}|[0-9a-f]{64}) (\w+) (\d+)")
 _HUNK = re.compile(r"^@@ -(?:\d+)(?:,\d+)? \+(\d+)(?:,(\d+))? @@")
 _TERRAFORM_TEST_SUFFIXES = (".tftest.hcl", ".tftest.json")
 _MAX_DIFF_PATH_BYTES = 64 * 1024
+_GIT_LIMIT: Final = timedelta(seconds=30)
+_GIT_WALL_LIMIT: Final = timedelta(minutes=5)
+_REASON_LIMIT: Final = 200
 _DOCUMENTATION_CONFIGS = frozenset(
     {"cli-reference.v1.json", "rule-calibration-campaign.v1.json", "rule-inventory.v1.json"}
 )
@@ -66,6 +71,7 @@ class KnownChangedLines:
 @dataclass(frozen=True, slots=True)
 class UnavailableChangedLines:
     failed: ClassVar[Literal[True]] = True
+    reason: str
 
 
 type ChangedLineScope = KnownChangedLines | UnavailableChangedLines
@@ -130,18 +136,18 @@ def changed_line_scope(root: Path, *, staged: bool, paths: Iterable[str] | None 
     if not staged and not base:
         return None
     if not staged and _GIT_SHA.fullmatch(base) is None:
-        return UnavailableChangedLines()
+        return UnavailableChangedLines("SARJ_STANDARDS_BASE is not a full commit ID")
     try:
         environment = staged_environment(root) if staged else isolated_environment()
-    except OSError, ValueError:
-        return UnavailableChangedLines()
+    except (OSError, ValueError) as error:
+        return UnavailableChangedLines(_reason(error))
     git = shutil.which("git")
     if git is None:
-        return UnavailableChangedLines()
+        return UnavailableChangedLines("Git is not installed")
     try:
         context = initial_import.load(root, staged=staged)
-    except ValueError:
-        return UnavailableChangedLines()
+    except ValueError as error:
+        return UnavailableChangedLines(_reason(error))
     comparison = ("--cached",) if staged else (f"{base}...HEAD",)
     if context is not None:
         comparison = (context.parent, context.source)
@@ -173,14 +179,19 @@ def _read_changed_scope(
     root: Path,
     common: tuple[str, ...],
     selected: tuple[str, ...],
-    environment: dict[str, str],
+    environment: Mapping[str, str],
     *,
     staged: bool,
     context: initial_import.InitialImport | None,
 ) -> ChangedLineScope:
     def read(*arguments: str) -> bytes:
-        completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed Git argv with literal repository-relative paths.
-            (*common, *arguments), cwd=root, env=environment, check=False, capture_output=True, timeout=30
+        completed = run_bounded_query(
+            (*common, *arguments),
+            cwd=root,
+            environment=environment,
+            stdin=None,
+            limit=_GIT_LIMIT,
+            wall_limit=_GIT_WALL_LIMIT,
         )
         completed.check_returncode()
         return completed.stdout
@@ -188,11 +199,22 @@ def _read_changed_scope(
     try:
         patch = _read_patch(root, read, selected, overlap=context is None)
         initial_import.validate(root, context, staged=staged)
-    except OSError, ValueError, subprocess.SubprocessError:
-        return UnavailableChangedLines()
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        return UnavailableChangedLines(_reason(error))
     return _changed_lines_from_patch(
         patch.content.decode("utf-8", errors="surrogateescape"), patch.paths, patch.identical_renames
     )
+
+
+def _reason(error: Exception) -> str:
+    match error:
+        case subprocess.TimeoutExpired():
+            return f"git diff timed out after {error.timeout} seconds"
+        case subprocess.CalledProcessError(stderr=bytes() as stderr):
+            said = " ".join(stderr.decode("utf-8", errors="replace").split())
+            return f"git diff failed with exit {error.returncode}: {said[:_REASON_LIMIT]}"
+        case _:
+            return str(error)
 
 
 @dataclass(frozen=True, slots=True)

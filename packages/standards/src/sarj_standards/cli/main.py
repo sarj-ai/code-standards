@@ -3220,7 +3220,7 @@ def cmd_baseline(args: _Args) -> int:
         issue
         for report in reports
         for issue in report.issues
-        if issue.kind not in {"baseline-failure", "stale-baseline-digest"}
+        if issue.kind not in {"baseline-comparison-failure", "baseline-failure", "stale-baseline-digest"}
     ]
     if blocked:
         for issue in blocked:

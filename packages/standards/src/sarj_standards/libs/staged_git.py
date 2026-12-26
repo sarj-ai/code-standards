@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
+from datetime import timedelta
 import os
 from pathlib import Path
 import shutil
@@ -10,6 +11,7 @@ import time
 from typing import TYPE_CHECKING, Final
 
 from .filesystem import is_link_like
+from .linting.bounded_query import run_bounded_query
 
 
 if TYPE_CHECKING:
@@ -18,6 +20,8 @@ if TYPE_CHECKING:
 
 _INDEX_COPY_PREFIX: Final = "index-after-fixes-"
 _ABANDONED_COPY_SECONDS: Final = 86_400
+_CONTEXT_LIMIT: Final = timedelta(seconds=5)
+_CONTEXT_WALL_LIMIT: Final = timedelta(minutes=1)
 _GIT_READ_OPTIONS = ("--no-replace-objects", "--no-lazy-fetch", "--no-optional-locks")
 _SAFE_ENVIRONMENT: Final = frozenset(
     {"HOME", "LANG", "LC_ALL", "LC_CTYPE", "PATH", "SYSTEMDRIVE", "SYSTEMROOT", "TMPDIR", "XDG_CONFIG_HOME"}
@@ -138,21 +142,12 @@ def _validated_index(root: Path, supplied: str, environment: dict[str, str]) -> 
     return candidate.resolve(strict=True)
 
 
-def _git_path(root: Path, option: str, environment: dict[str, str]) -> Path:
+def _git_path(root: Path, option: str, environment: Mapping[str, str]) -> Path:
     executable = shutil.which("git")
     if executable is None:
         message = "Git is required to validate the active index"
         raise OSError(message)
-    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed Git argv and a sanitized environment; optional index writes are disabled.
-        (executable, "--no-optional-locks", "rev-parse", option),
-        cwd=root,
-        env=environment,
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=5,
-    )
-    value = result.stdout.removesuffix("\n")
+    value = os.fsdecode(_index_context(executable, root, environment, "rev-parse", option).removesuffix(b"\n"))
     if not value:
         message = "Git returned no worktree index context"
         raise ValueError(message)
@@ -160,22 +155,27 @@ def _git_path(root: Path, option: str, environment: dict[str, str]) -> Path:
     return (path if path.is_absolute() else root / path).resolve(strict=True)
 
 
-def _validate_index(root: Path, environment: dict[str, str]) -> None:
+def _validate_index(root: Path, environment: Mapping[str, str]) -> None:
     executable = shutil.which("git")
     if executable is None:
         message = "Git is required to validate the active index"
         raise OSError(message)
-    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- parse the selected index before policy/native tools; conflict records make the stage unverifiable.
-        (executable, "--no-optional-locks", "ls-files", "--unmerged", "-z"),
-        cwd=root,
-        env=environment,
-        check=True,
-        capture_output=True,
-        timeout=5,
-    )
-    if result.stdout:
+    if _index_context(executable, root, environment, "ls-files", "--unmerged", "-z"):
         message = "active Git index contains unresolved merge entries"
         raise ValueError(message)
+
+
+def _index_context(executable: str, root: Path, environment: Mapping[str, str], *arguments: str) -> bytes:
+    result = run_bounded_query(
+        (executable, "--no-optional-locks", *arguments),
+        cwd=root,
+        environment=environment,
+        stdin=None,
+        limit=_CONTEXT_LIMIT,
+        wall_limit=_CONTEXT_WALL_LIMIT,
+    )
+    result.check_returncode()
+    return result.stdout
 
 
 def is_git_worktree(root: Path, *, environment: Mapping[str, str] | None = None) -> bool:
