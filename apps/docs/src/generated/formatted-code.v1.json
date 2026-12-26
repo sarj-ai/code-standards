@@ -4713,7 +4713,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-pubsub-subscription-expiration-policy": {
-      "sourceSha256": "e1302e8dfd767fa21bcc7587664705fcfa60fd42eaef86609c185851edd7965d",
+      "sourceSha256": "69301cebf9f616b5ff094b257f771092698d84b9478169e4d081a30d30d35cfd",
       "examples": [
         {
           "expectedCount": 0,

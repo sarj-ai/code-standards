@@ -43,7 +43,7 @@ def test_documented_examples() -> None:
 )
 def test_reports_omitted_policy(path: Path, source: str, line: int) -> None:
     findings = _RULE.check(path, source)
-    assert [(d.line, d.code, d.severity) for d in findings] == [(line, "SARJ287", DefaultLevel.WARNING)]
+    assert [(d.line, d.code, d.severity) for d in findings] == [(line, "SARJ287", DefaultLevel.ERROR)]
     assert "google_pubsub_subscription.events" in findings[0].message
     assert 'expiration_policy { ttl = "" }' in findings[0].message
 
