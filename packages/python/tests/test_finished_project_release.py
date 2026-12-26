@@ -38,6 +38,7 @@ _FILES = {
         '        return "unknown"\n'
     ),
 }
+_MANY_FILES = {**_FILES, **{f"app/region_{number}.py": "NAME = 'region'\n" for number in range(40)}}
 
 
 @pytest.fixture(name="automatic_collection_off")
@@ -69,7 +70,7 @@ def _write(root: Path, files: Mapping[str, str]) -> None:
     ],
 )
 def test_a_second_analysis_starts_without_the_first_project(tmp_path: Path, rules: tuple[str, ...]) -> None:
-    _write(tmp_path, _FILES)
+    _write(tmp_path, _MANY_FILES)
     paths = [tmp_path / "app/errors.py"]
 
     first = analyze(rules, paths, baseline=None, root=tmp_path, sources=SourceCatalog())
@@ -82,3 +83,16 @@ def test_a_second_analysis_starts_without_the_first_project(tmp_path: Path, rule
     assert alive_before
     assert alive_after == []
     assert analyze(rules, paths, baseline=None, root=tmp_path, sources=SourceCatalog()) == first
+
+
+@pytest.mark.usefixtures("automatic_collection_off")
+def test_a_small_finished_project_costs_no_collection(tmp_path: Path) -> None:
+    _write(tmp_path, _FILES)
+    paths = [tmp_path / "app/errors.py"]
+    before = gc.get_stats()
+
+    first = analyze(["no-custom-control-flow-exception"], paths, root=tmp_path)
+
+    assert first
+    assert analyze(["no-custom-control-flow-exception"], paths, root=tmp_path) == first
+    assert gc.get_stats() == before

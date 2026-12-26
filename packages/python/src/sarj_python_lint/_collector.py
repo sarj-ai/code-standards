@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 
 _WORKER_THRESHOLD: Final = 200_000
+_SMALL_PROJECT_FILES: Final = 32
 
 
 @final
@@ -28,7 +29,8 @@ class _Collector:
         self._project: ReferenceType[ProjectIndexSet] | None = None
 
     def watch_project(self, project: ProjectIndexSet) -> None:
-        self._project = ref(project)
+        if len(project.source_units) > _SMALL_PROJECT_FILES:
+            self._project = ref(project)
 
     def _free_finished_project(self) -> None:
         if self._project is not None and self._project() is not None:
