@@ -279,9 +279,12 @@ def _loading_copy(count: int, *files: str, path: str = "apps/web/src/app/orders/
     (finding,) = _report(
         Diagnostic(
             "sarj(no-layout-copy-in-loading)",
-            f"{count} elements in this loading component repeat class lists from {', '.join(files)}. "
-            "Extract a shared layout that takes its content as children and render it in both places with Skeleton "
-            "children while loading.",
+            redact_message(
+                f"{count} elements in this loading component repeat class lists from {', '.join(files)}. "
+                "Extract a shared layout that takes its content as children and render it in both places with "
+                "Skeleton children while loading.",
+                Path("/repository"),
+            ),
             Severity.ERROR,
             "oxlint",
             Location(path),
@@ -305,6 +308,18 @@ def _loading_copy(count: int, *files: str, path: str = "apps/web/src/app/orders/
             _loading_copy(7, "orders-table.tsx", "page.tsx"),
             _loading_copy(5, "page.tsx", path="apps/web/src/app/calls/loading.tsx"),
             id="loading-layout",
+        ),
+        pytest.param(
+            _loading_copy(5, "../(orders)/table.tsx"),
+            _loading_copy(6, "../(orders)/table.tsx", "page.tsx"),
+            _loading_copy(5, "../(orders)/table.tsx", path="apps/web/src/app/calls/loading.tsx"),
+            id="loading-layout-in-a-route-group",
+        ),
+        pytest.param(
+            _loading_copy(40, *(f"components/{'long-name-' * 4}{number}.tsx" for number in range(40))),
+            _loading_copy(5, "page.tsx"),
+            _loading_copy(5, "page.tsx", path="apps/web/src/app/calls/loading.tsx"),
+            id="loading-layout-cut-short",
         ),
     ],
 )

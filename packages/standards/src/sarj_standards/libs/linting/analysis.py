@@ -93,7 +93,7 @@ _LINE_REFERENCE_RULES = frozenset(
     }
 )
 _PEER_LISTS: Final[Mapping[str, re.Pattern[str]]] = {
-    "oxlint:@sarj/no-layout-copy-in-loading": re.compile(r"^\d+ |(?<= class lists from ).*?(?=\. Extract )"),
+    "oxlint:@sarj/no-layout-copy-in-loading": re.compile(r"^\d+ |(?<= class lists from ).*$"),
     "sarj-python-lint:no-duplicate-test-record-factory": re.compile(
         r"(?<=, like )\d+ (?=other test modules )|(?<= other test modules) \([^)]*\)(?=;)"
     ),
