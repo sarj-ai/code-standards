@@ -22268,8 +22268,43 @@
       "optionsSchemaSource": null
     },
     "python:http-exception-detail-is-code": {
-      "sourceSha256": "b574fdf78a1adfc3903d39b7344bb357b30337208a77707035a58831cc5e00f5",
+      "sourceSha256": "c3b0f9ccfcaab05bc48296071f071115a4d93bc99c5f04a4a909e45a28ce8575",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/tickets.py",
+              "source": "from enum import StrEnum\nfrom fastapi import HTTPException\n\n\nclass AccessError(StrEnum):\n    DENIED = \"Forbidden\"\n\n\ndef read() -> None:\n    raise HTTPException(403, AccessError.DENIED.value)\n\n\ndef write() -> None:\n    raise HTTPException(403, AccessError.DENIED.value)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/tickets.py",
+          "id": "declared-value",
+          "outcome": "accept",
+          "scenarioId": "existing-code",
+          "title": "Reuse the declared value without changing the response"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/tickets.py",
+              "source": "from enum import StrEnum\nfrom fastapi import HTTPException\n\n\nclass AccessError(StrEnum):\n    DENIED = \"Forbidden\"\n\n\ndef read() -> None:\n    raise HTTPException(403, AccessError.DENIED.value)\n\n\ndef write() -> None:\n    raise HTTPException(403, \"Forbidden\")\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/tickets.py",
+              "source": "from enum import StrEnum\nfrom fastapi import HTTPException\n\n\nclass AccessError(StrEnum):\n    DENIED = \"Forbidden\"\n\n\ndef read() -> None:\n    raise HTTPException(403, AccessError.DENIED.value)\n\n\ndef write() -> None:\n    raise HTTPException(403, AccessError.DENIED.value)\n"
+            }
+          ],
+          "focusPath": "app/tickets.py",
+          "id": "duplicate-value",
+          "outcome": "reject",
+          "scenarioId": "existing-code",
+          "title": "The literal duplicates a declared access error"
+        },
         {
           "expectedCount": 0,
           "files": [
