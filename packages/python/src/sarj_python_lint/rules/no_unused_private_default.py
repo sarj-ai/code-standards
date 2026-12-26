@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._closed_helpers import call_matches, closed_references, direct_call
+from sarj_python_lint.rules._closed_methods import closed_method_calls, is_method, takes_receiver
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._private_default_edits import (
     Function,
@@ -47,6 +48,14 @@ _UNUSED: Final = _CALLERS.format(default=' = "en"', argument=', language="ar"')
 _REQUIRED: Final = _CALLERS.format(default="", argument=', language="ar"')
 _USED: Final = _CALLERS.format(default=' = "en"', argument="")
 _NEVER_PASSED: Final = _USED.replace("(name, language)", "(name)")
+_METHOD: Final = """\
+class Reminders:
+    def first(self, name: str, language: str) -> str:
+        return self._reminder(name, language)
+
+    def _reminder(self, name: str, language: str{default}) -> str:
+        return f"{{name}} ({{language}})"
+"""
 _FIXED_LANGUAGE: Final = """\
 def _reminder(name: str) -> str:
     return f"{name} (en)"
@@ -90,8 +99,9 @@ class NoUnusedPrivateDefault(ProjectRule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             (
-                "Checks undecorated module-level functions whose name starts with one underscore and that take no "
-                "`*args` or `**kwargs`. Every use of the name in the file must be a direct call without unpacking."
+                "Checks undecorated module-level functions and methods, static and class methods included, whose name "
+                "starts with one underscore and that take no `*args` or `**kwargs`. Every use of the name in the file "
+                "must be a direct call without unpacking."
             ),
             (
                 "Silent when a Python file of the project imports the name, reads it as an attribute or names it in a "
@@ -103,7 +113,13 @@ class NoUnusedPrivateDefault(ProjectRule):
             ),
             (
                 "Silent for a positional parameter that follows one whose default is still used, because Python "
-                "requires that default. Methods, nested functions and generic functions are not checked."
+                "requires that default, and for a constant that another default in use shares, such as `NOT_GIVEN`. "
+                "Nested functions and generic functions are not checked."
+            ),
+            (
+                "A method is reported only when every use of its name in the file is a call on `self` in its own class. "
+                "The edit is a suggestion, and only a check of the whole project reports it. A library that calls the "
+                "method, a base class in another file that declares it, and names built at run time are not seen."
             ),
             (
                 "A parameter that no call passes is reported outside tests, when its default is a plain value: a "
@@ -164,6 +180,24 @@ class NoUnusedPrivateDefault(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "every-call-of-the-method-passes-it": RuleExample(
+                title="Every call of the method passes the language",
+                scenario="method",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _METHOD.format(default=' = "en"')},
+                focus_path=_PATH,
+                expected_count=1,
+                public=True,
+            ),
+            "method-without-a-default": RuleExample(
+                title="The method requires the language",
+                scenario="method",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={_PATH: _METHOD.format(default="")},
+                focus_path=_PATH,
+                expected_count=0,
+                public=True,
+            ),
             "one-call-relies-on-it": RuleExample(
                 title="One call relies on the default",
                 outcome=ExampleOutcome.NO_MATCH,
@@ -183,7 +217,8 @@ class NoUnusedPrivateDefault(ProjectRule):
         found = [
             (function, unused)
             for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
-            if (unused := _unused_defaults(function, context))
+            if not (self.project_indexes is None and is_method(function, context))
+            and (unused := _unused_defaults(function, context))
         ]
         if not found:
             return []
@@ -229,7 +264,7 @@ class NoUnusedPrivateDefault(ProjectRule):
         if project is None:
             return names_used_in_repository(context, names)
         wanted = frozenset(names)
-        return names_reached(context.tree, wanted).union(
+        return names_reached(context.tree, wanted, attributes_are_known=True).union(
             *(
                 names_reached(unit.tree, wanted)
                 for unit in project.source_units
@@ -239,6 +274,7 @@ class NoUnusedPrivateDefault(ProjectRule):
 
 
 def _unused_defaults(function: Function, context: PythonFileContext) -> _UnusedDefaults | None:
+    method = is_method(function, context)
     positional = [*function.args.posonlyargs, *function.args.args]
     required = len(positional) - len(function.args.defaults)
     optional = list(map(UnusedDefault, positional[required:], function.args.defaults, strict=True))
@@ -249,48 +285,78 @@ def _unused_defaults(function: Function, context: PythonFileContext) -> _UnusedD
     ]
     if not function.name.startswith("_") or not (optional or keyword_only):
         return None
-    calls = _names_passed_by_each_call(function, positional, context)
+    calls = (
+        _names_passed(closed_method_calls(function, context), positional[takes_receiver(function) :])
+        if method
+        else _names_passed_by_each_call(function, positional, context)
+    )
     if not calls:
         return None
     by_every_call = calls[0].intersection(*calls)
     by_some_call = calls[0].union(*calls)
+    settled = by_every_call - _sharing_a_constant_in_use((*optional, *keyword_only), by_every_call)
     unused = _UnusedDefaults(
         always_passed=(
-            *takewhile(lambda option: option.parameter.arg in by_every_call, optional),
-            *(option for option in keyword_only if option.parameter.arg in by_every_call),
+            *takewhile(lambda option: option.parameter.arg in settled, optional),
+            *(option for option in keyword_only if option.parameter.arg in settled),
         ),
         never_passed=()
         if is_test_path(context.path)
-        else tuple(
-            option
-            for option in (*optional, *keyword_only)
-            if option.parameter.arg not in by_some_call
-            and _is_plain_value(option.default)
-            and not _sets_a_sleep(function, option.parameter.arg)
-        ),
+        else _never_passed(function, (*optional, *keyword_only), by_some_call),
     )
     return (
         unused
         if (unused.always_passed or unused.never_passed)
-        and closed_references(context, function, context.resource_provenance)
+        and (method or closed_references(context, function, context.resource_provenance))
         else None
     )
+
+
+def _never_passed(
+    function: Function, options: Sequence[UnusedDefault], by_some_call: frozenset[str]
+) -> tuple[UnusedDefault, ...]:
+    return tuple(
+        option
+        for option in options
+        if option.parameter.arg not in by_some_call
+        and _is_plain_value(option.default)
+        and not _sets_a_sleep(function, option.parameter.arg)
+    )
+
+
+def _sharing_a_constant_in_use(options: Sequence[UnusedDefault], by_every_call: frozenset[str]) -> frozenset[str]:
+    in_use = {
+        ast.dump(option.default)
+        for option in options
+        if option.parameter.arg not in by_every_call and isinstance(option.default, ast.Name | ast.Attribute)
+    }
+    return frozenset(option.parameter.arg for option in options if ast.dump(option.default) in in_use)
 
 
 def _names_passed_by_each_call(
     function: Function, positional: Sequence[ast.arg], context: PythonFileContext
 ) -> list[frozenset[str]]:
-    passed: list[frozenset[str]] = []
+    calls: list[ast.Call] = []
     for reference in context.nodes(ast.Name):
         if reference.id != function.name:
             continue
         call = direct_call(reference, context)
         if call is None or not call_matches(function, call):
             return []
-        by_position = (parameter.arg for parameter in positional[: len(call.args)])
-        by_name = (keyword.arg for keyword in call.keywords if keyword.arg is not None)
-        passed.append(frozenset((*by_position, *by_name)))
-    return passed
+        calls.append(call)
+    return _names_passed(calls, positional)
+
+
+def _names_passed(calls: Sequence[ast.Call], positional: Sequence[ast.arg]) -> list[frozenset[str]]:
+    return [
+        frozenset(
+            (
+                *(parameter.arg for parameter in positional[: len(call.args)]),
+                *(keyword.arg for keyword in call.keywords if keyword.arg is not None),
+            )
+        )
+        for call in calls
+    ]
 
 
 def _sets_a_sleep(function: Function, name: str) -> bool:
