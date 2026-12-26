@@ -444,6 +444,7 @@ def _cached_command(
         return None
     python_version = _python_version(selected_bundle)
     env_dir = _cache_root(environment) / _env_key(selected_bundle, python_version, environment)
+    _keep_env_until_this_process_ends(env_dir)
     executable = _verified_cached_executable(env_dir, selected_bundle, python_version)
     if executable is not None:
         _touch_stamp(env_dir)
@@ -524,6 +525,22 @@ def _touch_stamp(env_dir: Path) -> None:
         pass
 
 
+def _in_use_lock(env_dir: Path) -> Path:
+    return env_dir.with_name(f"{env_dir.name}.in-use.lock")
+
+
+def _keep_env_until_this_process_ends(env_dir: Path) -> None:
+    import fcntl  # ruff: ignore[import-outside-top-level] -- POSIX cache locking only.
+
+    try:
+        env_dir.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        never_closed = os.open(_in_use_lock(env_dir), os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.fcntl(never_closed, fcntl.F_SETFD, 0)
+        fcntl.flock(never_closed, fcntl.LOCK_SH)
+    except OSError:
+        pass
+
+
 def _sibling_uv(uvx: str) -> Path | None:
     candidate = Path(uvx).with_name("uv")
     return candidate if candidate.is_file() and os.access(candidate, os.X_OK) else None
@@ -539,7 +556,6 @@ def _provision_env(
     try:
         return _install_env(uv, env_dir, selected_bundle, python_version, environment)
     except OSError, subprocess.SubprocessError:
-        shutil.rmtree(env_dir, ignore_errors=True)
         return None
 
 
@@ -559,42 +575,59 @@ def _install_env(
         if (existing := _verified_cached_executable(env_dir, selected_bundle, python_version)) is not None:
             return existing
         shutil.rmtree(env_dir, ignore_errors=True)
-        subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed uv argv; no consumer shell.
-            (str(uv), "venv", "--no-config", "--python", python_version, "--clear", str(env_dir)),
-            env=environment,
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            shell=False,
-        )
-        subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed uv argv; no consumer shell.
-            (
-                str(uv),
-                "pip",
-                "install",
-                "--no-config",
-                "--python",
-                str(env_dir / "bin" / "python"),
-                f"code-standards=={selected_bundle}",
-            ),
-            env=environment,
-            check=True,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            shell=False,
-        )
-        executable = env_dir / "bin" / "code-standards"
-        if (
-            executable.is_symlink()
-            or not executable.is_file()
-            or not os.access(executable, os.X_OK)
-            or not _has_pinned_dist_info(env_dir, selected_bundle)
-        ):
+        try:
+            executable = _build_env(uv, env_dir, selected_bundle, python_version, environment)
+        except OSError, subprocess.SubprocessError:
             shutil.rmtree(env_dir, ignore_errors=True)
-            return None
-        _write_stamp(env_dir, selected_bundle, python_version)
-        _prune_old_envs(cache_root, env_dir)
+            raise
+        if executable is None:
+            shutil.rmtree(env_dir, ignore_errors=True)
+        else:
+            _prune_old_envs(cache_root, env_dir)
         return executable
+
+
+def _build_env(
+    uv: Path,
+    env_dir: Path,
+    selected_bundle: str,
+    python_version: str,
+    environment: Mapping[str, str],
+) -> Path | None:
+    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed uv argv; no consumer shell.
+        (str(uv), "venv", "--no-config", "--python", python_version, "--clear", str(env_dir)),
+        env=environment,
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        shell=False,
+    )
+    subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed uv argv; no consumer shell.
+        (
+            str(uv),
+            "pip",
+            "install",
+            "--no-config",
+            "--python",
+            str(env_dir / "bin" / "python"),
+            f"code-standards=={selected_bundle}",
+        ),
+        env=environment,
+        check=True,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        shell=False,
+    )
+    executable = env_dir / "bin" / "code-standards"
+    if (
+        executable.is_symlink()
+        or not executable.is_file()
+        or not os.access(executable, os.X_OK)
+        or not _has_pinned_dist_info(env_dir, selected_bundle)
+    ):
+        return None
+    _write_stamp(env_dir, selected_bundle, python_version)
+    return executable
 
 
 def _write_stamp(env_dir: Path, selected_bundle: str, python_version: str) -> None:
@@ -646,9 +679,10 @@ def _remove_unlocked_env(cache_root: Path, entry: Path) -> None:
     import fcntl  # ruff: ignore[import-outside-top-level] -- POSIX cache pruning only.
 
     lock_path = cache_root / f"{entry.name}.lock"
-    with lock_path.open("a+", encoding="utf-8") as handle:
+    with lock_path.open("a+", encoding="utf-8") as install, _in_use_lock(entry).open("a+", encoding="utf-8") as in_use:
         try:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(install, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(in_use, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return
         shutil.rmtree(entry, ignore_errors=True)

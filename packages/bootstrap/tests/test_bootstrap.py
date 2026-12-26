@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+from dataclasses import dataclass
 import os
 import shutil
 import subprocess
 import sys
+import time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -12,6 +15,7 @@ from sarj_standards_bootstrap import cli as bootstrap
 
 
 if TYPE_CHECKING:
+    from collections.abc import Generator
     from pathlib import Path
 
 
@@ -410,3 +414,126 @@ def test_prune_old_envs_removes_only_stale_entries_beyond_budget(tmp_path: Path)
     assert completed.returncode == 11
     assert "v1-9.0.0-py3.15.3-linux-x86_64-000000000000" not in remaining
     assert len(remaining) == 4
+
+
+@dataclass(frozen=True, slots=True)
+class _Launcher:
+    root: Path
+
+    def environment(self) -> dict[str, str]:
+        return {
+            **os.environ,  # ruff: ignore[banned-api] -- preserve test runner Python path.
+            "PATH": f"{self.root / 'tools'}{os.pathsep}{os.environ['PATH']}",  # ruff: ignore[banned-api] -- preserve test runner tools.
+            "XDG_CACHE_HOME": str(self.root / "cache"),
+            "SARJ_LOCAL_CHECK_STATE_DIR": str(self.root / "state"),
+            "SARJ_LOCAL_CHECK_JOBS": "1",
+            "FAKE_UV_LOG": str(self.root / "uv.log"),
+            "CI": "false",
+        }
+
+    @contextmanager
+    def started(self, command: str, *, sign_of_life: str) -> Generator[subprocess.Popen[str]]:
+        launch = f"import sarj_standards_bootstrap as b; raise SystemExit(b.main([{command!r}, 'src']))"
+        output = self.root / "output.txt"
+        with (
+            output.open("w", encoding="utf-8") as sink,
+            subprocess.Popen(
+                [sys.executable, "-c", launch],
+                cwd=self.root / "old",
+                env=self.environment(),
+                stdout=sink,
+                stderr=subprocess.STDOUT,
+                text=True,
+            ) as process,
+        ):
+            try:
+                deadline = time.monotonic() + 20
+                while sign_of_life not in output.read_text(encoding="utf-8"):
+                    assert process.poll() is None, output.read_text(encoding="utf-8")
+                    assert time.monotonic() < deadline, output.read_text(encoding="utf-8")
+                    time.sleep(0.02)
+                yield process
+            finally:
+                process.kill()
+
+    def run(self, repo: str) -> None:
+        subprocess.run(
+            [sys.executable, "-c", "import sarj_standards_bootstrap as b; raise SystemExit(b.main(['analyze']))"],
+            cwd=self.root / repo,
+            env=self.environment(),
+            check=False,
+            capture_output=True,
+        )
+
+    def install_newer_release(self, bundle: str) -> None:
+        for stamp in self.root.glob("cache/sarj/standards-envs/*/.sarj-ready.json"):
+            os.utime(stamp, (2000, 2000))
+        os.utime(self.old_env() / ".sarj-ready.json", (1000, 1000))
+        _manifest(self.root / "new", bundle=bundle)
+        self.run("new")
+
+    def old_env(self) -> Path:
+        [stamp] = self.root.glob("cache/sarj/standards-envs/v1-9.8.7-*/.sarj-ready.json")
+        return stamp.parent
+
+
+@pytest.fixture
+def launcher(tmp_path: Path) -> _Launcher:
+    _manifest(tmp_path / "old", bundle="9.8.7")
+    _install_fake_uv_toolchain(tmp_path / "tools")
+    created = _Launcher(tmp_path)
+    created.run("old")
+    envs = tmp_path / "cache" / "sarj" / "standards-envs"
+    for number in range(4):
+        env = envs / f"v1-9.9.{number}-py3.15.3-linux-x86_64-000000000000"
+        env.mkdir()
+        (env / ".sarj-ready.json").write_text("{}", encoding="utf-8")
+    return created
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX persistent venv cache")
+@pytest.mark.parametrize("command", ["check", "fix"])
+def test_an_environment_stays_until_its_command_ends(launcher: _Launcher, command: str) -> None:
+    env, finish = launcher.old_env(), launcher.root / "finish"
+    script = env / "bin" / "code-standards"
+    script.write_text(
+        f"#!/bin/sh\necho judging\nwhile [ ! -e '{finish}' ]; do sleep 0.05; done\ncat \"$0\" >/dev/null && exit 11\n",
+        encoding="utf-8",
+    )
+
+    with launcher.started(command, sign_of_life="judging") as process:
+        launcher.install_newer_release("9.9.8")
+        finish.touch()
+        status = process.wait(timeout=20)
+
+    assert status == 11
+    launcher.install_newer_release("9.9.9")
+    assert not env.exists()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX persistent venv cache")
+def test_an_environment_stays_while_its_check_waits_for_a_slot(launcher: _Launcher) -> None:
+    import fcntl  # ruff: ignore[import-outside-top-level] -- POSIX lock only.
+
+    (launcher.root / "state").mkdir(exist_ok=True)
+    with (launcher.root / "state" / "slot-0.lock").open("a+", encoding="utf-8") as slot:
+        fcntl.flock(slot, fcntl.LOCK_EX)
+        with launcher.started("check", sign_of_life="waiting for") as process:
+            launcher.install_newer_release("9.9.8")
+            fcntl.flock(slot, fcntl.LOCK_UN)
+            status = process.wait(timeout=20)
+
+    assert status == 11
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX persistent venv cache")
+def test_a_failed_installation_leaves_the_environment_that_another_one_builds(launcher: _Launcher) -> None:
+    env = launcher.old_env()
+    (env / ".sarj-ready.json").unlink()
+    lock = env.with_name(f"{env.name}.lock")
+    lock.unlink()
+    lock.mkdir()
+
+    launcher.run("old")
+
+    assert env.is_dir()
