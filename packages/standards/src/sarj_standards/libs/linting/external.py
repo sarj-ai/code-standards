@@ -132,6 +132,7 @@ _NO_UPSTREAM_RULES = UpstreamRules()
 
 
 _TIMEOUT = timedelta(minutes=15)
+_KILLED_EXIT_CODES: Final = frozenset({-9, 137, 247})
 _SUPPRESSIONS_LOCK = threading.Lock()
 _DETEKT_FINDINGS = 2
 _MAX_STDOUT_BYTES = 16 * 1024 * 1024
@@ -496,10 +497,20 @@ def analyze_external(
     react_execute = execute
     if runner is None and index_environment is not None:
         react_execute = _staged_react_runner(index_environment)
+    check_types = partial(
+        _invoke_python_projects,
+        "basedpyright",
+        root=root,
+        runner=execute,
+        parser=parse_basedpyright,
+        project_mode=any(Path(path).is_dir() for path in contained),
+        trust=normalized_trust,
+    )
     source_reports = partial(
         _source_reports,
         contained,
         routed,
+        check_types=check_types,
         root=root,
         execute=execute,
         local_tools=local_tools,
@@ -539,6 +550,7 @@ def analyze_external(
             reports = [*source_reports(worker=worker), *react_doctor.result()]
     else:
         reports = [*source_reports(), *react_doctor_reports()]
+    reports = _with_killed_type_checks_repeated(reports, routed.python, root=root, check_types=check_types)
     if policy is None:
         return tuple(reports)
     return tuple(
@@ -559,10 +571,30 @@ def analyze_external(
     )
 
 
+def _with_killed_type_checks_repeated(
+    reports: Sequence[ToolReport], files: Sequence[str], *, root: Path, check_types: _TypeCheck
+) -> list[ToolReport]:
+    killed = {
+        report.invocation_id: report
+        for report in reports
+        if report.name == "basedpyright" and any(issue.kind == oxlint.KILLED for issue in report.issues)
+    }
+    if not killed:
+        return list(reports)
+    repeated = {
+        second.invocation_id: _after_second_run(killed[second.invocation_id], second)
+        for project, scoped_files in group_python_projects(files, root)
+        if _type_check_invocation(project, root) in killed
+        for second in check_types(scoped_files)
+    }
+    return [repeated.get(report.invocation_id, report) for report in reports]
+
+
 def _source_reports(
     contained: tuple[str, ...],
     routed: GroupedPaths,
     *,
+    check_types: _TypeCheck,
     root: Path,
     execute: ProcessExecutor,
     local_tools: bool,
@@ -600,17 +632,7 @@ def _source_reports(
         bool(routed.python) and python_type_check and (capabilities is None or "pyright" in capabilities)
     )
     basedpyright_future = (
-        worker.submit(
-            _invoke_python_projects,
-            "basedpyright",
-            routed.python,
-            root=root,
-            runner=execute,
-            parser=parse_basedpyright,
-            project_mode=any(Path(path).is_dir() for path in contained),
-            trust=normalized_trust,
-            wait_before_bound=True,
-        )
+        worker.submit(partial(check_types, wait_before_bound=True), routed.python)
         if worker is not None and basedpyright_enabled
         else None
     )
@@ -667,17 +689,7 @@ def _source_reports(
             if basedpyright_future is not None:
                 reports.extend(basedpyright_future.result())
             elif basedpyright_enabled:
-                reports.extend(
-                    _invoke_python_projects(
-                        "basedpyright",
-                        routed.python,
-                        root=root,
-                        runner=execute,
-                        parser=parse_basedpyright,
-                        project_mode=any(Path(path).is_dir() for path in contained),
-                        trust=normalized_trust,
-                    )
-                )
+                reports.extend(check_types(routed.python))
 
     collect_python_reports()
     from .devops_source import SUPPORTED, analyze_sources  # ruff: ignore[import-outside-top-level] -- native catalog uses the bounded runner defined in this module.
@@ -1017,7 +1029,7 @@ def _invoke_oxlint(
 
 
 def _after_second_run(first: ToolReport, second: ToolReport) -> ToolReport:
-    if second.completion is Completion.COMPLETE:
+    if second.completion is not Completion.FAILED:
         return second
     return replace(
         second,
@@ -1927,7 +1939,7 @@ def _invoke_python_projects(
     reports: list[ToolReport] = []
     for project, scoped_files in projects:
         argv = basedpyright_argv(project, scoped_files, project_mode=project_mode)
-        project_id = InvocationId(project.relative_to(root).as_posix()) or None
+        invocation = _type_check_invocation(project, root)
         if (issue := _project_executable_trust_issue(name, argv, trust=trust, runner=runner)) is not None:
             reports.append(
                 ToolReport(
@@ -1935,7 +1947,7 @@ def _invoke_python_projects(
                     Completion.FAILED,
                     issues=(issue,),
                     analyzer_id=AnalyzerId(name),
-                    invocation_id=InvocationId(name if project_id is None else f"{name}:{project_id}"),
+                    invocation_id=invocation,
                     file_count=len(scoped_files),
                 )
             )
@@ -1947,13 +1959,36 @@ def _invoke_python_projects(
             root=root,
             runner=runner,
             parser=parser,
-            invocation_id=project_id,
             file_count=len(scoped_files),
         )
         if wait_before_bound:
             wait_for_fixes()
-        reports.append(_bound_python_project_report(report, scoped_files, root=root))
+        reports.append(
+            _bound_python_project_report(
+                replace(_with_kill_named(report), invocation_id=invocation), scoped_files, root=root
+            )
+        )
     return tuple(reports)
+
+
+def _type_check_invocation(project: Path, root: Path) -> InvocationId:
+    return InvocationId(f"basedpyright:{project.relative_to(root).as_posix()}")
+
+
+def _with_kill_named(report: ToolReport) -> ToolReport:
+    if all(issue.exit_code not in _KILLED_EXIT_CODES for issue in report.issues):
+        return report
+    message = (
+        f"{report.name} was killed by SIGKILL before it finished, so these files were not judged; "
+        "often the machine ran out of memory"
+    )
+    return replace(
+        report,
+        issues=tuple(
+            replace(issue, kind=oxlint.KILLED, message=message) if issue.exit_code in _KILLED_EXIT_CODES else issue
+            for issue in report.issues
+        ),
+    )
 
 
 def _bound_python_project_report(report: ToolReport, files: Sequence[str], *, root: Path) -> ToolReport:
@@ -3046,6 +3081,10 @@ def _invoke_unchecked(
         issue = ExecutionIssue(name, "incomplete-rule-execution", "one or more requested rule executions failed")
         return ToolReport(name, Completion.FAILED, diagnostics=diagnostics, issues=(issue,), rule_executions=executions)
     return ToolReport(name, Completion.COMPLETE, diagnostics=diagnostics, rule_executions=executions)
+
+
+class _TypeCheck(Protocol):
+    def __call__(self, files: Sequence[str], /, *, wait_before_bound: bool = ...) -> tuple[ToolReport, ...]: ...
 
 
 class ProtocolParser(Protocol):
