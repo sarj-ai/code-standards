@@ -153,6 +153,14 @@ def test_leaves_places_where_a_binding_would_change_the_program_alone(subtests: 
         ("dictionary-order", _function("[x.strip() for x in xs if {x: x.strip(), x.strip(): 1}]")),
         ("generator-that-escapes", _function("(x.strip() for x in xs if x.strip())")),
         ("generator-given-away", _function("other(x.strip() for x in xs if x.strip())")),
+        ("generator-given-to-a-method", _function("other.extend(x.strip() for x in xs if x.strip())")),
+        ("generator-as-a-default", _function("next(other, (x.strip() for x in xs if x.strip()))")),
+        ("generator-for-dictionary-keys", _function("dict((x.strip(), x) for x in xs if x.strip())")),
+        (
+            "stored-matches-lose-their-optional-type",
+            f"{_PATTERN}def run(xs):\n    found = [_WORD.match(x) for x in xs if _WORD.match(x)]\n    return found\n",
+        ),
+        ("self-documenting-over-lines", _function('[f"""{x.strip()\n=}""" for x in xs if x.strip()]')),
         ("generator-given-to-own-list", _function("list(x.strip() for x in xs if x.strip())", "def run(xs, list):")),
         ("inside-an-escaping-generator", _function("([x.strip() for x in row if x.strip()] for row in xs)")),
         ("generic-class-header", f"def run(xs):\n    class A[T](key={repeated}):\n        pass\n"),
@@ -217,3 +225,21 @@ def test_leaves_the_same_call_in_a_nested_scope_alone() -> None:
 def test_avoids_a_name_that_a_nested_function_reads() -> None:
     nested = "    def show(stripped):\n        return stripped\n"
     assert "stripped_2 :=" in _fixed(f"def run(xs):\n{nested}    return [x.strip() for x in xs if x.strip()]\n")
+
+
+def test_fixes_generators_that_are_consumed_on_the_spot(subtests: pytest.Subtests) -> None:
+    generator = "(x.strip() for x in xs if x.strip())"
+    bound = "(stripped for x in xs if (stripped := x.strip()))"
+    for case, template in (
+        ("builtin", "    return sorted{}\n"),
+        ("join", "    return ' '.join{}\n"),
+        ("loop", "    for part in {}:\n        print(part)\n"),
+    ):
+        with subtests.test(case):
+            source = "def run(xs):\n" + template
+            assert _fixed(source.format(generator)) == source.format(bound)
+
+
+def test_fixes_calls_beside_an_ordinary_comment() -> None:
+    source = _function("[x.strip() for x in xs if x.strip()]  # ignore blank lines")
+    assert ":= x.strip()" in _fixed(source)

@@ -40565,7 +40565,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-walrus-comprehension-filter": {
-      "sourceSha256": "3484fb1aaf9604a1857a6566fd91de52e2da0464c2cba55720f5a5738b0c11a4",
+      "sourceSha256": "66aa8bdd2b98795795c059e1ae3f81d788239ce2ad4e9eaeaf9f51babaa258ad",
       "examples": [
         {
           "expectedCount": 0,

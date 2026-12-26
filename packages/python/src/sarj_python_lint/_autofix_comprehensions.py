@@ -52,10 +52,9 @@ _PATTERN_METHODS: Final = frozenset({"fullmatch", "match", "search"})
 _SCOPE_READERS: Final = frozenset({"dir", "eval", "exec", "f_locals", "locals", "vars"})
 _SHORT_NAME_LENGTH: Final = 2
 _CONSUMING_BUILTINS: Final = frozenset(
-    {"all", "any", "dict", "frozenset", "list", "max", "min", "next", "set", "sorted", "sum", "tuple"}
+    {"all", "any", "frozenset", "list", "max", "min", "next", "set", "sorted", "sum", "tuple"}
 )
-_CONSUMING_METHODS: Final = frozenset({"extend", "fromkeys", "join", "update"})
-_CHECKER_DIRECTIVE: Final = re.compile(r"ignore|noqa", re.IGNORECASE)
+_CHECKER_DIRECTIVE: Final = re.compile(r":\s*ignore\b|noqa", re.IGNORECASE)
 
 
 class CallBinding(NamedTuple):
@@ -113,10 +112,10 @@ class ComprehensionFixes:
         match parent:
             case ast.For(iter=iterable):
                 return iterable is generator
-            case ast.Call(func=ast.Name(id=name) as callee):
-                return name in _CONSUMING_BUILTINS and self.names.builtin(callee)
-            case ast.Call(func=ast.Attribute(attr=name)):
-                return name in _CONSUMING_METHODS
+            case ast.Call(func=ast.Name(id=name) as callee, args=[first, *_]):
+                return first is generator and name in _CONSUMING_BUILTINS and self.names.builtin(callee)
+            case ast.Call(func=ast.Attribute(value=ast.Constant(value=str()), attr="join")):
+                return True
             case _:
                 return False
 
@@ -144,11 +143,17 @@ class ComprehensionFixes:
             ):
                 return f"{prefix}_{subject}" if descriptive else prefix
             case ast.Attribute(value=ast.Name() as pattern, attr=method) if (
-                method in _PATTERN_METHODS and self._is_pattern(pattern) and not _compares_with_itself(node, call)
+                method in _PATTERN_METHODS and self._is_pattern(pattern) and not self._stores_or_compares(node, call)
             ):
                 return "matched"
             case _:
                 return None
+
+    def _stores_or_compares(self, node: _Comprehension, call: ast.Call) -> bool:
+        stored = isinstance(self.context.parents.get(node), ast.Assign)
+        return _compares_with_itself(node, call) or (
+            stored and any(ast.compare(call, result) for result in _results(node))
+        )
 
     def _is_pattern(self, receiver: ast.Name) -> bool:
         match self.names.assigned_value(receiver):
