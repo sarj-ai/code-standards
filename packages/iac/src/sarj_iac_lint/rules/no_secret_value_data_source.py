@@ -41,7 +41,8 @@ class NoSecretValueDataSource(Rule):
         remediation=(
             "Set fetch_secret_data = false on the data source if only its version, name or create_time is needed. Read "
             f'the value through ephemeral "{_VERSION}" and pass it to a provider block or a write-only argument such as '
-            "password_wo; take the matching _wo_version from the data source, so a new secret version is written."
+            "password_wo; take the matching _wo_version from the data source, so a new secret version is written. Both blocks "
+            "also need secretmanager.versions.get, which roles/secretmanager.secretAccessor does not include."
         ),
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
@@ -50,7 +51,7 @@ class NoSecretValueDataSource(Rule):
             "The regional data sources are not reported: the provider has no ephemeral block and no fetch_secret_data for them.",
             "An ephemeral value can't go to an ordinary argument or a root output. If the resource has no write-only argument, the finding stays until it has one.",
             "Values already in state versions of the bucket stay there: rotate the secret after the change.",
-            "Override files are read as ordinary files, and .tf.json files are not checked.",
+            "Override files are read as ordinary files. A data source inside a check block and .tf.json files are not checked.",
         ),
         examples={
             "stored-value": RuleExample(
@@ -101,7 +102,7 @@ def _stores_value(block: Block) -> bool:
     if block.type != "data" or len(block.labels) != _ADDRESS_PARTS or block.labels[0] not in _SECRET_SOURCES:
         return False
     fetch = block.attribute("fetch_secret_data")
-    return block.labels[0] == _ACCESS or fetch is None or "".join(tokens(fetch.value)).strip('()"') in {"true", "null"}
+    return fetch is None or "".join(tokens(fetch.value)).strip('()"') in {"true", "null"}
 
 
 def _message(block: Block) -> str:

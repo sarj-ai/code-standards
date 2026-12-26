@@ -27,6 +27,7 @@ def test_reports_a_data_source_that_fetches_the_value(subtests: pytest.Subtests)
         "",
         "  fetch_secret_data = true\n",
         '  fetch_secret_data = "true"\n',
+        "  fetch_secret_data = (true)\n",
         "  fetch_secret_data = null\n",
         "  # fetch_secret_data = false\n",
         "  for_each = toset(var.secrets)\n",
@@ -56,8 +57,8 @@ def test_stays_silent(subtests: pytest.Subtests) -> None:
         _source(body="  fetch_secret_data = var.fetch\n"),
         _source(block="ephemeral"),
         _source(block="resource"),
-        _source(kind="google_secret_manager_regional_secret_version"),
-        _source(kind="google_secret_manager_secret"),
+        _source(block="ephemeral") + _source(kind="google_secret_manager_regional_secret_version"),
+        _source(block="ephemeral") + _source(kind="google_secret_manager_secret"),
         f"/*\n{_source()}*/\n",
     ]:
         with subtests.test(source=source):

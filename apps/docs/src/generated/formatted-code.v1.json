@@ -2463,7 +2463,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-secret-value-data-source": {
-      "sourceSha256": "f64457e920bd35e1ccc2e34907d1984298a0880269c1d88d0a2368b627b5b648",
+      "sourceSha256": "81a53408541ae04ee5d47e362ec695d8515d646f4d0cb78eeeeeb3f431f7afb0",
       "examples": [
         {
           "expectedCount": 0,
