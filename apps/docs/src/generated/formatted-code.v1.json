@@ -36684,7 +36684,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-explicit-state-union": {
-      "sourceSha256": "999863984d3efa966164917d6a5acac162af59c3033cc388b2b40c3665801bfc",
+      "sourceSha256": "9ce529da168fb75584306e729dd92ec8eb391bfad581ec769f033adfe9c124f4",
       "examples": [
         {
           "expectedCount": 0,
