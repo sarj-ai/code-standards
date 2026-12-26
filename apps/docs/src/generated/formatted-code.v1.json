@@ -47749,7 +47749,7 @@
       "optionsSchemaSource": null
     },
     "text:cloudbuild-explicit-logging": {
-      "sourceSha256": "7209084210da93fba4503db9c960961c40f98927980110cf49e5164ed9237793",
+      "sourceSha256": "fef5be52da96df895254fba1f43144b0a3ecc46d76170ecc17686b393c03267d",
       "examples": [
         {
           "expectedCount": 0,
