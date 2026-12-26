@@ -38967,7 +38967,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-read-only-container-parameter": {
-      "sourceSha256": "05a1dd1c7bc90ae6f95f237d8a53ced36b32418823ae72f07823cd712346b580",
+      "sourceSha256": "3e4506f38a39053f1d5dd70fc693f82ac8684dc847476be068fbc48639ac5329",
       "examples": [
         {
           "expectedCount": 0,

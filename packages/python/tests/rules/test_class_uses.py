@@ -44,6 +44,10 @@ def test_public_class_is_fixed_when_other_files_only_use_it(tmp_path: Path, subt
         "calls": "from store import Store\n\n\ndef run(store: Store) -> int:\n    return store.count(['a'])\n",
         "field": "from store import Store\n\n\nclass App:\n    store: Store | None = None\n",
         "check": "from store import Store\n\n\ndef known(value: object) -> bool:\n    return isinstance(value, Store)\n",
+        "sentence": "MESSAGE = 'Store is not open.'\n",
+        "exported": "from store import Store\n\n__all__ = ['Store']\n",
+        "other_default": "from store import Store\n\n\ndef read(store: Store, wait: object = delay(1)) -> None: ...\n",
+        "docstring": '"""Use the Store."""\n\nfrom store import Store\n',
         "same_name": "from store import Store as Store\n",
         "built": "from store import Store\n\nSTORE = Store([])\n",
     }
@@ -76,6 +80,11 @@ def test_public_class_is_left_when_another_file_can_depend_on_the_parameter(
         "returned": "from store import Store\n\n\ndef provider() -> type[object]:\n    return Store\n",
         "dependency_in_annotation": "from store import Store\n\n\ndef read(store: Annotated[Store, Depends()]) -> None: ...\n",
         "dependency_as_default": "from store import Store\n\n\ndef read(store: Store = Depends()) -> None: ...\n",
+        "quoted_dependency": "import store\n\n\ndef read(store: 'Store' = Depends()) -> None: ...\n",
+        "quoted_metadata": "def read(store: 'Annotated[Store, Depends()]') -> None: ...\n",
+        "named_dependency": "from store import Store\n\n\ndef read(store: Store = INJECT) -> None: ...\n",
+        "keyword_dependency": "from store import Store\n\n\ndef read(*, store: Store = INJECT) -> None: ...\n",
+        "named_metadata": "from store import Store\n\n\ndef read(store: Annotated[Store, INJECT]) -> None: ...\n",
         "names_from_vars": "from store import Store\n\nTOOLS = [name for name in vars(Store())]\n",
         "computed_name": "from store import Store\n\n\ndef tool(name: str) -> object:\n    return getattr(Store([]), name)\n",
         "method_named_in_text": "TOOLS = ['count']\n",
@@ -178,6 +187,8 @@ def test_module_without_imports_gets_its_first_import(tmp_path: Path, subtests: 
         (f"#!/usr/bin/env python\n\n\n{_COUNT}", f"#!/usr/bin/env python\n\n\n{_COUNT}"),
         (f'"""Count."""\n\n# Counting.\n\n{_COUNT}', f'"""Count."""\n\n# Counting.\n\n{_COUNT}'),
         (f'"""Count."""; SIZE = 1\n\n\n{_COUNT}', f'"""Count."""; SIZE = 1\n\n\n{_COUNT}'),
+        (f'"""Count."""\n\n\n\n{_COUNT}', f'"""Count."""\n\n\n\n{_COUNT}'),
+        (f'"""Count."""\n\n\nSIZE = 1\n\n\n{_COUNT}', f'"""Count."""\n\n\nSIZE = 1\n\n\n{_COUNT}'),
         (f"SIZE = 1\n\n\n{_COUNT}", f"SIZE = 1\n\n\n{_COUNT}"),
     ]:
         with subtests.test(source):

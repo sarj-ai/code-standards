@@ -126,9 +126,13 @@ def _new_import(module: str, symbol: str, body: Sequence[ast.stmt], context: Pyt
 def _first_import(text: str, body: Sequence[ast.stmt], context: PythonFileContext) -> TextEdit | None:
     newline = _newline(context)
     match body:
-        case [ast.Expr(value=ast.Constant(value=str())) as docstring, following, *_]:
+        case [
+            ast.Expr(value=ast.Constant(value=str())) as docstring,
+            ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() as following,
+            *_,
+        ]:
             between = context.source_lines[docstring.end_lineno or docstring.lineno : _first_line(following) - 1]
-            if any(line.strip() for line in between) or len(between) < _BLANK_LINES_BEFORE_A_DEFINITION:
+            if any(line.strip() for line in between) or len(between) != _BLANK_LINES_BEFORE_A_DEFINITION:
                 return None
             return _insert_after(docstring, f"{newline}{text}", context)
         case [ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() as definition, *_] if _first_line(
@@ -139,12 +143,8 @@ def _first_import(text: str, body: Sequence[ast.stmt], context: PythonFileContex
             return None
 
 
-def _first_line(statement: ast.stmt) -> int:
-    match statement:
-        case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef():
-            return min([statement.lineno, *(decorator.lineno for decorator in statement.decorator_list)])
-        case _:
-            return statement.lineno
+def _first_line(statement: ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef) -> int:
+    return min([statement.lineno, *(decorator.lineno for decorator in statement.decorator_list)])
 
 
 def _header_imports(body: Sequence[ast.stmt]) -> list[ast.Import | ast.ImportFrom]:

@@ -348,7 +348,7 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                 "classes. When one file is fixed, Git is searched once for the public classes and their methods. A public "
                 "class is changed only when it has no decorator and no base class but `ABC`, `Protocol`, `Generic` or `object`, when "
                 "every file that names it only calls it, annotates with it or checks a type, and when no file uses the "
-                "method as a value. An object whose methods another file reads by a computed name is not seen. The fixer bails out when replacing an imported container would leave an unused "
+                "method as a value. Code that receives an object and reads its methods by a computed name is not seen. The fixer bails out when replacing an imported container would leave an unused "
                 "import, when the container is forwarded to a parameter that this run leaves mutable, when a class in the module overrides the method, when a view of the "
                 "mapping is reversed, when a type argument "
                 "is a bare `dict` or `list`, when `__annotations__`, `get_type_hints`, `get_annotations`, or `inspect.signature` is "

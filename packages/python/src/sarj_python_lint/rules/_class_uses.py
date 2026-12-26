@@ -94,13 +94,11 @@ def _value_use(method: str) -> re.Pattern[str]:
 
 def _escapes(tree: ast.Module, owner: str) -> bool:
     mentions = [node for node in nodes(tree, ast.Name, ast.Attribute, ast.alias) if _mentions(node, owner)]
-    if not mentions:
-        return False
     parents = parent_map(tree)
     return (
         any(not _is_harmless(node, parents) for node in mentions)
-        or any(_reads_a_namespace(node) for node in nodes(tree, ast.Name, ast.Attribute, ast.Call))
-        or any(isinstance(node.value, str) and node.value == owner for node in nodes(tree, ast.Constant))
+        or any(_quotes(node, owner, parents) for node in nodes(tree, ast.Constant))
+        or (mentions != [] and any(map(_reads_a_namespace, nodes(tree, ast.Name, ast.Attribute, ast.Call))))
     )
 
 
@@ -108,6 +106,34 @@ def _mentions(node: ast.Name | ast.Attribute | ast.alias, owner: str) -> bool:
     match node:
         case ast.Name(id=name) | ast.Attribute(attr=name) | ast.alias(name=name):
             return name == owner
+
+
+def _quotes(node: ast.Constant, owner: str, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    if (
+        not isinstance(node.value, str)
+        or re.search(rf"\b{re.escape(owner)}\b", node.value) is None
+        or not _is_an_expression(node.value)
+    ):
+        return False
+    match parents.get(node):
+        case ast.Expr():
+            return False
+        case ast.List() | ast.Tuple() as names:
+            match parents.get(names):
+                case ast.Assign(targets=[ast.Name(id="__all__")]):
+                    return False
+                case _:
+                    return True
+        case _:
+            return True
+
+
+def _is_an_expression(text: str) -> bool:
+    try:
+        ast.parse(text.strip(), mode="eval")
+    except SyntaxError, ValueError, RecursionError:
+        return False
+    return True
 
 
 def _reads_a_namespace(node: ast.Name | ast.Attribute | ast.Call) -> bool:
@@ -140,7 +166,7 @@ def _annotates(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
     current: ast.AST = node
     while isinstance(parent := parents.get(current), ast.expr):
         current = parent
-    if any(isinstance(part, ast.Call) for part in walk_ast(current)):
+    if any(_carries_metadata(part) for part in walk_ast(current)):
         return False
     match parent:
         case ast.FunctionDef(returns=returns) | ast.AsyncFunctionDef(returns=returns):
@@ -157,8 +183,20 @@ def _is_foreign_call(value: ast.expr | None, owner: ast.expr) -> bool:
     return isinstance(value, ast.Call) and ast.dump(value.func) != ast.dump(owner)
 
 
+def _carries_metadata(part: ast.AST) -> bool:
+    match part:
+        case ast.Call() | ast.Name(id="Annotated") | ast.Attribute(attr="Annotated"):
+            return True
+        case _:
+            return False
+
+
 def _has_a_built_default(parameter: ast.arg, parents: Mapping[ast.AST, ast.AST]) -> bool:
     arguments = parents.get(parameter)
-    return not isinstance(arguments, ast.arguments) or any(
-        isinstance(default, ast.Call) for default in (*arguments.defaults, *arguments.kw_defaults)
-    )
+    if not isinstance(arguments, ast.arguments):
+        return True
+    defaults = [
+        *zip(reversed([*arguments.posonlyargs, *arguments.args]), reversed(arguments.defaults), strict=False),
+        *zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True),
+    ]
+    return any(item is parameter and not isinstance(default, ast.Constant | None) for item, default in defaults)
