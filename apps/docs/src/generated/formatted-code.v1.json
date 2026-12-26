@@ -32264,7 +32264,7 @@
       "optionsSchemaSource": null
     },
     "python:no-string-concat-in-loop": {
-      "sourceSha256": "2ad4cd0a75a4cc4a1f7db16b1ab36c6f4e2b05b6c3925652728ba915c2303304",
+      "sourceSha256": "e3472d6873c800617fa0535327932cd62c6fb8ea208a53e9921f9ac944c019ce",
       "examples": [
         {
           "expectedCount": 1,

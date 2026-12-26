@@ -1203,6 +1203,11 @@ def test_parameters_can_prove_the_accumulator(parameters: str, growth: str) -> N
     assert _count(source) == 1
 
 
+def test_variadic_annotation_is_not_the_accumulator_type() -> None:
+    source = "def collect(items, *audio: bytes):\n    for item in items:\n        audio += (item,)\n    return audio\n"
+    assert _count(source) == 0
+
+
 _NOT_PROVEN_COPIES = {
     "unknown-start": ("kept = sink.head()", "kept += item"),
     "bytearray": ("kept = bytearray()", "kept += item"),

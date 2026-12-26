@@ -236,8 +236,8 @@ class _Accumulators:
         return (growth := _growth(statement)) is not None and kind in growth.kinds
 
     def _starts_as(self, binding: ast.AST, kind: AccumulatorKind) -> bool:
-        match self._parents.get(binding):
-            case ast.arguments():
+        match parent := self._parents.get(binding):
+            case ast.arguments() if binding is not parent.vararg:
                 return isinstance(binding, ast.arg) and _annotated_as(binding.annotation, kind)
             case ast.Assign(targets=targets, value=value) if binding in targets:
                 return (len(targets) == 1 or kind not in _FRESH_COPIES) and self._value_is(value, kind)

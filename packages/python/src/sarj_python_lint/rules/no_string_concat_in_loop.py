@@ -79,7 +79,7 @@ class NoStringConcatInLoop(Rule):
             "The rule requires syntax that establishes string-like growth and excludes generated files.",
             "Subscript targets, per-iteration reinitialization, and intermediate values consumed by the loop are excluded.",
             "Bytes, tuple, list and dict copies are warnings without an autofix. They need a local name whose every earlier binding proves the type; attributes, subscripts, sets and values prepended to a list or tuple are not reported.",
-            "A copied accumulator stays silent when the loop binds it in another way or when another use in the loop could keep the old object or needs its exact type. Length checks, truth tests and statements that leave the loop are allowed; lists and dicts also allow element reads, membership, comparisons and iteration.",
+            "A copied accumulator stays silent when the loop binds it in another way or when another use in the loop could keep the old object or needs its exact type. Length checks, truth tests and statements that leave the loop are allowed; lists, tuples and dicts also allow element reads and membership (not tuple slices).",
             "Copies in a loop with a small literal bound, a value added only while the accumulator is empty, and dict keys that do not change between iterations are not reported.",
             "Single-iteration range exemptions require a proven native range callable and literal signed integer bounds; shadowed callables do not prove an iteration count.",
         ),
