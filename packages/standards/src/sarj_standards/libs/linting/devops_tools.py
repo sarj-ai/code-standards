@@ -198,7 +198,7 @@ _LOCAL_ATTESTATIONS: Final[dict[_LocalToolKey, _AttestationSlot]] = {}
 _DISK_CACHE_SCHEMA: Final = 1
 _DISK_CACHE_FILENAME: Final = "tool-attestations-v1.json"
 _BINARY_VERSIONS_FILENAME: Final = "tool-binary-versions-v1.json"
-_TOOLS_WITH_ONE_VERSION_PER_BINARY: Final = frozenset({"terraform"})
+_TOOLS_WITH_ONE_VERSION_PER_BINARY: Final = frozenset({"terraform", "tflint"})
 _DISK_CACHE_MAX_ENTRIES: Final = 128
 
 
@@ -235,6 +235,10 @@ class NativeToolMissingError(NativeToolError):
 
 
 class NativeToolVersionError(NativeToolError):
+    pass
+
+
+class NativeToolTimeoutError(NativeToolError):
     pass
 
 
@@ -391,7 +395,7 @@ def _raise_if_abandoned(tool: NativeTool, *, bound: float, deadline: float) -> N
     raise_if_cancelled(None)
     if time.monotonic() >= deadline:
         msg = f"{tool.name} query timed out after {bound} seconds"
-        raise NativeToolError(msg)
+        raise NativeToolTimeoutError(msg)
 
 
 def _unchanged(attested: _Attested) -> bool:
@@ -864,13 +868,18 @@ def _binary_version_key(tool: NativeTool, identity: _ExecutableIdentity | None) 
         [
             tool.name,
             tool.version,
-            tool.version_args,
+            tuple(map(_packaged_config_digest, tool.version_args)),
             _identity_to_dict(identity),
             identity.path.stat().st_ctime_ns,
         ],
         separators=(",", ":"),
     )
     return sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _packaged_config_digest(argument: str) -> str:
+    path = Path(argument)
+    return sha256(path.read_bytes()).hexdigest() if path.parent == CONFIGS_DIR else argument
 
 
 def _binary_version_is_known(key: str) -> bool:
@@ -901,7 +910,7 @@ def _version_output(
         return runner.run(process_request(argv, cwd=root, timeout_seconds=timeout_seconds))
     except subprocess.TimeoutExpired as error:
         msg = f"{Path(argv[0]).name} query timed out after {error.timeout} seconds"
-        raise NativeToolError(msg) from error
+        raise NativeToolTimeoutError(msg) from error
 
 
 def _version(tool: NativeTool, source: str) -> str:
