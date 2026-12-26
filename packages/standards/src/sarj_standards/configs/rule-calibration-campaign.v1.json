@@ -503,6 +503,14 @@
       "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
     },
     {
+      "task": "rule-audit/iac/require-kubernetes-job-deadline",
+      "family": "iac",
+      "ruleId": "require-kubernetes-job-deadline",
+      "state": "pending",
+      "evidence": "Run on every Terraform file of three consumer heads (794 files): SARJ281 reports 4 Jobs (3, 1 and 0). All were read and none sets a deadline: two kubernetes_job_v1 resources, one kubernetes_manifest Job whose spec is a local of the same file and whose command waits in an endless loop for its database proxy, and one kubernetes_cron_job_v1 with concurrency_policy Forbid that deletes old records each night. The two CronJobs written as kubernetes_manifest set activeDeadlineSeconds and are accepted. Zero false positives. Labeled near misses: a null value, a commented attribute, a deadline in the pod's spec, starting_deadline_seconds, a deadline on the CronJob instead of its Job (reported); a variable as the value, a merge() call, a local of another file, a yamldecode() manifest, a Job kind of another API group, a resource without a Job spec, data sources, other kinds and source that does not parse (accepted).",
+      "outcome": "Introduce at WARNING without autofix: the right limit depends on how long the Job normally runs. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/iac/require-kubernetes-object-reference",
       "family": "iac",
       "ruleId": "require-kubernetes-object-reference",

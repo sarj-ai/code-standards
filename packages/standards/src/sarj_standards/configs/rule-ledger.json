@@ -547,6 +547,7 @@
       "require-helm-chart-version",
       "require-https-proxy-tls-policy",
       "require-kubernetes-image-digest",
+      "require-kubernetes-job-deadline",
       "require-kubernetes-object-reference",
       "require-load-balancing-scheme",
       "require-log-metric-reference",
@@ -1447,7 +1448,8 @@
       "SARJ277",
       "SARJ278",
       "SARJ279",
-      "SARJ280"
+      "SARJ280",
+      "SARJ281"
     ],
     "text": [
       "SARJ300",

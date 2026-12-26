@@ -3910,6 +3910,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-kubernetes-job-deadline": {
+      "sourceSha256": "25292fc5928a6e44ee293e5208b2741023f780cb79c7ee85cf0762b34d36c1e1",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_cron_job_v1\" \"cleanup\" {\n  metadata {\n    name = \"cleanup\"\n  }\n  spec {\n    schedule           = \"30 2 * * *\"\n    concurrency_policy = \"Forbid\"\n    job_template {\n      metadata {}\n      spec {\n        active_deadline_seconds = 1800\n        backoff_limit           = 2\n        template {}\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "cron-job-with-deadline",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Each run ends after half an hour at the latest"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_cron_job_v1\" \"cleanup\" {\n  metadata {\n    name = \"cleanup\"\n  }\n  spec {\n    schedule           = \"30 2 * * *\"\n    concurrency_policy = \"Forbid\"\n    job_template {\n      metadata {}\n      spec {\n        backoff_limit = 2\n        template {}\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "cron-job-without-deadline",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A nightly CronJob can hang and block every later run"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_manifest\" \"grant\" {\n  manifest = {\n    apiVersion = \"batch/v1\"\n    kind       = \"Job\"\n    metadata   = { name = \"grant\", namespace = \"jobs\" }\n    spec       = { activeDeadlineSeconds = 300, backoffLimit = 6, template = local.pod }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "job-manifest-with-deadline",
+          "outcome": "accept",
+          "scenarioId": "manifest",
+          "title": "The manifest sets activeDeadlineSeconds"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_manifest\" \"grant\" {\n  manifest = {\n    apiVersion = \"batch/v1\"\n    kind       = \"Job\"\n    metadata   = { name = \"grant\", namespace = \"jobs\" }\n    spec       = { backoffLimit = 6, template = local.pod }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "job-manifest-without-deadline",
+          "outcome": "reject",
+          "scenarioId": "manifest",
+          "title": "A Job in a manifest has no deadline"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-kubernetes-object-reference": {
       "sourceSha256": "c5a92a5b36f405a401453b46875daa45c7176fb10295aa79964a5ffeaa905b01",
       "examples": [
