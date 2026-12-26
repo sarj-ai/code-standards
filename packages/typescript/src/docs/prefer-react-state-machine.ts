@@ -11,10 +11,10 @@ export const PREFER_REACT_STATE_MACHINE_DOCUMENTATION = {
     "Collapse the coupled hooks into a single discriminated union stored in `useState<State>(...)` or `useReducer`, where each variant carries only the fields valid in that phase.",
   category: "correctness",
   limitations: [
-    "Inspects top-level `const [value, setValue] = useState(...)` hooks in a React component or custom hook initialized to a boolean literal, `null`, `undefined`, no argument, or a finite string-literal union.",
-    "Requires at least two shared transition sites. A cluster of three or more hooks needs at least one boolean or status-union hook and two toggling hooks. A pair needs one boolean or status-union hook and one nullable hook, both toggling.",
+    "Inspects top-level `const [value, setValue] = useState(...)` hooks in a React component or custom hook initialized to a boolean literal, `null`, `undefined`, no argument, or a finite string-literal union (including synchronous zero-argument lazy initializers returning one of those values).",
+    "Requires at least two shared transition sites, with at least one boolean or status-union hook participating in two or more shared sites. A cluster of three or more hooks needs two toggling hooks. A pair needs one boolean or status-union hook and one nullable hook, both toggling.",
     "For boolean hooks, a synchronous arrow updater counts as a toggle when its expression body negates its single plain identifier parameter, as in `setOpen(previous => !previous)`.",
-    "Each synchronous handler counts as one transition site. An async handler can have two sites, with writes completing before and after its first `await` or `for await`. The rule examines handlers that call the setters directly.",
+    "Each synchronous handler counts as one transition site. An async handler can have two sites, split at the first `await` or `for await` after its earliest state write. Writes in mutually exclusive control-flow branches (such as `if`/`else`, ternaries, non-fallthrough `switch` cases, or paths separated by an early exit) do not couple hooks. The rule examines handlers that call the setters directly.",
     "Independent UI toggles and a lone reset fall below the shared-transition threshold. The rule skips test files and generated files.",
   ],
   examples: [
