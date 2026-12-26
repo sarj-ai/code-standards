@@ -74,6 +74,7 @@ export default defineRule({
     const reported = new Set<ESTree.TSPropertySignature>();
     let allowJsx = false;
     let writtenNames: ReadonlySet<string> | null = null;
+    let writtenByKey = false;
 
     function inspectStatement(statement: ESTree.Statement): void {
       if (statement.type === "ExportNamedDeclaration") {
@@ -193,14 +194,19 @@ export default defineRule({
       if (extraPropType !== undefined) inspectTypeNode(extraPropType, true);
     }
 
-    function inspectRecordedDeclarations(): void {
+    function isPropsContract(name: string, exported: boolean): boolean {
+      return (exported && PROPS_NAME_PATTERN.test(name)) || exportedPropsNames.has(name) || componentParamTypes.has(name);
+    }
+
+    function inspectRecordedDeclarations(program: ESTree.Program): void {
+      const checked = new Set([...declarations].flatMap(([name, entries]) =>
+        entries.every(({ decl, exported }) => decl.type === "TSInterfaceDeclaration" && isPropsContract(name, exported)) ? [name] : []));
+      const merged = interfacesExtendedBesideOthers(program, checked);
       for (const [name, entries] of declarations) {
-        const isNamedExport = exportedPropsNames.has(name);
-        const isComponentParam = componentParamTypes.has(name);
         for (const { decl, exported } of entries) {
-          if (!(exported && PROPS_NAME_PATTERN.test(name)) && !isNamedExport && !isComponentParam) continue;
+          if (!isPropsContract(name, exported)) continue;
           if (decl.type === "TSInterfaceDeclaration") {
-            reportMutableMembers(decl.body.body);
+            reportMutableMembers(decl.body.body, undefined, merged.has(name));
           } else {
             inspectTypeNode(decl.typeAnnotation, false);
           }
@@ -233,7 +239,7 @@ export default defineRule({
       }
     }
 
-    function reportMutableMembers(members: readonly ESTree.TSSignature[], literal?: ESTree.TSTypeLiteral): void {
+    function reportMutableMembers(members: readonly ESTree.TSSignature[], literal?: ESTree.TSTypeLiteral, merged = false): void {
       const source = context.sourceCode;
       const fixOptions = context.options[0] as { readonly fixStyle?: string } | undefined;
       const preferWrapper = fixOptions?.fixStyle === "private-wrapper";
@@ -248,7 +254,7 @@ export default defineRule({
         writtenNames ??= writtenMemberNames(source);
         const firstFinding = wrapper === undefined;
         if (firstFinding) wrapper = literal === undefined ? null : readonlyWrapperSuggestion(literal, context) ?? null;
-        const fixable = !(preferWrapper && wrapper) && !writtenNames.has(writtenName);
+        const fixable = !(preferWrapper && wrapper) && !writtenNames.has(writtenName) && !writtenByKey && !merged;
         context.report({
           node: member,
           messageId: "mutableComponentProp",
@@ -276,7 +282,8 @@ export default defineRule({
       },
       Program(program) {
         for (const statement of program.body) inspectStatement(statement);
-        inspectRecordedDeclarations();
+        writtenByKey = writesPropsByKey(context.sourceCode, new Set(declarations.keys()));
+        inspectRecordedDeclarations(program);
       },
     };
   },
@@ -293,7 +300,36 @@ function writtenMemberNames(source: SourceCode): ReadonlySet<string> {
   return names;
 }
 
-/** `document.title`, or a const made with `document.createElement(…)` or `new`: a platform type, not a props contract. */
+/** `config[key] = value` on a value annotated with a type of this file: the key can name any property. */
+function writesPropsByKey(source: SourceCode, typeNames: ReadonlySet<string>): boolean {
+  const mentionsType = (node: Node): boolean =>
+    (node.type === "Identifier" && typeNames.has(node.name)) || forEachAstChild(node, source.visitorKeys, mentionsType);
+  const visit = (node: Node): boolean => {
+    if (node.type === "MemberExpression" && node.computed && isWrittenOrDeleted(node) && staticPropertyName(node, source) === null) {
+      const object = unwrapExpression(node.object);
+      const binding = object.type === "Identifier" ? findVariable(source.getScope(object), object.name)?.identifiers[0] : undefined;
+      const annotation = binding?.type === "Identifier" ? binding.typeAnnotation : undefined;
+      if (annotation != null && mentionsType(annotation)) return true;
+    }
+    return forEachAstChild(node, source.visitorKeys, visit);
+  };
+  return visit(source.ast);
+}
+
+/** Interfaces that another one extends beside a type this rule leaves alone: a property both declare must keep the same modifier. */
+function interfacesExtendedBesideOthers(program: ESTree.Program, checked: ReadonlySet<string>): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const statement of program.body) {
+    const declaration = statement.type === "ExportNamedDeclaration" || statement.type === "ExportDefaultDeclaration" ? statement.declaration : statement;
+    if (declaration?.type !== "TSInterfaceDeclaration" || declaration.extends.length < 2) continue;
+    const bases = declaration.extends.map(({ expression }) => expression.type === "Identifier" ? expression.name : null);
+    if (bases.every((base) => base !== null && checked.has(base))) continue;
+    for (const base of bases) if (base !== null) names.add(base);
+  }
+  return names;
+}
+
+/** `document.title`, or a const made with `document.createElement(…)` or `new URL(…)`: a platform type, not a props contract. */
 function isDomValue(object: Node, source: SourceCode): boolean {
   let value = unwrapExpression(object);
   while (value.type === "MemberExpression") value = unwrapExpression(value.object);
@@ -301,8 +337,11 @@ function isDomValue(object: Node, source: SourceCode): boolean {
   if (DOM_GLOBALS.has(value.name)) return (findVariable(source.getScope(value), value.name)?.defs.length ?? 0) === 0;
   const declared = stableConstInitializer(source, value)?.declaration;
   if (declared === undefined || declared.id.typeAnnotation != null) return false;
-  return declared.init?.type === "NewExpression" ||
-    (declared.init?.type === "CallExpression" && source.getText(declared.init.callee).startsWith("document.createElement"));
+  if (declared.init?.type === "NewExpression") {
+    const { callee } = declared.init;
+    return callee.type === "Identifier" && (findVariable(source.getScope(callee), callee.name)?.defs.length ?? 0) === 0;
+  }
+  return declared.init?.type === "CallExpression" && source.getText(declared.init.callee).startsWith("document.createElement");
 }
 
 function readonlyWrapperSuggestion(literal: ESTree.TSTypeLiteral, context: Context): Suggestion | undefined {

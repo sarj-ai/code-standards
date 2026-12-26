@@ -161,10 +161,10 @@ function hasAnyType(iterable: Node, tsrs: TsrsServices | null): boolean {
   return tsrs?.run((file) => file.typesOf([iterable]).some((type) => type !== undefined && (type.flags & nativeTypes(file).sync.TypeFlags.Any) !== 0)) ?? false;
 }
 
-/** `path.join(…)` and `Math.round(…)` are never narrowed. */
-function isModuleFunction(member: ESTree.MemberExpression, source: SourceCode): boolean {
+/** `path.join(…)` and `Math.round(…)`: a plain call needs no check, so only another mention can narrow the function. */
+function isModuleCall(member: ESTree.MemberExpression, source: SourceCode): boolean {
   const call = parentOf(member);
-  if (call?.type !== "CallExpression" || call.callee !== member || member.object.type !== "Identifier") return false;
+  if (call?.type !== "CallExpression" || call.optional || member.optional || call.callee !== member || member.object.type !== "Identifier") return false;
   const definition = findVariable(source.getScope(member.object), member.object.name)?.defs[0];
   return definition === undefined || (definition.type as string) === "ImportBinding";
 }
@@ -186,16 +186,22 @@ function losesNarrowing(pushed: ESTree.Expression, loop: ESTree.ForOfStatement, 
   const owner = enclosingFunction(before);
   if (owner === null) return true;
   const paths = new Set<string>();
+  const called = new Set<string>();
   const collect = (node: Node): boolean => {
     if (node.type === "MemberExpression") {
-      if (!isLoopValue(node, loop, source) && !isModuleFunction(node, source)) paths.add(accessPath(node, source));
+      if (isModuleCall(node, source)) called.add(accessPath(node, source));
+      else if (!isLoopValue(node, loop, source)) paths.add(accessPath(node, source));
     } else if (node.type === "Identifier" && isWrittenElsewhere(node, owner, before, source)) return true;
     return forEachAstChild(node, source.visitorKeys, collect);
   };
   if (collect(pushed)) return true;
-  if (paths.size === 0) return false;
+  if (paths.size === 0 && called.size === 0) return false;
   const mentionsPath = (node: Node): boolean => node.range[0] < before.range[0] &&
-    ((node.type === "MemberExpression" && paths.has(accessPath(node, source))) || forEachAstChild(node, source.visitorKeys, mentionsPath));
+    ((node.type === "MemberExpression" && narrowable(node)) || forEachAstChild(node, source.visitorKeys, mentionsPath));
+  const narrowable = (node: ESTree.MemberExpression): boolean => {
+    const path = accessPath(node, source);
+    return paths.has(path) || (called.has(path) && !isModuleCall(node, source));
+  };
   return mentionsPath(owner);
 }
 
