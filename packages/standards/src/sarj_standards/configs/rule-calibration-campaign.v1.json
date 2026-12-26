@@ -6597,6 +6597,14 @@
       "outcome": "Promoted to ERROR after calibrated corpus audit (101 hits in platform, 8 in banking, 0 FP)."
     },
     {
+      "task": "rule-audit/typescript/prefer-zod-nullish",
+      "family": "typescript",
+      "ruleId": "prefer-zod-nullish",
+      "state": "complete",
+      "evidence": "The rule found 23 direct factory chains in six files across 5,044 JavaScript and TypeScript files from three pinned consumer snapshots. All 23 edits preserved the optional wrapper around the nullable schema. A second fix pass changed nothing. The other 27 pairs in hand-written sources use a named receiver or a prior brand and stay outside the rule.",
+      "outcome": "Warn with a safe fix for direct factories only. The upstream prefer-nullish fixer also rewrites exported optional-then-nullable chains. That changes the outer wrapper seen by callers in other files. Tests cover that order, comments, generated files, shadowed bindings, parse results and JSON schema."
+    },
+    {
       "task": "rule-audit/typescript/prefer-zod-parse-output-type",
       "family": "typescript",
       "ruleId": "prefer-zod-parse-output-type",

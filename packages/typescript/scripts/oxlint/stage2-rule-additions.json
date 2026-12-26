@@ -127,6 +127,9 @@
     "@sarj/prefer-zod-instant-schema": {
       "level": "error"
     },
+    "@sarj/prefer-zod-nullish": {
+      "level": "warn"
+    },
     "@sarj/prefer-zod-url-field": {
       "level": "error"
     },
