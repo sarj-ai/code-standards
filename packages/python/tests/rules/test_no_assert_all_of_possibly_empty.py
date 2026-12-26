@@ -350,3 +350,151 @@ def test_ignores_generated_modules(tmp_path: Path) -> None:
     source = f"# @generated\n{_HEAD}    assert all(row.a == 1 for row in rows)\n"
 
     assert _analyze(tmp_path, source) == []
+
+
+_IMPORT: Final = "from parameterized import parameterized"
+_EXPANDED: Final = "[('buy', {'paid'}), ('cancel', {'void'}), ('skip', set())]"
+_FILTERED: Final = "assert all(row.error is None for row in rows if row.state == 'paid')"
+
+
+@pytest.mark.parametrize(
+    ("imports", "owner"),
+    [
+        (_IMPORT, "parameterized"),
+        ("from parameterized import parameterized as cases", "cases"),
+        ("import parameterized as matrix", "matrix.parameterized"),
+        ("from parameterized.parameterized import parameterized", "parameterized"),
+        ("from parameterized import parameterized as cases\n\ndef render(cases):\n    return str(cases)", "cases"),
+    ],
+)
+def test_filtered_cases_can_expect_no_matches(tmp_path: Path, imports: str, owner: str) -> None:
+    source = f"""\
+{imports}
+
+class TestOrders:
+    @{owner}.expand({_EXPANDED})
+    def test_orders(self, action, expected):
+        rows = load(action)
+        selected = [row for row in rows if row.state in ('paid', 'void')]
+        assert {{order.state for order in selected if order.owner}} == expected
+        {_FILTERED}
+"""
+    [finding] = _analyze(tmp_path, source)
+
+    assert finding.message == (
+        "`all(...)` also passes when nothing in `rows` is checked; "
+        "assert the expected matches for each case, including cases that expect none"
+    )
+    assert finding.severity is Severity.WARNING
+    assert finding.fixes == ()
+
+
+@pytest.mark.parametrize("table", [_EXPANDED, "[('buy', {'paid'}), *extra, ('skip', set())]"])
+def test_expanded_cases_accept_the_input_keyword(tmp_path: Path, table: str) -> None:
+    source = f"""\
+{_IMPORT}
+
+@parameterized.expand(skip_on_empty=True, input={table})
+def test_orders(action, expected):
+    rows = load(action)
+    {_FILTERED}
+"""
+    [finding] = _analyze(tmp_path, source)
+
+    assert "expected matches for each case" in finding.message
+    assert finding.fixes == ()
+
+
+@pytest.mark.parametrize("setup", ["rows = iter(load(action))", "rows = load(action)\n    rows.clear()"])
+def test_keeps_warning_when_expanded_cases_may_be_empty_by_mistake(tmp_path: Path, setup: str) -> None:
+    source = f"""\
+import parameterized
+
+@parameterized.parameterized.expand((('buy',), ('skip',)))
+def test_orders(action):
+    {setup}
+    assert all(r.status == 'ok' for r in rows if r.active)
+"""
+    [finding] = _analyze(tmp_path, source)
+
+    assert "expected matches for each case" in finding.message
+    assert finding.fixes == ()
+
+
+@pytest.mark.parametrize(
+    ("imports", "cases", "claim"),
+    [
+        ("from elsewhere import parameterized", _EXPANDED, _FILTERED),
+        (f"{_IMPORT}\nparameterized = other", _EXPANDED, _FILTERED),
+        (f"{_IMPORT}\nfrom elsewhere import *", _EXPANDED, _FILTERED),
+        (f"{_IMPORT}\nparameterized.expand = other", _EXPANDED, _FILTERED),
+        (f"from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    {_IMPORT}", _EXPANDED, _FILTERED),
+        (f"{_IMPORT}\ndef swap():\n    global parameterized\n    parameterized = other", _EXPANDED, _FILTERED),
+        (_IMPORT, "[('buy', {'paid'})]", _FILTERED),
+        (_IMPORT, "cases", _FILTERED),
+        (_IMPORT, "[('buy', {'paid'}), *extra]", _FILTERED),
+        (_IMPORT, "input=[('buy', {'paid'}), *(('skip', set()),)]", _FILTERED),
+        (_IMPORT, f"other={_EXPANDED}", _FILTERED),
+        (_IMPORT, _EXPANDED, "assert all(row.error is None for row in rows)"),
+    ],
+)
+def test_keeps_the_usual_suggestion_outside_filtered_tables(
+    tmp_path: Path, imports: str, cases: str, claim: str
+) -> None:
+    source = f"""\
+{imports}
+
+@parameterized.expand({cases})
+def test_orders(action, expected):
+    rows = load(action)
+    {claim}
+"""
+    [finding] = _analyze(tmp_path, source)
+    [fix] = finding.fixes
+
+    assert "write `assert " in finding.message
+    assert fix.safety is AutofixPolicy.SUGGESTION
+
+
+@pytest.mark.parametrize(
+    ("setup", "method"),
+    [
+        ("parameterized = other", "expand"),
+        ("from elsewhere import parameterized", "expand"),
+        ("pass", "other"),
+    ],
+)
+def test_only_the_imported_expand_method_changes_the_advice(tmp_path: Path, setup: str, method: str) -> None:
+    source = f"""\
+{_IMPORT}
+
+class TestOrders:
+    {setup}
+
+    @parameterized.{method}({_EXPANDED})
+    def test_orders(self, action, expected):
+        rows = load(action)
+        {_FILTERED}
+"""
+    [finding] = _analyze(tmp_path, source)
+    [fix] = finding.fixes
+
+    assert fix.safety is AutofixPolicy.SUGGESTION
+
+
+@pytest.mark.parametrize("predicate", ["r.error == expected_error()", "r.errors == []", "r.error is expected"])
+def test_expanded_cases_keep_generic_advice_without_a_replacement(tmp_path: Path, predicate: str) -> None:
+    source = f"""\
+{_IMPORT}
+
+@parameterized.expand({_EXPANDED})
+def test_orders(action, expected):
+    rows = load(action)
+    assert all({predicate} for r in rows if r.active)
+"""
+    [finding] = _analyze(tmp_path, source)
+
+    assert finding.message == (
+        "`all(...)` also passes when nothing in `rows` is checked; assert the elements or their number"
+    )
+    assert finding.fixes == ()

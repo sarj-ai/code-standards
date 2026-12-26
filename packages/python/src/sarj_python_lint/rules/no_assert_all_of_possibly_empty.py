@@ -16,7 +16,9 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
+from sarj_python_lint.rules._api_contract import call_argument
 from sarj_python_lint.rules._ast_index import children, walk as walk_ast
+from sarj_python_lint.rules._ast_names import root_name
 from sarj_python_lint.rules._comments import comment_line_numbers
 from sarj_python_lint.rules._one_line import on_one_line
 
@@ -46,10 +48,12 @@ _SAME_ELEMENTS: Final = frozenset(
     {"dict", "enumerate", "frozenset", "iter", "list", "reversed", "set", "sorted", "tuple"}
 )
 _EQUALITY_ASSERTS: Final = frozenset({"assertCountEqual", "assertEqual", "assertListEqual"})
+_PARAMETERIZED: Final = frozenset({"parameterized", "parameterized.parameterized"})
 _VIEWS: Final = frozenset({"copy", "items", "keys", "values"})
 
 
 class _Claim(NamedTuple):
+    function: _Function
     check: ast.Assert
     generator: ast.GeneratorExp
     operator: ast.cmpop
@@ -74,7 +78,8 @@ class NoAssertAllOfPossiblyEmpty(Rule):
             "Compare the set of values with the one expected value, or write `<=` instead of `==` when an empty "
             "result is right too. For identity checks, keep the predicate and compare its results with `{True}`, "
             "as in `assert {row.active is False for row in rows} == {True}`. When the values are not hashable, "
-            "compare the whole list."
+            "compare the whole list. If a filter can legitimately match nothing in some `parameterized.expand` "
+            "cases, include the expected matches in each row and assert them explicitly."
         ),
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.SUGGESTION,
@@ -91,6 +96,12 @@ class NoAssertAllOfPossiblyEmpty(Rule):
                 "UPPER_CASE or CapWords name, or an `if` that reads it. What that other assertion proves is "
                 "not judged, except that `is not None`, `isinstance`, `not in`, `not items` and another `all(...)` "
                 "prove nothing. The result of a call that gets `items` counts as computed from it. With an `if` clause nothing counts as proof, because the filter can drop every element."
+            ),
+            (
+                "For `parameterized.expand` imported at module level with an inline list or tuple passed positionally or as "
+                "`input=`, a filtered `all(...)` still gets a warning. With at least two explicit rows, the rule "
+                "replaces a proposed set comparison with advice to check each case's expected matches, because "
+                "some cases may have none. Starred rows do not count. Ambiguous or mutated imports keep the usual advice."
             ),
             (
                 "Elements that a fixture or a helper always provides are not recognised; the set comparison is still "
@@ -154,17 +165,20 @@ class NoAssertAllOfPossiblyEmpty(Rule):
     def _diagnostic(self, context: PythonFileContext, claim: _Claim, comments: frozenset[int]) -> Diagnostic:
         test = claim.check.test
         end = test.end_lineno or test.lineno
+        [clause] = claim.generator.generators
         replacement = _replacement(claim, context.source)
-        items = ast.unparse(claim.generator.generators[0].iter)
+        if replacement is not None and clause.ifs and _expands_multiple_cases(context, claim.function):
+            replacement = None
+            advice = "assert the expected matches for each case, including cases that expect none"
+        else:
+            advice = "assert the elements or their number" if replacement is None else f"write `assert {replacement}`"
+        items = ast.unparse(clause.iter)
         return Diagnostic(
             path=context.path,
             line=claim.check.lineno,
             col=claim.check.col_offset + 1,
             code=self.code,
-            message=(
-                f"`all(...)` also passes when nothing in `{items}` is checked; "
-                + ("assert the elements or their number" if replacement is None else f"write `assert {replacement}`")
-            ),
+            message=f"`all(...)` also passes when nothing in `{items}` is checked; {advice}",
             severity=Severity.WARNING,
             fixes=(
                 ()
@@ -179,6 +193,45 @@ class NoAssertAllOfPossiblyEmpty(Rule):
                 )
             ),
         )
+
+
+def _expands_multiple_cases(context: PythonFileContext, function: _Function) -> bool:
+    for decorator in function.decorator_list:
+        match decorator:
+            case ast.Call(func=ast.Attribute(value=owner, attr="expand")) if _is_parameterized(
+                context, function, owner
+            ):
+                table = call_argument(decorator, 0, "input")
+                if (
+                    isinstance(table, ast.List | ast.Tuple)
+                    and sum(not isinstance(row, ast.Starred) for row in table.elts) > 1
+                ):
+                    return True
+            case _:
+                pass
+    return False
+
+
+def _is_parameterized(context: PythonFileContext, function: _Function, owner: ast.expr) -> bool:
+    if not context.module_imports.resolves(owner, sources=_PARAMETERIZED, symbol="parameterized"):
+        return False
+    name = root_name(owner)
+    scope = context.parents[function]
+    inventory = context.binding_inventory
+    class_bindings = inventory.bindings.get(scope, {}) if isinstance(scope, ast.ClassDef) else ()
+    if (
+        inventory.wildcard
+        or name is None
+        or name in inventory.mutated
+        or name in inventory.external_bindings
+        or name in class_bindings
+    ):
+        return False
+    match inventory.bindings.get(context.tree, {}).get(name):
+        case [ast.alias() as binding]:
+            return context.parents[context.parents[binding]] is context.tree
+        case _:
+            return False
 
 
 def _unproven_claims(tree: ast.Module) -> Iterator[_Claim]:
@@ -218,9 +271,9 @@ def _claims(function: _Function) -> Iterator[_Claim]:
                 items = _names(clause.target)
                 varies = (not items.isdisjoint(_names(left)), not items.isdisjoint(_names(right)))
                 if varies == (True, False):
-                    yield _Claim(node, generator, operator, left, right)
+                    yield _Claim(function, node, generator, operator, left, right)
                 elif varies == (False, True):
-                    yield _Claim(node, generator, operator, right, left)
+                    yield _Claim(function, node, generator, operator, right, left)
             case _:
                 pass
 
