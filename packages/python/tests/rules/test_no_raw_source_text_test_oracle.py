@@ -1046,3 +1046,82 @@ def test_string_bag_preserves_raw_oracle_origin() -> None:
     assert [diagnostic.line for diagnostic in diagnostics] == [12, 13]
     assert all(diagnostic.code == "SARJ402" for diagnostic in diagnostics)
     assert all(diagnostic.severity is Severity.WARNING for diagnostic in diagnostics)
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "ROOT = Path(__file__).parents[1]\nSCRIPT = ROOT / 'deploy.sh'\n",
+        "SCRIPT: Path = Path('deploy.sh')\n",
+        "ENTRY = Path('entry.py')\nSCRIPT = ENTRY.with_name('deploy.sh')\n",
+    ],
+)
+def test_flags_module_path_constant(module: str) -> None:
+    source = f"{module}def test_deploy():\n    assert '--locked' in SCRIPT.read_text()\n"
+    assert len(check(source)) == 1
+
+
+_UNCERTAIN_MODULE_PATHS = (
+    "SCRIPT = Path('deploy.sh')\nSCRIPT = runtime_path()\ndef test_deploy():\n    assert 'x' in SCRIPT.read_text()\n",
+    "SCRIPT = Path('deploy.sh')\ndef test_deploy(SCRIPT):\n    assert 'x' in SCRIPT.read_text()\n",
+    "SCRIPT = Path('deploy.sh')\ndef move():\n    global SCRIPT\n    SCRIPT = runtime_path()\ndef test_deploy():\n    assert 'x' in SCRIPT.read_text()\n",
+    "SCRIPT = Path('fixtures/deploy.sh')\ndef test_deploy():\n    assert 'x' in SCRIPT.read_text()\n",
+    "import yaml\nSCRIPT = Path(yaml.__file__)\ndef test_deploy():\n    assert 'x' in SCRIPT.read_text()\n",
+    "NAME = 'a' + '.sh'\ndef test_deploy(checkout):\n    assert 'x' in (checkout / NAME).read_text()\n",
+    "NAME = f'{VERSION}.sh'\ndef test_deploy(checkout):\n    assert 'x' in (checkout / NAME).read_text()\n",
+    "MANIFEST = 'pyproject.toml'\ndef test_retire(checkout):\n    assert (checkout / MANIFEST).read_text() == 'x'\n",
+)
+
+
+def test_allows_uncertain_module_path_constant(subtests: pytest.Subtests) -> None:
+    for source in _UNCERTAIN_MODULE_PATHS:
+        with subtests.test(source=source):
+            assert check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("fixture", "expected"),
+    [
+        ("@pytest.fixture\ndef cache(tmp_path):\n    return Cache(tmp_path)\n", 0),
+        ("@pytest.fixture()\ndef cache(tmp_path):\n    root = tmp_path / 'repo'\n    yield root\n", 0),
+        (
+            "@pytest.fixture\ndef cache(base):\n    return base / 'cache'\n@pytest.fixture\ndef base(tmp_path):\n    return tmp_path\n",
+            0,
+        ),
+        ("@pytest.fixture\ndef cache():\n    return Path(__file__).parents[1]\n", 1),
+        ("@pytest.fixture\ndef cache(tmp_path):\n    return Path(__file__).parents[1]\n", 1),
+        ("@pytest.fixture\ndef cache(tmp_path):\n    root = tmp_path\n    root = REPOSITORY\n    return root\n", 1),
+        (
+            "@pytest.fixture\ndef cache(tmp_path):\n    if LOCAL:\n        return REPOSITORY\n    return tmp_path\n",
+            1,
+        ),
+        ("@pytest.fixture\ndef cache(tmp_path):\n    root: Path = tmp_path / 'repo'\n    return root\n", 0),
+        *(
+            (f"@pytest.fixture\ndef cache(tmp_path):\n    root = tmp_path\n    {rebinding}\n    return root\n", 1)
+            for rebinding in (
+                "root: Path = Path('repo')",
+                "root, count = Path('repo'), 1",
+                "for root in [Path('repo')]: pass",
+                "if LOCAL: root = Path('repo')",
+            )
+        ),
+        ("@pytest.fixture\ndef cache(tmp_path):\n    print(tmp_path := Path('repo'))\n    return tmp_path\n", 1),
+        ("@pytest.fixture\ndef cache(tmp_path):\n    return tmp_path if CI else Path('repo')\n", 1),
+        (
+            "@pytest.fixture\ndef cache(tmp_path):\n    return tmp_path\n@pytest.fixture\ndef cache():\n    return Path('repo')\n",
+            1,
+        ),
+        ("@pytest.fixture\ndef cache(tmp_path):\n    return tmp_path\n@mark.parametrize('cache', [Path('repo')])\n", 1),
+        ("@pytest.fixture(name='other')\ndef cache(tmp_path):\n    return tmp_path\n", 1),
+        ("def cache(tmp_path):\n    return tmp_path\n", 1),
+    ],
+)
+@pytest.mark.parametrize(
+    "body",
+    [
+        "    assert (cache / 'index.js').read_text() == 'x'\n",
+        "    first, second = cache / 'one', cache / 'two'\n    assert (second / 'index.js').read_text() == 'x'\n",
+    ],
+)
+def test_temporary_fixture_paths_are_generated_output(fixture: str, expected: int, body: str) -> None:
+    assert len(check(f"{fixture}def test_install(cache):\n{body}")) == expected

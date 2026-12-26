@@ -158,7 +158,8 @@ class NoRawSourceTextTestOracle(ProjectRule):
             "The rule recognizes source-like suffixes, shell templates ending in .sh.tftpl, and the exact Dockerfile basename; it follows local aliases, context-managed reads, and common normalization.",
             "Direct generator/list-comprehension reads unpacked from stable module-level path tuples are followed; mutable collections, rebinding, filtered comprehensions, and other interprocedural flows remain unreported; a one-hop helper that flattens ast.walk(ast.parse(...)) string constants of a source-like project path or of first-party inspect source is followed, and third-party library source is not.",
             "Literal shebang startswith checks are representation contracts and remain unreported; other text compatibility sentinels require an exact suppression.",
-            "Files produced beneath recognized temporary-directory fixtures are generated artifacts, not repository source, and remain unreported.",
+            "Files produced beneath recognized temporary-directory fixtures, or beneath an unnamed, never overridden same-module fixture whose every returned or yielded value mentions one, are generated artifacts, not repository source, and remain unreported.",
+            "A module-level path constant bound exactly once is followed; a string constant is not, because the directory it is joined to may be temporary, and neither is a path read from a module's __file__.",
             "Paths beneath fixture, golden, and snapshot directories are treated as deliberate representation contracts and remain unreported.",
             "When raw representation is genuinely the contract (for example a golden or compatibility sentinel), use an exact line suppression with the reason.",
             "Lambda bodies and unconsumed generators are separate scopes. Proven builtin all/any consumption follows generator and comprehension bindings; pattern captures clear prior source provenance. Empty literal iterations and literal false filters are not treated as source oracles.",
@@ -226,6 +227,10 @@ class NoRawSourceTextTestOracle(ProjectRule):
         module_tuples = module_source_path_tuples(
             tree, imports, GENERAL_SOURCE_SUFFIXES, source_basenames=GENERAL_SOURCE_BASENAMES
         )
+        module_paths = module_source_paths(
+            tree, imports, GENERAL_SOURCE_SUFFIXES, source_basenames=GENERAL_SOURCE_BASENAMES
+        )
+        ephemeral_fixtures = ephemeral_fixture_names(tree, imports)
         string_bags = _StringBags(context)
         assertions = [
             assertion
@@ -234,6 +239,8 @@ class NoRawSourceTextTestOracle(ProjectRule):
                 GENERAL_SOURCE_SUFFIXES,
                 source_basenames=GENERAL_SOURCE_BASENAMES,
                 module_path_tuples=module_tuples,
+                module_paths=module_paths,
+                ephemeral_fixtures=ephemeral_fixtures,
                 imports=imports,
                 suppression_code=self.code,
                 suppression_lines=source_lines,
@@ -523,6 +530,8 @@ def _literal_true(node: ast.expr | None) -> bool:
 class FunctionAnalyzer(ast.NodeVisitor):
     _imports: ImportIndex | None
     _module_path_tuples: Mapping[str, int]
+    _module_paths: frozenset[str]
+    _ephemeral_fixtures: frozenset[str]
     _sources: _SourceKinds
     _suppression_code: str | None
     _suppression_lines: list[str] | None
@@ -534,6 +543,8 @@ class FunctionAnalyzer(ast.NodeVisitor):
         *,
         source_basenames: frozenset[str] = frozenset(),
         module_path_tuples: Mapping[str, int] = _EMPTY_PATH_TUPLES,
+        module_paths: frozenset[str],
+        ephemeral_fixtures: frozenset[str],
         imports: ImportIndex | None = None,
         suppression_code: str | None = None,
         suppression_lines: list[str] | None = None,
@@ -544,6 +555,8 @@ class FunctionAnalyzer(ast.NodeVisitor):
         self._bag_origins: dict[str, set[int]] = {}
         self._sources = _SourceKinds(source_suffixes, source_basenames)
         self._module_path_tuples = module_path_tuples
+        self._module_paths = module_paths
+        self._ephemeral_fixtures = ephemeral_fixtures
         self._unittest_style = unittest_style
         self._imports = imports
         self._suppression_code = suppression_code
@@ -563,10 +576,11 @@ class FunctionAnalyzer(ast.NodeVisitor):
     ) -> list[ast.Assert | ast.Call]:
         imports = self._imports or ImportIndex.from_tree(ast.Module(body=[], type_ignores=[]))
         self._api = _ApiProvenance(imports, _function_bound_names(function))
+        self._paths.update(self._module_paths - self._api.shadowed)
         if string_bags is not None:
             self._bag_scope = _BagScope(string_bags, function, self._provenance, string_bags.unit)
         arguments = [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]
-        self._ephemeral_paths.update(argument.arg for argument in arguments if argument.arg in _TEMP_PATH_NAMES)
+        self._ephemeral_paths.update(argument.arg for argument in arguments if argument.arg in self._ephemeral_fixtures)
         for statement in function.body:
             self.visit(statement)
         return self._assertions
@@ -776,6 +790,7 @@ class FunctionAnalyzer(ast.NodeVisitor):
         self._clear_target(target)
         if isinstance(target, ast.Tuple | ast.List):
             self._record_unpacked_read(target, value)
+            self._record_unpacked_ephemeral_paths(target, value)
             return
         if not isinstance(target, ast.Name):
             return
@@ -831,6 +846,19 @@ class FunctionAnalyzer(ast.NodeVisitor):
             if isinstance(element, ast.Name):
                 self._raw.add(element.id)
                 self._raw_origins[element.id] = set(origins)
+
+    def _record_unpacked_ephemeral_paths(self, target: ast.Tuple | ast.List, value: ast.expr) -> None:
+        if (
+            not isinstance(value, ast.Tuple | ast.List)
+            or len(target.elts) != len(value.elts)
+            or any(isinstance(element, ast.Starred) for element in (*target.elts, *value.elts))
+        ):
+            return
+        self._ephemeral_paths.update(
+            element.id
+            for element, item in zip(target.elts, value.elts, strict=True)
+            if isinstance(element, ast.Name) and _ephemeral_path_expression(item, self._ephemeral_paths)
+        )
 
     def _clear_target(self, target: ast.expr) -> None:
         for child in walk_ast(target):
@@ -934,13 +962,148 @@ def module_source_path_tuples(
             and _source_path_collection(value, set(), sources, api)
         ):
             tuples[target.id] = len(value.elts)
-    if not tuples:
-        return {}
+    stable = _stable_module_names(tree, tuples.keys())
+    return {name: size for name, size in tuples.items() if name in stable}
+
+
+def module_source_paths(
+    tree: ast.Module,
+    imports: ImportIndex,
+    source_suffixes: tuple[str, ...],
+    *,
+    source_basenames: frozenset[str] = frozenset(),
+) -> frozenset[str]:
+    sources = _SourceKinds(source_suffixes, source_basenames)
+    api = _ApiProvenance(imports, frozenset())
+    paths: set[str] = set()
+    for statement in tree.body:
+        match statement:
+            case (
+                ast.Assign(targets=[ast.Name(id=name)], value=value)
+                | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
+            ) if _is_path_valued(value) and _source_path_expression(value, paths, sources, api):
+                paths.add(name)
+            case _:
+                pass
+    return _stable_module_names(tree, paths)
+
+
+def ephemeral_fixture_names(tree: ast.Module, imports: ImportIndex) -> frozenset[str]:
+    fixtures = [
+        statement
+        for statement in tree.body
+        if isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef)
+        and any(_is_unnamed_fixture(decorator, imports) for decorator in statement.decorator_list)
+    ]
+    stable = _stable_module_names(tree, {fixture.name for fixture in fixtures}) - _overridden_fixture_names(tree)
+    ephemeral = _TEMP_PATH_NAMES
+    while found := {
+        fixture.name
+        for fixture in fixtures
+        if fixture.name in stable - ephemeral and _provides_ephemeral_path(fixture, ephemeral)
+    }:
+        ephemeral |= found
+    return ephemeral
+
+
+def _overridden_fixture_names(tree: ast.Module) -> frozenset[str]:
+    names: set[str] = set()
+    for node in walk_ast(tree):
+        match node:
+            case ast.ClassDef(body=body):
+                names.update(_enclosing_scope_bindings(body))
+            case ast.Call(func=ast.Attribute(attr="parametrize"), args=[parameters, *_]):
+                names.update(_parametrized_names(parameters))
+            case _:
+                pass
+    return frozenset(names)
+
+
+def _parametrized_names(parameters: ast.expr) -> Iterator[str]:
+    for child in walk_ast(parameters):
+        if isinstance(child, ast.Constant) and isinstance(child.value, str):
+            yield from (name.strip() for name in child.value.split(","))
+
+
+def _is_unnamed_fixture(decorator: ast.expr, imports: ImportIndex) -> bool:
+    if isinstance(decorator, ast.Call):
+        return not any(keyword.arg in {"name", None} for keyword in decorator.keywords) and _is_unnamed_fixture(
+            decorator.func, imports
+        )
+    return imports.resolves(decorator, sources=_PYTEST, symbol="fixture")
+
+
+def _provides_ephemeral_path(
+    fixture: ast.FunctionDef | ast.AsyncFunctionDef, ephemeral_fixtures: AbstractSet[str]
+) -> bool:
+    bindings = Counter(_enclosing_scope_bindings(fixture.body))
+    arguments = [*fixture.args.posonlyargs, *fixture.args.args, *fixture.args.kwonlyargs]
+    requested = {argument.arg for argument in arguments} & ephemeral_fixtures - bindings.keys()
+    if not requested:
+        return False
+    names = _with_ephemeral_locals(fixture, requested, bindings)
+    provided = [node.value for node in _own_scope_nodes(fixture) if isinstance(node, ast.Return | ast.Yield)]
+    return bool(provided) and all(value is not None and _always_ephemeral(value, names) for value in provided)
+
+
+def _with_ephemeral_locals(
+    fixture: ast.FunctionDef | ast.AsyncFunctionDef, requested: AbstractSet[str], bindings: Mapping[str, int]
+) -> set[str]:
+    assigned: dict[str, list[ast.expr]] = {}
+    for node in _own_scope_nodes(fixture):
+        match node:
+            case (
+                ast.Assign(targets=[ast.Name(id=name)], value=value)
+                | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
+            ):
+                assigned.setdefault(name, []).append(value)
+            case _:
+                pass
+    candidates = {name: values for name, values in assigned.items() if bindings[name] == len(values)}
+    names = set(requested)
+    while found := {
+        name
+        for name, values in candidates.items()
+        if name not in names and all(_always_ephemeral(value, names) for value in values)
+    }:
+        names |= found
+    return names
+
+
+def _always_ephemeral(node: ast.expr, names: AbstractSet[str]) -> bool:
+    match node:
+        case ast.IfExp(body=body, orelse=orelse):
+            return _always_ephemeral(body, names) and _always_ephemeral(orelse, names)
+        case _:
+            return _ephemeral_path_expression(node, names)
+
+
+def _own_scope_nodes(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.AST]:
+    pending: list[ast.AST] = [*reversed(function.body)]
+    while pending:
+        current = pending.pop()
+        if isinstance(current, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
+            continue
+        yield current
+        pending.extend(reversed(list(child_nodes(current))))
+
+
+def _is_path_valued(node: ast.expr) -> bool:
+    match node:
+        case ast.Constant() | ast.JoinedStr() | ast.BinOp(op=ast.Add()):
+            return False
+        case _:
+            return not any(isinstance(child, ast.Attribute) and child.attr == "__file__" for child in walk_ast(node))
+
+
+def _stable_module_names(tree: ast.Module, names: AbstractSet[str]) -> frozenset[str]:
+    if not names:
+        return frozenset()
     bindings = Counter(_enclosing_scope_bindings(tree.body))
     if bindings["*"]:
-        return {}
+        return frozenset()
     global_names = {name for node in walk_ast(tree) if isinstance(node, ast.Global) for name in node.names}
-    return {name: size for name, size in tuples.items() if bindings[name] == 1 and name not in global_names}
+    return frozenset(name for name in names if bindings[name] == 1 and name not in global_names)
 
 
 def _enclosing_scope_bindings(nodes: Sequence[ast.stmt]) -> Iterator[str]:
