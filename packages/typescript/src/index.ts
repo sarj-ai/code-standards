@@ -132,6 +132,7 @@ import noPositionalTupleReturn from "./rules/no-positional-tuple-return.js";
 import noProductionBrowserSourceMaps from "./rules/no-production-browser-source-maps.js";
 import noQuadraticLookupInLoop from "./rules/no-quadratic-lookup-in-loop.js";
 import noQueryErrorBeforeData from "./rules/no-query-error-before-data.js";
+import noQueryWriteOverRunningFetch from "./rules/no-query-write-over-running-fetch.js";
 import noRawEnv from "./rules/no-raw-env.js";
 import noRawFetchOutsideClients from "./rules/no-raw-fetch-outside-clients.js";
 import noRawHistorySearchManipulation from "./rules/no-raw-history-search-manipulation.js";
@@ -446,6 +447,7 @@ const RULES = {
   "no-production-browser-source-maps": noProductionBrowserSourceMaps,
   "no-quadratic-lookup-in-loop": noQuadraticLookupInLoop,
   "no-query-error-before-data": noQueryErrorBeforeData,
+  "no-query-write-over-running-fetch": noQueryWriteOverRunningFetch,
   "no-raw-env": noRawEnv,
   "no-raw-fetch-outside-clients": noRawFetchOutsideClients,
   "no-raw-history-search-manipulation": noRawHistorySearchManipulation,

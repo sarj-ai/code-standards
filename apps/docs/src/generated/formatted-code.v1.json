@@ -10886,7 +10886,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-query-error-before-data": {
-      "sourceSha256": "fa2c1d2a65fd3cb5ec1073307215da2d53387cda1ddf6a5b7db8584713bef20f",
+      "sourceSha256": "d0159d1989793cb7864d8d41593194ec95a100c470568af0c3774f75bbc6f0b6",
       "examples": [
         {
           "expectedCount": 0,
@@ -10904,6 +10904,21 @@
           "title": "Only a failed first load replaces the content"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "call-notes.tsx",
+              "source": "import { useQuery } from \"@tanstack/react-query\";\n\nexport function CallNotes({\n  options,\n}: {\n  options: { queryKey: string[]; queryFn: () => Promise<string[]> };\n}) {\n  const query = useQuery(options);\n  const notes = query.data ?? [];\n  return (\n    <section>\n      {query.isPending ? (\n        <p>Loading…</p>\n      ) : query.isLoadingError ? (\n        <p role=\"alert\">The notes did not load.</p>\n      ) : (\n        <ul>\n          {notes.map((note) => (\n            <li key={note}>{note}</li>\n          ))}\n        </ul>\n      )}\n    </section>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call-notes.tsx",
+          "id": "accepts-loading-error-branch",
+          "outcome": "accept",
+          "scenarioId": "conditional",
+          "title": "A conditional shows the error only when nothing loaded"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -10917,6 +10932,57 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "One failed refetch replaces the loaded notes"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "call-notes.tsx",
+              "source": "import { useQuery } from \"@tanstack/react-query\";\n\nexport function CallNotes({\n  options,\n}: {\n  options: { queryKey: string[]; queryFn: () => Promise<string[]> };\n}) {\n  const query = useQuery(options);\n  const notes = query.data ?? [];\n  return (\n    <section>\n      {query.isPending ? (\n        <p>Loading…</p>\n      ) : query.isError ? (\n        <p role=\"alert\">The notes did not load.</p>\n      ) : (\n        <ul>\n          {notes.map((note) => (\n            <li key={note}>{note}</li>\n          ))}\n        </ul>\n      )}\n    </section>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call-notes.tsx",
+          "id": "rejects-error-branch-before-data",
+          "outcome": "reject",
+          "scenarioId": "conditional",
+          "title": "A conditional swaps the loaded notes for the error"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-query-write-over-running-fetch": {
+      "sourceSha256": "37cc468bf966529fdc34798930b50c49de5732571b0c12095dc10f25d944cd43",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "use-save-name.ts",
+              "source": "import { useQueryClient } from \"@tanstack/react-query\";\n\nexport function useSaveName(save: (name: string) => Promise<string>) {\n  const client = useQueryClient();\n  return async (name: string) => {\n    const saved = await save(name);\n    await client.cancelQueries({ queryKey: [\"name\"] });\n    client.setQueryData([\"name\"], saved);\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-save-name.ts",
+          "id": "accepts-cancel-before-write",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The running read is cancelled before the saved value is written"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "use-save-name.ts",
+              "source": "import { useQueryClient } from \"@tanstack/react-query\";\n\nexport function useSaveName(save: (name: string) => Promise<string>) {\n  const client = useQueryClient();\n  return async (name: string) => {\n    client.setQueryData([\"name\"], await save(name));\n  };\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "use-save-name.ts",
+          "id": "rejects-write-over-running-fetch",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A read that started before the save can put the old name back"
         }
       ],
       "optionsSchemaSource": null
