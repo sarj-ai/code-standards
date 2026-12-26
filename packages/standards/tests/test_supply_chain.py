@@ -166,6 +166,11 @@ def test_uv_settings_pin_uv_and_use_its_built_in_python_list() -> None:
     assert [path for path, values in settings.items() if "python-downloads-json-url" in values] == []
 
 
+def test_size_check_uses_the_python_list_inside_uv() -> None:
+    [action] = [step for step in _ci_steps("size") if str(step["uses"]).startswith("sarj-ai/repo-standards@")]
+    assert action["env"] == {"UV_NO_CONFIG": "1"}
+
+
 def test_private_reference_scanner_uses_its_trusted_projects_uv_pin() -> None:
     steps = _ci_steps("scan", "private-refs.yml")
     trusted = _named_step(steps, "Check out trusted scanner")

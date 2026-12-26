@@ -38,6 +38,10 @@ jobs:
           persist-credentials: false
       - name: Measure pull-request size
         uses: sarj-ai/repo-standards@6d52085ff1946c789ccfbf7bc3843f5139be6155 # v8.31.0
+        # The action's own uv settings name a Python list on raw.githubusercontent.com,
+        # which often answers 503. Without them uv uses the list it contains.
+        env:
+          UV_NO_CONFIG: '1'
 
   changes:
     name: Detect affected checks
