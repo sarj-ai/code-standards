@@ -154,6 +154,7 @@ def test_cli_fix_refuses_symlink(tmp_path: Path, capsys: pytest.CaptureFixture[s
 
 
 def test_fix_source_keeps_a_banner_that_states_a_reason() -> None:
-    source = "# ==== Never rename: the state was imported by hand ====\nlocals { value = 1 }\n"
+    for heading in ("Never rename", "Imported by hand", "Never rename: the state was imported by hand"):
+        source = f"# ==== {heading} ====\nlocals {{ value = 1 }}\n"
 
-    assert fix_source(Path("main.tf"), source, rule_ids=["no-comment-cruft"]) == source
+        assert fix_source(Path("main.tf"), source, rule_ids=["no-comment-cruft"]) == source

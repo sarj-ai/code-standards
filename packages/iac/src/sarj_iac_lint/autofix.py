@@ -37,8 +37,12 @@ if TYPE_CHECKING:
 
 
 _COMMENT = re.compile(r"\s*(?:#|//)\s?(.*)")
-_WORD = re.compile(r"[^\W\d_]+")
-_MAX_HEADING_WORDS = 3
+_PLAIN_HEADING = re.compile(r"[-=#*~_.+\s]*(?:[A-Za-z]+[\s&,/-]+){0,2}[A-Za-z]*[-=#*~_.+\s]*")
+_INSTRUCTION = re.compile(
+    r"\b(?:after|always|before|by|caution|danger|do|dont|down|first|important|keep|last|must|never|no|not|note|only|"
+    r"undo|until|up|warning|with|without)\b",
+    re.IGNORECASE,
+)
 _ASSERTION_ATTRIBUTES = frozenset({"condition", "error_message"})
 GUARD_REMOVAL_RULES = frozenset({"no-redundant-variable-validation", "no-terraform-data-condition"})
 _FIXABLE = frozenset(
@@ -295,7 +299,7 @@ def _diagnosed_comment_edit(
     if (match := _COMMENT.fullmatch(raw.rstrip("\r\n"))) is not None:
         if not restated and not is_decorative_banner(match.group(1).strip()):
             return _disabled_hcl_edit(lines, first)
-        if not restated and len(_WORD.findall(match.group(1))) > _MAX_HEADING_WORDS:
+        if not restated and not _is_plain_heading(match.group(1)):
             return None
         last = first
         if restated:
@@ -309,6 +313,10 @@ def _diagnosed_comment_edit(
     if last > len(lines) or lines[last - 1].partition("*/")[2].strip():
         return None
     return _line_edit(lines, first, last)
+
+
+def _is_plain_heading(body: str) -> bool:
+    return _PLAIN_HEADING.fullmatch(body) is not None and _INSTRUCTION.search(body) is None
 
 
 def _disabled_hcl_edit(lines: Sequence[str], first: int) -> TextEdit | None:

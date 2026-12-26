@@ -65,7 +65,11 @@ def test_statements_on_two_sides_of_a_tool_directive_stay_apart(subtests: pytest
         "-- +goose StatementEnd\n-- +goose StatementBegin",
         "-- +migrate Down",
         "-- Down Migration",
-        "-- @UNDO",
+        "-- //@UNDO",
+        "---- Down Migration",
+        "---- create above / drop below ----",
+        "-- !Downs",
+        "-- Down",
         "--rollback ALTER TABLE account ADD COLUMN email TEXT;",
     ]:
         with subtests.test(directive=directive):
@@ -90,8 +94,33 @@ def test_a_banner_that_states_a_reason_is_kept(subtests: pytest.Subtests) -> Non
     statement = "SELECT 1;\n"
     for banner, fixed in [
         ("-- ==== Keep this before the grants below ====\n", "-- ==== Keep this before the grants below ====\n"),
+        ("-- ==== Never rename ====\n", "-- ==== Never rename ====\n"),
+        ("-- ==== Expires 2027-01-31 ====\n", "-- ==== Expires 2027-01-31 ====\n"),
+        ("-- ==== 実行しないでください ====\n", "-- ==== 実行しないでください ====\n"),
+        ("-- ---- Down Migration ----\n", "-- ---- Down Migration ----\n"),
         ("-- ==== Audit log tables ====\n", "\n"),
         ("-- ==========\n", "\n"),
     ]:
         with subtests.test(banner=banner):
             assert _fix(banner + statement, _CRUFT) == fixed + statement
+
+
+def test_prose_that_starts_like_sql_is_kept(subtests: pytest.Subtests) -> None:
+    for prose in [
+        "-- Delete from users where they never logged in;",
+        "-- With t as (the base) select only live rows;",
+        "-- Call finance (they own this);",
+    ]:
+        with subtests.test(prose=prose):
+            source = f"{prose}\nSELECT 1;\n"
+
+            assert _fix(source, _CRUFT) == source
+
+
+def test_an_unnamed_key_does_not_meet_a_constraint_with_its_default_name() -> None:
+    source = (
+        "CREATE TABLE seat (a INT, b INT, CONSTRAINT seat_a_key FOREIGN KEY (b) REFERENCES row (id));\n"
+        "ALTER TABLE seat ADD UNIQUE (a);\n"
+    )
+
+    assert _fix(source, _KEYS) == source

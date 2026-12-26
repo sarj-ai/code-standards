@@ -59,8 +59,12 @@ _PRESERVED_COMMENT = re.compile(
 _STRING_CONTINUATION_GAP = re.compile(r"(?=(?P<gap>'[ \t\r\n\f\v]+'))")
 _CONCURRENTLY = re.compile(r"\s+CONCURRENTLY\b", re.IGNORECASE)
 _UNNAMED_INDEX = re.compile(r"\s+ON(?![\w$])", re.IGNORECASE)
-_WORD = re.compile(r"[^\W\d_]+")
-_MAX_HEADING_WORDS = 3
+_PLAIN_HEADING = re.compile(r"[-=#*~_.+\s]*(?:[A-Za-z]+[\s&,/-]+){0,2}[A-Za-z]*[-=#*~_.+\s]*")
+_INSTRUCTION = re.compile(
+    r"\b(?:after|always|before|by|caution|danger|do|dont|down|first|important|keep|last|must|never|no|not|note|only|"
+    r"undo|until|up|warning|with|without)\b",
+    re.IGNORECASE,
+)
 _PROCEDURAL_SQL = re.compile(r"\b(?:DO|FUNCTION|PROCEDURE)\b", re.IGNORECASE)
 
 
@@ -295,7 +299,7 @@ def _comment_group_edits(
         for index, body in enumerate(bodies)
         if banners
         and is_decorative_banner(body)
-        and _is_short_heading(body)
+        and _is_plain_heading(body)
         and not _PRESERVED_COMMENT.search(body)
         and index not in protected_lines
     }
@@ -313,8 +317,8 @@ def _comment_group_edits(
     ]
 
 
-def _is_short_heading(body: str) -> bool:
-    return len(_WORD.findall(body)) <= _MAX_HEADING_WORDS
+def _is_plain_heading(body: str) -> bool:
+    return _PLAIN_HEADING.fullmatch(body) is not None and _INSTRUCTION.search(body) is None
 
 
 def _disabled_sql_only(payload: str, bodies: Sequence[str]) -> bool:
@@ -323,6 +327,7 @@ def _disabled_sql_only(payload: str, bodies: Sequence[str]) -> bool:
         not payload.rstrip().endswith(";")
         or not statements
         or not all(is_supported_disabled_statement(statement) for statement in statements)
+        or not _parseable(payload)
     ):
         return False
     return not (
