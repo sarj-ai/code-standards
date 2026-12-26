@@ -19392,7 +19392,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-zod-email-field": {
-      "sourceSha256": "7facd3d3d635fb6b008f375286324ba8690f62aae6dcc6ff6e60c1964c5302bd",
+      "sourceSha256": "5353245f83d9fb727d251f768746467e1ea1cc243e65d5316ff16de731763391",
       "examples": [
         {
           "expectedCount": 0,
