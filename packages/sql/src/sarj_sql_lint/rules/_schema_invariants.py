@@ -94,9 +94,17 @@ class AddedColumn:
 
 
 @dataclass(frozen=True, slots=True)
+class AlteredDefault:
+    table_key: TableKey
+    offset: int
+    column: exp.AlterColumn
+
+
+@dataclass(frozen=True, slots=True)
 class MigrationSchema:
     tables: tuple[TableDef, ...]
     added_columns: tuple[AddedColumn, ...]
+    altered_defaults: tuple[AlteredDefault, ...]
     checks_by_table: Mapping[TableKey, list[exp.Expr]]
     set_not_null_by_table: Mapping[TableKey, set[str]]
     alter_uniques_by_table: Mapping[TableKey, list[UniqueSpec]]
@@ -132,6 +140,7 @@ def is_authored_postgres_migration(path: Path, source: str) -> bool:
 class _MigrationBuilder:
     tables: list[TableDef]
     added_columns: list[AddedColumn]
+    altered_defaults: list[AlteredDefault]
     checks_by_table: dict[TableKey, list[exp.Expr]]
     set_not_null_by_table: dict[TableKey, set[str]]
     alter_uniques_by_table: dict[TableKey, list[UniqueSpec]]
@@ -154,6 +163,8 @@ class _MigrationBuilder:
             case exp.AlterColumn():
                 if action.args.get("allow_null") is False and (name := clean_column_key(action)):
                     self.set_not_null_by_table[key].add(name)
+                if child(action, "default") is not None and clean_column_key(action):
+                    self.altered_defaults.append(AlteredDefault(key, offset, action))
             case exp.AddConstraint():
                 self._collect_checks(key, action)
                 self._collect_alter_uniques(key, action, offset)
@@ -189,6 +200,7 @@ def parse_migration_schema(source: str) -> MigrationSchema:
     builder = _MigrationBuilder(
         tables=[],
         added_columns=[],
+        altered_defaults=[],
         checks_by_table=defaultdict(list),
         set_not_null_by_table=defaultdict(set),
         alter_uniques_by_table=defaultdict(list),
@@ -206,6 +218,7 @@ def parse_migration_schema(source: str) -> MigrationSchema:
     return MigrationSchema(
         tables=tuple(builder.tables),
         added_columns=tuple(builder.added_columns),
+        altered_defaults=tuple(builder.altered_defaults),
         checks_by_table=dict(builder.checks_by_table),
         set_not_null_by_table=dict(builder.set_not_null_by_table),
         alter_uniques_by_table=dict(builder.alter_uniques_by_table),
@@ -466,5 +479,5 @@ def check_references_column(check: exp.Expr, col_name: str) -> bool:
     return any(not column.table and clean_column_key(column) == col_name for column in check.find_all(exp.Column))
 
 
-def column_source_offset(statement_offset: int, column: exp.ColumnDef) -> int:
+def column_source_offset(statement_offset: int, column: exp.ColumnDef | exp.AlterColumn) -> int:
     return statement_offset + column_offset(column)

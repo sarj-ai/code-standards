@@ -45434,7 +45434,7 @@
       "optionsSchemaSource": null
     },
     "sql:no-empty-string-default-sql": {
-      "sourceSha256": "e1cc4ff61f9e6f2d16a3af2c1dad46f0713c2a97c2e8f0e6b30c305c7da24dae",
+      "sourceSha256": "eb058f69d0ad5ef935cc8ab9cef0966686c53ff63ad68c0f08ed261128d83705",
       "examples": [
         {
           "expectedCount": 1,

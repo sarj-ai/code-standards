@@ -22,7 +22,7 @@ from sarj_sql_lint.rules._constraint_analysis import (
     table_actions,
 )
 from sarj_sql_lint.rules._org_schema import migration_root, natural_order, relation_key
-from sarj_sql_lint.rules._schema_invariants import AddedColumn
+from sarj_sql_lint.rules._schema_invariants import AddedColumn, AlteredDefault
 from sarj_sql_lint.rules.require_fk_index import up_statements
 
 
@@ -163,7 +163,7 @@ def is_retyped_or_dropped_later(path: Path, source: str, declaration: TableDef |
 
 
 def later_defaults(
-    path: Path, source: str, declaration: TableDef | AddedColumn, column: str, default: str
+    path: Path, source: str, declaration: TableDef | AddedColumn | AlteredDefault, column: str, default: str
 ) -> tuple[str, ...]:
     return tuple(_later_history(path, source, declaration, (column,), default=default).live_defaults())
 
@@ -217,7 +217,7 @@ def _other_down_start(source: str) -> int:
 def _later_history(
     path: Path,
     source: str,
-    declaration: TableDef | AddedColumn,
+    declaration: TableDef | AddedColumn | AlteredDefault,
     columns: tuple[str, ...],
     *,
     accepts: Callable[[Sequence[Token], tuple[str, ...]], bool] | None = None,
@@ -225,9 +225,14 @@ def _later_history(
 ) -> _ColumnHistory:
     history = _ColumnHistory(relation_key(declaration.table_key), columns, accepts or _lists_values, default)
     following = [statement for statement in _table_statements(source) if statement.start >= declaration.offset]
-    if isinstance(declaration, AddedColumn) and following:
-        history.apply(following.pop(0))
-        history.dropped = False
+    match declaration:
+        case AddedColumn() if following:
+            history.apply(following.pop(0))
+            history.dropped = False
+        case AlteredDefault() if following:
+            following.pop(0)
+        case _:
+            pass
     for statement in following:
         history.apply(statement)
     for text in later_sources(path):
