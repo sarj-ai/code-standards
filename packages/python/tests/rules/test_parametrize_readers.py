@@ -27,6 +27,9 @@ _TELLS_STACKS_APART: Final[Mapping[str, str]] = {
     "unpacked": "from _pytest.mark.structures import get_unpacked_marks as marks\n",
     "pattern": "def check(item):\n    match item:\n        case object(own_markers=[_, _]):\n            return True\n",
     "id_hook": "def pytest_make_parametrize_id(config, val, argname):\n    return 'x'\n",
+    "joined_ids": "def check(item):\n    return item.callspec._idlist\n",
+    "assigned_id_hook": "def name(config, val, argname):\n    return argname\n\n\npytest_make_parametrize_id = name\n",
+    "imported_id_hook": "from naming import pytest_make_parametrize_id\n",
     "broken": "def check(item):\n    return item.own_markers[\n",
 }
 _READS_OTHER_MARKS: Final[Mapping[str, str]] = {
@@ -47,6 +50,8 @@ _CANNOT_SEE_THE_STACK: Final[Mapping[str, str]] = {
 
 _READS_OWN_MARKS: Final[Mapping[str, str]] = {
     "function": "def check(request):\n    return request.function.pytestmark\n",
+    "keyword_item": "def check(item):\n    return item.keywords['parametrize'].args\n",
+    "keyword_get": "def check(item):\n    return item.keywords.get('parametrize')\n",
     "by_name": "def check(function):\n    return getattr(function, 'pytestmark', [])\n",
 }
 
@@ -78,6 +83,21 @@ def test_a_file_that_reads_other_marks_keeps_the_fix(tmp_path: Path, other: str)
 def test_a_conftest_that_reads_pytestmark_withholds_the_fix(tmp_path: Path, other: str) -> None:
     path = _checkout(tmp_path, other, "tests/conftest.py")
     assert fix_source(path, _SOURCE, rule_ids=[_RULE]) == _SOURCE
+
+
+@pytest.mark.parametrize(
+    "around",
+    [
+        "@pytest.fixture(autouse=True)\ndef mark(request):\n    return request.keywords['parametrize'].args\n",
+        "import traceback\nTEXT = traceback.format_exc()\n",
+        "from pathlib import Path\nN = [p.read_text().count('@pytest.mark.') for p in Path(__file__).parent.glob('*.py')]\n",
+    ],
+    ids=["keywords", "traceback", "folder"],
+)
+def test_a_module_that_can_see_the_stack_withholds_the_fix(tmp_path: Path, around: str) -> None:
+    (tmp_path / "pyproject.toml").touch()
+    source = f"import pytest\n{around}{_STACK}{_TEST}"
+    assert fix_source(tmp_path / "tests" / "test_value.py", source, rule_ids=[_RULE]) == source
 
 
 def test_an_unstaged_edit_elsewhere_keeps_the_fix(tmp_path: Path) -> None:

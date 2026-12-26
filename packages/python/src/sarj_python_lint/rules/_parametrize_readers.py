@@ -20,8 +20,9 @@ _PARAMETRIZE: Final = "parametrize"
 _OWN_MARKS: Final = "pytestmark"
 _ID_HOOK: Final = "pytest_make_parametrize_id"
 _NAMED_READERS: Final = frozenset({"get_closest_marker", "iter_markers", "iter_markers_with_node"})
-_WHOLE_READERS: Final = frozenset({"get_unpacked_marks", "own_markers"})
+_WHOLE_READERS: Final = frozenset({"_idlist", "get_unpacked_marks", "own_markers"})
 _READERS: Final = _NAMED_READERS | _WHOLE_READERS | {_OWN_MARKS}
+_NAMES: Final = frozenset({"get_unpacked_marks", _ID_HOOK})
 _BY_NAME: Final = frozenset({"attrgetter", "getattr", "getattr_static", "methodcaller"})
 _WORDS: Final = (*sorted(_READERS - {_OWN_MARKS}), _ID_HOOK)
 
@@ -68,12 +69,18 @@ def _reads(node: ast.AST, call: ast.Call | None) -> bool:
     match node:
         case ast.Attribute(attr=name, ctx=ast.Load()) if name in _READERS:
             return name not in _NAMED_READERS or call is None or _may_ask_for_parametrize(call)
-        case ast.Name(id="get_unpacked_marks") | ast.alias(name="get_unpacked_marks"):
-            return True
+        case ast.Name(id=name):
+            return name in _NAMES
+        case ast.alias(name=name, asname=renamed):
+            return name in _NAMES or renamed in _NAMES
+        case ast.Subscript(value=ast.Attribute(attr="keywords"), slice=key):
+            return isinstance(key, ast.Constant) and key.value == _PARAMETRIZE
         case ast.MatchClass(kwd_attrs=names):
             return not _READERS.isdisjoint(names)
         case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name):
             return name == _ID_HOOK
+        case ast.Call(func=ast.Attribute(value=ast.Attribute(attr="keywords"), attr="get"), args=[key, *_]):
+            return isinstance(key, ast.Constant) and key.value == _PARAMETRIZE
         case ast.Call(func=function, args=arguments):
             return terminal_name(function) in _BY_NAME and not _READERS.isdisjoint(_texts(arguments))
         case _:

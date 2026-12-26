@@ -64,6 +64,7 @@ _SOURCE_MODULES = frozenset(
         "profile",
         "tokenize",
         "trace",
+        "traceback",
     }
 )
 _POSITION_MEMBERS = frozenset(
@@ -130,7 +131,7 @@ class PreferSingleParametrizeContract(Rule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             "Warns once on a collected test with two through eight import-proven pytest.mark.parametrize decorators, two positional arguments each, one unique literal argument name per axis and nonempty literal list/tuple axes of scalar values. Default scalar IDs must be distinct within each axis and across the Cartesian product; ID components above 256 characters abstain. Products above 256 cases or axes above 32 values abstain. This explicit style preference does not claim a test defect or propose fewer cases.",
-            'Single decorators, bytes, composite/unsupported values, duplicate or colliding default IDs, pytest.param, explicit IDs, marks, indirect/scope options, dynamic values, additional decorators, visible generation hooks, shadowed or patched pytest imports, generated files and unsupported/malformed forms abstain. Repository-specific collection plugins still require review; source-local analysis cannot certify their absence. The safe autofix writes one innermost-first contract: list(product(...)) when itertools.product is already imported at module runtime scope before the test and unshadowed, and otherwise a comprehension over the original literal axes, which binds no module name. It is withheld when any Python file of the repository can tell one parametrize mark from several, such as a conftest.py that counts iter_markers("parametrize") or reads own_markers, or defines pytest_make_parametrize_id; when that search fails; when the test module refers to the test function, imports itself or reads its own source or line numbers; for comments inside the stack; and for argument names that a comprehension cannot bind or that are builtins. Installed plugins are not searched, and reading pytestmark is only seen in the test module and the conftest.py files above it.',
+            'Single decorators, bytes, composite/unsupported values, duplicate or colliding default IDs, pytest.param, explicit IDs, marks, indirect/scope options, dynamic values, additional decorators, visible generation hooks, shadowed or patched pytest imports, generated files and unsupported/malformed forms abstain. Repository-specific collection plugins still require review; source-local analysis cannot certify their absence. The safe autofix writes one innermost-first contract: list(product(...)) when itertools.product is already imported at module runtime scope before the test and unshadowed, and otherwise a comprehension over the original literal axes, which binds no module name. It is withheld when any Python file of the repository can tell one parametrize mark from several, such as a conftest.py that counts iter_markers("parametrize") or reads own_markers, or defines pytest_make_parametrize_id; when that search fails; when the test module refers to the test function, imports itself or reads its own source, tracebacks or line numbers, or holds text that names the marks; for comments inside the stack; and for argument names that a comprehension cannot bind or that are builtins. Installed plugins are not searched, and reading pytestmark is only seen in the test module and the conftest.py files above it.',
             "Existing upstream pytest-style rules own argument-name/value formatting. This rule only addresses a complete static stack, keeps Cartesian coverage and deliberately allows compact products; it does not revive the retired literal-table detector.",
         ),
         examples={
@@ -284,7 +285,11 @@ def _reads_own_source(context: PythonFileContext) -> bool:
     return (
         not _SOURCE_MODULES.isdisjoint(_imported_roots(context))
         or not _POSITION_MEMBERS.isdisjoint(_member_names(context))
-        or any(context.path.name in node.value for node in context.nodes(ast.Constant) if isinstance(node.value, str))
+        or any(
+            context.path.name in node.value or "pytest.mark" in node.value or "parametrize" in node.value
+            for node in context.nodes(ast.Constant)
+            if isinstance(node.value, str)
+        )
         or any(_reads_this_file(node, context) for node in context.nodes(ast.Name))
     )
 
