@@ -150,6 +150,7 @@ export default defineRule({
   createOnce(context) {
     const zodBindings = new Set<TsVariable>();
     const schemaBindings = new Set<TsVariable>();
+    const claimedNames = new Set<string>();
 
     function resolvedBinding(identifier: Identifier): TsVariable | null {
       return findVariable(
@@ -206,13 +207,13 @@ export default defineRule({
         hasIdentifierNamed(context.sourceCode, "eval")) return null;
       const name = pascalSchemaName(node.id.name);
       if (!PASCAL_SCHEMA_NAME_RE.test(name) || binding.scope.set.has(name) ||
-        hasIdentifierNamed(context.sourceCode, name)) return null;
+        hasIdentifierNamed(context.sourceCode, name) || claimedNames.has(name)) return null;
       // A type may share the constant's name; it keeps that name, so its references do too.
       const references = binding.references.filter((reference) => reference.isValueReference);
       const replacements = renameReplacements([node.id, ...references.map((reference) => reference.identifier)], name);
-      return replacements === null
-        ? null
-        : (fixer) => replacements.map((replacement) => fixer.replaceText(replacement.node, replacement.text));
+      if (replacements === null) return null;
+      claimedNames.add(name);
+      return (fixer) => replacements.map((replacement) => fixer.replaceText(replacement.node, replacement.text));
     }
 
     /** One replacement per distinct identifier, or null when any of them cannot take `name` safely. */
@@ -247,6 +248,7 @@ export default defineRule({
         }
         zodBindings.clear();
         schemaBindings.clear();
+        claimedNames.clear();
         return undefined;
       },
       ImportDeclaration(node: ESTree.ImportDeclaration): void {

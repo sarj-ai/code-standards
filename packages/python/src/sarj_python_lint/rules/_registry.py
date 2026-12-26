@@ -140,6 +140,7 @@ from sarj_python_lint.rules.no_task_spawn_in_constructor import NoTaskSpawnInCon
 from sarj_python_lint.rules.no_tautological_expect import NoTautologicalExpect
 from sarj_python_lint.rules.no_test_comments import NoTestComments
 from sarj_python_lint.rules.no_test_method_grafting import NoTestMethodGrafting
+from sarj_python_lint.rules.no_trailing_bare_return import NoTrailingBareReturn
 from sarj_python_lint.rules.no_transport_error_text_in_log import NoTransportErrorTextInLog
 from sarj_python_lint.rules.no_typed_doc_sections import NoTypedDocSections
 from sarj_python_lint.rules.no_uninspected_speech_handle_await import NoUninspectedSpeechHandleAwait
@@ -495,6 +496,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoHandRunCoroutineTest.id: NoHandRunCoroutineTest,
         NoNonemptyOnlyAssertion.id: NoNonemptyOnlyAssertion,
         NoLengthAssertBeforeUnpacking.id: NoLengthAssertBeforeUnpacking,
+        NoTrailingBareReturn.id: NoTrailingBareReturn,
         NoBareMockCallAssertion.id: NoBareMockCallAssertion,
         PreferConnectionExecute.id: PreferConnectionExecute,
         PytestLargeTableAsCases.id: PytestLargeTableAsCases,

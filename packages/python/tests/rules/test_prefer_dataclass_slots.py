@@ -133,6 +133,15 @@ def test_reports_and_safely_fixes_private_and_final_dataclasses(module: Path, so
             "def default(item: _Item) -> str:\n    return type(item).name\n",
             id="default-read-through-type",
         ),
+        pytest.param(
+            "from typing import final\n\n@final\n@dataclass(frozen=True)\nclass Policy:\n    attempts: int = 3\n",
+            id="public-default-another-file-may-read",
+        ),
+        pytest.param(
+            "from dataclasses import field\nfrom typing import final\n\n@final\n@dataclass\nclass Policy:\n"
+            "    attempts: int = field(default=3, repr=False)\n",
+            id="public-field-default-another-file-may-read",
+        ),
     ],
 )
 def test_reports_without_autofix_when_slots_change_the_class(module: Path, source: str) -> None:
@@ -150,6 +159,14 @@ def test_fixes_harmless_defaults_and_method_decorators(module: Path) -> None:
         "    @property\n    def first(self) -> str:\n        return self.names[0]\n\n"
         "    @classmethod\n    def empty(cls) -> object:\n        return cls.kind, cls()\n\n"
         "    @override\n    def __str__(self) -> str:\n        return ''\n"
+    )
+    assert fix_source(module, source, rule_ids=[_RULE]) == source.replace("@dataclass\n", "@dataclass(slots=True)\n")
+
+
+def test_fixes_a_public_final_dataclass_without_class_defaults(module: Path) -> None:
+    source = (
+        "from dataclasses import dataclass, field\nfrom typing import final\n\n@final\n@dataclass\nclass Policy:\n"
+        "    attempts: int\n    names: list[str] = field(default_factory=list)\n"
     )
     assert fix_source(module, source, rule_ids=[_RULE]) == source.replace("@dataclass\n", "@dataclass(slots=True)\n")
 

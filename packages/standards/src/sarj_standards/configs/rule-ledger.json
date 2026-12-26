@@ -250,6 +250,7 @@
       "no-task-spawn-in-constructor",
       "no-test-comments",
       "no-test-method-grafting",
+      "no-trailing-bare-return",
       "no-trailing-numeric-unit-assignment-comment",
       "no-transport-error-text-in-log",
       "no-type-checking-only-model-annotation",
@@ -679,6 +680,7 @@
       "no-positional-tuple-return",
       "no-production-browser-source-maps",
       "no-quadratic-lookup-in-loop",
+      "no-query-error-before-data",
       "no-raw-env",
       "no-raw-fetch-outside-clients",
       "no-raw-history-search-manipulation",
@@ -1311,6 +1313,7 @@
       "SARJ811",
       "SARJ812",
       "SARJ813",
+      "SARJ814",
       "SARJ815"
     ],
     "sql": [

@@ -302,7 +302,7 @@ const PREFIX_CONFLICT_PATTERNS: readonly (readonly [RegExp, string])[] = [
   [/^aspect-/u, "aspect-ratio"],
 ];
 
-function conflictGroupsFor(token: string): readonly string[] {
+export function conflictGroupsFor(token: string): readonly string[] {
   if (NON_HTML_CLASS_WHITESPACE_RE.test(token)) return [];
   const base = tailwindBase(token);
   if (Object.hasOwn(EXACT_CONFLICT_GROUPS, base)) {

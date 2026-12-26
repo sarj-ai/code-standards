@@ -121,7 +121,7 @@ def test_environment_defaults_are_read_from_every_staged_environment(tmp_path: P
     report = analyze([], root=tmp_path, staged=True, use_guard_contracts=False, rule_selection=selection)
     assert not report.issues
     assert [(item.location.path, item.severity.value) for item in report.diagnostics] == [
-        ("root/variables.tf", "warning")
+        ("root/variables.tf", "error")
     ]
 
 

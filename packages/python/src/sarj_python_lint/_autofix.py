@@ -41,12 +41,14 @@ from sarj_python_lint.rules import (
     prefer_or_pattern as pattern_rule,
 )
 from sarj_python_lint.rules._annotation_semantics import bit_or_members
-from sarj_python_lint.rules._ast_index import object_list
+from sarj_python_lint.rules._ast_index import object_list, walk
+from sarj_python_lint.rules._ast_names import root_name
 from sarj_python_lint.rules._closed_helpers import dynamic_namespace
 from sarj_python_lint.rules._comments import has_legal_notice
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
 from sarj_python_lint.rules._enum_declarations import closed_enum_class
 from sarj_python_lint.rules._finite_literal_dispatch import declared_literal_values, parameter_annotation
+from sarj_python_lint.rules._pytest_config import conftest_trees, is_fixture_name
 from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
 
@@ -91,6 +93,7 @@ _CONSTANT_TRUE_DEPTH_LIMIT = 32
 _INERT_DEFAULT_NODE_LIMIT: Final = 128
 _MAX_FIX_PASSES: Final = 256
 _TRIPLE_QUOTE_LENGTH: Final = 3
+_REPEATED_TEST: Final = re.compile(r"\b(?:autouse|pytestmark|pytest_generate_tests)\b")
 _PURE_STRING_TRANSFORMS: Final[Mapping[str, str]] = {
     "strip": "stripped_value",
     "lower": "lowered_value",
@@ -899,6 +902,8 @@ def _mock_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
     for assignment in source.context.nodes(ast.Assign, ast.AnnAssign):
         if not _at(assignment, diagnostic):
             continue
+        if _may_run_after_the_assertion(source, diagnostic):
+            return []
         call_edits = _mock_constructor_fix(source, assignment, diagnostic)
         if call_edits:
             return call_edits
@@ -909,6 +914,19 @@ def _mock_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
             case _:
                 continue
     return []
+
+
+def _may_run_after_the_assertion(source: _Source, diagnostic: Diagnostic) -> bool:
+    unused = re.match(r"`([^`.]+)\.\w+` is configured here, but", diagnostic.message)
+    return unused is not None and any(
+        isinstance(assignment.value, ast.Call)
+        and root_name(assignment.value.func) == "mocker"
+        and any(
+            isinstance(target, ast.Name) and target.id == unused[1]
+            for target in (assignment.targets if isinstance(assignment, ast.Assign) else [assignment.target])
+        )
+        for assignment in source.context.nodes(ast.Assign, ast.AnnAssign)
+    )
 
 
 def _mock_constructor_fix(
@@ -1161,19 +1179,43 @@ def _xfail_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
         ):
             continue
         owner = source.context.parents.get(call)
-        if not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef)) or call not in owner.decorator_list:
-            continue
-        if any(
-            isinstance(decorator, ast.Call)
-            and isinstance(decorator.func, ast.Attribute)
-            and decorator.func.attr == "parametrize"
-            for decorator in owner.decorator_list
+        if (
+            not isinstance(owner, (ast.FunctionDef, ast.AsyncFunctionDef))
+            or call not in owner.decorator_list
+            or not _runs_once(owner, source.context)
         ):
             continue
         return _replace_call_keywords(
             source, call, [*call.keywords, ast.keyword(arg="strict", value=ast.Constant(value=True))]
         )
     return []
+
+
+def _runs_once(test: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
+    arguments = test.args
+    config = context.session.pytest_config.nearest(context.path)
+    return (
+        isinstance(context.parents.get(test), ast.Module)
+        and len(test.decorator_list) == 1
+        and not any((arguments.posonlyargs, arguments.args, arguments.vararg, arguments.kwonlyargs, arguments.kwarg))
+        and _REPEATED_TEST.search(context.source) is None
+        and (config is None or not config.uses_fixtures)
+        and not any(
+            tree is None or _repeats_tests(tree) for tree in (context.tree, *conftest_trees(context.path, config))
+        )
+    )
+
+
+def _repeats_tests(tree: ast.Module) -> bool:
+    return any(
+        (
+            isinstance(node, ast.Call)
+            and is_fixture_name(node.func)
+            and any(keyword.arg in {None, "params"} for keyword in node.keywords)
+        )
+        or (isinstance(node, ast.FunctionDef) and node.name == "pytest_generate_tests")
+        for node in walk(tree)
+    )
 
 
 def _replace_call_keywords(source: _Source, call: ast.Call, keywords: list[ast.keyword]) -> list[TextEdit]:
@@ -1746,7 +1788,6 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ752": _native_fix,
     "SARJ765": _native_fix,
     "SARJ790": _native_fix,
-    "SARJ797": _native_fix,
     "SARJ802": _native_fix,
     "SARJ807": _native_fix,
     "SARJ805": _native_fix,
@@ -1756,6 +1797,7 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ804": _native_fix,
     "SARJ810": _native_fix,
     "SARJ812": _native_fix,
+    "SARJ814": _native_fix,
 }
 
 

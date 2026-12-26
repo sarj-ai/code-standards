@@ -564,5 +564,6 @@
   "SARJ811": "no-bare-mock-call-assertion",
   "SARJ812": "prefer-connection-execute",
   "SARJ813": "no-nonempty-only-assertion",
+  "SARJ814": "no-trailing-bare-return",
   "SARJ815": "no-length-assert-before-unpacking"
 }

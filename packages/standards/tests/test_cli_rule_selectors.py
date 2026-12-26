@@ -307,7 +307,7 @@ def test_raw_sql_requires_store_or_exact_database_exception(
         "from psycopg_pool import AsyncConnectionPool\n\n"
         "async def test_orders(pool: AsyncConnectionPool):\n"
         "    async with pool.connection() as conn:\n"
-        f"        await conn.execute('SELECT 1'){suppression}\n"
+        f"        await conn.execute('TABLE orders'){suppression}\n"
     )
 
     status = main(

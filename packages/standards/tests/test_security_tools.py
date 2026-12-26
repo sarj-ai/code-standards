@@ -277,6 +277,75 @@ def test_image_template_defer_is_informational_and_resource_scoped(tmp_path: Pat
     assert security_tools.parse_checkov(json.dumps(resources), root=tmp_path)[0].severity is Severity.WARNING
 
 
+@pytest.mark.parametrize(
+    ("code", "severity"),
+    [
+        ("CKV_K8S_16", Severity.ERROR),
+        ("CKV_K8S_17", Severity.ERROR),
+        ("CKV_K8S_18", Severity.ERROR),
+        ("CKV_K8S_27", Severity.ERROR),
+        ("CKV_K8S_39", Severity.ERROR),
+        ("CKV_K8S_49", Severity.WARNING),
+        ("CKV_K8S_37", Severity.WARNING),
+    ],
+)
+def test_host_access_is_an_error(tmp_path: Path, code: str, severity: Severity) -> None:
+    path = _write(tmp_path / "pod.yml", _workload())
+    report = _checkov(path, code=code, resource="Job.default.app")
+    assert security_tools.parse_checkov(json.dumps(report), root=tmp_path)[0].severity is severity
+
+
+def _workload(api: str = "batch/v1", container: str = "image: app:1") -> str:
+    return (
+        f"apiVersion: {api}\nkind: Job\nmetadata:\n  name: app\n"
+        f"spec:\n  template:\n    spec:\n      containers:\n        - {container}\n"
+    )
+
+
+@pytest.mark.parametrize("code", ["CKV_K8S_20", "CKV_K8S_30", "CKV_K8S_31", "CKV_K8S_37"])
+@pytest.mark.parametrize(
+    ("source", "reported"),
+    [
+        (_workload(), 1),
+        (_workload(container="name: app"), 0),
+        (_workload(api="run.googleapis.com/v1"), 0),
+        (_workload().replace("name: app", "name: other"), 1),
+    ],
+    ids=["pod", "merge-patch", "cloud-run", "unmatched-resource"],
+)
+def test_pod_hardening_ignores_merge_patches_and_cloud_run(
+    tmp_path: Path, code: str, source: str, reported: int
+) -> None:
+    path = _write(tmp_path / "job.yml", source)
+    report = _checkov(path, code=code, resource="Job.default.app")
+    assert len(security_tools.parse_checkov(json.dumps(report), root=tmp_path)) == reported
+
+
+@pytest.mark.parametrize("code", ["CKV_K8S_10", "CKV_K8S_12", "CKV_K8S_13", "CKV_K8S_43"])
+@pytest.mark.parametrize(
+    ("api", "container", "reported"), [("batch/v1", "name: app", 0), ("run.googleapis.com/v1", "image: app:1", 1)]
+)
+def test_resources_and_digest_ignore_merge_patches_but_not_cloud_run(
+    tmp_path: Path, code: str, api: str, container: str, reported: int
+) -> None:
+    path = _write(tmp_path / "job.yml", _workload(api=api, container=container))
+    report = _checkov(path, code=code, resource="Job.default.app")
+    assert len(security_tools.parse_checkov(json.dumps(report), root=tmp_path)) == reported
+
+
+def test_terraform_pod_hardening_findings_are_always_reported(tmp_path: Path) -> None:
+    path = _write(tmp_path / "main.tf", 'resource "kubernetes_deployment_v1" "app" {}\n')
+    report = _checkov(path, code="CKV_K8S_30", resource="kubernetes_deployment_v1.app")
+    report["check_type"] = "terraform"
+    assert len(security_tools.parse_checkov(json.dumps(report), root=tmp_path)) == 1
+
+
+def test_a_privileged_merge_patch_is_still_an_error(tmp_path: Path) -> None:
+    path = _write(tmp_path / "job.yml", _workload(container="name: app"))
+    report = _checkov(path, code="CKV_K8S_16", resource="Job.default.app")
+    assert security_tools.parse_checkov(json.dumps(report), root=tmp_path)[0].severity is Severity.ERROR
+
+
 def test_mixed_static_and_template_images_do_not_hide_static_digest_findings(tmp_path: Path) -> None:
     path = _write(
         tmp_path / "pod.yml",

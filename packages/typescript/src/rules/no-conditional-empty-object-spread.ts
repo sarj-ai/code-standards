@@ -9,15 +9,35 @@
 
 import type { VisitorWithHooks } from "@oxlint/plugins";
 
-import { defineRule, type Node } from "../types.js";
-import { parentOf } from "../utils/ast.js";
+import { defineRule, type Node, type SourceCode } from "../types.js";
+import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
+import { findVariable } from "../utils/static-string.js";
 
 const NAME = "no-conditional-empty-object-spread";
 
 function isEmptyObject(node: Node): boolean {
   return node.type === "ObjectExpression" && node.properties.length === 0;
+}
+
+const CONSTANT_NAME_RE = /^[A-Z][A-Z0-9_]*$/u;
+
+/** TypeScript gives `false && {}` the type `false`, which an object cannot spread. */
+function hasFixedValue(test: Node, sourceCode: Readonly<SourceCode>, seen: Set<Node> = new Set()): boolean {
+  const value = unwrapExpression(test);
+  if (seen.has(value)) return false;
+  seen.add(value);
+  if (value.type === "Literal") return true;
+  if (value.type === "UnaryExpression" && value.operator === "!") return hasFixedValue(value.argument, sourceCode, seen);
+  if (value.type === "LogicalExpression") {
+    return hasFixedValue(value.left, sourceCode, seen) || (value.operator !== "??" && hasFixedValue(value.right, sourceCode, seen));
+  }
+  if (value.type !== "Identifier") return false;
+  const definition = findVariable(sourceCode.getScope(value), value.name)?.defs[0]?.node;
+  if (definition?.type === "ImportSpecifier") return CONSTANT_NAME_RE.test(value.name);
+  return definition?.type === "VariableDeclarator" && definition.init !== null &&
+    definition.id.type === "Identifier" && hasFixedValue(definition.init, sourceCode, seen);
 }
 
 export default defineRule({
@@ -47,7 +67,7 @@ export default defineRule({
         const { sourceCode } = context;
         const populated = emptyConsequent ? conditional.alternate : conditional.consequent;
         const canFix = populated.type === "ObjectExpression" && populated.properties.length > 0 &&
-          sourceCode.getCommentsInside(conditional).length === 0;
+          sourceCode.getCommentsInside(conditional).length === 0 && !hasFixedValue(conditional.test, sourceCode);
         context.report({
           node,
           messageId: "avoid",

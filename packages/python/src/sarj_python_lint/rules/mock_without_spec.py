@@ -501,13 +501,11 @@ def _looks_like_class_name(name: str) -> bool:
     return bool(name) and name[0].isupper()
 
 
-def _has_unshadowed_sys_import(tree: ast.Module, *, node_index: NodeIndex | None = None) -> bool:
+def _has_unshadowed_sys_import(tree: ast.Module) -> bool:
     imported = any(
-        alias.name == "sys" and alias.asname is None
-        for node in nodes(tree, ast.Import, index=node_index)
-        for alias in node.names
+        alias.name == "sys" and alias.asname is None for node in nodes(tree, ast.Import) for alias in node.names
     )
-    return imported and "sys" not in _shadowed_mock_bindings(tree, {"sys"}, node_index=node_index)
+    return imported and "sys" not in _shadowed_mock_bindings(tree, {"sys"})
 
 
 def _is_sys_modules_subscript(target: ast.expr | None) -> bool:
@@ -595,7 +593,7 @@ def _module_shadowed_bindings(tree: ast.Module, imported: set[str]) -> set[str]:
     return rebound & imported
 
 
-def _shadowed_mock_bindings(tree: ast.Module, imported: set[str], *, node_index: NodeIndex | None = None) -> set[str]:
+def _shadowed_mock_bindings(tree: ast.Module, imported: set[str]) -> set[str]:
     rebound: set[str] = set()
     for node in nodes(
         tree,
@@ -605,7 +603,6 @@ def _shadowed_mock_bindings(tree: ast.Module, imported: set[str], *, node_index:
         ast.AsyncFunctionDef,
         ast.ClassDef,
         ast.ExceptHandler,
-        index=node_index,
     ):
         match node:
             case ast.Name(id=name, ctx=ast.Store()) | ast.arg(arg=name):
