@@ -36858,7 +36858,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-module-level-constant": {
-      "sourceSha256": "3fea554001f0e13f1f94feb4a3e03c5be52c1285b48564fa41be37f4158b182f",
+      "sourceSha256": "84f26bfc77bd6277dd3c18ba1f94512c73e16118ee9cefa83ab555d3f05519eb",
       "examples": [
         {
           "expectedCount": 0,
@@ -36895,7 +36895,7 @@
           "files": [
             {
               "path": "service.py",
-              "source": "import re\n\n\n_DIGEST_PATTERN = re.compile(r\"[0-9a-f]{64}\")\n\n\ndef are_digests(digests):\n    return all(_DIGEST_PATTERN.fullmatch(digest) for digest in digests)\n"
+              "source": "import re\n\n\n_SHA256_PATTERN = re.compile(r\"[0-9a-f]{64}\")\n\n\ndef are_digests(digests):\n    return all(_SHA256_PATTERN.fullmatch(digest) for digest in digests)\n"
             }
           ],
           "fixedFiles": [],
@@ -36916,7 +36916,7 @@
           "fixedFiles": [
             {
               "path": "service.py",
-              "source": "import re\n\n\n_DIGEST_PATTERN = re.compile(r\"[0-9a-f]{64}\")\n\n\ndef are_digests(digests):\n    return all(_DIGEST_PATTERN.fullmatch(digest) for digest in digests)\n"
+              "source": "import re\n\n\n_SHA256_PATTERN = re.compile(r\"[0-9a-f]{64}\")\n\n\ndef are_digests(digests):\n    return all(_SHA256_PATTERN.fullmatch(digest) for digest in digests)\n"
             }
           ],
           "focusPath": "service.py",
