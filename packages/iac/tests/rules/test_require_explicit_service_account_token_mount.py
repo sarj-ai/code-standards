@@ -337,3 +337,25 @@ def test_override_files_escapes_and_boundary_kinds(token_mount_rule: Rule) -> No
     assert len(token_mount_rule.check(_MAIN, ext_ds)) == 1
     assert token_mount_rule.check(_MAIN, non_v1_pod) == []
     assert token_mount_rule.check(_MAIN, no_spec_manifest) == []
+
+
+@pytest.mark.parametrize(
+    "pod_spec",
+    [
+        '{ "${local.token}" = false }',
+        'merge({ restartPolicy = "Never" }, { "${local.token}" = false })',
+        "{ (local.token) = true }",
+        '{ "automountServiceAccountToken" = false }',
+    ],
+)
+def test_skips_explicit_and_unresolved_token_keys(token_mount_rule: Rule, pod_spec: str) -> None:
+    source = (
+        'locals { token = "automountServiceAccountToken" }\n'
+        'resource "kubernetes_manifest" "pod" {\n'
+        "  manifest = {\n"
+        '    apiVersion = "v1"\n'
+        '    kind = "Pod"\n'
+        f"    spec = {pod_spec}\n"
+        "  }\n}\n"
+    )
+    assert token_mount_rule.check(_MAIN, source) == []
