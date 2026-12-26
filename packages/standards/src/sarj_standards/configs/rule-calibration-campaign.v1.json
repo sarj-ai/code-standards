@@ -425,6 +425,14 @@
       "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 31/32."
     },
     {
+      "task": "rule-audit/iac/prefer-write-only-sql-password",
+      "family": "iac",
+      "ruleId": "prefer-write-only-sql-password",
+      "state": "complete",
+      "evidence": "Review of 795 Terraform files from three consumer repositories and 1556 files from open source projects identified 17 and 13 Cloud SQL user password arguments respectively. All 30 were inspected and include variables, managed generators and data sources. SARJ246 covers managed generators and some Secret Manager writes but leaves the SQL user argument unchecked.",
+      "outcome": "Introduce at WARNING. Changing to password_wo can reset a credential and requires coordinating password_wo_version with clients, so there is no automatic fix. Revisit error promotion once consumers have migrated."
+    },
+    {
       "task": "rule-audit/iac/redundant-depends-on",
       "family": "iac",
       "ruleId": "redundant-depends-on",

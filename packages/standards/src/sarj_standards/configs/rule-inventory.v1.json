@@ -52,6 +52,7 @@
 {"code":"SARJ262","family":"iac","id":"optional-resource-reference","source":"packages/iac/src/sarj_iac_lint/rules/optional_resource_reference.py","test":"packages/iac/tests/rules/test_optional_resource_reference.py"},
 {"code":"SARJ247","family":"iac","id":"prefer-terraform-data","source":"packages/iac/src/sarj_iac_lint/rules/prefer_terraform_data.py","test":"packages/iac/tests/rules/test_prefer_terraform_data.py"},
 {"code":"SARJ246","family":"iac","id":"prefer-write-only-secret","source":"packages/iac/src/sarj_iac_lint/rules/prefer_write_only_secret.py","test":"packages/iac/tests/rules/test_prefer_write_only_secret.py"},
+{"code":"SARJ282","family":"iac","id":"prefer-write-only-sql-password","source":"packages/iac/src/sarj_iac_lint/rules/prefer_write_only_sql_password.py","test":"packages/iac/tests/rules/test_prefer_write_only_sql_password.py"},
 {"code":"SARJ243","family":"iac","id":"redundant-depends-on","source":"packages/iac/src/sarj_iac_lint/rules/redundant_depends_on.py","test":"packages/iac/tests/rules/test_redundant_depends_on.py"},
 {"code":"SARJ249","family":"iac","id":"require-bounded-terraform-version","source":"packages/iac/src/sarj_iac_lint/rules/require_bounded_terraform_version.py","test":"packages/iac/tests/rules/test_require_bounded_terraform_version.py"},
 {"code":"SARJ254","family":"iac","id":"require-closed-string-enum-validation","source":"packages/iac/src/sarj_iac_lint/rules/require_closed_string_enum_validation.py","test":"packages/iac/tests/rules/test_require_closed_string_enum_validation.py"},
