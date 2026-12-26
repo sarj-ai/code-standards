@@ -565,6 +565,7 @@
       "require-pinned-env-secret-version",
       "require-precise-variable-type",
       "require-prevent-destroy-on-irreplaceable",
+      "require-uniform-bucket-level-access",
       "require-uptime-check-create-first",
       "service-account-member",
       "shared-pod-labels",
@@ -1477,7 +1478,8 @@
       "SARJ284",
       "SARJ285",
       "SARJ286",
-      "SARJ288"
+      "SARJ288",
+      "SARJ289"
     ],
     "text": [
       "SARJ300",

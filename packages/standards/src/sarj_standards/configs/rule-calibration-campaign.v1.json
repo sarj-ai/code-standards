@@ -623,6 +623,14 @@
       "outcome": "Promote the default to ERROR under the explicitly requested strict policy. Curated durable containers with absent/literal-disabled guards block. Unknown guard or destructive options and ABANDON alternatives remain WARNING. Preserve reasoned exact exceptions; no autofix."
     },
     {
+      "task": "rule-audit/iac/require-uniform-bucket-level-access",
+      "family": "iac",
+      "ruleId": "require-uniform-bucket-level-access",
+      "state": "pending",
+      "evidence": "Eight bucket declarations in public Terraform examples omit uniform bucket-level access, including five with object ACLs. Existing checks leave this access model unexamined. The rule checks bucket declarations and leaves input values that depend on callers unresolved.",
+      "outcome": "Introduce at WARNING without autofix. Enabling uniform access disables ACLs, so a migration requires a review of existing access and the scope of replacement IAM grants."
+    },
+    {
       "task": "rule-audit/iac/require-uptime-check-create-first",
       "family": "iac",
       "ruleId": "require-uptime-check-create-first",

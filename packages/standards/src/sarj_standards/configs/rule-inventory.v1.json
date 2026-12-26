@@ -77,6 +77,7 @@
 {"code":"SARJ280","family":"iac","id":"require-pinned-env-secret-version","source":"packages/iac/src/sarj_iac_lint/rules/require_pinned_env_secret_version.py","test":"packages/iac/tests/rules/test_require_pinned_env_secret_version.py"},
 {"code":"SARJ251","family":"iac","id":"require-precise-variable-type","source":"packages/iac/src/sarj_iac_lint/rules/require_precise_variable_type.py","test":"packages/iac/tests/rules/test_require_precise_variable_type.py"},
 {"code":"SARJ203","family":"iac","id":"require-prevent-destroy-on-irreplaceable","source":"packages/iac/src/sarj_iac_lint/rules/require_prevent_destroy.py","test":"packages/iac/tests/rules/test_require_prevent_destroy.py"},
+{"code":"SARJ289","family":"iac","id":"require-uniform-bucket-level-access","source":"packages/iac/src/sarj_iac_lint/rules/require_uniform_bucket_level_access.py","test":"packages/iac/tests/rules/test_require_uniform_bucket_level_access.py"},
 {"code":"SARJ277","family":"iac","id":"require-uptime-check-create-first","source":"packages/iac/src/sarj_iac_lint/rules/require_uptime_check_create_first.py","test":"packages/iac/tests/rules/test_require_uptime_check_create_first.py"},
 {"code":"SARJ263","family":"iac","id":"service-account-member","source":"packages/iac/src/sarj_iac_lint/rules/service_account_member.py","test":"packages/iac/tests/rules/test_service_account_member.py"},
 {"code":"SARJ266","family":"iac","id":"shared-pod-labels","source":"packages/iac/src/sarj_iac_lint/rules/shared_pod_labels.py","test":"packages/iac/tests/rules/test_shared_pod_labels.py"},
