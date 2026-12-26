@@ -1,7 +1,8 @@
 from functools import lru_cache
+import json
 from typing import TYPE_CHECKING, Final, NamedTuple, TypeIs
 
-from sarj_python_lint.json_boundary import is_object_mapping, parse_json
+from sarj_python_lint.json_boundary import is_object_mapping
 
 
 if TYPE_CHECKING:
@@ -56,8 +57,8 @@ def _read(path: Path, _modified: int, _size: int) -> str:
 @lru_cache(maxsize=8)
 def _columns(text: str, key: str) -> tuple[Columns, ...]:
     try:
-        baseline = parse_json(text)
-    except ValueError:
+        baseline: object = json.loads(text)  # pyright: ignore[reportAny] -- the shape is checked below.
+    except json.JSONDecodeError:
         return ()
     files = baseline.get("files") if is_object_mapping(baseline) else None
     errors = files.get(key) if is_object_mapping(files) else None
