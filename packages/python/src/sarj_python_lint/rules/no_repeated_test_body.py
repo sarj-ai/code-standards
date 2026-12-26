@@ -187,7 +187,7 @@ class NoRepeatedTestBody(Rule):
 class _Outline:
     def __init__(self, node: ast.FunctionDef | ast.AsyncFunctionDef, container: str) -> None:
         super().__init__()
-        self.node: ast.FunctionDef | ast.AsyncFunctionDef = node
+        self.node = node
         body = _body_without_docstring(node)
         types: list[str] = []
         statements = 0
@@ -211,7 +211,7 @@ class _Shape:
         self, node: ast.FunctionDef | ast.AsyncFunctionDef, comments: Mapping[int, str], imports: ImportIndex
     ) -> None:
         super().__init__()
-        self.node: ast.FunctionDef | ast.AsyncFunctionDef = node
+        self.node = node
         body = _body_without_docstring(node)
         canonical = _Canonicalizer(_bound_names(body), imports)
         self.body: str = "".join(canonical.render(stmt) for stmt in body)

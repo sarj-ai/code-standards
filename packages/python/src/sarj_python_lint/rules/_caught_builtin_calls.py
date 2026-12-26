@@ -206,7 +206,7 @@ def _validator_decorator(decorator: ast.expr, facts: AnnotationOrigins) -> bool:
 
 class _CallerIndex:
     def __init__(self, session: AnalysisSession) -> None:
-        self._session: AnalysisSession = session
+        self._session = session
         self._origins: dict[Path, AnnotationOrigins] = {}
 
     def collect(self, contexts: Sequence[PythonFileContext]) -> CaughtBuiltinCalls:

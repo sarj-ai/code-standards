@@ -285,6 +285,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-repeated-isinstance-unwrap": RulePrefilter(None, ((False, ("Unset",)), (False, ("isinstance",)))),
         "no-repeated-test-body": RulePrefilter("test"),
         "no-repeated-unseeded-stdlib-random-in-test": RulePrefilter("test"),
+        "no-restated-attribute-annotation": RulePrefilter(None, ((False, ("__init__",)),)),
         "no-restated-closed-domain-description": RulePrefilter("prod"),
         "no-retained-feature-flag": RulePrefilter("prod"),
         "no-select-star": RulePrefilter("prod", ((True, ("select",)), (False, ("*",)))),

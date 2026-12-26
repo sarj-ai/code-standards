@@ -223,6 +223,7 @@
       "no-repeated-structured-string-literal",
       "no-repeated-test-body",
       "no-repeated-unseeded-stdlib-random-in-test",
+      "no-restated-attribute-annotation",
       "no-restated-closed-domain-description",
       "no-restated-comment",
       "no-retained-feature-flag",
@@ -1309,7 +1310,8 @@
       "SARJ810",
       "SARJ811",
       "SARJ812",
-      "SARJ813"
+      "SARJ813",
+      "SARJ815"
     ],
     "sql": [
       "SARJ101",

@@ -2174,6 +2174,14 @@
       "outcome": "Promote the default to ERROR under the explicitly requested strict policy. Inert direct Literal model bodies only. json_schema_extra, callbacks, custom class creation and unresolved domains remain WARNING because metadata may be required. Preserve reasoned exact exceptions; no autofix."
     },
     {
+      "task": "rule-audit/python/no-restated-attribute-annotation",
+      "family": "python",
+      "ruleId": "no-restated-attribute-annotation",
+      "state": "pending",
+      "evidence": "Run on every Python file of three consumer repositories and this repository: 464 findings in the consumers (424, 35 and 5) and 12 here, all with a safe fix; a second run after the fixes reports nothing. An independent scanner that compares annotations by text lists the same sites plus those the rule skips on purpose: third-party types, bases it cannot resolve and aliases of Literal. The 12 here are fixed in the same change.",
+      "outcome": "Introduce at WARNING with a safe autofix. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/no-restated-comment",
       "family": "python",
       "ruleId": "no-restated-comment",

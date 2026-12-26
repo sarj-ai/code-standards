@@ -85,9 +85,9 @@ class _Analyzer:
         locally_bound: set[str],
         externally_bound: set[str],
     ) -> None:
-        self.imports: ImportIndex | None = imports
-        self.locally_bound: set[str] = locally_bound
-        self.externally_bound: set[str] = externally_bound
+        self.imports = imports
+        self.locally_bound = locally_bound
+        self.externally_bound = externally_bound
 
     def block(self, statements: Sequence[ast.stmt], states: list[_State]) -> _Flow:
         flow = _Flow(active=states)

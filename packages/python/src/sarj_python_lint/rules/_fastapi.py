@@ -146,8 +146,8 @@ def _binding_targets(node: ast.AST) -> Sequence[ast.expr]:
 
 class FastapiIndex:
     def __init__(self, tree: ast.Module, *, path: Path | None = None) -> None:
-        self.tree: ast.Module = tree
-        self.path: Path | None = path
+        self.tree = tree
+        self.path = path
         self.imports: ImportIndex = ImportIndex.from_tree(tree, module_scope_only=True)
         self._imported_alias_cache: dict[tuple[_ImportedReference, Callable[[tuple[str, ...]], bool]], bool] = {}
         self._imported_module_cache: dict[Path, ast.Module | None] = {}

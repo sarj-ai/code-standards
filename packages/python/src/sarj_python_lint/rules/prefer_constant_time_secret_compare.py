@@ -83,7 +83,7 @@ class _AssignmentParts(NamedTuple):
 class _Roles:
     def __init__(self, environment_names: frozenset[str]) -> None:
         self.bindings: dict[str, list[tuple[tuple[int, int], _Role]]] = {}
-        self.environment_names: frozenset[str] = environment_names
+        self.environment_names = environment_names
 
     def add(self, name: str, role: _Role, position: tuple[int, int]) -> None:
         self.bindings.setdefault(name, []).append((position, role))

@@ -2985,6 +2985,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-restated-attribute-annotation"),
+        module="sarj_python_lint.rules.no_restated_attribute_annotation",
+        class_name="NoRestatedAttributeAnnotation",
+        code="SARJ815",
+        description="Store a constructor parameter without repeating its annotation on the attribute.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-restated-comment"),
         module="sarj_python_lint.rules.no_restated_comment",
         class_name="NoRestatedComment",

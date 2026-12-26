@@ -31058,6 +31058,59 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-restated-attribute-annotation": {
+      "sourceSha256": "c9905f2d7e57c67de6c21f887c942c3340f72f2b5f69ee2e0d2a2385d6509d49",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "from app.mailer import Mailer as Mailer\n"
+            },
+            {
+              "path": "app/mailer.py",
+              "source": "class Mailer:\n    def __init__(self, sender: str, retries: int) -> None:\n        self.sender: str = sender\n        self.retries = retries\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/__init__.py",
+              "source": "from app.mailer import Mailer as Mailer\n"
+            },
+            {
+              "path": "app/mailer.py",
+              "source": "class Mailer:\n    def __init__(self, sender: str, retries: int) -> None:\n        self.sender = sender\n        self.retries = retries\n"
+            }
+          ],
+          "focusPath": "app/mailer.py",
+          "id": "annotation-repeats-the-parameter",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An attribute annotated like the parameter it stores"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/__init__.py",
+              "source": "from app.mailer import Mailer as Mailer\n"
+            },
+            {
+              "path": "app/mailer.py",
+              "source": "class Mailer:\n    def __init__(self, sender: str, retries: int) -> None:\n        self.sender: str | None = sender\n        self.retries = retries\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/mailer.py",
+          "id": "annotation-widens-the-parameter",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "An attribute with a wider type than the parameter"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-restated-closed-domain-description": {
       "sourceSha256": "028c75451f21da93a5702bb9cc6326e7f768838aadb7d5032e5b13fe5e443862",
       "examples": [

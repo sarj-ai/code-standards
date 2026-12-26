@@ -397,9 +397,9 @@ def _check_parameters(
 
 class _ParameterContract:
     def __init__(self, routes: tuple[Route, ...], index: FastapiIndex, fixes: ParameterFixes) -> None:
-        self.fixes: ParameterFixes = fixes
-        self.routes: tuple[Route, ...] = routes
-        self.index: FastapiIndex = index
+        self.fixes = fixes
+        self.routes = routes
+        self.index = index
         self.findings: list[_Finding] = []
         self.contract_markers: dict[str, tuple[str | None, ast.arg]] = {}
         self.has_dynamic_alias: bool = False
