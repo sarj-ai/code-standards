@@ -4356,9 +4356,9 @@
       "task": "rule-audit/text/require-download-checksum",
       "family": "text",
       "ruleId": "require-download-checksum",
-      "state": "pending",
+      "state": "complete",
       "evidence": "Read over 939 shell scripts, Dockerfiles, Makefiles and GitHub Actions files of this repository and six consumers. 57 calls download a program or an archive; 46 of them sit in a file that compares a checksum, which shows the practice is already the normal one. The rule reports the other 11, all read: seven release files or packages saved and installed or run as they arrive, three install scripts piped into a shell and one source archive piped into tar. None is wrong. Two known misses are packages in a script that checks a different file. No existing rule asks for a checksum.",
-      "outcome": "Introduce at WARNING without autofix: only a person can choose the version and vouch for its checksum. Evaluate error promotion after consumers are clean."
+      "outcome": "Enforced at ERROR, without autofix: only a person can choose the version and vouch for its checksum. Before the promotion the rule ran again over 1,014 files of this repository and eleven others: nine findings in six adopters, all read and none wrong. Two are fixed alongside the promotion; the other seven need a checksum or a reviewed baseline row when their repository adopts the release."
     },
     {
       "task": "rule-audit/text/slack-event-text-in-mrkdwn",

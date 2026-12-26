@@ -59,7 +59,7 @@ class RequireDownloadChecksum(Rule):
     id = "require-download-checksum"
     documentation = RuleMeta(
         code="SARJ335",
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Check the checksum of a program that a script downloads.",
         rationale=(
             "A script that downloads a program and runs or installs it trusts whatever the server returns that day. A "
