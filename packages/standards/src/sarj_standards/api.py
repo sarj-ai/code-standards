@@ -13,9 +13,10 @@ import os
 from pathlib import Path
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- latest updates execute a fixed uvx argv.
+import sys
 import threading
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, Literal, Protocol, Self, TypeGuard
+from typing import TYPE_CHECKING, Final, Literal, Protocol, Self, TypeGuard, override
 import weakref
 
 from ._meta import __version__ as __version__
@@ -94,7 +95,13 @@ if TYPE_CHECKING:
     from .libs.linting.runner import GroupedPaths
 
 
-type _AnalysisFailureKind = Literal["baseline-failure", "invalid-input", "stale-baseline-digest"]
+type _AnalysisFailureKind = Literal[
+    "baseline-comparison-failure",
+    "baseline-failure",
+    "invalid-input",
+    "line-comparison-failure",
+    "stale-baseline-digest",
+]
 
 _INVALID_EXIT = 2
 _INTERRUPTED_EXIT = 130
@@ -448,7 +455,7 @@ class Standards:
         base_analysis = _BaseAnalysis.start(
             self.root,
             partial(
-                analyze_paths,
+                _analyze_revision,
                 root=self.root,
                 policy=selection_policy,
                 rule_selection=rule_selection,
@@ -459,7 +466,7 @@ class Standards:
             staged=staged,
             parallel=jobs > 1,
             baselined=bool(baseline_budget.counts),
-        ).report
+        )
 
         coverage = _selection_coverage(
             self.root, selected, active_selected, selected_groups, rule_selection, upstream_rules=upstream_rules
@@ -485,12 +492,18 @@ class Standards:
             return _validated_initial_import(
                 _with_coverage(
                     _with_stale_baseline(
-                        _without_baselined_diagnostics(
-                            combined,
-                            baseline_budget.counts,
-                            changed_scope=changed_scope,
-                            provenance=baseline_budget.provenance,
-                            base_analysis=base_analysis,
+                        _with_failed_comparison(
+                            _without_baselined_diagnostics(
+                                combined,
+                                baseline_budget.counts,
+                                changed_scope=changed_scope,
+                                provenance=baseline_budget.provenance,
+                                base_analysis=base_analysis,
+                            ),
+                            baseline_budget,
+                            changed_scope,
+                            paths=paths,
+                            staged=staged,
                         ),
                         baseline_budget,
                         adopted,
@@ -572,12 +585,18 @@ class Standards:
         return _validated_initial_import(
             _with_coverage(
                 _with_stale_baseline(
-                    _without_baselined_diagnostics(
-                        combined,
-                        baseline_budget.counts,
-                        changed_scope=changed_scope,
-                        provenance=baseline_budget.provenance,
-                        base_analysis=base_analysis,
+                    _with_failed_comparison(
+                        _without_baselined_diagnostics(
+                            combined,
+                            baseline_budget.counts,
+                            changed_scope=changed_scope,
+                            provenance=baseline_budget.provenance,
+                            base_analysis=base_analysis,
+                        ),
+                        baseline_budget,
+                        changed_scope,
+                        paths=paths,
+                        staged=staged,
                     ),
                     baseline_budget,
                     adopted,
@@ -934,6 +953,46 @@ def _validated_initial_import(
     )
 
 
+def _compared_findings(
+    report: AnalysisReport, budget: diagnostic_baseline.Budget, *, shell_format: bool
+) -> Iterator[Diagnostic]:
+    return (
+        item
+        for item in report.diagnostics
+        if (budget.counts and diagnostic_baseline.is_baselineable(item))
+        or (item.source == "shfmt" and item.rule_id == "format" and (shell_format or item.location.region is not None))
+    )
+
+
+def _with_failed_comparison(
+    report: AnalysisReport,
+    budget: diagnostic_baseline.Budget,
+    changed_scope: diagnostic_baseline.ChangedLineScope | None,
+    *,
+    paths: Sequence[str] | None,
+    staged: bool,
+) -> AnalysisReport:
+    compared = _compared_findings(report, budget, shell_format=paths is None and not staged)
+    if (
+        not isinstance(changed_scope, diagnostic_baseline.UnavailableChangedLines)
+        or initial_import.locks_index()
+        or all(item.severity is not Severity.ERROR for item in compared)
+    ):
+        return report
+    kind: _AnalysisFailureKind = "baseline-comparison-failure" if budget.counts else "line-comparison-failure"
+    effect = (
+        "no accepted finding was recognized" if budget.counts else "shell formatting of unchanged lines is an error too"
+    )
+    problem = (
+        f"could not read which lines changed ({changed_scope.reason}), so every line counted as changed and {effect}"
+    )
+    return report_from_tools(
+        report.root,
+        (*report.tools, *_failed_analysis(report.root, kind, problem).tools),
+        coverage=report.coverage,
+    )
+
+
 def _analysis_changed_scope(
     root: Path,
     report: AnalysisReport,
@@ -944,12 +1003,7 @@ def _analysis_changed_scope(
     trusted: bool = False,
     sources: Sequence[str] = (),
 ) -> diagnostic_baseline.ChangedLineScope | None:
-    paths = frozenset(
-        item.location.path
-        for item in report.diagnostics
-        if (budget.counts and diagnostic_baseline.is_baselineable(item))
-        or (item.source == "shfmt" and item.rule_id == "format" and (shell_format or item.location.region is not None))
-    )
+    paths = frozenset(item.location.path for item in _compared_findings(report, budget, shell_format=shell_format))
     if not paths:
         return None
     proved = trusted and bool(budget.counts)
@@ -1011,6 +1065,34 @@ def _with_shell_format_severity(
 
 class _RevisionAnalysis(Protocol):
     def __call__(self, paths: Sequence[str], /, *, revision: Mapping[Path, bytes]) -> AnalysisReport: ...
+
+
+class _TreeAnalysis(Protocol):
+    def __call__(
+        self, paths: Sequence[str], /, *, revision: Mapping[Path, bytes], root: Path = ...
+    ) -> AnalysisReport: ...
+
+
+def _analyze_revision(
+    paths: Sequence[str],
+    /,
+    *,
+    root: Path,
+    policy: Policy,
+    rule_selection: RuleSelection | None,
+    use_guard_contracts: bool,
+    module_summaries: bool,
+    revision: Mapping[Path, bytes],
+) -> AnalysisReport:
+    return analyze_paths(
+        paths,
+        root=root,
+        policy=replace(policy, root=root),
+        rule_selection=rule_selection,
+        use_guard_contracts=use_guard_contracts,
+        module_summaries=module_summaries,
+        revision=revision,
+    )
 
 
 def _revision_report(analysis: _RevisionAnalysis, root: Path, blobs: Mapping[str, bytes]) -> AnalysisReport:
@@ -1081,7 +1163,7 @@ def _differs(path: Path, base: bytes) -> bool:
 @dataclass(frozen=True, slots=True)
 class _BaseAnalysis:
     root: Path
-    analysis: _RevisionAnalysis
+    analysis: _TreeAnalysis
     staged: bool
     speculation: _Speculation | None
 
@@ -1089,7 +1171,7 @@ class _BaseAnalysis:
     def start(
         cls,
         root: Path,
-        analysis: _RevisionAnalysis,
+        analysis: _TreeAnalysis,
         python_files: Sequence[str],
         *,
         staged: bool,
@@ -1110,6 +1192,47 @@ class _BaseAnalysis:
         speculated = self.speculation.take(blobs) if self.speculation is not None else None
         return speculated if speculated is not None else _revision_report(self.analysis, self.root, blobs)
 
+    def report_with_base_imports(self, files: frozenset[str]) -> AnalysisReport | None:
+        if self.staged:
+            return None
+        from .libs.diagnostics.base_tree import (  # ruff: ignore[import-outside-top-level] -- only an error the base seems to have needs the whole base.
+            base_tree,
+        )
+
+        try:
+            with base_tree(self.root) as tree:
+                report = self.analysis(sorted(files), root=tree, revision={})
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            problem = str(error)
+        else:
+            if report.completion is Completion.COMPLETE:
+                return report
+            problem = "its analysis did not complete"
+        sys.stderr.write(
+            f"code-standards: did not check whether other changed files cause errors in {', '.join(sorted(files))}: "
+            f"could not use the base commit ({problem})\n"
+        )
+        return None
+
+
+class _BaseReports(Protocol):
+    def report(self, files: frozenset[str]) -> AnalysisReport | None: ...
+
+    def report_with_base_imports(self, files: frozenset[str]) -> AnalysisReport | None: ...
+
+
+class _NoBaseReports(_BaseReports):
+    @override
+    def report(self, files: frozenset[str]) -> AnalysisReport | None:
+        return None
+
+    @override
+    def report_with_base_imports(self, files: frozenset[str]) -> AnalysisReport | None:
+        return None
+
+
+_NO_BASE_REPORTS: Final = _NoBaseReports()
+
 
 def _without_baselined_diagnostics(
     report: AnalysisReport,
@@ -1117,14 +1240,14 @@ def _without_baselined_diagnostics(
     *,
     changed_scope: diagnostic_baseline.ChangedLineScope | None = None,
     provenance: diagnostic_baseline.Provenance | None = None,
-    base_analysis: Callable[[frozenset[str]], AnalysisReport | None] | None = None,
+    base_analysis: _BaseReports = _NO_BASE_REPORTS,
 ) -> AnalysisReport:
     if not counts:
         return report
     compatibility = ComplexityBaselineResolver(report.root, provenance) if provenance is not None else None
     existing = (
         _base_findings(report, counts, changed_scope, base_analysis)
-        if base_analysis is not None and isinstance(changed_scope, diagnostic_baseline.KnownChangedLines)
+        if isinstance(changed_scope, diagnostic_baseline.KnownChangedLines)
         else Counter[str]()
     )
 
@@ -1191,22 +1314,33 @@ def _base_findings(
     report: AnalysisReport,
     counts: Mapping[str, int],
     changed_scope: diagnostic_baseline.KnownChangedLines,
-    base_analysis: Callable[[frozenset[str]], AnalysisReport | None],
+    base_analysis: _BaseReports,
 ) -> Counter[str]:
-    untouched = _native_findings(
-        report,
-        lambda item: (
+    def is_untouched(item: Diagnostic) -> bool:
+        return (
             item.location.path in changed_scope.paths
             and diagnostic_baseline.is_baselineable(item)
             and not diagnostic_baseline.touches_changed_lines(item, changed_scope)
-        ),
-    )
-    paths = frozenset(path for (path, fingerprint), count in untouched.items() if count > counts.get(fingerprint, 0))
-    base = base_analysis(paths) if paths else None
-    if base is None or base.completion is not Completion.COMPLETE:
-        return Counter()
-    found = _native_findings(base, lambda item: item.location.path in paths)
+        )
+
+    def unaccepted(findings: Counter[tuple[str, str]]) -> Iterator[tuple[str, str]]:
+        return (key for key, count in findings.items() if count > counts.get(key[1], 0))
+
+    paths = frozenset(path for path, _ in unaccepted(_native_findings(report, is_untouched)))
+    found = _complete_findings(base_analysis.report(paths), paths) if paths else Counter[tuple[str, str]]()
+    errors = _native_findings(report, lambda item: item.severity is Severity.ERROR and is_untouched(item))
+    if excused := frozenset(key[0] for key in unaccepted(errors) if found[key]):
+        with_base_imports = base_analysis.report_with_base_imports(excused)
+        if with_base_imports is not None:
+            kept = Counter({key: count for key, count in found.items() if key[0] not in excused})
+            found = kept + (found & _complete_findings(with_base_imports, excused))
     return Counter({fingerprint: count for (_, fingerprint), count in found.items()})
+
+
+def _complete_findings(report: AnalysisReport | None, paths: frozenset[str]) -> Counter[tuple[str, str]]:
+    if report is None or report.completion is not Completion.COMPLETE:
+        return Counter()
+    return _native_findings(report, lambda item: item.location.path in paths)
 
 
 def _native_findings(report: AnalysisReport, selected: Callable[[Diagnostic], bool]) -> Counter[tuple[str, str]]:

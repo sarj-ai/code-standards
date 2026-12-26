@@ -1844,9 +1844,9 @@ def test_generated_ci_base_expression_passes_native_actionlint(tmp_path: Path) -
         pytest.param("push", "false", "head", True, 0, 1, id="ordinary-push"),
         pytest.param("pull_request", "", "head", True, 0, 1, id="pull-request"),
         pytest.param("merge_group", "", "head", True, 0, 1, id="merge-group"),
-        pytest.param("pull_request", "true", "zero", True, 1, 0, id="nonpush-zero-fails-closed"),
-        pytest.param("push", "false", "zero", True, 1, 0, id="noncreated-zero-fails-closed"),
-        pytest.param("push", "true", "malformed", True, 1, 0, id="malformed-base-fails-closed"),
+        pytest.param("pull_request", "true", "zero", True, 2, 0, id="nonpush-zero-fails-closed"),
+        pytest.param("push", "false", "zero", True, 2, 0, id="noncreated-zero-fails-closed"),
+        pytest.param("push", "true", "malformed", True, 2, 0, id="malformed-base-fails-closed"),
         pytest.param("workflow_dispatch", "", "missing", False, 0, 1, id="dispatch-without-base"),
     ],
 )
@@ -1907,7 +1907,7 @@ def test_generated_ci_initial_push_keeps_native_baseline_boundaries(
         "report = api.Standards('.').analyze(['app.py'], rules=['python:no-secret-in-log']); "
         "print(json.dumps({'base': os.environ.get('SARJ_STANDARDS_BASE'), "
         "'baselined': sum(tool.baselined_count for tool in report.tools), "
-        "'completion': report.completion.value})); raise SystemExit(report.exit_code)"
+        "'completion': report.completion.value, 'issues': [issue.kind for issue in report.issues]})); raise SystemExit(report.exit_code)"
     )
     command = command.replace(native_command, shlex.join((sys.executable, "-c", probe)))
     environment = credential_free_environment()
@@ -1942,7 +1942,8 @@ def test_generated_ci_initial_push_keeps_native_baseline_boundaries(
     assert observed == {
         "base": selected if expected_base_present else "",
         "baselined": expected_baselined,
-        "completion": "complete",
+        "completion": "partial" if expected_exit else "complete",
+        "issues": ["baseline-comparison-failure"] if expected_exit else [],
     }
 
 

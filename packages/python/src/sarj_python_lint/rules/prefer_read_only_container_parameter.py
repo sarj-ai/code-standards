@@ -21,7 +21,8 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._abc_import_edit import missing_abc_import
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._class_uses import ClassUses, has_plain_bases
+from sarj_python_lint.rules._checker_only_names import TYPE_CHECKING_NAMES, cannot_be_evaluated, is_unshadowed
+from sarj_python_lint.rules._class_uses import ClassUses
 from sarj_python_lint.rules._namespace_access import names_can_be_rebound
 from sarj_python_lint.rules._nullable_outcome import nullable_annotation
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -176,10 +177,20 @@ _FIRST_ARGUMENT: Final = ""
 _PLAIN_CALLERS: Final = frozenset(
     {
         ("asyncio.to_thread", _FIRST_ARGUMENT),
+        ("functools.reduce", _FIRST_ARGUMENT),
+        ("itertools.starmap", _FIRST_ARGUMENT),
         ("json.load", "object_pairs_hook"),
         ("json.loads", "object_pairs_hook"),
         ("threading.Thread", "target"),
     }
+)
+_PLAIN_BUILTIN_CALLERS: Final = frozenset(
+    {("filter", _FIRST_ARGUMENT), ("map", _FIRST_ARGUMENT), ("max", "key"), ("min", "key"), ("sorted", "key")}
+)
+_VALIDATORS: Final = frozenset(
+    f"{module}.{name}Validator"
+    for module in ("pydantic", "pydantic.functional_validators")
+    for name in ("After", "Before", "Plain", "Wrap")
 )
 _PLAIN_CALLER_NAMES: Final = frozenset(name.rpartition(".")[2] for name, _ in _PLAIN_CALLERS)
 _FINAL_DECORATORS: Final = frozenset({"typing.final", "typing_extensions.final"})
@@ -188,7 +199,6 @@ _BUILTIN_CONTAINERS: Final = frozenset({"list", "dict", "set"})
 _BARE_GENERICS: Final = frozenset(
     {"dict", "frozenset", "list", "set", "tuple", "Dict", "FrozenSet", "List", "Set", "Tuple"}
 )
-_TYPE_CHECKING_NAMES: Final = frozenset({"typing.TYPE_CHECKING", "typing_extensions.TYPE_CHECKING"})
 _REFLECTION_NAMES: Final = frozenset({"__annotations__", "get_type_hints", "get_annotations"})
 _REFLECTION_QUALIFIED: Final = frozenset(
     {
@@ -335,18 +345,23 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                 "The safe autofix replaces only the container head (`list` to `Sequence`, `dict` to `Mapping`, "
                 "`set` to `Collection`). It uses the target ABC when it is already imported at module level from "
                 "`collections.abc` or `typing` (or under `TYPE_CHECKING` when `from __future__ import annotations` "
-                "is present, or for a private function when the project requires Python 3.14) and unshadowed in the "
+                "is present, or when the project requires Python 3.14 for a private or nested function, or one with a "
+                "parameter without a default whose plain type (no `Annotated`) only the checker imports, because its annotations cannot be "
+                "evaluated today either; never for a function given to a pydantic validator) and unshadowed in the "
                 "function scope and PEP 695 type "
                 "parameters. When the module neither binds nor reads that name, it adds a runtime import from "
                 "`collections.abc`, also to a module that has no import and starts with a function, a class or a "
                 "docstring; it bails out when a comment sits in a "
                 "multi-line `collections.abc` import or directly above the only place for the new line. It applies "
                 "only to functions and methods that their module only calls, never passes as a value (a use in another "
-                "module is not seen), except to `asyncio.to_thread`, `threading.Thread(target=...)` and "
-                "`object_pairs_hook` of `json`: module-level functions, functions nested directly in a function, "
+                "module is not seen), except to callers that read no annotations: `map`, `filter`, `functools.reduce`, "
+                "`itertools.starmap`, the `key` of `sorted`, `max` and `min`, `asyncio.to_thread`, "
+                "`threading.Thread(target=...)`, `object_pairs_hook` of `json` and the pydantic validator markers: module-level functions, functions nested directly in a function, "
                 "`@staticmethod` methods, private methods, or methods on `@final`, private, or non-subclassed "
                 "classes. When one file is fixed, Git is searched once for the public classes and their methods. A public "
-                "class is changed only when it has no decorator and no base class but `ABC`, `Protocol`, `Generic` or `object`, when "
+                "class is changed only when it has no decorator but the standard `dataclass`, when its base classes are "
+                "`ABC`, `Protocol`, `Generic`, `object`, pydantic's `BaseModel` or first-party classes that hook into nothing "
+                "(a constructor is changed only when its class has no decorator, no model base and no first-party base), when "
                 "every file that names it only calls it, annotates with it or checks a type, and when no file uses the "
                 "method as a value. Code that receives an object and reads its methods by a computed name is not seen. The fixer bails out when replacing an imported container would leave an unused "
                 "import, when the container is forwarded to a parameter that this run leaves mutable, when a class in the module overrides the method, when a view of the "
@@ -1099,16 +1114,27 @@ class _AutofixPlanner:
         self, target: _FindingTarget, tree: ast.Module, *, has_future: bool
     ) -> tuple[TextEdit, ...] | None:
         name = target.candidate.kind.value
-        has_future = has_future or (self._lazy and self._stays_private(target.function))
+        has_future = has_future or (self._lazy and self._never_evaluated(target.function))
         if _abc_available(name, target.function, self._context, self._names, tree, has_future=has_future):
             return ()
         owner = _top_level_statement(target.function, self._context, tree)
         edit = None if owner is None else missing_abc_import(name, self._context, before_line=owner.lineno)
         return None if edit is None else (edit,)
 
+    def _never_evaluated(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+        if _is_handed_to_a_validator(function.name, self._context):
+            return False
+        return (
+            self._stays_private(function)
+            or cannot_be_evaluated(function, self._context, self._names)
+            or isinstance(self._context.parents.get(function), ast.FunctionDef | ast.AsyncFunctionDef)
+        )
+
     def _stays_private(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
         owner = self._context.parents.get(function)
-        return _is_private_name(function.name) and (not isinstance(owner, ast.ClassDef) or has_plain_bases(owner))
+        return _is_private_name(function.name) and (
+            not isinstance(owner, ast.ClassDef) or self._uses.inherits_plainly(owner)
+        )
 
     def _has_head_comment(self, head: ast.expr) -> bool:
         if head.end_lineno is None or head.end_col_offset is None or head.end_lineno == head.lineno:
@@ -1230,6 +1256,19 @@ def _allows_autofix_owner(
     return _project_class_not_subclassed(context, project, owner.name)
 
 
+def _is_handed_to_a_validator(name: str, context: PythonFileContext) -> bool:
+    reads = (
+        *context.binding_inventory.reads.get(name, ()),
+        *(node for node in context.nodes(ast.Attribute) if node.attr == name),
+    )
+    return any(
+        isinstance(call := context.parents.get(read), ast.Call)
+        and call.func is not read
+        and context.imports.resolved_qualified_name(call.func) in _VALIDATORS
+        for read in reads
+    )
+
+
 def _only_called(name: str, context: PythonFileContext) -> bool:
     return all(
         (isinstance(call := context.parents.get(read), ast.Call) and call.func is read)
@@ -1248,8 +1287,12 @@ def _handed_to_a_plain_caller(read: ast.expr, context: PythonFileContext) -> boo
             return False
     if not isinstance(call, ast.Call):
         return False
+    if isinstance(call.func, ast.Name) and (call.func.id, slot) in _PLAIN_BUILTIN_CALLERS:
+        return RuntimeNames(context).builtin(call.func)
     name = context.imports.resolved_qualified_name(call.func)
-    return (name, slot) in _PLAIN_CALLERS and _is_the_module_import(call.func, context)
+    return ((name, slot) in _PLAIN_CALLERS or (name in _VALIDATORS and slot in {_FIRST_ARGUMENT, "func"})) and (
+        _is_the_module_import(call.func, context)
+    )
 
 
 def _is_the_module_import(function: ast.expr, context: PythonFileContext) -> bool:
@@ -1341,7 +1384,7 @@ def _abc_available(
     has_future: bool,
 ) -> bool:
     module_bindings = context.binding_inventory.bindings.get(tree, {}).get(abc_name, ())
-    if not module_bindings or not _abc_unshadowed(abc_name, function, context, tree):
+    if not module_bindings or not is_unshadowed(abc_name, function, context, tree):
         return False
     earliest_runtime_line: int | None = None
     has_type_checking_import = False
@@ -1382,30 +1425,10 @@ def _abc_import_binding(
         isinstance(owner, ast.If)
         and context.parents.get(owner) is tree
         and statement in owner.body
-        and names.qualified(owner.test) in _TYPE_CHECKING_NAMES
+        and names.qualified(owner.test) in TYPE_CHECKING_NAMES
     ):
         return "type_checking"
     return None
-
-
-def _abc_unshadowed(
-    abc_name: str,
-    function: ast.FunctionDef | ast.AsyncFunctionDef,
-    context: PythonFileContext,
-    tree: ast.Module,
-) -> bool:
-    scope: ast.AST | None = function
-    while scope is not None and scope is not tree:
-        if abc_name in context.binding_inventory.bindings.get(scope, {}) or (
-            isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.TypeAlias)
-            and any(
-                isinstance(parameter, ast.TypeVar | ast.ParamSpec | ast.TypeVarTuple) and parameter.name == abc_name
-                for parameter in scope.type_params
-            )
-        ):
-            return False
-        scope = context.parents.get(scope)
-    return True
 
 
 def _top_level_statement(node: ast.AST, context: PythonFileContext, tree: ast.Module) -> ast.stmt | None:

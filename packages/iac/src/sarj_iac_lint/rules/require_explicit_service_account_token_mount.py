@@ -62,19 +62,17 @@ class RequireExplicitServiceAccountTokenMount(Rule):
         default_level=DefaultLevel.WARNING,
         summary="Set automount_service_account_token explicitly on Kubernetes ServiceAccounts and workloads.",
         rationale=(
-            "Kubernetes mounts a ServiceAccount API token into every pod unless the pod spec or ServiceAccount opts "
-            "out. In hashicorp/kubernetes, automount_service_account_token defaults to true on both ServiceAccounts "
-            "and typed workload pod specs, so omitting it on a ServiceAccount writes automountServiceAccountToken: "
-            "true and omitting it on a typed workload writes true on the pod spec, overriding a ServiceAccount that "
-            "opted out. Setting automountServiceAccountToken explicitly in kubernetes_manifest workloads also keeps "
-            "them from silently inheriting a ServiceAccount default."
+            "Kubernetes mounts an API token by default. The pod setting takes precedence over its ServiceAccount. "
+            "The Terraform Kubernetes provider defaults automount_service_account_token to true on ServiceAccounts "
+            "and typed pod specs. An omitted setting on a typed workload can therefore override a ServiceAccount "
+            "that opted out. A pod in a kubernetes_manifest object inherits the ServiceAccount setting when omitted."
         ),
         remediation=(
-            "Set automount_service_account_token = false on ServiceAccounts and typed workload pod specs, or "
-            "automountServiceAccountToken = false in kubernetes_manifest objects. Set it to true explicitly only "
-            "on ServiceAccounts and workloads that call the Kubernetes API. Updating a ServiceAccount changes in "
-            "place; changing a Deployment, StatefulSet, or DaemonSet pod spec rolls its pods; changing a Pod, Job, "
-            "or ReplicationController replaces it; changing a CronJob applies to future runs."
+            "Set automount_service_account_token = false on ServiceAccounts and typed pod specs, or "
+            "automountServiceAccountToken = false in kubernetes_manifest objects. Use true explicitly when the "
+            "workload needs the mounted token. Review the Terraform plan and controller update strategy first. "
+            "A pod template change can trigger a rollout or replacement, fail on an immutable field, or leave "
+            "existing pods unchanged. Verify the running pods after deployment."
         ),
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
@@ -87,7 +85,7 @@ class RequireExplicitServiceAccountTokenMount(Rule):
             ),
             "Not checked: Helm chart values, YAML files, or kubernetes_manifest specs from yamldecode() or variables.",
             (
-                "Any non-null expression (false, true, or a variable) counts as explicit. Does not verify whether a "
+                "Only omissions and literal null are reported. Expressions may evaluate to null. Does not check if a "
                 "workload that sets true actually holds RBAC permissions."
             ),
             (

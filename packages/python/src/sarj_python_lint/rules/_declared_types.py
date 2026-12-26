@@ -10,7 +10,6 @@ from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint._repository_words import is_only_module, module_file
 from sarj_python_lint.rules._ast_names import unqualified_name
 from sarj_python_lint.rules._inline_proofs import replaces_attribute
-from sarj_python_lint.rules._namespace_access import names_can_be_rebound
 
 
 if TYPE_CHECKING:
@@ -213,7 +212,7 @@ class DeclaredTypes:
 
     def of(self, node: ast.expr) -> KnownType | None:
         context = self._context
-        if _rebinds_names(context):
+        if context.rebinds_names:
             return None
         return self._value(node, context)
 
@@ -287,7 +286,7 @@ class DeclaredTypes:
         module = self._module_file(alias.name)
         return module is not None and (
             module.tree is None
-            or _rebinds_names(module)
+            or module.rebinds_names
             or not _is_settled_member(module.tree, node.attr, module, absent=False)
         )
 
@@ -565,7 +564,7 @@ class DeclaredTypes:
                 return None
             case _:
                 pass
-        if written := [target for target in site.context.nodes(ast.Attribute) if _writes_own(target, name, site)]:
+        if written := own_writes(name, site):
             is_declared = any(isinstance(site.context.parents.get(target), ast.AnnAssign) for target in written)
             return self._agreed(written, site.context) if is_declared or self._is_final(site) else None
         match site.node.bases:
@@ -837,7 +836,7 @@ class DeclaredTypes:
             if (following := self._imported(alias, owner)) is None:
                 return found
             if following.tree is None or (
-                self._refuses_rebinding and ("__getattr__" in following.source or _rebinds_names(following))
+                self._refuses_rebinding and ("__getattr__" in following.source or following.rebinds_names)
             ):
                 return None
             found = self._found(alias.name, following.tree, following)
@@ -938,10 +937,6 @@ def _is_settled_member(scope: ast.AST, name: str, context: PythonFileContext, *,
             return False
 
 
-def _rebinds_names(context: PythonFileContext) -> bool:
-    return context.dynamic_namespace and names_can_be_rebound(context.nodes(ast.AST), context.imports, context.parents)
-
-
 def _literals(parts: Sequence[ast.expr]) -> KnownType | None:
     values = [part.value for part in parts if isinstance(part, ast.Constant)]
     literals = [KnownType(_LITERAL, (KnownType(repr(value)),)) for value in values if value is not None]
@@ -981,6 +976,10 @@ def _is_enum_member(site: ClassSite, name: str) -> bool:
             for item in site.node.body
         )
     )
+
+
+def own_writes(name: str, site: ClassSite) -> list[ast.Attribute]:
+    return [target for target in site.context.nodes(ast.Attribute) if _writes_own(target, name, site)]
 
 
 def _writes_own(target: ast.Attribute, name: str, site: ClassSite) -> bool:

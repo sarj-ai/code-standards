@@ -715,6 +715,11 @@ class NominalProjectFacts:
             return False
         return any(distribution.root == target for distribution in self._accessible_distributions(owner, root))
 
+    def proves_unlinked(self, left: Path, right: Path, first_party: FirstPartyFacts, project: ProjectIndexSet) -> bool:
+        return self.proves_unrelated(left, right, first_party, project) and self.proves_unrelated(
+            right, left, first_party, project
+        )
+
     def proves_unrelated(
         self, path: Path, source: Path, first_party: FirstPartyFacts, project: ProjectIndexSet
     ) -> bool:

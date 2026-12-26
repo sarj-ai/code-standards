@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "cliSha256": "b456182f70feced84c0bb99c973ce30732704221d4fc336c296457166a02cd18",
+  "cliSha256": "cb85b08a37cb6970cf9d6d9502a81dcf7338c9c861dac2540c06039d07a5ead1",
   "formatterVersions": {
     "prettier": "3.10.3",
     "prettierPluginSh": "0.20.2",
@@ -1385,6 +1385,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The caller owns placement through a typed input"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-ignored-cloud-run-revision": {
+      "sourceSha256": "5c0446cee5321a86264ffd8b4399849cf0beb11e5a413c2be5ada04efde03204",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    containers {\n      image = var.image\n    }\n  }\n\n  lifecycle {\n    ignore_changes = [\n      template[0].containers[0].image,\n      traffic,\n    ]\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "generated-revision",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Let Cloud Run name revisions while ignoring deploy-owned image and traffic fields"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    containers {\n      image = var.image\n    }\n  }\n\n  lifecycle {\n    ignore_changes = [\n      template[0].containers[0].image,\n      template[0].revision,\n      traffic,\n    ]\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "ignored-revision",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Ignoring template[0].revision reuses the previous revision name on template changes"
         }
       ],
       "optionsSchemaSource": null
@@ -3891,7 +3927,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-computed-pod-template-annotations": {
-      "sourceSha256": "291af6fce04b22d7589cb96a48d9af3ef326d5a32ff1213e4636cb87a0dd9445",
+      "sourceSha256": "3355ae0b87797c6eade784fa50f533f35a0de21288fc600455a992991f119e97",
       "examples": [
         {
           "expectedCount": 0,
@@ -3906,7 +3942,7 @@
           "id": "annotations-computed",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "computed_fields covers the pod-template annotations"
+          "title": "computed_fields covers the pod-template annotations and provider defaults"
         },
         {
           "expectedCount": 1,
@@ -3922,6 +3958,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A Deployment manifest sets pod-template annotations without computed_fields"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_manifest\" \"app\" {\n  manifest = {\n    apiVersion = \"apps/v1\"\n    kind       = \"Deployment\"\n    metadata   = { name = \"app\", namespace = \"app\" }\n    spec = {\n      template = {\n        metadata = { labels = { app = \"app\" }, annotations = { \"checksum/config\" = \"abc\" } }\n      }\n    }\n  }\n  computed_fields = [\"metadata\", \"spec.template.metadata.annotations\"]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "defaults-covered-by-prefix",
+          "outcome": "accept",
+          "scenarioId": "provider-defaults",
+          "title": "computed_fields covers the provider defaults through the metadata prefix"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_manifest\" \"app\" {\n  manifest = {\n    apiVersion = \"apps/v1\"\n    kind       = \"Deployment\"\n    metadata   = { name = \"app\", namespace = \"app\" }\n    spec = {\n      template = {\n        metadata = { labels = { app = \"app\" }, annotations = { \"checksum/config\" = \"abc\" } }\n      }\n    }\n  }\n  computed_fields = [\"spec.template.metadata.annotations\"]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "defaults-dropped",
+          "outcome": "reject",
+          "scenarioId": "provider-defaults",
+          "title": "computed_fields covers pod-template annotations but drops the provider defaults"
         }
       ],
       "optionsSchemaSource": null
@@ -3963,7 +4029,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-explicit-service-account-token-mount": {
-      "sourceSha256": "5759d929ef050726e0332d3468601094cbabdd88c3b14f5af4ff6b65b2cdb442",
+      "sourceSha256": "353c8c1e549f6a2b5ae3cc0e7cc58dbb39d76f927e64169f86474a3cf5682d13",
       "examples": [
         {
           "expectedCount": 0,
@@ -5662,6 +5728,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "A loop returns at the first failure"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-async-tail-recursion": {
+      "sourceSha256": "7b3cf9f76ee43c9f0d219dff2c4a5c85c24d92e9cfed5019494f9d59b9ce9bef",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "list-all.ts",
+              "source": "interface Page {\n  items: readonly string[];\n  next: string | null;\n}\n\nexport async function listAll(\n  load: (cursor: string | null) => Promise<Page>,\n  cursor: string | null = null,\n): Promise<string[]> {\n  const page = await load(cursor);\n  if (page.next === null) return [...page.items];\n  return [...page.items, ...(await listAll(load, page.next))];\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "list-all.ts",
+          "id": "calls-itself-for-the-next-page",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Each page is read by another call"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "list-all.ts",
+              "source": "interface Page {\n  items: readonly string[];\n  next: string | null;\n}\n\nexport async function listAll(\n  load: (cursor: string | null) => Promise<Page>,\n): Promise<string[]> {\n  const items: string[] = [];\n  let cursor: string | null = null;\n  do {\n    const page: Page = await load(cursor);\n    items.push(...page.items);\n    cursor = page.next;\n  } while (cursor !== null);\n  return items;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "list-all.ts",
+          "id": "loops-over-the-pages",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A loop keeps the cursor to itself"
         }
       ],
       "optionsSchemaSource": null
@@ -19502,7 +19604,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-zod-email-field": {
-      "sourceSha256": "7facd3d3d635fb6b008f375286324ba8690f62aae6dcc6ff6e60c1964c5302bd",
+      "sourceSha256": "5353245f83d9fb727d251f768746467e1ea1cc243e65d5316ff16de731763391",
       "examples": [
         {
           "expectedCount": 0,
@@ -22805,7 +22907,7 @@
       "optionsSchemaSource": null
     },
     "python:inline-single-use-local": {
-      "sourceSha256": "fb13759a710adbf1fe33ff0d94901078579cdb00b3530afee9cd754b0430f964",
+      "sourceSha256": "52581f33cb1ae3075060e11ec9ff9ad5d2985ed5da0db3fb90e7b318de2c4938",
       "examples": [
         {
           "expectedCount": 0,
@@ -25972,7 +26074,7 @@
       "optionsSchemaSource": null
     },
     "python:no-duplicate-record-class": {
-      "sourceSha256": "b7e002c344d67e0ce708a40c200c79ce7f6a13b5471f4e289672f4a1eaa22894",
+      "sourceSha256": "ec16cedd0bb743c47e572e22d70f57f0f512b2c90be4edd294e5a5da5b3aa882",
       "examples": [
         {
           "expectedCount": 1,
@@ -32053,7 +32155,7 @@
       "optionsSchemaSource": null
     },
     "python:no-restated-closed-domain-description": {
-      "sourceSha256": "6a810a67a6a3f03b98a34442e4b8f26fe6d832f0a4c2e1eb01c0182d98443937",
+      "sourceSha256": "6fd1fb46d333f696377857186474dd646a5e3bc67179e3c6198ec60e31ed5b6e",
       "examples": [
         {
           "expectedCount": 0,
@@ -34416,8 +34518,23 @@
       "optionsSchemaSource": null
     },
     "python:no-vague-suppression-description": {
-      "sourceSha256": "8d58484bb568ecf28ee4e862264468cff02c0ebc7e5d7293760c403a3c55739a",
+      "sourceSha256": "bc9f2e9255f6dd6d75b8af7d0befde14e62763e78bdd1526fb9549950dfc7e51",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/widgets.py",
+              "source": "show(widget_id)  # pyright: ignore[reportArgumentType] -- the route pattern guarantees an ID; the stub types it as optional\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/widgets.py",
+          "id": "checker-mistake-reason",
+          "outcome": "accept",
+          "scenarioId": "edit-story",
+          "title": "Say what the checker gets wrong"
+        },
         {
           "expectedCount": 0,
           "files": [
@@ -34432,6 +34549,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Concrete runtime mismatch explains the suppression"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/widgets.py",
+              "source": "show(widget_id)  # pyright: ignore[reportArgumentType] -- keeps the existing value during this tooling upgrade\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/widgets.py",
+          "id": "edit-story-reason",
+          "outcome": "reject",
+          "scenarioId": "edit-story",
+          "title": "The upgrade that added the comment does not explain the type error"
         },
         {
           "expectedCount": 0,
@@ -35585,6 +35717,47 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Request API key uses ordinary equality"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-contextlib-closing": {
+      "sourceSha256": "e058d8a16330bf4d1ec5fbb777c0aece9121c879cb1e8a647198e11fc56daf6c",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "from collections.abc import AsyncGenerator\n\n\nasync def play(frames_of: AsyncGenerator[bytes], out: list[bytes]) -> None:\n    frames = trimmed(frames_of)\n    try:\n        async for frame in frames:\n            out.append(frame)\n    finally:\n        await frames.aclose()\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/speech.py",
+              "source": "from collections.abc import AsyncGenerator\nfrom contextlib import aclosing\n\n\nasync def play(frames_of: AsyncGenerator[bytes], out: list[bytes]) -> None:\n    async with aclosing(trimmed(frames_of)) as frames:\n        async for frame in frames:\n            out.append(frame)\n"
+            }
+          ],
+          "focusPath": "app/speech.py",
+          "id": "closed-in-finally",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An async generator closed by hand"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/speech.py",
+              "source": "def read(primary: Host, standby: Host) -> bytes:\n    connection = connect(primary)\n    try:\n        if not connection.ready:\n            connection.close()\n            connection = connect(standby)\n        return connection.read()\n    finally:\n        connection.close()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/speech.py",
+          "id": "name-is-bound-again",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The block replaces the connection, so the finally closes another object"
         }
       ],
       "optionsSchemaSource": null
@@ -39702,7 +39875,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-read-only-container-parameter": {
-      "sourceSha256": "3e4506f38a39053f1d5dd70fc693f82ac8684dc847476be068fbc48639ac5329",
+      "sourceSha256": "e0c56e8cbb3cb50631670011fc57281b8b501594aba46264a58c623a6decfc54",
       "examples": [
         {
           "expectedCount": 0,
@@ -40499,7 +40672,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-single-parametrize-contract": {
-      "sourceSha256": "6380d6611069e4908cad4ca9fb3d5f8e1b73abb1a9cb81c0f4b58554f9dc3382",
+      "sourceSha256": "c961634b952ff225863ab152d44126ee45549ccba21fce0744872b02b18b037b",
       "examples": [
         {
           "expectedCount": 0,
@@ -48862,10 +49035,11 @@
       "observe": "code-standards observe [-h] [--rule SELECTED_RULES ...] [--test-value] [--pytest-coverage PYTEST_COVERAGE] [--coverage-source COVERAGE_SOURCE] [--coverage-source-text COVERAGE_SOURCE_TEXT] [--pytest-root PYTEST_ROOT] [--base BASE] [--format OUTPUT_FORMAT] [--output OUTPUT] [--trust-repository-code] [--max-annotations-per-level MAX_ANNOTATIONS_PER_LEVEL] [FILES ...]\n",
       "fix": "code-standards fix [-h] [--staged] [FILES ...]\n",
       "update": "code-standards update [-h] [--check] [--offline] [--to VERSION] [--no-install] [--preserve-baselines]\n",
-      "baseline": "code-standards baseline [-h] {init,update,fix,show}\n",
+      "baseline": "code-standards baseline [-h] {init,update,fix,repository,show}\n",
       "baseline/init": "code-standards baseline init [-h] [--jobs JOBS] [--output OUTPUT] [--trust-repository-code] [FILES ...]\n",
       "baseline/update": "code-standards baseline update [-h] [--jobs JOBS] [--output OUTPUT] [--budget BUDGET] [--trust-repository-code] [--rule BASELINE_RULES ...] [FILES ...]\n",
       "baseline/fix": "code-standards baseline fix [-h] --rule RULE FILES ...\n",
+      "baseline/repository": "code-standards baseline repository [-h]\n",
       "baseline/show": "code-standards baseline show [-h] [--rule RULES ...] [--format OUTPUT_FORMAT] [PATHS ...]\n",
       "ratchet": "code-standards ratchet [-h] {init,check,status,update}\n",
       "ratchet/init": "code-standards ratchet init [-h] [--baseline BASELINE] [--package PACKAGE ...] [--exclude-subtree EXCLUDE_SUBTREE ...]\n",

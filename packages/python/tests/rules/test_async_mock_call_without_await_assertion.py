@@ -1,5 +1,6 @@
 import ast
 import asyncio
+from contextlib import closing
 from pathlib import Path
 from textwrap import dedent
 from typing import TYPE_CHECKING
@@ -249,30 +250,28 @@ def test_cli_blocks_uncovered_calls_and_supports_scheduling_exceptions(
     assert not output.err
 
 
+async def _send(item: str) -> None:
+    raise NotImplementedError(item)
+
+
 def test_call_assertion_does_not_prove_an_await() -> None:
-    send = AsyncMock()
-    pending: Coroutine[object, object, object] = send("item")  # pyright: ignore[reportAny] — AsyncMock's stub returns Any
-    try:
+    send = AsyncMock(spec_set=_send)
+    with closing(send("item")):  # pyright: ignore[reportAny] — AsyncMock's stub returns Any
         send.assert_called_once_with(
             "item"
         )  # sarj-noqa: SARJ456 — reproduction proves call assertions accept dropped coroutines
         with pytest.raises(AssertionError, match="Awaited 0 times"):
             send.assert_awaited_once_with("item")
-    finally:
-        pending.close()
 
 
 def test_await_assertion_does_not_replace_call_count_coverage() -> None:
-    send = AsyncMock()
+    send = AsyncMock(spec_set=_send)
     completed: Coroutine[object, object, object] = send("item")  # pyright: ignore[reportAny] — AsyncMock's stub returns Any
     asyncio.run(completed)
-    pending: Coroutine[object, object, object] = send("extra")  # pyright: ignore[reportAny] — AsyncMock's stub returns Any
-    try:
+    with closing(send("extra")):  # pyright: ignore[reportAny] — AsyncMock's stub returns Any
         send.assert_awaited_once_with("item")
         with pytest.raises(AssertionError, match="Called 2 times"):
             send.assert_called_once_with("item")
-    finally:
-        pending.close()
 
 
 @pytest.mark.parametrize(
@@ -391,9 +390,8 @@ def test_numeric_call_state_preserves_async_child_provenance_and_suppression() -
 
 
 def test_unawaited_call_satisfies_numeric_call_assertion_and_nonpositive_await_check() -> None:
-    send = AsyncMock()
-    pending: Coroutine[object, object, object] = send("item")  # pyright: ignore[reportAny] -- runtime AsyncMock reproduction
-    try:
+    send = AsyncMock(spec_set=_send)
+    with closing(send("item")):  # pyright: ignore[reportAny] -- runtime AsyncMock reproduction
         assert send.call_count == 1  # sarj-noqa: SARJ456 -- demonstrate a dropped coroutine
         assert send.await_count >= 0
         assert send.await_count == 0
@@ -401,8 +399,6 @@ def test_unawaited_call_satisfies_numeric_call_assertion_and_nonpositive_await_c
         assert send.await_args_list is not None
         assert len(send.await_args_list) >= 0
         assert send.await_count >= 0.0
-    finally:
-        pending.close()
 
 
 @pytest.mark.parametrize(

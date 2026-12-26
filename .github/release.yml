@@ -1,0 +1,5 @@
+# Read by GitHub when it writes release notes. This bot only opens release stamps.
+changelog:
+  exclude:
+    authors:
+      - sarj-standards-rollout[bot]

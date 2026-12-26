@@ -342,7 +342,7 @@ function mayKeepState(node: Node, source: SourceCode): boolean {
   return node.property.type !== "Identifier" && node.property.type !== "PrivateIdentifier" || !LOG_RECEIVER.test(node.property.name);
 }
 
-function statementsOf(node: Node): readonly Node[] {
+export function statementsOf(node: Node): readonly Node[] {
   if (node.type === "BlockStatement") return node.body;
   return node.type === "SwitchCase" ? node.consequent : [];
 }

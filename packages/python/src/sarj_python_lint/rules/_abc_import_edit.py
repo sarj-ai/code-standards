@@ -18,6 +18,7 @@ if TYPE_CHECKING:
 _ABC_MODULE: Final = "collections.abc"
 _TYPING_MODULE: Final = "typing"
 _SOURCES: Final = frozenset({_ABC_MODULE, _TYPING_MODULE, "typing_extensions"})
+_CONTEXTLIB_MODULE: Final = "contextlib"
 _FUTURE_MODULE: Final = "__future__"
 _BLANK_LINES_BEFORE_A_DEFINITION: Final = 2
 
@@ -28,6 +29,10 @@ def missing_abc_import(symbol: str, context: PythonFileContext, *, before_line: 
 
 def missing_typing_import(symbol: str, context: PythonFileContext, *, before_line: int) -> TextEdit | None:
     return _missing_import(_TYPING_MODULE, symbol, context, before_line=before_line)
+
+
+def missing_contextlib_import(symbol: str, context: PythonFileContext, *, before_line: int) -> TextEdit | None:
+    return _missing_import(_CONTEXTLIB_MODULE, symbol, context, before_line=before_line)
 
 
 def missing_from_import(module: str, symbol: str, context: PythonFileContext, *, before_line: int) -> TextEdit | None:

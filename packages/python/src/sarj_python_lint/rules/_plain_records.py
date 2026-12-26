@@ -76,14 +76,21 @@ class PlainRecords:
         self._types = DeclaredTypes(context)
         self._visited: dict[str, bool] = {}
 
+    @property
+    def types(self) -> DeclaredTypes:
+        return self._types
+
+    def is_data(self, value: ast.expr) -> bool:
+        known = self._types.of(value)
+        self._visited.clear()
+        return known is not None and self._covers(known)
+
     def holds(self, value: ast.expr) -> bool:
         call = value.value if isinstance(value, ast.Await) else value
         if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and not self.has_fixed_method(call.func):
             return False
         self._types.start_reading()
-        known = self._types.of(value)
-        self._visited.clear()
-        return known is not None and self._covers(known)
+        return self.is_data(value)
 
     def stays_the_same(self, value: ast.expr, before: Sequence[ast.expr]) -> bool:
         lookups = [node for node in before if isinstance(node, ast.Attribute)]

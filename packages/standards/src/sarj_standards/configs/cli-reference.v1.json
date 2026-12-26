@@ -1136,6 +1136,30 @@
         },
         {
           "commands": [],
+          "name": "repository",
+          "options": [
+            {
+              "choices": [],
+              "kind": "option",
+              "metavar": null,
+              "names": [
+                "-h",
+                "--help"
+              ],
+              "repeatable": false,
+              "required": false,
+              "summary": "Show this message and exit."
+            }
+          ],
+          "path": [
+            "baseline",
+            "repository"
+          ],
+          "summary": "match .repo-standards/baseline.json to the staged manifest and drop resolved findings; accepts no new one",
+          "usage": "code-standards baseline repository [-h]"
+        },
+        {
+          "commands": [],
           "name": "show",
           "options": [
             {
@@ -1214,7 +1238,7 @@
         "baseline"
       ],
       "summary": "grandfather today's findings so only new ones fail",
-      "usage": "code-standards baseline [-h] {init,update,fix,show}"
+      "usage": "code-standards baseline [-h] {init,update,fix,repository,show}"
     },
     {
       "commands": [
@@ -3578,6 +3602,6 @@
   },
   "program": "code-standards",
   "schemaVersion": 1,
-  "summary": "Adopt, check, fix, diagnose, and update sarj-ai standards (v9.939.0).",
-  "version": "9.939.0"
+  "summary": "Adopt, check, fix, diagnose, and update sarj-ai standards (v9.947.0).",
+  "version": "9.947.0"
 }

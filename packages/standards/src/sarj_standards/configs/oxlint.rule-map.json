@@ -12269,7 +12269,8 @@
           "expect",
           "expectTypeOf",
           "assert",
-          "assertType"
+          "assertType",
+          "fc.assert"
         ],
         "additionalTestBlockFunctions": []
       }

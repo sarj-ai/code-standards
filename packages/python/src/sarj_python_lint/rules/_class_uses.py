@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Final, final
 from sarj_python_lint._repository_words import files_with_any_word
 from sarj_python_lint._source import read_python_source
 from sarj_python_lint.rules._ast_index import nodes, parent_map, walk as walk_ast
+from sarj_python_lint.rules._declared_types import DeclaredTypes
 
 
 if TYPE_CHECKING:
@@ -18,6 +19,24 @@ _PYTHON_SUFFIXES: Final = frozenset({".py", ".pyi"})
 _NOTEBOOK_SUFFIX: Final = ".ipynb"
 _CLASS_CHECKS: Final = frozenset({"isinstance", "issubclass", "cast"})
 _PLAIN_BASES: Final = frozenset({"object", "ABC", "Protocol", "Generic"})
+_KNOWN_BASES: Final = frozenset(
+    {"abc.ABC", "pydantic.BaseModel", "typing.Generic", "typing.Protocol", "typing_extensions.Protocol"}
+)
+_MODEL_PREFIX: Final = "model_"
+_DATACLASS: Final = "dataclasses.dataclass"
+_BASE_DECORATORS: Final = frozenset(
+    {
+        _DATACLASS,
+        "typing.final",
+        "typing.runtime_checkable",
+        "typing_extensions.final",
+        "typing_extensions.runtime_checkable",
+    }
+)
+_READS_METHODS: Final = re.compile(
+    r"__(?:annotate|annotations|init_subclass|getattribute)__|\bget_(?:type_hints|annotations)\b|\bsignature\b"
+)
+_MOST_BASES: Final = 8
 _NAMESPACE_READERS: Final = frozenset({"vars", "dir", "getmembers", "__dict__"})
 _PLAIN_HEADS: Final = frozenset(
     {
@@ -49,12 +68,13 @@ class ClassUses:
         self._context = context
         self._methods = methods
         self._trees: dict[str, Sequence[ast.Module] | None] = {}
+        self._types = DeclaredTypes(context)
 
     def only_calls(self, owner: ast.ClassDef, method: str) -> bool:
         tree = self._context.tree
         if (
             tree is None
-            or not _is_plain(owner, method)
+            or not self._is_plain(owner, method)
             or (sources := self._sources) is None
             or (method != _CONSTRUCTOR and any(map(_value_use(method).search, (self._context.source, *sources))))
         ):
@@ -63,6 +83,39 @@ class ClassUses:
             self._trees[owner.name] = _parsed([text for text in sources if owner.name in text])
         trees = self._trees[owner.name]
         return trees is not None and not any(_escapes(other, owner.name) for other in (tree, *trees))
+
+    def inherits_plainly(self, owner: ast.ClassDef) -> bool:
+        return self._has_known_bases(owner, self._context, 0)
+
+    def _is_plain(self, owner: ast.ClassDef, method: str) -> bool:
+        if method.startswith("__") and method != _CONSTRUCTOR:
+            return False
+        if method == _CONSTRUCTOR or method.startswith(_MODEL_PREFIX):
+            return not owner.decorator_list and has_plain_bases(owner)
+        return all(
+            self._decorator(item, self._context) == _DATACLASS for item in owner.decorator_list
+        ) and self.inherits_plainly(owner)
+
+    def _has_known_bases(self, owner: ast.ClassDef, context: PythonFileContext, depth: int) -> bool:
+        return not owner.keywords and all(
+            _is_plain_base(base)
+            or self._types.origin(base.value if isinstance(base, ast.Subscript) else base, context) in _KNOWN_BASES
+            or (depth < _MOST_BASES and self._is_known_base(base, context, depth))
+            for base in owner.bases
+        )
+
+    def _is_known_base(self, base: ast.expr, context: PythonFileContext, depth: int) -> bool:
+        if (site := self._types.bare_class(base, context)) is None or (tree := site.context.tree) is None:
+            return False
+        return (
+            all(self._decorator(item, site.context) in _BASE_DECORATORS for item in site.node.decorator_list)
+            and _READS_METHODS.search(site.context.source) is None
+            and not any(map(_reads_a_namespace, nodes(tree, ast.Name, ast.Attribute, ast.Call)))
+            and self._has_known_bases(site.node, site.context, depth + 1)
+        )
+
+    def _decorator(self, decorator: ast.expr, context: PythonFileContext) -> str | None:
+        return self._types.origin(decorator.func if isinstance(decorator, ast.Call) else decorator, context)
 
     @cached_property
     def _sources(self) -> Sequence[str] | None:
@@ -77,17 +130,13 @@ class ClassUses:
         return sorted(words)
 
 
-def _is_plain(owner: ast.ClassDef, method: str) -> bool:
-    is_special = method.startswith("__") and method != _CONSTRUCTOR
-    return not is_special and not owner.decorator_list and has_plain_bases(owner)
-
-
 def has_plain_bases(owner: ast.ClassDef) -> bool:
-    return not owner.keywords and all(
-        isinstance(name := base.value if isinstance(base, ast.Subscript) else base, ast.Name)
-        and name.id in _PLAIN_BASES
-        for base in owner.bases
-    )
+    return not owner.keywords and all(map(_is_plain_base, owner.bases))
+
+
+def _is_plain_base(base: ast.expr) -> bool:
+    name = base.value if isinstance(base, ast.Subscript) else base
+    return isinstance(name, ast.Name) and name.id in _PLAIN_BASES
 
 
 def sources_naming(words: Sequence[str], context: PythonFileContext) -> Sequence[str] | None:

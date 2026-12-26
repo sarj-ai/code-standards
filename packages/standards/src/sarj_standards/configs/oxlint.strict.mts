@@ -1207,6 +1207,7 @@ const RULES = {
   "@sarj/no-lost-error-cause": "warn",
   "@sarj/no-independent-await-in-loop": "warn",
   "@sarj/no-async-reduce": "warn",
+  "@sarj/no-async-tail-recursion": "warn",
   "@sarj/no-unreleased-object-url-state": "error",
   "@sarj/no-mirroring-query-data-in-state": "error",
   "@sarj/no-raw-history-search-manipulation": "warn",
@@ -1501,7 +1502,7 @@ const RULES = {
 
 // Vitest rules: on in tests when Vitest is a test framework, off in Bun and Playwright tests.
 const VITEST_RULES = {
-  "vitest/expect-expect": ["warn", {"assertFunctionNames": ["expect", "expectTypeOf", "assert", "assertType"], "additionalTestBlockFunctions": []}],
+  "vitest/expect-expect": ["warn", {"assertFunctionNames": ["expect", "expectTypeOf", "assert", "assertType", "fc.assert"], "additionalTestBlockFunctions": []}],
   "vitest/no-focused-tests": "error",
   "vitest/prefer-called-once": "error",
   "vitest/prefer-expect-resolves": "error",
@@ -1517,7 +1518,7 @@ const VITEST_RULES = {
   "vitest/valid-describe-callback": "error",
   "vitest/valid-title": "error",
   "vitest/no-disabled-tests": "error",
-  "vitest/no-conditional-expect": "warn",
+  "vitest/no-conditional-expect": "error",
   // Upstream inventory review, December 2026. stage2-rule-additions.json lists the declined rules.
   "vitest/consistent-vitest-vi": "error",
   "vitest/max-nested-describe": "error",
@@ -1531,13 +1532,13 @@ const VITEST_RULES = {
   "vitest/no-test-prefixes": "error",
   "vitest/no-test-return-statement": "error",
   "vitest/no-unneeded-async-expect-function": "error",
-  "vitest/prefer-called-exactly-once-with": "warn",
-  "vitest/prefer-called-with": "warn",
+  "vitest/prefer-called-exactly-once-with": "error",
+  "vitest/prefer-called-with": "error",
   "vitest/prefer-each": "error",
   "vitest/prefer-equality-matcher": "error",
   "vitest/prefer-expect-type-of": "error",
-  "vitest/prefer-hooks-in-order": "warn",
-  "vitest/prefer-hooks-on-top": "warn",
+  "vitest/prefer-hooks-in-order": "error",
+  "vitest/prefer-hooks-on-top": "error",
   "vitest/prefer-importing-vitest-globals": "error",
   "vitest/prefer-snapshot-hint": "error",
   "vitest/prefer-to-be-object": "error",

@@ -377,7 +377,7 @@ def test_initial_import_rejects_failed_scope_and_preserves_findings(
         assert root == imported.root
         assert staged
         assert paths is not None
-        return baseline.UnavailableChangedLines()
+        return baseline.UnavailableChangedLines("git diff failed")
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- inject a transient diff failure after the real source context validated, while retaining real native analyzer findings.
         baseline, "changed_line_scope", failed_comparison

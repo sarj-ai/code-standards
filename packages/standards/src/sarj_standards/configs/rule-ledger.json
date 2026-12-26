@@ -293,6 +293,7 @@
       "prefer-configured-cloud-scope",
       "prefer-connection-execute",
       "prefer-constant-time-secret-compare",
+      "prefer-contextlib-closing",
       "prefer-contextvar-token-with",
       "prefer-coordinated-state-owner",
       "prefer-dataclass-slots",
@@ -503,6 +504,7 @@
       "no-environment-conditional",
       "no-escaped-json",
       "no-hardcoded-deployment-location",
+      "no-ignored-cloud-run-revision",
       "no-ignored-declared-attribute",
       "no-ignored-rendered-file",
       "no-increase-over-log-metric",
@@ -590,6 +592,7 @@
       "no-ambient-locale-format",
       "no-arbitrary-tailwind-values",
       "no-async-reduce",
+      "no-async-tail-recursion",
       "no-bare-return-from-test-catch",
       "no-barrel-icon-import",
       "no-bespoke-api-case-conversion",
@@ -1339,7 +1342,8 @@
       "SARJ815",
       "SARJ816",
       "SARJ817",
-      "SARJ818"
+      "SARJ818",
+      "SARJ819"
     ],
     "sql": [
       "SARJ101",
@@ -1468,6 +1472,7 @@
       "SARJ283",
       "SARJ284",
       "SARJ285",
+      "SARJ286",
       "SARJ288"
     ],
     "text": [

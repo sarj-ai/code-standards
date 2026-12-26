@@ -147,6 +147,14 @@
       "outcome": "Retain SARJ219 at ERROR under the explicit deployment-input policy. Resolve complete-module aliases and structured templates in native HCL and Terraform JSON, with curated placement, networking, DNS and deployment-identifier contexts. Preserve explicit composition roots, tfvars, backend restrictions, provider/protocol constants, module sources, examples and schema data; require intentional documented reusable defaults. Prefer existing resources, discovery or inputs over duplicate variables or constant-local evasion. No literal-to-binding autofix establishes equivalence for every supported input; unknown provider contexts and functions remain documented limits."
     },
     {
+      "task": "rule-audit/iac/no-ignored-cloud-run-revision",
+      "family": "iac",
+      "ruleId": "no-ignored-cloud-run-revision",
+      "state": "pending",
+      "evidence": "Seeded from two prior consumer apply failures where ignoring template[0].revision caused Cloud Run to reject template updates with 409 AlreadyExists; SARJ286 reports all 4 pre-fix resources across both historical revisions and 0 after their fixes. Across 789 Terraform files in three consumer heads, SARJ286 reports 4 resources (1, 0, and 3), all inspected (isolated corpus scan: 6.4s warm across 789 files, 0 errors): 3 are unintentional leftovers beside auto-named deployers and 1 is a documented exception beside an explicit --revision-suffix deployer that acknowledges the 409 tradeoff. Labeled positives cover bracket, legacy dotted, string-key, multiline, override, and Terraform JSON forms; labeled near misses cover other ignored template fields, ignore_changes = all, whole template and template[0] entries, revision prefix and child paths, labels named revision, string or non-zero indexes, commented entries, heredocs, Cloud Run v2 jobs, Cloud Run v1 services, data sources, tfvars, invalid JSON entries, and malformed HCL.",
+      "outcome": "Introduce SARJ286 at WARNING without autofix: removing template[0].revision changes plan behavior after external deployments and requires reviewing delivery workflows before promoting to error."
+    },
+    {
       "task": "rule-audit/iac/no-ignored-declared-attribute",
       "family": "iac",
       "ruleId": "no-ignored-declared-attribute",
@@ -515,8 +523,8 @@
       "family": "iac",
       "ruleId": "require-explicit-service-account-token-mount",
       "state": "pending",
-      "evidence": "Run on every Terraform file of three consumer heads (789 files): SARJ288 reports 21 resources (16, 5 and 0), with 0 false positives. Every reported ServiceAccount (11) and typed workload (6) omits automount_service_account_token, which causes hashicorp/kubernetes (schema Default: true in resource_kubernetes_service_account_v1.go and schema_pod_spec.go) to write automountServiceAccountToken: true to the cluster, including a StatefulSet that silently overrode its own ServiceAccount's false setting. Every reported kubernetes_manifest workload (4) omits automountServiceAccountToken on its pod spec. All resources that already set false or true explicitly are accepted. Labeled near misses: false, true, variable and local values, data sources, non-Kubernetes API groups, dynamic manifests (yamldecode, merge with variables, empty or cyclic merge), missing inner pod spec, other kinds, and malformed source (accepted); omitted, null, parenthesized null, commented, and wrong-location attributes across HCL and Terraform JSON (reported).",
-      "outcome": "Introduce at WARNING without autofix: only the owner knows whether a workload calls the Kubernetes API (true) or should opt out (false), and changing a workload pod spec rolls or replaces pods depending on kind. Evaluate error promotion after consumers are clean."
+      "evidence": "Before cleanup, SARJ288 reported 21 resources across 789 Terraform files in three consumers (16, 5 and 0), with 0 false positives. Eleven ServiceAccounts and six typed workloads omitted automount_service_account_token. The provider defaults the field to true in resource_kubernetes_service_account_v1.go and schema_pod_spec.go. Four kubernetes_manifest workloads omitted automountServiceAccountToken on the pod spec. After cleanup, 11 omissions remain across 790 Terraform files (6, 5 and 0), all verified. Explicit true and false pass. Labeled near misses: false, true, variable and local values, data sources, non-Kubernetes API groups, dynamic manifests (yamldecode, merge with variables, empty or cyclic merge), missing inner pod spec, other kinds, and malformed source (accepted); omitted, null, parenthesized null, commented, and wrong-location attributes across HCL and Terraform JSON (reported).",
+      "outcome": "Introduce at WARNING without autofix: only the owner knows whether a workload calls the Kubernetes API (true) or should opt out (false), and changing a workload pod spec can roll or replace pods. Evaluate error promotion after consumers are clean."
     },
     {
       "task": "rule-audit/iac/require-helm-chart-version",
@@ -2790,6 +2798,14 @@
       "outcome": "Promote SARJ011 to error without expanding detection or adding an autofix. Preserve the calibrated provenance, alias, sentinel, generated/test, and ambiguity exclusions. For opaque credentials, compare consistently encoded UTF-8 bytes with hmac.compare_digest; passwords still require the password-hashing verification API. Exact reasoned suppressions remain available for deliberate compatibility boundaries."
     },
     {
+      "task": "rule-audit/python/prefer-contextlib-closing",
+      "family": "python",
+      "ruleId": "prefer-contextlib-closing",
+      "state": "pending",
+      "evidence": "Run on three consumer repositories (branches of 2026-12-26) and this repository: 122 consumer findings (108, 12 and 2; 19 in production code, 103 in tests) and 3 here, fixed. All 125 are an assignment directly before a try whose finally only closes that name. The autofix changed 108 consumer findings; Ruff's strict preset gives the same counts before and after it. Async generators that yield inside the block stay silent because ASYNC119 rejects the rewrite.",
+      "outcome": "Introduce at WARNING with a safe autofix. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/prefer-contextvar-token-with",
       "family": "python",
       "ruleId": "prefer-contextvar-token-with",
@@ -4666,6 +4682,14 @@
       "state": "pending",
       "evidence": "Three product repositories hold 23 findings, all read: each chains promises where a loop with await says the same, and none is a false alarm. One open source project holds seven more, also read and correct. A second attack removed catch calls on values that are no promises; a callback that reads its accumulator as a plain value was excluded from the start because Node.js streams await it.",
       "outcome": "Introduce at WARNING without a fixer, because the loop needs an early exit that only the author can place. Promotion to error follows once the consumers are clean. Callbacks from other modules and an accumulator renamed before it is awaited remain known false negatives."
+    },
+    {
+      "task": "rule-audit/typescript/no-async-tail-recursion",
+      "family": "typescript",
+      "ruleId": "no-async-tail-recursion",
+      "state": "pending",
+      "evidence": "Three product repositories hold 36 findings, all read: each function pages, polls, retries or walks a list by calling itself, and a loop with await says the same. Their six functions that walk trees or fall back once stay unreported. A sample from 14 open source projects showed single fallbacks, so calls that pass a flag, or a constant beside unchanged arguments, are now read as one extra run.",
+      "outcome": "Introduce at WARNING without a fixer, because the loop needs local variables that only the author can name. Promotion to error follows once the consumers are clean. A single rerun that no flag or constant marks remains a known false positive; turns started from timers, callbacks or a second function remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/no-bare-return-from-test-catch",
