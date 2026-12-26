@@ -7650,6 +7650,42 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"max\": {\n      \"description\": \"Maximum number of statements allowed in one try body.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-filler-toast": {
+      "sourceSha256": "092561fe7bc33452aa7b8f52980b5a259b6b64b4430ebf5ac5328351c4449046",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "delete-variable.ts",
+              "source": "import { toast } from \"sonner\";\n\nexport function report(error: string | null) {\n  if (error === null) toast(\"Variable deleted\");\n  else toast.error(\"Could not delete the variable\", { description: error });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "delete-variable.ts",
+          "id": "accepts-fact-as-title",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The title says what happened"
+        },
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "delete-variable.ts",
+              "source": "import { toast } from \"sonner\";\n\nexport function report() {\n  toast(\"Success\", { description: \"Variable deleted successfully\" });\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "delete-variable.ts",
+          "id": "rejects-status-title",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A status word as the title, and a filler adverb"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-first-party-module-mock": {
       "sourceSha256": "ac12e173dfbda87bff99c983738bfb4b592db20c22c11e06252ef68f50c00898",
       "examples": [
