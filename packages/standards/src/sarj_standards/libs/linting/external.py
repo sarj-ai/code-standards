@@ -3435,7 +3435,17 @@ def _react_doctor_location(
 
 
 def _ruff_argv(files: Sequence[str], *, config: Path | None) -> tuple[str, ...]:
-    return ("ruff", "check", "--output-format", "json", *ruff_config_arguments(config), "--", *files)
+    return (
+        "ruff",
+        "check",
+        "--no-fix",
+        "--no-fix-only",
+        "--output-format",
+        "json",
+        *ruff_config_arguments(config),
+        "--",
+        *files,
+    )
 
 
 def ruff_config_arguments(config: Path | None) -> tuple[str, ...]:

@@ -6,6 +6,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import partial
 from importlib import import_module
+from itertools import chain
 from pathlib import Path, PurePosixPath
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- only its exception type is used.
@@ -16,7 +17,7 @@ from repo_standards.repository import GitIdentity
 from sarj_rule_contracts import AutofixPolicy, RuleDocumentation
 
 from sarj_standards.libs.adoption import manifest, transaction
-from sarj_standards.libs.diagnostics import Diagnostic, Location, Severity
+from sarj_standards.libs.diagnostics import Diagnostic, Location, Severity, TrustMode
 
 from . import runner
 from .policy import Policy
@@ -29,6 +30,7 @@ if TYPE_CHECKING:
 
     from sarj_standards.libs.adoption.lifecycle import Command
     from sarj_standards.libs.diagnostics import AnalysisReport
+    from sarj_standards.libs.diagnostics.baseline import Row
 
     from .old_file_fixes import OldFileFixes, RefusedFile
 
@@ -475,7 +477,15 @@ def fix_baselined(
         accepted = analyze(scope.compared, scope.rules)
         if not scope.moves_blocks:
             _require_complete(accepted, selector)
-        held = _held_lines(root, ledger, scope, accepted, source=source, policy=repository_policy)
+        held = _held_lines(
+            root,
+            ledger,
+            scope,
+            accepted,
+            source=source,
+            policy=repository_policy,
+            ruff=source == _PYTHON_SOURCE and "ruff" in adopted.enabled_capabilities,
+        )
     plan_with = partial(
         _plan,
         root,
@@ -691,17 +701,15 @@ def _uncommitted(root: Path, paths: Sequence[str]) -> tuple[str, ...]:
 
 
 def _held_lines(
-    root: Path, ledger: Path, scope: _BaselinedScope, report: AnalysisReport, *, source: str, policy: Policy
+    root: Path, ledger: Path, scope: _BaselinedScope, report: AnalysisReport, *, source: str, policy: Policy, ruff: bool
 ) -> dict[Path, Collection[int]]:
     from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- only baselined fixes read accepted rows.
 
     held: dict[Path, set[int]] = {Path(path): set() for path in scope.candidates}
-    whole = {
-        root / row.path
-        for row in baseline.matching_rows(ledger, selectors=frozenset(), paths=frozenset())
-        if scope.moves_blocks and row.source != source
-    }
-    for diagnostic in report.iter_diagnostics():
+    rows = baseline.matching_rows(ledger, selectors=frozenset(), paths=frozenset())
+    whole = {root / row.path for row in rows if scope.moves_blocks and row.source != source}
+    extra = _accepted_ruff(policy, scope.candidates, rows, enabled=ruff)
+    for diagnostic in chain(report.iter_diagnostics(), extra):
         path = root / diagnostic.location.path
         if (
             path not in held
@@ -717,6 +725,27 @@ def _held_lines(
         else:
             whole.add(path)
     return {path: range(1, sys.maxsize) if path in whole else lines for path, lines in held.items()}
+
+
+def _accepted_ruff(
+    policy: Policy, candidates: Sequence[str], rows: Sequence[Row], *, enabled: bool
+) -> tuple[Diagnostic, ...]:
+    from . import analysis, external  # ruff: ignore[import-outside-top-level] -- only accepted Ruff findings need external analysis.
+
+    if not enabled:
+        return ()
+    ruff = [row for row in rows if row.source == "ruff"]
+    paths = {row.path for row in ruff}
+    files = [path for path in candidates if policy.relative(path) in paths]
+    if not files:
+        return ()
+    reports = external.analyze_external(
+        files, root=policy.root, trust=TrustMode.SAFE, policy=policy, capabilities=frozenset({"ruff"})
+    )
+    report = analysis.report_from_tools(policy.root, reports)
+    _require_complete(report, "ruff")
+    accepted = {row.fingerprint for row in ruff}
+    return tuple(item for item in report.iter_diagnostics() if item.fingerprint in accepted)
 
 
 def _blocks_commit(diagnostic: Diagnostic, policy: Policy) -> bool:
