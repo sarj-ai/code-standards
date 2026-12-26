@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -158,6 +158,17 @@ def test_deleting_a_method_keeps_the_accepted_row_of_its_class(
     assert _visible(other_module, accepted) == (other_module,)
 
 
+@dataclass(frozen=True, slots=True)
+class _RecordedBase:
+    recorded: AnalysisReport
+
+    def report(self, files: frozenset[str]) -> AnalysisReport | None:
+        return self.recorded if files else None
+
+    def report_with_base_imports(self, files: frozenset[str]) -> AnalysisReport | None:
+        return self.recorded if files else None
+
+
 @pytest.mark.parametrize("current", [pytest.param(5, id="unchanged"), pytest.param(4, id="shrunk-by-earlier-commit")])
 def test_a_new_finding_never_takes_the_row_of_an_older_one(current: int) -> None:
     older, added = _stubbed_double(current), _stubbed_double(2)
@@ -173,7 +184,7 @@ def test_a_new_finding_never_takes_the_row_of_an_older_one(current: int) -> None
             analysis(*order),
             _budget(_stubbed_double(5)),
             changed_scope=scope,
-            base_analysis=lambda _paths: analysis(older),
+            base_analysis=_RecordedBase(analysis(older)),
         )
         assert visible.diagnostics == (added,)
 

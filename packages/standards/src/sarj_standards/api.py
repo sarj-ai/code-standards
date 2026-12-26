@@ -16,7 +16,7 @@ import subprocess  # ruff: ignore[suspicious-subprocess-import] -- latest update
 import sys
 import threading
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, Literal, Protocol, Self, TypeGuard
+from typing import TYPE_CHECKING, Final, Literal, Protocol, Self, TypeGuard, override
 import weakref
 
 from ._meta import __version__ as __version__
@@ -1215,20 +1215,39 @@ class _BaseAnalysis:
         return None
 
 
+class _BaseReports(Protocol):
+    def report(self, files: frozenset[str]) -> AnalysisReport | None: ...
+
+    def report_with_base_imports(self, files: frozenset[str]) -> AnalysisReport | None: ...
+
+
+class _NoBaseReports(_BaseReports):
+    @override
+    def report(self, files: frozenset[str]) -> AnalysisReport | None:
+        return None
+
+    @override
+    def report_with_base_imports(self, files: frozenset[str]) -> AnalysisReport | None:
+        return None
+
+
+_NO_BASE_REPORTS: Final = _NoBaseReports()
+
+
 def _without_baselined_diagnostics(
     report: AnalysisReport,
     counts: Mapping[str, int],
     *,
     changed_scope: diagnostic_baseline.ChangedLineScope | None = None,
     provenance: diagnostic_baseline.Provenance | None = None,
-    base_analysis: _BaseAnalysis | None = None,
+    base_analysis: _BaseReports = _NO_BASE_REPORTS,
 ) -> AnalysisReport:
     if not counts:
         return report
     compatibility = ComplexityBaselineResolver(report.root, provenance) if provenance is not None else None
     existing = (
         _base_findings(report, counts, changed_scope, base_analysis)
-        if base_analysis is not None and isinstance(changed_scope, diagnostic_baseline.KnownChangedLines)
+        if isinstance(changed_scope, diagnostic_baseline.KnownChangedLines)
         else Counter[str]()
     )
 
@@ -1295,7 +1314,7 @@ def _base_findings(
     report: AnalysisReport,
     counts: Mapping[str, int],
     changed_scope: diagnostic_baseline.KnownChangedLines,
-    base_analysis: _BaseAnalysis,
+    base_analysis: _BaseReports,
 ) -> Counter[str]:
     def is_untouched(item: Diagnostic) -> bool:
         return (
