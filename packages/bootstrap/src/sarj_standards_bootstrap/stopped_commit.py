@@ -5,19 +5,20 @@ import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- fixed read-only Git argv.
 from typing import TYPE_CHECKING, Final
 
+from sarj_standards_bootstrap.admission import running_commit
+
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
 
 STOPPED_MARKER: Final = "standards-stopped"
-_INDEX_OF_THE_RUNNING_COMMIT: Final = "GIT_INDEX_FILE"
 _GIT_SECONDS: Final = 10
 
 
 def tell_the_other_hook_jobs(root: Path, environment: Mapping[str, str]) -> None:
     git = shutil.which("git", path=environment.get("PATH"))
-    if git is None or _INDEX_OF_THE_RUNNING_COMMIT not in environment:
+    if git is None or (commit := running_commit()) is None:
         return
     with suppress(OSError, ValueError, subprocess.SubprocessError):
         located = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git argv.
@@ -28,4 +29,4 @@ def tell_the_other_hook_jobs(root: Path, environment: Mapping[str, str]) -> None
             capture_output=True,
             timeout=_GIT_SECONDS,
         )
-        (root / os.fsdecode(located.stdout.removesuffix(b"\n"))).touch()
+        (root / os.fsdecode(located.stdout.removesuffix(b"\n"))).write_text(f"{commit}\n", encoding="ascii")

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Final
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Sequence
+    from collections.abc import Callable, Collection, Generator, Sequence
     from typing import TextIO
 
 
@@ -64,6 +64,12 @@ class _Capacity:
     regular: int
     fast: int
     burst: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _Process:
+    parent: int
+    arguments: tuple[str, ...]
 
 
 @dataclass(slots=True)
@@ -330,26 +336,45 @@ def _pressure_within(path: Path, limit: PressureLimit) -> bool:
 
 
 def _hook_job() -> bool:
-    if sys.platform != "linux":
-        return False
+    return sys.platform == "linux" and _running_git({"commit", "push"}) is not None
+
+
+def running_commit() -> int | None:
+    return _running_git({"commit"})
+
+
+def _running_git(subcommands: Collection[str]) -> int | None:
     pid = os.getppid()
     seen: set[int] = set()
     while pid > 1 and pid not in seen:
         seen.add(pid)
         try:
-            argv = Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").split("\0")
-            fields = (
-                Path(f"/proc/{pid}/stat")
-                .read_text(encoding="utf-8", errors="surrogateescape")
-                .rsplit(")", 1)[1]
-                .split()
-            )
-            pid = int(fields[1])
-        except OSError, ValueError, IndexError:
-            return False
-        if _git_subcommand(argv) in {"commit", "push"}:
-            return True
-    return False
+            process = _linux_process(pid) if sys.platform == "linux" else _listed_process(pid)
+        except OSError, ValueError, IndexError, subprocess.SubprocessError:
+            return None
+        if _git_subcommand(process.arguments) in subcommands:
+            return pid
+        pid = process.parent
+    return None
+
+
+def _linux_process(pid: int) -> _Process:
+    arguments = Path(f"/proc/{pid}/cmdline").read_bytes().decode(errors="replace").split("\0")
+    fields = Path(f"/proc/{pid}/stat").read_text(encoding="utf-8", errors="surrogateescape").rpartition(")")[2].split()
+    return _Process(parent=int(fields[1]), arguments=tuple(arguments))
+
+
+def _listed_process(pid: int) -> _Process:
+    listed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed executable and numeric PID.
+        ["/bin/ps", "-ww", "-o", "ppid=,args=", "-p", str(pid)],
+        capture_output=True,
+        text=True,
+        errors="replace",
+        check=True,
+        timeout=5,
+    )
+    parent, *arguments = listed.stdout.split()
+    return _Process(parent=int(parent), arguments=tuple(arguments))
 
 
 def _git_subcommand(argv: Sequence[str]) -> str:

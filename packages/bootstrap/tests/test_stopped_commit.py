@@ -2,9 +2,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import os
+import shlex
 import subprocess
 import sys
-import time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -57,6 +57,11 @@ class _Commit:
     def stage(self) -> None:
         (self.folder / "staged.py").write_text("two\n", encoding="utf-8")
         self.git("add", "staged.py")
+
+    def start_hook_with(self, line: str) -> None:
+        hook = self.folder / ".git" / "hooks" / "pre-commit"
+        first, rest = hook.read_text(encoding="utf-8").split("import sarj_standards_bootstrap", 1)
+        hook.write_text(f"{first}{line}\nimport sarj_standards_bootstrap{rest}", encoding="utf-8")
 
     def edit_after_staging(self) -> None:
         (self.folder / "staged.py").write_text("three\n", encoding="utf-8")
@@ -139,12 +144,23 @@ def test_a_linked_worktree_has_its_own_marker(commit: _Commit, tmp_path: Path) -
     assert not commit.marker.exists()
 
 
-def test_each_stop_gives_the_marker_a_new_time(commit: _Commit) -> None:
-    commit.marker.touch()
-    os.utime(commit.marker, (1, 1))
-    started = time.time()
+def test_the_marker_names_the_commit_that_stopped(commit: _Commit) -> None:
+    commit.marker.write_text("1\n", encoding="ascii")
+    recorder = commit.folder / ".git" / "hooks" / "pre-commit"
+    checker = recorder.rename(recorder.with_name("checker"))
+    recorded = commit.folder / "commit-pid"
+    recorder.write_text(
+        f"#!/bin/sh\necho $PPID > {shlex.quote(str(recorded))}\n{shlex.quote(str(checker))}\n", encoding="utf-8"
+    )
+    recorder.chmod(0o755)
     commit.run(queue_is_full=True, tools=69)
-    assert commit.marker.stat().st_mtime >= started - 1
+    assert commit.marker.read_text(encoding="ascii") == recorded.read_text(encoding="ascii")
+
+
+def test_the_hooks_own_git_variables_never_move_the_marker(commit: _Commit) -> None:
+    commit.start_hook_with("os.environ['GIT_DIR'] = 'elsewhere'")
+    commit.run(queue_is_full=True, tools=69)
+    assert commit.marker.is_file()
 
 
 def test_a_judged_commit_lets_the_other_jobs_report_too(commit: _Commit) -> None:
@@ -162,12 +178,25 @@ def test_a_hook_that_checks_the_whole_tree_leaves_the_commit_alone(commit: _Comm
     assert not commit.marker.exists()
 
 
-def test_a_check_outside_a_commit_leaves_waiting_commits_alone(commit: _Commit) -> None:
-    tell_the_other_hook_jobs(commit.folder, commit.environment)
+def test_a_check_outside_a_commit_writes_no_marker(commit: _Commit) -> None:
+    tell_the_other_hook_jobs(commit.folder, {**commit.environment, "GIT_INDEX_FILE": "index"})
     assert not commit.marker.exists()
 
 
-@pytest.mark.parametrize("path", ["", "/nonexistent"])
-def test_a_folder_without_git_still_ends_with_the_checks_own_message(tmp_path: Path, path: str) -> None:
-    tell_the_other_hook_jobs(tmp_path, {"GIT_INDEX_FILE": "index", "PATH": path})
+def test_a_marker_that_cannot_be_written_changes_nothing_else(commit: _Commit) -> None:
+    commit.marker.mkdir()
+    assert "Traceback" not in commit.run(queue_is_full=True, tools=69)
+
+
+def test_a_git_that_fails_changes_nothing_else(commit: _Commit, tmp_path: Path) -> None:
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    _write_script(broken / "git", "#!/bin/sh\nexit 128\n")
+    commit.start_hook_with(f"os.environ['PATH'] = {str(broken)!r} + os.pathsep + os.environ['PATH']")
+    assert "Traceback" not in commit.run(queue_is_full=True, tools=69)
+    assert not commit.marker.exists()
+
+
+def test_a_machine_without_git_changes_nothing_else(tmp_path: Path) -> None:
+    tell_the_other_hook_jobs(tmp_path, {"PATH": "/nonexistent"})
     assert not list(tmp_path.iterdir())
