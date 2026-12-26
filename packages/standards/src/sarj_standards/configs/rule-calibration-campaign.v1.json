@@ -5020,9 +5020,9 @@
       "task": "rule-audit/typescript/no-hardcoded-model-render-condition",
       "family": "typescript",
       "ruleId": "no-hardcoded-model-render-condition",
-      "state": "pending",
-      "evidence": "A consumer corpus of 1,976 frontend files produced 2 hits, both true positives, and 0 false positives. Comparisons against a provider name are off by default because a union of provider forms legitimately switches on it. Fixtures cover disabled, hidden and readOnly attributes, && and ternary children, includes() on a literal list and configurable name patterns.",
-      "outcome": "Ship at WARNING with no autofix. The remediation is to read the capability from backend model metadata, so it is manual."
+      "state": "complete",
+      "evidence": "Initial calibration found two true positives in 1,976 frontend files. Replaying a historical form now detects both the primary and fallback model checks, up from one. Four isolated runs on 3,519 current files across five consumers and this repository found no violations. All 56 focused tests pass, including model selection, blank values, capability lookups and provider switches.",
+      "outcome": "Promote no-hardcoded-model-render-condition to error. Include model.model in JSX gates and ignore lists containing only blank strings. The capability to read depends on the control, so there is no automatic fix."
     },
     {
       "task": "rule-audit/typescript/no-imperative-enum-subset-rejection",

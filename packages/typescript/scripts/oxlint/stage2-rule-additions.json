@@ -579,7 +579,7 @@
       "level": "warn"
     },
     "@sarj/no-hardcoded-model-render-condition": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-one-sided-normalized-comparison": {
       "level": "error"

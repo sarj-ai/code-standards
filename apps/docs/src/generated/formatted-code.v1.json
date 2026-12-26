@@ -8523,7 +8523,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allowedPaths\": {\n      \"description\": \"Glob patterns, relative to the working directory, of the catalog modules allowed to list model ids, added to the built-in exemptions (stories, mocks, fixtures, config, scripts, docs).\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"minimumIds\": {\n      \"description\": \"How many model ids an array needs before it is reported.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    },\n    \"prefixes\": {\n      \"description\": \"Prefixes that mark a string as a model id; the rest of the id must carry a digit or end in `-latest` or `-preview`.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-hardcoded-model-render-condition": {
-      "sourceSha256": "d0b7a21928688bdee6fdca63b4cbb44bb0e09bfbcad6ba375ffe9d5b531c09c4",
+      "sourceSha256": "06b4ee63bf5d7bcdcd6e698c3139d79a72176299c143478bca2d5bb3e4d5230e",
       "examples": [
         {
           "expectedCount": 0,
