@@ -16,6 +16,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+pytestmark = pytest.mark.skipif(os.name != "posix", reason="Windows never waits in the check queue")
+
+
 @dataclass(slots=True)
 class _Repository:
     root: Path
