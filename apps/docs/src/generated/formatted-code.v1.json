@@ -26912,7 +26912,7 @@
       "optionsSchemaSource": null
     },
     "python:no-fixed-sleep-before-assert": {
-      "sourceSha256": "da76d3c56cb277140db49edd6e6c891f3e88d9d1af12bd2669f3d53360f44fdb",
+      "sourceSha256": "2238c1e7c21ab5d10a22403fdaaf3e23ffb9921cb2a02ecd33b069d4eb1952fb",
       "examples": [
         {
           "expectedCount": 0,
