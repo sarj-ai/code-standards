@@ -12,10 +12,14 @@ import { forEachAstChild, isWrittenOrDeleted, parentOf, unwrapExpression, type V
 import { declarationNode, nativeTypes, type NativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { stableConstInitializer } from "../utils/stable-value-binding.js";
+import { enclosingFunction, stableConstInitializer } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticPropertyName } from "../utils/static-string.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
+import { isImportedCall } from "./_import-binding.js";
 
+const BASE_UI_RENDER = "@base-ui/react/use-render";
+const RENDER_MODULES: ReadonlySet<string> = new Set([BASE_UI_RENDER]);
+const RENDER_HOOKS: ReadonlySet<string> = new Set(["useRender"]);
 const NAME = "prefer-readonly-component-props";
 const DESCRIPTION = "Require readonly properties on exported React component prop contracts.";
 const PROPS_NAME_PATTERN = /^(?:[A-Z][A-Za-z0-9]*)?Props$/u;
@@ -70,7 +74,8 @@ export default defineRule({
   createOnce(context) {
     const declarations = new Map<string, TopLevelPropsDecl[]>();
     const exportedPropsNames = new Set<string>();
-    const componentParamTypes = new Set<string>();
+    // A shared prop type needs manual review if any renderer may write through a dynamic key.
+    const componentParamTypes = new Map<string, boolean>();
     const reported = new Set<ESTree.TSPropertySignature>();
     let allowJsx = false;
     let writtenNames: ReadonlySet<string> | null = null;
@@ -183,14 +188,14 @@ export default defineRule({
       extraPropType: ESTree.TSType | undefined,
       body: Node | null | undefined,
     ): void {
-      if (
-        (!hasInspectableType(paramType) && !hasInspectableType(extraPropType)) ||
-        !containsJsx(body, context.sourceCode.visitorKeys)
-      ) {
-        return;
-      }
-      if (paramType !== undefined) inspectTypeNode({ typeNode: paramType, collectRefs: true });
-      if (extraPropType !== undefined) inspectTypeNode({ typeNode: extraPropType, collectRefs: true });
+      if (body == null || (!hasInspectableType(paramType) && !hasInspectableType(extraPropType))) return;
+      const source = context.sourceCode;
+      const hasJsx = containsJsx(body, source.visitorKeys);
+      if (!hasJsx && !returnsBaseUiElement(source, body)) return;
+      // A computed write in a JSX-free renderer may target any of its prop fields.
+      const keepMutable = !hasJsx && writesPropsByKey(source, body);
+      if (paramType !== undefined) inspectTypeNode({ typeNode: paramType, collectRefs: true, keepMutable });
+      if (extraPropType !== undefined) inspectTypeNode({ typeNode: extraPropType, collectRefs: true, keepMutable });
     }
 
     function isPropsContract(name: string, exported: boolean): boolean {
@@ -199,14 +204,15 @@ export default defineRule({
 
     function inspectRecordedDeclarations(): void {
       const contracts = new Set([...declarations].flatMap(([name, entries]) => entries.some(({ exported }) => isPropsContract(name, exported)) ? [name] : []));
-      const writtenByKey = contracts.size > 0 && writesPropsByKey(context.sourceCode, contracts);
+      const writtenByKey = contracts.size > 0 && writesPropsByKey(context.sourceCode, context.sourceCode.ast, contracts);
       for (const [name, entries] of declarations) {
         for (const { decl, exported } of entries) {
           if (!isPropsContract(name, exported)) continue;
+          const keepMutable = writtenByKey || componentParamTypes.get(name) === true;
           if (decl.type === "TSInterfaceDeclaration") {
-            reportMutableMembers(decl.body.body, undefined, writtenByKey);
+            reportMutableMembers(decl.body.body, undefined, keepMutable);
           } else {
-            inspectTypeNode({ typeNode: decl.typeAnnotation, collectRefs: false, keepMutable: writtenByKey });
+            inspectTypeNode({ typeNode: decl.typeAnnotation, collectRefs: false, keepMutable });
           }
         }
       }
@@ -233,7 +239,9 @@ export default defineRule({
         return;
       }
       if (collectRefs && typeNode.typeName.type === "Identifier") {
-        componentParamTypes.add(typeNode.typeName.name);
+        const { name } = typeNode.typeName;
+        if (enclosingFunction(typeNode)?.typeParameters?.params.some((parameter) => parameter.name.name === name)) return;
+        componentParamTypes.set(name, keepMutable || componentParamTypes.get(name) === true);
       }
     }
 
@@ -276,7 +284,7 @@ export default defineRule({
         }
         allowJsx = !NON_JSX_TS_EXT.test(context.filename);
         if (!allowJsx) return text.includes("Props") && text.includes("export");
-        return text.includes("<") || text.includes("Props");
+        return text.includes("<") || text.includes("Props") || text.includes(BASE_UI_RENDER);
       },
       Program(program) {
         for (const statement of program.body) inspectStatement(statement);
@@ -297,10 +305,11 @@ function writtenMemberNames(source: SourceCode): ReadonlySet<string> {
   return names;
 }
 
-/** `config[key] = value` on a value annotated with one of these props types: the key can name any property. */
-function writesPropsByKey(source: SourceCode, typeNames: ReadonlySet<string>): boolean {
+/** Detect dynamic writes in a renderer, or restrict a file-wide search to annotated prop types. */
+function writesPropsByKey(source: SourceCode, root: Node, typeNames?: ReadonlySet<string>): boolean {
   const visit = (node: Node): boolean => {
     if (node.type === "MemberExpression" && node.computed && isWrittenOrDeleted(node) && staticPropertyName(node, source) === null) {
+      if (!typeNames) return true;
       const object = unwrapExpression(node.object);
       const binding = object.type === "Identifier" ? findVariable(source.getScope(object), object.name)?.identifiers[0] : undefined;
       const annotation = binding?.type === "Identifier" ? binding.typeAnnotation : undefined;
@@ -308,7 +317,7 @@ function writesPropsByKey(source: SourceCode, typeNames: ReadonlySet<string>): b
     }
     return forEachAstChild(node, source.visitorKeys, visit);
   };
-  return visit(source.ast);
+  return visit(root);
 }
 
 /** `BoxProps` or `Partial<BoxProps>`, but not a list or lookup of them. */
@@ -571,6 +580,24 @@ function hasInspectableType(typeNode: ESTree.TSType | undefined): boolean {
     return hasInspectableType(typeNode.typeArguments?.params[0]);
   }
   return typeNode.typeName.type === "Identifier";
+}
+
+/** Base UI components can return an element without writing JSX, directly or via a local const. */
+function returnsBaseUiElement(source: SourceCode, body: Node): boolean {
+  if (!source.text.includes(BASE_UI_RENDER)) return false;
+  if (body.type !== "BlockStatement") return isBaseUiElement(source, body);
+  return body.body.some((statement) =>
+    statement.type === "ReturnStatement" && statement.argument != null && isBaseUiElement(source, statement.argument));
+}
+
+function isBaseUiElement(source: SourceCode, expression: Node): boolean {
+  let value = unwrapExpression(expression);
+  if (value.type === "Identifier") {
+    const local = stableConstInitializer(source, value);
+    if (!local || enclosingFunction(local.declaration) !== enclosingFunction(value)) return false;
+    value = unwrapExpression(local.value);
+  }
+  return value.type === "CallExpression" && isImportedCall(source, value, RENDER_HOOKS, RENDER_MODULES);
 }
 
 function containsJsx(node: Node | null | undefined, visitorKeys: VisitorKeys): boolean {

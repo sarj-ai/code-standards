@@ -75,6 +75,34 @@ function jsxWithPolymorphicIntrinsicAttributes(annotation: string): string {
 ruleTester().run("prefer-readonly-component-props", rule, withDefaults({ filename: "src/button.tsx" }, {
   valid: [
     {
+      name: "respects shadowed props in JSX components too",
+      code: 'interface Input { draft: string } function Tag<Input extends { title: string }>(p: Input) { return <span>{p.title}</span>; }',
+    },
+    {
+      name: "does not collect a same-named interface for a component type parameter",
+      code: 'import { useRender } from "@base-ui/react/use-render"; interface Input { draft: string } function Tag<Input extends { title: string }>(p: Input) { return useRender({ props: p }); }',
+    },
+    {
+      name: "allows readonly props on a Base UI component",
+      code: 'import { useRender } from "@base-ui/react/use-render"; function Tag(p: { readonly title: string }) { return useRender({ props: p }); }',
+    },
+    {
+      name: "ignores a different library's useRender",
+      code: 'import { useRender } from "./renderer"; function Builder(p: { title: string }) { return useRender(p); }',
+    },
+    {
+      name: "ignores a shadowed hook and a nested return",
+      code: [
+        'import { useRender } from "@base-ui/react/use-render";',
+        "function Builder(p: { title: string }, useRender: Function) { return useRender(p); }",
+        "function Factory(p: { title: string }) { return () => { return useRender({ props: p }); }; }",
+      ].join("\n"),
+    },
+    {
+      name: "requires the hook result to be returned by the component",
+      code: 'import { useRender } from "@base-ui/react/use-render"; function Build(p: { n: number }) { const element = useRender({}); return { element, n: p.n }; }',
+    },
+    {
       name: "accepts exported interface with readonly props",
       code: "export interface ButtonProps { readonly label: string; readonly onClick?: () => void; }",
     },
@@ -149,6 +177,36 @@ ruleTester().run("prefer-readonly-component-props", rule, withDefaults({ filenam
     },
   ],
   invalid: [
+    {
+      name: "reports inline props without fixing through a computed write",
+      code: 'import { useRender } from "@base-ui/react/use-render"; function Tag(p: { title: string; id: string }) { for (const k of ["title", "id"] as const) p[k] = ""; return useRender({ props: p }); }',
+      output: null,
+      errors: [{ messageId: "mutableComponentProp" }, { messageId: "mutableComponentProp" }],
+    },
+    {
+      name: "keeps a shared input mutable when one renderer writes through an alias",
+      code: 'import { useRender } from "@base-ui/react/use-render"; interface Input { title: string } function Tag(p: Input, k: keyof Input) { const alias = p; alias[k] = ""; return useRender({ props: p }); } function Label(p: Input) { return <span>{p.title}</span>; }',
+      output: null,
+      errors: [{ messageId: "mutableComponentProp" }],
+    },
+    {
+      name: "fixes extra fields on a Base UI component without JSX",
+      code: 'import { useRender } from "@base-ui/react/use-render"; function Tag({ active, ...props }: useRender.ComponentProps<"span"> & { active?: boolean }) { return useRender({ props }); }',
+      output: 'import { useRender } from "@base-ui/react/use-render"; function Tag({ active, ...props }: useRender.ComponentProps<"span"> & { readonly active?: boolean }) { return useRender({ props }); }',
+      errors: [{ messageId: "mutableComponentProp" }],
+    },
+    {
+      name: "resolves an aliased hook and same-file props without JSX syntax",
+      code: 'import { useRender as draw } from "@base-ui/react/use-render"; interface Input { title: string } const Tag = (p: Input) => draw({ props: p });',
+      output: 'import { useRender as draw } from "@base-ui/react/use-render"; interface Input { readonly title: string } const Tag = (p: Input) => draw({ props: p });',
+      errors: [{ messageId: "mutableComponentProp" }],
+    },
+    {
+      name: "follows the returned local element but does not fix a written prop",
+      code: 'import * as ui from "@base-ui/react/use-render"; export default function (p: { title: string }) { p.title = "new"; const tag = ui.useRender({ props: p }); return tag; }',
+      output: null,
+      errors: [{ messageId: "mutableComponentProp" }],
+    },
     { name: 'fixes an interface and the type alias it is extended with together', code: 'export interface AProps { x: string } export type BProps = { x: string }; export interface CProps extends AProps, BProps { y: string }', output: 'export interface AProps { readonly x: string } export type BProps = { readonly x: string }; export interface CProps extends AProps, BProps { readonly y: string }', errors: [{ messageId: "mutableComponentProp" }, { messageId: "mutableComponentProp" }, { messageId: "mutableComponentProp" }] },
     { name: 'fixes props beside a list and a lookup of props filled by key', code: 'export interface RowProps { id: string } export function fill(rows: RowProps[], byId: Record<string, RowProps>, r: RowProps, i: number) { rows[i] = r; byId[r.id] = r; }', output: 'export interface RowProps { readonly id: string } export function fill(rows: RowProps[], byId: Record<string, RowProps>, r: RowProps, i: number) { rows[i] = r; byId[r.id] = r; }', errors: [{ messageId: "mutableComponentProp" }] },
     { name: 'fixes interfaces that share bases in a chain', code: 'export interface AProps { x: string } export interface EProps { x: string } interface Other { z: string } export interface CProps extends AProps, Other { c: string } export interface DProps extends AProps, EProps { d: string }', output: 'export interface AProps { readonly x: string } export interface EProps { readonly x: string } interface Other { z: string } export interface CProps extends AProps, Other { readonly c: string } export interface DProps extends AProps, EProps { readonly d: string }', errors: [{ messageId: "mutableComponentProp" }, { messageId: "mutableComponentProp" }, { messageId: "mutableComponentProp" }, { messageId: "mutableComponentProp" }] },
