@@ -82,7 +82,7 @@ def test_generated_marker_cannot_waive_explanation_but_malformed_source_abstains
 
 def test_public_examples_execute() -> None:
     examples = NoVagueSuppressionDescription.public_examples().values()
-    assert [len(_check(example.focus_source)) for example in examples] == [1, 0, 1, 1, 0, 0]
+    assert [len(_check(example.focus_source)) for example in examples] == [1, 0, 1, 1, 0, 1, 0, 0]
 
 
 def test_reports_as_error_and_quotes_the_reason() -> None:
@@ -189,3 +189,129 @@ def test_standalone_missing_runtime_comment_is_not_a_suppression() -> None:
 def test_generic_reason_stays_the_blocking_finding() -> None:
     (finding,) = _check("arguments = sys.argv[1:]  # sarj-noqa: SARJ533 -- needed\n")
     assert finding.severity is Severity.ERROR
+
+
+@pytest.mark.parametrize(
+    ("comment", "phrase"),
+    [
+        (
+            "# pyright: ignore[reportArgumentType] -- show_widget forwards the existing str | None value; retain that boundary rather than introduce a conversion during this tooling upgrade.",
+            "this tooling upgrade",
+        ),
+        (
+            "# pyright: ignore[reportAttributeAccessIssue] -- keeps the existing retry access; preserve its original behavior instead of widening this tooling change.",
+            "this tooling change",
+        ),
+        (
+            "# ruff: ignore[banned-api] — preserve the existing CLI contract during Standards adoption.",
+            "during Standards adoption",
+        ),
+        (
+            "# sarj-noqa: SARJ556 -- Retain atomic profile creation during nominal-ID adoption.",
+            "during nominal-ID adoption",
+        ),
+        (
+            "# pyright: ignore[reportAssignmentType] -- preserves its existing assignment; the former cast did not validate this value.",
+            "former cast did not",
+        ),
+        (
+            "# pyright: ignore[reportAny] -- reads the existing value; the removed cast narrowed its annotation without changing this access.",
+            "removed cast narrowed",
+        ),
+        (
+            "# pyright: ignore[reportAny] -- preserve this existing response access after removing its static-only cast.",
+            "after removing its static-only cast",
+        ),
+        (
+            "# pyright: ignore[reportAny] -- retain the existing key/value copy after its static-only cast is removed.",
+            "after its static-only cast is removed",
+        ),
+        (
+            "# pyright: ignore[reportAny] -- a test deliberately supplies a fake; retain the original input after identity-cast removal.",
+            "after identity-cast removal",
+        ),
+        (
+            "# pyright: ignore[reportAny] -- keep the named local so this tooling upgrade does not alter control flow",
+            "this tooling upgrade",
+        ),
+        (
+            "# pyright: ignore[reportAny] -- keeps the existing UTF-8 value during this tooling upgrade",
+            "this tooling upgrade",
+        ),
+        (
+            "# pyright: ignore[reportAny] -- keeps the existing SHA-256 value during this tooling upgrade",
+            "this tooling upgrade",
+        ),
+        (
+            "# pyright: ignore[reportAny] -- keeps the existing ISO-8601 value during this tooling upgrade",
+            "this tooling upgrade",
+        ),
+        (
+            "# pyright: ignore[reportAny] -- keeps the existing RFC-3339 value during this tooling upgrade",
+            "this tooling upgrade",
+        ),
+        (
+            "# pyright: ignore[reportAny] -- keeps the existing PEP-484 value during this tooling upgrade",
+            "this tooling upgrade",
+        ),
+    ],
+)
+def test_reason_that_refers_to_a_past_edit_is_a_warning(comment: str, phrase: str) -> None:
+    (finding,) = _check(f"value = thing  {comment}\n")
+    assert finding.severity is Severity.WARNING
+    assert f'"{phrase}"' in finding.message
+    assert len(finding.message) < 200
+    assert finding.fixes == ()
+
+
+@pytest.mark.parametrize(
+    "reason",
+    [
+        "Replay committed migrations in their existing order",
+        "This field spelling matches the existing JSON wire contract of the provider.",
+        "Preserve the existing event-logger is_mock boolean parameter and caller compatibility.",
+        "scripts/dev developer tooling locates the user cache directory",
+        "pandas 2 upgrade needs the old index type",
+        "remove after the pydantic 3 migration, #123",
+        "this migration cannot import the live model",
+        "this change event carries an untyped payload",
+        "the tooling upgrade command reads its own argument vector",
+        "this tooling upgrade runs only the pinned binary",
+        "this tooling upgrade command reads its own argument vector",
+        "during Standards adoption the target can hold any broken file",
+        "delete when this tooling upgrade reaches 1.39",
+        "remove after the pyright upgrade",
+        "needed until the ruff migration.",
+        "the rows stay unvalidated during the database migration",
+        "keep the v1 validator during the pydantic migration",
+        "nullable during this data migration",
+        "the former cast member keeps the credit",
+        "the old cast is checked by the driver",
+        "the operator rewrites owner references during resource adoption",
+        "the former cast is checked by the driver; the latter is not",
+        "a static-only cast would hide the wrong stub",
+        "the parser runs after its static-only cast and stubs omit the field",
+        "the previous cast narrowed row to Account, whose stub omits id",
+        "the old cast did not reach nested keys, so the row stays Any",
+        "CI runs both checker versions during the pyright upgrade",
+        "the store writes both ID columns during the nominal-ID migration, so callers pass either type",
+        "keep the old call during this tooling upgrade, remove with #123",
+        "keep the old call during this tooling upgrade, remove with SARJ-123",
+        "keep the old call during this tooling upgrade, see https://example.com/issue",
+    ],
+)
+def test_reason_that_explains_the_code_or_cites_an_issue_is_accepted(reason: str) -> None:
+    assert _check(f"value = thing  # pyright: ignore[reportAny] -- {reason}\n") == []
+
+
+def test_past_edit_reason_follows_directive_placement() -> None:
+    reason = "keep this during this tooling upgrade"
+    assert _check(f"# noqa: F401 -- {reason}\nvalue = thing\n") == []
+    assert [d.severity for d in _check(f"# ruff: file-ignore[F401] -- {reason}\nvalue = thing\n")] == [Severity.WARNING]
+    assert _check(f"value = thing  # {reason}\n") == []
+
+
+def test_generic_and_missing_runtime_reasons_keep_blocking_beside_a_past_edit() -> None:
+    generic = "value = thing  # noqa: F401 -- needed # type: ignore[assignment] -- kept in this tooling upgrade\n"
+    runtime = "arguments = sys.argv[1:]  # sarj-noqa: SARJ533 -- Bare CI Python during this tooling upgrade.\n"
+    assert [d.severity for source in (generic, runtime) for d in _check(source)] == [Severity.ERROR, Severity.ERROR]

@@ -32,12 +32,12 @@ _IGNORED = re.compile(
 _SUFFIXES = frozenset({".md", ".mdx"})
 _EXCLUDED_NAME = re.compile(
     r"^(?:agents|claude|contributing|skill|updating|20\d{2}-\d{2}-\d{2})\b|"
-    r"(?:^|[-_])(?:checklist|notes|rfc|spec|template)(?:[-_.]|$)",
+    r"(?:^|[-_])(?:adr|checklist|notes|rfc|spec|template)(?:[-_.]|$)",
     re.IGNORECASE,
 )
 _EXCLUDED_DIRECTORY = re.compile(
     r"^(?:\.[^.].*|commands|prompts?|(?:.*[-_])?skills|contribut(?:ing|ors)|reviews?|"
-    r"adrs?|keps|proposals|rfcs?|sips?|specs?|experiments|testdata|"
+    r"adrs?|decisions|decision[-_]records?|keps|proposals|rfcs?|sips?|specs?|experiments|testdata|"
     r"archives?|_?blog|releases|upgrading|meeting[-_]?notes.*)$",
     re.IGNORECASE,
 )
