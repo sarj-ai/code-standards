@@ -87,6 +87,7 @@ class TestPlan(BaseModel):
     model_config: ClassVar[ConfigDict] = ConfigDict(frozen=True)
 
     full: bool
+    rule_local: bool = False
     reason: str
     changed_files: tuple[str, ...]
     tests: tuple[str, ...]
@@ -294,6 +295,7 @@ def select_tests(
         ):
             return TestPlan(
                 full=False,
+                rule_local=True,
                 reason="rule-local pull request; tests that name a changed rule, main pushes run wheel integration",
                 changed_files=changed,
                 tests=tuple(str(path.relative_to(root / _PACKAGE)) for path in _rule_tests(root, changed, tests)),

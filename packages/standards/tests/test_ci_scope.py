@@ -731,6 +731,12 @@ def test_pull_requests_check_changed_modules_and_their_imports_before_the_proof(
     assert max(map(steps.index, (related, changed_rules))) < names.index("Record the successfully checked PR tree")
 
 
+def test_wheel_tests_of_a_rule_pull_request_are_no_proof_for_main() -> None:
+    steps = {step.name: step.condition for step in workflow("ci.yml").jobs["package-tests"].steps}
+    for name in ("Record the successfully tested PR wheel bytes", "Keep immutable reviewed distributions"):
+        assert "steps.plan.outputs.rule-local != 'true'" in steps[name]
+
+
 def test_related_check_reads_the_source_folders_that_main_checks() -> None:
     script = SCRIPT.with_name("ci-check-related-sources.sh").read_text()
     manifest = SCRIPT.parents[2].joinpath(".sarj-standards.toml").read_text()

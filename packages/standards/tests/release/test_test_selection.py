@@ -270,6 +270,7 @@ def test_rule_local_pull_request_runs_the_tests_that_name_the_rule(
     _write(repository, f"packages/{path}", source)
     plan = select_tests(repository, base="HEAD", event="pull_request")
     assert plan.tests == ("tests/test_names_it.py",)
+    assert plan.rule_local
 
 
 def test_pull_request_touching_standards_source_keeps_wheel_tests(repository: Path) -> None:
