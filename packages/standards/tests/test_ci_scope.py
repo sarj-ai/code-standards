@@ -779,6 +779,7 @@ def test_changed_rules_check_every_file_and_the_files_that_suppress_them(tmp_pat
         "python/src/lint/rules/kept.py": '    id = "kept"\n    code = "SARJ402"\n',
         "python/src/lint/rules/removed.py": '    id = "removed"\n    code = "SARJ002"\n',
         "sql/src/lint/rules/other.py": '    id: ClassVar[str] = "other"\n    code = "SARJ003"\n',
+        "standards/src/sarj_standards/libs/linting/text_rules/prose.py": '    id = "prose"\n',
         "python/src/lint/rules/_shared.py": "",
     }
     suppressing = {
@@ -813,12 +814,13 @@ def test_changed_rules_check_every_file_and_the_files_that_suppress_them(tmp_pat
         )
         assert result.returncode == 1, result.stderr
         printed[script] = result.stdout.splitlines()
-    assert printed["ci-check-changed-rules.sh"][0] == "--rule python:kept --rule sql:other packages .github"
+    assert printed["ci-check-changed-rules.sh"][0] == "--rule python:kept --rule sql:other --rule text:prose ."
     assert "::error::" in printed["ci-check-changed-rules.sh"][1]
     assert printed["ci-check-related-sources.sh"][0].split() == [
         "packages/python/src/lint/rules/_shared.py",
         "packages/python/src/lint/rules/kept.py",
         "packages/sql/src/lint/rules/other.py",
+        "packages/standards/src/sarj_standards/libs/linting/text_rules/prose.py",
         "packages/standards/tests/test_a.py",
     ]
 
