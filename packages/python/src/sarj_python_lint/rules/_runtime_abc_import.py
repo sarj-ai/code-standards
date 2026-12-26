@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Final
 
 from sarj_python_lint.rule_base import TextEdit
 from sarj_python_lint.rules._abc_import_edit import may_have_comment, runtime_abc_import
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 
 
 if TYPE_CHECKING:
@@ -109,7 +110,7 @@ class _Removal:
     def _without_block(self, block: ast.If) -> list[TextEdit | None] | None:
         if self._ends_a_section(block):
             return None
-        name = next((node for node in ast.walk(block.test) if isinstance(node, ast.Name)), None)
+        name = next((node for node in walk_ast(block.test) if isinstance(node, ast.Name)), None)
         if block.orelse or name is None or (gap := self._gap(block)) is None:
             return None
         first, last = block.lineno, _last_line(block)

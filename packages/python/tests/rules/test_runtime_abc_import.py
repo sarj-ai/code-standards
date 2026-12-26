@@ -117,6 +117,9 @@ def test_annotation_that_a_framework_may_read_keeps_the_import(tmp_path: Path, s
         "public_function": f"def load({optional}) -> int:\n    return len(names or ())\n",
         "public_function_keyword": f"def load(*, {optional}) -> int:\n    return len(names or ())\n",
         "metadata": "def load(names: Annotated[Sequence[str], Query()]) -> int:\n    return len(names)\n",
+        "required_parameter": "def load(names: Sequence[str] | str) -> int:\n    return len(names)\n",
+        "result": "@app.get('/')\ndef load() -> Sequence[str]:\n    return ()\n",
+        "required_field": "@dataclass\nclass Page:\n    names: Sequence[str] | str\n",
         "quoted": "def load(names: 'Sequence[str] | None' = None) -> int:\n    return len(names or ())\n",
         "quoted_alias": "Names = 'Sequence[str] | None'\n",
         "type_alias": "type Names = Sequence[str] | None\n",
@@ -131,14 +134,13 @@ def test_annotation_that_a_framework_may_read_keeps_the_import(tmp_path: Path, s
 
 
 def test_annotation_that_no_framework_can_have_read_moves_the_import(tmp_path: Path, subtests: pytest.Subtests) -> None:
-    head = f"{_TYPING}\n\n{_GUARD}\n\n{_COUNT}\n\n"
+    head = f"from typing import TYPE_CHECKING, ClassVar\n\n\n{_GUARD}\n\n{_COUNT}\n\n"
     cases = {
-        "required_parameter": "def load(names: Sequence[str]) -> int:\n    return len(names)\n",
         "private_function": "def _load(names: Sequence[str] | None = None) -> int:\n    return len(names or ())\n\n\nSIZE = _load()\n",
-        "result": "def load() -> Sequence[str]:\n    return ()\n",
+        "private_result": "def _load() -> Sequence[str]:\n    return ()\n\n\nSIZE = len(_load())\n",
+        "class_constant": "class Page:\n    names: ClassVar[Sequence[str]] = ()\n",
         "local_variable": "def load() -> None:\n    names: Sequence[str] = ()\n",
         "module_constant": "NAMES: Sequence[str] = ()\n",
-        "required_field": "class Page:\n    names: Sequence[str]\n",
         "docstring": 'def load() -> None:\n    """Read a Sequence."""\n',
     }
     for case, body in cases.items():

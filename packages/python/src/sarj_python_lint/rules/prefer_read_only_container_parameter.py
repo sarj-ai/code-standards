@@ -1113,15 +1113,15 @@ class _AutofixPlanner:
         match owner:
             case ast.arguments():
                 function = self._context.parents.get(owner)
-                return isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef) and not (
-                    cannot_be_evaluated(function, self._context, self._names) or self._is_plainly_private(function)
-                )
-            case ast.AnnAssign(value=ast.expr()) if node is owner.annotation:
+            case ast.FunctionDef() | ast.AsyncFunctionDef() if node is owner.returns:
+                function = owner
+            case ast.AnnAssign() if node is owner.annotation:
                 return isinstance(self._context.parents.get(owner), ast.ClassDef) and not self._is_class_constant(owner)
             case ast.TypeAlias():
                 return True
             case _:
                 return False
+        return isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef) and not self._is_plainly_private(function)
 
     def _is_class_constant(self, field: ast.AnnAssign) -> bool:
         head = field.annotation.value if isinstance(field.annotation, ast.Subscript) else field.annotation
