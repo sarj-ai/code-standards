@@ -149,6 +149,30 @@ def test_documented_examples() -> None:
             10,
             id="duplicate-key-last-wins-invalid",
         ),
+        pytest.param(
+            "      - uses: actions/upload-artifact@v4\n"
+            "        with:\n"
+            "          name: dist\n"
+            "          retention-days: ${{ }}\n",
+            9,
+            id="empty-expression-retention-days",
+        ),
+        pytest.param(
+            "      - uses: actions/upload-artifact@v4\n"
+            "        with:\n"
+            "          name: dist\n"
+            '          retention-days: "٧"\n',
+            9,
+            id="non-ascii-digit-retention-days",
+        ),
+        pytest.param(
+            "      - uses: actions/upload-artifact@v4\n"
+            "        with:\n"
+            "          name: dist\n"
+            '          retention-days: !!null "7"\n',
+            9,
+            id="explicit-null-tag-retention-days",
+        ),
     ],
 )
 def test_reports_unbounded_workflow_uploads(rule: WorkflowArtifactRetention, step: str, line: int) -> None:
@@ -246,6 +270,15 @@ def test_reports_unbounded_composite_action_upload(rule: WorkflowArtifactRetenti
             + "          retention-days: 0\n"
             + "          retention-days: 7\n",
             id="duplicate-key-last-wins-valid",
+        ),
+        pytest.param(
+            _WORKFLOW,
+            _HEADER
+            + "      - uses: actions/upload-artifact@v4\n"
+            + "        with:\n"
+            + "          name: dist\n"
+            + f'          retention-days: "{"9" * 5000}"\n',
+            id="very-large-positive-integer",
         ),
     ],
 )

@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 _CODE = "SARJ336"
 _WORKFLOW = ".github/workflows/ci.yml"
 _UPLOAD_ACTIONS: Final = frozenset({"actions/upload-artifact", "actions/upload-artifact/merge"})
-_INTEGER_RE: Final = re.compile(r"[+-]?\d+")
+_INTEGER_RE: Final = re.compile(r"[+-]?\d+", re.ASCII)
 
 
 class _TargetKind(StrEnum):
@@ -45,7 +45,7 @@ class WorkflowArtifactRetention(Rule):
     id = "workflow-artifact-retention"
     documentation = RuleMeta(
         code=_CODE,
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Set an explicit retention-days bound on every actions/upload-artifact step.",
         rationale=(
             "Without retention-days (or with retention-days: 0), actions/upload-artifact falls back to the "
@@ -187,7 +187,7 @@ def _retention_days_node(with_node: Node | None) -> Node | None:
 
 
 def _has_invalid_retention(node: Node) -> bool:
-    if not isinstance(node, ScalarNode) or (node.tag == "tag:yaml.org,2002:null" and node.style is None):
+    if not isinstance(node, ScalarNode) or node.tag == "tag:yaml.org,2002:null":
         return True
     text = scalar_text(node).strip()
     if not text:
@@ -195,13 +195,16 @@ def _has_invalid_retention(node: Node) -> bool:
     if _is_expression(text):
         return False
     if _INTEGER_RE.fullmatch(text):
-        return int(text) <= 0
+        return text.startswith("-") or not text.lstrip("+").lstrip("0")
     return True
 
 
 def _is_expression(text: str) -> bool:
     start = text.find("${{")
-    return start != -1 and "}}" in text[start + 3 :]
+    if start == -1:
+        return False
+    end = text.find("}}", start + 3)
+    return end != -1 and bool(text[start + 3 : end].strip())
 
 
 def _value(node: MappingNode, name: str) -> Node | None:
