@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from functools import lru_cache
 import re
 from types import MappingProxyType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from sarj_iac_lint._hcl import (
     Block,
@@ -112,6 +112,8 @@ def grant_roles(block: Block, collections: Mapping[str, str] | None = None) -> f
     literal = None if value.endswith(",") else static_string(tokens(value), collections or {})
     if literal is not None:
         return frozenset({literal})
+    if count := block.attribute("count"):
+        return _counted_roles(block, count.value, value, collections or {})
     field = value.removeprefix(_EACH_VALUE_FIELD)
     if value.startswith(_EACH_VALUE_FIELD) and field.isidentifier() and (each := block.attribute("for_each")):
         return _projected_roles(each.value, field, collections or {})
@@ -120,6 +122,38 @@ def grant_roles(block: Block, collections: Mapping[str, str] | None = None) -> f
     parts = _role_set_items(each.value, collections)
     values = [literal_string(part) for part in parts if part != ","]
     return frozenset(value for value in values if value is not None) if all(values) else frozenset()
+
+
+def _counted_roles(block: Block, count: str, role: str, local_values: Mapping[str, str]) -> frozenset[str]:
+    names = [attr.name for attr in block.attributes]
+    if block.type != "resource" or "for_each" in names or len(names) != len(set(names)):
+        return frozenset()
+    size = strip_outer_parentheses(tokens(count))
+    match size[:1], call_arguments(size):
+        case ("length",), (argument,):
+            collection = _traversal_field(argument, "local")
+        case _:
+            return frozenset()
+    parts = strip_outer_parentheses(tokens(role))
+    bracket = _top_level_index(parts, "[", 0)
+    if (
+        collection is None
+        or bracket is None
+        or _traversal_field(parts[:bracket], "local") != collection
+        or _traversal_field(group_body(parts[bracket:], "[", "]") or (), "count") != "index"
+    ):
+        return frozenset()
+    body = group_body(resolve_local_tokens((f"local.{collection}",), local_values), "[", "]") or ()
+    elements = tuple(strip_outer_parentheses(element) for element in comma_parts(body))
+    return frozenset(_literal_strings(elements) or ())
+
+
+type _TraversalRoot = Literal["count", "local"]
+
+
+def _traversal_field(parts: tuple[str, ...], root: _TraversalRoot) -> str | None:
+    match = re.fullmatch(r"(local|count) ?\. ?([A-Za-z_][\w-]*)", " ".join(strip_outer_parentheses(parts)))
+    return match[2] if match and match[1] == root else None
 
 
 def static_string(
@@ -263,9 +297,11 @@ def _literal_tuple_map(parts: tuple[str, ...], local_values: Mapping[str, str]) 
 
 
 def _literal_tuple(parts: tuple[str, ...] | None) -> tuple[str, ...] | None:
-    elements = comma_parts(body) if (body := group_body(parts, "[", "]")) is not None else None
-    if elements is None:
-        return None
+    body = group_body(parts, "[", "]")
+    return _literal_strings(comma_parts(body)) if body is not None else None
+
+
+def _literal_strings(elements: tuple[tuple[str, ...], ...]) -> tuple[str, ...] | None:
     strings = tuple(
         text for element in elements if len(element) == 1 and (text := literal_string(element[0])) is not None
     )

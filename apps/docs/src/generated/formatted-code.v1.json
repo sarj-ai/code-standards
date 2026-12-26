@@ -2015,7 +2015,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-project-basic-privilege": {
-      "sourceSha256": "b3a457a48bd19e81fe972ac2091acbc829844cb1824130a2520988683897cb52",
+      "sourceSha256": "4ec03303ea69fbe5bbeed3b3ffadd633716140998536eb810eec944da6dcc837",
       "examples": [
         {
           "expectedCount": 1,
@@ -2051,7 +2051,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-project-privileged-role-for-service-account": {
-      "sourceSha256": "421a52dc041efd186f33f8ff873cfbb867394df56352aeafebd3985a05708cb3",
+      "sourceSha256": "686b827dcb5e8aae4eb19129561aab26e62eaf2d2a0ec302c7be529b79259988",
       "examples": [
         {
           "expectedCount": 1,
@@ -2087,7 +2087,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-project-secret-access-for-service-account": {
-      "sourceSha256": "8a645842520937065d662c61a8dd870100cd73d23ecc2cb50a6e2ccb552852c1",
+      "sourceSha256": "d63f012b11ec8db8fb39b95c3811edde5adef2f55ccde4a6627e3f05808573f3",
       "examples": [
         {
           "expectedCount": 1,
