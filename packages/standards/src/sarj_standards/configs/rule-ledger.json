@@ -729,6 +729,7 @@
       "no-secret-in-log",
       "no-select-star",
       "no-sentinel-return-on-catch",
+      "no-server-data-in-effect",
       "no-server-env-in-client-component",
       "no-server-file-uploads",
       "no-shared-mutable-zod-default",

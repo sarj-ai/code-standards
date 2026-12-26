@@ -1208,6 +1208,7 @@ const RULES = {
   "@sarj/no-independent-await-in-loop": "warn",
   "@sarj/no-async-reduce": "warn",
   "@sarj/no-async-tail-recursion": "warn",
+  "@sarj/no-server-data-in-effect": "warn",
   "@sarj/no-unreleased-object-url-state": "error",
   "@sarj/no-mirroring-query-data-in-state": "error",
   "@sarj/no-raw-history-search-manipulation": "warn",
