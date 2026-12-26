@@ -15,7 +15,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import walk
-from sarj_python_lint.rules._ast_names import root_name as _root
+from sarj_python_lint.rules._ast_names import root_name as _root, terminal_name
 from sarj_python_lint.rules._closed_helpers import closed_owner as _closed_owner
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
@@ -28,6 +28,10 @@ if TYPE_CHECKING:
 
 _CALLABLE_ARITY = 2
 
+_DATACLASSES = frozenset({"dataclasses.dataclass", "pydantic.dataclasses.dataclass"})
+
+_OPAQUE_RESULTS = frozenset({"object", "Any"})
+
 _CALLABLES = frozenset({"typing.Callable", "collections.abc.Callable", "typing_extensions.Callable"})
 
 
@@ -37,7 +41,7 @@ class RequirePreciseFactorySignature(ProjectRule):
     code = "SARJ473"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
         default_level=Severity.ERROR,
-        summary="Give an injected callable a precise signature when its calls or its default show one.",
+        summary="Give an injected callable a precise signature when its calls, its default or its dataclass field show one.",
         rationale="Callable[..., T] and functools.partial[T] erase argument checking at injected boundaries, so misspelled keywords and incompatible factories pass strict typing and can fail at runtime.",
         remediation=(
             "If factory substitution is unnecessary, call the existing constructor directly. Otherwise reuse an "
@@ -51,6 +55,7 @@ class RequirePreciseFactorySignature(ProjectRule):
         limitations=(
             "Private module-level functions with closed, statically resolved direct callers block as errors. Public, async, or escaped callable contracts retain advisory findings so published dynamic APIs are preserved.",
             "A `Callable[..., T]` parameter is also an error when its default is an undecorated first-party module function without type parameters that does not take both `*args` and `**kwargs`: that function already states the contract. An import the project index cannot resolve, or a name an enclosing function or class binds again, is not reported. Defaults that are lambdas, methods, partials, classes or third-party functions are not considered by this check.",
+            "A dataclass field annotated `Callable[..., T]` is also an error: callers of a named field share one contract, so its arguments can be declared. A field that the same file calls with `*` or `**` unpacking, a field whose result is `object` or `Any`, an optional field, a registry of callables such as `Mapping[str, Callable[..., T]]`, and classes that are not dataclasses are not considered by this check.",
             "Only undecorated module-level functions with proven standard Callable[..., OwnedClass] or functools.partial[OwnedClass] parameters directly called with at least one named keyword are considered. Imported classes require scanned first-party declarations; direct partial construction and calls remain native type-checker ownership. A constructor parameter stored once on a private self field is also considered, as a warning, when every use of that field in the file is a direct fixed-keyword call from a method of the same class.",
             "Tests, test support, generated code, unresolved/string/generic annotations, positional-only calls, unpacking, forwarding, nested captures, rebinding and ambiguous imports are excluded. Import capture checks are conservative across the file, so an unrelated local pattern, exception or walrus binding can prevent a warning.",
             "A fixed call demonstrates signature erasure, not a current runtime defect. Genuine dynamic APIs can use a reasoned suppression. No autofix: the correct contract depends on whether classes or function factories are intended.",
@@ -76,6 +81,28 @@ class RequirePreciseFactorySignature(ProjectRule):
                 focus_path="app/deploy.py",
                 expected_count=0,
                 scenario="default-function",
+                public=True,
+            ),
+            "erased-dataclass-field": RuleExample(
+                title="A dataclass holds a function whose arguments nobody checks",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/startup.py": "from collections.abc import Callable\nfrom dataclasses import dataclass\n@dataclass(frozen=True)\nclass Startup:\n    dial: Callable[..., str]\ndef start(startup: Startup) -> str:\n    return startup.dial(number='1', timeout=5)\n"
+                },
+                focus_path="app/startup.py",
+                expected_count=1,
+                scenario="dataclass-field",
+                public=True,
+            ),
+            "protocol-dataclass-field": RuleExample(
+                title="A callable Protocol states the field's arguments",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/startup.py": "from dataclasses import dataclass\nfrom typing import Protocol\nclass Dial(Protocol):\n    def __call__(self, *, number: str, timeout: int) -> str: ...\n@dataclass(frozen=True)\nclass Startup:\n    dial: Dial\ndef start(startup: Startup) -> str:\n    return startup.dial(number='1', timeout=5)\n"
+                },
+                focus_path="app/startup.py",
+                expected_count=0,
+                scenario="dataclass-field",
                 public=True,
             ),
             "erased-factory": RuleExample(
@@ -131,7 +158,7 @@ class RequirePreciseFactorySignature(ProjectRule):
             return []
         if any(alias.name == "*" for node in context.nodes(ast.ImportFrom) for alias in node.names):
             return []
-        findings = self._default_findings(context)
+        findings = [*self._default_findings(context), *self._field_findings(context)]
         reported = {(finding.line, finding.col) for finding in findings}
         findings.extend(
             finding for finding in self._factory_findings(tree, context) if (finding.line, finding.col) not in reported
@@ -185,6 +212,31 @@ class RequirePreciseFactorySignature(ProjectRule):
             and not _shadowed(function, default.value, context)
         ]
 
+    def _field_findings(self, context: PythonFileContext) -> list[Diagnostic]:
+        return [
+            Diagnostic(
+                path=context.path,
+                line=field.lineno,
+                col=field.col_offset + 1,
+                code=self.code,
+                message=(
+                    f"Field `{field.target.id}` of dataclass `{owner.name}` accepts any arguments; declare a callable "
+                    "Protocol with the arguments its callers pass."
+                ),
+                severity=Severity.ERROR,
+            )
+            for owner in context.nodes(ast.ClassDef)
+            if _is_dataclass(owner, context)
+            for field in owner.body
+            if isinstance(field, ast.AnnAssign)
+            and isinstance(field.target, ast.Name)
+            and isinstance(field.annotation, ast.Subscript)
+            and context.module_imports.resolved_qualified_name(field.annotation.value) in _CALLABLES
+            and (result := _erased_result(field.annotation, context)) is not None
+            and terminal_name(result) not in _OPAQUE_RESULTS
+            and not _forwarded(field.target.id, context)
+        ]
+
     def _function_findings(
         self,
         function: ast.FunctionDef | ast.AsyncFunctionDef,
@@ -219,6 +271,23 @@ class RequirePreciseFactorySignature(ProjectRule):
                 )
             )
         return findings
+
+
+def _is_dataclass(owner: ast.ClassDef, context: PythonFileContext) -> bool:
+    decorators = (item.func if isinstance(item, ast.Call) else item for item in owner.decorator_list)
+    return any(context.module_imports.resolved_qualified_name(item) in _DATACLASSES for item in decorators)
+
+
+def _forwarded(field: str, context: PythonFileContext) -> bool:
+    return any(
+        isinstance(call.func, ast.Attribute)
+        and call.func.attr == field
+        and (
+            any(isinstance(argument, ast.Starred) for argument in call.args)
+            or any(keyword.arg is None for keyword in call.keywords)
+        )
+        for call in context.nodes(ast.Call)
+    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
