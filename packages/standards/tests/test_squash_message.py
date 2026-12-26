@@ -80,6 +80,22 @@ Test evidence:
     )
 
 
+@pytest.mark.parametrize(
+    "card",
+    [
+        pytest.param(
+            "## Merge Risk\n\n**Merge risk: low**\n\n**Alignment:** good ✅  \n**Error detection:** N/A ✅", id="bold"
+        ),
+        pytest.param(
+            "## Merge Risk\n\n**Merge risk** low\n\n- **Impact** medium 👀\n- **Verification** good ✅", id="list"
+        ),
+        pytest.param("Merge Risk: Low  \nAlignment: decent 👀\nImpact: Small ✅", id="no-heading"),
+    ],
+)
+def test_a_card_of_one_word_ratings_is_dropped(card: str) -> None:
+    assert _message(f"Reason.\n\n{card}\n\n## Test evidence\nRan it.") == "Reason.\n\nTest evidence:\nRan it.\n"
+
+
 def test_each_trailer_appears_once_after_the_text() -> None:
     commits = (
         f"First.\n\nBREAKING CHANGE: the old key is gone\nRefs: ABC-1\n{_CLAUDE}",
@@ -107,6 +123,13 @@ def test_credits_a_commit_author_who_did_not_open_the_pull_request() -> None:
         pytest.param("Fixes #12 by checking for a null name first.", id="ticket-in-a-sentence"),
         pytest.param("Fixes UTF-8 decoding of names.", id="number-that-is-no-ticket"),
         pytest.param("The parser\nfixes: the null name.", id="trailer-word-in-a-sentence"),
+        pytest.param("Merge risk: high\nImpact: medium", id="high-risk"),
+        pytest.param("Merge risk: low, the flag is off.", id="rating-with-a-reason"),
+        pytest.param("Merge risk: low\nbecause the flag is off.", id="rating-with-a-reason-below"),
+        pytest.param("Merge risk: low\nError detection: poor", id="poor-rating-in-a-card"),
+        pytest.param("We call the merge risk: low", id="rating-in-a-sentence"),
+        pytest.param("Impact: small\nVerification: good", id="ratings-outside-a-card"),
+        pytest.param("```\nMerge risk: low\n```", id="card-in-fence"),
         pytest.param("Tests: the answer and its header,\neach refusal.", id="prose-that-looks-like-a-trailer"),
     ],
 )
@@ -178,7 +201,19 @@ def test_one_paragraph_over_the_limit_is_cut_between_words() -> None:
 
 
 def test_hostile_text_takes_linear_time() -> None:
-    body = "Reason.\n" + "![" * 30_000 + "\n# a" + " " * 30_000 + "b\n" + "<!--" * 15_000
+    body = (
+        "Reason.\n"
+        + "![" * 30_000
+        + "\n# a"
+        + " " * 30_000
+        + "b\n"
+        + "<!--" * 15_000
+        + "\n"
+        + "Merge risk: low\n\n" * 15_000
+        + "Merge risk: low"
+        + " " * 30_000
+        + "x"
+    )
     started = time.process_time()
 
     _message(body)

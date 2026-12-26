@@ -12,9 +12,16 @@ MAXIMUM_MESSAGE_BYTES: Final = _CLOUD_BUILD_VALUE_BYTES - _SUBJECT_BYTES
 _MINIMUM_PROSE_BYTES: Final = 1_000
 _SHORTENED: Final = "(Shortened: the pull request has the rest.)"
 
-_CODE_OR_COMMENT = re.compile(
+
+def _score(labels: str) -> str:
+    rating = "low|small|medium|good|decent|n/a"
+    return rf"(?i:(?:- )?\**(?:{labels})[:*]*[ \t]+(?:{rating})\**(?:[ \t]*[✅👀])?[ \t]*$)"
+
+
+_CODE_OR_NOISE = re.compile(
     r"(?P<fence>^ {0,3}(?P<mark>`{3,}|~{3,})(?P<language>[^\n`]*)\n.*?(?:^ {0,3}(?P=mark)[`~]*[ \t]*$|\Z))"
-    r"|(?P<inline>`[^`\n]+`)|<!--(?:(?!<!--|-->).)*-->",
+    r"|(?P<inline>`[^`\n]+`)|<!--(?:(?!<!--|-->).)*-->"
+    rf"|^{_score('merge risk')}(?:\n+{_score('alignment|impact|verification|rollback cost|error detection')})*(?=\n\n|\Z)",
     re.MULTILINE | re.DOTALL,
 )
 _BOT_FOOTER = re.compile(r"^<!-- codesmith:footer -->.*?(?:^<!-- /codesmith:footer -->|\Z)", re.MULTILINE | re.DOTALL)
@@ -77,11 +84,11 @@ def squash_message(pull_request: PullRequestText) -> str:
 
 def _clean(text: str) -> str:
     text = _BOT_FOOTER.sub("", text.replace("\r\n", "\n"))
-    text = _GENERATED.sub("", _CODE_OR_COMMENT.sub(_without_comment, text))
+    text = _GENERATED.sub("", _CODE_OR_NOISE.sub(_without_noise, text))
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
-def _without_comment(match: re.Match[str]) -> str:
+def _without_noise(match: re.Match[str]) -> str:
     if match["inline"] is not None:
         return match["inline"]
     fence = match["fence"]
@@ -98,7 +105,7 @@ def _footer(text: str) -> str:
 
 def _trailers(text: str) -> Iterator[str]:
     trailer = ""
-    for line in (*_CODE_OR_COMMENT.sub(_without_fence, text).split("\n"), ""):
+    for line in (*_CODE_OR_NOISE.sub(_without_fence, text).split("\n"), ""):
         starts = _TRAILER.match(line) is not None
         if trailer and (starts or not line.strip()):
             yield trailer
