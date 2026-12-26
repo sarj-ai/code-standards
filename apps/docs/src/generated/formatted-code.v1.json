@@ -42985,6 +42985,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:require-clickhouse-final-prewhere": {
+      "sourceSha256": "9c43c44199c9ba40a0e4ad1ff6081ab886feeb0c02659f2d6601b0e4aa4cfa72",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/event_store.py",
+              "source": "from clickhouse_connect.driver.asyncclient import AsyncClient\n\n\nasync def count_events(client: AsyncClient, tenant_id: str) -> object:\n    return await client.query(\n        \"SELECT count() FROM events FINAL WHERE tenant_id = {tenant_id:UUID} \"\n        \"SETTINGS optimize_move_to_prewhere_if_final = 1\",\n        parameters={\"tenant_id\": tenant_id},\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/event_store.py",
+          "id": "accepts-alternative",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Accept filtered ClickHouse FINAL query with SETTINGS optimize_move_to_prewhere_if_final = 1"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/event_store.py",
+              "source": "from clickhouse_connect.driver.asyncclient import AsyncClient\n\n\nasync def count_events(client: AsyncClient, tenant_id: str) -> object:\n    return await client.query(\n        \"SELECT count() FROM events FINAL WHERE tenant_id = {tenant_id:UUID}\",\n        parameters={\"tenant_id\": tenant_id},\n    )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/event_store.py",
+          "id": "rejects-antipattern",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Reject filtered ClickHouse FINAL query without optimize_move_to_prewhere_if_final"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:require-constrained-api-integer": {
       "sourceSha256": "4f1b1bc1b8b184dcde342716341093dc997bf1c86f9dd73f178a18cbded541a7",
       "examples": [

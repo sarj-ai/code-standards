@@ -571,5 +571,6 @@
   "SARJ818": "no-hidden-blocking-call-in-async",
   "SARJ819": "prefer-contextlib-closing",
   "SARJ820": "no-default-only-field",
-  "SARJ821": "no-redundant-hypothesis-fixture-suppression"
+  "SARJ821": "no-redundant-hypothesis-fixture-suppression",
+  "SARJ823": "require-clickhouse-final-prewhere"
 }

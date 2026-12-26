@@ -470,6 +470,7 @@ from sarj_python_lint.rules.pytest_test_size_budget import PytestTestSizeBudget
 from sarj_python_lint.rules.redundant_test_constructor_forwarder import RedundantTestConstructorForwarder
 from sarj_python_lint.rules.require_bounded_fetchall import RequireBoundedFetchall
 from sarj_python_lint.rules.require_bounded_while_loop import RequireBoundedWhileLoop
+from sarj_python_lint.rules.require_clickhouse_final_prewhere import RequireClickhouseFinalPrewhere
 from sarj_python_lint.rules.require_entry_point_lifecycle import RequireEntryPointLifecycle
 from sarj_python_lint.rules.require_exp_on_jwt_decode import RequireExpOnJwtDecode
 from sarj_python_lint.rules.require_explicit_frozen_settings_model import RequireExplicitFrozenSettingsModel
@@ -494,6 +495,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        RequireClickhouseFinalPrewhere.id: RequireClickhouseFinalPrewhere,
         NoRedundantHypothesisFixtureSuppression.id: NoRedundantHypothesisFixtureSuppression,
         NoDefaultOnlyField.id: NoDefaultOnlyField,
         NoAsyncioMarkInAutoMode.id: NoAsyncioMarkInAutoMode,

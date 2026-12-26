@@ -403,6 +403,7 @@
       "replay-contract-insert-requires-duplicate-policy",
       "require-bounded-fetchall",
       "require-bounded-while-loop",
+      "require-clickhouse-final-prewhere",
       "require-constrained-api-integer",
       "require-entry-point-lifecycle",
       "require-exp-on-jwt-decode",
@@ -1354,7 +1355,8 @@
       "SARJ818",
       "SARJ819",
       "SARJ820",
-      "SARJ821"
+      "SARJ821",
+      "SARJ823"
     ],
     "sql": [
       "SARJ101",
