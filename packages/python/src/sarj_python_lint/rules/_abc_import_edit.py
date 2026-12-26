@@ -60,7 +60,7 @@ def runtime_abc_import(
     if (existing := _from_import(_ABC_MODULE, tree)) is None:
         added = _new_import(_ABC_MODULE, ", ".join(symbols), tree.body, context)
         return None if added is None else (added,)
-    if existing.lineno >= before_line:
+    if existing.lineno >= before_line or any(alias.asname and alias.name in symbols for alias in existing.names):
         return None
     texts: dict[tuple[int, int], str] = {}
     for symbol in symbols:

@@ -107,6 +107,8 @@ class _Removal:
         return edits if emptied <= 1 else None
 
     def _without_block(self, block: ast.If) -> list[TextEdit | None] | None:
+        if self._ends_a_section(block):
+            return None
         name = next((node for node in ast.walk(block.test) if isinstance(node, ast.Name)), None)
         if block.orelse or name is None or (gap := self._gap(block)) is None:
             return None
@@ -130,6 +132,10 @@ class _Removal:
         ):
             return None
         return [self._without_names(statement, [alias], ()), removed]
+
+    def _ends_a_section(self, block: ast.If) -> bool:
+        following = next((item for item in self._tree.body if item.lineno > block.lineno), None)
+        return following is None or isinstance(following, ast.Import | ast.ImportFrom)
 
     def _is_used_elsewhere(self, test: ast.Name) -> bool:
         return any(read is not test for read in self._context.binding_inventory.reads.get(test.id, ())) or any(

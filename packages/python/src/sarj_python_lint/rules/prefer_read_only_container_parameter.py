@@ -3,6 +3,7 @@ from collections import defaultdict
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from io import StringIO
+import re
 import tokenize
 from typing import TYPE_CHECKING, Final, Literal, final, override
 
@@ -169,6 +170,9 @@ _SIGNATURE_KEEPING_DECORATORS: Final = frozenset(
     }
 )
 _SLOT_KEEPING_DECORATORS: Final = _SIGNATURE_KEEPING_DECORATORS | {"abc.abstractmethod"}
+_CLASS_CONSTANTS: Final = frozenset(
+    {"typing.ClassVar", "typing.Final", "typing_extensions.ClassVar", "typing_extensions.Final"}
+)
 _PROTOCOLS: Final = frozenset({"typing.Protocol", "typing_extensions.Protocol"})
 _OPTIONAL: Final = frozenset({"typing.Optional", "typing_extensions.Optional"})
 _UNION: Final = frozenset({"typing.Union", "typing_extensions.Union"})
@@ -1088,7 +1092,10 @@ class _AutofixPlanner:
         return (
             is_unshadowed(name, target.function, self._context, tree)
             and self._is_checker_import(name, tree)
-            and not any(self._signature_is_read(read) for read in self._context.binding_inventory.reads.get(name, ()))
+            and not self._is_quoted(name)
+            and not any(
+                self._may_change_a_contract(read) for read in self._context.binding_inventory.reads.get(name, ())
+            )
         )
 
     def _is_checker_import(self, name: str, tree: ast.Module) -> bool:
@@ -1098,17 +1105,46 @@ class _AutofixPlanner:
             for binding in bindings
         )
 
-    def _signature_is_read(self, read: ast.expr) -> bool:
-        node: ast.AST | None = read
-        while node is not None and not isinstance(node, ast.arguments | ast.stmt):
-            node = self._context.parents.get(node)
-        function = self._context.parents.get(node) if isinstance(node, ast.arguments) else None
-        return isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef) and not (
-            all(
+    def _may_change_a_contract(self, read: ast.expr) -> bool:
+        node: ast.AST = read
+        owner = self._context.parents.get(node)
+        while owner is not None and not isinstance(owner, ast.stmt | ast.arguments):
+            node, owner = owner, self._context.parents.get(owner)
+        match owner:
+            case ast.arguments():
+                function = self._context.parents.get(owner)
+                return isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef) and not (
+                    cannot_be_evaluated(function, self._context, self._names) or self._is_plainly_private(function)
+                )
+            case ast.AnnAssign(value=ast.expr()) if node is owner.annotation:
+                return isinstance(self._context.parents.get(owner), ast.ClassDef) and not self._is_class_constant(owner)
+            case ast.TypeAlias():
+                return True
+            case _:
+                return False
+
+    def _is_class_constant(self, field: ast.AnnAssign) -> bool:
+        head = field.annotation.value if isinstance(field.annotation, ast.Subscript) else field.annotation
+        return self._names.qualified(head) in _CLASS_CONSTANTS
+
+    def _is_plainly_private(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+        return (
+            self._stays_private(function)
+            and all(
                 _keeps_signature(decorator, self._names, _SLOT_KEEPING_DECORATORS)
                 for decorator in function.decorator_list
             )
             and _only_called(function.name, self._context)
+            and not _passed_as_attribute(function.name, self._context)
+        )
+
+    def _is_quoted(self, name: str) -> bool:
+        word = re.compile(rf"\b{name}\b")
+        return any(
+            isinstance(node.value, str)
+            and word.search(node.value)
+            and not isinstance(self._context.parents.get(node), ast.Expr)
+            for node in self._context.nodes(ast.Constant)
         )
 
     def _with_moved_imports(

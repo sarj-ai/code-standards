@@ -110,6 +110,42 @@ def test_moves_every_needed_name_at_once(tmp_path: Path, subtests: pytest.Subtes
             assert _fix(tmp_path, f"{_TYPING}\n\nif TYPE_CHECKING:\n{guard}\n\n{_COUNT}{_LOOKUP}") == after
 
 
+def test_annotation_that_a_framework_may_read_keeps_the_import(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    head = f"from dataclasses import dataclass\n{_TYPING}\n\n{_GUARD}\n\n{_COUNT}\n\n"
+    optional = "names: Sequence[str] | None = None"
+    cases = {
+        "public_function": f"def load({optional}) -> int:\n    return len(names or ())\n",
+        "public_function_keyword": f"def load(*, {optional}) -> int:\n    return len(names or ())\n",
+        "metadata": "def load(names: Annotated[Sequence[str], Query()]) -> int:\n    return len(names)\n",
+        "quoted": "def load(names: 'Sequence[str] | None' = None) -> int:\n    return len(names or ())\n",
+        "quoted_alias": "Names = 'Sequence[str] | None'\n",
+        "type_alias": "type Names = Sequence[str] | None\n",
+        "field": f"@dataclass\nclass Page:\n    {optional}\n",
+        "constructor": f"class Page:\n    def __init__(self, {optional}) -> None:\n        self.names = names\n",
+        "private_function_handed_on": f"def _load({optional}) -> int:\n    return len(names or ())\n\n\nTOOLS = [_load]\n",
+        "private_method_handed_on": f"class Page:\n    @staticmethod\n    def _load({optional}) -> int:\n        return len(names or ())\n\n\nTOOLS = [Page._load]\n",
+    }
+    for case, body in cases.items():
+        with subtests.test(case):
+            assert _fix(tmp_path, head + body) == head + body
+
+
+def test_annotation_that_no_framework_can_have_read_moves_the_import(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    head = f"{_TYPING}\n\n{_GUARD}\n\n{_COUNT}\n\n"
+    cases = {
+        "required_parameter": "def load(names: Sequence[str]) -> int:\n    return len(names)\n",
+        "private_function": "def _load(names: Sequence[str] | None = None) -> int:\n    return len(names or ())\n\n\nSIZE = _load()\n",
+        "result": "def load() -> Sequence[str]:\n    return ()\n",
+        "local_variable": "def load() -> None:\n    names: Sequence[str] = ()\n",
+        "module_constant": "NAMES: Sequence[str] = ()\n",
+        "required_field": "class Page:\n    names: Sequence[str]\n",
+        "docstring": 'def load() -> None:\n    """Read a Sequence."""\n',
+    }
+    for case, body in cases.items():
+        with subtests.test(case):
+            assert "\n    from collections" not in _fix(tmp_path, head + body)
+
+
 def test_leaves_the_import_when_the_move_is_unclear(tmp_path: Path, subtests: pytest.Subtests) -> None:
     router = "from fastapi import APIRouter\n\nrouter = APIRouter()\n"
     endpoint = (
@@ -127,11 +163,15 @@ def test_leaves_the_import_when_the_move_is_unclear(tmp_path: Path, subtests: py
         "typing_import_unused_afterwards": f"import typing\n\n\nif typing.TYPE_CHECKING:\n    from collections.abc import Sequence\n\n\n{_COUNT}",
         "typing_source": f"{_TYPING}\n\nif TYPE_CHECKING:\n    from typing import Sequence\n\n\n{_COUNT}",
         "two_blocks_become_empty": f"{_TYPING}\n\n{_GUARD}\nif TYPE_CHECKING:\n    from collections.abc import Mapping\n\n\n{_COUNT}{_LOOKUP}",
+        "imports_follow_the_guard": f"{_TYPING}\n\n{_GUARD}\nimport re\n\n\n{_COUNT}",
+        "guard_ends_the_file": f"{_TYPING}\n\n{_COUNT}\n\n{_GUARD}",
+        "guard_ends_the_file_without_a_newline": f"{_TYPING}\n\n{_COUNT}\n\n{_GUARD.rstrip()}",
+        "runtime_alias": f"from collections.abc import Sequence as Seq\n{_TYPING}\n\n{_GUARD}\n\nX: Seq[int] = ()\n\n\n{_COUNT}",
         "semicolon": f"{_TYPING}\n\nif TYPE_CHECKING:\n    from collections.abc import Sequence; import re\n\n\n{_COUNT}",
         "backslash": f"{_TYPING}\n\nif TYPE_CHECKING:\n    from collections.abc import \\\n        Sequence\n\n\n{_COUNT}",
         "guard_below_the_function": f"{_TYPING}\nfrom app import x\n\n\n{_COUNT}\n\n{_GUARD}from collections.abc import Mapping\n",
         "framework_reads_another_signature": f"{router}{_TYPING}\n\n{_GUARD}\n\n{_COUNT}{endpoint}",
-        "signature_handed_on": f"{_TYPING}\n\n{_GUARD}\n\n{_COUNT}\n\ndef total(names: Sequence[str]) -> int:\n    return len(names)\n\n\nTOOLS = [total]\n",
+        "signature_handed_on": f"{_TYPING}\n\n{_GUARD}\n\n{_COUNT}\n\ndef total(names: Sequence[str] = ()) -> int:\n    return len(names)\n\n\nTOOLS = [total]\n",
     }
     for case, source in cases.items():
         with subtests.test(case):
