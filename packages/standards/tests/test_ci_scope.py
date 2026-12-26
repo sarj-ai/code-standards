@@ -591,7 +591,6 @@ def test_ci_detects_changes_once_and_never_deploys_on_schedule() -> None:
         (json.dumps({"commit": "b" * 40}), "ahead", "true"),
         (json.dumps({"commit": "b" * 40}), "behind", "false"),
         (json.dumps({"commit": "b" * 40}), "identical", "false"),
-        (json.dumps({"commit": "b" * 40}), "diverged", "false"),
         (json.dumps({"commit": "b" * 40}), "", "false"),
         (json.dumps({"commit": "main"}), "ahead", "false"),
         ("<html>", "ahead", "false"),

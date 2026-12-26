@@ -1113,7 +1113,7 @@ jobs:
     needs: [docs-build, npm-audit]
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # One site: deploy one commit at a time, and never an older one over a newer one.
+    # One site: deploy one commit at a time. The `live` step skips a commit that a newer one has overtaken.
     concurrency:
       group: code-standards-docs-deploy
       queue: max
