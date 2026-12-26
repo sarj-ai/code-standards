@@ -7,6 +7,7 @@ from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import AutofixPolicy, Fix, TextEdit
 from sarj_python_lint.rules._abc_import_edit import missing_abc_import, missing_typing_import
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._declared_types import DeclaredTypes
 from sarj_python_lint.rules._enum_resolver import ClassResolver, ResolvedClass
 from sarj_python_lint.rules.prefer_literal_mapping_value import fixed_tokens
 
@@ -39,6 +40,7 @@ class ConstantAnnotations:
         self._context = context
         self._tree = context.tree
         self._classes: ClassResolver | None = None
+        self._types = DeclaredTypes(context)
         self._opaque: bool = (
             context.has_wildcard_import or context.dynamic_namespace or has_annotation_introspection(context)
         )
@@ -216,8 +218,26 @@ class ConstantAnnotations:
                 return self._collection("dict", self._dict_items(node))
             case ast.Attribute(value=ast.Name() as receiver, attr=field):
                 return receiver.id if self._enum_member(receiver, field) else None
+            case ast.Name() | ast.Call():
+                return self._class_name(node)
             case _:
                 return None
+
+    def _class_name(self, node: ast.Name | ast.Call) -> str | None:
+        known = self._types.of(node)
+        name = self._types.class_name(node)
+        if known is None or name is None or self._types.named(name) != known:
+            return None
+        inventory = self._context.binding_inventory
+        sites = [site for names in inventory.bindings.values() for site in names.get(name, ())]
+        return name if len(sites) == 1 and self._is_available(sites[0], node.lineno) else None
+
+    def _is_available(self, site: ast.AST, line: int) -> bool:
+        statement = site if isinstance(site, ast.ClassDef) else self._context.parents.get(site)
+        if self._tree is None or not isinstance(statement, ast.stmt):
+            return False
+        above = statement in self._tree.body and statement.lineno < line
+        return above or (self._lazy and self._module_level(statement))
 
     @staticmethod
     def _collection(kind: str, inner: str | None) -> str | None:

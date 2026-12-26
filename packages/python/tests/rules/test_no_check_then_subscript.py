@@ -89,7 +89,7 @@ def test_flags_and_autofixes_typed_non_none_mapping(tmp_path: Path, source: str,
 )
 def test_fixes_only_a_key_that_get_accepts(tmp_path: Path, header: str, key: str, *, fixable: bool) -> None:
     path = tmp_path / "lookup.py"
-    source = f"key: str = load()\n{header}\n    if {key} in names:\n        return names[{key}]\n    return 0\n"
+    source = f"from collections.abc import Mapping\n\nkey: str = load()\n{header}\n    if {key} in names:\n        return names[{key}]\n    return 0\n"
     path.write_text(source, encoding="utf-8")
     findings = analyze([_RULE], [path])
     assert len(findings) == 1
