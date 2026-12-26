@@ -1228,8 +1228,13 @@ def _check_needed_tools(args: _Args, root: Path, scope: _CheckScope) -> int:
         return 0
     from sarj_standards.libs.linting import (  # ruff: ignore[import-outside-top-level] -- only the tool check needs every analyzer's selection.
         needed_tools,
+        repo_standards,
         runner,
     )
+
+    if args.staged and scope.repository_wide and repo_standards.is_staged_scope_outdated(root):
+        print(repo_standards.STAGED_SCOPE_OUTDATED, end="", file=sys.stderr)
+        return _MISSING_TOOLS_EXIT
 
     files = args.files if args.files or args.staged or scope.pull_request_scoped else None
     if args.staged:
@@ -3194,6 +3199,22 @@ _DEFAULT_DIAGNOSTIC_BASELINE = "diagnostic-baseline.json"
 _BASELINE_SHOW_LIMIT = 20
 
 
+def _repair_repository_baseline(root: Path) -> int:
+    from sarj_standards.libs.linting import repo_standards  # ruff: ignore[import-outside-top-level] -- only this command repairs the repository baseline.
+
+    try:
+        changed = repo_standards.repair_staged_baseline(root)
+    except (OSError, TypeError, ValueError, subprocess.SubprocessError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 2
+    if not changed:
+        print("the repository baseline is up to date")
+        return 0
+    names = " ".join(path.as_posix() for path in changed)
+    print(f"updated {names}; no finding was added. Next: git add {names}")
+    return 0
+
+
 def cmd_baseline(args: _Args) -> int:
     from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- load sarj_standards.libs.diagnostics only when this selected operation executes.
 
@@ -3837,6 +3858,8 @@ def _dispatch(args: _Args) -> int:
             return cmd_baseline(args)
         case "baseline-show":
             return _show_diagnostic_baseline(args)
+        case "baseline-repository":
+            return _repair_repository_baseline(_resolve_dest(args.dest))
         case "baseline-fix":
             return _fix_diagnostic_baseline(_resolve_dest(args.dest), args.files, args.baseline_rules[0])
         case "maintain":
@@ -4491,6 +4514,13 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
                 files=files,
             )
         )
+
+    @group_baseline.command(
+        "repository",
+        help="match .repo-standards/baseline.json to the staged manifest and drop resolved findings; accepts no new one",
+    )
+    def command_baseline_repository(ctx: typer.Context) -> int:
+        return handler(_Args(dest=_command_root(ctx), cmd="baseline-repository"))
 
     @group_baseline.command("show", help="count the recorded findings for a path or rule without scanning or writing")
     def command_baseline_show(

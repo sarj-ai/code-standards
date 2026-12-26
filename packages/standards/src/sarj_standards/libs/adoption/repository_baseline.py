@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import replace
+from dataclasses import dataclass, replace
 import hashlib
 import re
 from typing import TYPE_CHECKING
@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from repo_standards.core.models import Baseline, Manifest
+    from repo_standards.repository import AnalysisReport
 
 
 PATH = ".repo-standards/baseline.json"
@@ -119,9 +120,45 @@ def rescope(contents: bytes, previous: bytes, manifest: bytes, retired: Collecti
     dropped_only = set(after.javascript_artifacts) < set(before.javascript_artifacts) and digest == scope_digest(
         replace(before, javascript_artifacts=after.javascript_artifacts)
     )
-    matches = tuple(_SCOPE_DIGEST.finditer(contents))
-    if baseline.scope_digest != scope_digest(before) or not dropped_only or len(matches) != 1:
+    if baseline.scope_digest != scope_digest(before) or not dropped_only:
         msg = "repository baseline scope does not match the planned manifest"
+        raise ValueError(msg)
+    return with_scope(contents, digest)
+
+
+@dataclass(frozen=True, slots=True)
+class Comparison:
+    scope_changed: bool
+    resolved: tuple[str, ...]
+    repaired: bytes
+
+    @property
+    def outdated(self) -> bool:
+        return self.scope_changed or bool(self.resolved)
+
+
+def compare(recorded: bytes, current: AnalysisReport) -> Comparison | None:
+    baseline = parse_baseline_bytes(recorded)
+    if (
+        current.completion != "complete"
+        or baseline.repository_id != current.repository_id
+        or baseline.policy_id != current.policy_id
+        or baseline.policy_version != current.policy_version
+    ):
+        return None
+    found = {item.fingerprint for item in ratchet_findings(current, include_warnings=baseline.include_warnings)}
+    resolved = frozenset(baseline.fingerprints) - found
+    return Comparison(
+        scope_changed=baseline.scope_digest != current.scope_digest,
+        resolved=tuple(sorted(resolved)),
+        repaired=with_scope(_without_fingerprints(recorded, resolved), current.scope_digest),
+    )
+
+
+def with_scope(contents: bytes, digest: str) -> bytes:
+    matches = tuple(_SCOPE_DIGEST.finditer(contents))
+    if len(matches) != 1:
+        msg = "cannot safely locate the canonical repository baseline scope_digest field"
         raise ValueError(msg)
     selected = matches[0]
     return contents[: selected.start()] + selected[1] + digest.encode("ascii") + contents[selected.end() :]
