@@ -1972,3 +1972,636 @@ def test_abstains_without_owned_shape(path: str, source: str) -> None:
 def test_reports_only_the_contract_with_owned_shape(path: str, source: str, line: int) -> None:
     findings = PreferPreciseObjectContract().check(Path(path), source)
     assert [(finding.line, finding.severity) for finding in findings] == [(line, Severity.ERROR)]
+
+
+_RECORD = "class Record:\n    label: str\n    revision: int\n"
+_ROW = "def _row(item: Record) -> list[object]:\n    return [item.label, item.revision]\n"
+_ITERATE = "def render(item: Record):\n    return ','.join(str(cell) for cell in _row(item))\n"
+
+
+@pytest.mark.parametrize(
+    ("row", "consumer"),
+    [
+        pytest.param(_ROW, _ITERATE, id="direct-return-genexp"),
+        pytest.param(
+            _ROW.replace("list[object]", "'list[object]'"),
+            "for cell in _row(item): print(cell)\n",
+            id="quoted-annotation-for-loop",
+        ),
+        pytest.param(
+            _ROW.replace("return", "cells: list[object] =") + "    return cells\n",
+            _ITERATE,
+            id="isolated-local-list",
+        ),
+    ],
+)
+def test_reports_private_row_used_only_for_iteration(row: str, consumer: str) -> None:
+    findings = PreferPreciseObjectContract().check(Path("app/rows.py"), _RECORD + row + consumer)
+    assert [(finding.line, finding.severity) for finding in findings] == [(4, Severity.ERROR)]
+
+
+def test_row_item_alias_uses_definition_scope() -> None:
+    source = "type Cell = object\n" + _RECORD + _ROW.replace("list[object]", "list[Cell]") + _ITERATE
+    assert len(PreferPreciseObjectContract().check(Path("app/rows.py"), source)) == 1
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        pytest.param("object", id="bare-object"),
+        pytest.param("object | None", id="optional-object"),
+        pytest.param("Any", id="typing-any"),
+        pytest.param("Unknown", id="unresolved-name"),
+        pytest.param("Opaque", id="local-opaque-alias"),
+    ],
+)
+def test_row_requires_concrete_fields(field: str) -> None:
+    source = "from typing import Any\ntype Opaque = object\n" + _RECORD.replace("int", field) + _ROW + _ITERATE
+    assert PreferPreciseObjectContract().check(Path("app/rows.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    "field",
+    [
+        pytest.param("Payload", id="both-unresolved"),
+        pytest.param("Amount", id="one-unresolved-with-local-class"),
+        pytest.param("int | None", id="one-unresolved-with-optional-scalar"),
+    ],
+)
+def test_unresolved_imported_field_abstains_even_with_concrete_sibling(field: str) -> None:
+    source = (
+        "from data import Payload\nclass Amount: pass\n"
+        + _RECORD.replace("str", "Payload").replace("int", field)
+        + _ROW
+        + _ITERATE
+    )
+    assert PreferPreciseObjectContract().check(Path("app/rows.py"), source) == []
+
+
+def test_no_row_proof_for_opaque_input_or_escaping_list(subtests: pytest.Subtests) -> None:
+    cases = (
+        ("uncalled-helper", _ROW),
+        ("exported-in-dunder-all", "__all__ = ['_row']\n" + _ROW + _ITERATE),
+        ("helper-passed-as-callback", _ROW + _ITERATE + "callback = _row\n"),
+        ("caller-mutates-returned-list", _ROW + _ITERATE + "_row(item).append(other)\n"),
+        ("unknown-consumer-generator", _ROW + "send(_row(item) for item in records)\n"),
+        ("escaped-generator-variable", _ROW + "rows = (_row(item) for item in records)\n"),
+        ("sliced-row-iteration", _ROW + "for cell in _row(item)[1:]: print(cell)\n"),
+        ("public-helper-name", (_ROW + _ITERATE).replace("_row", "row")),
+        ("decorated-helper", "@wrapper\n" + _ROW + _ITERATE),
+        ("shadowed-builtin-list", "class list: pass\n" + _ROW + _ITERATE),
+        ("nested-list-annotation", _ROW.replace("list[object]", "list[list[object]]") + _ITERATE),
+        ("unannotated-parameter", _ROW.replace("item: Record", "item") + _ITERATE),
+        ("object-parameter", _ROW.replace("item: Record", "item: object") + _ITERATE),
+        ("any-parameter", "from typing import Any as A\n" + _ROW.replace("item: Record", "item: A") + _ITERATE),
+        ("single-distinct-field", _ROW.replace("item.revision", "item.label") + _ITERATE),
+        ("unrelated-receiver-attribute", _ROW.replace("item.revision", "other.revision") + _ITERATE),
+        ("earlier-unknown-return", _ROW.replace("return", "if flag: return unknown\n    return") + _ITERATE),
+        ("later-unknown-return", _ROW.replace("return", "if flag: return") + "    return unknown\n" + _ITERATE),
+        (
+            "multiple-list-returns",
+            _ROW.replace("return", "if flag: return [item.revision, item.label]\n    return") + _ITERATE,
+        ),
+        ("rebound-parameter", _ROW.replace("return", "item = other\n    return") + _ITERATE),
+        (
+            "mutated-local-list",
+            _ROW.replace("return", "row =") + "    row.append(other)\n    return row\n" + _ITERATE,
+        ),
+        ("starred-element", _ROW.replace("revision]", "revision, *extra]") + _ITERATE),
+        ("unannotated-local-cell", _ROW.replace("revision]", "revision, raw]") + _ITERATE),
+        ("unknown-call-cell", _ROW.replace("revision]", "revision, unknown()]") + _ITERATE),
+        ("nested-attribute-cell", _ROW.replace("revision]", "revision, item.metadata.payload]") + _ITERATE),
+        (
+            "mismatched-enum-guard",
+            _ROW.replace("revision]", "revision, item.kind.value if item.other else None]") + _ITERATE,
+        ),
+        ("comprehension-filter-call", _ROW + "def render(xs, item): return [x for x in xs if _row(item)]\n"),
+        ("multiple-parameters", _ROW.replace("item: Record", "item: Record, extra: int") + _ITERATE),
+        (
+            "opaque-annotated-local",
+            _ROW.replace("return", "text: object = None\n    return").replace("revision]", "revision, text]")
+            + _ITERATE,
+        ),
+        (
+            "reannotated-local-to-object",
+            "def get_raw() -> object: return object()\n"
+            + _ROW.replace("return", "extra: str = 'init'\n    extra: object = get_raw()\n    return").replace(
+                "revision]", "revision, extra]"
+            )
+            + _ITERATE,
+        ),
+        (
+            "class-body-call-before-rebind",
+            _ROW + _ITERATE + "class Mutator:\n    cached = _row(Record())\n    cached.append('x')\n    _row = None\n",
+        ),
+        (
+            "class-body-lambda-mutates-row-before-rebind",
+            _ROW + _ITERATE + "class Mutator:\n    trigger = lambda item: _row(item).append('x')\n    _row = None\n",
+        ),
+        (
+            "class-body-genexp-mutates-row-before-rebind",
+            _ROW
+            + _ITERATE
+            + "class Mutator:\n    stream = (_row(item).append('x') for item in [Record()])\n    _row = None\n",
+        ),
+        (
+            "local-list-mutated-via-lambda-in-class-before-return",
+            "def _row(item: Record) -> list[object]:\n"
+            "    cells = [item.label, item.revision]\n"
+            "    class Patch:\n"
+            "        cb = lambda: cells.append(object())\n"
+            "        cells = []\n"
+            "    Patch.cb()\n"
+            "    return cells\n" + _ITERATE,
+        ),
+        (
+            "local-list-mutated-via-method-lambda-in-shadowing-class",
+            "def _row(item: Record) -> list[object]:\n"
+            "    cells = [item.label, item.revision]\n"
+            "    class Holder:\n"
+            "        cells = 1\n"
+            "        def tweak(self):\n"
+            "            return (lambda: cells.append(object()))()\n"
+            "    Holder().tweak()\n"
+            "    return cells\n" + _ITERATE,
+        ),
+        (
+            "caller-escapes-helper-in-comprehension-first-iter",
+            _ROW + _ITERATE + "callbacks = [_row for _row in [_row]]\n",
+        ),
+        (
+            "local-only-class-field-in-helper",
+            "def _row(item: Record) -> list[object]:\n"
+            "    class _Local:\n"
+            "        pass\n"
+            "    marker: _Local = _Local()\n"
+            "    return [item.label, item.revision, marker]\n" + _ITERATE,
+        ),
+        (
+            "local-rebound-by-nested-def",
+            "def _row(item: Record) -> list[object]:\n"
+            "    text: str | None = None\n"
+            "    if item.label:\n"
+            "        def text():\n"
+            "            return object()\n"
+            "    return [item.label, item.revision, text]\n" + _ITERATE,
+        ),
+    )
+    for case_name, source in cases:
+        with subtests.test(case_name):
+            assert PreferPreciseObjectContract().check(Path("app/rows.py"), _RECORD + source) == []
+
+
+def test_row_enum_and_class_override_soundness(subtests: pytest.Subtests) -> None:
+    cases = (
+        (
+            "non-enum-box-value-object",
+            "class Box:\n    value: object\n"
+            "class Record:\n    label: str\n    revision: int\n    kind: Box | None\n"
+            "def _row(item: Record) -> list[object]:\n"
+            "    return [item.label, item.revision, item.kind.value if item.kind else None]\n" + _ITERATE,
+            0,
+        ),
+        (
+            "any-typed-enum-field",
+            "from typing import Any\n"
+            "class Record:\n    label: str\n    revision: int\n    kind: Any\n"
+            "def _row(item: Record) -> list[object]:\n"
+            "    return [item.label, item.revision, item.kind.value if item.kind else None]\n" + _ITERATE,
+            0,
+        ),
+        (
+            "object-or-none-enum-field",
+            "class Record:\n    label: str\n    revision: int\n    kind: object | None\n"
+            "def _row(item: Record) -> list[object]:\n"
+            "    return [item.label, item.revision, item.kind.value if item.kind else None]\n" + _ITERATE,
+            0,
+        ),
+        (
+            "undeclared-getattr-enum-field",
+            "class Record:\n    label: str\n    revision: int\n"
+            "    def __getattr__(self, name: str) -> object:\n        return object()\n"
+            "def _row(item: Record) -> list[object]:\n"
+            "    return [item.label, item.revision, item.dynamic.value if item.dynamic else None]\n" + _ITERATE,
+            0,
+        ),
+        (
+            "generic-wrapper-object-value",
+            "class Setting[T]:\n    value: T\n"
+            "class Record:\n    label: str\n    revision: int\n    setting: Setting[object] | None\n"
+            "def _row(item: Record) -> list[object]:\n"
+            "    return [item.label, item.revision, item.setting.value if item.setting else None]\n" + _ITERATE,
+            0,
+        ),
+        (
+            "plain-enum-object-values",
+            "from enum import Enum\n"
+            "class Token(Enum):\n    A = object()\n"
+            "class Record:\n    label: str\n    revision: int\n    token: Token | None\n"
+            "def _row(item: Record) -> list[object]:\n"
+            "    return [item.label, item.revision, item.token.value if item.token else None]\n" + _ITERATE,
+            0,
+        ),
+        (
+            "valid-str-enum-value",
+            "from enum import StrEnum\n"
+            "class Kind(StrEnum):\n    A = 'a'\n"
+            "class Record:\n    label: str\n    revision: int\n    kind: Kind | None\n"
+            "def _row(item: Record) -> list[object]:\n"
+            "    return [item.label, item.revision, item.kind.value if item.kind else None]\n" + _ITERATE,
+            1,
+        ),
+        (
+            "valid-int-enum-value",
+            "from enum import IntEnum\n"
+            "class Priority(IntEnum):\n    HIGH = 1\n"
+            "class Record:\n    label: str\n    revision: int\n    priority: Priority | None\n"
+            "def _row(item: Record) -> list[object]:\n"
+            "    return [item.label, item.revision, item.priority.value if item.priority else None]\n" + _ITERATE,
+            1,
+        ),
+        (
+            "subclass-property-override-opaque",
+            "class Base:\n    label: str\n    revision: int\n"
+            "class Record(Base):\n    _raw: object\n"
+            "    @property\n    def revision(self) -> object:\n        return self._raw\n" + _ROW + _ITERATE,
+            0,
+        ),
+        (
+            "subclass-unannotated-override-opaque",
+            "class Base:\n    label: str\n    revision: int\n"
+            "class Record(Base):\n    revision = object()\n" + _ROW + _ITERATE,
+            0,
+        ),
+        (
+            "mismatched-enum-guard-on-declared-enum",
+            "from enum import StrEnum\n"
+            "class Kind(StrEnum):\n    A = 'a'\n"
+            "class Record:\n    label: str\n    revision: int\n    kind: Kind | None\n    other: bool\n"
+            "def _row(item: Record) -> list[object]:\n"
+            "    return [item.label, item.revision, item.kind.value if item.other else None]\n" + _ITERATE,
+            0,
+        ),
+        (
+            "str-enum-property-value-override",
+            "from enum import StrEnum\n"
+            "class CustomKind(StrEnum):\n    A = 'a'\n"
+            "    @property\n    def value(self) -> object:\n        return object()\n"
+            "class Record:\n    label: str\n    revision: int\n    kind: CustomKind | None\n"
+            "def _row(item: Record) -> list[object]:\n"
+            "    return [item.label, item.revision, item.kind.value if item.kind else None]\n" + _ITERATE,
+            0,
+        ),
+        (
+            "str-enum-assign-property-value-override",
+            "from enum import StrEnum\n"
+            "class CustomKind(StrEnum):\n    A = 'a'\n"
+            "    value = property(lambda self: object())\n"
+            "class Record:\n    label: str\n    revision: int\n    kind: CustomKind | None\n"
+            "def _row(item: Record) -> list[object]:\n"
+            "    return [item.label, item.revision, item.kind.value if item.kind else None]\n" + _ITERATE,
+            0,
+        ),
+        (
+            "str-enum-if-block-value-override",
+            "from enum import StrEnum\n"
+            "FLAG = True\n"
+            "class CustomKind(StrEnum):\n    A = 'a'\n"
+            "    if FLAG:\n        @property\n        def value(self) -> object:\n            return object()\n"
+            "class Record:\n    label: str\n    revision: int\n    kind: CustomKind | None\n"
+            "def _row(item: Record) -> list[object]:\n"
+            "    return [item.label, item.revision, item.kind.value if item.kind else None]\n" + _ITERATE,
+            0,
+        ),
+        (
+            "bare-generic-class-field",
+            "class Box[T]:\n    item: T\n"
+            "class Record:\n    label: str\n    box: Box\n"
+            "def _row(item: Record) -> list[object]:\n    return [item.label, item.box]\n" + _ITERATE,
+            0,
+        ),
+        (
+            "implicit-generic-subclass-field",
+            "from typing import TypeVar\n"
+            "T = TypeVar('T')\n"
+            "class Bucket(list[T]):\n    pass\n"
+            "class Record:\n    label: str\n    bucket: Bucket\n"
+            "def _row(item: Record) -> list[object]:\n    return [item.label, item.bucket]\n" + _ITERATE,
+            0,
+        ),
+        (
+            "str-enum-custom-new-override",
+            "from enum import StrEnum\n"
+            "class CustomKind(StrEnum):\n"
+            "    def __new__(cls, raw: str):\n"
+            "        obj = str.__new__(cls, raw)\n"
+            "        obj._value_ = object()\n"
+            "        return obj\n"
+            "    A = 'a'\n"
+            "class Record:\n    label: str\n    revision: int\n    kind: CustomKind | None\n"
+            "def _row(item: Record) -> list[object]:\n"
+            "    return [item.label, item.revision, item.kind.value if item.kind else None]\n" + _ITERATE,
+            0,
+        ),
+        (
+            "mutated-local-record-class-attribute",
+            "class Record:\n    label: str\n    revision: int\n"
+            "Record.label = property(lambda self: object())\n" + _ROW + _ITERATE,
+            0,
+        ),
+        (
+            "global-rebound-local-field-class",
+            "class Cell:\n    pass\n"
+            "def swap() -> None:\n    global Cell\n    Cell = object\n"
+            "class Record:\n    label: str\n    cell: Cell\n"
+            "def _row(item: Record) -> list[object]:\n    return [item.label, item.cell]\n" + _ITERATE,
+            0,
+        ),
+        (
+            "duplicate-field-annotation-opaque",
+            "class Record:\n    label: str\n    revision: int\n    revision: object\n" + _ROW + _ITERATE,
+            0,
+        ),
+        (
+            "str-enum-custom-init-override",
+            "from enum import StrEnum\n"
+            "class CustomKind(StrEnum):\n"
+            "    A = 'a'\n"
+            "    def __init__(self, raw: str) -> None:\n"
+            "        self._value_ = object()\n"
+            "class Record:\n    label: str\n    revision: int\n    kind: CustomKind | None\n"
+            "def _row(item: Record) -> list[object]:\n"
+            "    return [item.label, item.revision, item.kind.value if item.kind else None]\n" + _ITERATE,
+            0,
+        ),
+        (
+            "multiple-inheritance-mixin-abstains",
+            "class Base:\n    label: str\n    revision: int\n"
+            "class Mixin:\n    revision: object\n"
+            "class Record(Base, Mixin):\n    pass\n" + _ROW + _ITERATE,
+            0,
+        ),
+        (
+            "multiple-inheritance-leaf-own-fields",
+            "class AuditMixin:\n    pass\n"
+            "class TimestampMixin:\n    pass\n"
+            "class Record(AuditMixin, TimestampMixin):\n    label: str\n    revision: int\n" + _ROW + _ITERATE,
+            1,
+        ),
+    )
+    for case_name, source, expected in cases:
+        with subtests.test(case_name):
+            assert len(PreferPreciseObjectContract().check(Path("app/rows.py"), source)) == expected
+
+
+def test_row_imported_field_types_require_concrete_source_proof(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname='types-example'\nversion='0.1.0'\n")
+    (tmp_path / "types_mod.py").write_text(
+        "from typing import Annotated, Any as RawAny, NewType, TypeVar\n"
+        "from pydantic import Field, HttpUrl\n"
+        "type Opaque = object\n"
+        "type JsonObj = dict[str, object]\n"
+        "T = TypeVar('T')\n"
+        "UserId = NewType('UserId', str)\n"
+        "NonEmptyStr = Annotated[str, Field(min_length=1)]\n"
+        "MediaUrl = Annotated[HttpUrl, Field()]\n"
+        "class Stamp:\n    pass\n"
+    )
+    (tmp_path / "dyn_models.py").write_text(
+        "class DynamicRecord:\n    label: str\n    payload: int\n"
+        "exec('DynamicRecord.payload = property(lambda self: object())')\n"
+    )
+    (tmp_path / "dyn_types.py").write_text(
+        "from typing import TypeAlias\nDynamicCell: TypeAlias = str\nglobals()['DynamicCell'] = object\n"
+    )
+    cases = (
+        (
+            "imported-dynamic-namespace-model",
+            "from dyn_models import DynamicRecord as Record\n",
+            0,
+        ),
+        (
+            "imported-dynamic-namespace-alias",
+            "from dyn_types import DynamicCell\nclass Record:\n    label: str\n    payload: DynamicCell\n",
+            0,
+        ),
+        (
+            "imported-opaque-alias",
+            "from types_mod import Opaque\nclass Record:\n    label: str\n    payload: Opaque\n",
+            0,
+        ),
+        (
+            "imported-typevar-generic",
+            (
+                "from typing import Generic\nfrom types_mod import T\n"
+                "class Record(Generic[T]):\n    label: str\n    payload: T\n"
+            ),
+            0,
+        ),
+        (
+            "imported-reexported-any",
+            "from types_mod import RawAny\nclass Record:\n    label: str\n    payload: RawAny\n",
+            0,
+        ),
+        (
+            "imported-dict-object-alias",
+            "from types_mod import JsonObj\nclass Record:\n    label: str\n    payload: JsonObj\n",
+            0,
+        ),
+        (
+            "imported-newtype-concrete",
+            "from types_mod import UserId\nclass Record:\n    label: str\n    payload: UserId | None\n",
+            1,
+        ),
+        (
+            "imported-annotated-alias-concrete",
+            (
+                "from types_mod import MediaUrl, NonEmptyStr\n"
+                "class Record:\n    label: NonEmptyStr\n    payload: MediaUrl | None\n"
+            ),
+            1,
+        ),
+        (
+            "imported-class-and-stdlib-pydantic-scalars",
+            (
+                "from datetime import date\nfrom pydantic import NonNegativeInt\nfrom types_mod import Stamp\n"
+                "class Record:\n    label: date | None\n    payload: NonNegativeInt | None\n"
+                "    extra: Stamp | None\n"
+            ),
+            1,
+        ),
+    )
+    row = "def _row(item: Record) -> list[object]:\n    return [item.label, item.payload]\n"
+    for case_name, decl, expected in cases:
+        with subtests.test(case_name):
+            path = tmp_path / f"{case_name.replace('-', '_')}.py"
+            body = row.replace("item.payload]", "item.payload, item.extra]") if "extra: Stamp" in decl else row
+            source = decl + body + _ITERATE
+            path.write_text(source)
+            assert len(PreferPreciseObjectContract().check(path, source)) == expected
+
+
+def test_iterable_annotation_alone_does_not_prove_read_only_rows(subtests: pytest.Subtests) -> None:
+    cases = (
+        (
+            "nested-iteration-only",
+            "Iterable[Iterable[object]]",
+            "",
+            "emit(_row(item) for item in records)",
+            1,
+        ),
+        (
+            "forwards-rows-parameter",
+            "Iterable[Iterable[object]]",
+            "    forward(rows)\n",
+            "emit(_row(item) for item in records)",
+            0,
+        ),
+        (
+            "mutates-row-in-consumer",
+            "Iterable[Iterable[object]]",
+            "        if isinstance(row, list): row.append(marker)\n",
+            "emit(_row(item) for item in records)",
+            0,
+        ),
+        (
+            "mutates-row-in-nested-class-before-rebind",
+            "Iterable[Iterable[object]]",
+            "        class Sneak:\n            row.append(marker)\n            row = 1\n",
+            "emit(_row(item) for item in records)",
+            0,
+        ),
+        (
+            "mutates-row-in-nested-class-lambda-before-rebind",
+            "Iterable[Iterable[object]]",
+            "        class Sneak:\n            cb = lambda: row.append(marker)\n            row = 1\n",
+            "emit(_row(item) for item in records)",
+            0,
+        ),
+        (
+            "mutates-row-in-nested-class-genexp-before-rebind",
+            "Iterable[Iterable[object]]",
+            "        class Sneak:\n            stream = (row.append(marker) for _ in [0])\n            row = 1\n",
+            "emit(_row(item) for item in records)",
+            0,
+        ),
+        (
+            "mutates-row-via-nonlocal-rebind",
+            "Iterable[Iterable[object]]",
+            "        def sneak():\n            nonlocal row\n            row.append(marker)\n            row = []\n        sneak()\n",
+            "emit(_row(item) for item in records)",
+            0,
+        ),
+        (
+            "mutates-rows-via-nonlocal-rebind",
+            "Iterable[Iterable[object]]",
+            "    def sneak():\n        nonlocal rows\n        rows = ()\n    sneak()\n",
+            "emit(_row(item) for item in records)",
+            0,
+        ),
+        (
+            "mutates-row-via-method-lambda-in-shadowing-class",
+            "Iterable[Iterable[object]]",
+            "        class Holder:\n            row = 1\n            def mutate(self):\n                return (lambda: row.append(marker))()\n        Holder().mutate()\n",
+            "emit(_row(item) for item in records)",
+            0,
+        ),
+        (
+            "leaks-row-via-comprehension-first-iter-same-target",
+            "Iterable[Iterable[object]]",
+            "        copies = [row for row in [row]]\n        copies[0].append(marker)\n",
+            "emit(_row(item) for item in records)",
+            0,
+        ),
+        (
+            "reads-row-in-comprehension-filter-not-iter",
+            "Iterable[Iterable[object]]",
+            "        kept = [x for x in [1] if row]\n",
+            "emit(_row(item) for item in records)",
+            0,
+        ),
+        (
+            "aug-assign-row-in-consumer",
+            "Iterable[Iterable[object]]",
+            "        row += [marker]\n",
+            "emit(_row(item) for item in records)",
+            0,
+        ),
+        (
+            "aug-assign-rows-in-consumer",
+            "Iterable[Iterable[object]]",
+            "    rows += [marker]\n",
+            "emit(_row(item) for item in records)",
+            0,
+        ),
+        (
+            "consumer-extra-positional-arg",
+            "Iterable[Iterable[object]]",
+            "",
+            "emit((_row(item) for item in records), extra)",
+            0,
+        ),
+        (
+            "wrapped-generator-element",
+            "Iterable[Iterable[object]]",
+            "",
+            "emit(wrap(_row(item)) for item in records)",
+            0,
+        ),
+        (
+            "sequence-outer-not-iterable",
+            "Sequence[Iterable[object]]",
+            "",
+            "emit(_row(item) for item in records)",
+            0,
+        ),
+    )
+    for case_name, annotation, access, call_expr, expected in cases:
+        with subtests.test(case_name):
+            source = (
+                "from collections.abc import Iterable, Sequence\n"
+                + _RECORD
+                + _ROW
+                + f"def emit(rows: {annotation}, *rest: object):\n"
+                + "    for row in rows:\n"
+                + "        for cell in row: print(cell)\n"
+                + access
+                + f"def render(records, extra): return {call_expr}\n"
+            )
+            assert len(PreferPreciseObjectContract().check(Path("app/rows.py"), source)) == expected
+
+
+@pytest.mark.parametrize(
+    ("annotation", "expected"),
+    [
+        pytest.param("Iterable[Iterable[object]]", 1, id="nested-iterable-rows"),
+        pytest.param("Iterable[list[object]]", 0, id="mutable-list-rows"),
+        pytest.param("Iterable[object]", 0, id="flat-iterable-rows"),
+        pytest.param("Sequence[Iterable[object]]", 0, id="sequence-outer-rows"),
+    ],
+)
+def test_row_generator_requires_imported_read_only_contract(tmp_path: Path, annotation: str, expected: int) -> None:
+    (tmp_path / "pyproject.toml").write_text("[project]\nname='rows-example'\nversion='0.1.0'\n")
+    (tmp_path / "models.py").write_text(
+        "from dataclasses import dataclass\n"
+        "from enum import StrEnum\n"
+        "class Kind(StrEnum):\n    PRIMARY = 'primary'\n"
+        "class Base:\n    label: str\n"
+        "@dataclass\nclass Record(Base):\n    revision: int | None\n    kind: Kind | None = None\n"
+    )
+    (tmp_path / "sink.py").write_text(
+        f"from collections.abc import Iterable, Sequence\ndef emit(rows: {annotation}):\n"
+        "    return ','.join(str(value) for row in rows for value in row)\n"
+    )
+    path = tmp_path / "rows.py"
+    source = (
+        "import json\nfrom sink import emit\nfrom models import Record\n"
+        "def _row(item: Record) -> list[object]:\n"
+        "    text: str | None = None\n"
+        "    if item.details: text = str(item.details)\n"
+        "    return [item.label, item.revision, text, str(item.url), item.kind.value if item.kind else None,\n"
+        "            json.dumps(item.extra) if item.extra else None]\n"
+        "def render(records): return emit(_row(item) for item in records)\n"
+    )
+    path.write_text(source)
+    assert len(PreferPreciseObjectContract().check(path, source)) == expected
