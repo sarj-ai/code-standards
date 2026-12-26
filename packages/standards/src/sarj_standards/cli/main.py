@@ -1195,11 +1195,11 @@ def cmd_check(args: _Args) -> int:
     )
 
     with repository_process.started(root):
-        from sarj_standards.libs.linting import (  # ruff: ignore[import-outside-top-level] -- this slow import runs beside the started repository checks.
-            format_only,
+        from sarj_standards.libs.linting import (  # ruff: ignore[import-outside-top-level] -- lightweight proof slot avoids importing format_only before scope selection.
+            format_only_state,
         )
 
-        with format_only.kept_proof():
+        with format_only_state.kept_proof():
             return _run_check(args, root, scope)
 
 
@@ -1409,6 +1409,9 @@ class _CheckBesideFixes:
 
     def release(self) -> None:
         self.superseded.fixes_applied.set()
+
+    def cancel(self) -> None:
+        self.superseded.set()
 
 
 def _undisturbed_report(analysis: Future[AnalysisReport], *, ran_oxlint: bool) -> AnalysisReport | None:

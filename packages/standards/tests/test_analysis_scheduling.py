@@ -18,7 +18,7 @@ from sarj_standards.libs.diagnostics import (
     Severity,
     ToolReport,
 )
-from sarj_standards.libs.linting import scheduling
+from sarj_standards.libs.linting import external as external_module, scheduling
 from sarj_standards.libs.linting.analysis import report_from_tools
 from sarj_standards.libs.linting.embedded_sql import EmbeddedSQLPass
 from sarj_standards.libs.linting.external import analyze_external
@@ -124,7 +124,7 @@ class _RecordedWaits(Event):
         return True
 
 
-def test_python_tools_wait_for_the_safe_fixes_and_typescript_tools_do_not(tmp_path: Path) -> None:
+def test_ruff_waits_for_safe_fixes_while_basedpyright_and_typescript_start_early(tmp_path: Path) -> None:
     outputs = _typed_project(tmp_path)
     cancellation = OverlapCancellation()
     cancellation.fixes_applied = waits = _RecordedWaits()
@@ -142,7 +142,83 @@ def test_python_tools_wait_for_the_safe_fixes_and_typescript_tools_do_not(tmp_pa
     with ThreadPoolExecutor(max_workers=1) as worker:
         worker.submit(analyze).result(timeout=30)
 
-    assert waited == {"ruff": True, "basedpyright": True, "oxlint": False, "oxfmt": False}
+    assert waited == {"ruff": True, "basedpyright": False, "oxlint": False, "oxfmt": False}
+
+
+def _unused_helper_pyright_outputs(tmp_path: Path, test_file: Path) -> dict[str, str]:
+    outputs = _typed_project(tmp_path)
+    test_file.write_text("def _unused() -> int:\n    return 1\n", encoding="utf-8")
+    outputs["basedpyright"] = (
+        '{"generalDiagnostics": [{"file": '
+        f'"{test_file.as_posix()}", "severity": "error", "message": "unused", '
+        '"rule": "reportUnusedFunction", '
+        '"range": {"start": {"line": 0, "character": 4}, "end": {"line": 0, "character": 11}}}], '
+        '"summary": {"filesAnalyzed": 1}}'
+    )
+    return outputs
+
+
+def test_basedpyright_helper_ast_parse_waits_for_safe_fixes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    test_file = tmp_path / "test_helper.py"
+    outputs = _unused_helper_pyright_outputs(tmp_path, test_file)
+    cancellation, pyright_started, parsed_after_fixes = OverlapCancellation(), Event(), list[bool]()
+    original_lines = external_module._private_helper_lines  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- observe the exact in-process AST parse boundary.
+
+    def observed_lines(path: Path) -> frozenset[int] | None:
+        parsed_after_fixes.append(cancellation.fixes_applied.is_set())
+        return original_lines(path)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- observe when Python AST helper parsing runs relative to fixes_applied.
+        external_module, "_private_helper_lines", observed_lines
+    )
+
+    def execute(request: ProcessRequest) -> ProcessOutput:
+        tool = _tool(request, outputs)
+        if tool == "basedpyright":
+            pyright_started.set()
+        return ProcessOutput(0, "[]" if tool is None else outputs[tool], "")
+
+    def analyze() -> tuple[ToolReport, ...]:
+        initialize_process_cancellation(cancellation)
+        return analyze_external(
+            (str(test_file),),
+            root=tmp_path,
+            trust="trusted",
+            runner=RequestExecutor(execute, ProcessCapabilities(ToolResolution.PROVIDED)),
+            capabilities=frozenset({"pyright"}),
+            parallel=True,
+        )
+
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        future = worker.submit(analyze)
+        assert pyright_started.wait(timeout=10)
+        assert parsed_after_fixes == []
+        cancellation.fixes_applied.set()
+        reports = future.result(timeout=30)
+
+    assert parsed_after_fixes == [True]
+    assert [d.severity for r in reports for d in r.diagnostics] == [Severity.WARNING]
+
+
+def test_oxfmt_overlaps_oxlint_without_reordering_reports(tmp_path: Path) -> None:
+    outputs = _typed_project(tmp_path)
+    started = Barrier(2, timeout=5)
+
+    def execute(request: ProcessRequest) -> ProcessOutput:
+        tool = _tool(request, outputs)
+        if tool in {"oxlint", "oxfmt"}:
+            started.wait()
+        return ProcessOutput(0, "[]" if tool is None else outputs[tool], "")
+
+    reports = analyze_external(
+        (str(tmp_path / "app.ts"),),
+        root=tmp_path,
+        trust="trusted",
+        runner=RequestExecutor(execute, ProcessCapabilities(ToolResolution.PROVIDED)),
+        capabilities=frozenset({"typescript"}),
+        parallel=True,
+    )
+    assert [report.name for report in reports] == ["oxlint", "oxfmt"]
 
 
 def test_embedded_sql_waits_for_the_safe_fixes(tmp_path: Path) -> None:

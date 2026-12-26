@@ -5,7 +5,7 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import timedelta
-from functools import partial
+from functools import lru_cache, partial
 from hashlib import sha256
 import json
 from operator import itemgetter
@@ -107,6 +107,7 @@ STALE_DIGEST: Final = (
 class Budget:
     counts: Mapping[str, int]
     provenance: Provenance | None
+    paths: frozenset[str] = frozenset()
 
 
 class Row(BaseModel):
@@ -129,6 +130,7 @@ class _LoadedBaseline:
     entries: Sequence[JsonValue]
     fingerprints: Mapping[str, int]
     provenance: Provenance | None
+    paths: frozenset[str] = frozenset()
 
 
 def changed_line_scope(root: Path, *, staged: bool, paths: Iterable[str] | None = None) -> ChangedLineScope | None:
@@ -489,7 +491,21 @@ def load_budget(
         expected_bundle_version=expected_bundle_version,
         expected_catalog_digest=expected_catalog_digest,
     )
-    return Budget(document.fingerprints, document.provenance)
+    return Budget(document.fingerprints, document.provenance, document.paths)
+
+
+@dataclass(frozen=True, slots=True)
+class _BaselineIndex:
+    fingerprints: Mapping[str, int]
+    paths: frozenset[str]
+
+
+@dataclass(frozen=True, slots=True)
+class _ParsedBaseline:
+    text: str
+    schema_version: int
+    provenance: Mapping[str, str] | None
+    entries: tuple[JsonValue, ...]
 
 
 def _load_document(
@@ -506,54 +522,77 @@ def _load_document(
         msg = f"diagnostic baseline exceeds {_MAX_BYTES} bytes: {path}"
         raise ValueError(msg)
     try:
-        text = _read_baseline_text(path)
-        parsed = parse_unique_json(text)
-    except (OSError, UnicodeError, ValueError, RecursionError) as exc:
+        raw = _read_baseline_bytes(path)
+    except OSError as exc:
         msg = f"cannot read diagnostic baseline {path}: {exc}"
+        raise ValueError(msg) from exc
+    path_label = str(path)
+    parsed = _parse_baseline_cached(raw, path_label)
+    if require_v2 and parsed.schema_version != SCHEMA_VERSION:
+        msg = "diagnostic baseline must use schemaVersion 2; run `code-standards baseline update`"
+        raise ValueError(msg)
+    origin = None
+    if parsed.provenance is not None:
+        origin = Provenance(parsed.provenance["consumerBaseSha"], parsed.provenance["catalogDigest"])
+        if expected_bundle_version is not None and parsed.provenance["bundleVersion"] != expected_bundle_version:
+            msg = "diagnostic baseline bundle version does not match the executing Standards bundle"
+            raise ValueError(msg)
+        if expected_catalog_digest is not None and parsed.provenance["catalogDigest"] != expected_catalog_digest:
+            msg = "diagnostic baseline policy digest does not match the executing Standards bundle"
+            raise ValueError(msg)
+    indexed = _baseline_index_cached(raw, path_label)
+    return _LoadedBaseline(parsed.text, list(parsed.entries), indexed.fingerprints, origin, indexed.paths)
+
+
+@lru_cache(maxsize=8)
+def _parse_baseline_cached(raw: bytes, path_label: str) -> _ParsedBaseline:
+    try:
+        text = raw.decode("utf-8")
+        parsed = parse_unique_json(text)
+    except (UnicodeError, ValueError, RecursionError) as exc:
+        msg = f"cannot read diagnostic baseline {path_label}: {exc}"
         raise ValueError(msg) from exc
     if not isinstance(parsed, dict):
         msg = "diagnostic baseline must be an object"
         raise TypeError(msg)
-    root = parsed
-    schema_version = root.get("schemaVersion")
+    schema_version = parsed.get("schemaVersion")
     if type(schema_version) is not int or schema_version not in {LEGACY_SCHEMA_VERSION, SCHEMA_VERSION}:
         msg = f"diagnostic baseline schemaVersion must equal {LEGACY_SCHEMA_VERSION} or {SCHEMA_VERSION}"
         raise ValueError(msg)
-    if require_v2 and schema_version != SCHEMA_VERSION:
-        msg = "diagnostic baseline must use schemaVersion 2; run `code-standards baseline update`"
-        raise ValueError(msg)
-    origin = None
-    if schema_version == SCHEMA_VERSION:
-        provenance = _validate_provenance(root.get("provenance"))
-        origin = Provenance(provenance["consumerBaseSha"], provenance["catalogDigest"])
-        if expected_bundle_version is not None and provenance["bundleVersion"] != expected_bundle_version:
-            msg = "diagnostic baseline bundle version does not match the executing Standards bundle"
-            raise ValueError(msg)
-        if expected_catalog_digest is not None and provenance["catalogDigest"] != expected_catalog_digest:
-            msg = "diagnostic baseline policy digest does not match the executing Standards bundle"
-            raise ValueError(msg)
-    entries = root.get("diagnostics")
+    provenance = _validate_provenance(parsed.get("provenance")) if schema_version == SCHEMA_VERSION else None
+    entries = parsed.get("diagnostics")
     if not isinstance(entries, list):
         msg = "diagnostic baseline diagnostics must be a list"
         raise TypeError(msg)
-    return _LoadedBaseline(text, entries, _baseline_fingerprints(entries), origin)
+    return _ParsedBaseline(
+        text=text,
+        schema_version=schema_version,
+        provenance=None if provenance is None else MappingProxyType(dict(provenance)),
+        entries=tuple(entries),
+    )
 
 
-def _read_baseline_text(path: Path) -> str:
+@lru_cache(maxsize=8)
+def _baseline_index_cached(raw: bytes, path_label: str) -> _BaselineIndex:
+    return _baseline_fingerprints(_parse_baseline_cached(raw, path_label).entries)
+
+
+def _read_baseline_bytes(path: Path) -> bytes:
     with path.open("rb") as stream:
         content = stream.read(_MAX_BYTES + 1)
     if len(content) > _MAX_BYTES:
         msg = f"diagnostic baseline exceeds {_MAX_BYTES} bytes: {path}"
         raise ValueError(msg)
-    return content.decode("utf-8")
+    return content
 
 
 def _baseline_fingerprints(
     entries: Sequence[  # sarj-noqa: SARJ528 -- Validate each untrusted baseline entry before fingerprinting.
         object
     ],
-) -> dict[str, int]:
+) -> _BaselineIndex:
     fingerprints: dict[str, int] = {}
+    paths: set[str] = set()
     for index, value in enumerate(entries):
         entry = _string_object_dict(value, label=f"diagnostic baseline entry {index}")
         fingerprint = entry.get("fingerprint")
@@ -575,7 +614,8 @@ def _baseline_fingerprints(
             msg = f"diagnostic baseline repeats fingerprint: {fingerprint}"
             raise ValueError(msg)
         fingerprints[fingerprint] = count
-    return fingerprints
+        paths.add(relative)
+    return _BaselineIndex(MappingProxyType(fingerprints), frozenset(paths))
 
 
 def _required_text(entry: dict[str, object], key: str, index: int) -> str:

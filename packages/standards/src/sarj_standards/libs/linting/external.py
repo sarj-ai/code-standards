@@ -530,7 +530,7 @@ def analyze_external(
     )
     if parallel:
         with ThreadPoolExecutor(
-            max_workers=2,
+            max_workers=4,
             thread_name_prefix="external",
             initializer=initialize_process_cancellation,
             initargs=(current_cancellation(),),
@@ -589,11 +589,30 @@ def _source_reports(
         enabled=typescript_enabled,
         request=_oxlint_request(rule_ids, upstream_rules),
         pass_on_unpruned_suppressions=pass_on_unpruned_suppressions,
+        parallel=worker is not None,
     )
     collect_typescript = (
         partial(tuple[ToolReport, ...], typescript_reports())
         if worker is None
         else worker.submit(typescript_reports).result
+    )
+    basedpyright_enabled = (
+        bool(routed.python) and python_type_check and (capabilities is None or "pyright" in capabilities)
+    )
+    basedpyright_future = (
+        worker.submit(
+            _invoke_python_projects,
+            "basedpyright",
+            routed.python,
+            root=root,
+            runner=execute,
+            parser=parse_basedpyright,
+            project_mode=any(Path(path).is_dir() for path in contained),
+            trust=normalized_trust,
+            wait_before_bound=True,
+        )
+        if worker is not None and basedpyright_enabled
+        else None
     )
     reports: list[ToolReport] = []
     reports.extend(
@@ -645,7 +664,9 @@ def _source_reports(
                         trust=normalized_trust,
                     )
                 )
-            if python_type_check and (capabilities is None or "pyright" in capabilities):
+            if basedpyright_future is not None:
+                reports.extend(basedpyright_future.result())
+            elif basedpyright_enabled:
                 reports.extend(
                     _invoke_python_projects(
                         "basedpyright",
@@ -819,6 +840,7 @@ def _typescript_reports(
     enabled: bool,
     request: oxlint.OxlintRequest,
     pass_on_unpruned_suppressions: bool,
+    parallel: bool = False,
 ) -> list[ToolReport]:
     if not enabled:
         return []
@@ -854,6 +876,22 @@ def _typescript_reports(
         request=request,
         environment={**_analysis_environment(), "NODE_OPTIONS": _node_options()},
     )
+    if request.rules is None and parallel and commands:
+        from . import oxfmt  # ruff: ignore[import-outside-top-level] -- oxfmt imports this module's process helpers.
+
+        projects = tuple(oxlint.config_directory(command) for command in commands)
+        with ThreadPoolExecutor(
+            max_workers=1,
+            thread_name_prefix="oxfmt",
+            initializer=initialize_process_cancellation,
+            initargs=(current_cancellation(),),
+        ) as oxfmt_pool:
+            oxfmt_future = oxfmt_pool.submit(oxfmt.reports, inputs, projects, root=root, runner=runner, trust=trust)
+            finished = _run_lost_projects_again(commands, invoke)
+            oxfmt_reports = oxfmt_future.result()
+        reports.extend(map(_without_unpruned_suppressions, finished) if pass_on_unpruned_suppressions else finished)
+        reports.extend(oxfmt_reports)
+        return reports
     finished = _run_lost_projects_again(commands, invoke)
     reports.extend(map(_without_unpruned_suppressions, finished) if pass_on_unpruned_suppressions else finished)
     if request.rules is None:
@@ -1876,6 +1914,7 @@ def _invoke_python_projects(
     parser: ProtocolParser,
     project_mode: bool,
     trust: TrustMode,
+    wait_before_bound: bool = False,
 ) -> tuple[ToolReport, ...]:
     projects = group_python_projects(files, root)
     if len(projects) > _MAX_PYTHON_PROJECTS:
@@ -1911,6 +1950,8 @@ def _invoke_python_projects(
             invocation_id=project_id,
             file_count=len(scoped_files),
         )
+        if wait_before_bound:
+            wait_for_fixes()
         reports.append(_bound_python_project_report(report, scoped_files, root=root))
     return tuple(reports)
 

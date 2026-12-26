@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from contextvars import ContextVar
+from contextvars import ContextVar, copy_context
 from dataclasses import dataclass
 from datetime import timedelta
 from enum import StrEnum
@@ -511,29 +512,36 @@ def _filter_excluded_paths(root: Path, walked: tuple[Path, ...], exclusions: Seq
 
 
 def diagnose_adoption_health(root: Path, selected: Sequence[Path] = ()) -> list[Finding]:
+    from . import devops  # ruff: ignore[import-outside-top-level] -- native analysis dependencies initialize after adoption contracts.
+
     installed = manifest.installed_versions()
     installed[_SARJ_PLUGIN] = manifest.typescript_peers()[_SARJ_PLUGIN]
     state = _load_manifest_state(root)
     files = _adoption_health_files(root, selected, state=state)
-    findings = [*_check_manifest(root, state=state)]
-    if manifest.manifest_path(root).is_file():
-        findings.extend(_check_commit_policy_manifest(root))
-    findings.extend(_check_repository_launcher(root, state=state))
-    findings.extend(_check_hook_manager(root, state=state))
-    findings.extend(_check_pin_files(root, files, installed))
-    findings.extend(_check_legacy_in_project_launcher(root, state=state))
-    if not _has_adopted_typescript(root, state=state):
-        findings.extend(_check_plugin(root, files))
-    findings.extend(check_retired_rules(root, files, state=state))
-    findings.extend(check_ruff_policy_authority(root, files))
-    findings.extend(_check_adoption_wiring(root, files, state=state))
-    findings.extend(_check_shellcheck(root, files, state=state))
-    from . import devops  # ruff: ignore[import-outside-top-level] -- native analysis dependencies initialize after adoption contracts.
+    reused_adopted = state.adopted if state.error is None else None
 
-    with devops.reuse_manifest(root, state.adopted if state.error is None else None):
-        findings.extend(devops.health_findings(root, files))
-    findings.extend(_check_ci_gate(root, state=state))
-    findings.extend(_check_commit_policy_ci(root, state=state))
+    def collect_devops_health() -> tuple[Finding, ...]:
+        with devops.reuse_manifest(root, reused_adopted):
+            return devops.health_findings(root, files)
+
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="adoption-devops") as pool:
+        devops_future = pool.submit(copy_context().run, collect_devops_health)
+        findings = [*_check_manifest(root, state=state)]
+        if manifest.manifest_path(root).is_file():
+            findings.extend(_check_commit_policy_manifest(root))
+        findings.extend(_check_repository_launcher(root, state=state))
+        findings.extend(_check_hook_manager(root, state=state))
+        findings.extend(_check_pin_files(root, files, installed))
+        findings.extend(_check_legacy_in_project_launcher(root, state=state))
+        if not _has_adopted_typescript(root, state=state):
+            findings.extend(_check_plugin(root, files))
+        findings.extend(check_retired_rules(root, files, state=state))
+        findings.extend(check_ruff_policy_authority(root, files))
+        findings.extend(_check_adoption_wiring(root, files, state=state))
+        findings.extend(_check_shellcheck(root, files, state=state))
+        findings.extend(_check_ci_gate(root, state=state))
+        findings.extend(_check_commit_policy_ci(root, state=state))
+        findings.extend(devops_future.result())
     return sorted(dict.fromkeys(findings), key=lambda finding: (finding.where, finding.id, finding.detail))
 
 

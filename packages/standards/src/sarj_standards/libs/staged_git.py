@@ -106,8 +106,10 @@ def _stage_into(root: Path, environment: Mapping[str, str], paths: Iterable[Path
 
 
 def _validated_index(root: Path, supplied: str, environment: dict[str, str]) -> Path:
-    gitdir = _git_path(root, "--absolute-git-dir", environment)
-    worktree = _git_path(root, "--show-toplevel", environment)
+    common = os.environ.get("GIT_COMMON_DIR", "")  # ruff: ignore[banned-api] -- a sibling worktree's common directory is not proof of index ownership.
+    options = ("--absolute-git-dir", "--show-toplevel", *(("--git-common-dir",) if common else ()))
+    paths = _git_paths(root, options, environment)
+    gitdir, worktree = paths[0], paths[1]
     if worktree != root:
         message = "active Git index requires the selected worktree root"
         raise ValueError(message)
@@ -116,8 +118,7 @@ def _validated_index(root: Path, supplied: str, environment: dict[str, str]) -> 
         if inherited and Path(inherited).resolve() != expected:
             message = f"active Git index has a foreign {name} context"
             raise ValueError(message)
-    common = os.environ.get("GIT_COMMON_DIR", "")  # ruff: ignore[banned-api] -- a sibling worktree's common directory is not proof of index ownership.
-    if common and Path(common).resolve() != _git_path(root, "--git-common-dir", environment):
+    if common and Path(common).resolve() != paths[2]:
         message = "active Git index has a foreign GIT_COMMON_DIR context"
         raise ValueError(message)
     if any(os.environ.get(name) for name in _UNSUPPORTED_OBJECT_CONTEXT):  # ruff: ignore[banned-api] -- object-store routing cannot establish the selected worktree's pending-index provenance.
@@ -140,6 +141,25 @@ def _validated_index(root: Path, supplied: str, environment: dict[str, str]) -> 
             raise ValueError(message)
         environment["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = alternate_objects
     return candidate.resolve(strict=True)
+
+
+def _git_paths(root: Path, options: tuple[str, ...], environment: Mapping[str, str]) -> tuple[Path, ...]:
+    if (executable := shutil.which("git")) is None:
+        message = "Git is required to validate the active index"
+        raise OSError(message)
+    lines = os.fsdecode(_index_context(executable, root, environment, "rev-parse", *options).removesuffix(b"\n")).split(
+        "\n"
+    )
+    if len(lines) != len(options):
+        return tuple(_git_path(root, option, environment) for option in options)
+    resolved: list[Path] = []
+    for value in lines:
+        if not value:
+            message = "Git returned no worktree index context"
+            raise ValueError(message)
+        path = Path(value)
+        resolved.append((path if path.is_absolute() else root / path).resolve(strict=True))
+    return tuple(resolved)
 
 
 def _git_path(root: Path, option: str, environment: Mapping[str, str]) -> Path:

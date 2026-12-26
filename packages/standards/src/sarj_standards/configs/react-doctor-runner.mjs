@@ -32,15 +32,15 @@ const installedPlugin = JSON.parse(
   readFileSync(join(dirname(pluginPath), "../package.json"), "utf8"),
 );
 requirePeerVersion("oxlint-plugin-react-doctor", installedPlugin.version);
-const plugin = await import(pathToFileURL(pluginPath));
-const core = await import(pathToFileURL(require.resolve("oxlint-plugin-react-doctor/core")));
-const { parseSync, visitorKeys } = createRequire(pluginPath)("oxc-parser");
-const { parse: parseHtml } = await import(pathToFileURL(require.resolve("parse5")));
-const sources = new Map();
-const originalSources = new Map();
 const oxlintRoot = dirname(require.resolve("oxlint/package.json"));
 const installedOxlint = JSON.parse(readFileSync(join(oxlintRoot, "package.json"), "utf8"));
 requirePeerVersion("oxlint", installedOxlint.version);
+const { parseSync, visitorKeys } = createRequire(pluginPath)("oxc-parser");
+let plugin;
+let core;
+let parseHtml = null;
+const sources = new Map();
+const originalSources = new Map();
 const diagnostics = [];
 const isExcluded = (absolute) =>
   (request.excludedDirectories ?? []).some((directory) => contains(directory, absolute));
@@ -69,37 +69,64 @@ function fullProjectScope(project) {
   );
 }
 
-function selectedSources(project) {
-  const files = execFileSync(
-    "git",
-    ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."],
-    { cwd: project.root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
-  )
-    .split("\0")
-    .filter(Boolean);
+const SKIP_PARTS = new Set([
+  "node_modules",
+  ".git",
+  "dist",
+  "build",
+  "out",
+  ".next",
+  "coverage",
+  "vendor",
+  "__generated__",
+]);
+
+function selectedSources(project, stagedContext) {
+  let files;
+  if (stagedContext) {
+    const projectPrefix = relative(stagedContext.snapshotRoot, project.root).replaceAll("\\", "/");
+    const prefixWithSlash = projectPrefix ? `${projectPrefix}/` : "";
+    files = [];
+    for (const entry of stagedContext.indexEntries) {
+      if (
+        entry.stage !== "0" ||
+        (entry.mode !== "100644" && entry.mode !== "100755") ||
+        (prefixWithSlash && !entry.path.startsWith(prefixWithSlash))
+      )
+        continue;
+      files.push(prefixWithSlash ? entry.path.slice(prefixWithSlash.length) : entry.path);
+    }
+  } else {
+    files = execFileSync(
+      "git",
+      ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "."],
+      { cwd: project.root, encoding: "utf8", maxBuffer: 16 * 1024 * 1024 },
+    )
+      .split("\0")
+      .filter(Boolean);
+  }
   return [...new Set(files)]
     .filter((file) => /\.(?:[cm]?[jt]sx?|astro|html)$/i.test(file) && !/\.d\.[cm]?ts$/.test(file))
     .filter((file) => {
       const absolute = resolve(project.root, file);
-      if (!existsSync(absolute) || !lstatSync(absolute).isFile() || /\.(?:iife|umd|global|min)\.m?js$/i.test(file) ||
-        file
-          .split(/[\\/]/)
-          .some((part) =>
-            [
-              "node_modules",
-              ".git",
-              "dist",
-              "build",
-              "out",
-              ".next",
-              "coverage",
-              "vendor",
-              "__generated__",
-            ].includes(part),
-          ) || isExcluded(absolute) || project.excluded.some((path) => contains(path, absolute))) return false;
+      if (
+        (!stagedContext && (!existsSync(absolute) || !lstatSync(absolute).isFile())) ||
+        /\.(?:iife|umd|global|min)\.m?js$/i.test(file) ||
+        file.split(/[\\/]/).some((part) => SKIP_PARTS.has(part)) ||
+        isExcluded(absolute) ||
+        project.excluded.some((path) => contains(path, absolute))
+      )
+        return false;
       return project.fullScan || request.paths.some((path) => contains(path, absolute));
     })
     .sort();
+}
+
+function effectiveNativeSeverity(entry, config) {
+  const severity = ruleSeverity(entry, config);
+  if (severity === "warn" && hideWarning(severity, severityOverride(entry, config), config))
+    return "off";
+  return severity;
 }
 
 async function nativeDiagnostics(project, config, settings) {
@@ -115,7 +142,7 @@ async function nativeDiagnostics(project, config, settings) {
         !(rule.disabledWhen ?? []).some((cap) => capabilities.has(cap)) &&
         (rule.framework === "global" || rule.requires || rule.framework === settings.framework)
       );
-    }).map((entry) => [entry.key, ruleSeverity(entry, config)]),
+    }).map((entry) => [entry.key, effectiveNativeSeverity(entry, config)]),
   );
   const configPath = join(temporary, "oxlint.config.json");
   // Oxlint validates plugin paths with the native filesystem before importing them.
@@ -140,6 +167,9 @@ async function nativeDiagnostics(project, config, settings) {
       rules: { ...rules, ...nativeCompilerRules(config, project, settings) },
     }),
   );
+  if (parseHtml === null && project.files.some((file) => /\.html$/i.test(file))) {
+    parseHtml = (await import(pathToFileURL(require.resolve("parse5")))).parse;
+  }
   const findings = [];
   for (const files of sourceBatches(project))
     findings.push(...(await runNativeBatch(files, project.root, configPath, config)));
@@ -156,21 +186,25 @@ function nativeCompilerRules(config, project, settings) {
     ([key]) => !["react-hooks-js/todo", "react-hooks-js/component-hook-factories"].includes(key),
   );
   return Object.fromEntries(
-    rules.map(([key, severity]) => [
-      key === "react-hooks-js/hooks"
-        ? "react/rules-of-hooks"
-        : key.replace("react-hooks-js/", "react/"),
-      isLibrary && key === "react-hooks-js/static-components" && config.rules?.[key] === undefined
-        ? "off"
-        : ruleSeverity(
-            {
-              key,
-              id: key.slice("react-hooks-js/".length),
-              rule: { severity, category: "React Compiler" },
-            },
-            config,
-          ),
-    ]),
+    rules.map(([key, severity]) => {
+      const targetKey =
+        key === "react-hooks-js/hooks"
+          ? "react/rules-of-hooks"
+          : key.replace("react-hooks-js/", "react/");
+      if (
+        isLibrary &&
+        key === "react-hooks-js/static-components" &&
+        config.rules?.[key] === undefined
+      ) {
+        return [targetKey, "off"];
+      }
+      const entry = {
+        key,
+        id: key.slice("react-hooks-js/".length),
+        rule: { severity, category: "React Compiler" },
+      };
+      return [targetKey, effectiveNativeSeverity(entry, config)];
+    }),
   );
 }
 
@@ -270,11 +304,11 @@ function sourceFile(filename, root) {
 
 function oxlintFinding(record, root, rule, severity) {
   const namespace = record.code.slice(0, record.code.indexOf("("));
-  const plugin = namespace === "react-hooks" ? "react" : namespace;
+  const pluginName = namespace === "react-hooks" ? "react" : namespace;
   const span = record.labels?.[0]?.span;
   return {
     filePath: relative(root, record.filename).replaceAll("\\", "/"),
-    plugin,
+    plugin: pluginName,
     rule,
     severity: severity === "warn" ? "warning" : "error",
     message: record.message,
@@ -290,41 +324,62 @@ function legacyRuleKey(finding) {
 }
 
 try {
-  const originalPath = request.staged ? stagedRequest(request, temporary) : (path) => path;
-  for (const project of request.projects.filter(selectedProject)) {
-    project.fullScan = fullProjectScope(project);
-    let config;
-    if (request.config.endsWith(".json")) {
-      config = JSON.parse(readFileSync(request.config, "utf8"));
-    } else {
-      if (request.trustRepositoryCode !== true)
-        throw new Error("Executable Doctor config requires --trust-repository-code");
-      config = (await import(pathToFileURL(request.config).href)).default;
-    }
-    // eslint-disable-next-line @sarj/no-runtime-typeof -- Module exports and parsed JSON are raw boundary values; reject non-object configs before native callbacks.
-    if (config === null || typeof config !== "object" || Array.isArray(config))
-      throw new Error("Doctor config must export an object");
-    project.files = selectedSources(project);
-    const settings = projectSettings(project.root, core, request.repositoryRoot, parseSync);
-    // Oxlint runs in its own process while this one scans the project files.
-    const [native, security] = await Promise.allSettled([
-      nativeDiagnostics(project, config, settings),
-      (async () =>
-        scanSecurity(project.root, core, config, project.excluded, isExcluded, {
-          parseSync,
-          visitorKeys,
-        }))(),
+  const initialProjects = request.projects.filter(selectedProject);
+  if (initialProjects.length > 0) {
+    // Overlap async Git snapshot checkout with loading the large plugin and core bundles.
+    const [stagedContext, loadedPlugin, loadedCore] = await Promise.all([
+      request.staged
+        ? stagedRequest(request, temporary, {
+            selectedProjects: initialProjects,
+            parser: { parseSync, visitorKeys },
+          })
+        : Promise.resolve(null),
+      import(pathToFileURL(pluginPath)),
+      import(pathToFileURL(require.resolve("oxlint-plugin-react-doctor/core"))),
     ]);
-    if (native.status === "rejected") throw native.reason;
-    if (security.status === "rejected") throw security.reason;
-    const findings = [...native.value, ...security.value];
-    diagnostics.push(
-      ...findings.map((finding) => ({
-        ...finding,
-        filePath: originalPath(resolve(project.root, finding.filePath)),
-        plugin: finding.plugin ?? "react-doctor",
-      })),
-    );
+    plugin = loadedPlugin;
+    core = loadedCore;
+    const originalPath = stagedContext ? stagedContext.originalPath : (path) => path;
+    for (const project of request.projects.filter(selectedProject)) {
+      project.fullScan = fullProjectScope(project);
+      let config;
+      if (request.config.endsWith(".json")) {
+        config = JSON.parse(readFileSync(request.config, "utf8"));
+      } else {
+        if (request.trustRepositoryCode !== true)
+          throw new Error("Executable Doctor config requires --trust-repository-code");
+        config = (await import(pathToFileURL(request.config).href)).default;
+      }
+      // eslint-disable-next-line @sarj/no-runtime-typeof -- Module exports and parsed JSON are raw boundary values; reject non-object configs before native callbacks.
+      if (config === null || typeof config !== "object" || Array.isArray(config))
+        throw new Error("Doctor config must export an object");
+      project.files = selectedSources(project, stagedContext);
+      const settings = projectSettings(project.root, core, request.repositoryRoot, parseSync);
+      // Oxlint runs in its own process while this one scans the project files.
+      const [native, security] = await Promise.allSettled([
+        nativeDiagnostics(project, config, settings),
+        (async () =>
+          scanSecurity(
+            project.root,
+            core,
+            config,
+            project.excluded,
+            isExcluded,
+            { parseSync, visitorKeys },
+            { staged: Boolean(stagedContext) },
+          ))(),
+      ]);
+      if (native.status === "rejected") throw native.reason;
+      if (security.status === "rejected") throw security.reason;
+      const findings = [...native.value, ...security.value];
+      diagnostics.push(
+        ...findings.map((finding) => ({
+          ...finding,
+          filePath: originalPath(resolve(project.root, finding.filePath)),
+          plugin: finding.plugin ?? "react-doctor",
+        })),
+      );
+    }
   }
   console.log(JSON.stringify({ complete: true, diagnostics }));
 } finally {
