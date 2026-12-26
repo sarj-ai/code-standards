@@ -4079,6 +4079,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-pinned-env-secret-version": {
+      "sourceSha256": "3927d83261f3483dcffef171b77509ae1a82c28a41f55b3d75e3db0d3fb78662",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    containers {\n      image = var.image\n\n      env {\n        name = \"API_KEY\"\n        value_source {\n          secret_key_ref {\n            secret  = google_secret_manager_secret.api_key.secret_id\n            version = google_secret_manager_secret_version.api_key.version\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "fixed-version",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A new value goes out as a new revision"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    containers {\n      image = var.image\n\n      env {\n        name = \"API_KEY\"\n        value_source {\n          secret_key_ref {\n            secret  = google_secret_manager_secret.api_key.secret_id\n            version = \"latest\"\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "latest",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Instances of one revision can hold different values"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-precise-variable-type": {
       "sourceSha256": "7893701f4331472652a6008a8ae6f9354db5173fa123f39cdf4a75cfc6593a85",
       "examples": [

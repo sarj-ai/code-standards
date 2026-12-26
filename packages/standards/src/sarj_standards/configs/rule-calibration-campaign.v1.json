@@ -535,6 +535,14 @@
       "outcome": "Promoted to ERROR without autofix."
     },
     {
+      "task": "rule-audit/iac/require-pinned-env-secret-version",
+      "family": "iac",
+      "ruleId": "require-pinned-env-secret-version",
+      "state": "pending",
+      "evidence": "Cloud Run resolves a secret for an environment variable when an instance starts, and its documentation recommends a fixed version there instead of latest. Over 915 Terraform files of this repository and eight consumers, 33 secret references sit in the environment of a Cloud Run service: 14 name a version, 19 in five consumers say latest. All 19 were read and all are true. One consumer with five references already names every version. Secret volumes, which Cloud Run reads again, and jobs, whose every execution starts afresh, stay silent. No existing rule reported any of the 19: SARJ214 asks for a secret reference and SARJ230 looks at how a secret version is written.",
+      "outcome": "Introduce at WARNING without autofix: the number of the live version is not in the source, and whoever rotates the secret has to change the version from then on. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/iac/require-precise-variable-type",
       "family": "iac",
       "ruleId": "require-precise-variable-type",
