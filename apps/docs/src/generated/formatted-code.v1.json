@@ -39972,7 +39972,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-typed-range-object": {
-      "sourceSha256": "3f450521170e05fce95d76a5cd491db75412e6d2ac17b1861a2341670f9676c6",
+      "sourceSha256": "d876610456287c6c65344e2cb579c45535bb2a5a8fcd868e35ff5f8df7c86092",
       "examples": [
         {
           "expectedCount": 1,
