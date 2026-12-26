@@ -498,3 +498,158 @@ def test_orders(action, expected):
         "`all(...)` also passes when nothing in `rows` is checked; assert the elements or their number"
     )
     assert finding.fixes == ()
+
+
+@pytest.mark.parametrize(
+    ("imports", "setup", "owner"),
+    [
+        ("from unittest.mock import Mock", "send = Mock()\n    emit(send)", "send"),
+        ("import unittest.mock as m", "send = m.MagicMock(spec_set=Sender)\n    emit(send)", "send"),
+        ("from unittest.mock import patch as swap", "with swap('app.log') as log:\n        emit()", "log.info"),
+        (
+            "from unittest.mock import patch",
+            (
+                "with patch(f'{module}.log') as log:\n"
+                "        with factory() as (host, port):\n"
+                "            assert (host, port) == ('localhost', 8000)\n"
+                "        with factory():\n"
+                "            pass"
+            ),
+            "log.info",
+        ),
+    ],
+)
+def test_counts_consecutive_checks_on_the_same_mock_history(
+    tmp_path: Path, imports: str, setup: str, owner: str
+) -> None:
+    source = f"""\
+{imports}
+
+def test_logs():
+    {setup}
+    assert {owner}.call_count == 2
+    assert all(entry.args[0] == 'paid' for entry in {owner}.call_args_list)
+    assert all(entry.kwargs['extra']['team'] == 42 for entry in {owner}.call_args_list)
+"""
+    assert _analyze(tmp_path, source) == []
+
+
+_PATCH: Final = "from unittest.mock import patch"
+_CAPTURE: Final = "with patch('app.log') as log:\n        emit()"
+_COUNT: Final = "assert log.info.call_count == 2"
+
+
+@pytest.mark.parametrize(
+    ("imports", "setup", "count", "history"),
+    [
+        (
+            _PATCH,
+            f"def cleanup():\n        log.info.call_args_list.clear()\n    {_CAPTURE}\n        cleanup()",
+            _COUNT,
+            "log.info.call_args_list",
+        ),
+        (
+            _PATCH,
+            f"def setup():\n        log.info.call_count = 2\n    {_CAPTURE}\n        setup()",
+            _COUNT,
+            "log.info.call_args_list",
+        ),
+        (
+            "from unittest.mock import Mock",
+            "def emit(sink):\n        sink.call_count = 2\n    log = Mock()\n    emit(log)",
+            "assert log.call_count == 2",
+            "log.call_args_list",
+        ),
+        (
+            _PATCH,
+            f"cleanup = lambda: log.info.call_args_list.clear()\n    {_CAPTURE}\n        cleanup()",
+            _COUNT,
+            "log.info.call_args_list",
+        ),
+        ("from elsewhere import patch", _CAPTURE, _COUNT, "log.info.call_args_list"),
+        (f"{_PATCH}\nfrom elsewhere import *", _CAPTURE, _COUNT, "log.info.call_args_list"),
+        (f"{_PATCH}\npatch = other", _CAPTURE, _COUNT, "log.info.call_args_list"),
+        (
+            "import unittest.mock as m\nm.patch = other",
+            _CAPTURE.replace("patch", "m.patch"),
+            _COUNT,
+            "log.info.call_args_list",
+        ),
+        (_PATCH, f"patch = other\n    {_CAPTURE}", _COUNT, "log.info.call_args_list"),
+        (_PATCH, f"log = other\n    {_CAPTURE}", _COUNT, "log.info.call_args_list"),
+        (_PATCH, "with patch('app.log', replacement) as log:\n        emit()", _COUNT, "log.info.call_args_list"),
+        (_PATCH, "with patch('app.log', new_callable=Fake) as log:\n        emit()", _COUNT, "log.info.call_args_list"),
+        (_PATCH, "with patch(*replacement) as log:\n        emit()", _COUNT, "log.info.call_args_list"),
+        (_PATCH, f"{_CAPTURE}\n        app.log.info.call_args_list.clear()", _COUNT, "log.info.call_args_list"),
+        (_PATCH, f"{_CAPTURE}\n        inspect(log)", _COUNT, "log.info.call_args_list"),
+        (_PATCH, f"{_CAPTURE}\n        app.log.info.call_args_list = []", _COUNT, "log.info.call_args_list"),
+        (_PATCH, f"{_CAPTURE}\n        alias = log", _COUNT, "log.info.call_args_list"),
+        (_PATCH, f"{_CAPTURE}\n        import app", _COUNT, "log.info.call_args_list"),
+        (_PATCH, f"{_CAPTURE}\n        from app import logger", _COUNT, "log.info.call_args_list"),
+        (
+            _PATCH,
+            (
+                "with patch('app.log') as log:\n"
+                "        from app import log as logger\n"
+                "        setattr(logger, 'info', Recorder())\n"
+                "        emit()"
+            ),
+            _COUNT,
+            "log.info.call_args_list",
+        ),
+        (_PATCH, f"{_CAPTURE}\n        record(other)", _COUNT, "log.info.call_args_list"),
+        (_PATCH, f"{_CAPTURE}\n        record(target=other)", _COUNT, "log.info.call_args_list"),
+        (_PATCH, f"{_CAPTURE}\n        callbacks[0]()", _COUNT, "log.info.call_args_list"),
+        (_PATCH, f"{_CAPTURE}\n        log.info.call_args_list.clear()", _COUNT, "log.info.call_args_list"),
+        (
+            _PATCH,
+            f"{_CAPTURE}\n        child = log.info\n        child.call_count = 2",
+            _COUNT,
+            "log.info.call_args_list",
+        ),
+        (_PATCH, f"{_CAPTURE}\n    log.info.call_count = 2", _COUNT, "log.info.call_args_list"),
+        (_PATCH, _CAPTURE, "assert log.info.call_count == 0", "log.info.call_args_list"),
+        (_PATCH, _CAPTURE, "assert log.info.call_count <= 2", "log.info.call_args_list"),
+        (_PATCH, _CAPTURE, "assert log.info.call_count == expected", "log.info.call_args_list"),
+        (_PATCH, _CAPTURE, "assert log.info.call_count == True", "log.info.call_args_list"),
+        (_PATCH, _CAPTURE, f"{_COUNT}\n    log.reset_mock()", "log.info.call_args_list"),
+        (_PATCH, _CAPTURE, f"{_COUNT}\n    log = other", "log.info.call_args_list"),
+        (_PATCH, _CAPTURE, _COUNT, "log.warning.call_args_list"),
+        (_PATCH, _CAPTURE, _COUNT, "log.info.await_args_list"),
+        (_PATCH, _CAPTURE, _COUNT, "log.info.call_args_list[2:]"),
+        (_PATCH, _CAPTURE, _COUNT, "log.info.call_args_list if entry.kwargs"),
+        ("from unittest.mock import Mock", "log = Mock(info=other)\n    emit(log)", _COUNT, "log.info.call_args_list"),
+        (
+            "from unittest.mock import Mock",
+            "log = Mock()\n    alias = log\n    emit(alias)",
+            _COUNT,
+            "log.info.call_args_list",
+        ),
+    ],
+)
+def test_keeps_warnings_when_a_mock_count_cannot_prove_the_history(
+    tmp_path: Path, imports: str, setup: str, count: str, history: str
+) -> None:
+    source = f"""\
+{imports}
+
+def test_logs():
+    {setup}
+    {count}
+    assert all(entry.args[0] == 'paid' for entry in {history})
+"""
+    [finding] = _analyze(tmp_path, source)
+    assert finding.code == "SARJ817"
+
+
+def test_a_predicate_can_empty_the_history_before_the_next_check(tmp_path: Path) -> None:
+    source = f"""\
+{_PATCH}
+
+def test_logs():
+    {_CAPTURE}
+    {_COUNT}
+    assert all((log.info.call_args_list.clear() or entry.args[0]) == 'paid' for entry in log.info.call_args_list)
+    assert all(entry.kwargs['team'] == 42 for entry in log.info.call_args_list)
+"""
+    assert [finding.line for finding in _analyze(tmp_path, source)] == [7, 8]

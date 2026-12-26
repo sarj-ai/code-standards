@@ -18,7 +18,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._api_contract import call_argument
 from sarj_python_lint.rules._ast_index import children, walk as walk_ast
-from sarj_python_lint.rules._ast_names import root_name
+from sarj_python_lint.rules._ast_names import dotted_parts, root_name
 from sarj_python_lint.rules._comments import comment_line_numbers
 from sarj_python_lint.rules._one_line import on_one_line
 
@@ -98,6 +98,16 @@ class NoAssertAllOfPossiblyEmpty(Rule):
                 "prove nothing. The result of a call that gets `items` counts as computed from it. With an `if` clause nothing counts as proof, because the filter can drop every element."
             ),
             (
+                "An exact positive integer `call_count` counts for consecutive unfiltered `call_args_list` "
+                "checks on the same mock or direct child. The count must immediately follow passing a fresh "
+                "`unittest.mock.Mock` or `MagicMock` as the only argument to a function, or leaving a plain "
+                "`patch` block with a literal or f-string target. Inside the block, calls must use bare names "
+                "without arguments. Imports, attribute access and references to the captured mock rule it out. "
+                "The checks must compare indexed arguments to constants. Tests with nested functions or lambdas "
+                "cannot use this evidence. Called code, including helpers, and argument comparisons are assumed "
+                "to preserve the mock's recording machinery."
+            ),
+            (
                 "For `parameterized.expand` imported at module level with an inline list or tuple passed positionally or as "
                 "`input=`, a filtered `all(...)` still gets a warning. With at least two explicit rows, the rule "
                 "replaces a proposed set comparison with advice to check each case's expected matches, because "
@@ -156,7 +166,7 @@ class NoAssertAllOfPossiblyEmpty(Rule):
             or not context.path.stem.startswith("test_")
         ):
             return []
-        found = list(_unproven_claims(context.tree))
+        found = list(_unproven_claims(context, context.tree))
         if not found:
             return []
         comments = comment_line_numbers(context.source)
@@ -213,18 +223,21 @@ def _expands_multiple_cases(context: PythonFileContext, function: _Function) -> 
 
 
 def _is_parameterized(context: PythonFileContext, function: _Function, owner: ast.expr) -> bool:
-    if not context.module_imports.resolves(owner, sources=_PARAMETERIZED, symbol="parameterized"):
-        return False
+    return context.module_imports.resolves(owner, sources=_PARAMETERIZED, symbol="parameterized") and _direct_import(
+        context, context.parents[function], owner
+    )
+
+
+def _direct_import(context: PythonFileContext, scope: ast.AST, owner: ast.expr) -> bool:
     name = root_name(owner)
-    scope = context.parents[function]
     inventory = context.binding_inventory
-    class_bindings = inventory.bindings.get(scope, {}) if isinstance(scope, ast.ClassDef) else ()
+    local_bindings = inventory.bindings.get(scope, {}) if scope is not context.tree else ()
     if (
         inventory.wildcard
         or name is None
         or name in inventory.mutated
         or name in inventory.external_bindings
-        or name in class_bindings
+        or name in local_bindings
     ):
         return False
     match inventory.bindings.get(context.tree, {}).get(name):
@@ -234,12 +247,118 @@ def _is_parameterized(context: PythonFileContext, function: _Function, owner: as
             return False
 
 
-def _unproven_claims(tree: ast.Module) -> Iterator[_Claim]:
+def _unproven_claims(context: PythonFileContext, tree: ast.Module) -> Iterator[_Claim]:
     for function in _test_functions(tree):
         claims = () if _runs_for_many_inputs(function) else tuple(_claims(function))
         if claims:
             evidence = _Evidence(function)
-            yield from (claim for claim in claims if not evidence.proves_elements(claim.generator.generators[0]))
+            counted = _counted_histories(context, function, claims)
+            for claim in claims:
+                if claim.check not in counted and not evidence.proves_elements(claim.generator.generators[0]):
+                    yield claim
+
+
+def _counted_histories(context: PythonFileContext, function: _Function, claims: tuple[_Claim, ...]) -> set[ast.stmt]:
+    histories = {claim.check: owner for claim in claims if (owner := _history_owner(claim))}
+    counted: set[ast.stmt] = set()
+    if histories and not any(
+        node is not function and isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.Lambda)
+        for node in walk_ast(function)
+    ):
+        active = None
+        for index, statement in enumerate(function.body):
+            if active and isinstance(statement, ast.Assert) and histories.get(statement) == active:
+                counted.add(statement)
+            else:
+                active = _counted_mock(context, function, index)
+    return counted
+
+
+def _history_owner(claim: _Claim) -> tuple[str, ...] | None:
+    [clause] = claim.generator.generators
+    if clause.ifs or clause.is_async or not isinstance(claim.expected, ast.Constant):
+        return None
+    match clause:
+        case ast.comprehension(target=ast.Name(id=item), iter=ast.Attribute(value=owner, attr="call_args_list")):
+            value = claim.value
+            while isinstance(value, ast.Subscript) and isinstance(value.slice, ast.Constant):
+                value = value.value
+            if (
+                value is not claim.value
+                and isinstance(value, ast.Attribute)
+                and value.attr in {"args", "kwargs"}
+                and isinstance(value.value, ast.Name)
+                and value.value.id == item
+            ):
+                return dotted_parts(owner)
+        case _:
+            pass
+    return None
+
+
+def _counted_mock(context: PythonFileContext, function: _Function, index: int) -> tuple[str, ...] | None:
+    match function.body[index]:
+        case ast.Assert(
+            test=ast.Compare(
+                left=ast.Attribute(value=owner, attr="call_count"), ops=[ast.Eq()], comparators=[ast.Constant(value=n)]
+            )
+        ) if type(n) is int and n > 0:
+            match dotted_parts(owner):
+                case (name,) | (name, _) as parts if _fresh_mock(context, function, index, name):
+                    return parts
+                case _:
+                    pass
+        case _:
+            pass
+    return None
+
+
+def _fresh_mock(context: PythonFileContext, function: _Function, index: int, name: str) -> bool:
+    bindings = context.binding_inventory.bindings.get(function, {})
+    if len(bindings.get(name, ())) != 1 or "all" in bindings or not context.module_imports.builtin_is_unshadowed("all"):
+        return False
+    match function.body[:index]:
+        case [
+            *_,
+            ast.Assign(targets=[ast.Name(id=target)], value=ast.Call(func=factory, args=[], keywords=options)),
+            ast.Expr(value=ast.Call(func=ast.Name(), args=[ast.Name(id=arg)], keywords=[])),
+        ] if target == arg == name and all(option.arg == "spec_set" for option in options):
+            sources = {"unittest.mock.Mock", "unittest.mock.MagicMock"}
+        case [
+            *_,
+            ast.With(
+                items=[
+                    ast.withitem(
+                        context_expr=ast.Call(
+                            func=factory, args=[ast.Constant(value=str()) | ast.JoinedStr()], keywords=[]
+                        ),
+                        optional_vars=ast.Name(id=target),
+                    )
+                ],
+                body=body,
+            ),
+        ] if target == name and _plain_patch_body(body, name):
+            sources = {"unittest.mock.patch"}
+        case _:
+            return False
+    return context.module_imports.resolved_qualified_name(factory) in sources and _direct_import(
+        context, function, factory
+    )
+
+
+def _plain_patch_body(body: Sequence[ast.stmt], name: str) -> bool:
+    for statement in body:
+        for node in walk_ast(statement):
+            match node:
+                case ast.Call(func=ast.Name(), args=[], keywords=[]):
+                    continue
+                case ast.Call() | ast.Attribute() | ast.Import() | ast.ImportFrom():
+                    return False
+                case ast.Name(id=read) if read == name:
+                    return False
+                case _:
+                    pass
+    return True
 
 
 def _test_functions(node: ast.AST) -> Iterator[_Function]:
