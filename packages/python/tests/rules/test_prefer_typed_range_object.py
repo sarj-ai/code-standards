@@ -35,6 +35,11 @@ def test_documented_examples() -> None:
         "from datetime import date\n\ndef report(from_date: 'date', to_date: date) -> int:\n    return (to_date - from_date).days\n",
         "from datetime import datetime\n\ndef calls(start: datetime, end: datetime) -> list[str]:\n    return []\n",
         "from datetime import datetime\n\ndef query(date_from: datetime | None, date_to: datetime | None) -> int:\n    return 0\n",
+        (
+            "from datetime import date\nfrom typing import Union\n\n"
+            "def report(from_date: Union['date', 'None'], to_date: Union[date, None]) -> int:\n"
+            "    return 0\n"
+        ),
         "def capture(min_digits: int, max_digits: int) -> bool:\n    return min_digits < max_digits\n",
         (
             "from datetime import datetime\nfrom pydantic import BaseModel\n\n"
@@ -70,18 +75,147 @@ def test_documented_examples() -> None:
             "    def compare(self, start: date, end: date) -> bool:\n"
             "        return start <= end\n"
         ),
+        (
+            "from datetime import date\n\n"
+            "class ValueError:\n"
+            "    pass\n\n"
+            "class Period(ValueError):\n"
+            "    def __init__(self, start: date, end: date) -> None:\n"
+            "        self.start = start\n"
+            "        self.end = end\n"
+        ),
+        (
+            "from datetime import date\n\n"
+            "class Vendor:\n"
+            "    class ValueError:\n"
+            "        pass\n\n"
+            "class Period(Vendor.ValueError):\n"
+            "    def __init__(self, start: date, end: date) -> None:\n"
+            "        self.start = start\n"
+            "        self.end = end\n"
+        ),
+        (
+            "import builtins\nfrom datetime import date\n\n"
+            "class Plain:\n"
+            "    pass\n\n"
+            "builtins.ValueError = Plain\n"
+            "from builtins import ValueError as RangeError\n\n"
+            "class Period(RangeError):\n"
+            "    def __init__(self, start: date, end: date) -> None:\n"
+            "        self.start = start\n"
+            "        self.end = end\n"
+        ),
+        (
+            "from datetime import date\n\n"
+            "class Plain:\n"
+            "    pass\n\n"
+            "globals()['ValueError'] = Plain\n\n"
+            "class Period(ValueError):\n"
+            "    def __init__(self, start: date, end: date) -> None:\n"
+            "        self.start = start\n"
+            "        self.end = end\n"
+        ),
+        (
+            "from datetime import date\n\n"
+            "class Plain:\n"
+            "    pass\n\n"
+            "class ReplaceMeta(type):\n"
+            "    def __new__(cls, name, bases, namespace):\n"
+            "        return Plain\n\n"
+            "class Ancestor(ValueError, metaclass=ReplaceMeta):\n"
+            "    pass\n\n"
+            "class Period(Ancestor):\n"
+            "    def __init__(self, start: date, end: date) -> None:\n"
+            "        self.start = start\n"
+            "        self.end = end\n"
+        ),
+        (
+            "from datetime import date\nfrom site import builtins as namespace\n\n"
+            "class Plain:\n"
+            "    pass\n\n"
+            "namespace.ValueError = Plain\n\n"
+            "class Period(ValueError):\n"
+            "    def __init__(self, start: date, end: date) -> None:\n"
+            "        self.start = start\n"
+            "        self.end = end\n"
+        ),
+        (
+            "from datetime import date\nfrom site import builtins as namespace\n\n"
+            "class Plain:\n"
+            "    pass\n\n"
+            "setattr(namespace, 'ValueError', Plain)\n\n"
+            "class Period(ValueError):\n"
+            "    def __init__(self, start: date, end: date) -> None:\n"
+            "        self.start = start\n"
+            "        self.end = end\n"
+        ),
+        (
+            "from dataclasses import dataclass\nfrom datetime import date\n\n"
+            "@dataclass\n"
+            "class Report:\n"
+            "    from_date: date\n"
+            "    to_date: date\n"
+            "    payload: 'int |' = None\n"
+            "    def __post_init__(self) -> None:\n"
+            "        if self.from_date > self.to_date:\n"
+            "            raise ValueError('inverted')\n"
+            "    @classmethod\n"
+            "    def from_window(cls, from_date: date, to_date: date) -> 'Report':\n"
+            "        return cls(from_date, to_date)\n"
+        ),
+        (
+            "from dataclasses import dataclass\nfrom datetime import date\nfrom typing import Final\n\n"
+            "@dataclass(frozen=True)\n"
+            "class Report:\n"
+            "    from_date: date\n"
+            "    to_date: date\n"
+            "    report_id: 'Final[int]'\n"
+            "    def __post_init__(self) -> None:\n"
+            "        if self.from_date > self.to_date:\n"
+            "            raise ValueError('inverted')\n"
+            "    @classmethod\n"
+            "    def from_window(cls, from_date: date, to_date: date) -> 'Report':\n"
+            "        return cls(from_date, to_date, 1)\n"
+        ),
+        (
+            "from dataclasses import dataclass\nfrom datetime import date\nfrom typing import TYPE_CHECKING\n\n"
+            "if TYPE_CHECKING:\n"
+            "    from typing import ClassVar\n\n"
+            "@dataclass(frozen=True)\n"
+            "class Report:\n"
+            "    from_date: date\n"
+            "    to_date: date\n"
+            "    report_id: 'ClassVar[int]' = 42\n"
+            "    def __post_init__(self) -> None:\n"
+            "        if self.from_date > self.to_date:\n"
+            "            raise ValueError('inverted')\n"
+            "    @classmethod\n"
+            "    def from_window(cls, from_date: date, to_date: date) -> 'Report':\n"
+            "        return cls(from_date, to_date)\n"
+        ),
     ],
     ids=[
         "from-to-date-fn",
         "quoted-date-fn",
         "temporal-start-end-fn",
         "optional-date-from-to-fn",
+        "quoted-none-in-union",
         "min-max-int-fn",
         "pydantic-model-with-other-fields",
         "quoted-optional-pydantic-bounds",
         "dataclass-with-other-fields",
         "range-class-without-ordering-check",
         "ordinary-method-on-exception",
+        "shadowed-builtin-exception",
+        "non-builtin-qualified-exception",
+        "reassigned-builtin-before-import",
+        "dynamic-module-shadow",
+        "local-base-with-custom-metaclass",
+        "exception-reassigned-through-module-alias",
+        "exception-reassigned-by-setattr",
+        "malformed-extra-field-keeps-range-factory-checked",
+        "quoted-final-instance-field-keeps-range-factory-checked",
+        "type-checking-only-classvar-keeps-range-factory-checked",
     ],
 )
 def test_flags_loose_range_bounds(tmp_path: Path, source: str) -> None:
@@ -154,6 +288,24 @@ def test_flags_loose_range_bounds(tmp_path: Path, source: str) -> None:
             "        return super().__new__(cls, f'{start} to {end}')\n"
         ),
         (
+            "from builtins import ValueError as RangeError\nfrom datetime import date\n\n"
+            "class InvalidPeriodError(RangeError):\n"
+            "    def __init__(self, start: date, end: date) -> None:\n"
+            "        super().__init__(f'{start} to {end}')\n"
+        ),
+        (
+            "import builtins as errors\nfrom datetime import date\n\n"
+            "class InvalidPeriodError(errors.ValueError):\n"
+            "    def __init__(self, start: date, end: date) -> None:\n"
+            "        super().__init__(f'{start} to {end}')\n"
+        ),
+        (
+            "from builtins import len\nfrom datetime import date\n\n"
+            "class InvalidPeriodError(ValueError):\n"
+            "    def __init__(self, start: date, end: date) -> None:\n"
+            "        super().__init__(f'{start} to {end}')\n"
+        ),
+        (
             "from datetime import time\n\n"
             "def in_daily_window(current: time, start: time, end: time) -> bool:\n"
             "    return start <= current < end if start < end else current >= start or current < end\n"
@@ -206,6 +358,9 @@ def test_flags_loose_range_bounds(tmp_path: Path, source: str) -> None:
         "quoted-class-variables",
         "exception-constructor-describes-reversed-bounds",
         "exception-new-describes-reversed-bounds",
+        "exception-builtin-import-alias",
+        "exception-qualified-builtin",
+        "exception-with-unrelated-builtin-import",
         "cyclic-wall-clock-time-window",
         "asymmetric-optional-dataclass-bounds",
         "asymmetric-optional-function-bounds",
@@ -214,6 +369,18 @@ def test_flags_loose_range_bounds(tmp_path: Path, source: str) -> None:
     ],
 )
 def test_allows_validated_ranges_and_exemptions(tmp_path: Path, source: str) -> None:
+    assert _run(tmp_path, source) == []
+
+
+def test_deep_malformed_quoted_annotation_does_not_crash(tmp_path: Path) -> None:
+    prefix = "Optional[" * 180
+    suffix = "]" * 180
+
+    def wrap(annotation: str) -> str:
+        return f"{prefix}{annotation!r}{suffix}"
+
+    annotation = wrap(wrap(wrap("date |")))
+    source = f"def report(from_date: {annotation!r}, to_date: {annotation!r}) -> int:\n    return 0\n"
     assert _run(tmp_path, source) == []
 
 
