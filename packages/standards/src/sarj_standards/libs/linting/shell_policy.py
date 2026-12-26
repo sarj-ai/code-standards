@@ -1,8 +1,16 @@
 import re
 from typing import TYPE_CHECKING, Final
 
+from sarj_python_lint.interpreter_argv import UnprovableCommandError, unwrap_command
+
+from .shell_ast import ShellParseError, ShellSyntaxError, parse_shell, shell_nodes
+
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from pydantic import JsonValue
+
     from sarj_standards.libs.diagnostics import Location, SourceDocument
 
 
@@ -53,9 +61,45 @@ def quotes_foreign_program(quote: Location, document: SourceDocument) -> bool:
     source = document.text.encode("utf-8", errors="surrogateescape")
     start = quote.region.start.byte_offset
     before = source[:start]
-    if _FOREIGN_PROGRAM_OPTION_RE.search(before) is not None or _SCRIPT_LINES_RE.search(before) is not None:
+    if _FOREIGN_PROGRAM_OPTION_RE.search(before) is not None or _writes_script(before, document.text):
         return True
     if document.path.suffix != ".tftpl":
         return False
     rendered = _TERRAFORM_INTERPOLATION_RE.sub(b"", source[start : quote.region.end.byte_offset])
     return _SHELL_EXPANSION_RE.search(rendered) is None
+
+
+def _writes_script(before: bytes, source: str) -> bool:
+    script = _SCRIPT_LINES_RE.search(before)
+    if script is None:
+        return False
+    prefix = before[: script.start()].rstrip(b" \t")
+    if not prefix or (prefix.endswith(b"\n") and not prefix.endswith(b"\\\n")):
+        return True
+    try:
+        tree = parse_shell(source)
+    except ShellParseError, ShellSyntaxError:
+        return False
+    for node in shell_nodes(dict(tree)):
+        match node:
+            case {"Type": "CallExpr", "Args": list() as args} if _printf_at(args, before, script.start()):
+                return True
+            case _:
+                pass
+    return False
+
+
+def _printf_at(args: Sequence[JsonValue], before: bytes, offset: int) -> bool:
+    words: list[str] = []
+    for arg in args:
+        match arg:
+            case {"Pos": {"Offset": int(start)}, "End": {"Offset": int(end)}} if start <= offset:
+                words.append(before[start:end].decode("utf-8", errors="surrogateescape"))
+                if start == offset:
+                    try:
+                        return unwrap_command(words) in {("printf",), ("builtin", "printf")}
+                    except UnprovableCommandError:
+                        return False
+            case _:
+                break
+    return False
