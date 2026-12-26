@@ -29345,7 +29345,7 @@
       "optionsSchemaSource": null
     },
     "python:no-nominal-wrap-of-raw-field": {
-      "sourceSha256": "1a6fc5c2b3ebbcd696fa49dec2515bcc7bfcaf1680780803dc5c3d2f561c5ff5",
+      "sourceSha256": "bc24785aee62c3c3f8d56c526c5698b40368bdde6d17e565db72eba11c4424c8",
       "examples": [
         {
           "expectedCount": 0,

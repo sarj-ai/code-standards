@@ -141,7 +141,7 @@ class Curation(BaseModel):
 def test_reports_list_field_whose_elements_are_wrapped(expression: str) -> None:
     [message] = _check(_LIST_FIELDS + f"\ndef run(curation: Curation) -> None:\n    use({expression})\n")
     assert "`Curation." in message
-    assert "annotate the field as `list[LedgerId]`" in message
+    assert "annotate its elements as `LedgerId`" in message
 
 
 @pytest.mark.parametrize(
@@ -256,13 +256,11 @@ class Curation(BaseModel):
     ("receiver", "iterable"),
     [
         pytest.param("Curation", "curation.updates[0]", id="index"),
-        pytest.param("Curation", "curation.updates", id="unsliced"),
         pytest.param("Curation", "curation.typed_updates[:3]", id="already-nominal"),
         pytest.param("Curation", "curation.optional_list[:3]", id="optional-list"),
         pytest.param("Curation", "curation.optional_rows[:3]", id="optional-rows"),
         pytest.param("Curation", "curation.union_rows[:3]", id="union-rows"),
         pytest.param("Curation", "curation.custom[:3]", id="custom-getitem"),
-        pytest.param("Curation | None", "curation.updates[:3]", id="optional-receiver"),
     ],
 )
 def test_skips_sliced_loops_without_a_proven_raw_record_field(receiver: str, iterable: str) -> None:
@@ -274,6 +272,87 @@ def test_skips_sliced_loops_without_a_proven_raw_record_field(receiver: str, ite
         )
         == []
     )
+
+
+_CONTAINERS = """\
+from collections.abc import Iterable, Mapping, Sequence
+
+
+class Update(BaseModel):
+    ledger_id: str
+
+
+class Batch(BaseModel):
+    updates: Sequence[Update]
+    fixed: tuple[Update, ...]
+    pair: tuple[Update, str]
+    unique: frozenset[Update]
+    by_name: Mapping[str, Update]
+    raw_ids: Sequence[str]
+
+
+class Engine:
+    def __init__(self) -> None:
+        self._pending: dict[str, Batch] = {}
+        self._updates: dict[str, Update] = {}
+"""
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("    for row in rows:\n        use(LedgerId(row.ledger_id))\n", id="sequence-parameter"),
+        pytest.param("    for row in batch.updates:\n        use(LedgerId(row.ledger_id))\n", id="sequence-field"),
+        pytest.param("    for row in batch.fixed[1:]:\n        use(LedgerId(row.ledger_id))\n", id="tuple-slice"),
+        pytest.param("    use([LedgerId(row.ledger_id) for row in batch.unique])\n", id="frozenset-comprehension"),
+        pytest.param("    use([LedgerId(row.ledger_id) for row in batch.by_name.values()])\n", id="mapping-values"),
+        pytest.param("    use(LedgerId(batch.by_name[key].ledger_id))\n", id="mapping-subscript"),
+        pytest.param("    use({LedgerId(raw) for raw in batch.raw_ids})\n", id="raw-sequence-elements"),
+        pytest.param(
+            "    if spare is not None:\n        for row in spare.updates:\n            use(LedgerId(row.ledger_id))\n",
+            id="guarded-optional-receiver",
+        ),
+        pytest.param(
+            "    if (row := batch.by_name.get(key)) is not None:\n        use(LedgerId(row.ledger_id))\n",
+            id="mapping-get",
+        ),
+    ],
+)
+def test_reports_raw_fields_of_rows_read_from_containers(body: str) -> None:
+    source = f"{_CONTAINERS}\n\ndef run(batch: Batch, rows: Sequence[Update], key: str, spare: Batch | None) -> None:\n{body}"
+    assert len(_check(source)) == 1
+
+
+def test_reports_a_row_read_from_a_mapping_declared_in_the_initializer() -> None:
+    source = (
+        _CONTAINERS
+        + """\
+
+    def finish(self, key: str) -> None:
+        if (update := self._updates.get(key)) is None:
+            return
+        use(LedgerId(update.ledger_id))
+"""
+    )
+    assert len(_check(source)) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("    for row in batch.pair:\n        use(LedgerId(row.ledger_id))\n", id="fixed-size-tuple"),
+        pytest.param("    for name in batch.by_name:\n        use(LedgerId(name.ledger_id))\n", id="mapping-keys"),
+        pytest.param("    use(LedgerId(batch.updates[0].ledger_id))\n", id="sequence-index"),
+        pytest.param("    use(LedgerId(batch.by_name.get(key, other).ledger_id))\n", id="get-with-default"),
+        pytest.param("    use(LedgerId(batch.by_name.get(*key).ledger_id))\n", id="get-with-unpacked-arguments"),
+        pytest.param(
+            "    use([LedgerId(row.ledger_id) for row in batch.updates for _, row in other])\n",
+            id="target-rebound-by-unpacking",
+        ),
+    ],
+)
+def test_skips_container_reads_without_a_proven_record(body: str) -> None:
+    assert _check(f"{_CONTAINERS}\n\ndef run(batch: Batch, key: str, other: Update) -> None:\n{body}") == []
 
 
 def test_skips_sliced_loop_with_shadowed_list() -> None:
@@ -382,7 +461,7 @@ def _check_enum(body: str) -> list[str]:
 )
 def test_reports_enum_wrap_of_raw_field(body: str) -> None:
     [message] = _check_enum(body)
-    assert "annotate the field as" in message
+    assert "use it unchanged" in message
 
 
 @pytest.mark.parametrize(
@@ -411,6 +490,17 @@ def test_reports_enum_wrap_of_raw_field(body: str) -> None:
             "def run(row: AttemptRow) -> None:\n    if row.family not in set(Family):\n        raise ValueError\n"
             "    use(Family(row.family))\n",
             id="membership-guard",
+        ),
+        pytest.param(
+            "def run(rows: list[AttemptRow]) -> None:\n"
+            "    use([Family(row.family) for row in rows if row.family in Family])\n",
+            id="comprehension-filter",
+        ),
+        pytest.param(
+            "def run(rows: list[AttemptRow]) -> None:\n"
+            "    for row in rows:\n"
+            "        use(Family(row.family) if row.family in Family else None)\n",
+            id="conditional-expression",
         ),
     ],
 )

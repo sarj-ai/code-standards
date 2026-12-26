@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from collections.abc import Sequence
+from enum import Enum, auto
 from functools import cached_property
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
@@ -17,6 +18,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import union_members
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_node
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredContracts
 from sarj_python_lint.rules._imports import TYPING_SOURCES
@@ -35,6 +37,14 @@ if TYPE_CHECKING:
 
 _MAX_DEPTH = 12
 _ROW_LISTS = frozenset({"fetchall", "fetchmany"})
+_ITERABLES = frozenset(
+    f"{module}.{name}"
+    for module in ("collections.abc", "typing")
+    for name in ("Collection", "Iterable", "Iterator", "MutableSequence", "Sequence")
+) | {"collections.abc.Set", "typing.AbstractSet"}
+_MAPPINGS = frozenset(
+    f"{module}.{name}" for module in ("collections.abc", "typing") for name in ("Mapping", "MutableMapping")
+) | {"typing.Dict"}
 _COMPREHENSIONS = (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
 type _Comprehension = ast.ListComp | ast.SetComp | ast.DictComp | ast.GeneratorExp
 _PATH = "app/transfer.py"
@@ -182,6 +192,11 @@ def _none_guard_operand(test: ast.expr, operator: type[ast.Is | ast.IsNot]) -> a
             return None
 
 
+class _ElementKind(Enum):
+    ITEM = auto()
+    VALUE = auto()
+
+
 class _Reference(NamedTuple):
     owner: PythonFileContext
     expression: ast.expr
@@ -206,8 +221,8 @@ class _Model(NamedTuple):
 class _AnnotatedSources:
     def __init__(self, context: PythonFileContext, bindings: _NominalBindings) -> None:
         self.context = context
-        self.sliced_list_rows = False
         self.typed_list_rows = False
+        self.container_rows = False
         self._providers: dict[Path, PythonFileContext] = {}
         self._nominals = {context.path: bindings}
 
@@ -270,7 +285,9 @@ class _AnnotatedSources:
         source = self._value(value, _MAX_DEPTH, at=list_at)
         if source is None or source.returned:
             return None
-        contract = self._contract(source.reference, _MAX_DEPTH, list_element=list_at is not None)
+        contract = self._contract(
+            source.reference, _MAX_DEPTH, element=_ElementKind.ITEM if list_at is not None else None
+        )
         if contract is None:
             return None
         owner, member, at = contract.reference
@@ -324,6 +341,15 @@ class _AnnotatedSources:
                 model = self._receiver(receiver, remaining - 1, at=at)
                 field = self._field(model, name, remaining - 1) if model is not None else None
                 return _Source(field) if field is not None else None
+            case (
+                ast.Call(func=ast.Attribute(value=mapping, attr="get"), args=[_], keywords=[])
+                | ast.Subscript(value=mapping, slice=ast.Name() | ast.Attribute() | ast.Constant())
+            ) if (
+                self.container_rows
+                and not (isinstance(expression, ast.Call) and isinstance(expression.args[0], ast.Starred))
+                and (value := self._element_model(mapping, _ElementKind.VALUE, remaining - 1, at=at)) is not None
+            ):
+                return value
             case ast.Call() | ast.Await():
                 if (row := self._fetched_row(expression, remaining - 1)) is not None:
                     return row
@@ -366,7 +392,13 @@ class _AnnotatedSources:
             for generator in scope.generators
             if isinstance(generator.target, ast.Name) and generator.target.id == expression.id
         ]
-        if len(generators) != 1 or generators[0] is not scope.generators[0]:
+        bound = [
+            target
+            for generator in scope.generators
+            for target in walk_ast(generator.target)
+            if isinstance(target, ast.Name) and target.id == expression.id
+        ]
+        if len(generators) != 1 or len(bound) != 1 or generators[0] is not scope.generators[0]:
             return None
         return self._iterated_row(generators[0].iter, scope, remaining)
 
@@ -407,10 +439,6 @@ class _AnnotatedSources:
 
     def _iterated_row(self, rows: ast.expr, at: ast.AST, remaining: int) -> _Source | None:
         match rows:
-            case ast.Subscript(value=ast.Attribute(value=ast.Name() as receiver, attr=name), slice=ast.Slice()) if (
-                self.sliced_list_rows and isinstance(at, ast.For) and at.iter is rows
-            ):
-                return self._sliced_list_row(receiver, name, remaining)
             case ast.Name() as cursor if (row := self._cursor_row(cursor, at)) is not None:
                 return row
             case (
@@ -420,43 +448,27 @@ class _AnnotatedSources:
                 return self._cursor_row(cursor, at)
             case ast.Call(func=function, args=[argument], keywords=[]) if remaining > 0 and self._unwraps(function):
                 return self._iterated_row(argument, at, remaining - 1)
+            case ast.Call(func=ast.Attribute(value=mapping, attr="values"), args=[], keywords=[]) if (
+                self.container_rows
+            ):
+                return self._element_model(
+                    mapping, _ElementKind.VALUE, remaining, at=at if isinstance(at, _COMPREHENSIONS) else None
+                )
             case _:
                 pass
         return self._typed_list_row(rows, at, remaining) if self.typed_list_rows else None
 
     def _typed_list_row(self, rows: ast.expr, at: ast.AST, remaining: int) -> _Source | None:
-        first_iterable_scope = at if isinstance(at, _COMPREHENSIONS) else None
-        if (source := self._value(rows, remaining, at=first_iterable_scope)) is None:
-            return None
-        element = self._contract(source.reference, remaining, list_element=True)
-        if element is None or element.optional or self._declared_model(element.reference) is None:
-            return None
-        return _Source(element.reference)
+        return self._element_model(
+            rows, _ElementKind.ITEM, remaining, at=at if isinstance(at, _COMPREHENSIONS) else None
+        )
 
-    def _sliced_list_row(self, receiver: ast.Name, name: str, remaining: int) -> _Source | None:
-        owner = self.context
-        provenance = owner.static_resource_provenance
-        argument = provenance.runtime_binding(receiver.id, receiver)
-        if (
-            receiver.id in provenance.mutated | provenance.external_bindings
-            or not isinstance(argument, ast.arg)
-            or argument.annotation is None
-            or provenance.scope(receiver) is not provenance.scope(argument)
-        ):
+    def _element_model(
+        self, container: ast.expr, kind: _ElementKind, remaining: int, *, at: ast.expr | None
+    ) -> _Source | None:
+        if (source := self._value(container, remaining, at=at)) is None:
             return None
-        receiver_contract = self._contract(_Reference(owner, argument.annotation), remaining)
-        if receiver_contract is None or receiver_contract.optional:
-            return None
-        model = self._declared_model(receiver_contract.reference)
-        field = self._field(model, name, remaining) if model is not None else None
-        if field is None:
-            return None
-        annotation = field.owner.parents.get(field.expression)
-        if not isinstance(annotation, ast.AnnAssign) or not isinstance(
-            field.owner.parents.get(annotation), ast.ClassDef
-        ):
-            return None
-        element = self._contract(field, remaining, list_element=True)
+        element = self._contract(source.reference, remaining, element=kind)
         if element is None or element.optional or self._declared_model(element.reference) is None:
             return None
         return _Source(element.reference)
@@ -560,30 +572,57 @@ class _AnnotatedSources:
             return None
         return _Model(owner, parent)
 
-    def _contract(self, reference: _Reference, remaining: int, *, list_element: bool = False) -> _Contract | None:
+    def _contract(
+        self, reference: _Reference, remaining: int, *, element: _ElementKind | None = None
+    ) -> _Contract | None:
         owner, annotation, at = reference
         at = at or annotation
         if remaining <= 0 or (node := owner.annotation_semantics.parse(annotation)) is None:
             return None
         if (members := union_members(node, owner.module_imports)) is not None:
-            return None if list_element else self._union_contract(owner, members, at, remaining - 1)
+            return None if element is not None else self._union_contract(owner, members, at, remaining - 1)
         if (
             isinstance(node, ast.Subscript)
             and owner.module_imports.resolves(node.value, sources=TYPING_SOURCES, symbol="Annotated")
             and isinstance(node.slice, ast.Tuple)
             and node.slice.elts
         ):
-            return self._contract(_Reference(owner, node.slice.elts[0], at), remaining - 1, list_element=list_element)
-        if list_element and isinstance(node, ast.Subscript) and (bindings := self._bindings(owner)) is not None:
-            origins = bindings.origins
-            if origins.builtin(node.value, "list", at) or origins.qualified(node.value, at) == "typing.List":
-                return self._contract(_Reference(owner, node.slice, at), remaining - 1)
-            return None
+            return self._contract(_Reference(owner, node.slice.elts[0], at), remaining - 1, element=element)
+        if element is not None and isinstance(node, ast.Subscript):
+            item = self._element_annotation(owner, node, at, element)
+            return self._contract(_Reference(owner, item, at), remaining - 1) if item is not None else None
         if not isinstance(node, ast.Name | ast.Attribute):
             return None
         if (alias := self._alias(_Reference(owner, node, at))) is not None:
-            return self._contract(alias, remaining - 1, list_element=list_element)
-        return None if list_element else _Contract(_Reference(owner, node, at), optional=False)
+            return self._contract(alias, remaining - 1, element=element)
+        return None if element is not None else _Contract(_Reference(owner, node, at), optional=False)
+
+    def _element_annotation(
+        self, owner: PythonFileContext, node: ast.Subscript, at: ast.expr, kind: _ElementKind
+    ) -> ast.expr | None:
+        if (bindings := self._bindings(owner)) is None:
+            return None
+        origins = bindings.origins
+        qualified = origins.qualified(node.value, at)
+        if kind is _ElementKind.ITEM and (origins.builtin(node.value, "list", at) or qualified == "typing.List"):
+            return node.slice
+        if not self.container_rows:
+            return None
+        match kind, node.slice:
+            case _ElementKind.ITEM, ast.Tuple(elts=[item, ast.Constant(value=value)]) if value is ... and (
+                origins.builtin(node.value, "tuple", at) or qualified == "typing.Tuple"
+            ):
+                return item
+            case _ElementKind.ITEM, item if (
+                any(origins.builtin(node.value, name, at) for name in ("set", "frozenset")) or qualified in _ITERABLES
+            ):
+                return item
+            case _ElementKind.VALUE, ast.Tuple(elts=[_, value]) if (
+                origins.builtin(node.value, "dict", at) or qualified in _MAPPINGS
+            ):
+                return value
+            case _:
+                return None
 
     def _union_contract(
         self, owner: PythonFileContext, members: Sequence[ast.expr], at: ast.expr, remaining: int
