@@ -6211,6 +6211,14 @@
       "outcome": "Describe receiver-chain Promise evidence and manual catch/scheduling review, not universal await equivalence. Preserve existing severity; no promotion or new autofix."
     },
     {
+      "task": "rule-audit/typescript/prefer-await-using",
+      "family": "typescript",
+      "ruleId": "prefer-await-using",
+      "state": "pending",
+      "evidence": "Three product repositories hold six findings, all read and right. Six of seven scripts of one repository, as they were before their conversion, are reported when checked against its current types; with their original types, which had no disposer, none are. A reproduction shows that a failed close in finally replaces the error of the work, while the declaration throws a SuppressedError with both. An independent review linted the Playwright sources: every finding was safe to convert, one after renaming a variable. The behaviour changes it found in samples, an early exit after handing over the resource and an awaited close without a promise, are now excluded and tested.",
+      "outcome": "Introduce at WARNING without a fixer, because unwrapping the try block moves its declarations into the outer scope. Types without a disposer, a try with a catch, cleanup of several statements and resources closed before later statements remain known false negatives. A closer that means something else than the disposer remains a known false positive."
+    },
+    {
       "task": "rule-audit/typescript/prefer-cn-class-composition",
       "family": "typescript",
       "ruleId": "prefer-cn-class-composition",
