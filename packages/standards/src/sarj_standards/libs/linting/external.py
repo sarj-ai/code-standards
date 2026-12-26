@@ -74,6 +74,7 @@ from .process import (
     executor_capabilities,
     initialize_process_cancellation,
     raise_if_cancelled,
+    wait_for_fixes,
 )
 from .result_cache import (
     CachedResult,
@@ -623,6 +624,7 @@ def _source_reports(
 
     def collect_python_reports() -> None:
         if routed.python:
+            wait_for_fixes()
             if capabilities is None or "ruff" in capabilities:
                 ruff = cached_python_analysis(
                     "ruff",
