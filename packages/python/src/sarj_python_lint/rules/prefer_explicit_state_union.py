@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import ast
+from collections import defaultdict
+from dataclasses import dataclass
+from itertools import chain, combinations
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
@@ -13,7 +16,8 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_names import is_none
+from sarj_python_lint.rules._ast_index import walk
+from sarj_python_lint.rules._ast_names import assigned_values, is_none, self_field
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._state_machine_ast import (
     dataclass_field_defaults,
@@ -24,15 +28,18 @@ from sarj_python_lint.rules._state_machine_ast import (
     self_writes,
     statement_blocks,
 )
+from sarj_python_lint.rules._suite_flow import previous_statements
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Collection, Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
 
 _MIN_SLOTS = 2
+type _Method = ast.FunctionDef | ast.AsyncFunctionDef
+type _Pair = frozenset[str]
 
 _MATCH = """\
 import asyncio
@@ -105,6 +112,10 @@ class _Evidence(NamedTuple):
     first: str
     second: str
 
+    @property
+    def pair(self) -> _Pair:
+        return frozenset((self.first, self.second))
+
 
 class _BlockSlotWrites(NamedTuple):
     cleared: tuple[str, ...]
@@ -120,8 +131,8 @@ class PreferExplicitStateUnion(Rule):
         summary="Model mutually exclusive nullable slots as an explicit state union.",
         rationale=(
             "A stateful class that stores separate `None`-initialized lifecycle slots on `self` and manually clears "
-            "one slot while populating another, or checks whether either slot is populated, encodes a state machine "
-            "implicitly. Illegal combinations where multiple slots are populated remain representable and every "
+            "one slot while populating another, or checks both slots before filling one, encodes a state machine implicitly. "
+            "Illegal combinations where multiple slots are populated remain representable and every "
             "transition has to remember to clear every sibling slot."
         ),
         remediation=(
@@ -137,7 +148,8 @@ class PreferExplicitStateUnion(Rule):
                 "not inherit directly from `BaseModel`, `BaseSettings`, `TypedDict`, `NamedTuple`, `Enum`, `StrEnum`, "
                 "`IntEnum`, or `Protocol`. Frozen dataclasses and methodless data records are skipped."
             ),
-            "Requires at least two `None`-initialized lifecycle slots (private `self._*` attributes in `__init__` or `None`-defaulted fields on a mutable `@dataclass`) and direct mutual-exclusion evidence in methods: a transition block clearing one slot to `None` while assigning another to a non-`None` value, an `or` guard testing `self.<a_slot> is not None or self.<b_slot> is not None` on two live lifecycle slots, or an `if self.<a_slot> is not None: ... elif self.<b_slot> is not None:` chain.",
+            "Requires at least two `None`-initialized lifecycle slots (private `self._*` attributes in `__init__` or `None`-defaulted fields on a mutable `@dataclass`) and evidence in methods such as a transition block clearing one slot to `None` while assigning another to a non-`None` value, or an `if self.<a_slot> is not None: ... elif self.<b_slot> is not None:` chain.",
+            "A test like `self.a is not None or self.b is not None` on two assigned and cleared slots counts only if another transition or dispatch involves the same pair, or the test guards an assignment to either slot. Looks through local names, predicates, raising helpers and delegated writes on self. Joint assignments and independent direct setters weaken this evidence. Does not infer exclusion from separate empty checks or prove every write is guarded.",
             "Reports at most one diagnostic per class on the first evidence site. Tests and generated files are skipped.",
         ),
         examples={
@@ -169,7 +181,7 @@ class PreferExplicitStateUnion(Rule):
             return []
         diagnostics: list[Diagnostic] = []
         for cls in context.nodes(ast.ClassDef):
-            evidence = _class_evidence(cls)
+            evidence = _class_evidence(cls, context)
             if (
                 evidence is None
                 or context.suppressions.is_suppressed(evidence.node.lineno, self.code)
@@ -192,7 +204,7 @@ class PreferExplicitStateUnion(Rule):
         return diagnostics
 
 
-def _class_evidence(cls: ast.ClassDef) -> _Evidence | None:
+def _class_evidence(cls: ast.ClassDef, context: PythonFileContext) -> _Evidence | None:
     if is_skipped_stateful_class(cls):
         return None
     methods = [item for item in cls.body if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef))]
@@ -203,15 +215,21 @@ def _class_evidence(cls: ast.ClassDef) -> _Evidence | None:
     if not non_init:
         return None
     activity = _slot_activity(non_init, slots)
-    candidates = [item for method in non_init for item in _method_evidence(method, slots, activity)]
-    if not candidates:
-        return None
-    return min(candidates, key=lambda item: (item.node.lineno, item.node.col_offset))
+    candidates: list[_Evidence] = []
+    reads: dict[str, list[_Evidence]] = {}
+    for method in non_init:
+        candidates.extend(_swap_evidence(method.body, slots))
+        candidates.extend(_elif_guard_evidence(method.body, slots, activity))
+        if found := list(_or_guard_evidence(method.body, slots, activity)):
+            reads.setdefault(method.name, []).extend(found)
+    if reads:
+        supported = {item.pair for item in candidates}
+        supported.update(_guarded_pairs(non_init, reads, context))
+        candidates.extend(item for item in chain.from_iterable(reads.values()) if item.pair in supported)
+    return min(candidates, key=lambda item: (item.node.lineno, item.node.col_offset), default=None)
 
 
-def _init_nullable_slots(
-    cls: ast.ClassDef, methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef]
-) -> frozenset[str]:
+def _init_nullable_slots(cls: ast.ClassDef, methods: Sequence[_Method]) -> frozenset[str]:
     slots: set[str] = {write.attr for write in dataclass_field_defaults(cls) if is_none(write.value)}
     for method in methods:
         if method.name != "__init__":
@@ -227,7 +245,7 @@ def _is_private_slot(attr: str) -> bool:
     return attr.startswith("_") and not attr.startswith("__")
 
 
-def _slot_activity(methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef], slots: frozenset[str]) -> _SlotActivity:
+def _slot_activity(methods: Sequence[_Method], slots: frozenset[str]) -> _SlotActivity:
     assigned: set[str] = set()
     cleared: set[str] = set()
     for method in methods:
@@ -240,16 +258,6 @@ def _slot_activity(methods: Sequence[ast.FunctionDef | ast.AsyncFunctionDef], sl
                 else:
                     assigned.add(write.attr)
     return _SlotActivity(frozenset(assigned), frozenset(cleared))
-
-
-def _method_evidence(
-    method: ast.FunctionDef | ast.AsyncFunctionDef,
-    slots: frozenset[str],
-    activity: _SlotActivity,
-) -> Iterator[_Evidence]:
-    yield from _swap_evidence(method.body, slots)
-    yield from _or_guard_evidence(method.body, slots, activity)
-    yield from _elif_guard_evidence(method.body, slots, activity)
 
 
 def _swap_evidence(body: list[ast.stmt], slots: frozenset[str]) -> Iterator[_Evidence]:
@@ -292,10 +300,172 @@ def _or_guard_evidence(body: Sequence[ast.stmt], slots: frozenset[str], activity
         match expr:
             case ast.BoolOp(op=ast.Or(), values=terms):
                 tested = list(dict.fromkeys(attr for term in terms if (attr := self_is_not_none(term, live_slots))))
-                if len(tested) >= _MIN_SLOTS:
-                    yield _Evidence(expr, tested[0], tested[1])
+                for first, second in combinations(tested, _MIN_SLOTS):
+                    yield _Evidence(expr, first, second)
             case _:
                 pass
+
+
+@dataclass(frozen=True, slots=True)
+class _Guard:
+    direct: frozenset[ast.AST]
+    predicates: frozenset[str]
+    raising: frozenset[str]
+
+
+def _guarded_pairs(
+    methods: Sequence[_Method], reads: Mapping[str, list[_Evidence]], context: PythonFileContext
+) -> Iterator[_Pair]:
+    raising = frozenset(method.name for method in methods if _can_raise(method))
+    by_pair: defaultdict[_Pair, dict[ast.AST, str]] = defaultdict(dict)
+    for name, group in reads.items():
+        for read in group:
+            by_pair[read.pair][read.node] = name
+    for pair, owners in by_pair.items():
+        guard = _Guard(frozenset(owners), _linked_methods(methods, owners.values()), raising)
+        if _guards_write(methods, pair, guard, context):
+            yield pair
+
+
+def _can_raise(method: _Method) -> bool:
+    return any(isinstance(stmt, (ast.Raise, ast.Assert)) for stmt in scope_statements(method.body))
+
+
+def _linked_methods(methods: Sequence[_Method], roots: Collection[str]) -> frozenset[str]:
+    pending = set(roots)
+    names = set(roots)
+    while pending:
+        linked = {
+            method.name
+            for method in methods
+            if any(self_field(expr) in pending for expr in scope_expressions(method.body))
+        }
+        pending = linked - names
+        names.update(pending)
+    return frozenset(names)
+
+
+def _guards_write(methods: Sequence[_Method], pair: _Pair, guard: _Guard, context: PythonFileContext) -> bool:
+    direct = {method: list(_direct_writes(method, pair)) for method in methods}
+    if pair <= _standalone_setters(methods):
+        return False
+    writers = _linked_methods(methods, {method.name for method, sites in direct.items() if sites})
+    for method in methods:
+        if method.name not in writers:
+            continue
+        sites = chain(direct[method], _delegated_writes(method, writers))
+        if any(_is_guarded(site, method, guard, context) for site in sites):
+            return True
+    return False
+
+
+def _standalone_setters(methods: Sequence[_Method]) -> set[str]:
+    referenced = {self_field(expr) for method in methods for expr in scope_expressions(method.body)}
+    independent: set[str] = set()
+    for method in methods:
+        if method.name in referenced or len(method.body) != 1:
+            continue
+        writes = list(self_writes(method.body[0]))
+        if len(writes) == 1 and not isinstance(writes[0].value, ast.IfExp) and not is_none(writes[0].value):
+            independent.add(writes[0].attr)
+    return independent
+
+
+def _direct_writes(method: _Method, pair: _Pair) -> Iterator[ast.expr]:
+    for block in statement_blocks(method.body):
+        writes = [
+            write for stmt in block for write in self_writes(stmt) if write.attr in pair and not is_none(write.value)
+        ]
+        filled = {write.attr for write in writes if not isinstance(write.value, ast.IfExp)}
+        if filled == pair:
+            continue
+        yield from (write.value for write in writes)
+
+
+def _delegated_writes(method: _Method, writers: frozenset[str]) -> Iterator[ast.expr]:
+    for expr in scope_expressions(method.body):
+        if isinstance(expr, ast.Call) and self_field(expr.func) in writers:
+            yield expr
+        if isinstance(expr, ast.Attribute) and isinstance(expr.ctx, ast.Store) and self_field(expr) in writers:
+            yield expr
+
+
+def _is_guarded(site: ast.expr, method: _Method, guard: _Guard, context: PythonFileContext) -> bool:
+    bindings = {
+        target.id: value
+        for target, value in assigned_values(list(scope_statements(method.body)))
+        if isinstance(target, ast.Name) and target.lineno < site.lineno
+    }
+    pending = list(_controlling_tests(site, context, guard.raising))
+    while pending:
+        for node in walk(pending.pop()):
+            if node in guard.direct or self_field(node) in guard.predicates:
+                return True
+            if isinstance(node, ast.Name) and node.id in bindings:
+                pending.append(bindings.pop(node.id))
+    return False
+
+
+def _controlling_tests(site: ast.expr, context: PythonFileContext, raising: Collection[str]) -> Iterator[ast.expr]:
+    if isinstance(site, ast.IfExp):
+        yield site.test
+    yield from _guard_calls(site, raising)
+    node: ast.AST = site
+    while (parent := context.parents.get(node)) is not None:
+        if isinstance(node, ast.stmt):
+            yield from _prior_guards(previous_statements(node, parent), raising)
+        match parent:
+            case ast.FunctionDef() | ast.AsyncFunctionDef():
+                break
+            case ast.If() | ast.While() | ast.IfExp() if node is not parent.test:
+                yield parent.test
+            case ast.BoolOp() if isinstance(node, ast.expr):
+                yield from parent.values[: parent.values.index(node)]
+            case ast.Match() if isinstance(node, ast.match_case):
+                yield parent.subject
+                yield from _case_guards(parent, node)
+            case _:
+                pass
+        node = parent
+
+
+def _case_guards(statement: ast.Match, branch: ast.match_case) -> Iterator[ast.expr]:
+    for case in statement.cases:
+        if case.guard:
+            yield case.guard
+        if case is branch:
+            break
+
+
+def _prior_guards(statements: Sequence[ast.stmt], raising: Collection[str]) -> Iterator[ast.expr]:
+    for stmt in statements:
+        match stmt:
+            case ast.Assert() | ast.While():
+                yield stmt.test
+            case ast.If() if _exits(stmt.body):
+                if not (isinstance(stmt.test, ast.BoolOp) and isinstance(stmt.test.op, ast.And)):
+                    yield stmt.test
+            case ast.Expr() | ast.Assign() | ast.AnnAssign() if stmt.value is not None:
+                yield from _guard_calls(stmt.value, raising)
+            case _:
+                pass
+
+
+def _exits(body: Sequence[ast.stmt]) -> bool:
+    if not body:
+        return False
+    last = body[-1]
+    if isinstance(last, ast.If):
+        return _exits(last.body) and _exits(last.orelse)
+    return isinstance(last, (ast.Return, ast.Raise, ast.Break, ast.Continue))
+
+
+def _guard_calls(expr: ast.expr, raising: Collection[str]) -> Iterator[ast.expr]:
+    if isinstance(expr, ast.Await) and isinstance(expr.value, ast.Call):
+        yield from (arg for arg in expr.value.args if self_field(arg))
+    for node in walk(expr):
+        if isinstance(node, ast.Call) and self_field(node.func) in raising:
+            yield node.func
 
 
 def _elif_guard_evidence(
