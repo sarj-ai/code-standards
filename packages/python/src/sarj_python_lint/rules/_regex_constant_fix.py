@@ -37,6 +37,17 @@ _GENERIC_SUBJECTS = frozenset(
         "value",
     }
 )
+_PATTERN_NAMES: Final[Mapping[str, str]] = {
+    r"\s+": "WHITESPACE",
+    r"\d": "DIGIT",
+    r"\d+": "DIGITS",
+    "[0-9]+": "DIGITS",
+    "[1-9][0-9]*": "POSITIVE_INTEGER",
+    "[0-9a-f]{40}": "SHA1",
+    "[0-9a-f]{64}": "SHA256",
+    "[a-f0-9]{64}": "SHA256",
+    "sha256:[0-9a-f]{64}": "SHA256_DIGEST",
+}
 _MINIMUM_SUBJECT_LENGTH = 2
 _MAX_CONSTANTS = 64
 _WORD_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|[^A-Za-z0-9]+")
@@ -75,7 +86,7 @@ class RegexConstantFixer:
         if name is None:
             if (
                 sum(map(_is_constant, self._header)) >= _MAX_CONSTANTS
-                or (name := self._fresh_name(call, function, method)) is None
+                or (name := self._fresh_name(call, function, method, pattern)) is None
             ):
                 return ()
             opening, closing = ("(\n    ", "\n)") if "\n" in arguments else ("(", ")")
@@ -232,12 +243,17 @@ class RegexConstantFixer:
                     continue
         return None
 
-    def _fresh_name(self, call: ast.Call, function: ast.FunctionDef | ast.AsyncFunctionDef, method: str) -> str | None:
+    def _fresh_name(
+        self, call: ast.Call, function: ast.FunctionDef | ast.AsyncFunctionDef, method: str, pattern: ast.Constant
+    ) -> str | None:
+        known = _PATTERN_NAMES.get(pattern.value, "") if isinstance(pattern.value, str) else ""
         owner = _constant_words(function.name)
         subject = _constant_words(_subject_name(call, method) or "")
+        if len(subject) < _MINIMUM_SUBJECT_LENGTH:
+            subject = ""
         qualified = "_".join(word for word in (owner, subject) if word)
-        is_generic = len(subject) < _MINIMUM_SUBJECT_LENGTH or subject.lower() in _GENERIC_SUBJECTS
-        for stem in (qualified, owner) if is_generic else (subject, qualified, owner):
+        is_generic = not subject or subject.lower() in _GENERIC_SUBJECTS
+        for stem in (known, *(() if is_generic else (subject,)), qualified, owner):
             name = f"_{stem}_PATTERN"
             if stem and name.isidentifier() and name.isascii() and name not in self._normalized_source:
                 return name
