@@ -3383,6 +3383,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:prefer-ephemeral-google-token": {
+      "sourceSha256": "2a57ac18d32eb34d23437cc22cb474f286df5f27c0c11ebed3bb6b5fed3a5b4f",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "ephemeral \"google_client_config\" \"current\" {}\n\nprovider \"kubernetes\" {\n  token = ephemeral.google_client_config.current.access_token\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "ephemeral-token",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The Kubernetes provider uses a temporary credential"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "data \"google_client_config\" \"current\" {}\n\nprovider \"kubernetes\" {\n  token = data.google_client_config.current.access_token\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "stored-token",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The client data source records its token in state"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:prefer-terraform-data": {
       "sourceSha256": "d48e3b9da28ece417cafee7fa4186965fa00be95627cfa88d6ee60ce6ba976ba",
       "examples": [
