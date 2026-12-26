@@ -1,7 +1,9 @@
+from pathlib import PurePosixPath
 import re
+import shlex
 from typing import TYPE_CHECKING, Final
 
-from sarj_python_lint.interpreter_argv import UnprovableCommandError, unwrap_command
+from sarj_python_lint.interpreter_argv import unwrap_command
 
 from .shell_ast import ShellParseError, ShellSyntaxError, parse_shell, shell_nodes
 
@@ -96,10 +98,21 @@ def _printf_at(args: Sequence[JsonValue], before: bytes, offset: int) -> bool:
             case {"Pos": {"Offset": int(start)}, "End": {"Offset": int(end)}} if start <= offset:
                 words.append(before[start:end].decode("utf-8", errors="surrogateescape"))
                 if start == offset:
-                    try:
-                        return unwrap_command(words) in {("printf",), ("builtin", "printf")}
-                    except UnprovableCommandError:
-                        return False
+                    return _runs_printf(words)
             case _:
                 break
     return False
+
+
+def _runs_printf(words: Sequence[str]) -> bool:
+    try:
+        command = unwrap_command(shlex.split(" ".join(words)))
+    except ValueError:
+        return False
+    match command:
+        case ("printf",) | ("builtin", "printf") | ("builtin", "--", "printf"):
+            return True
+        case (program, "printf"):
+            return PurePosixPath(program).name in {"busybox", "toybox"}
+        case _:
+            return False
