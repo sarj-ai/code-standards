@@ -30622,7 +30622,7 @@
       "optionsSchemaSource": null
     },
     "python:no-positional-tuple-record": {
-      "sourceSha256": "e367e501c8ecc8a4aa9cbae44cc7de57e13a28088b2ec8433b0873e778a3b8b6",
+      "sourceSha256": "9db4e96fe57d8e406668466f60da4d5b3d07206fed49d0f0f7b2a28844a69424",
       "examples": [
         {
           "expectedCount": 0,
