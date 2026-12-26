@@ -474,8 +474,6 @@ def _helper(closed: _Closed, context: PythonFileContext) -> _Helper | None:
 
 
 def _is_imported_before(name: str, closed: _Closed, context: PythonFileContext) -> bool:
-    if isinstance(context.binding_inventory.scope(closed.assignment), ast.FunctionDef | ast.AsyncFunctionDef):
-        return True
     return context.tree is not None and any(
         isinstance(node, ast.Import | ast.ImportFrom)
         and node.lineno < closed.assignment.lineno

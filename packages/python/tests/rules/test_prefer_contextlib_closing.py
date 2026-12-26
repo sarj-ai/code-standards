@@ -533,3 +533,15 @@ def test_the_fixed_block_closes_when_cancelled(tmp_path: Path) -> None:
             log.append("cancelled")
     """
     assert _log_of_both(tmp_path, body, header="async def run(host):", driver=driver) == ["open", "closed", "cancelled"]
+
+
+def test_does_not_use_an_import_below_the_function(tmp_path: Path) -> None:
+    source = (
+        "def read(host):\n    reader = connect(host)\n    try:\n        return reader.read()\n"
+        "    finally:\n        reader.close()\n\n\nFIRST = read('a')\n"
+    )
+    late_name = f"{source}from contextlib import closing\n"
+    assert _fixed(tmp_path, late_name) == late_name
+    fixed = _fixed(tmp_path, f"{source}import contextlib\n")
+    assert fixed.startswith("from contextlib import closing\n")
+    assert "with closing(connect(host)) as reader:" in fixed
