@@ -30806,7 +30806,7 @@
       "optionsSchemaSource": null
     },
     "python:no-positional-tuple-record": {
-      "sourceSha256": "9db4e96fe57d8e406668466f60da4d5b3d07206fed49d0f0f7b2a28844a69424",
+      "sourceSha256": "2a9561f3886f620958cbb58d94e195ae20888392b384e9d79ee7d0aef0f014e5",
       "examples": [
         {
           "expectedCount": 0,
