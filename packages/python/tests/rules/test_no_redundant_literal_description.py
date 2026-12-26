@@ -308,6 +308,29 @@ def test_warns_on_name_only_descriptions(field: str) -> None:
 
 
 @pytest.mark.parametrize(
+    ("model", "field", "description", "reported"),
+    [
+        ("PaymentMethodTokenizationSuccess", "id", "ID of the payment method.", False),
+        ("PaymentMethodTokenizationSuccess", "id", "ID.", True),
+        ("PaymentMethodTokenizationSuccess", "id", "Payment method tokenization success ID.", True),
+        ("PaymentMethodTokenizationSuccess", "status", "Payment method status.", True),
+        ("CallOut", "id", "Call ID", True),
+        ("CallRead", "id", "Call ID", True),
+        ("CallBase", "id", "Call ID", True),
+        ("CallIn", "id", "Call ID", True),
+        ("CallUpdate", "id", "Call ID", True),
+        ("CreateCallRequest", "id", "Call ID", True),
+        ("CallV2", "id", "Call ID", True),
+        ("UserProfile", "id", "User ID.", False),
+        ("StoredPaymentMethodSchema", "id", "ID of the stored payment method.", True),
+    ],
+)
+def test_an_id_description_may_say_whose_id_it_is(model: str, field: str, description: str, reported: bool) -> None:
+    source = f"from pydantic import BaseModel, Field\nclass {model}(BaseModel):\n    {field}: str = Field(description={description!r})\n"
+    assert len(_check(source)) == int(reported)
+
+
+@pytest.mark.parametrize(
     "description",
     ["Call ID assigned by the carrier.", "Rating from 1 to 5.", "Required as true when retrying the call."],
 )

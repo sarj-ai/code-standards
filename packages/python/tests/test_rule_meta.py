@@ -62,6 +62,7 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("prefer-typed-settings-field", "raw-dataclass-token-default"): Severity.WARNING,
     ("prefer-typed-settings-field", "function-lifetime-domain-missing"): Severity.WARNING,
     ("prefer-semantic-temporal-types", "numeric-settings-instant"): Severity.WARNING,
+    ("prefer-semantic-temporal-types", "constant-hides-its-unit"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "sdk-metadata-condition"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "http-header-coercion"): Severity.WARNING,
     ("require-pydantic-for-mapping-shape", "opaque-get"): Severity.WARNING,
