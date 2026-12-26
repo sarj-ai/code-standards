@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from functools import cached_property
 import re
 from typing import TYPE_CHECKING, ClassVar, override
 
@@ -256,6 +257,7 @@ class _ConstantFixes:
         self._context = context
         self._exported = exported_names(tree)
         self._annotations: ConstantAnnotations | None = None
+        self._tree = tree
 
     def of(self, statement: ast.stmt, name: str, kind: str) -> tuple[Fix, ...]:
         if not isinstance(statement, ast.Assign | ast.AnnAssign):
@@ -267,13 +269,21 @@ class _ConstantFixes:
             return annotations.bare_final(statement)
         if name in self._exported or not (fixes := annotations.final_mapping(statement)):
             return ()
-        uses = ConstantUses(self._context, [name])
-        settled = not uses.written_by_an_importer(name) if name.startswith("_") else uses.only_read(name)
+        settled = not self._uses.may_be_written(name) if name.startswith("_") else self._uses.only_read(name)
         return fixes if settled else ()
+
+    @cached_property
+    def _uses(self) -> ConstantUses:
+        bound = [name for statement in self._tree.body for name, value in _bindings(statement) if _builds_a_dict(value)]
+        return ConstantUses(self._context, [name for name in bound if _CONSTANT_NAME.fullmatch(name)])
 
     def _written(self, name: str) -> bool:
         parents = self._context.parents
         return any(not is_read(node, parents) for node in self._context.binding_inventory.reads.get(name, ()))
+
+
+def _builds_a_dict(value: ast.expr) -> bool:
+    return _mutable_literal_kind(value, shadowed_builtins=frozenset()) == "dict"
 
 
 def _module_statements(body: Sequence[ast.stmt]) -> Iterator[ast.stmt]:

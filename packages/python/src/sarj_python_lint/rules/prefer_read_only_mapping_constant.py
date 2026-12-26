@@ -265,12 +265,12 @@ class PreferReadOnlyMappingConstant(ProjectRule):
 
 
 def _settled_elsewhere(constants: Sequence[_Constant], context: PythonFileContext) -> list[_Constant]:
-    uses = ConstantUses(context, [constant.name for constant in constants])
+    candidates = [item for item in constants if item.name.startswith("_") or item.owner is None]
+    uses = ConstantUses(context, [constant.name for constant in candidates])
     return [
         constant
-        for constant in constants
-        if uses.only_read(constant.name)
-        or (constant.name.startswith("_") and not uses.written_by_an_importer(constant.name))
+        for constant in candidates
+        if (not uses.may_be_written(constant.name) if constant.name.startswith("_") else uses.only_read(constant.name))
     ]
 
 

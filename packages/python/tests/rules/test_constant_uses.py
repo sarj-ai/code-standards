@@ -20,6 +20,10 @@ _READ_ELSEWHERE: Mapping[str, str] = {
     "same_name": "from app.table import LABELS as LABELS\n",
     "exported": "from app.table import LABELS\n\n__all__ = ['LABELS']\n",
     "text": "MESSAGE = 'LABELS are fixed'\n",
+    "views": "from app.table import LABELS\n\nfor key, text in LABELS.items():\n    print(key, text)\nNAMES = sorted(LABELS.keys())\nTEXT = ', '.join(LABELS.values())\n",
+    "membership": "from app.table import LABELS\n\nKNOWN = 'a' in LABELS and 'b' in LABELS.values()\n",
+    "choice": "from app.table import LABELS\n\nNAME = (LABELS if READY else {})['a']\n",
+    "proxy": "from types import MappingProxyType\n\nfrom app.table import LABELS\n\nVIEW = MappingProxyType(LABELS)\n",
     "class_field": "class Other:\n    LABELS = ('x',)\n",
 }
 _WRITTEN_ELSEWHERE: Mapping[str, str] = {
@@ -35,6 +39,17 @@ _WRITTEN_ELSEWHERE: Mapping[str, str] = {
     "typed": "from app.table import LABELS\n\nMORE: dict[str, str] = LABELS\n",
     "returned": "from app.table import LABELS\n\n\ndef labels() -> dict[str, str]:\n    return LABELS\n",
     "star": "from app.table import *\n\nLABELS['x'] = 'y'\n",
+    "compared_view": "from app.table import LABELS\n\n\ndef same(names: set[str]) -> bool:\n    return LABELS.keys() == names\n",
+    "stored_view": "from app.table import LABELS\n\nNAMES = LABELS.values()\n",
+    "passed_view": "from app.table import LABELS\n\nregister(LABELS.keys())\n",
+    "reversed_view": "from app.table import LABELS\n\nNAMES = list(reversed(LABELS.values()))\n",
+    "local_name": "from app.table import LABELS\n\n\ndef names() -> bool:\n    table = LABELS\n    return table.keys() == {'a'}\n",
+    "largest": "from app.table import LABELS\n\nmax(LABELS, OTHER, key=len)['x'] = 'y'\n",
+    "own_filter": "from app.table import LABELS\nfrom tools import filter\n\nfilter(LABELS)\n",
+    "protocol": "class Table(Protocol):\n    LABELS: dict[str, str]\n",
+    "declared_first": "LABELS: dict[str, str]\nfrom app.table import LABELS\n",
+    "fallback": "try:\n    from app.table import LABELS\nexcept ImportError:\n    LABELS = {}\n",
+    "global": "def reset() -> None:\n    global LABELS\n    LABELS = {}\n",
     "broken": "from app.table import LABELS\n\nLABELS[\n",
 }
 
@@ -81,6 +96,8 @@ def test_public_constant_stays_without_a_repository_or_when_exported(tmp_path: P
 def test_private_constant_stays_when_another_file_writes_to_it(tmp_path: Path, subtests: pytest.Subtests) -> None:
     others = {
         "imported": ("from app.table import _LABELS\n\n_LABELS['x'] = 'y'\n", False),
+        "exported_again": ("from app import _LABELS\n\n_LABELS['x'] = 'y'\n", False),
+        "broken": ("from app.table import _LABELS\n\n_LABELS[\n", False),
         "module": ("from app import table\n\ntable._LABELS['x'] = 'y'\n", False),
         "read": ("from app.table import _LABELS\n\nNAME = _LABELS['a']\n", True),
         "namesake": ("_LABELS = {}\n_LABELS['x'] = 'y'\n", True),
@@ -95,13 +112,38 @@ def test_private_constant_stays_when_another_file_writes_to_it(tmp_path: Path, s
             assert _fix(path, _HEADER + _PRIVATE) == (fixed if is_fixed else _HEADER + _PRIVATE)
 
 
-def test_private_constant_of_a_package_stays_when_another_file_writes_to_it(tmp_path: Path) -> None:
+def test_private_constant_of_a_package_stays_when_a_module_beside_it_writes_to_it(tmp_path: Path) -> None:
     source = _HEADER + _PRIVATE
-    path = _checkout(tmp_path, source, "from app import _LABELS\n\n_LABELS['x'] = 'y'\n").rename(
-        tmp_path / "app/__init__.py"
-    )
+    path = _checkout(tmp_path, source, "").rename(tmp_path / "app/__init__.py")
+    (tmp_path / "app/writer.py").write_text("from . import _LABELS\n\n_LABELS['x'] = 'y'\n", encoding="utf-8")
     subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
     assert _fix(path, source) == source
+
+
+def test_class_constant_stays_when_a_subclass_elsewhere_declares_it(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    for name in ("LABELS", "_LABELS"):
+        with subtests.test(name):
+            root = tmp_path / name
+            root.mkdir()
+            field = f"    {name}: ClassVar[dict[str, str]] = {{'a': 'b'}}\n"
+            source = f"from collections.abc import Mapping\nfrom typing import ClassVar\n\n\nclass _Base:\n{field}"
+            path = _checkout(root, source, f"from app.table import _Base\n\n\nclass Child(_Base):\n{field}")
+            assert _fix(path, source) == source
+
+
+def test_constant_stays_when_a_notebook_or_too_many_files_name_it(tmp_path: Path) -> None:
+    source = _HEADER + _DECLARED
+    notebook = tmp_path / "notebook"
+    crowd = tmp_path / "crowd"
+    notebook.mkdir()
+    crowd.mkdir()
+    (notebook / "use.ipynb").write_text('{"cells": [{"source": ["LABELS"]}]}', encoding="utf-8")
+    for number in range(81):
+        (crowd / f"use_{number}.py").write_text(
+            f"from app.table import LABELS\n\nX = LABELS['{number}']\n", encoding="utf-8"
+        )
+    assert _fix(_checkout(notebook, source, ""), source) == source
+    assert _fix(_checkout(crowd, source, ""), source) == source
 
 
 def test_undeclared_public_dictionary_follows_the_same_proof(tmp_path: Path, subtests: pytest.Subtests) -> None:

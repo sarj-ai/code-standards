@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 
 _READ_METHODS: Final = frozenset({"get", "items", "keys", "values", "__getitem__", "__contains__"})
 _VIEW_METHODS: Final = frozenset({"items", "keys", "values"})
-_READING_CALLS: Final = frozenset(
+READING_CALLS: Final = frozenset(
     {
         "all",
         "any",
@@ -84,7 +84,7 @@ def is_read(node: ast.expr, parents: Mapping[ast.AST, ast.AST], *, aliased: bool
             return any(item is node for item in comparators) and all(isinstance(op, ast.In | ast.NotIn) for op in ops)
         case ast.For(iter=iterable) | ast.AsyncFor(iter=iterable) | ast.comprehension(iter=iterable):
             return iterable is node
-        case ast.Call(func=ast.Name(id=function), args=args) if function in _READING_CALLS:
+        case ast.Call(func=ast.Name(id=function), args=args) if function in READING_CALLS:
             return any(argument is node for argument in args)
         case ast.Call(func=ast.Attribute(value=ast.Constant(value=str()), attr="join"), args=[argument]):
             return argument is node

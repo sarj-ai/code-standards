@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 
 _PYTHON_SUFFIXES: Final = frozenset({".py", ".pyi"})
+_NOTEBOOK_SUFFIX: Final = ".ipynb"
 _CLASS_CHECKS: Final = frozenset({"isinstance", "issubclass", "cast"})
 _PLAIN_BASES: Final = frozenset({"object", "ABC", "Protocol", "Generic"})
 _NAMESPACE_READERS: Final = frozenset({"vars", "dir", "getmembers", "__dict__"})
@@ -90,7 +91,11 @@ def has_plain_bases(owner: ast.ClassDef) -> bool:
 
 
 def sources_naming(words: Sequence[str], context: PythonFileContext) -> Sequence[str] | None:
-    if (found := files_with_any_word(context.path, words)) is None or len(found) > _MOST_FILES:
+    if (
+        (found := files_with_any_word(context.path, words)) is None
+        or len(found) > _MOST_FILES
+        or any(path.suffix == _NOTEBOOK_SUFFIX for path in found)
+    ):
         return None
     try:
         return [read_python_source(path) for path in found if path.suffix in _PYTHON_SUFFIXES]

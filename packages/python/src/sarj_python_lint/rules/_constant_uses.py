@@ -5,16 +5,16 @@ from typing import TYPE_CHECKING, Final, final
 
 from sarj_python_lint.rules._ast_index import nodes, parent_map
 from sarj_python_lint.rules._class_uses import sources_naming
-from sarj_python_lint.rules._constant_reads import unread_names
+from sarj_python_lint.rules._constant_reads import READING_CALLS, unread_names
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
 
-_PACKAGE: Final = "__init__"
+_PROXY: Final = "MappingProxyType"
 _MOST_PARSED_FILES: Final = 80
 
 
@@ -26,22 +26,21 @@ class ConstantUses:
         self._trees: dict[str, ast.Module | None] = {}
 
     def only_read(self, name: str) -> bool:
-        return self._written_in(name, self._sources) is False
+        return self._sources is not None and self._is_only_read(name, self._sources)
 
-    def written_by_an_importer(self, name: str) -> bool:
-        path = self._context.path
-        module = re.compile(rf"\b{re.escape(path.parent.name if path.stem == _PACKAGE else path.stem)}\b")
-        sources = None if self._sources is None else [text for text in self._sources if module.search(text)]
-        return self._written_in(name, sources) is True
+    def may_be_written(self, name: str) -> bool:
+        if self._sources is None:
+            return False
+        reaching = re.compile(rf"\.\s*{re.escape(name)}\b|\bimport\b[^=]*\b{re.escape(name)}\b|\bimport\s*\(?\s*\*")
+        return not self._is_only_read(name, [text for text in self._sources if reaching.search(text)])
 
-    def _written_in(self, name: str, sources: Sequence[str] | None) -> bool | None:
+    def _is_only_read(self, name: str, sources: Sequence[str]) -> bool:
         word = re.compile(rf"\b{re.escape(name)}\b")
-        if sources is None or len(named := [text for text in sources if word.search(text)]) > _MOST_PARSED_FILES:
-            return None
+        named = [text for text in sources if word.search(text)]
+        if len(named) > _MOST_PARSED_FILES:
+            return False
         trees = [self._parsed(text) for text in named]
-        if any(tree is not None and _writes(tree, name) for tree in trees):
-            return True
-        return None if None in trees else False
+        return all(tree is not None and not _needs_a_dict(tree, name) for tree in trees)
 
     def _parsed(self, source: str) -> ast.Module | None:
         if source not in self._trees:
@@ -56,13 +55,66 @@ class ConstantUses:
         return sources_naming(self._names, self._context)
 
 
-def _writes(tree: ast.Module, name: str) -> bool:
+def _needs_a_dict(tree: ast.Module, name: str) -> bool:
     names = frozenset({name})
     imported = {alias.name for node in nodes(tree, ast.ImportFrom) for alias in node.names}
     is_visible = not name.startswith("_") or not imported.isdisjoint({name, "*"})
     bare = names if is_visible else frozenset[str]()
     parents = parent_map(tree)
-    return any(
-        unread_names(node, parents, bare, names)
-        for node in nodes(tree, ast.Name, ast.Attribute, ast.Global, ast.Nonlocal, ast.ImportFrom)
+    return (
+        not imported.isdisjoint(READING_CALLS - {_PROXY})
+        or any(
+            unread_names(node, parents, bare, names)
+            for node in nodes(tree, ast.Name, ast.Attribute, ast.Global, ast.Nonlocal, ast.ImportFrom)
+        )
+        or any(
+            _is_a_use(node, name, bare) and not _is_plain_read(node, parents)
+            for node in nodes(tree, ast.Name, ast.Attribute)
+        )
+        or any(
+            _declares(node, name) and (name in imported or isinstance(parents.get(node), ast.ClassDef))
+            for node in nodes(tree, ast.AnnAssign)
+        )
     )
+
+
+def _is_a_use(node: ast.Name | ast.Attribute, name: str, bare: frozenset[str]) -> bool:
+    match node:
+        case ast.Name(id=used, ctx=ast.Load()):
+            return used in bare
+        case ast.Attribute(attr=used, ctx=ast.Load()):
+            return used == name
+        case _:
+            return False
+
+
+def _declares(node: ast.AnnAssign, name: str) -> bool:
+    return isinstance(node.target, ast.Name) and node.target.id == name
+
+
+def _is_plain_read(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    match parent := parents.get(node):
+        case ast.IfExp():
+            return _is_plain_read(parent, parents)
+        case ast.Assign():
+            return False
+        case ast.Call(func=ast.Name(id="max" | "min"), args=args):
+            return len(args) == 1
+        case ast.Attribute(attr="items" | "keys" | "values"):
+            return (view := parents.get(parent)) is not None and _only_iterates(view, parents)
+        case _:
+            return True
+
+
+def _only_iterates(view: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    match parents.get(view):
+        case ast.For(iter=iterable) | ast.comprehension(iter=iterable):
+            return iterable is view
+        case ast.Call(func=ast.Name(id=function), args=args):
+            return function in READING_CALLS and view in args and (function not in {"max", "min"} or len(args) == 1)
+        case ast.Compare(ops=ops, comparators=comparators):
+            return view in comparators and all(isinstance(operator, ast.In | ast.NotIn) for operator in ops)
+        case ast.Starred() | ast.Call(func=ast.Attribute(value=ast.Constant(value=str()), attr="join")):
+            return True
+        case _:
+            return False
