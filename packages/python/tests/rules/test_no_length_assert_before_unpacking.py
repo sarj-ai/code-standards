@@ -246,6 +246,40 @@ async def test_search(store):
         assert only_match.score == 0.5
 """,
         ),
+        (
+            """\
+def test_search(store):
+    results = store.rows
+    assert len(results) == 1
+    assert isinstance(results[0], Item)
+    assert "شاي" in results[0].name
+    assert (results[0].name, results[0].score) == ("شاي", 0.5)
+    assert results[0].active
+""",
+            """\
+def test_search(store):
+    [only_match] = store.rows
+    assert isinstance(only_match, Item)
+    assert "شاي" in only_match.name
+    assert (only_match.name, only_match.score) == ("شاي", 0.5)
+    assert only_match.active
+""",
+        ),
+        (
+            """\
+def test_search(store):
+    results = store.rows
+    assert len(results) == 1
+    assert results[0].name == results[0].other, "keep message"
+    assert results[0].call_id.startswith("call_"), f"bad {results[0].call_id}"
+""",
+            """\
+def test_search(store):
+    [only_match] = store.rows
+    assert only_match.name == only_match.other, "keep message"
+    assert only_match.call_id.startswith("call_"), f"bad {only_match.call_id}"
+""",
+        ),
     ],
 )
 def test_suggests_naming_the_only_match(tmp_path: Path, source: str, expected: str) -> None:
@@ -261,11 +295,18 @@ def test_suggests_naming_the_only_match(tmp_path: Path, source: str, expected: s
     "source",
     [
         _REPEATED.replace("active]", "active]  # retained"),
+        _REPEATED.replace("assert results[0].name", "assert(results)[0].name"),
+        _REPEATED.replace("assert results[0].name", "assert not(results)[0].name"),
+        _REPEATED.replace("results[0].name", "results[0]in store"),
         _REPEATED.replace("store):", "store, only_match):"),
         _REPEATED.replace("store):", "store, \uff4f\uff4e\uff4c\uff59_\uff4d\uff41\uff54\uff43\uff48):"),
         _REPEATED.replace("active]\n    ", "active]; "),
         _REPEATED.replace("assert len(results) == 1\n    ", "assert len(results) == 1; "),
         _REPEATED.replace("assert len(results) == 1", "assert (\n        len(results) == 1\n    )"),
+        _REPEATED.replace(
+            'assert results[0].metadata["region"] is None',
+            'assert (\n        results[0].metadata["region"]\n        is None  # trailing note\n    )',
+        ),
     ],
 )
 def test_preserves_comments_bindings_and_shared_lines(tmp_path: Path, source: str) -> None:
@@ -317,9 +358,93 @@ def test_mixed(store, found):
         _REPEATED.replace("results[0].name", "store[0].name"),
         _REPEATED.replace("results[0].name", "results[False].name"),
         _REPEATED.replace("results[0].name", "results[-1].name"),
-        _REPEATED.replace('== "شاي"', "== results[0].other"),
-        _REPEATED + "    assert results[0].active\n",
-        _REPEATED.replace("is None", "is None, store"),
+        _REPEATED.replace("results[0].name", "results[0:1]"),
+        _REPEATED.replace("results[0].name", 'f"{results[0].name = }"'),
+        _REPEATED.replace("results[0].name", 't"{results[0].name}"'),
+        _REPEATED.replace("is None", "is None, results"),
+        """\
+def test_search(store):
+    results = store.get()
+    assert len(results) == 1
+    assert results[0].name == "شاي"
+    assert store.ok, results[0]
+""",
+        """\
+def test_search(store):
+    results = store.get()
+    assert len(results) == 1
+    assert results[0].name == "شاي" and results[0].score == 0.5
+""",
+        """\
+def test_search(store):
+    results = store.get()
+    assert len(results) == 1
+    assert results[0].name == "شاي"
+    assert (lambda results: results[0])(store)
+""",
+        """\
+def test_search(store):
+    results = [0]
+    assert len(results) == 1
+    assert [1 for results[0] in [2]]
+    assert results[0] == 2
+""",
+        """\
+def test_search(store):
+    results = store.get()
+    assert len(results) == 1
+    assert results[0].name == "شاي"
+    assert [results[0] for results in store]
+""",
+        """\
+def test_search(store):
+    results = store.get()
+    assert len(results) == 1
+    assert results[0].name == "شاي"
+    assert (results := store)[0]
+""",
+        """\
+def test_search(store):
+    try:
+        store.check()
+    except ValueError as results:
+        pass
+    results = store.get()
+    assert len(results) == 1
+    assert results[0].name == "شاي"
+    assert results[0].score == 0.5
+""",
+        """\
+def test_search(store):
+    match store:
+        case results:
+            pass
+    results = store.get()
+    assert len(results) == 1
+    assert results[0].name == "شاي"
+    assert results[0].score == 0.5
+""",
+        """\
+def test_search(store):
+    match store:
+        case [*results]:
+            pass
+    results = store.get()
+    assert len(results) == 1
+    assert results[0].name == "شاي"
+    assert results[0].score == 0.5
+""",
+        """\
+def test_search(store):
+    match store:
+        case {**results}:
+            pass
+    results = store.get()
+    assert len(results) == 1
+    assert results[0].name == "شاي"
+    assert results[0].score == 0.5
+""",
+        _REPEATED + "    assert store.ok, results[0]\n",
         _REPEATED.replace("assert len", "store.close()\n    assert len"),
         _REPEATED.replace("store):", "store, len):"),
         _REPEATED.replace("results = ", "len = store.count\n    results = "),
