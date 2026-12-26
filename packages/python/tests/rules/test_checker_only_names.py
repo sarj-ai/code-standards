@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 """
 _COUNT = "def count(items: list[str]) -> int:\n    return len(items)\n"
 _FIXED = "items: Sequence["
+_CHECKER_IMPORT = "    from collections.abc import Sequence\n"
 
 
 def _fix(root: Path, body: str, *, header: str = _HEADER, **files: str) -> str:
@@ -36,8 +37,14 @@ def _fix(root: Path, body: str, *, header: str = _HEADER, **files: str) -> str:
     return fixed
 
 
-def test_type_checking_import_does_not_serve_a_public_function_without_proof(tmp_path: Path) -> None:
-    assert _FIXED not in _fix(tmp_path, _COUNT)
+def _is_evaluable(fixed: str) -> bool:
+    return (
+        _FIXED in fixed and "\nfrom collections.abc import Sequence\n" in f"\n{fixed}" and _CHECKER_IMPORT not in fixed
+    )
+
+
+def test_public_function_gets_a_runtime_import(tmp_path: Path) -> None:
+    assert _is_evaluable(_fix(tmp_path, _COUNT))
 
 
 def test_type_checking_import_serves_annotations_that_cannot_be_evaluated(
@@ -54,17 +61,17 @@ def test_type_checking_import_serves_annotations_that_cannot_be_evaluated(
     for case, body in bodies.items():
         with subtests.test(case):
             (tmp_path / case).mkdir()
-            assert _FIXED in _fix(tmp_path / case, body, other=hands_on)
+            fixed = _fix(tmp_path / case, body, other=hands_on)
+            assert _FIXED in fixed
+            assert _CHECKER_IMPORT in fixed
 
 
-def test_annotations_that_may_be_evaluated_keep_the_type_checking_import_away(
-    tmp_path: Path, subtests: pytest.Subtests
-) -> None:
+def test_annotations_that_may_be_evaluated_get_a_runtime_import(tmp_path: Path, subtests: pytest.Subtests) -> None:
     hands_on = "from tools import count\n\nDEPENDENCY = Depends(count)\n"
     bodies = {
         "optional": "def count(items: list[int], job: Job | None = None) -> int:\n    return len(items)\n",
         "optional_keyword": "def count(items: list[int], *, job: Job | None = None) -> int:\n    return len(items)\n",
-        "same_optional": "def count(items: list[Job] | None = None) -> int:\n    return len(items or ())\n",
+        "same_optional": "def count(items: list[Job] | None = None) -> int:\n    return 0 if items is None else len(items)\n",
         "result_only": "def count(items: list[int]) -> Job:\n    return items[0]\n",
         "builtin_name": "def count(items: list[int], name: str) -> int:\n    return len(items)\n",
         "quoted": "def count(items: list[int], job: 'Job') -> int:\n    return len(items)\n",
@@ -78,7 +85,7 @@ def test_annotations_that_may_be_evaluated_keep_the_type_checking_import_away(
     for case, body in bodies.items():
         with subtests.test(case):
             (tmp_path / case).mkdir()
-            assert _FIXED not in _fix(tmp_path / case, body, other=hands_on)
+            assert _is_evaluable(_fix(tmp_path / case, body, other=hands_on))
 
 
 def test_nested_function_that_is_only_called_uses_the_type_checking_import(tmp_path: Path) -> None:
@@ -107,9 +114,9 @@ def test_function_handed_to_a_caller_that_reads_no_annotations_is_fixed(
             assert _FIXED in _fix(tmp_path / case, f"{body}{call}\n", header=header)
 
 
-def test_validator_keeps_annotations_that_can_be_evaluated(tmp_path: Path) -> None:
+def test_function_handed_to_a_validator_gets_a_runtime_import(tmp_path: Path) -> None:
     body = "def _count(items: list[int]) -> int:\n    return len(items)\n\n\nRESULT = Annotated[list[int], AfterValidator(_count)]\n"
-    assert _FIXED not in _fix(tmp_path, body)
+    assert _is_evaluable(_fix(tmp_path, body))
 
 
 def test_own_function_named_like_a_plain_caller_is_not_trusted(tmp_path: Path) -> None:
