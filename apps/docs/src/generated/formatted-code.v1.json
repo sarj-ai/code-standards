@@ -21643,7 +21643,7 @@
       "optionsSchemaSource": null
     },
     "python:fastapi-class-router-contract": {
-      "sourceSha256": "0216429238445a6d2d22187cfa8be9911344ac1ce2777219c7b624e8b1716b89",
+      "sourceSha256": "da56ee68026ee236646e41f6e055befe3cc260e7253195914ea86d530b7015a3",
       "examples": [
         {
           "expectedCount": 0,
@@ -21676,6 +21676,21 @@
           "title": "A class builds and returns its router"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/routes.py",
+              "source": "from fastapi import APIRouter\nfrom pydantic import BaseModel\n\n\nclass Item(BaseModel):\n    name: str\n\n\nclass ItemRouter:\n    def build(self) -> APIRouter:\n        router = APIRouter()\n\n        @router.get(\"/item\", response_model=Item, status_code=200)\n        def item() -> Item:\n            return Item(name=\"first\")\n\n        return router\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "declared-response-model",
+          "outcome": "accept",
+          "scenarioId": "response-model",
+          "title": "A route declares the response model it returns"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -21689,6 +21704,26 @@
           "outcome": "reject",
           "scenarioId": "application-composition",
           "title": "An application declares an HTTP handler directly"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/routes.py",
+              "source": "from fastapi import APIRouter\nfrom pydantic import BaseModel\n\n\nclass Item(BaseModel):\n    name: str\n\n\nclass ItemRouter:\n    def build(self) -> APIRouter:\n        router = APIRouter()\n\n        @router.get(\"/item\", status_code=200)\n        def item() -> Item:\n            return Item(name=\"first\")\n\n        return router\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/routes.py",
+              "source": "from fastapi import APIRouter\nfrom pydantic import BaseModel\n\n\nclass Item(BaseModel):\n    name: str\n\n\nclass ItemRouter:\n    def build(self) -> APIRouter:\n        router = APIRouter()\n\n        @router.get(\"/item\", response_model=Item, status_code=200)\n        def item() -> Item:\n            return Item(name=\"first\")\n\n        return router\n"
+            }
+          ],
+          "focusPath": "app/routes.py",
+          "id": "missing-response-model",
+          "outcome": "reject",
+          "scenarioId": "response-model",
+          "title": "A route leaves its response model to inference"
         },
         {
           "expectedCount": 1,
