@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -12,6 +14,7 @@ import venv
 import pytest
 import yaml
 
+from sarj_standards.libs.linting.devops_tools import MISE_REFS, TOOLS
 from sarj_standards.libs.release.tags import RELEASE_TARGETS
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 
@@ -715,6 +718,39 @@ def test_native_plugin_attestation_fetch_uses_the_workflow_token(workflow: str, 
     )
     assert is_object_mapping(environment := step.get("env"))
     assert environment["GITHUB_TOKEN"] == "${{ github.token }}"
+
+
+_KUBE_LINTER = f".local/share/mise/installs/{re.sub(r'[:/]', '-', MISE_REFS['kube-linter'])}/{TOOLS['kube-linter'].version}/kube-linter"
+_KUBE_LINTER_CHECK = REPO_ROOT / ".github/scripts/ci-check-cached-kube-linter.sh"
+
+
+@pytest.mark.parametrize("job", ["package-tests", "python-compatibility"])
+def test_cached_kube_linter_is_checked_before_the_native_tools_are_installed(job: str) -> None:
+    steps = _steps("ci.yml", job)
+    names = [step.get("name") for step in steps]
+    first = names.index("Cache kube-linter")
+    assert names[first + 1 : first + 3] == [
+        "Check the cached kube-linter",
+        "Install and attest integration native tools",
+    ]
+    assert is_object_mapping(options := steps[first]["with"])
+    assert options["path"] == f"~/{_KUBE_LINTER}"
+    assert f"hashFiles('.github/scripts/{_KUBE_LINTER_CHECK.name}')" in str(options["key"])
+
+
+@pytest.mark.parametrize(
+    ("cached", "kept"), [(b"pinned", True), (b"other", False), (None, False)], ids=("same", "changed", "absent")
+)
+def test_only_the_pinned_kube_linter_survives_the_cache_check(
+    tmp_path: Path, cached: bytes | None, *, kept: bool
+) -> None:
+    script = re.sub(r"\b[0-9a-f]{64}\b", hashlib.sha256(b"pinned").hexdigest(), _KUBE_LINTER_CHECK.read_text())
+    binary = tmp_path / _KUBE_LINTER
+    if cached is not None:
+        binary.parent.mkdir(parents=True)
+        binary.write_bytes(cached)
+    subprocess.run(("bash", "-c", script), env={"HOME": str(tmp_path), "PATH": os.defpath}, check=True, timeout=30)
+    assert binary.parent.exists() is kept
 
 
 def test_native_verify_phases_run_every_make_verify_target_once() -> None:

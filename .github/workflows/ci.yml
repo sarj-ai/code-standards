@@ -38,6 +38,10 @@ jobs:
           persist-credentials: false
       - name: Measure pull-request size
         uses: sarj-ai/repo-standards@6d52085ff1946c789ccfbf7bc3843f5139be6155 # v8.31.0
+        # The action's own uv settings name a Python list on raw.githubusercontent.com,
+        # which often answers 503. Without them uv uses the list it contains.
+        env:
+          UV_NO_CONFIG: '1'
 
   changes:
     name: Detect affected checks
@@ -802,6 +806,20 @@ jobs:
         with:
           path: build/native-config-tests/*.deb
           key: native-config-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/scripts/setup-native-config-tests.sh') }}
+      # mise reads kube-linter's signing key from raw.githubusercontent.com, which can
+      # answer 503 to one runner for minutes. An installed tool needs no key.
+      - name: Cache kube-linter
+        if: needs.changes.outputs.reviewed-wheels != 'true' && steps.plan.outputs.skip != 'true'
+        continue-on-error: true
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '1'
+        with:
+          path: ~/.local/share/mise/installs/aqua-stackrox-kube-linter/0.8.3/kube-linter
+          key: kube-linter-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/scripts/ci-check-cached-kube-linter.sh') }}
+      - name: Check the cached kube-linter
+        if: needs.changes.outputs.reviewed-wheels != 'true' && steps.plan.outputs.skip != 'true'
+        run: bash ../../.github/scripts/ci-check-cached-kube-linter.sh
       - name: Install and attest integration native tools
         if: needs.changes.outputs.reviewed-wheels != 'true' && steps.plan.outputs.skip != 'true'
         env:
@@ -986,6 +1004,18 @@ jobs:
         with:
           path: build/native-config-tests/*.deb
           key: native-config-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/scripts/setup-native-config-tests.sh') }}
+      # mise reads kube-linter's signing key from raw.githubusercontent.com, which can
+      # answer 503 to one runner for minutes. An installed tool needs no key.
+      - name: Cache kube-linter
+        continue-on-error: true
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: '1'
+        with:
+          path: ~/.local/share/mise/installs/aqua-stackrox-kube-linter/0.8.3/kube-linter
+          key: kube-linter-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.github/scripts/ci-check-cached-kube-linter.sh') }}
+      - name: Check the cached kube-linter
+        run: bash .github/scripts/ci-check-cached-kube-linter.sh
       - name: Install and attest integration native tools
         env:
           GITHUB_TOKEN: ${{ github.token }}
