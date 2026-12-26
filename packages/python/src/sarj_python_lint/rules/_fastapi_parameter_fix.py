@@ -29,7 +29,6 @@ _SCALARS: Final = frozenset({"str", "int", "float", "bool", "bytes"})
 _BUILTINS: Final = frozenset(dir(builtins))
 _ANNOTATED: Final = frozenset({"typing.Annotated", "typing_extensions.Annotated"})
 _BODY_METHODS: Final = frozenset({"delete", "patch", "post", "put"})
-_SCALAR_HEADS: Final = frozenset({"float", "int", "str", "uuid.UUID"})
 _VALIDATORS: Final = frozenset({"pydantic.AfterValidator", "pydantic.BeforeValidator"})
 _MAX_MODEL_BASES: Final = 6
 _CONTAINERS: Final = frozenset({"list", "dict", "set", "tuple"})
@@ -162,11 +161,9 @@ class ParameterFixes:
                 pass
             case _:
                 return False
-        known = types.annotated(scalar, context)
         return (
             types.origin(head, context) in _ANNOTATED
-            and known is not None
-            and (types.base_of(known) or known).head in _SCALAR_HEADS
+            and types.is_bare_scalar(scalar, context)
             and all(isinstance(item, ast.Call) and types.origin(item.func, context) in _VALIDATORS for item in metadata)
         )
 
@@ -175,9 +172,7 @@ class ParameterFixes:
         base = annotation
         context = self._context
         for _ in range(_MAX_MODEL_BASES):
-            known = types.annotated(base, context)
-            site = None if known is None else types.class_of(known)
-            if site is None:
+            if (site := types.bare_class(base, context)) is None:
                 return base is not annotation and types.origin(base, context) == "pydantic.BaseModel"
             if len(site.node.bases) != 1:
                 return False

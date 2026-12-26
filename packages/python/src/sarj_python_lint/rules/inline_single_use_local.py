@@ -501,7 +501,11 @@ def _keeps_meaning(node: ast.expr, context: PythonFileContext, finding: _Finding
             return (
                 builtin_instance(owner, context)
                 or own_method(node, context) is not None
-                or (_namespace(owner, context) and not replaces_attribute(name, context))
+                or (
+                    _namespace(owner, context)
+                    and not replaces_attribute(name, context)
+                    and not records.may_be_reassigned(node)
+                )
                 or (records.has_fixed_method(node) and not replaces_attribute(name, context))
             )
         case _:

@@ -189,3 +189,30 @@ def test_keeps_a_method_that_may_be_replaced(tmp_path: Path, subtests: pytest.Su
     ):
         with subtests.test(more):
             assert _is_inlined(tmp_path, "await client.rows()", more=more) is fixable
+
+
+def test_judges_recursive_records_alike_in_any_order(tmp_path: Path) -> None:
+    rows = "from dataclasses import dataclass\n\n\n@dataclass\nclass A:\n    b: 'B | None'\n    file: Handle\n\n\n"
+    rows += "@dataclass\nclass B:\n    a: A | None\n\n\ndef make_a() -> A: ...\n\n\ndef make_b() -> B: ...\n"
+    function = "\n\ndef get_{0}(use, other):\n    value = make_{0}()\n    return print(other, use(value))\n"
+    source = "".join(("from acme.rows import make_a, make_b\n", function.format("a"), function.format("b")))
+    _checkout(tmp_path, {"acme/rows.py": rows, "acme/run.py": source})
+    assert fix_source(tmp_path / "acme/run.py", source, rule_ids=[_RULE]) == source
+
+
+def test_keeps_a_lookup_that_another_file_may_reassign(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    state = "handler = None\n\n\nclass Registry:\n    hook = None\n\n    @staticmethod\n    def send(value): ...\n\n\n"
+    state += "def keep(value): ...\n\n\ndef load() -> str:\n    global handler\n    handler = print\n"
+    for callee, more, fixable in (
+        ("state.handler", "", False),
+        ("Registry.hook", "", False),
+        ("Registry.send", "    Registry.send = print\n", False),
+        ("state.keep", "", True),
+        ("Registry.send", "", True),
+    ):
+        source = "import acme.state as state\nfrom acme.state import Registry, load\n\n\n"
+        source += f"def run():\n    value = load()\n    return {callee}(value)\n"
+        fixed = source.replace("    value = load()\n", "").replace("(value)", "(load())")
+        _checkout(tmp_path, {"acme/state.py": state + more, "acme/run.py": source})
+        with subtests.test(callee, more=more):
+            assert fix_source(tmp_path / "acme/run.py", source, rule_ids=[_RULE]) == (fixed if fixable else source)

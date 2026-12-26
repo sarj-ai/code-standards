@@ -301,3 +301,28 @@ def test_leaves_types_that_prove_no_body_or_path(tmp_path: Path, subtests: pytes
         with subtests.test(parameters, method=method):
             expected = _ROUTER.format(parameters=parameters, method=method)
             assert _fixed_checkout(tmp_path, parameters, method) == expected
+
+
+def test_never_overrides_a_marker_behind_an_alias(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    (tmp_path / "app").mkdir()
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    head = "from typing import Annotated, NewType\nfrom fastapi import Depends, Form, Path, Query\n"
+    head += "from pydantic import AfterValidator, BaseModel\n\n\nclass User(BaseModel):\n    name: str\n\n\n"
+    head += "def require(): ...\n\n\nAUTH = Depends(require)\n"
+    for alias in (
+        "Own = User",
+        "Own = Annotated[User, Query()]",
+        "Own = Annotated[User, Form()]",
+        "Own = Annotated[User, AUTH]",
+        "Own = Annotated[User, require()]",
+        "Base = Annotated[User, Depends(require)]\nOwn = Annotated[Base, 'admin']",
+        "type Own = Annotated[User, Query()]",
+        "Tagged = Annotated[str, Query()]\nOwn = Annotated[Tagged, AfterValidator(str)]",
+        "Tagged = NewType('Tagged', Annotated[str, Query()])\nOwn = Annotated[Tagged, AfterValidator(str)]",
+    ):
+        (tmp_path / "app/auth.py").write_text(f"{head}{alias}\n", encoding="utf-8")
+        for name in ("user", "call_id"):
+            source = _ROUTER.format(parameters=f"{name}: Own", method="post").replace("elsewhere", "app.auth")
+            source = source.replace("import Unknown", "import Own")
+            with subtests.test(alias, name=name):
+                assert fix_source(tmp_path / "app/api.py", source, rule_ids=[_RULE]) == source

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Final, NamedTuple, final
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint._repository_words import module_file
 from sarj_python_lint.rules._ast_names import unqualified_name
+from sarj_python_lint.rules._inline_proofs import replaces_attribute
 from sarj_python_lint.rules._namespace_access import names_can_be_rebound
 
 
@@ -232,6 +233,69 @@ class DeclaredTypes:
                 return Alias(owner, value)
             case _:
                 return None
+
+    def bare_class(self, node: ast.expr, context: PythonFileContext) -> ClassSite | None:
+        site = self._class_named(node, context) if isinstance(node, ast.Name) else None
+        return None if site is None or site.node.type_params else site
+
+    def is_bare_scalar(self, node: ast.expr, context: PythonFileContext) -> bool:
+        if not isinstance(node, ast.Name) or (found := self._settled_name(node.id, node, context)) is None:
+            return False
+        match found.nodes:
+            case []:
+                return node.id in {"float", "int", "str"}
+            case [ast.alias()]:
+                return self.origin(node, context) == "uuid.UUID"
+            case [ast.Name() as target]:
+                pass
+            case _:
+                return False
+        match found.context.parents.get(target):
+            case ast.Assign(targets=[_], value=ast.Call(func=ast.Name() as callee, args=[_, base])):
+                return self._head(callee.id, callee, found.context) == "NewType" and self.is_bare_scalar(
+                    base, found.context
+                )
+            case _:
+                return False
+
+    def may_be_reassigned(self, node: ast.Attribute) -> bool:
+        if not isinstance(node.value, ast.Name):
+            return True
+        if (site := self._class_named(node.value, self._context)) is not None:
+            return self._class_member_may_change(site, node.attr)
+        match self._found(node.value.id, node, self._context):
+            case _Name(nodes=[ast.alias() as alias]):
+                pass
+            case _:
+                return True
+        if not isinstance(self._context.parents.get(alias), ast.Import):
+            return self._imported(alias, self._context) is not None
+        module = self._module_file(alias.name)
+        return module is not None and (
+            module.tree is None or not _is_settled_member(module.tree, node.attr, module, absent=False)
+        )
+
+    def _class_member_may_change(self, site: ClassSite, name: str) -> bool:
+        for _ in range(_MAX_HOPS):
+            if not _is_settled_member(site.node, name, site.context, absent=True):
+                return True
+            above = [self._class_named(base, site.context) for base in site.node.bases if isinstance(base, ast.Name)]
+            known = [base for base in above if base is not None]
+            if not known or name in site.context.binding_inventory.bindings.get(site.node, {}):
+                return False
+            if len(known) > 1:
+                return True
+            site = known[0]
+        return True
+
+    def _module_file(self, module: str) -> PythonFileContext | None:
+        context = self._context
+        session = context.session
+        path = session.local_source.resolve_module(context.path, module, 0, facts=session.first_party)
+        if path is None and session.project is None and session.source_inputs is None:
+            path = self._elsewhere(module, context.path)
+        source = None if path is None else session.local_source.read_module(path)
+        return None if source is None else self._module(source.path, source.source)
 
     def named(self, name: str) -> KnownType | None:
         tree = self._context.tree
@@ -815,6 +879,19 @@ def _path_part(path: KnownType, name: str) -> KnownType | None:
             return _STR
         case _:
             return None
+
+
+def _is_settled_member(scope: ast.AST, name: str, context: PythonFileContext, *, absent: bool) -> bool:
+    inventory = context.binding_inventory
+    if name in inventory.mutated or replaces_attribute(name, context):
+        return False
+    match inventory.bindings.get(scope, {}).get(name, ()):
+        case []:
+            return absent
+        case [ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() | ast.alias()]:
+            return True
+        case _:
+            return False
 
 
 def _literals(parts: Sequence[ast.expr]) -> KnownType | None:

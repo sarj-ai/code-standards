@@ -79,7 +79,11 @@ class PlainRecords:
         if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and not self.has_fixed_method(call.func):
             return False
         known = self._types.of(value)
+        self._visited.clear()
         return known is not None and self._covers(known)
+
+    def may_be_reassigned(self, node: ast.Attribute) -> bool:
+        return self._types.may_be_reassigned(node)
 
     def has_fixed_method(self, node: ast.Attribute) -> bool:
         if (owner := self._types.of(node.value)) is None:
@@ -150,8 +154,10 @@ class PlainRecords:
             case ast.AnnAssign(annotation=annotation):
                 known = self._types.annotated(annotation, site.context)
                 return known is not None and self._covers(known)
-            case ast.Expr(value=ast.Constant()) | ast.Assign(targets=[ast.Name(id="model_config")]):
+            case ast.Expr(value=ast.Constant()):
                 return True
+            case ast.Assign(targets=[ast.Name(id="model_config")], value=config):
+                return not any(isinstance(node, ast.Constant) and node.value == "allow" for node in walk(config))
             case ast.FunctionDef(name=name, decorator_list=decorators):
                 return (
                     name not in _HOOKS
