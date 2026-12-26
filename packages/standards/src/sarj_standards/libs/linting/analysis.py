@@ -34,6 +34,7 @@ from sarj_standards.libs.diagnostics import (
     ToolReport,
     diagnostic_fingerprint,
 )
+from sarj_standards.libs.diagnostics.failure import failure_text
 from sarj_standards.libs.filesystem import contained_path as _contained_path
 from sarj_standards.libs.rules import RuleEngine, RuleSelection
 
@@ -596,7 +597,7 @@ def _native_report(
             compute=lambda: CachedResult((run(),)),
         )
     except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] -- one analyzer failure must not erase other tool results.
-        issue = ExecutionIssue(name, "analyzer-failure", f"{type(exc).__name__}: {exc}")
+        issue = ExecutionIssue(name, "analyzer-failure", failure_text(exc))
         return ToolReport(name, Completion.FAILED, issues=(issue,))
     [report] = cached.reports
     return report
@@ -948,7 +949,7 @@ def _text_report(
         ]
         return replace(reports[0], diagnostics=tuple(item for report in reports for item in report.diagnostics))
     except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] -- retain results from independent analyzers.
-        issue = ExecutionIssue("sarj-text-lint", "analyzer-failure", f"{type(exc).__name__}: {exc}")
+        issue = ExecutionIssue("sarj-text-lint", "analyzer-failure", failure_text(exc))
         return ToolReport("sarj-text-lint", Completion.FAILED, issues=(issue,))
 
 
@@ -1135,8 +1136,7 @@ def _iac_contracts(root: Path, *, staged: bool, enabled: bool, has_sources: bool
         contracts = CoreIAC(root, staged=staged).prepare()
         return _NoGuardContracts() if contracts is None else _GuardContractsReady(contracts)
     except (OSError, ValueError, TypeError, subprocess.SubprocessError) as exc:
-        issue = ExecutionIssue("sarj-iac-lint", "guard-contract-failure", f"{type(exc).__name__}: {exc}")
-        return _GuardContractsFailed(issue)
+        return _GuardContractsFailed(ExecutionIssue("sarj-iac-lint", "guard-contract-failure", failure_text(exc)))
 
 
 def _iac_outputs_report(
@@ -1152,7 +1152,7 @@ def _iac_outputs_report(
             required=rule_ids is not None,
         )
     except Exception as exc:  # ruff: ignore[catch-exception-or-base-exception] -- incomplete consumer evidence must fail this analysis without erasing other engines.
-        issue = ExecutionIssue(_IAC_OUTPUTS_TOOL, "module-output-consumer-failure", f"{type(exc).__name__}: {exc}")
+        issue = ExecutionIssue(_IAC_OUTPUTS_TOOL, "module-output-consumer-failure", failure_text(exc))
         return ToolReport(_IAC_OUTPUTS_TOOL, Completion.FAILED, issues=(issue,))
 
 
