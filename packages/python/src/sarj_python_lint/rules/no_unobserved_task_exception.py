@@ -69,6 +69,11 @@ _THREADSAFE_MESSAGE = (
     "logging it; call result() from the submitting thread, await asyncio.wrap_future(future), "
     "or add a done callback that logs future.exception()"
 )
+_SHIELD_MESSAGE = (
+    "asyncio.shield wraps this call in a task that nothing holds, so once the caller is cancelled the work can be "
+    "garbage-collected mid-flight, outlive its caller's cleanup or fail unseen; store the task in a name, shield that, "
+    "and on CancelledError wait for the task before re-raising"
+)
 _BAD = """import asyncio
 
 
@@ -86,6 +91,22 @@ _GOOD = _BAD.replace(
     "    def stop(self) -> None:\n        self._upload.cancel()\n",
     "    async def stop(self) -> None:\n        self._upload.cancel()\n"
     "        await asyncio.gather(self._upload, return_exceptions=True)\n",
+)
+_SHIELD_BAD = """import asyncio
+
+
+async def finish(call_id: str) -> None:
+    await asyncio.shield(_save(call_id))
+
+
+async def _save(call_id: str) -> None:
+    await asyncio.sleep(1)
+"""
+_SHIELD_GOOD = _SHIELD_BAD.replace(
+    "    await asyncio.shield(_save(call_id))\n",
+    "    saving = asyncio.create_task(_save(call_id))\n"
+    "    try:\n        await asyncio.shield(saving)\n"
+    "    except asyncio.CancelledError:\n        await saving\n        raise\n",
 )
 
 
@@ -122,14 +143,16 @@ class NoUnobservedTaskException(Rule):
             "garbage-collect it mid-flight, and a failed task that nothing awaits, gathers or inspects reports "
             'its exception only as "Task exception was never retrieved" at garbage collection—late, without the '
             "logging context of the code that started it. A discarded run_coroutine_threadsafe future is worse: "
-            "asyncio copies the exception onto it and reports nothing."
+            "asyncio copies the exception onto it and reports nothing. asyncio.shield(work()) hides the same unstored "
+            "task: cancelling the caller, the case shield exists for, drops the only reference to it."
         ),
         remediation=(
             "Give every task or executor future one owner that retains a strong reference and observes its "
             "outcome: await it, or gather it with return_exceptions=True where the owner stops; create it with "
             "TaskGroup.create_task inside the scope that waits for it; or add a done callback that checks "
             "task.cancelled() and logs task.exception() with the starting code's context. Returning the task or "
-            "passing it to the component that joins it also observes it."
+            "passing it to the component that joins it also observes it. Before shielding work, store its task; when "
+            "CancelledError arrives, wait for that task and then re-raise."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -138,6 +161,7 @@ class NoUnobservedTaskException(Rule):
             "Follows a task through local and closure names, private module names, private attributes of its own class, and set, list or dict containers those names build. Public attributes, parameters, other objects' attributes, global or nonlocal rebinding and reflective attribute access abstain because another component may own the task. Subclasses in other files are not inspected.",
             "Await, result(), exception(), return, yield, asyncio.gather/wait/wait_for/shield, asserting task.cancelled() and every unrecognized consumer count as observation. The exception is a statement that only awaits an import-proven asyncio.wait of one positional container without keywords: it retrieves no failure, so the task's other uses decide. A done callback observes unless it resolves in the file to a container discard/remove or to a function whose task parameter is only cancelled, inspected for state or discarded.",
             "A coroutine resolved in the file whose body is one try statement, after at most assignments of constants or empty lists and dicts, with a non-re-raising except Exception or BaseException handler observes its own failures; so does a stored executor function of that shape, passed directly or through functools.partial. Executor functions and run_coroutine_threadsafe coroutines may also have a finally block that does not raise. Lifespan tasks reported by cancel-owned-task-without-join are left to that rule.",
+            "Warns on import-proven asyncio.shield of an inline asyncio.create_task or event-loop create_task, or of an inline call, also inside asyncio.ensure_future, to an undecorated async function or own-class method in the same file. Shielded names, plain or imported functions, other objects' methods, gather, wrap_future, to_thread, custom task factories and files importing temporalio.workflow are not reported.",
             "Observation is not flow-sensitive: an observation of any binding of the same name, attribute or container counts for every task stored there.",
         ),
         examples={
@@ -157,6 +181,24 @@ class NoUnobservedTaskException(Rule):
                 expected_count=0,
                 public=True,
             ),
+            "shielded-inline-coroutine": RuleExample(
+                title="Cancelling the caller leaves the shielded save without an owner",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/calls.py": _SHIELD_BAD},
+                focus_path="app/calls.py",
+                expected_count=1,
+                public=True,
+                scenario="shield",
+            ),
+            "shielded-stored-task": RuleExample(
+                title="The caller waits for the stored task before it re-raises",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/calls.py": _SHIELD_GOOD},
+                focus_path="app/calls.py",
+                expected_count=0,
+                public=True,
+                scenario="shield",
+            ),
         },
     )
     description = documentation.summary
@@ -170,6 +212,7 @@ class NoUnobservedTaskException(Rule):
             and "ensure_future" not in context.symbol_source
             and "run_in_executor" not in context.symbol_source
             and "run_coroutine_threadsafe" not in context.symbol_source
+            and "shield" not in context.symbol_source
         ):
             return []
         analysis = _TaskObservation(context)
@@ -177,7 +220,8 @@ class NoUnobservedTaskException(Rule):
         for call in context.nodes(ast.Call):
             if context.suppressions.is_suppressed(call.lineno, self.code):
                 continue
-            message = analysis.diagnostic_message(call)
+            shielded = analysis.shields_unheld_task(call)
+            message = _SHIELD_MESSAGE if shielded else analysis.diagnostic_message(call)
             if message is None:
                 continue
             diagnostics.append(
@@ -186,7 +230,7 @@ class NoUnobservedTaskException(Rule):
                     line=call.lineno,
                     col=call.col_offset + 1,
                     code=self.code,
-                    severity=Severity.ERROR,
+                    severity=Severity.WARNING if shielded else Severity.ERROR,
                     message=message,
                 )
             )
@@ -207,6 +251,7 @@ class _TaskObservation:
         for node in context.nodes(ast.Attribute):
             self._attributes[node.attr].append(node)
         self._reflected = reflected_attributes(context)
+        self._temporal_workflow = any(map(_imports_temporal_workflow, context.nodes(ast.Import, ast.ImportFrom)))
 
     def diagnostic_message(self, call: ast.Call) -> str | None:
         if (source := self._source(call)) is None:
@@ -217,6 +262,25 @@ class _TaskObservation:
         if self._self_observing(call, source):
             return None
         return source.value if discarded or self._unobserved(call) else None
+
+    def shields_unheld_task(self, call: ast.Call) -> bool:
+        if self._temporal_workflow or not self._proof.imported(call.func, "asyncio.shield"):
+            return False
+        match call.args:
+            case [ast.Call() as work]:
+                pass
+            case _:
+                return False
+        if self._proof.imported(work.func, "asyncio.ensure_future"):
+            match work.args:
+                case [ast.Call() as wrapped]:
+                    work = wrapped
+                case _:
+                    return False
+        if self._creates_task(work):
+            return True
+        function = self._resolved_function(work.func, work)
+        return isinstance(function, ast.AsyncFunctionDef) and not function.decorator_list
 
     def _source(self, call: ast.Call) -> _Source | None:
         if self._creates_task(call):
@@ -597,6 +661,16 @@ def _collection_element(node: ast.expr, collection: ast.expr) -> bool:
             return value is node
         case _:
             return False
+
+
+def _imports_temporal_workflow(statement: ast.Import | ast.ImportFrom) -> bool:
+    match statement:
+        case ast.Import(names=names):
+            return any(alias.name in {"temporalio", "temporalio.workflow"} for alias in names)
+        case ast.ImportFrom(module="temporalio", names=names):
+            return any(alias.name == "workflow" for alias in names)
+        case _:
+            return statement.module == "temporalio.workflow"
 
 
 def _raises(statements: Sequence[ast.stmt]) -> bool:

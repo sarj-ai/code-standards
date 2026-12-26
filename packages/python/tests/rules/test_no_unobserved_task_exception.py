@@ -113,6 +113,28 @@ async def publish() -> None:
 def notify(loop: asyncio.AbstractEventLoop) -> None:
     asyncio.run_coroutine_threadsafe(publish(), loop)
 """
+_SHIELD = """import asyncio
+
+
+class Calls:
+    async def finish(self) -> None:
+        await asyncio.shield(self._save())
+
+    async def _save(self) -> None:
+        await asyncio.sleep(1)
+
+    def _saving(self) -> asyncio.Task[None]:
+        return self.start()
+
+
+async def save() -> None:
+    await asyncio.sleep(1)
+
+
+@tracked
+async def traced() -> None:
+    await asyncio.sleep(1)
+"""
 _GUARDED = "    try:\n        {}\n    except Exception:\n        log()\n"
 
 CASES = (
@@ -562,12 +584,87 @@ CASES = (
     EvaluationCase("malformed", Language.PYTHON, "async def run(:\n    asyncio.create_task(work())\n"),
 )
 
+SHIELD_CASES = (
+    EvaluationCase("own-method", Language.PYTHON, _SHIELD, ExpectedOutcome.MATCH),
+    *(
+        EvaluationCase(case_id, Language.PYTHON, _SHIELD.replace("self._save()", work, 1), ExpectedOutcome.MATCH)
+        for case_id, work in {
+            "module-function": "save()",
+            "inline-create-task": "asyncio.create_task(other.save())",
+            "inline-loop-create-task": "asyncio.get_running_loop().create_task(other.save())",
+            "inline-ensure-future": "asyncio.ensure_future(save())",
+        }.items()
+    ),
+    EvaluationCase(
+        "imported-shield",
+        Language.PYTHON,
+        "from asyncio import shield\n" + _SHIELD.replace("asyncio.shield", "shield"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "inside-wait-for",
+        Language.PYTHON,
+        _SHIELD.replace("asyncio.shield(self._save())", "asyncio.wait_for(asyncio.shield(self._save()), 1)"),
+        ExpectedOutcome.MATCH,
+    ),
+    EvaluationCase(
+        "temporal-activity",
+        Language.PYTHON,
+        "from temporalio import activity\n" + _SHIELD,
+        ExpectedOutcome.MATCH,
+    ),
+    *(
+        EvaluationCase(case_id, Language.PYTHON, _SHIELD.replace("self._save()", work, 1))
+        for case_id, work in {
+            "stored-task": "saving",
+            "stored-attribute": "self.saving",
+            "plain-method-returning-its-task": "self._saving()",
+            "ensure-future-of-plain-method": "asyncio.ensure_future(self._saving())",
+            "ensure-future-of-a-name": "asyncio.ensure_future(saving)",
+            "decorated-function": "traced()",
+            "unknown-function": "other_save()",
+            "other-object-method": "client.save()",
+            "gather": "asyncio.gather(save())",
+            "wrap-future": "asyncio.wrap_future(future)",
+            "to-thread": "asyncio.to_thread(work)",
+            "executor": "asyncio.get_running_loop().run_in_executor(None, work)",
+            "custom-task-factory": "hass.async_create_task(save())",
+            "task-group": "group.create_task(save())",
+        }.items()
+    ),
+    EvaluationCase("unproven-shield", Language.PYTHON, _SHIELD.replace("asyncio.shield", "anyio.shield")),
+    EvaluationCase(
+        "suppressed-shield",
+        Language.PYTHON,
+        _SHIELD.replace("self._save())", "self._save())  # sarj-noqa: SARJ574 -- the loop outlives every save"),
+    ),
+    *(
+        EvaluationCase(f"temporal-workflow-{position}", Language.PYTHON, f"{statement}\n{_SHIELD}")
+        for position, statement in enumerate(
+            (
+                "import temporalio",
+                "import temporalio.workflow",
+                "from temporalio import workflow",
+                "from temporalio.workflow import defn",
+            )
+        )
+    ),
+)
+
 
 @pytest.mark.parametrize("case", CASES, ids=tuple(case.case_id for case in CASES))
 def test_labeled_cases(case: EvaluationCase) -> None:
     findings = NoUnobservedTaskException().check(Path("app/tasks.py"), case.source)
     assert len(findings) == (1 if case.expected is ExpectedOutcome.MATCH else 0)
     assert all(finding.severity is Severity.ERROR and not finding.fixes for finding in findings)
+
+
+@pytest.mark.parametrize("case", SHIELD_CASES, ids=tuple(case.case_id for case in SHIELD_CASES))
+def test_shield_cases(case: EvaluationCase) -> None:
+    findings = NoUnobservedTaskException().check(Path("app/calls.py"), case.source)
+    assert [finding.severity for finding in findings] == (
+        [Severity.WARNING] if case.expected is ExpectedOutcome.MATCH else []
+    )
 
 
 def test_reports_the_creating_call() -> None:
