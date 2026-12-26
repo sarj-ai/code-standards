@@ -19,8 +19,6 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Literal, Protocol, Self, TypeGuard, override
 import weakref
 
-from sarj_python_lint.orphans import end_with_parent
-
 from ._meta import __version__ as __version__
 from .libs.adoption import launcher
 from .libs.adoption.doctor import Finding as DoctorFinding, Level as DoctorLevel, diagnose
@@ -1107,7 +1105,6 @@ _KILLED_FIRST: Final = "1000"
 def _send_revision_report(
     sender: Connection, analysis: _RevisionAnalysis, root: Path, blobs: Mapping[str, bytes]
 ) -> None:
-    end_with_parent()
     _offer_memory_first(Path("/proc/self/oom_score_adj"))
     sender.send(_revision_report(analysis, root, blobs))
 

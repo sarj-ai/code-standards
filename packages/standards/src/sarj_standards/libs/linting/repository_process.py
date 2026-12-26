@@ -8,8 +8,6 @@ from pathlib import Path
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- only names the errors of read-only Git queries.
 from typing import Final
 
-from sarj_python_lint.orphans import end_with_parent
-
 from sarj_standards.libs.diagnostics import ToolReport
 
 from .iac_guard_contracts import CONTRACT_PATH, CoreIAC
@@ -45,7 +43,7 @@ def started(root: Path) -> Generator[None]:
 def _running(send: Callable[[Connection, Path], None], root: Path) -> Generator[Callable[[], object]]:
     context = multiprocessing.get_context("spawn")
     receiver, sender = context.Pipe(duplex=False)
-    process = context.Process(target=_send_while_awaited, args=(send, sender, root), daemon=True)
+    process = context.Process(target=send, args=(sender, root), daemon=True)
     process.start()
     sender.close()
 
@@ -103,11 +101,6 @@ def _analyze(root: Path) -> ToolReport | None:
     from .repo_standards import analyze  # ruff: ignore[import-outside-top-level] -- the started process normally loads the repository package instead.
 
     return analyze(root, staged=True)
-
-
-def _send_while_awaited(send: Callable[[Connection, Path], None], sender: Connection, root: Path) -> None:
-    end_with_parent()
-    send(sender, root)
 
 
 def _send_report(sender: Connection, root: Path) -> None:
