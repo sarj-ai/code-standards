@@ -6,6 +6,7 @@ import pytest
 from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.http_exception_detail_is_code import HttpExceptionDetailIsCode
 
@@ -47,6 +48,9 @@ def _check(source: str, path: Path = _PATH) -> list[int]:
         ),
         pytest.param("raise HTTPException(status_code=400, detail='not found.')\n", id="sentence-punctuation"),
         pytest.param("raise HTTPException(status_code=403)\n", id="403-without-detail"),
+        pytest.param("raise HTTPException(403, detail=None, **options)\n", id="explicit-none-despite-unpack"),
+        pytest.param("raise HTTPException(500, Code.BAD if bad else None)\n", id="conditional-missing-code"),
+        pytest.param("raise HTTPException(403, 'Closed by {who}'.format_map(data))\n", id="format-map"),
         pytest.param("raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)\n", id="500-constant"),
         pytest.param("raise HTTPException(500)\n", id="500-positional"),
         pytest.param("raise HTTPException(status_code=403, detail='Forbidden')\n", id="403-sentence"),
@@ -86,6 +90,9 @@ def test_reports(source: str) -> None:
         pytest.param("raise HTTPException(status_code=code)\n", id="unknown-status"),
         pytest.param("raise HTTPException(**kwargs)\n", id="unpacked-keywords"),
         pytest.param("raise HTTPException(403, *rest)\n", id="unpacked-positional"),
+        pytest.param("raise HTTPException(*args, 'Not necessarily detail')\n", id="unknown-position"),
+        pytest.param("raise HTTPException(400, Code.BAD if bad else None)\n", id="optional-code"),
+        pytest.param("raise HTTPException(500, 'gone_{id}'.format_map(data))\n", id="formatted-code"),
         pytest.param("raise HTTPException(status_code=403, **details)\n", id="403-unpacked"),
         pytest.param("raise HTTPException(403)  # sarj-noqa: SARJ692 -- legacy\n", id="suppressed"),
     ],
@@ -156,3 +163,64 @@ def test_service_modules_are_left_to_the_services_rule() -> None:
 
 def test_documented_examples() -> None:
     verify_native_rule(HttpExceptionDetailIsCode, analyze)
+
+
+_CODES = (
+    "from enum import StrEnum as TextCode\n"
+    "class Failure(TextCode):\n"
+    "    CLOSED = 'Ticket closed'\n"
+    "    LOCKED = 'ticket_locked'\n"
+    "def locked():\n"
+    "    raise HTTPException(409, Failure.CLOSED.value)\n"
+)
+
+
+def test_fixed_detail_keeps_the_wire_value_and_converges() -> None:
+    source = (
+        _HEADER
+        + _CODES
+        + "def read():\n"
+        + "    if missing('طلب'): raise HTTPException(409, 'Ticket closed')\n"
+        + "    raise HTTPException(403, detail='Ticket closed')  # client contract\n"
+    )
+    rules = [HttpExceptionDetailIsCode.id]
+    fixed = fix_source(_PATH, source, rule_ids=rules)
+
+    assert fixed == source.replace("'Ticket closed')", "Failure.CLOSED.value)")
+    assert not HttpExceptionDetailIsCode().check(_PATH, fixed)
+    assert fix_source(_PATH, fixed, rule_ids=rules) == fixed
+
+
+def test_unproven_replacements_remain_diagnostics(subtests: pytest.Subtests) -> None:
+    cases = {
+        "unrelated-enum": _CODES.partition("def locked")[0],
+        "unused-member": _CODES.replace("Failure.CLOSED.value", "Failure.LOCKED.value"),
+        "raw-member-escapes": (
+            _CODES
+            + "try:\n    raise HTTPException(403, Failure.CLOSED)\n"
+            + "except HTTPException as error:\n    error.detail._value_ = 'redacted'\n"
+        ),
+        "metaclass": _CODES.replace("TextCode):", "TextCode, metaclass=Meta):"),
+        "decorator": _CODES.replace("class Failure", "@register\nclass Failure"),
+        "alias": _CODES.replace("    LOCKED", "    OTHER = 'Ticket closed'\n    LOCKED"),
+        "custom-new": _CODES.replace("    LOCKED", "    def __new__(cls, v): return v\n    LOCKED"),
+        "ambiguous-code": _CODES + _CODES.replace("Failure", "Refusal"),
+        "rebound": _CODES + "Failure = replacement\n",
+        "mutation": _CODES + "Failure.CLOSED._value_ = 'changed'\n",
+        "member-escaped": _CODES + "alias = Failure.CLOSED\nalias._value_ = 'changed'\n",
+        "enum-escaped": _CODES + "alias = Failure\nalias.CLOSED._value_ = 'changed'\n",
+        "wildcard": _CODES + "from elsewhere import *\n",
+        "shadowed": _CODES + "def read(Failure):\n    ",
+    }
+    for case, declarations in cases.items():
+        with subtests.test(case=case):
+            source = _HEADER + declarations + "raise HTTPException(409, detail='Ticket closed')\n"
+            [issue] = HttpExceptionDetailIsCode().check(_PATH, source)
+            assert not issue.fixes
+
+
+def test_fix_leaves_a_commented_literal_intact() -> None:
+    source = _HEADER + _CODES + "raise HTTPException(409, ('Ticket '  # keep\n    'closed'))\n"
+    [issue] = HttpExceptionDetailIsCode().check(_PATH, source)
+
+    assert not issue.fixes
