@@ -207,7 +207,7 @@ def test_generic_reason_stays_the_blocking_finding() -> None:
             "during Standards adoption",
         ),
         (
-            "# sarj-noqa: SARJ556 -- Retain atomic profile creation during nominal-ID adoption.",
+            "# sarj-noqa: SARJ556 -- Keep both writes in one call during nominal-ID adoption.",
             "during nominal-ID adoption",
         ),
         (
@@ -269,7 +269,7 @@ def test_reason_that_refers_to_a_past_edit_is_a_warning(comment: str, phrase: st
     [
         "Replay committed migrations in their existing order",
         "This field spelling matches the existing JSON wire contract of the provider.",
-        "Preserve the existing event-logger is_mock boolean parameter and caller compatibility.",
+        "Callers in other packages pass this existing boolean by position.",
         "scripts/dev developer tooling locates the user cache directory",
         "pandas 2 upgrade needs the old index type",
         "remove after the pydantic 3 migration, #123",
