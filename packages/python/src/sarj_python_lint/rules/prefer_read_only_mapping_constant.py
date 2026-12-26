@@ -25,7 +25,8 @@ from sarj_python_lint.rules._constant_annotation import (
     has_annotation_introspection,
     has_future_annotations,
 )
-from sarj_python_lint.rules._constant_reads import exported_names, is_read
+from sarj_python_lint.rules._constant_reads import exported_names, unread_names
+from sarj_python_lint.rules._constant_uses import ConstantUses
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 
 
@@ -140,9 +141,9 @@ class PreferReadOnlyMappingConstant(ProjectRule):
                 "(`collections.abc.Mapping` or `typing.Mapping`) is already imported and unshadowed at module scope "
                 "(at runtime before the declaration, or under `if TYPE_CHECKING:` with "
                 "`from __future__ import annotations`), or when the module neither binds nor reads the name and has an "
-                "import at its top, so that a runtime import from `collections.abc` can be added. Module-level `Final` fixes apply only to private non-exported "
-                "`_NAME` constants; `ClassVar` fixes require an unsubclassed `@final` or private class with no bases "
-                "other than `object`. A private bare `Final = {...}` gets `Mapping[K, V]` when literals and enum members "
+                "import at its top, so that a runtime import from `collections.abc` can be added. Module-level `Final` fixes apply to non-exported constants: a private `_NAME`, or a public name when one Git "
+                "search of the repository shows that every other file only reads it; `ClassVar` fixes require an unsubclassed `@final` or private class with no bases "
+                "other than `object`. A bare `Final = {...}` gets `Mapping[K, V]` when literals and enum members "
                 "of the same file prove K and V; tuples and fixed tokens that need a `Literal`, single-use `Dict`/`typing` imports that would "
                 "become unused, comments inside the replaced head span, wildcard or dynamic namespaces, and modules "
                 "inspecting `__annotations__` or `get_type_hints` remain manual."
@@ -192,7 +193,7 @@ class PreferReadOnlyMappingConstant(ProjectRule):
         project = self.project_indexes
         if project is None:
             written = _non_read_names([tree], local)
-            declared = [constant for constant in declared if constant.name.startswith("_")]
+            declared = _settled_elsewhere([item for item in declared if item.name not in written], context)
         else:
             written = self._project_written(context, project) | _non_read_names([tree], local)
         reported = [
@@ -203,9 +204,12 @@ class PreferReadOnlyMappingConstant(ProjectRule):
         if not reported:
             return []
         subclassed = _subclassed_names([tree])
+        proven = project is None
         if project is not None:
             subclassed |= self._project_subclassed(context, project)
-        fixes_by_node = _build_fixes(reported, tree, context, subclassed) | _inferred_fixes(reported, tree, context)
+        fixes_by_node = _build_fixes(reported, tree, context, subclassed, public=proven) | _inferred_fixes(
+            reported, tree, context, public=proven
+        )
         return [self._diagnostic(context, constant, fixes_by_node.get(id(constant.node), ())) for constant in reported]
 
     def _diagnostic(self, context: PythonFileContext, constant: _Constant, fixes: tuple[Fix, ...] = ()) -> Diagnostic:
@@ -258,6 +262,16 @@ class PreferReadOnlyMappingConstant(ProjectRule):
             ]
             self._subclassed[root] = _subclassed_names(trees)
         return self._subclassed[root]
+
+
+def _settled_elsewhere(constants: Sequence[_Constant], context: PythonFileContext) -> list[_Constant]:
+    candidates = [item for item in constants if item.name.startswith("_") or item.owner is None]
+    uses = ConstantUses(context, [constant.name for constant in candidates])
+    return [
+        constant
+        for constant in candidates
+        if (not uses.may_be_written(constant.name) if constant.name.startswith("_") else uses.only_read(constant.name))
+    ]
 
 
 def _unit_constants(unit: SourceUnit) -> frozenset[str]:
@@ -362,27 +376,8 @@ def _non_read_names(trees: Iterable[ast.Module], candidates: frozenset[str]) -> 
         index = share_module(tree).index
         bare = _bare_names(tree, index, candidates)
         for node in index.query((ast.Name, ast.Attribute, ast.Global, ast.Nonlocal, ast.ImportFrom)):
-            written.update(_unread_names(node, index, bare, candidates))
+            written.update(unread_names(node, index.parents, bare, candidates))
     return frozenset(written)
-
-
-def _unread_names(node: ast.AST, index: NodeIndex, bare: frozenset[str], candidates: frozenset[str]) -> frozenset[str]:
-    match node:
-        case ast.Name(id=name, ctx=ast.Load()) if name in bare:
-            unread = not is_read(node, index.parents)
-        case ast.Attribute(attr=name, ctx=ast.Load()) if name in candidates:
-            unread = not is_read(node, index.parents)
-        case ast.Name(id=name, ctx=ast.Store() | ast.Del()) if name in bare:
-            unread = not _declaration(node, index.parents)
-        case ast.Attribute(attr=name, ctx=ast.Store() | ast.Del()) if name in candidates:
-            unread = True
-        case ast.Global(names=names) | ast.Nonlocal(names=names):
-            return candidates.intersection(names)
-        case ast.ImportFrom(names=aliases):
-            return candidates.intersection(alias.name for alias in aliases if alias.asname not in {None, alias.name})
-        case _:
-            return frozenset()
-    return frozenset({name}) if unread else frozenset()
 
 
 def _bare_names(tree: ast.Module, index: NodeIndex, candidates: frozenset[str]) -> frozenset[str]:
@@ -394,16 +389,6 @@ def _bare_names(tree: ast.Module, index: NodeIndex, candidates: frozenset[str]) 
                 candidates if any(alias.name == "*" for alias in node.names) else (alias.name for alias in node.names)
             )
     return candidates.intersection(visible)
-
-
-def _declaration(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
-    match parents.get(node):
-        case ast.AnnAssign(target=target) as statement if target is node:
-            return isinstance(parents.get(statement), ast.Module | ast.ClassDef)
-        case ast.Assign(targets=targets) as statement if any(target is node for target in targets):
-            return isinstance(parents.get(statement), ast.ClassDef)
-        case _:
-            return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -434,12 +419,13 @@ class _FixEnvironment:
     exported_names: frozenset[str]
     subclassed: frozenset[str]
     comment_positions: tuple[_CommentPosition, ...]
+    public: bool
 
 
 def _inferred_fixes(
-    reported: Sequence[_Constant], tree: ast.Module, context: PythonFileContext
+    reported: Sequence[_Constant], tree: ast.Module, context: PythonFileContext, *, public: bool
 ) -> dict[int, tuple[Fix, ...]]:
-    inferred = [constant for constant in reported if constant.inferred and _is_private_name(constant.name)]
+    inferred = [item for item in reported if item.inferred and _is_movable_name(item.name, public=public)]
     if not inferred:
         return {}
     exported = exported_names(tree)
@@ -456,6 +442,8 @@ def _build_fixes(
     tree: ast.Module,
     context: PythonFileContext,
     subclassed: frozenset[str],
+    *,
+    public: bool,
 ) -> dict[int, tuple[Fix, ...]]:
     if context.has_wildcard_import or context.dynamic_namespace or has_annotation_introspection(context):
         return {}
@@ -470,6 +458,7 @@ def _build_fixes(
         exported_names=exported_names(tree),
         subclassed=subclassed,
         comment_positions=comments,
+        public=public,
     )
     candidates = [candidate for constant in reported if (candidate := _dict_head_candidate(constant, env)) is not None]
     if not candidates:
@@ -565,7 +554,7 @@ def _dict_head_candidate(constant: _Constant, env: _FixEnvironment) -> _FixCandi
     if constant.inferred or not _mapping_available_at(constant.node.lineno, env):
         return None
     if constant.owner is None:
-        if not _is_private_name(constant.name) or constant.name in env.exported_names:
+        if not _is_movable_name(constant.name, public=env.public) or constant.name in env.exported_names:
             return None
     elif not _safe_classvar_owner(constant.owner, env):
         return None
@@ -638,6 +627,10 @@ def _inner_dict_head(annotation: ast.expr) -> ast.expr | None:
             return head
         case _:
             return None
+
+
+def _is_movable_name(name: str, *, public: bool) -> bool:
+    return _is_private_name(name) or (public and not name.startswith("_"))
 
 
 def _is_private_name(name: str) -> bool:

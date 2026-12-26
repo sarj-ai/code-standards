@@ -10,7 +10,7 @@ if TYPE_CHECKING:
 
 _READ_METHODS: Final = frozenset({"get", "items", "keys", "values", "__getitem__", "__contains__"})
 _VIEW_METHODS: Final = frozenset({"items", "keys", "values"})
-_READING_CALLS: Final = frozenset(
+READING_CALLS: Final = frozenset(
     {
         "all",
         "any",
@@ -34,6 +34,37 @@ _READING_CALLS: Final = frozenset(
 )
 
 
+def unread_names(
+    node: ast.AST, parents: Mapping[ast.AST, ast.AST], bare: frozenset[str], candidates: frozenset[str]
+) -> frozenset[str]:
+    match node:
+        case ast.Name(id=name, ctx=ast.Load()) if name in bare:
+            unread = not is_read(node, parents)
+        case ast.Attribute(attr=name, ctx=ast.Load()) if name in candidates:
+            unread = not is_read(node, parents)
+        case ast.Name(id=name, ctx=ast.Store() | ast.Del()) if name in bare:
+            unread = not _declaration(node, parents)
+        case ast.Attribute(attr=name, ctx=ast.Store() | ast.Del()) if name in candidates:
+            unread = True
+        case ast.Global(names=names) | ast.Nonlocal(names=names):
+            return candidates.intersection(names)
+        case ast.ImportFrom(names=aliases):
+            return candidates.intersection(alias.name for alias in aliases if alias.asname not in {None, alias.name})
+        case _:
+            return frozenset()
+    return frozenset({name}) if unread else frozenset()
+
+
+def _declaration(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    match parents.get(node):
+        case ast.AnnAssign(target=target) as statement if target is node:
+            return isinstance(parents.get(statement), ast.Module | ast.ClassDef)
+        case ast.Assign(targets=targets) as statement if any(target is node for target in targets):
+            return isinstance(parents.get(statement), ast.ClassDef)
+        case _:
+            return False
+
+
 def is_read(node: ast.expr, parents: Mapping[ast.AST, ast.AST], *, aliased: bool = False) -> bool:
     parent = parents.get(node)
     match parent:
@@ -53,7 +84,7 @@ def is_read(node: ast.expr, parents: Mapping[ast.AST, ast.AST], *, aliased: bool
             return any(item is node for item in comparators) and all(isinstance(op, ast.In | ast.NotIn) for op in ops)
         case ast.For(iter=iterable) | ast.AsyncFor(iter=iterable) | ast.comprehension(iter=iterable):
             return iterable is node
-        case ast.Call(func=ast.Name(id=function), args=args) if function in _READING_CALLS:
+        case ast.Call(func=ast.Name(id=function), args=args) if function in READING_CALLS:
             return any(argument is node for argument in args)
         case ast.Call(func=ast.Attribute(value=ast.Constant(value=str()), attr="join"), args=[argument]):
             return argument is node
