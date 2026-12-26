@@ -48149,6 +48149,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:workflow-artifact-retention": {
+      "sourceSha256": "737836298d79b40117d34649000d2246d43cb983ca47898f123eb7d7f4b35608",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - uses: actions/upload-artifact@v4\n        with:\n          name: build-dist\n          path: dist/\n          retention-days: 7\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "bounded-artifact",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "An explicit retention-days input bounds the artifact lifetime"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": ".github/workflows/ci.yml",
+              "source": "on: push\njobs:\n  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: 15\n    steps:\n      - uses: actions/upload-artifact@v4\n        with:\n          name: build-dist\n          path: dist/\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": ".github/workflows/ci.yml",
+          "id": "unbounded-artifact",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An upload step without retention-days keeps artifacts for the 90-day repository default"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:workflow-embedded-program": {
       "sourceSha256": "d2dddc78b78d647338a77698aa9106378fe86e7328f8863c2d02c0fe734c6346",
       "examples": [

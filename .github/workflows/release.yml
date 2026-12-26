@@ -198,6 +198,7 @@ jobs:
           name: npm-typescript
           path: ${{ runner.temp }}/npm-artifacts/package.tgz
           if-no-files-found: error
+          retention-days: 7
 
   publish-typescript:
     needs: [build-typescript, release-safety]
@@ -295,6 +296,7 @@ jobs:
             packages/bootstrap/dist/*.tar.gz
             packages/bootstrap/dist/SHA256SUMS
           if-no-files-found: error
+          retention-days: 7
 
   publish-bootstrap:
     needs: [build-bootstrap, release-safety]
@@ -393,6 +395,7 @@ jobs:
             packages/contracts/dist/*.tar.gz
             packages/contracts/dist/SHA256SUMS
           if-no-files-found: error
+          retention-days: 7
 
   publish-contracts:
     needs: [build-contracts, release-safety]
@@ -496,6 +499,7 @@ jobs:
             packages/python/dist/*.tar.gz
             packages/python/dist/SHA256SUMS
           if-no-files-found: error
+          retention-days: 7
 
   publish-python:
     needs: [build-python, release-safety]
@@ -597,6 +601,7 @@ jobs:
             packages/sql/dist/*.tar.gz
             packages/sql/dist/SHA256SUMS
           if-no-files-found: error
+          retention-days: 7
 
   publish-sql:
     needs: [build-sql, release-safety]
@@ -703,6 +708,7 @@ jobs:
             packages/iac/dist/*.tar.gz
             packages/iac/dist/SHA256SUMS
           if-no-files-found: error
+          retention-days: 7
 
   publish-iac:
     needs: [build-iac, release-safety]
@@ -897,6 +903,7 @@ jobs:
             packages/standards/dist/*.tar.gz
             packages/standards/dist/SHA256SUMS
           if-no-files-found: error
+          retention-days: 7
 
   # The pinned plugin must be the published one: CI builds it from the tree, which may
   # already hold rules that no published plugin has. Runs package code, so no credentials.
@@ -1071,6 +1078,7 @@ jobs:
           name: npm-tsconfig
           path: ${{ runner.temp }}/npm-artifacts/package.tgz
           if-no-files-found: error
+          retention-days: 7
 
   publish-tsconfig:
     needs: [build-tsconfig, release-safety]

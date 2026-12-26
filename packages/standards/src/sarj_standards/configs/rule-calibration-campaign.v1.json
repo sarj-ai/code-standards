@@ -4441,6 +4441,14 @@
       "outcome": "Keep SARJ321 at warning for test files outside configured testpaths. Explicit CI path arguments stay out of scope."
     },
     {
+      "task": "rule-audit/text/workflow-artifact-retention",
+      "family": "text",
+      "ruleId": "workflow-artifact-retention",
+      "state": "pending",
+      "evidence": "Scanned 109 workflow and composite-action files across three consumer repositories and this repository (72 actions/upload-artifact steps: 60 already set retention-days, 12 omitted it: 8 publish-artifact handoffs in this repository and 4 uploads in one consumer), plus six additional adopters (16 upload-artifact steps, 0 missing retention-days). All 12 findings were inspected and confirmed true; none rely on 90-day default retention. Fixing the 8 steps in this repository clears all findings here.",
+      "outcome": "Ship SARJ336 at WARNING without autofix because the appropriate retention window depends on whether an artifact is a same-run handoff, debug log, or release receipt. Promote to error after the remaining consumer findings are cleared."
+    },
+    {
       "task": "rule-audit/text/workflow-embedded-program",
       "family": "text",
       "ruleId": "workflow-embedded-program",
