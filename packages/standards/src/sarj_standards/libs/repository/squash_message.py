@@ -21,7 +21,7 @@ def _score(labels: str) -> str:
 _CODE_OR_NOISE = re.compile(
     r"(?P<fence>^ {0,3}(?P<mark>`{3,}|~{3,})(?P<language>[^\n`]*)\n.*?(?:^ {0,3}(?P=mark)[`~]*[ \t]*$|\Z))"
     r"|(?P<inline>`[^`\n]+`)|<!--(?:(?!<!--|-->).)*-->"
-    rf"|^{_score('merge risk')}(?:\n+{_score('alignment|impact|verification|rollback cost|error detection')})*(?=\n\n|\Z)",
+    rf"|^{_score('merge risk')}(?:\n+{_score('alignment|impact|verification|rollback cost|error detection')})*(?=\n\n|\n?\Z)",
     re.MULTILINE | re.DOTALL,
 )
 _BOT_FOOTER = re.compile(r"^<!-- codesmith:footer -->.*?(?:^<!-- /codesmith:footer -->|\Z)", re.MULTILINE | re.DOTALL)

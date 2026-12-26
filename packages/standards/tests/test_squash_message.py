@@ -94,6 +94,7 @@ Test evidence:
 )
 def test_a_card_of_one_word_ratings_is_dropped(card: str) -> None:
     assert _message(f"Reason.\n\n{card}\n\n## Test evidence\nRan it.") == "Reason.\n\nTest evidence:\nRan it.\n"
+    assert _message(f"Reason.\n\n{card}\n") == "Reason.\n"
 
 
 def test_each_trailer_appears_once_after_the_text() -> None:
