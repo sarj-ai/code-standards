@@ -460,6 +460,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "repeated-test-composition": RulePrefilter("test"),
         "replay-contract-insert-requires-duplicate-policy": RulePrefilter(None, ((True, ("insert",)),)),
         "require-bounded-while-loop": RulePrefilter("prod", ((False, ("while",)),)),
+        "require-clickhouse-final-prewhere": RulePrefilter("prod", ((True, ("final",)), (True, ("where",)))),
         "require-constrained-api-integer": RulePrefilter("prod", ((False, ("def", "async")),)),
         "require-exp-on-jwt-decode": RulePrefilter("prod", ((False, ("jwt",)),)),
         "require-explicit-frozen-settings-model": RulePrefilter("prod"),

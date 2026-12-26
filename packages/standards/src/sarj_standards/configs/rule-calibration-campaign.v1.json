@@ -3700,6 +3700,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/require-clickhouse-final-prewhere",
+      "family": "python",
+      "ruleId": "require-clickhouse-final-prewhere",
+      "state": "pending",
+      "evidence": "Run across three consumer Python repositories (7,061 files) and code-standards (2,113 files): 5 findings (5, 0, 0 and 0), all inspected and confirmed true positives on filtered ClickHouse FINAL queries omitting optimize_move_to_prewhere_if_final. Six existing FINAL queries with SQL SETTINGS or Python settings dicts (including explicit opt-out = 0), unexecuted subquery fragments, and non-ClickHouse modules stayed silent. On ClickHouse 26.8.48.11 (default optimize_move_to_prewhere_if_final = false), enabling = 1 moved only sorting-key predicates to PREWHERE, preserved exact deduplication across unmerged updated and deleted parts (identical 231-row hash), reduced bytes read from 887.04 MB to 435.41 MB (-50.9%), and lowered median query duration from 139 ms to 51 ms across three warm runs with use_query_cache = 0.",
+      "outcome": "Introduce at WARNING without autofix so authors can enable optimize_move_to_prewhere_if_final = 1 or opt out with 0 explicitly. Evaluate promotion after consumer rollout."
+    },
+    {
       "task": "rule-audit/python/require-constrained-api-integer",
       "family": "python",
       "ruleId": "require-constrained-api-integer",

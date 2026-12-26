@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("require-clickhouse-final-prewhere"),
+        module="sarj_python_lint.rules.require_clickhouse_final_prewhere",
+        class_name="RequireClickhouseFinalPrewhere",
+        code="SARJ823",
+        description="Set optimize_move_to_prewhere_if_final on filtered ClickHouse FINAL queries.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-redundant-hypothesis-fixture-suppression"),
         module="sarj_python_lint.rules.no_redundant_hypothesis_fixture_suppression",
         class_name="NoRedundantHypothesisFixtureSuppression",
