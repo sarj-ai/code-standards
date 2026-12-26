@@ -21,7 +21,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._abc_import_edit import missing_abc_import
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._class_uses import method_is_only_called
+from sarj_python_lint.rules._class_uses import ClassUses
 from sarj_python_lint.rules._namespace_access import names_can_be_rebound
 from sarj_python_lint.rules._nullable_outcome import nullable_annotation
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -1024,6 +1024,7 @@ class _AutofixPlanner:
         self._comments: tuple[tokenize.TokenInfo, ...] | None = None
         self._lines: tuple[str, ...] | None = None
         self._lazy = False
+        self._uses = ClassUses(context)
 
     def fixes(self) -> Mapping[_FindingTarget, tuple[Fix, ...]]:
         tree = self._tree
@@ -1044,7 +1045,7 @@ class _AutofixPlanner:
             _EligibleFix(target, head_import, import_edits)
             for target in self._targets
             if (import_edits := self._import_edits(target, tree, has_future=has_future)) is not None
-            if (head_import := self._eligible_head_import(target, tree, local_bases, provenance)) is not None
+            if (head_import := self._eligible_head_import(target, local_bases, provenance)) is not None
         ]
         eligible = self._consistent(eligible, provenance)
         if not eligible:
@@ -1078,7 +1079,6 @@ class _AutofixPlanner:
     def _eligible_head_import(
         self,
         target: _FindingTarget,
-        tree: ast.Module,
         local_bases: frozenset[str],
         provenance: ResourceProvenance,
     ) -> _HeadImport | None:
@@ -1088,7 +1088,7 @@ class _AutofixPlanner:
             or head.end_col_offset is None
             or self._has_head_comment(head)
             or _rejected_by_the_type_checker(target)
-            or not _allows_autofix_owner(target.function, self._context, self._names, tree, local_bases)
+            or not _allows_autofix_owner(target.function, self._context, self._names, local_bases, self._uses)
         ):
             return None
         return _head_import_binding(head, self._context, self._names, provenance)
@@ -1191,11 +1191,11 @@ def _allows_autofix_owner(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     context: PythonFileContext,
     names: RuntimeNames,
-    tree: ast.Module,
     local_bases: frozenset[str],
+    uses: ClassUses,
 ) -> bool:
     owner = context.parents.get(function)
-    if owner is tree or isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef):
+    if owner is context.tree or isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef):
         return _only_called(function.name, context)
     if (
         not isinstance(owner, ast.ClassDef)
@@ -1215,12 +1215,12 @@ def _allows_autofix_owner(
     project = context.session.project
     if _is_private_name(owner.name):
         return project is None or (
-            context.parents.get(owner) is tree and _project_class_not_subclassed(context, project, owner.name)
+            context.parents.get(owner) is context.tree and _project_class_not_subclassed(context, project, owner.name)
         )
-    if context.parents.get(owner) is not tree:
+    if context.parents.get(owner) is not context.tree:
         return False
     if project is None:
-        return method_is_only_called(context, owner, function.name)
+        return uses.only_calls(owner, function.name)
     return _project_class_not_subclassed(context, project, owner.name)
 
 

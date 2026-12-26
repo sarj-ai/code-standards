@@ -1,5 +1,5 @@
 import ast
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Final, final
 
 from sarj_python_lint._repository_words import files_with_any_word
 from sarj_python_lint._source import read_python_source
@@ -7,6 +7,7 @@ from sarj_python_lint.rules._ast_index import nodes, walk as walk_ast
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -16,21 +17,29 @@ _PYTHON_SUFFIXES: Final = frozenset({".py", ".pyi"})
 _CLASS_CHECKS: Final = frozenset({"isinstance", "issubclass", "cast"})
 
 
-def method_is_only_called(context: PythonFileContext, owner: ast.ClassDef, method: str) -> bool:
-    if context.tree is None or _opens(context.tree, owner.name, method):
-        return False
-    files = files_with_any_word(context.path, (owner.name,))
-    return files is not None and not any(
-        _file_opens(path, owner.name, method) for path in files if path.suffix in _PYTHON_SUFFIXES
-    )
+@final
+class ClassUses:
+    def __init__(self, context: PythonFileContext) -> None:
+        self._context = context
+        self._trees: dict[str, Sequence[ast.Module] | None] = {}
+
+    def only_calls(self, owner: ast.ClassDef, method: str) -> bool:
+        tree = self._context.tree
+        if tree is None or _opens(tree, owner.name, method):
+            return False
+        if owner.name not in self._trees:
+            self._trees[owner.name] = _trees_naming(owner.name, self._context.path)
+        trees = self._trees[owner.name]
+        return trees is not None and not any(_opens(other, owner.name, method) for other in trees)
 
 
-def _file_opens(path: Path, owner: str, method: str) -> bool:
+def _trees_naming(owner: str, path: Path) -> Sequence[ast.Module] | None:
+    if (files := files_with_any_word(path, (owner,))) is None:
+        return None
     try:
-        tree = ast.parse(read_python_source(path))
+        return [ast.parse(read_python_source(file)) for file in files if file.suffix in _PYTHON_SUFFIXES]
     except OSError, SyntaxError, ValueError, RecursionError:
-        return True
-    return _opens(tree, owner, method)
+        return None
 
 
 def _opens(tree: ast.Module, owner: str, method: str) -> bool:
