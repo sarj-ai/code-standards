@@ -75,7 +75,30 @@ def _manifest_lacks_deadline(block: Block, local_values: Mapping[str, str]) -> b
     members: dict[str, tuple[str, ...]] | None = manifest
     for key in path:
         members = _members(members.get(key, ()), local_values) if members is not None else None
-    return members is not None and members.get("activeDeadlineSeconds", ("null",)) == ("null",)
+    if members is None:
+        return False
+    if "activeDeadlineSeconds" in members:
+        return members["activeDeadlineSeconds"] == ("null",)
+    return not any(key.startswith('"') or _contains_assignment(value) for key, value in members.items())
+
+
+def _contains_assignment(value: tuple[str, ...]) -> bool:
+    depth = pending = 0
+    for token in value:
+        match token:
+            case "(" | "[" | "{":
+                depth += 1
+            case ")" | "]" | "}":
+                depth -= 1
+            case "?" if depth == 0:
+                pending += 1
+            case ":" if depth == 0 and pending:
+                pending -= 1
+            case "=" | ":" if depth == 0:
+                return True
+            case _:
+                pass
+    return False
 
 
 def _members(value: tuple[str, ...], local_values: Mapping[str, str]) -> dict[str, tuple[str, ...]] | None:
@@ -88,7 +111,7 @@ class RequireKubernetesJobDeadline(Rule):
     id = "require-kubernetes-job-deadline"
     code = "SARJ281"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="A Kubernetes Job or CronJob sets the time after which its run is stopped.",
         rationale=(
             "Kubernetes sets no time limit on a Job of its own. A run whose pod cannot be scheduled, or whose command "
@@ -115,6 +138,7 @@ class RequireKubernetesJobDeadline(Rule):
                 "manifest and the objects down to the Job's `spec` object literals or locals of the same file. "
                 "Anything else, such as a `merge()` call or a `yamldecode()` manifest, is accepted unread."
             ),
+            "A computed Job spec key may supply the deadline. Only a known omission or literal null is reported.",
             "A resource without a Job `spec`, or with one from a `dynamic` block, is accepted.",
             "Helm charts, YAML files and Terraform JSON files are not read.",
         ),
@@ -175,7 +199,6 @@ class RequireKubernetesJobDeadline(Rule):
                 f"{'.'.join(block.labels)} has no deadline, so a run that hangs never fails; set "
                 "active_deadline_seconds (activeDeadlineSeconds in a manifest) in the Job's spec, well above its "
                 "longest normal run",
-                severity=DefaultLevel.WARNING,
             )
             for block in top
             if block.type == "resource" and block.labels[:1] and _lacks_deadline(block, local_values)
