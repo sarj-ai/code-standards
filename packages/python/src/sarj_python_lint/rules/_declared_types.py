@@ -105,9 +105,6 @@ _KEEPING_DECORATORS: Final = frozenset(
 _PLAIN_BASES: Final = frozenset(
     {
         "abc.ABC",
-        "enum.Enum",
-        "enum.IntEnum",
-        "enum.StrEnum",
         "pydantic.BaseModel",
         "pydantic_settings.BaseSettings",
         "typing.NamedTuple",
@@ -117,6 +114,8 @@ _PLAIN_BASES: Final = frozenset(
     }
 )
 _FINAL: Final = frozenset({"typing.final", "typing_extensions.final"})
+_NONE_MEMBERS: Final = frozenset(dir(None))
+_PROTOCOLS: Final = frozenset({"typing.Protocol", "typing_extensions.Protocol"})
 _SELF: Final = frozenset({"Self"})
 _PROPERTIES: Final = frozenset({"cached_property", "property"})
 
@@ -447,7 +446,9 @@ class DeclaredTypes:
                 return None
 
     def _is_final(self, site: ClassSite) -> bool:
-        return any(self._origin(item, site.context) in _FINAL for item in site.node.decorator_list)
+        return not site.node.bases and any(
+            self._origin(item, site.context) in _FINAL for item in site.node.decorator_list
+        )
 
     def _call(self, node: ast.Call, context: PythonFileContext) -> KnownType | None:
         match node.func, self._callee(node.func, context):
@@ -621,7 +622,11 @@ class DeclaredTypes:
     def _class(self, node: ast.ClassDef, context: PythonFileContext) -> KnownType | None:
         if node.type_params or any(isinstance(base, ast.Subscript) for base in node.bases):
             return None
-        head = f"{context.path.absolute()}:{node.lineno}:{node.name}"
+        members = context.binding_inventory.bindings.get(node, {})
+        fits_none = any(self._origin(base, context) in _PROTOCOLS for base in node.bases) and (
+            len(node.bases) > 1 or all(name in _NONE_MEMBERS for name in members)
+        )
+        head = f"{_UNREAD if fits_none else ''}{context.path.absolute()}:{node.lineno}:{node.name}"
         self._classes[head] = ClassSite(context, node)
         return KnownType(head)
 
@@ -629,7 +634,7 @@ class DeclaredTypes:
         return (
             hops <= _MAX_HOPS
             and not node.keywords
-            and _returns_itself(node, _SELF if hops else _SELF | {node.name})
+            and _returns_itself(node, _SELF if hops else _SELF | {node.name}, context)
             and all(self._keeps_the_class(item, context) for item in node.decorator_list)
             and all(self._base_builds_itself(base, context, hops) for base in node.bases)
         )
@@ -769,13 +774,14 @@ def _is_proxy(found: _Name) -> bool:
             return False
 
 
-def _returns_itself(node: ast.ClassDef, names: frozenset[str]) -> bool:
-    return not any(
-        isinstance(item, ast.FunctionDef)
-        and item.name == "__new__"
-        and (item.returns is None or unqualified_name(item.returns) not in names)
-        for item in node.body
-    )
+def _returns_itself(node: ast.ClassDef, names: frozenset[str], context: PythonFileContext) -> bool:
+    match context.binding_inventory.bindings.get(node, {}).get("__new__", ()):
+        case []:
+            return True
+        case [ast.FunctionDef(decorator_list=[], returns=ast.expr() as returns) as method]:
+            return method in node.body and unqualified_name(returns) in names
+        case _:
+            return False
 
 
 def _is_descriptor(site: ClassSite) -> bool:

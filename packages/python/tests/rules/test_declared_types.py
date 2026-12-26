@@ -1,5 +1,6 @@
 import ast
 from collections.abc import Mapping, Sequence
+import json
 from pathlib import Path
 import subprocess
 
@@ -219,6 +220,18 @@ _KEPT_LOOKUPS: Mapping[str, str] = {
     "nested f-string that prints its text": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        return f'{str(f\"{d[k]}\")=}'\n    return 0\n",
     "local names listed": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        print(d[k])\n        return sorted(locals())\n    return 0\n",
     "entry narrowed before": "def f(d: dict[str, int | str]) -> object:\n    d['a'] = 1\n    if 'a' in d:\n        return d['a']\n    return 0\n",
+    "live view after a call": "from types import MappingProxyType\n\n_rows = {'a': 1}\nROWS = MappingProxyType(_rows)\n\n\ndef f(k: str) -> int:\n    if k in ROWS:\n        reset()\n        return ROWS[k]\n    return 0\n",
+    "append to an audit log": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        log.append(k)\n        return d[k]\n    return 0\n",
+    "bare decorator": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        @register\n        def h() -> None: ...\n        \n        return d[k]\n    return 0\n",
+    "class creation": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        class P(Base): ...\n        \n        return d[k]\n    return 0\n",
+    "import in the branch": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        import plugin\n        \n        return d[k]\n    return 0\n",
+    "generator unpacked": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        first, *rest = rows\n        return d[k]\n    return 0\n",
+    "generator in a list": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        use = [*rows]\n        return d[k]\n    return 0\n",
+    "search in a generator": "def f(d: dict[str, int], k: str) -> object:\n    if k in d:\n        found = 5 in rows\n        return d[k]\n    return 0\n",
+    "protocol that None fits": "from typing import Protocol\n\n\nclass V(Protocol):\n    def __str__(self) -> str: ...\n\n\ndef f(d: dict[str, V], k: str) -> object:\n    if k in d:\n        return d[k]\n    return 0\n",
+    "attribute the base can replace": "from typing import final\n\n\n@final\nclass A(Base):\n    def __init__(self) -> None:\n        self.t = {'a': 1}\n\n    def f(self, k: str) -> object:\n        if k in self.t:\n            return self.t[k]\n        return 0\n",
+    "type tested twice": "def f(d: dict[str, int | str], k: str) -> str:\n    if k in d:\n        if isinstance(d[k], int):\n            return 'n'\n        elif isinstance(d[k], str):\n            return 's'\n    return ''\n",
+    "conditional constructor": "class P:\n    if NEW:\n\n        def __new__(cls) -> P | None: ...\n\n\ndef f(k: str) -> object:\n    d = {'a': P()}\n    if k in d:\n        return d[k]\n    return 0\n",
 }
 
 
@@ -234,6 +247,20 @@ def test_keeps_a_lookup_that_get_could_change(subtests: pytest.Subtests) -> None
     for case, source in _KEPT_LOOKUPS.items():
         with subtests.test(case=case):
             assert fix_source(Path("app/read.py"), _HEAD + source, rule_ids=[_LOOKUP]) == _HEAD + source
+
+
+@pytest.mark.parametrize(("end", "fixable"), [(20, False), (19, True)])
+def test_keeps_the_columns_of_an_accepted_type_error(tmp_path: Path, end: int, *, fixable: bool) -> None:
+    source = "def f(d: dict[str, int], k: str) -> int:\n    if k in d:\n        x = [d[k]]\n        return x[0]\n    return 0\n"
+    path = tmp_path / "read.py"
+    path.write_text(source, encoding="utf-8")
+    (tmp_path / ".git").mkdir()
+    error = {"code": "reportAny", "range": {"startColumn": 12, "endColumn": end - 2, "lineCount": 1}}
+    (tmp_path / ".basedpyright").mkdir()
+    (tmp_path / ".basedpyright/baseline.json").write_text(json.dumps({"files": {"./read.py": [error]}}))
+    assert (fix_source(path, source, rule_ids=[_LOOKUP]) != source) is fixable
+    (tmp_path / ".basedpyright/baseline.json").write_text('"./read.py" <<<<<<<')
+    assert fix_source(path, source, rule_ids=[_LOOKUP]) != source
 
 
 def _checkout(root: Path, files: Mapping[str, str]) -> None:

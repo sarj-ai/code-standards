@@ -33,8 +33,25 @@ _HARMLESS_CALLS: Final = frozenset(
 _ITERATING_CALLS: Final = frozenset(
     {"dict", "enumerate", "frozenset", "list", "max", "min", "reversed", "set", "sorted", "sum", "tuple", "zip"}
 )
+_LOG_LEVELS: Final = frozenset({"critical", "debug", "error", "exception", "info", "warning"})
 _COMPARING_CALLS: Final = frozenset({"max", "min"})
-_PASSIVE: Final = MAPPINGS | {"Sequence", "bytes", "deque", "frozenset", "list", "range", "set", "str", "tuple"}
+_PASSIVE: Final = MAPPINGS | {
+    "AbstractSet",
+    "Literal",
+    "Sequence",
+    "Set",
+    "bool",
+    "bytes",
+    "deque",
+    "float",
+    "frozenset",
+    "int",
+    "list",
+    "range",
+    "set",
+    "str",
+    "tuple",
+}
 
 
 class _Step(NamedTuple):
@@ -79,8 +96,22 @@ class EvaluationOrder:
         match node:
             case ast.Call(func=ast.Name(id=name)) if self._context.imports.builtin_is_unshadowed(name):
                 return name not in _HARMLESS_CALLS and not self._is_passive_call(node)
-            case ast.Call(func=ast.Attribute(value=ast.Name(id="logger" | "log" | "_logger"))):
-                return False
+            case ast.Call(func=ast.Attribute(value=ast.Name(id="logger" | "log" | "_logger"), attr=method)):
+                return method not in _LOG_LEVELS
+            case ast.Assign(targets=targets, value=value) if any(
+                isinstance(target, ast.Tuple | ast.List) for target in targets
+            ):
+                return not self._is_passive(value)
+            case ast.AugAssign(target=ast.Name(), op=ast.Add(), value=value):
+                return not self._is_passive(value)
+            case ast.Compare(ops=operators, comparators=comparators) if any(
+                isinstance(operator, ast.In | ast.NotIn) for operator in operators
+            ):
+                return not all(self._is_passive(item) for item in comparators)
+            case ast.FunctionDef(decorator_list=decorators) | ast.AsyncFunctionDef(decorator_list=decorators):
+                return bool(decorators)
+            case ast.ClassDef() | ast.Import() | ast.ImportFrom() | ast.Starred(ctx=ast.Load()):
+                return True
             case ast.For(iter=iterable) | ast.comprehension(iter=iterable, is_async=0):
                 return not self._is_passive(iterable)
             case (
@@ -122,7 +153,7 @@ class EvaluationOrder:
                 return True
             case _:
                 known = self._types.of(iterable)
-                return known is not None and known.head in _PASSIVE
+                return known is not None and all(member.head in _PASSIVE for member in known.members)
 
 
 def _enters(act: ast.AST, child: ast.AST) -> bool:

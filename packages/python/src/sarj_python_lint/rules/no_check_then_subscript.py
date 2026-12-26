@@ -4,9 +4,11 @@ import ast
 from collections.abc import Collection
 from dataclasses import dataclass
 import re
+import sys
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
 from sarj_python_lint._fixes import python_source_hash
+from sarj_python_lint._type_baseline import Columns, accepted_error_columns
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
@@ -42,6 +44,7 @@ _NON_MAPPING_CONTAINERS: Final = frozenset(
 _OPAQUE_VALUE_TYPES: Final = frozenset({"Any", "object", "JsonValue", "JSONValue"})
 _MUTATING_METHODS: Final = frozenset({"pop", "popitem", "clear", "setdefault", "update"})
 _MAX_FIX_LINE_LENGTH: Final = 100
+_FAR: Final = sys.maxsize
 _PAIR_LEN: Final = 2
 _MIN_ASSIGN_BODY_LEN: Final = 2
 _SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
@@ -595,7 +598,45 @@ def _build_safe_fix(lookup: _Lookup, context: PythonFileContext, types: Declared
     if target_name is None or not edits or indent + len(f"{keyword} {new_test}:") > _MAX_FIX_LINE_LENGTH:
         return None
     header = TextEdit(test.lineno, test.col_offset + 1, test.lineno, test.end_col_offset + 1, new_test)
+    if _moves_an_accepted_error(lookup, (header, *edits), context):
+        return None
     return Fix("Bind lookup result with := and .get()", AutofixPolicy.SAFE, source_hash, (header, *edits))
+
+
+def _moves_an_accepted_error(lookup: _Lookup, edits: Sequence[TextEdit], context: PythonFileContext) -> bool:
+    accepted = accepted_error_columns(context.path)
+    if not accepted:
+        return False
+    starts: dict[int, int] = {}
+    for edit in edits:
+        starts[edit.start_line] = min(edit.start_col - 1, starts.get(edit.start_line, edit.start_col))
+    reads = [use.node for use in lookup.uses]
+    named = [parent for read in reads if isinstance(parent := context.parents.get(read), ast.Assign)]
+    proven = {node for part in (lookup.statement.test, *reads, *named) for node in walk_ast(part)}
+    return any(
+        node not in proven
+        and not isinstance(node, ast.Constant)
+        and _is_moved(node, starts)
+        and not accepted.isdisjoint(_error_columns(node, context))
+        for node in walk_ast(lookup.function)
+        if isinstance(node, ast.expr)
+    )
+
+
+def _is_moved(node: ast.expr, starts: Mapping[int, int]) -> bool:
+    end_line, end = node.end_lineno or node.lineno, node.end_col_offset or 0
+    return node.col_offset >= starts.get(node.lineno, _FAR) or end > starts.get(end_line, _FAR)
+
+
+def _error_columns(node: ast.expr, context: PythonFileContext) -> tuple[Columns, ...]:
+    start = _shown_column(context, node.lineno, node.col_offset)
+    end = _shown_column(context, node.end_lineno or node.lineno, node.end_col_offset or 0)
+    whole = Columns(start, end)
+    return (whole, Columns(end - len(node.attr), end)) if isinstance(node, ast.Attribute) else (whole,)
+
+
+def _shown_column(context: PythonFileContext, line: int, offset: int) -> int:
+    return len(context.source_lines[line - 1].encode("utf-8")[:offset].decode("utf-8").encode("utf-16-le")) // 2
 
 
 def _is_seen_elsewhere(lookup: _Lookup, context: PythonFileContext) -> bool:
@@ -653,7 +694,7 @@ def _read_edits(
     order = EvaluationOrder(lookup.statement, lookup.statement.body, context, types)
     is_fixed = _is_fixed_constant(lookup, context, types)
     nodes = sorted((use.node for use in lookup.uses), key=lambda node: (node.lineno, node.col_offset))
-    if any(
+    if sum(_is_tested(node, context) for node in nodes) > 1 or any(
         _shows_its_own_text(node, context)
         or _is_read_later(node, lookup.statement, context)
         or (not is_fixed and order.may_change_before(node))
@@ -673,6 +714,16 @@ def _read_edits(
     return tuple(edits)
 
 
+def _is_tested(node: ast.expr, context: PythonFileContext) -> bool:
+    while isinstance(parent := context.parents.get(node), ast.Attribute):
+        node = parent
+    match parent:
+        case ast.Compare() | ast.Call(func=ast.Name(id="isinstance" | "issubclass" | "callable")) | ast.Match():
+            return True
+        case _:
+            return False
+
+
 def _is_fixed_constant(lookup: _Lookup, context: PythonFileContext, types: DeclaredTypes) -> bool:
     match lookup.mapping, lookup.key:
         case ast.Name(id=name), ast.Constant():
@@ -685,7 +736,25 @@ def _is_fixed_constant(lookup: _Lookup, context: PythonFileContext, types: Decla
         case _:
             return False
     known = types.of(lookup.mapping)
-    return name.isupper() and known is not None and known.head in _READ_ONLY
+    return known is not None and known.head in _READ_ONLY and _is_written_out(name, lookup.function, context)
+
+
+def _is_written_out(name: str, function: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext) -> bool:
+    inventory = context.binding_inventory
+    if context.tree is None or name in inventory.bindings.get(function, {}):
+        return False
+    match inventory.bindings.get(context.tree, {}).get(name, ()):
+        case [site]:
+            pass
+        case _:
+            return False
+    match context.parents.get(site):
+        case ast.AnnAssign(value=value) | ast.Assign(targets=[_], value=value):
+            return isinstance(value, ast.Dict) or (
+                isinstance(value, ast.Call) and len(value.args) == 1 and isinstance(value.args[0], ast.Dict)
+            )
+        case _:
+            return False
 
 
 def _shows_its_own_text(node: ast.Subscript, context: PythonFileContext) -> bool:
