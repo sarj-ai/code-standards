@@ -67,6 +67,8 @@ function isUseStateCall(call: ESTree.CallExpression): boolean {
 }
 
 function isBooleanStateCall(call: ESTree.CallExpression): boolean {
+  const declared = call.typeArguments?.params[0];
+  if (declared?.type === "TSUnionType" && isSentinelUnion(declared)) return false;
   const firstArg = call.arguments[0];
   if (firstArg !== undefined && firstArg.type !== "SpreadElement") {
     const unwrapped = unwrapExpression(firstArg);
@@ -77,6 +79,53 @@ function isBooleanStateCall(call: ESTree.CallExpression): boolean {
     return true;
   }
   return false;
+}
+
+function isBooleanLiteral(type: ESTree.TSType): boolean {
+  return type.type === "TSLiteralType" && type.literal.type === "Literal" && typeof type.literal.value === "boolean";
+}
+
+/** If both booleans are possible, the hook can still store a flag alongside a separate payload. */
+function isSentinelUnion(type: ESTree.TSUnionType): boolean {
+  let sentinels = 0;
+  let payloads = 0;
+  function visit(part: ESTree.TSType): boolean {
+    if (part.type === "TSUnionType") return part.types.every(visit);
+    if (isBooleanLiteral(part)) {
+      sentinels++;
+      return true;
+    }
+    payloads++;
+    return excludesBoolean(part);
+  }
+  return visit(type) && sentinels === 1 && payloads > 0;
+}
+
+/** An unresolved name could alias a boolean. Only accept shapes that exclude it. */
+function excludesBoolean(type: ESTree.TSType): boolean {
+  switch (type.type) {
+    case "TSIntersectionType":
+      return type.types.every(excludesBoolean);
+    case "TSTypeLiteral":
+      return type.members.length > 0 && type.members.every((member) =>
+        member.type === "TSPropertySignature" && !member.computed &&
+        member.key.type === "Identifier" && !(member.key.name in Boolean.prototype));
+    case "TSTypeOperator":
+      return type.operator === "readonly" && excludesBoolean(type.typeAnnotation);
+    case "TSLiteralType":
+      return !isBooleanLiteral(type);
+    case "TSFunctionType":
+    case "TSArrayType":
+    case "TSTupleType":
+    case "TSStringKeyword":
+    case "TSNumberKeyword":
+    case "TSBigIntKeyword":
+    case "TSSymbolKeyword":
+    case "TSObjectKeyword":
+      return true;
+    default:
+      return false;
+  }
 }
 
 function isBooleanLazyInitializer(node: ESTree.Node): boolean {
