@@ -3241,7 +3241,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.prefer_or_pattern",
         class_name="PreferOrPattern",
         code="SARJ070",
-        description="Merge adjacent `case` arms with identical bodies into one or-pattern.",
+        description="Consider one or-pattern for `case` arms with identical bodies.",
         aliases=(),
         enabled_by_default=True,
     ),
