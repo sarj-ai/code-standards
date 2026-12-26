@@ -68,6 +68,25 @@ def test_avoids_nonpagination_and_fixed_ordinal_shapes(subtests: pytest.Subtests
             assert _check(source) == []
 
 
+def test_only_a_constant_single_row_probe_is_a_threshold(subtests: pytest.Subtests) -> None:
+    for query, expected in {
+        "SELECT 1 FROM flag WHERE owner = %s LIMIT 1 OFFSET %s": 0,
+        "select true from flag where owner = %s offset %s limit 1": 0,
+        "SELECT id FROM flag WHERE owner = %s ORDER BY id LIMIT 1 OFFSET %s": 1,
+        "SELECT 1 FROM flag WHERE owner = %s LIMIT 10 OFFSET %s": 1,
+        "SELECT 1 FROM flag WHERE owner = %s LIMIT %s OFFSET %s": 1,
+        "SELECT 1 FROM flag WHERE owner = %s OFFSET %s": 1,
+        "SELECT 1 FROM flag ORDER BY id LIMIT 1 OFFSET %s": 1,
+        "SELECT 1 FROM flag LIMIT 1 * %s OFFSET %s": 1,
+        "SELECT 1, id FROM flag LIMIT 1 OFFSET %s": 1,
+        "SELECT 1 FROM flag LIMIT %s, 1": 1,
+        "SELECT 1 FROM (SELECT id FROM flag ORDER BY id LIMIT 1 OFFSET %s) AS page": 1,
+        "WITH page AS (SELECT id FROM flag LIMIT 5 OFFSET %s) SELECT 1 FROM page LIMIT 1": 1,
+    }.items():
+        with subtests.test(query):
+            assert len(_check(f"q = {query!r}\n")) == expected
+
+
 def test_sql_bearing_function_docstring_is_ignored() -> None:
     source = '''def paginate() -> None:
     """Run SELECT id FROM call LIMIT %s OFFSET %s for old clients."""

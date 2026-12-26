@@ -42,6 +42,8 @@ _NUMERIC_OFFSET_TOKEN = re.compile(
 _DYNAMIC_TOKEN = re.compile(_DYNAMIC_VALUE)
 _OFFSET_END = re.compile(r"\s*(?:ROWS?\b|FETCH\b|FOR\b|LIMIT\b|[);]|$)", re.IGNORECASE)
 _QUERY_SHAPE = re.compile(r"\bSELECT\b[\s\S]*?\bFROM\b", re.IGNORECASE)
+_MORE_THAN_A_PROBE = re.compile(r"\bSELECT\b[\s\S]*\bSELECT\b|\bORDER\s+BY\b", re.IGNORECASE)
+_THRESHOLD_PROBE = re.compile(r"\s*SELECT\s+(?:1|TRUE)\s+FROM\b[\s\S]*\bLIMIT\s+1\s*(?:OFFSET\b|;|$)", re.IGNORECASE)
 _MIGRATION_PARTS = frozenset({"migration", "migrations"})
 _QUOTED_IDENTIFIER = re.compile(r"`[^`\n]*`|\[[^\]\n]*\]")
 _MYSQL_COMMENT = re.compile(r"(?m)#[^\n]*$")
@@ -68,6 +70,7 @@ class NoOffsetPagination(Rule):
         limitations=(
             "Only SQL string literals, f-strings, and their static concatenations in recognized store modules are analyzed.",
             "Only dynamic OFFSET values in credible SELECT queries are reported; fixed ordinal offsets are excluded.",
+            "A single `SELECT 1` or `SELECT TRUE` with `LIMIT 1 OFFSET n` and no ORDER BY is excluded: it reads up to n + 1 rows to ask whether more than n exist, and returns no page.",
             "Parenthesized arithmetic and common numeric wrappers such as GREATEST, LEAST, and COALESCE preserve the dynamic driver marker. Arbitrary SQL functions and procedural values remain opaque.",
             "Generated files, migrations, docstrings, comments, quoted identifiers, and BigQuery `WITH OFFSET AS` array indexing are excluded.",
             "Page walking is reported only for `for _ in range(page)` loops that assign `fetchall()` to a name and use it only to test for rows, count them or index a row; loops that use the page number or pass, collect or yield the rows are excluded.",
@@ -92,6 +95,15 @@ class NoOffsetPagination(Rule):
                 focus_path="app/task_store.py",
                 expected_count=0,
                 public=True,
+            ),
+            "row-count-threshold": RuleExample(
+                title="A probe asks whether a parent already has more than a given number of rows",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/task_store.py": 'QUERY = "SELECT 1 FROM task WHERE owner_id = :owner_id LIMIT 1 OFFSET :allowed"\n'
+                },
+                focus_path="app/task_store.py",
+                expected_count=0,
             ),
             "page-walk": RuleExample(
                 title="Earlier pages replayed to reach the requested page",
@@ -158,12 +170,11 @@ class NoOffsetPagination(Rule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         path = context.path
         if (
-            not is_store_module(path)
+            context.tree is None
+            or not is_store_module(path)
             or context.generated
             or not _MIGRATION_PARTS.isdisjoint(part.casefold() for part in path.parts)
         ):
-            return []
-        if context.tree is None:
             return []
 
         diags: list[Diagnostic] = []
@@ -178,8 +189,10 @@ class NoOffsetPagination(Rule):
             consumed |= literal_node_ids(node)
 
             sql = _mask_dialect_noise(strip_sql_noise(text))
-            if _QUERY_SHAPE.search(sql) is None or (
-                not _has_dynamic_numeric_offset(sql) and _MYSQL_OFFSET_PAGINATION.search(sql) is None
+            if (
+                _QUERY_SHAPE.search(sql) is None
+                or _probes_threshold(sql)
+                or (not _has_dynamic_numeric_offset(sql) and _MYSQL_OFFSET_PAGINATION.search(sql) is None)
             ):
                 continue
 
@@ -213,6 +226,10 @@ class NoOffsetPagination(Rule):
         )
         diags.sort(key=lambda d: (d.line, d.col))
         return diags
+
+
+def _probes_threshold(sql: str) -> bool:
+    return _THRESHOLD_PROBE.match(sql) is not None and _MORE_THAN_A_PROBE.search(sql) is None
 
 
 def _replays_earlier_pages(loop: ast.For | ast.AsyncFor) -> bool:
