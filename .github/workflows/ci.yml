@@ -693,6 +693,9 @@ jobs:
       - name: Check changed modules and the modules they import
         if: needs.changes.outputs.reviewed-static != 'true' && github.event_name == 'pull_request'
         run: bash ../../.github/scripts/ci-check-related-sources.sh
+      - name: Check every file with the changed rules
+        if: needs.changes.outputs.reviewed-static != 'true' && github.event_name == 'pull_request'
+        run: bash ../../.github/scripts/ci-check-changed-rules.sh
       - name: Record the successfully checked PR tree
         if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
         run: bash ../../.github/scripts/ci-record-analysis.sh static "$RUNNER_TEMP/reviewed-static"
@@ -748,8 +751,8 @@ jobs:
         run: uv python install 3.14 3.15
       - if: needs.changes.outputs.reviewed-wheels != 'true'
         run: uv sync --locked --dev
-      # Rule-local pull requests are tested by their language package job; the
-      # main push and nightly audit run wheel integration for them.
+      # Rule-local pull requests run only the wheel tests that name a changed
+      # rule; the main push and nightly audit run wheel integration for them.
       - name: Select affected wheel tests
         id: plan
         if: needs.changes.outputs.reviewed-wheels != 'true'
@@ -833,10 +836,10 @@ jobs:
         if: steps.plan.outputs.skip != 'true'
         run: bash ../../.github/scripts/ci-bind-distributions.sh
       - name: Record the successfully tested PR wheel bytes
-        if: matrix.shard == 1 && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.plan.outputs.skip != 'true'
+        if: matrix.shard == 1 && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.plan.outputs.skip != 'true' && steps.plan.outputs.rule-local != 'true'
         run: bash ../../.github/scripts/ci-record-analysis.sh wheels dist
       - name: Keep immutable reviewed distributions
-        if: matrix.shard == 1 && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.plan.outputs.skip != 'true'
+        if: matrix.shard == 1 && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && steps.plan.outputs.skip != 'true' && steps.plan.outputs.rule-local != 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: reviewed-wheels-${{ github.run_attempt }}

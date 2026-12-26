@@ -8,5 +8,9 @@ count=$(jq '.tests | length' "$plan")
 reason=$(jq -r .reason "$plan")
 skip=false
 if [[ "$count" == 0 ]]; then skip=true; fi
-echo "skip=$skip" >>"$GITHUB_OUTPUT"
+rule_local=$(jq .rule_local "$plan")
+{
+  echo "skip=$skip"
+  echo "rule-local=$rule_local"
+} >>"$GITHUB_OUTPUT"
 echo "Standards wheel plan: ${count} test files; ${reason}" | tee -a "$GITHUB_STEP_SUMMARY"
