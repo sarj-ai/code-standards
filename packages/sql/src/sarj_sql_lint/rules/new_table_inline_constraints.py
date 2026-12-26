@@ -4,6 +4,7 @@ from bisect import bisect_right
 from collections import Counter
 from dataclasses import dataclass
 import re
+from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_rule_contracts import TextEdit, apply_edits
@@ -34,6 +35,7 @@ from sarj_sql_lint.rules._constraint_analysis import (
     Token,
     consume,
     fresh_create_table,
+    has_tool_directive,
     identifier,
     is_identifier_token,
     is_validating_add_action,
@@ -59,6 +61,14 @@ if TYPE_CHECKING:
 _NON_NEWLINE = re.compile(r"[^\r\n]")
 _NON_PRODUCTION = frozenset({"test", "tests", "testing", "__tests__", "fixtures", "vendor", "node_modules"})
 _MAX_RELATION_PARTS = 2
+_DEFAULT_NAMES = MappingProxyType(
+    {
+        "PRIMARY": re.compile(r"_(?:pkey|not_null)[0-9]*\"?$", re.IGNORECASE),
+        "UNIQUE": re.compile(r"_key[0-9]*\"?$", re.IGNORECASE),
+        "CHECK": re.compile(r"_check[0-9]*\"?$", re.IGNORECASE),
+        "FOREIGN": re.compile(r"_fkey[0-9]*\"?$", re.IGNORECASE),
+    }
+)
 
 
 class _StatementSpan(NamedTuple):
@@ -168,7 +178,7 @@ class NewTableInlineConstraints(Rule):
             "Foreign keys remain separate when their referenced table or matching unique key is declared after the child definition in the same section; cyclic table dependencies are not reordered. Unknown key expressions retain conservative ordering checks.",
             "Only plain unique indexes over original columns without guards, ordering, expressions, predicates, concurrency, or physical options are candidates for an inline UNIQUE constraint. Later named index attachment, alteration, or removal preserves the standalone index contract, including Down sections. No automatic rewrite changes catalog objects or migration behavior.",
             "Relation matching preserves explicit schemas and quoted identifier case; search_path, catalog-qualified foreign-key targets, and unsupported unquoted identifier spellings are not inferred.",
-            "Safe autofix only inlines single-action ALTER TABLE ... ADD constraints immediately following a non-empty CREATE TABLE in the same migration section without ONLY, IF EXISTS, descendant modifiers, or comments overlapping the rewritten boundary. Standalone CREATE UNIQUE INDEX statements, multi-action or non-adjacent ALTER TABLE statements, and constructs unparseable after inlining require a manual fix.",
+            "Safe autofix only inlines single-action ALTER TABLE ... ADD constraints immediately following a non-empty CREATE TABLE in the same migration section without ONLY, IF EXISTS, descendant modifiers, or comments overlapping the rewritten boundary. A key over columns that already have a PRIMARY KEY or UNIQUE constraint stays separate, because CREATE TABLE can merge the two. So does an unnamed constraint when the table gives its default name to a constraint of another kind. Standalone CREATE UNIQUE INDEX statements, multi-action or non-adjacent ALTER TABLE statements, and constructs unparseable after inlining require a manual fix.",
         ),
         examples={
             "separate-new-table-primary-key": RuleExample(
@@ -409,7 +419,12 @@ def _adjacent_inline_edits(
         return None
     header_start = alter_stmt.start + alter_stmt.tokens[0].start
     header_end = alter_stmt.start + parsed.constraint_start
-    if not _has_clean_boundary(context, created, alter_span.end, header_start, header_end):
+    if (
+        not _has_clean_boundary(context, created, alter_span.end, header_start, header_end)
+        or has_tool_directive(context.source, created.end, header_start)
+        or _repeats_declared_key(created.statement.tokens, alter_stmt.tokens)
+        or _default_name_may_clash(created.statement.tokens, alter_stmt.tokens)
+    ):
         return None
     edits = _build_inline_edits(context.source, created, alter_span.end, header_start, header_end)
     snippet_start = created.statement.start + created.statement.tokens[0].start
@@ -533,22 +548,61 @@ def _definition_positions(statements: tuple[Statement, ...]) -> dict[_SectionTab
     return definitions
 
 
+def _repeats_declared_key(create_tokens: Sequence[Token], alter_tokens: Sequence[Token]) -> bool:
+    added = _defined_key_columns(alter_tokens)
+    target = _create_target(create_tokens)
+    if added is None or target is None:
+        return False
+    segments = split_actions(create_tokens[target[1] + 1 : matching_paren(create_tokens, target[1])])
+    return segments is None or any(_declared_key_columns(segment) == added for segment in segments)
+
+
+def _default_name_may_clash(create_tokens: Sequence[Token], alter_tokens: Sequence[Token]) -> bool:
+    altered = table_actions(alter_tokens)
+    if altered is None:
+        return False
+    kind = next((kind for kind in _DEFAULT_NAMES if consume(altered[1][0], 1, kind)), None)
+    if kind is None:
+        return False
+    same_kind = (kind, "REFERENCES") if kind == "FOREIGN" else (kind,)
+    return any(
+        consume(create_tokens, index, "CONSTRAINT")
+        and _DEFAULT_NAMES[kind].search(name.text) is not None
+        and not any(consume(create_tokens, index + 2, word) for word in same_kind)
+        for index, name in enumerate(create_tokens[1:])
+    )
+
+
+def _declared_key_columns(segment: Sequence[Token]) -> frozenset[str] | None:
+    if any(consume(segment, 0, word) for word in ("CONSTRAINT", "PRIMARY", "UNIQUE")):
+        return _key_columns(segment, 2 if consume(segment, 0, "CONSTRAINT") else 0)
+    column = identifier(segment, 0)
+    top = top_level_tokens(segment)
+    if column is None or not any(
+        consume(top, index, "UNIQUE") or sequence(top, index, ("PRIMARY", "KEY")) for index in range(1, len(top))
+    ):
+        return None
+    return frozenset(column[0])
+
+
+def _key_columns(tokens: Sequence[Token], cursor: int) -> frozenset[str] | None:
+    if sequence(tokens, cursor, ("PRIMARY", "KEY")):
+        cursor += 2
+    elif consume(tokens, cursor, "UNIQUE"):
+        cursor = _after_unique_nulls(tokens, cursor + 1)
+    else:
+        return None
+    columns = _column_list(tokens, cursor)
+    return columns[0] if columns is not None else None
+
+
 def _defined_key_columns(tokens: Sequence[Token]) -> frozenset[str] | None:
     if (indexed := _plain_unique_index(tokens)) is not None:
         return indexed.columns
     altered = table_actions(tokens)
     if altered is None or len(altered[1]) != 1:
         return None
-    action = altered[1][0]
-    cursor = 3 if consume(action, 1, "CONSTRAINT") else 1
-    if sequence(action, cursor, ("PRIMARY", "KEY")):
-        cursor += 2
-    elif consume(action, cursor, "UNIQUE"):
-        cursor = _after_unique_nulls(action, cursor + 1)
-    else:
-        return None
-    columns = _column_list(action, cursor)
-    return columns[0] if columns is not None else None
+    return _key_columns(action := altered[1][0], 3 if consume(action, 1, "CONSTRAINT") else 1)
 
 
 def _definition_target(tokens: Sequence[Token]) -> TableKey | None:
