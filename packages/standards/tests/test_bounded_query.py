@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import timedelta
 import os
+import platform
 import subprocess
 import sys
 import time
@@ -19,6 +20,16 @@ if TYPE_CHECKING:
 
 _SECOND = 1_000_000_000
 _BURN_FOREVER = "while True: pass"
+_CLONE_CALLS = {"x86_64": 56, "aarch64": 220}
+_BLOCK_THEN_SLEEP = """
+import ctypes, os, time
+SIGCHLD, CLONE_VFORK = 17, 0x4000
+if ctypes.CDLL(None).syscall({clone}, CLONE_VFORK | SIGCHLD, 0, 0, 0, 0) == 0:
+    time.sleep(2.5)
+    os._exit(0)
+print('finished', flush=True)
+time.sleep({asleep})
+"""
 _BURN_AT_LOW_PRIORITY = "import os, time\nos.nice(10)\nwhile time.process_time() < 0.3: pass\nprint('finished')"
 
 
@@ -31,7 +42,7 @@ def _thread(proc: Path, *, running: float, waiting: float, state: str) -> None:
 
 @pytest.mark.parametrize(
     ("state", "expected"),
-    [pytest.param("R", 9, id="queued for a CPU"), pytest.param("S", 2, id="asleep"), pytest.param("D", 2, id="disk")],
+    [pytest.param("R", 9, id="queued for a CPU"), pytest.param("S", 2, id="asleep"), pytest.param("D", 9, id="disk")],
 )
 def test_a_wait_counts_before_the_kernel_records_it(tmp_path: Path, state: str, expected: float) -> None:
     clock = QueueClock.start(7, 100.0, proc=tmp_path)
@@ -49,6 +60,17 @@ def test_a_wait_the_kernel_records_later_is_counted_once(tmp_path: Path) -> None
     _thread(tmp_path, running=2, waiting=9, state="R")
 
     assert clock.waited(111.0).total_seconds() == pytest.approx(9)
+
+
+def test_time_blocked_on_the_disk_is_neither_lost_nor_counted_twice(tmp_path: Path) -> None:
+    clock = QueueClock.start(7, 100.0, proc=tmp_path)
+    _thread(tmp_path, running=1, waiting=2, state="D")
+    clock.waited(110.0)
+    _thread(tmp_path, running=2, waiting=6, state="D")
+    clock.waited(120.0)
+    _thread(tmp_path, running=3, waiting=6, state="S")
+
+    assert clock.waited(150.0).total_seconds() == pytest.approx(6 + 7 + 5)
 
 
 def test_a_system_without_scheduler_statistics_reports_no_waiting(tmp_path: Path) -> None:
@@ -87,6 +109,27 @@ def test_a_short_query_that_gets_no_cpu_still_answers() -> None:
         )
 
     assert _run(_BURN_AT_LOW_PRIORITY).stdout == b"finished\n"
+
+
+def _block_then_sleep(asleep: int) -> str:
+    clone = _CLONE_CALLS.get(platform.machine())
+    if sys.platform != "linux" or clone is None:
+        pytest.skip("needs the Linux clone call to block a process like a disk read does")
+    return _BLOCK_THEN_SLEEP.format(clone=clone, asleep=asleep)
+
+
+def test_a_query_that_waits_for_the_disk_still_answers() -> None:
+    assert _run(_block_then_sleep(0)).stdout == b"finished\n"
+
+
+def test_a_query_that_hangs_after_waiting_for_the_disk_is_stopped() -> None:
+    code = _block_then_sleep(30)
+    started = time.monotonic()
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        _run(code)
+
+    assert time.monotonic() - started < 10
 
 
 @pytest.mark.parametrize("code", ["import time; time.sleep(30)", _BURN_FOREVER], ids=["hung", "endless"])

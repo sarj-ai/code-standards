@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 _PROC: Final = Path("/proc")
 _NANOSECONDS: Final = 1_000_000_000
 _RUNNABLE: Final = "R"
+_BLOCKED: Final = "D"
 _SAMPLE: Final = timedelta(milliseconds=100)
 
 
@@ -24,25 +25,31 @@ _SAMPLE: Final = timedelta(milliseconds=100)
 class _Schedule:
     running: NonNegativeInt = 0
     waiting: NonNegativeInt = 0
-    runnable: bool = False
+    state: str = ""
 
 
 @dataclass(slots=True)
 class QueueClock:
     leader: Path
     _changed_at: float
+    _sampled_at: float
     _last: _Schedule = _Schedule()
+    _blocked: float = 0.0
 
     @classmethod
     def start(cls, pid: int, now: float, *, proc: Path = _PROC) -> Self:
-        return cls(proc / str(pid) / "task" / str(pid), now)
+        return cls(proc / str(pid) / "task" / str(pid), now, now)
 
     def waited(self, now: float) -> timedelta:
         current = _schedule(self.leader)
+        if current.state == _BLOCKED:
+            scheduled = current.running + current.waiting - self._last.running - self._last.waiting
+            self._blocked += max(0.0, now - self._sampled_at - scheduled / _NANOSECONDS)
+        self._sampled_at = now
         if current != self._last:
             self._last, self._changed_at = current, now
-        still_queued = now - self._changed_at if current.runnable else 0.0
-        return timedelta(seconds=current.waiting / _NANOSECONDS + still_queued)
+        still_queued = now - self._changed_at if current.state == _RUNNABLE else 0.0
+        return timedelta(seconds=current.waiting / _NANOSECONDS + self._blocked + still_queued)
 
 
 def run_bounded_query(
@@ -94,6 +101,6 @@ def _schedule(thread: Path) -> _Schedule:
     try:
         running, waiting, _slices = (thread / "schedstat").read_text(encoding="ascii").split()
         state = (thread / "stat").read_text(encoding="utf-8", errors="replace").rpartition(")")[2].split()[0]
-        return _Schedule(int(running), int(waiting), state == _RUNNABLE)
+        return _Schedule(int(running), int(waiting), state)
     except OSError, ValueError, IndexError:
         return _Schedule()
