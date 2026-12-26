@@ -375,13 +375,12 @@ def _region_touches(region: Region, changed: frozenset[int], cuts: frozenset[int
 
 
 def base_sources(root: Path, paths: Iterable[str], *, staged: bool) -> dict[str, bytes]:
-    base = os.environ.get("SARJ_STANDARDS_BASE", "").strip()  # ruff: ignore[banned-api] -- the same comparison base the changed-line scope reads.
     git = shutil.which("git")
     selected = tuple(path for path in paths if "\n" not in path)
-    if git is None or not selected or (not staged and _GIT_SHA.fullmatch(base) is None):
+    if git is None or not selected:
         return {}
     try:
-        revision = _base_revision(root, git, base, staged=staged)
+        revision = base_revision(root, git, staged=staged)
         if revision is None:
             return {}
         batch = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git argv; object names arrive on stdin.
@@ -410,11 +409,14 @@ def base_sources(root: Path, paths: Iterable[str], *, staged: bool) -> dict[str,
     return blobs
 
 
-def _base_revision(root: Path, git: str, base: str, *, staged: bool) -> str | None:
+def base_revision(root: Path, git: str, *, staged: bool) -> str | None:
     if initial_import.load(root, staged=staged) is not None:
         return None
     if staged:
         return "HEAD"
+    base = os.environ.get("SARJ_STANDARDS_BASE", "").strip()  # ruff: ignore[banned-api] -- the same comparison base the changed-line scope reads.
+    if _GIT_SHA.fullmatch(base) is None:
+        return None
     merge_base = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git argv.
         (git, "merge-base", base, "HEAD"),
         cwd=root,

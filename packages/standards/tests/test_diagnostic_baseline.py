@@ -1920,6 +1920,119 @@ def test_changed_files_report_only_findings_new_against_the_base(
     assert [_start_line(item) for item in report.diagnostics] == expected
 
 
+_IDENTIFIED_MODEL = (
+    "from pydantic import BaseModel\n\n\n"
+    "class Address(BaseModel):\n    id: str\n    email_address: str\n    label: str%s\n"
+)
+_NOMINAL_EMAIL = 'from typing import NewType\n\n\nEmailAddress = NewType("EmailAddress", str)\n'
+
+
+def _commit_all(root: Path) -> str:
+    subprocess.run(("git", "add", "."), cwd=root, check=True)
+    subprocess.run(("git", "commit", "-qm", "change"), cwd=root, check=True)
+    return subprocess.check_output(("git", "rev-parse", "HEAD"), cwd=root, text=True).strip()
+
+
+def _identified_package(root: Path, types_at_base: str) -> Path:
+    package = root / "service" / "app"
+    package.mkdir(parents=True)
+    (root / "service" / "pyproject.toml").write_text('[project]\nname = "app"\nversion = "1"\n', encoding="utf-8")
+    (package / "__init__.py").write_text("", encoding="utf-8")
+    (package / "types.py").write_text(types_at_base, encoding="utf-8")
+    (package / "models.py").write_text(_IDENTIFIED_MODEL % "", encoding="utf-8")
+    (root / "other.py").write_text("# accepted\n", encoding="utf-8")
+    accepted = api.Standards(root).analyze(
+        ["other.py"], mode=api.AnalysisMode.RAW, rules=["python:excessive-commentary"]
+    )
+    (root / "diagnostic-baseline.json").write_text(_policy_baseline(accepted.diagnostics), encoding="utf-8")
+    (root / MANIFEST_NAME).write_text(_manifest("diagnostic-baseline.json").render(), encoding="utf-8")
+    return package
+
+
+def _identifier_errors(root: Path, *, staged: bool = False) -> list[int]:
+    report = api.Standards(root).analyze(
+        ["service/app/models.py"], staged=staged, rules=["python:prefer-nominal-id-types"]
+    )
+    assert report.issues == ()
+    return [_start_line(item) for item in report.diagnostics if item.severity is Severity.ERROR]
+
+
+@pytest.mark.parametrize("below", ["", "nested"], ids=("git-root", "below-the-git-root"))
+@pytest.mark.parametrize(
+    ("types_at_base", "expected"),
+    [("", [4, 5]), (_NOMINAL_EMAIL, [])],
+    ids=("caused-by-another-changed-file", "already-at-the-base"),
+)
+def test_an_error_on_an_unchanged_line_counts_as_old_only_when_the_whole_base_has_it(
+    git_root: Path, monkeypatch: pytest.MonkeyPatch, types_at_base: str, expected: list[int], below: str
+) -> None:
+    root = git_root / below
+    package = _identified_package(root, types_at_base)
+    monkeypatch.setenv("SARJ_STANDARDS_BASE", _commit_all(git_root))
+    (package / "types.py").write_text(_NOMINAL_EMAIL, encoding="utf-8")
+    (package / "models.py").write_text(_IDENTIFIED_MODEL % ' = ""', encoding="utf-8")
+    _commit_all(git_root)
+    index = (git_root / ".git" / "index").read_bytes()
+
+    assert _identifier_errors(root) == expected
+    assert (git_root / ".git" / "index").read_bytes() == index
+
+
+@pytest.mark.parametrize("staged", [True, False], ids=("staged", "committed"))
+@pytest.mark.parametrize("tracked", [True, False], ids=("unstaged-edit", "untracked-file"))
+def test_an_uncommitted_edit_elsewhere_does_not_make_an_old_error_new(
+    git_root: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    *,
+    staged: bool,
+    tracked: bool,
+) -> None:
+    package = _identified_package(git_root, "")
+    monkeypatch.setenv("SARJ_STANDARDS_BASE", _commit_all(git_root))
+    (package / "models.py").write_text(_IDENTIFIED_MODEL % ' = ""', encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    if not staged:
+        _commit_all(git_root)
+    (package / ("types.py" if tracked else "emails.py")).write_text(_NOMINAL_EMAIL, encoding="utf-8")
+
+    assert _identifier_errors(git_root, staged=staged) == []
+    assert ("source files have changes that are not committed" in capsys.readouterr().err) is not staged
+
+
+def test_an_untracked_file_above_the_root_does_not_make_an_old_error_new(
+    git_root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = git_root / "nested"
+    package = _identified_package(root, "")
+    (root / "service" / "pyproject.toml").rename(git_root / "pyproject.toml")
+    monkeypatch.setenv("SARJ_STANDARDS_BASE", _commit_all(git_root))
+    (package / "models.py").write_text(_IDENTIFIED_MODEL % ' = ""', encoding="utf-8")
+    _commit_all(git_root)
+    subprocess.run(("git", "config", "status.showUntrackedFiles", "no"), cwd=git_root, check=True)
+    (git_root / "common").mkdir()
+    (git_root / "common" / "emails.py").write_text(_NOMINAL_EMAIL, encoding="utf-8")
+
+    assert _identifier_errors(root) == []
+    assert "source files have changes that are not committed" in capsys.readouterr().err
+
+
+def test_an_unreadable_base_keeps_old_errors_and_says_so(
+    git_root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (git_root / "lost.txt").write_text("only at the base\n", encoding="utf-8")
+    package = _identified_package(git_root, _NOMINAL_EMAIL)
+    monkeypatch.setenv("SARJ_STANDARDS_BASE", _commit_all(git_root))
+    lost = subprocess.check_output(("git", "rev-parse", "HEAD:lost.txt"), cwd=git_root, text=True).strip()
+    (git_root / "lost.txt").unlink()
+    (package / "models.py").write_text(_IDENTIFIED_MODEL % ' = ""', encoding="utf-8")
+    _commit_all(git_root)
+    (git_root / ".git" / "objects" / lost[:2] / lost[2:]).unlink()
+
+    assert _identifier_errors(git_root) == []
+    assert "could not use the base commit" in capsys.readouterr().err
+
+
 def _start_line(diagnostic: Diagnostic) -> int:
     location = diagnostic.location
     position = location.region.start if location.region is not None else location.position
