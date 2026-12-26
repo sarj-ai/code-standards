@@ -3910,6 +3910,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-kubernetes-job-deadline": {
+      "sourceSha256": "25292fc5928a6e44ee293e5208b2741023f780cb79c7ee85cf0762b34d36c1e1",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_cron_job_v1\" \"cleanup\" {\n  metadata {\n    name = \"cleanup\"\n  }\n  spec {\n    schedule           = \"30 2 * * *\"\n    concurrency_policy = \"Forbid\"\n    job_template {\n      metadata {}\n      spec {\n        active_deadline_seconds = 1800\n        backoff_limit           = 2\n        template {}\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "cron-job-with-deadline",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Each run ends after half an hour at the latest"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_cron_job_v1\" \"cleanup\" {\n  metadata {\n    name = \"cleanup\"\n  }\n  spec {\n    schedule           = \"30 2 * * *\"\n    concurrency_policy = \"Forbid\"\n    job_template {\n      metadata {}\n      spec {\n        backoff_limit = 2\n        template {}\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "cron-job-without-deadline",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A nightly CronJob can hang and block every later run"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_manifest\" \"grant\" {\n  manifest = {\n    apiVersion = \"batch/v1\"\n    kind       = \"Job\"\n    metadata   = { name = \"grant\", namespace = \"jobs\" }\n    spec       = { activeDeadlineSeconds = 300, backoffLimit = 6, template = local.pod }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "job-manifest-with-deadline",
+          "outcome": "accept",
+          "scenarioId": "manifest",
+          "title": "The manifest sets activeDeadlineSeconds"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_manifest\" \"grant\" {\n  manifest = {\n    apiVersion = \"batch/v1\"\n    kind       = \"Job\"\n    metadata   = { name = \"grant\", namespace = \"jobs\" }\n    spec       = { backoffLimit = 6, template = local.pod }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "job-manifest-without-deadline",
+          "outcome": "reject",
+          "scenarioId": "manifest",
+          "title": "A Job in a manifest has no deadline"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-kubernetes-object-reference": {
       "sourceSha256": "c5a92a5b36f405a401453b46875daa45c7176fb10295aa79964a5ffeaa905b01",
       "examples": [
@@ -4116,6 +4182,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The service repeats the namespace local and orders itself by hand"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:require-pinned-env-secret-version": {
+      "sourceSha256": "7cc0124ef6fb47aa71b51b3c0a0394c111dd543d0a803b8e9bebb20910c6c030",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    containers {\n      image = var.image\n\n      env {\n        name = \"API_KEY\"\n        value_source {\n          secret_key_ref {\n            secret  = google_secret_manager_secret.api_key.secret_id\n            version = google_secret_manager_secret_version.api_key.version\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "fixed-version",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A new value goes out as a new revision"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    containers {\n      image = var.image\n\n      env {\n        name = \"API_KEY\"\n        value_source {\n          secret_key_ref {\n            secret  = google_secret_manager_secret.api_key.secret_id\n            version = \"latest\"\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "latest",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Instances of one revision can hold different values"
         }
       ],
       "optionsSchemaSource": null
@@ -10886,7 +10988,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-query-error-before-data": {
-      "sourceSha256": "fa2c1d2a65fd3cb5ec1073307215da2d53387cda1ddf6a5b7db8584713bef20f",
+      "sourceSha256": "1950ebde0af9961698b072d513dbfa6231c77fcb30010c7085d50b844c6ae7b8",
       "examples": [
         {
           "expectedCount": 0,
@@ -10904,6 +11006,21 @@
           "title": "Only a failed first load replaces the content"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "call-notes.tsx",
+              "source": "import { useQuery } from \"@tanstack/react-query\";\n\nexport function CallNotes({\n  options,\n}: {\n  options: { queryKey: string[]; queryFn: () => Promise<string[]> };\n}) {\n  const query = useQuery(options);\n  const notes = query.data ?? [];\n  return (\n    <section>\n      {query.isPending ? (\n        <p>Loading…</p>\n      ) : query.isLoadingError ? (\n        <p role=\"alert\">The notes did not load.</p>\n      ) : (\n        <ul>\n          {notes.map((note) => (\n            <li key={note}>{note}</li>\n          ))}\n        </ul>\n      )}\n    </section>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call-notes.tsx",
+          "id": "accepts-loading-error-branch",
+          "outcome": "accept",
+          "scenarioId": "conditional",
+          "title": "A conditional shows the error only when nothing loaded"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -10917,6 +11034,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "One failed refetch replaces the loaded notes"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "call-notes.tsx",
+              "source": "import { useQuery } from \"@tanstack/react-query\";\n\nexport function CallNotes({\n  options,\n}: {\n  options: { queryKey: string[]; queryFn: () => Promise<string[]> };\n}) {\n  const query = useQuery(options);\n  const notes = query.data ?? [];\n  return (\n    <section>\n      {query.isPending ? (\n        <p>Loading…</p>\n      ) : query.isError ? (\n        <p role=\"alert\">The notes did not load.</p>\n      ) : (\n        <ul>\n          {notes.map((note) => (\n            <li key={note}>{note}</li>\n          ))}\n        </ul>\n      )}\n    </section>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call-notes.tsx",
+          "id": "rejects-error-branch-before-data",
+          "outcome": "reject",
+          "scenarioId": "conditional",
+          "title": "A conditional swaps the loaded notes for the error"
         }
       ],
       "optionsSchemaSource": null
@@ -22092,7 +22224,7 @@
       "optionsSchemaSource": null
     },
     "python:iac-source-coupled-test": {
-      "sourceSha256": "047edd5c9befaa7fc53b2c2430c64ba39c564d8315757f959b0b38a6f8e5d451",
+      "sourceSha256": "23bf3af4d93d93745cd6664ec3e9aefce1ca1c189324991c106559566756846e",
       "examples": [
         {
           "expectedCount": 0,
@@ -22868,6 +23000,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "One process checks every region"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-assert-all-of-possibly-empty": {
+      "sourceSha256": "525797aed8d0556e166a6c200f6a3f763d483a679afb498ea3757e712a6a74d1",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_orders.py",
+              "source": "from app.orders import cancel_all\n\n\ndef test_cancel_all_cancels_every_order(orders) -> None:\n    cancelled = cancel_all(orders)\n    assert all(order.status == \"cancelled\" for order in cancelled)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_orders.py",
+          "id": "possibly-empty",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An empty result passes"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_orders.py",
+              "source": "from app.orders import cancel_all\n\n\ndef test_cancel_all_cancels_every_order(orders) -> None:\n    cancelled = cancel_all(orders)\n    assert {order.status for order in cancelled} == {\"cancelled\"}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_orders.py",
+          "id": "set-of-values",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The set of values is compared"
         }
       ],
       "optionsSchemaSource": null
@@ -30604,7 +30772,7 @@
       "optionsSchemaSource": null
     },
     "python:no-raw-source-text-test-oracle": {
-      "sourceSha256": "770391f73dc2551df2c44063ffa3011f9950dd2412d7b7049c5d3bd891cd6d60",
+      "sourceSha256": "18941500841db77ea84d373fccd967077fe1181350c896e8c4a29863403ff604",
       "examples": [
         {
           "expectedCount": 0,
@@ -32313,7 +32481,7 @@
       "optionsSchemaSource": null
     },
     "python:no-string-concat-in-loop": {
-      "sourceSha256": "6a35cf30fc290c34d9031bd8f5f593db7d0912bddf09127b0371032ae9f7711a",
+      "sourceSha256": "e3472d6873c800617fa0535327932cd62c6fb8ea208a53e9921f9ac944c019ce",
       "examples": [
         {
           "expectedCount": 1,
@@ -45164,7 +45332,7 @@
       "optionsSchemaSource": null
     },
     "sql:no-duplicate-index": {
-      "sourceSha256": "9111e265a0560f5499d389f59a035d101dfbfce79345fc7be811332687a0556e",
+      "sourceSha256": "40a8ec52c3b484a815659a1b315417122238b3c2aad5e9bd2157db663f58169e",
       "examples": [
         {
           "expectedCount": 0,

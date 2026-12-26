@@ -174,11 +174,14 @@ _MISSING_TSGOLINT: Final = "Failed to find tsgolint executable"
 _TYPE_CHECKER_FAILURE_RE: Final = re.compile(r"Error running (?:tsgolint|type-aware linter): .*")
 _KILLED_BELOW_NODE_RE: Final = re.compile(r"^ +signal: 'SIGKILL',$", re.MULTILINE)
 _KILLED: Final = "killed"
+_TYPE_SERVER_LOST: Final = "type-server-lost"
 _PLUGIN_CRASH: Final = "Error running JS plugin."
 _STALE_SUPPRESSIONS: Final = "There are suppressions that do not occur anymore."
 _NEW_SUPPRESSIONS: Final = "There are new violations not covered by the suppressions file."
 _MISSING_FILE_LIMIT: Final = 5
 TSRS_FAILURE: Final = "@sarj: tsrs request failed"
+_TSRS_LOST: Final = f"{TSRS_FAILURE}, "
+_NEEDS_EVERY_TYPED_RULE: Final = frozenset({UNUSED_DIRECTIVE, UNUSED_SUPPRESSION})
 UNUSED_DIRECTIVE_RE: Final = re.compile(
     r"Unused (?P<tool>eslint|oxlint)-(?P<kind>disable|enable) directive \("
     r"(?:no problems were reported(?: from (?P<disabled>.+))?"
@@ -601,8 +604,8 @@ def coverage_issue(output: ProcessOutput, *, root: Path, cwd: Path, selected: fr
     )
 
 
-def was_killed(report: ToolReport) -> bool:
-    return any(issue.kind == _KILLED for issue in report.issues)
+def lost_a_process(report: ToolReport) -> bool:
+    return any(issue.kind in {_KILLED, _TYPE_SERVER_LOST} for issue in report.issues)
 
 
 def read_oxlint(output: ProcessOutput, *, root: Path, cwd: Path, selected: bool) -> OxlintResult:
@@ -629,6 +632,9 @@ def read_oxlint(output: ProcessOutput, *, root: Path, cwd: Path, selected: bool)
         elif outcome is not None:
             issues.append(outcome)
     issues.extend(_run_issues(output, report, root))
+    if (tsrs_issue := _tsrs_issue(output, root)) is not None:
+        issues.append(tsrs_issue)
+        diagnostics = [item for item in diagnostics if item.rule_id not in _NEEDS_EVERY_TYPED_RULE]
     return OxlintResult(tuple(diagnostics), tuple(issues), report.number_of_files)
 
 
@@ -648,10 +654,16 @@ def _run_issues(output: ProcessOutput, report: _Report, root: Path) -> list[Exec
     if output.returncode == 1 and not report.diagnostics and report.number_of_files > 0:
         message = _redact(output.stderr.strip() or "oxlint exited 1 but reported no diagnostics", root)
         issues.append(ExecutionIssue("oxlint", "protocol-mismatch", message, output.returncode))
-    tsrs_failure = next((line for line in output.stderr.splitlines() if line.startswith(TSRS_FAILURE)), None)
-    if tsrs_failure is not None:
-        issues.append(ExecutionIssue("oxlint", "tool-failure", _redact(tsrs_failure, root), output.returncode))
     return issues
+
+
+def _tsrs_issue(output: ProcessOutput, root: Path) -> ExecutionIssue | None:
+    failures = [line for line in output.stderr.splitlines() if line.startswith(TSRS_FAILURE)]
+    if not failures:
+        return None
+    lost = next((line for line in failures if line.startswith(_TSRS_LOST)), None)
+    kind = "tool-failure" if lost is None else _TYPE_SERVER_LOST
+    return ExecutionIssue("oxlint", kind, _redact(lost or failures[0], root), output.returncode)
 
 
 def read_suppressions(cwd: Path) -> dict[str, dict[str, int]]:

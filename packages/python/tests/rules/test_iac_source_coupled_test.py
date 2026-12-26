@@ -437,3 +437,16 @@ def test_module_collection_eager_writes_respect_scopes(declaration: str, expecte
         "    assert 'prevent_destroy' in source\n"
     )
     assert len(check(source)) == expected
+
+
+@pytest.mark.parametrize(("root", "expected"), [("tmp_path", 0), ("Path(__file__).parent", 1)])
+def test_temporary_fixture_output_is_not_project_configuration(root: str, expected: int) -> None:
+    diagnostics = check(f"""
+        import pytest
+        @pytest.fixture
+        def stack(tmp_path):
+            return {root}
+        def test_policy(stack):
+            assert "prevent_destroy" in (stack / "policy.tf").read_text()
+    """)
+    assert len(diagnostics) == expected

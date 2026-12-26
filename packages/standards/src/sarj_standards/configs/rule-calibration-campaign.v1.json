@@ -503,6 +503,14 @@
       "outcome": "Introduce at WARNING without autofix; independent precision labels decide a separate error promotion."
     },
     {
+      "task": "rule-audit/iac/require-kubernetes-job-deadline",
+      "family": "iac",
+      "ruleId": "require-kubernetes-job-deadline",
+      "state": "pending",
+      "evidence": "Run on every Terraform file of three consumer heads (794 files): SARJ281 reports 4 Jobs (3, 1 and 0). All were read and none sets a deadline: two kubernetes_job_v1 resources, one kubernetes_manifest Job whose spec is a local of the same file and whose command waits in an endless loop for its database proxy, and one kubernetes_cron_job_v1 with concurrency_policy Forbid that deletes old records each night. The two CronJobs written as kubernetes_manifest set activeDeadlineSeconds and are accepted. Zero false positives. Labeled near misses: a null value, a commented attribute, a deadline in the pod's spec, starting_deadline_seconds, a deadline on the CronJob instead of its Job (reported); a variable as the value, a merge() call, a local of another file, a yamldecode() manifest, a Job kind of another API group, a resource without a Job spec, data sources, other kinds and source that does not parse (accepted).",
+      "outcome": "Introduce at WARNING without autofix: the right limit depends on how long the Job normally runs. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/iac/require-kubernetes-object-reference",
       "family": "iac",
       "ruleId": "require-kubernetes-object-reference",
@@ -541,6 +549,14 @@
       "state": "complete",
       "evidence": "Seeded from four consumer pull requests where a Kubernetes object repeated the namespace local and could be created before its namespace. On one consumer head SARJ257 reports 12 objects, every one with no reference or depends_on path to the namespace resource (7 are the objects the source review named); 22 objects that repeat the name but reach the namespace through another resource are suppressed. 0 findings on the Terraform in three public corpora (52 files) that declare no namespace resources. Later widened to namespaces that a Helm release creates: 13 more objects in four modules on three consumer heads, each read and correct. Promotion check on 2026-12-24: a consumer revision from 2026-12-20 has 82 findings in 16 files, and all 82 objects now read a reference; the current heads of four consumers (783 Terraform files) have 0, 6, 0 and 0. Independent blind labels agreed on 48 of 48 sites: 41 reported, 7 near misses. An autofix was tried and dropped: a file does not show which declaration of the namespace counts, and a reference to a release can make it wait for an object that waits for it.",
       "outcome": "Promoted to ERROR without autofix."
+    },
+    {
+      "task": "rule-audit/iac/require-pinned-env-secret-version",
+      "family": "iac",
+      "ruleId": "require-pinned-env-secret-version",
+      "state": "pending",
+      "evidence": "Cloud Run resolves a secret for an environment variable when an instance starts, and its documentation recommends a fixed version there instead of latest. Over 915 Terraform files of this repository and eight consumers, 33 secret references sit in the environment of a Cloud Run service: 19 in five consumers say latest and 14 do not. At least one of those 14 is a variable whose default is latest, which the rule does not follow. All 19 were read and all are true. One consumer with five references names every version. Secret volumes, which Cloud Run reads again, and jobs, which end with their execution, stay silent. No existing rule reported any of the 19: SARJ214 asks for a secret reference and SARJ230 looks at how a secret version is written.",
+      "outcome": "Introduce at WARNING without autofix: the number of the live version is not in the source, and whoever rotates the secret has to change the version from then on. Evaluate error promotion after consumers are clean."
     },
     {
       "task": "rule-audit/iac/require-precise-variable-type",
@@ -907,6 +923,14 @@
       "state": "pending",
       "evidence": "Checked on every Python test in one consumer repository (about 2,000 files) and on this repository: 3 findings, all correct on reading. One consumer test paid 3.7 seconds per case on a quiet runner and 10 to 12 seconds on a busy one, which failed unrelated pull requests. Known misses are three consumer tests that name the module through an argument or launch a probe script. Tests that launch a standalone script are not reported. Labeled near misses cover single cases, standard-library imports, standalone scripts, dynamic programs, malformed source and first-party packages that share a standard-library or third-party name.",
       "outcome": "Introduce at ERROR without autofix. The repository owner reviewed the severity and chose error under exact error-first admission, because each finding is a measured cost and a cause of flaky checks. A case that needs its own import-time state takes a suppression naming that state."
+    },
+    {
+      "task": "rule-audit/python/no-assert-all-of-possibly-empty",
+      "family": "python",
+      "ruleId": "no-assert-all-of-possibly-empty",
+      "state": "pending",
+      "evidence": "Run on every Python test file of three consumer repositories (branches of 2026-12-26) and this repository: 33 findings (20, 8 and 5) and 18 here, now rewritten. The author read all 51 and a separate reviewer the 33: none wrong. Three wider versions were rejected. The first read helpers, fixtures and parametrized tests; running the rewritten tests showed 3 parametrized ones in which an empty result is right for one case. The second did not see that names computed from the collection were asserted, which the reviewer found in 3 places. The third read functions nested in a test; 7 rewritten ones here were helpers that also run for sources without findings, and their tests failed. Conditions other than equality (`!=`, `in`, `isinstance`, truthiness) are not reported, because the set of values says nothing shorter there.",
+      "outcome": "Introduce at WARNING with a suggested edit: the values may not be hashable, and a test that never checked anything fails after it. Evaluate error promotion after consumers are clean."
     },
     {
       "task": "rule-audit/python/no-async-client-in-constructor",
@@ -5394,8 +5418,8 @@
       "family": "typescript",
       "ruleId": "no-query-error-before-data",
       "state": "complete",
-      "evidence": "TanStack Query 5 keeps `data` and sets `isError` when a background refetch fails, and names that state `isRefetchError`. One consumer web app has 17 early exits on a bare `isError` before the data is read. Three also hide the content on every fetch through an exit on `isFetching` and are exempt. Three more are missed: two take a parameter with a hand-written type and one picks between two results. The other 11 are reported: six can replace loaded content after one failed refetch and now test `isLoadingError`, and five gate a save or say what is missing, need fresh data and now say so by naming both error states. An earlier draft that did not trace the result to a hook also matched awaited responses and plain props; both are tests now. Four other consumer repositories and this repository have 0 findings.",
-      "outcome": "Promoted from warning to error, without autofix: every finding was a true early exit, no false positive was found, tests that fail only the first load cannot see the fault, and a warning does not fail a check. The consumer fixed its sites, so a later scan has 0 findings in five consumer repositories and this repository. What a failed refresh should show belongs to the feature. Parameters with a hand-written type, conditional expressions and a `switch` on `status` remain known false negatives."
+      "evidence": "TanStack Query 5 keeps `data` and sets `isError` when a background refetch fails, and names that state `isRefetchError`. One consumer web app has 17 early exits on a bare `isError` before the data is read. Three also hide the content on every fetch through an exit on `isFetching` and are exempt. Three more are missed: two take a parameter with a hand-written type and one picks between two results. The other 11 are reported: six can replace loaded content after one failed refetch and now test `isLoadingError`, and five gate a save or say what is missing, need fresh data and now say so by naming both error states. An earlier draft that did not trace the result to a hook also matched awaited responses and plain props; both are tests now. Four other consumer repositories and this repository have 0 findings. 2026-12-26: JSX conditionals are followed too. One consumer web app has 3 such branches, all true: an estimate, a store choice and a table disappear after one failed refetch. The other consumers and this repository have 0.",
+      "outcome": "Promoted from warning to error, without autofix: every finding was a true early exit, no false positive was found, tests that fail only the first load cannot see the fault, and a warning does not fail a check. The consumer fixed its sites, so a later scan has 0 findings in five consumer repositories and this repository. What a failed refresh should show belongs to the feature. Parameters with a hand-written type, negated conditions and a `switch` on `status` remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/no-raw-env",

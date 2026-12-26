@@ -1284,8 +1284,6 @@ def test_tag_lane_runs_the_yaml_step_against_the_exact_publisher_checkout(
     assert not (lane_checkout.root / "untrusted-helper-executed").exists()
     if scenario not in {"missing-controller", "symbolic-controller"}:
         assert materialized.is_file()
-        assert (  # sarj-noqa: SARJ402 -- exact materialized controller bytes are the source-binding trust contract.
-            materialized.read_bytes() == (REPO_ROOT / ".github/scripts/release_lane.py").read_bytes()
-        )
+        assert materialized.read_bytes() == (REPO_ROOT / ".github/scripts/release_lane.py").read_bytes()
     elif scenario == "symbolic-controller":
         assert not materialized.exists()

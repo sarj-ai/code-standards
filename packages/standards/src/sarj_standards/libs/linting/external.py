@@ -852,7 +852,7 @@ def _typescript_reports(
         request=request,
         environment={**_analysis_environment(), "NODE_OPTIONS": _node_options()},
     )
-    finished = _run_killed_projects_again(commands, invoke)
+    finished = _run_lost_projects_again(commands, invoke)
     reports.extend(map(_without_unpruned_suppressions, finished) if pass_on_unpruned_suppressions else finished)
     if request.rules is None:
         from . import oxfmt  # ruff: ignore[import-outside-top-level] -- oxfmt imports this module's process helpers.
@@ -862,7 +862,7 @@ def _typescript_reports(
     return reports
 
 
-def _run_killed_projects_again(
+def _run_lost_projects_again(
     commands: Sequence[Command], invoke: Callable[[Command], ToolReport]
 ) -> tuple[ToolReport, ...]:
     def run(command: Command) -> ToolReport:
@@ -871,7 +871,7 @@ def _run_killed_projects_again(
 
     first = tuple(map(run, commands))
     return tuple(
-        _after_second_run(report, run(command)) if oxlint.was_killed(report) else report
+        _after_second_run(report, run(command)) if oxlint.lost_a_process(report) else report
         for command, report in zip(commands, first, strict=True)
     )
 
@@ -976,13 +976,13 @@ def _invoke_oxlint(
     )
 
 
-def _after_second_run(killed: ToolReport, second: ToolReport) -> ToolReport:
+def _after_second_run(first: ToolReport, second: ToolReport) -> ToolReport:
     if second.completion is Completion.COMPLETE:
         return second
     return replace(
         second,
-        diagnostics=second.diagnostics or killed.diagnostics,
-        issues=(*killed.issues, *(issue for issue in second.issues if issue not in killed.issues)),
+        diagnostics=tuple(dict.fromkeys((*first.diagnostics, *second.diagnostics))),
+        issues=(*first.issues, *(issue for issue in second.issues if issue not in first.issues)),
     )
 
 
@@ -1344,7 +1344,7 @@ def _mobile_command(name: Literal["detekt", "ktlint"], *, managed: bool) -> tupl
 
 
 def _mobsfscan_argv(rules: Path, *, config: Path | None, managed: bool = False) -> tuple[str, ...]:
-    argv = (
+    argv = [
         *(mobile_tools.semgrep_command() if managed else ("semgrep",)),
         "scan",
         "--metrics=off",
@@ -1357,7 +1357,7 @@ def _mobsfscan_argv(rules: Path, *, config: Path | None, managed: bool = False) 
         "--json",
         "--config",
         str(rules),
-    )
+    ]
     if config is None:
         return (*argv, "--severity", "WARNING", "--severity", "ERROR")
     raw = parse_yaml(_read_mobile_config(config))
@@ -1371,7 +1371,7 @@ def _mobsfscan_argv(rules: Path, *, config: Path | None, managed: bool = False) 
         msg = "mobsfscan severity-filter must contain both WARNING and ERROR"
         raise ValueError(msg)
     for severity in severities:
-        argv = (*argv, "--severity", severity)
+        argv.extend(("--severity", severity))
     if _mobsfscan_string_list(settings.get("ignore-rules", []), "ignore-rules"):
         msg = "mobsfscan ignore-rules must remain empty; use reviewed manifest exclusions"
         raise ValueError(msg)
@@ -1384,11 +1384,11 @@ def _mobsfscan_argv(rules: Path, *, config: Path | None, managed: bool = False) 
         if candidate.is_absolute() or ".." in candidate.parts:
             msg = f"mobsfscan exclusion must be repository-relative: {path!r}"
             raise ValueError(msg)
-        argv = (*argv, "--exclude", path)
+        argv.extend(("--exclude", path))
     if _table(settings.get("severity-overrides", {}), "severity-overrides"):
         msg = "mobsfscan severity-overrides are not supported by the managed Semgrep adapter"
         raise ValueError(msg)
-    return argv
+    return tuple(argv)
 
 
 def _mobsfscan_string_list(value: object, label: str) -> tuple[str, ...]:

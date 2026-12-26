@@ -566,5 +566,6 @@
   "SARJ813": "no-nonempty-only-assertion",
   "SARJ814": "no-trailing-bare-return",
   "SARJ815": "no-length-assert-before-unpacking",
-  "SARJ816": "prefer-no-key-update-lock"
+  "SARJ816": "prefer-no-key-update-lock",
+  "SARJ817": "no-assert-all-of-possibly-empty"
 }

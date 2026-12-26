@@ -35,6 +35,7 @@ from sarj_python_lint.rules.no_analytical_aggregation_in_postgres_store import (
     NoAnalyticalAggregationInPostgresStore,
 )
 from sarj_python_lint.rules.no_any_mapping_types import NoAnyMappingTypes
+from sarj_python_lint.rules.no_assert_all_of_possibly_empty import NoAssertAllOfPossiblyEmpty
 from sarj_python_lint.rules.no_async_function_cache import NoAsyncFunctionCache
 from sarj_python_lint.rules.no_bare_mock_call_assertion import NoBareMockCallAssertion
 from sarj_python_lint.rules.no_base_http_middleware import NoBaseHttpMiddleware
@@ -497,6 +498,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoHandRunCoroutineTest.id: NoHandRunCoroutineTest,
         NoNonemptyOnlyAssertion.id: NoNonemptyOnlyAssertion,
         NoLengthAssertBeforeUnpacking.id: NoLengthAssertBeforeUnpacking,
+        NoAssertAllOfPossiblyEmpty.id: NoAssertAllOfPossiblyEmpty,
         NoTrailingBareReturn.id: NoTrailingBareReturn,
         NoBareMockCallAssertion.id: NoBareMockCallAssertion,
         PreferConnectionExecute.id: PreferConnectionExecute,

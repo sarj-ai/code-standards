@@ -16,6 +16,7 @@ from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules.no_raw_source_text_test_oracle import (
     IAC_JSON_SOURCE_SUFFIXES,
     FunctionAnalyzer,
+    ephemeral_fixture_names,
     module_source_path_tuples,
     top_level_test_functions,
 )
@@ -46,7 +47,7 @@ class IacSourceCoupledTest(Rule):
         category=RuleCategory.TESTING,
         limitations=(
             "The rule follows local aliases, path collections, context-managed reads, common normalization, and direct comprehension reads unpacked from stable module-level path tuples; interprocedural flows remain unreported.",
-            "Files produced beneath recognized temporary-directory fixtures are generated outputs and remain unreported.",
+            "Files produced beneath recognized temporary-directory fixtures, or beneath an unnamed, never overridden same-module fixture that only returns such paths, are generated outputs and remain unreported.",
             "The Python detector currently owns Terraform and HCL suffixes; YAML remains with the general source-coupled rule.",
             "Fixture, golden, and snapshot paths are treated as deliberate representation contracts; other packaging, formatter, and compatibility contracts require an exact suppression.",
             "Lambda bodies and unconsumed generators are not inferred. Comprehension targets and match captures cannot inherit stale outer source provenance; proven builtin all/any line-content checks remain in scope.",
@@ -91,12 +92,15 @@ class IacSourceCoupledTest(Rule):
         imports = context.module_imports
         source_lines = context.source_lines
         module_tuples = module_source_path_tuples(tree, imports, IAC_SOURCE_SUFFIXES)
+        ephemeral_fixtures = ephemeral_fixture_names(tree, imports)
         assertions = [
             assertion
             for function, unittest_style in top_level_test_functions(tree, imports)
             for assertion in FunctionAnalyzer(
                 IAC_SOURCE_SUFFIXES,
                 module_path_tuples=module_tuples,
+                module_paths=frozenset(),
+                ephemeral_fixtures=ephemeral_fixtures,
                 imports=imports,
                 suppression_code=self.code,
                 suppression_lines=source_lines,

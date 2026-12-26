@@ -52,8 +52,8 @@ def test_tflint_reuses_attestation_per_project_without_cross_invocation_cache(*,
             trust_repository_code=True,
             runner=FakeProcessExecutor(runner),
         )
-        assert all(report.completion is Completion.COMPLETE for report in reports)
-        assert all(report.version == "0.66.0" for report in reports)
+        assert {report.completion for report in reports} == {Completion.COMPLETE}
+        assert {report.version for report in reports} == {"0.66.0"}
         # Projects run concurrently; each keeps its own attestation order.
         assert sorted(calls, key=operator.itemgetter(0)) == [
             (tmp_path / "one", "version", False),

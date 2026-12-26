@@ -506,18 +506,18 @@ class _Applied:
 
 
 def _apply_unspoiled(plan: _FixPlan, apply: Callable[[_FixPlan], int], *, policy: Policy, whole: bool) -> _Applied:
-    refused: tuple[RefusedFile, ...] = ()
+    refused: list[RefusedFile] = []
     while plan.changes:
         try:
-            return _Applied(len(plan.changes), apply(plan), refused)
+            return _Applied(len(plan.changes), apply(plan), tuple(refused))
         except _NewFindingsError as exc:
             spoiled = _refused_changes(plan, exc.paths, policy=policy)
             if whole or not spoiled:
                 raise
-            refused += spoiled
+            refused.extend(spoiled)
             paths = {item.path for item in spoiled}
             plan = replace(plan, changes=tuple(change for change in plan.changes if change.path not in paths))
-    return _Applied(0, 0, refused)
+    return _Applied(0, 0, tuple(refused))
 
 
 def _refused_changes(plan: _FixPlan, paths: Collection[str], *, policy: Policy) -> tuple[RefusedFile, ...]:

@@ -457,7 +457,7 @@ def test_oxfmt_project_analysis_reports_unformatted_files_with_the_real_binary(t
     formatted = next(report for report in reports if report.name == "oxfmt")
     assert formatted.completion is Completion.COMPLETE
     assert [(item.location.path, item.severity) for item in formatted.diagnostics] == [("src/a.ts", Severity.ERROR)]
-    assert all(report.completion is Completion.COMPLETE for report in reports), [report.issues for report in reports]
+    assert {report.completion for report in reports} == {Completion.COMPLETE}, [report.issues for report in reports]
 
 
 @pytest.mark.parametrize("formatted", [True, False], ids=("formatted", "formatter-debt"))

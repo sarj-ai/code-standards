@@ -62,6 +62,7 @@
       "no-analytical-aggregation-in-postgres-store",
       "no-any-mapping-types",
       "no-app-import-per-test-case",
+      "no-assert-all-of-possibly-empty",
       "no-async-client-in-constructor",
       "no-async-function-cache",
       "no-asyncio-mark-in-auto-mode",
@@ -546,11 +547,13 @@
       "require-helm-chart-version",
       "require-https-proxy-tls-policy",
       "require-kubernetes-image-digest",
+      "require-kubernetes-job-deadline",
       "require-kubernetes-object-reference",
       "require-load-balancing-scheme",
       "require-log-metric-reference",
       "require-namespace-pod-security-level",
       "require-namespace-reference",
+      "require-pinned-env-secret-version",
       "require-precise-variable-type",
       "require-prevent-destroy-on-irreplaceable",
       "require-uptime-check-create-first",
@@ -1321,7 +1324,8 @@
       "SARJ813",
       "SARJ814",
       "SARJ815",
-      "SARJ816"
+      "SARJ816",
+      "SARJ817"
     ],
     "sql": [
       "SARJ101",
@@ -1443,7 +1447,9 @@
       "SARJ276",
       "SARJ277",
       "SARJ278",
-      "SARJ279"
+      "SARJ279",
+      "SARJ280",
+      "SARJ281"
     ],
     "text": [
       "SARJ300",
