@@ -29,7 +29,7 @@ if TYPE_CHECKING:
     from sarj_iac_lint.declaration_fixes import KeptDeclaration
 
     from sarj_standards.libs.adoption.lifecycle import Command
-    from sarj_standards.libs.diagnostics import AnalysisReport
+    from sarj_standards.libs.diagnostics import AnalysisReport, Region
     from sarj_standards.libs.diagnostics.baseline import Row
 
     from .old_file_fixes import OldFileFixes, RefusedFile
@@ -496,6 +496,8 @@ def fix_baselined(
     )
     plan = plan_with(held=held)
     held_files = _held_files(plan_with(), plan) if held and not scope.moves_blocks else ()
+    if scope.rule == "prefer-read-only-container-parameter":
+        plan = _keep_parameter_chains_together(plan, held_files)
     transaction.assert_expected(root, ledger, original_ledger)
     if not plan.changes:
         return BaselineFixResult(
@@ -545,6 +547,11 @@ def fix_baselined(
     return BaselineFixResult(
         applied.files, applied.removed, plan.refused_modules, applied.refused, plan.kept_declarations, held_files
     )
+
+
+def _keep_parameter_chains_together(plan: _FixPlan, held_files: Sequence[RefusedFile]) -> _FixPlan:
+    partial_files = {item.path for item in held_files}
+    return replace(plan, changes=tuple(change for change in plan.changes if change.path not in partial_files))
 
 
 def _held_files(unlimited: _FixPlan, plan: _FixPlan) -> tuple[RefusedFile, ...]:
@@ -719,12 +726,21 @@ def _held_lines(
             continue
         region, position = diagnostic.location.region, diagnostic.location.position
         if region is not None:
-            held[path].update(range(region.start.line + 1, region.end.line + 2))
+            held[path].update(_held_region(diagnostic, region))
         elif position is not None:
             held[path].add(position.line + 1)
         else:
             whole.add(path)
     return {path: range(1, sys.maxsize) if path in whole else lines for path, lines in held.items()}
+
+
+def _held_region(diagnostic: Diagnostic, region: Region) -> range:
+    first, last = region.start.line + 1, region.end.line + 1
+    if diagnostic.source == "ruff" and diagnostic.rule_id == "I001":
+        if region.end.character == 0 and last > first:
+            last -= 1
+        return range(first - 1, last + 2)
+    return range(first, last + 1)
 
 
 def _accepted_ruff(
