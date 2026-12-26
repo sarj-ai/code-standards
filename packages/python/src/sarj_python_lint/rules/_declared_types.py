@@ -836,7 +836,9 @@ class DeclaredTypes:
                     return found
             if (following := self._imported(alias, owner)) is None:
                 return found
-            if following.tree is None or (self._refuses_rebinding and _rebinds_names(following)):
+            if following.tree is None or (
+                self._refuses_rebinding and ("__getattr__" in following.source or _rebinds_names(following))
+            ):
                 return None
             found = self._found(alias.name, following.tree, following)
         return None

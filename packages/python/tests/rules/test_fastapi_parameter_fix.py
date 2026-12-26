@@ -334,6 +334,7 @@ def test_never_overrides_a_marker_behind_an_alias(tmp_path: Path, subtests: pyte
         pytest.param("", "", {}, "Annotated[User, Body()]", id="plain"),
         pytest.param("def authed(c): ...\n\n\n@authed\n", "", {}, "User", id="decorated"),
         pytest.param("", "\n\nglobals()['User'] = wrap(User)\n", {}, "User", id="rebound"),
+        pytest.param("", "\n\ndef __getattr__(name): ...\n", {}, "User", id="built on access"),
         pytest.param("", "", {"libs/src/shared/auth.py": "User = object\n"}, "User", id="two files of that name"),
     ],
 )
