@@ -619,6 +619,7 @@
       "no-excessive-cognitive-complexity",
       "no-explicit-type-predicate",
       "no-fat-try-blocks",
+      "no-filler-toast",
       "no-first-party-module-mock",
       "no-flake-masking",
       "no-form-get-values-in-render",

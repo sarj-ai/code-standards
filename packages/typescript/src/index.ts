@@ -68,6 +68,7 @@ import noExcessJsxProps from "./rules/no-excess-jsx-props.js";
 import noExcessiveCognitiveComplexity from "./rules/no-excessive-cognitive-complexity.js";
 import noExplicitTypePredicate from "./rules/no-explicit-type-predicate.js";
 import noFatTryBlocks from "./rules/no-fat-try-blocks.js";
+import noFillerToast from "./rules/no-filler-toast.js";
 import noFirstPartyModuleMock from "./rules/no-first-party-module-mock.js";
 import noFlakeMasking from "./rules/no-flake-masking.js";
 import noFormGetValuesInRender from "./rules/no-form-get-values-in-render.js";
@@ -381,6 +382,7 @@ const RULES = {
   "no-excessive-cognitive-complexity": noExcessiveCognitiveComplexity,
   "no-explicit-type-predicate": noExplicitTypePredicate,
   "no-fat-try-blocks": noFatTryBlocks,
+  "no-filler-toast": noFillerToast,
   "no-first-party-module-mock": noFirstPartyModuleMock,
   "no-flake-masking": noFlakeMasking,
   "no-form-get-values-in-render": noFormGetValuesInRender,

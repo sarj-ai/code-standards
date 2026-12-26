@@ -4875,6 +4875,14 @@
       "outcome": "Describe selected failure-bearing operations and configurable threshold; preserve cohesive recovery boundaries during manual review. Preserve existing severity; no promotion or new autofix."
     },
     {
+      "task": "rule-audit/typescript/no-filler-toast",
+      "family": "typescript",
+      "ruleId": "no-filler-toast",
+      "state": "pending",
+      "evidence": "Three consumer web apps, about 1,750 component files: 45 findings, all read and all true. 23 toast titles were a bare status with the fact in the description, 22 success messages said successfully after a verb such as updated or deleted. Not reported and read as near misses: 2 tooltips where the adverb limits a count, and a message kept in a property named message. The rule does not run on test files, whose copies of these texts change with the source.",
+      "outcome": "Introduce at WARNING with editor suggestions and no autofix, because tests assert these texts. Promotion to error follows in a separate change once the consumers are clean. Project toast wrappers, titles from variables and languages other than English remain known false negatives."
+    },
+    {
       "task": "rule-audit/typescript/no-first-party-module-mock",
       "family": "typescript",
       "ruleId": "no-first-party-module-mock",
