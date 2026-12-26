@@ -4299,6 +4299,14 @@
       "outcome": "Ship SARJ315 at explicitly requested error severity without autofix. Enforce only source-proven Build step dependencies and execution semantics. This is not a complete Cloud Build schema, trigger option, effective identity or runtime-script analysis. Malformed selected YAML is fatal parser coverage, never suppressible semantic debt."
     },
     {
+      "task": "rule-audit/text/cloudbuild-explicit-logging",
+      "family": "text",
+      "ruleId": "cloudbuild-explicit-logging",
+      "state": "pending",
+      "evidence": "One build relied on the default bucket. After the fix all 47 selected builds across ten repositories use CLOUD_LOGGING_ONLY. An isolated scan of cloud-builders-community at e210dd2d9b8dd1c2a11b6bcb64e47922c0b016f8 found 206 more examples and one parser failure. A random sample of 30 of the 207 findings (204 distinct contents, seed 5015) confirmed 30 default buckets, zero false positives. Tests cover logging modes, custom and regional buckets, YAML merges, JSON and malformed input.",
+      "outcome": "Ship SARJ337 at warning. Choosing storage affects retention and log streaming, so leave remediation to the build owner. Evaluate error severity separately."
+    },
+    {
       "task": "rule-audit/text/commented-out-config",
       "family": "text",
       "ruleId": "commented-out-config",

@@ -62,7 +62,12 @@ class BuildImageDigest(Rule):
             "tagged-step": RuleExample(
                 title="A Cloud Build step image by tag can change between builds",
                 outcome=ExpectedOutcome.MATCH,
-                files={"cloudbuild.yaml": "steps:\n- name: gcr.io/cloud-builders/gcloud\n  args: [version]\n"},
+                files={
+                    "cloudbuild.yaml": (
+                        "steps:\n- name: gcr.io/cloud-builders/gcloud\n  args: [version]\n"
+                        "options:\n  logging: CLOUD_LOGGING_ONLY\n"
+                    )
+                },
                 focus_path="cloudbuild.yaml",
                 expected_count=1,
                 public=True,
@@ -71,7 +76,11 @@ class BuildImageDigest(Rule):
             "pinned-step": RuleExample(
                 title="Digest-pinned and substituted step images pass",
                 outcome=ExpectedOutcome.NO_MATCH,
-                files={"cloudbuild.yaml": f"steps:\n- name: {_PINNED}\n- name: $_BUILDER\n"},
+                files={
+                    "cloudbuild.yaml": (
+                        f"steps:\n- name: {_PINNED}\n- name: $_BUILDER\noptions:\n  logging: CLOUD_LOGGING_ONLY\n"
+                    )
+                },
                 focus_path="cloudbuild.yaml",
                 expected_count=0,
                 public=True,
