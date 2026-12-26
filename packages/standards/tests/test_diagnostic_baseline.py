@@ -324,6 +324,49 @@ def test_baseline_fix_leaves_only_the_file_whose_fix_creates_an_unaccepted_findi
     assert baseline.load(git_root / "diagnostic-baseline.json") == kept
 
 
+def _accept_python(root: Path, source: str) -> Path:
+    (root / "batch").mkdir()
+    module = root / "batch/module.py"
+    module.write_text(source, encoding="utf-8")
+    initial = api.Standards(root).analyze(["batch"], mode=api.AnalysisMode.RAW)
+    ledger = root / "diagnostic-baseline.json"
+    ledger.write_text(_policy_baseline(initial.diagnostics), encoding="utf-8")
+    (root / MANIFEST_NAME).write_text(_manifest(ledger.name).render(), encoding="utf-8")
+    return module
+
+
+def _accepted_rules(root: Path) -> set[str]:
+    rows = baseline.matching_rows(root / "diagnostic-baseline.json", selectors=frozenset(), paths=frozenset())
+    return {row.rule_id for row in rows}
+
+
+def test_baseline_fix_leaves_an_edit_on_the_line_of_another_accepted_error(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    held = '    return getattr(value, "limit", 3000000)\n'
+    module = _accept_python(git_root, f"def limit(value):\n    wait(1000000)\n{held}")
+    command = ["--root", str(git_root), "baseline", "fix", "--rule", "python:numeric-literal-separators", "batch"]
+
+    assert cli_main(command) == 0
+
+    output = capsys.readouterr()
+    assert "Fixed 1 file(s) and removed 1 accepted diagnostic(s)." in output.out
+    assert "not fixed: batch/module.py: an edit would touch a line with another accepted error" in output.err
+    assert module.read_text(encoding="utf-8") == f"def limit(value):\n    wait(1_000_000)\n{held}"
+    assert _accepted_rules(git_root) == {"no-dynamic-builtins", "numeric-literal-separators"}
+
+
+def test_baseline_fix_keeps_an_accepted_error_whose_message_names_moved_lines(git_root: Path) -> None:
+    branches = "".join(f"    if value == {index}:\n        value += 1\n" for index in range(21))
+    module = _accept_python(git_root, f"{_SINGLE}\n\ndef score(value):\n{branches}")
+
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", _LOCAL, "batch"]) == 0
+
+    assert module.read_text(encoding="utf-8").startswith("def show(value):\n    print(str(value))\n")
+    assert "no-excessive-cognitive-complexity" in (rules := _accepted_rules(git_root))
+    assert "inline-single-use-local" not in rules
+
+
 def test_baseline_fix_keeps_accepted_rows_when_a_skipped_file_changes_during_the_run(git_root: Path) -> None:
     _accept_locals(git_root)
     accepted = baseline.load(git_root / "diagnostic-baseline.json")
