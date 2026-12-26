@@ -17,7 +17,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, comprehension_results, walk as walk_ast
-from sarj_python_lint.rules._ast_names import root_name as _root_name
+from sarj_python_lint.rules._ast_names import root_name as _root_name, terminal_name
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._pytest import dunder_test_owner as _test_attribute_owner
@@ -156,6 +156,7 @@ class NoRawSourceTextTestOracle(ProjectRule):
         limitations=(
             "A literal module-level __test__ = False disables pytest collection. Later bindings in eager module expressions or explicitly global class scopes clear that proof; class-local names, deferred bodies, and annotation-only names do not rebind it.",
             "The rule recognizes source-like suffixes, shell templates ending in .sh.tftpl, and the exact Dockerfile basename; it follows local aliases, context-managed reads, and common normalization.",
+            "Top-level pytest loops over Path.glob follow literal source patterns under stable __file__ roots, including builtin sorted and one identity list comprehension. Unanchored paths, wildcard directories, JSON wildcards that may include Terraform, and collections with uncertain uses are skipped.",
             "Direct generator/list-comprehension reads unpacked from stable module-level path tuples are followed; mutable collections, rebinding, filtered comprehensions, and other interprocedural flows remain unreported; a one-hop helper that flattens ast.walk(ast.parse(...)) string constants of a source-like project path or of first-party inspect source is followed, and third-party library source is not.",
             "Literal shebang startswith checks are representation contracts and remain unreported; other text compatibility sentinels require an exact suppression.",
             "Files produced beneath recognized temporary-directory fixtures, or beneath an unnamed, never overridden same-module fixture whose every returned or yielded value mentions one, are generated artifacts, not repository source, and remain unreported.",
@@ -232,6 +233,7 @@ class NoRawSourceTextTestOracle(ProjectRule):
         )
         ephemeral_fixtures = ephemeral_fixture_names(tree, imports)
         string_bags = _StringBags(context)
+        glob_roots = _module_glob_roots(context, tree, imports) if "glob" in context.source else None
         assertions = [
             assertion
             for function, unittest_style in top_level_test_functions(tree, imports)
@@ -245,6 +247,7 @@ class NoRawSourceTextTestOracle(ProjectRule):
                 suppression_code=self.code,
                 suppression_lines=source_lines,
                 unittest_style=unittest_style,
+                module_glob_roots=glob_roots,
             ).analyze(function, string_bags=string_bags)
         ]
         return [
@@ -549,6 +552,7 @@ class FunctionAnalyzer(ast.NodeVisitor):
         suppression_code: str | None = None,
         suppression_lines: list[str] | None = None,
         unittest_style: bool = False,
+        module_glob_roots: frozenset[str] | None = None,
     ) -> None:
         self._bag_scope: _BagScope | None = None
         self._bags: set[str] = set()
@@ -556,6 +560,7 @@ class FunctionAnalyzer(ast.NodeVisitor):
         self._sources = _SourceKinds(source_suffixes, source_basenames)
         self._module_path_tuples = module_path_tuples
         self._module_paths = module_paths
+        self._module_glob_roots = module_glob_roots
         self._ephemeral_fixtures = ephemeral_fixtures
         self._unittest_style = unittest_style
         self._imports = imports
@@ -563,6 +568,7 @@ class FunctionAnalyzer(ast.NodeVisitor):
         self._suppression_lines = suppression_lines
         self._api: _ApiProvenance | None = None
         self._collections: set[str] = set()
+        self._glob_loops: set[ast.For] = set()
         self._ephemeral_paths: set[str] = set()
         self._paths: set[str] = set()
         self._raw: set[str] = set()
@@ -576,6 +582,12 @@ class FunctionAnalyzer(ast.NodeVisitor):
     ) -> list[ast.Assert | ast.Call]:
         imports = self._imports or ImportIndex.from_tree(ast.Module(body=[], type_ignores=[]))
         self._api = _ApiProvenance(imports, _function_bound_names(function))
+        if (
+            self._module_glob_roots is not None
+            and not self._unittest_style
+            and any(isinstance(statement, ast.For) for statement in function.body)
+        ):
+            self._glob_loops = _source_glob_loops(function, self._api, self._sources, self._module_glob_roots)
         self._paths.update(self._module_paths - self._api.shadowed)
         if string_bags is not None:
             self._bag_scope = _BagScope(string_bags, function, self._provenance, string_bags.unit)
@@ -728,7 +740,9 @@ class FunctionAnalyzer(ast.NodeVisitor):
         self.visit(node.iter)
         initial = self._snapshot()
         self._clear_target(node.target)
-        if isinstance(node.target, ast.Name) and isinstance(node.iter, ast.Name) and node.iter.id in self._collections:
+        if isinstance(node.target, ast.Name) and (
+            node in self._glob_loops or (isinstance(node.iter, ast.Name) and node.iter.id in self._collections)
+        ):
             self._paths.add(node.target.id)
         for statement in node.body:
             self.visit(statement)
@@ -1258,6 +1272,149 @@ def _representation_fixture_path(node: ast.AST) -> bool:
 
 def _ephemeral_path_expression(node: ast.AST, ephemeral_path_names: AbstractSet[str]) -> bool:
     return any(isinstance(child, ast.Name) and child.id in ephemeral_path_names for child in walk_ast(node))
+
+
+def _literal_directory(value: str) -> bool:
+    return (
+        not value.startswith("/")
+        and not any(char in value for char in "\\:*?[")
+        and ".." not in value.split("/")
+        and _REPRESENTATION_DIRS.isdisjoint(value.lower().split("/"))
+    )
+
+
+def _glob_directory(node: ast.expr, roots: AbstractSet[str], api: _ApiProvenance) -> bool:
+    while isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+        match node.right:
+            case ast.Constant(value=str(part)) if _literal_directory(part):
+                node = node.left
+            case _:
+                return False
+    match node:
+        case ast.Name(id=name):
+            return name in roots
+        case (
+            ast.Attribute(value=base, attr="parent")
+            | ast.Subscript(value=ast.Attribute(value=base, attr="parents"), slice=ast.Constant(value=int()))
+        ):
+            if isinstance(base, ast.Call) and isinstance(base.func, ast.Attribute) and base.func.attr == "resolve":
+                base = base.func.value
+        case _:
+            return False
+    match base:
+        case ast.Call(func=func, args=[ast.Name(id="__file__")], keywords=[]):
+            return (
+                "__file__" not in api.shadowed
+                and api.imports.builtin_is_unshadowed("__file__")
+                and _api_resolves(func, api, sources=frozenset({"pathlib"}), symbol="Path")
+            )
+        case _:
+            return False
+
+
+def _module_glob_roots(context: PythonFileContext, tree: ast.Module, imports: ImportIndex) -> frozenset[str] | None:
+    if context.has_wildcard_import:
+        return None
+    api = _ApiProvenance(imports, frozenset())
+    roots: set[str] = set()
+    for statement in tree.body:
+        match statement:
+            case ast.Assign(targets=[ast.Name(id=name)], value=value) if _glob_directory(value, frozenset(), api):
+                roots.add(name)
+            case _:
+                pass
+    return _stable_module_names(tree, roots)
+
+
+def _source_glob_loops(
+    function: ast.FunctionDef | ast.AsyncFunctionDef, api: _ApiProvenance, sources: _SourceKinds, roots: frozenset[str]
+) -> set[ast.For]:
+    counts = Counter(_enclosing_scope_bindings(function.body))
+    directories = set(roots - api.shadowed)
+    unsafe = _glob_collection_escapes(function, directories, counts)
+    globs: set[str] = set()
+    filtered: set[str] = set()
+    loops: set[ast.For] = set()
+    for statement in function.body:
+        match statement:
+            case ast.Assign(targets=[ast.Name(id=name)], value=value) if counts[name] == 1:
+                if _glob_directory(value, directories, api):
+                    directories.add(name)
+                elif name not in unsafe and _source_glob(value, directories, sources, api):
+                    globs.add(name)
+                elif name not in unsafe and _filtered_glob(value, globs):
+                    filtered.add(name)
+            case ast.For(target=ast.Name(id=target), iter=iterable) if counts[target] == 1:
+                if _source_glob(iterable, directories, sources, api, bindings=globs | filtered):
+                    loops.add(statement)
+            case _:
+                pass
+    return loops
+
+
+def _glob_collection_escapes(
+    function: ast.FunctionDef | ast.AsyncFunctionDef, directories: set[str], counts: Counter[str]
+) -> set[str]:
+    safe_reads: set[ast.expr] = set()
+    for node in walk_ast(function):
+        match node:
+            case ast.Assert(test=value) | ast.For(iter=value) | ast.comprehension(iter=value):
+                safe_reads.add(value)
+            case ast.Nonlocal(names=names):
+                counts.update(names)
+            case ast.Call(func=func, args=[_, ast.Constant(value=str(field)), *_]) if terminal_name(func) == "setattr":
+                directories.discard(field)
+            case _:
+                pass
+    return {
+        node.id
+        for node in walk_ast(function)
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node not in safe_reads
+    }
+
+
+def _source_glob(
+    node: ast.expr,
+    roots: AbstractSet[str],
+    sources: _SourceKinds,
+    api: _ApiProvenance,
+    *,
+    bindings: AbstractSet[str] = frozenset(),
+) -> bool:
+    match node:
+        case ast.Name(id=name):
+            return name in bindings
+        case ast.Call(func=ast.Name(id="sorted"), args=[iterable], keywords=[]):
+            if "sorted" in api.shadowed or not api.imports.builtin_is_unshadowed("sorted"):
+                return False
+            node = iterable
+        case _:
+            pass
+    match node:
+        case ast.Call(
+            func=ast.Attribute(value=base, attr="glob"), args=[ast.Constant(value=str(pattern))], keywords=[]
+        ):
+            return (
+                sources.matches(pattern)
+                and not (pattern.lower().endswith(".json") and any(char in pattern for char in "*?["))
+                and _literal_directory(pattern.rpartition("/")[0])
+                and not pattern.startswith("/")
+                and "\\" not in pattern
+                and _glob_directory(base, roots, api)
+            )
+        case _:
+            return False
+
+
+def _filtered_glob(node: ast.expr, globs: AbstractSet[str]) -> bool:
+    match node:
+        case ast.ListComp(
+            elt=ast.Name(id=name),
+            generators=[ast.comprehension(target=ast.Name(id=target), iter=ast.Name(id=paths), is_async=0)],
+        ):
+            return name == target and paths in globs and not _comprehension_is_statically_empty(node.generators)
+        case _:
+            return False
 
 
 def _source_path_collection(
