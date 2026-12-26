@@ -10,6 +10,7 @@ from sarj_python_lint.rules.no_permissive_pydantic_input_config import NoPermiss
 from sarj_python_lint.rules.no_unimplemented_test_double import NoUnimplementedTestDouble
 from sarj_python_lint.rules.no_wide_interface import NoWideInterface
 from sarj_python_lint.rules.prefer_immutable_module_constant import PreferImmutableModuleConstant
+from sarj_sql_lint.rules.index_concurrently import IndexConcurrently
 
 from sarj_standards import api
 from sarj_standards.libs.diagnostics import (
@@ -509,3 +510,28 @@ def test_reworded_permissive_config_rule_keeps_rows_written_with_its_former_mess
     visible = api._without_baselined_diagnostics(report, written).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
 
     assert [item.location.path for item in visible] == ["other/routes.py"] * 3
+
+
+def test_reworded_index_rule_keeps_rows_written_with_its_former_message() -> None:
+    [finding] = IndexConcurrently().check(Path("001.sql"), "-- migrate:up\nCREATE INDEX a_idx ON a (b);\n")
+
+    def build(path: str, message: str) -> Diagnostic:
+        return Diagnostic(
+            finding.code, message, Severity.ERROR, "sarj-sql-lint", Location(path), rule_id="index-concurrently"
+        )
+
+    former = (
+        "Set `transaction:false` on this section’s `-- migrate:up` or `-- migrate:down` directive, replace `SET LOCAL` "
+        "timeouts with session `SET`/`RESET`, and use `CREATE INDEX CONCURRENTLY` — "
+        "dbmate otherwise runs it in a transaction where CONCURRENTLY is illegal."
+    )
+    [baselined] = _report(build("migrations/001.sql", former)).diagnostics
+    accepted, elsewhere = _report(
+        build("migrations/001.sql", finding.message), build("migrations/002.sql", finding.message)
+    ).diagnostics
+
+    written = baselined.fingerprint
+    assert written is not None
+    visible = api._without_baselined_diagnostics(_report(accepted, elsewhere), {written: 1}).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert visible == (elsewhere,)
