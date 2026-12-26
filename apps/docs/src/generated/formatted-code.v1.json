@@ -33807,7 +33807,7 @@
       "optionsSchemaSource": null
     },
     "python:no-trailing-bare-return": {
-      "sourceSha256": "390ca1be368695985b013d366ffa714dc5ee567eacc106f258aceb575511e2f0",
+      "sourceSha256": "dfca27c42a7e727f6e3c95e06e4b7bb930704e33a353f4026448ef978059cc98",
       "examples": [
         {
           "expectedCount": 1,
@@ -36020,7 +36020,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-contextlib-closing": {
-      "sourceSha256": "e058d8a16330bf4d1ec5fbb777c0aece9121c879cb1e8a647198e11fc56daf6c",
+      "sourceSha256": "4ed45824a9338465a5723d980a9e57942d715c13230757bbd1b3d001f13e96fa",
       "examples": [
         {
           "expectedCount": 1,

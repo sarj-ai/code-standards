@@ -152,7 +152,6 @@ def _fixed(root: Path, source: str) -> str:
         pytest.param(
             """\
             with lock(host) as held:
-                # one client per lock
                 x = open_it(held)
                 try:
                     x.send('''a
@@ -164,7 +163,6 @@ def _fixed(root: Path, source: str) -> str:
             """,
             """\
             with lock(host) as held, closing(open_it(held)) as x:
-                # one client per lock
                 x.send('''a
                 b''')
 
@@ -291,6 +289,74 @@ def _fixed(root: Path, source: str) -> str:
             """,
             id="one-inside-the-other",
         ),
+        pytest.param(
+            """\
+            x = (row for row in host)
+            try:
+                out.extend(x)
+            finally:
+                x.close()
+            """,
+            """\
+            with closing(row for row in host) as x:
+                out.extend(x)
+            """,
+            id="generator-expression",
+        ),
+        pytest.param(
+            """\
+            x = open_it(host)
+            try:
+                y = x.read()
+            finally:
+                x.close()
+            return out
+            """,
+            """\
+            with closing(open_it(host)) as x:
+                y = x.read()
+            return out
+            """,
+            id="another-name-is-returned",
+        ),
+        pytest.param(
+            """\
+            if out:
+                x = open_it(host)
+                try:
+                    if host:
+                        return x.read()
+                finally:
+                    x.close()
+            return out
+            """,
+            """\
+            if out:
+                with closing(open_it(host)) as x:
+                    if host:
+                        return x.read()
+            return out
+            """,
+            id="value-returned-after-the-outer-block",
+        ),
+        pytest.param(
+            """\
+            x = open_it(host)
+            try:
+                out.append(1)
+                with lock(host):
+                    return x.read()
+            finally:
+                x.close()
+            """,
+            """\
+            with closing(open_it(host)) as x:
+                out.append(1)
+                with lock(host):
+                    return x.read()
+            """,
+            id="inner-block-returns",
+        ),
     ],
 )
 @pytest.mark.parametrize("newline", ["\n", "\r\n"], ids=("lf", "crlf"))
@@ -373,6 +439,58 @@ _PLAIN: Final = "x = open_it(host)\ntry:\n    x.read()\nfinally:\n    x.close()\
             id="yield-around-it",
         ),
         pytest.param(_PLAIN + "\nfrom contextlib import closing\n", id="imported-too-late"),
+        pytest.param(
+            _source("with lock(host):\n    # one client per lock\n" + indent(_PLAIN, "    ")),
+            id="comment-about-the-assignment-in-a-joined-block",
+        ),
+        pytest.param(_source(_PLAIN.replace("(host)\n", "(host)  # noqa: S310\n")), id="tool-comment-on-the-assignment"),
+        pytest.param(
+            _source(_PLAIN.replace("x.read()", "with x.s():  # noqa: SIM117\n        x.read()")),
+            id="tool-comment-on-the-inner-block",
+        ),
+        pytest.param(
+            _source("with lock(host):  # type: ignore[misc]\n" + indent(_PLAIN, "    ")),
+            id="tool-comment-on-the-outer-block",
+        ),
+        pytest.param(_source(_PLAIN).replace("run(host, out)", "run(host, x)"), id="name-is-a-parameter"),
+        pytest.param(_source(_PLAIN.replace("x.read()", "out = x.read()") + "return out\n"), id="last-value-returned"),
+        pytest.param(
+            _source("with lock(host):\n" + indent(_PLAIN.replace("x.read()", "out = x.read()"), "    ") + "\nreturn out\n"),
+            id="last-value-returned-after-the-outer-block",
+        ),
+        pytest.param(
+            _source(_PLAIN.replace("x.read()", "if out:\n        return x.read()")), id="end-without-the-returned-value"
+        ),
+        pytest.param(
+            _source("for x in host:\n" + indent(_PLAIN.replace("x.read()", "out.read()"), "    ")),
+            id="unread-name-hides-another",
+        ),
+        pytest.param(
+            _source(_PLAIN.replace("x.read()", "out.read()") + "out.extend([x for x in host])\n"),
+            id="only-an-inner-scope-reads-the-name",
+        ),
+        pytest.param(
+            _source("x = host.first\nout.append(x)\n" + _PLAIN.replace("x.read()", "out.clear()")),
+            id="only-an-earlier-binding-is-read",
+        ),
+        pytest.param(
+            _source(
+                "match host:\n    case 1:\n" + indent(_PLAIN, "        ") + "    case _:\n        return 2\n",
+            ),
+            id="end-of-a-case-without-the-returned-value",
+        ),
+        pytest.param(
+            "from contextlib import closing, contextmanager\n\n\n@contextmanager\ndef run(host):\n"
+            + indent(_PLAIN.replace("x.read()", "yield x\n    x.commit()"), "    "),
+            id="context-manager-goes-on-after-yield",
+        ),
+        pytest.param(
+            _source(
+                "try:\n    out.clear()\nexcept KeyError:\n"
+                + indent(_PLAIN.replace("x.read()", "raise ValueError"), "    ")
+            ),
+            id="raise-in-a-handler",
+        ),
     ],
 )  # fmt: skip
 def test_reports_without_a_fix(tmp_path: Path, source: str) -> None:
@@ -545,3 +663,15 @@ def test_does_not_use_an_import_below_the_function(tmp_path: Path) -> None:
     fixed = _fixed(tmp_path, f"{source}import contextlib\n")
     assert fixed.startswith("from contextlib import closing\n")
     assert "with closing(connect(host)) as reader:" in fixed
+
+
+def test_fixes_a_context_manager_that_ends_with_its_yield(tmp_path: Path) -> None:
+    header = "from contextlib import closing, contextmanager\n\n\n@contextmanager\ndef run(host):\n"
+    source = header + indent(_PLAIN.replace("x.read()", "yield x"), "    ")
+    assert _fixed(tmp_path, source) == f"{header}    with closing(open_it(host)) as x:\n        yield x\n"
+
+
+def test_nested_blocks_without_the_returned_value_stay(tmp_path: Path) -> None:
+    inner = _PLAIN.replace("x", "y")
+    source = _source("if out:\n    return 1\n" + _PLAIN.replace("    x.read()\n", indent(inner, "    ")))
+    assert [finding.fixes for finding in _analyze(tmp_path, source)] == [(), ()]

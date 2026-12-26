@@ -94,6 +94,7 @@ _GOOD = "from itertools import product\nimport pytest\n@pytest.mark.parametrize(
 @dataclass(frozen=True, slots=True)
 class _Axis:
     name: str
+    name_text: str
     values_text: str
 
 
@@ -245,7 +246,7 @@ def _build_fix(function: _Function, context: PythonFileContext, fix_env: _FixEnv
         or last.end_col_offset is None
     ):
         return ()
-    names_tuple = ", ".join(repr(axis.name) for axis in axes)
+    names_tuple = ", ".join(axis.name_text for axis in axes)
     product_expr = (
         _runtime_product_expression(function, context)
         if fix_env.itertools_unshadowed and _list_builtin_unshadowed(function, context)
@@ -391,13 +392,15 @@ def _extract_reversed_axes(decorators: Sequence[ast.Call], lines: Sequence[str])
     for decorator in reversed(decorators):
         if len(decorator.args) != _DECORATOR_ARGUMENTS or decorator.keywords:
             return None
-        name_arg, values_arg = decorator.args
+        name_arg = decorator.args[0]
         if not isinstance(name_arg, ast.Constant) or not isinstance(name_arg.value, str) or "," in name_arg.value:
             return None
         name = name_arg.value.strip()
-        if not name.isidentifier() or (values_text := _source_segment(lines, values_arg)) is None:
+        name_text, values_text = (_source_segment(lines, argument) for argument in decorator.args)
+        if not name.isidentifier() or name_text is None or values_text is None:
             return None
-        axes.append(_Axis(name=name, values_text=values_text))
+        quote = '"' if name_text.endswith('"') else "'"
+        axes.append(_Axis(name=name, name_text=f"{quote}{name}{quote}", values_text=values_text))
     return tuple(axes)
 
 
