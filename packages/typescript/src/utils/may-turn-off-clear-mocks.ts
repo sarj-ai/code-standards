@@ -4,16 +4,22 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 
+interface SettingsFile {
+  readonly changes: boolean;
+  readonly names: readonly string[];
+}
+
 const ANSWER_BY_DIRECTORY = new Map<string, boolean>();
+const FILES = new Map<string, SettingsFile>();
 const CONFIG_FILE = /^(?:vite|vitest)(?!.*\.(?:test|spec)\.)(?:\.[\w-]+)*\.[cm]?[jt]s$/u;
 const MANIFEST = "package.json";
-const COMMENT_LINE = /^[ \t]*\/\/.*$/gmu;
+const COMMENT_LINE = /^[ \t]*(?:\/\/|\/?\*(?!.*\*\/[ \t]*\S)).*$/gmu;
 const ALIASES = /\balias["']?\s*:\s*(?:\{[^}]*\}|\[[^\]]*\])/gu;
 /** Every value but a plain `true` counts, also a shorthand or a computed one. */
-const CHANGES_CLEAR_MOCKS = /\bclearMocks\b(?!["']?\s*[:=]\s*true[ \t]*(?:[,}\r\n/]|$))/u;
-/** An import, `extends`, a project or a setup file. */
-const RELATIVE_PATH = /["'`](?<path>\.{1,2}(?:\/[^"'`\s]*)?)["'`]/gu;
-const CONFIG_OPTION = /\bvitest\b[^"&|;]*?--config[=\s]+(?:\\?["'])?(?<path>[^\s"'\\]+)/gu;
+const CHANGES_CLEAR_MOCKS = /\bclearMocks\b(?!["']?\s*[:=]\s*true[ \t]*(?:[,;}\r\n/]|$))/u;
+/** An import, `extends`, a project or a setup file; Vitest also takes `test/setup.ts` without a dot. */
+const RELATIVE_PATH = /["'`](?<path>\.{1,2}(?:\/[^"'`\s]*)?|[^"'`\s*:]+\.[cm]?[jt]sx?)["'`]/gu;
+const CONFIG_OPTION = /\bvitest\b(?:\\.|[^"&|;\\])*?\s(?:--config[=\s]+|-c[=\s]*)(?:\\?["'])?(?<path>[^\s"'\\]+)/gu;
 const CODE_EXTENSION = /\.[cm]?[jt]sx?$/u;
 const CODE_EXTENSIONS = [".ts", ".mts", ".cts", ".tsx", ".js", ".mjs", ".cjs", ".jsx"] as const;
 
@@ -31,16 +37,30 @@ export function mayTurnOffClearMocks(filename: string): boolean {
 function changesClearMocks(paths: readonly string[]): boolean {
   const found = new Set(paths);
   for (const path of found) {
-    const text = readText(path)?.replace(COMMENT_LINE, "").replace(ALIASES, "");
-    if (text === undefined) continue;
-    const isManifest = path.endsWith(MANIFEST);
-    if (!isManifest && CHANGES_CLEAR_MOCKS.test(text)) return true;
-    for (const { groups } of text.matchAll(isManifest ? CONFIG_OPTION : RELATIVE_PATH)) {
-      if (groups?.["path"] === undefined) continue;
-      for (const candidate of candidates(resolve(dirname(path), groups["path"]))) found.add(candidate);
-    }
+    const { changes, names } = settingsFile(path);
+    if (changes) return true;
+    for (const name of names) found.add(name);
   }
   return false;
+}
+
+function settingsFile(path: string): SettingsFile {
+  const known = FILES.get(path);
+  if (known !== undefined) return known;
+  const file = readSettingsFile(path);
+  FILES.set(path, file);
+  return file;
+}
+
+function readSettingsFile(path: string): SettingsFile {
+  const text = readText(path)?.replace(COMMENT_LINE, "").replace(ALIASES, "") ?? "";
+  const isManifest = path.endsWith(MANIFEST);
+  const folder = dirname(path);
+  const names = [...text.matchAll(isManifest ? CONFIG_OPTION : RELATIVE_PATH)].flatMap(({ groups }) => groups?.["path"] ?? []);
+  return {
+    changes: !isManifest && CHANGES_CLEAR_MOCKS.test(text),
+    names: [...new Set(names)].flatMap((name) => candidates(name.startsWith("/") ? join(folder, name) : resolve(folder, name))),
+  };
 }
 
 /** `./shared.js` can stand for `shared.ts`, and `./shared` for either or for a folder with an index. */
