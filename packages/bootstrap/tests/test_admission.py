@@ -207,6 +207,19 @@ def test_a_full_queue_says_the_code_was_not_judged(tmp_path: Path, environment: 
     assert "Not checked: the check queue was full, so your code was not judged. Run the same command again." in stderr
     assert "could not execute Standards" not in stderr
     assert not (second / "started").exists()
+    assert "still counts" not in stderr
+
+
+def test_a_full_queue_names_the_last_position_instead_of_the_lock(tmp_path: Path, environment: dict[str, str]) -> None:
+    first, second = tmp_path / "first", tmp_path / "second"
+    with _launch(first, environment):
+        _started(first)
+        with _launch(second, {**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "1.5"}) as two:
+            _, stderr = two.communicate(timeout=10)
+    assert two.returncode == 75, stderr
+    assert "Within an hour, the time it waited still counts." in stderr
+    assert "(waiting for one of 1 shared slot(s); queue position 1)" in stderr
+    assert "metadata lock" not in stderr
 
 
 def _answer_tool_checks(directory: Path, answer: str) -> None:
@@ -581,6 +594,7 @@ def test_metadata_contention_honors_the_admission_deadline(
         assert "within 0.5s" in stderr
         assert "waiting for admission metadata lock" in stderr
         assert stderr.count("Local checks: waiting") <= 1
+        assert ("; last queue position 1)" in stderr) is (stage == "queue-position")
         assert not (tmp_path / "contended/started").exists()
     assert not list((tmp_path / "state").glob("wait-*.lock"))
 

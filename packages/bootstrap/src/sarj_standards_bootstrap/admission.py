@@ -10,6 +10,8 @@ import sys
 import time
 from typing import TYPE_CHECKING, Final
 
+from sarj_standards_bootstrap.kept_wait import keep_wait, take_wait
+
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Generator, Sequence
@@ -41,7 +43,7 @@ JSON_PARSER: Callable[[str], dict[str, object] | list[object] | str | int | floa
 
 
 class QueueFullError(TimeoutError):
-    pass
+    wait_is_kept: bool = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -77,10 +79,18 @@ class Wait:
     started: float
     timeout: float
     next_report: float = 0
+    earlier: float = 0
+    description: str | None = None
+    position: int | None = None
+
+    def total(self) -> float:
+        return self.earlier + time.monotonic() - self.started
 
 
 @contextmanager
-def check_slot(environment: dict[str, str], *, while_waiting: Callable[[], None] | None = None) -> Generator[None]:
+def check_slot(
+    environment: dict[str, str], *, while_waiting: Callable[[], None] | None = None, request: str = ""
+) -> Generator[None]:
     if os.name != "posix" or environment.get("CI", "").lower() in {"true", "1"}:
         yield
         return
@@ -99,7 +109,7 @@ def check_slot(environment: dict[str, str], *, while_waiting: Callable[[], None]
         return
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     fast = _hook_job()
-    with _registered_waiter(directory, wait, fast=fast) as ticket_path:
+    with _registered_waiter(directory, wait, fast=fast, request=request) as ticket_path:
         yield from _wait_for_slot(
             directory, slots, environment, wait, ticket_path, fast=fast, while_waiting=while_waiting
         )
@@ -121,6 +131,7 @@ def _wait_for_slot(
                 _lock_queue(registration, wait)
                 policy = _capacity(directory, slots)
                 position = _live_queue_position(directory, ticket_path, matcher=_is_heavy_ticket)
+                wait.position = position
                 handle = _claim_available_slot(
                     stack, directory, policy, wait, ticket_path=ticket_path, position=position, fast=fast
                 )
@@ -206,13 +217,17 @@ def _activate_lease(
 
 def _pause(wait: Wait, description: str) -> None:
     now = time.monotonic()
+    wait.description = description
     if now >= wait.next_report:
         sys.stderr.write(f"Local checks: waiting for {description} ({now - wait.started:.2f}s elapsed).\n")
         sys.stderr.flush()
         wait.next_report = now + _doubling_report_delay(now - wait.started)
     remaining = wait.timeout - (now - wait.started)
     if remaining <= 0:
-        message = f"local checks: no shared slot became free within {wait.timeout:g}s (waiting for {description})"
+        position = f"; last queue position {wait.position}" if wait.position and "position" not in description else ""
+        message = (
+            f"local checks: no shared slot became free within {wait.timeout:g}s (waiting for {description}{position})"
+        )
         raise QueueFullError(message)
     time.sleep(min(0.25, remaining))
 
@@ -226,7 +241,7 @@ def _lock_queue(registration: TextIO, wait: Wait) -> None:
 
     while True:
         if wait.timeout > 0 and time.monotonic() - wait.started >= wait.timeout:
-            _pause(wait, "admission metadata lock")
+            _pause(wait, wait.description or "admission metadata lock")
         try:
             fcntl.flock(registration, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -236,18 +251,26 @@ def _lock_queue(registration: TextIO, wait: Wait) -> None:
 
 
 @contextmanager
-def _registered_waiter(directory: Path, wait: Wait, *, fast: bool = False) -> Generator[Path]:
+def _registered_waiter(directory: Path, wait: Wait, *, fast: bool = False, request: str = "") -> Generator[Path]:
     import fcntl  # ruff: ignore[import-outside-top-level] -- POSIX admission path only.
 
     fast_suffix = "-fast" if fast else ""
-    path = directory / f"wait-{time.time_ns():020d}-{secrets.token_hex(8)}{fast_suffix}.lock"
+    arrived_at = time.time_ns()
     with ExitStack() as stack:
         with (directory / "queue.lock").open("a+", encoding="utf-8") as registration:
             _lock_queue(registration, wait)
+            wait.earlier = take_wait(directory, request)
+            queued_at = arrived_at - int(wait.earlier * _NS_PER_SECOND)
+            path = directory / f"wait-{queued_at:020d}-{secrets.token_hex(8)}{fast_suffix}.lock"
             handle = stack.enter_context(path.open("x", encoding="utf-8"))
             stack.callback(path.unlink, missing_ok=True)
             fcntl.flock(handle, fcntl.LOCK_EX)
-        yield path
+        try:
+            yield path
+        except Exception as exc:
+            if path.exists() and keep_wait(directory, request, wait.total()) and isinstance(exc, QueueFullError):
+                exc.wait_is_kept = True
+            raise
 
 
 def default_slots(cpus: int, memory_bytes: int) -> int:

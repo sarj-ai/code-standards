@@ -352,6 +352,7 @@ def _run_after_waiting(
         check_slot(
             environment,
             while_waiting=_both(tool_check, edited_files) if checks_whole_commit(options) else tool_check,
+            request="\0".join((str(root), str(Path.cwd()), *options)),
         ),
     ):
         tool_check.stop()
@@ -661,8 +662,10 @@ def main(argv: Sequence[str] | None = None) -> int:
         sys.stderr.write(f"code-standards bootstrap: {exc}\n")
         return 2
     except QueueFullError as exc:
+        kept = " Within an hour, the time it waited still counts." if exc.wait_is_kept else ""
         sys.stderr.write(
-            f"Not checked: the check queue was full, so your code was not judged. Run the same command again. ({exc})\n"
+            "Not checked: the check queue was full, so your code was not judged. "
+            f"Run the same command again.{kept} ({exc})\n"
         )
         return _QUEUE_FULL_EXIT
     except MissingToolsError as exc:
