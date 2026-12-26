@@ -100,8 +100,10 @@ def test_real_git_precommit_runs_once_and_shows_diagnostics(tmp_path: Path, stat
     }
 
 
-@pytest.mark.parametrize("commit_only", [False, True])
-@pytest.mark.parametrize("manager", ["pre-commit", "lefthook"])
+@pytest.mark.parametrize(
+    ("manager", "commit_only"),
+    [(manager, commit_only) for manager in ["pre-commit", "lefthook"] for commit_only in [False, True]],
+)
 def test_real_git_commit_message_hook_shows_advice_and_preserves_facts(
     tmp_path: Path, manager: manifest.HookManager, *, commit_only: bool
 ) -> None:
@@ -369,17 +371,18 @@ def test_yaml_merge_overrides_preserve_valid_unconditional_jobs(tmp_path: Path) 
     assert hooks.wire_lefthook_staged_check(tmp_path).contents == config.read_text(encoding="utf-8")
 
 
-def test_source_checkout_keeps_its_frozen_project_runner(tmp_path: Path) -> None:
+@pytest.mark.parametrize("dropped", ["", " --trust-repository-code"])
+def test_source_checkout_moves_to_the_command_that_repeats_a_killed_check(tmp_path: Path, dropped: str) -> None:
     project = tmp_path / "packages" / "standards"
     project.mkdir(parents=True)
     (project / "pyproject.toml").write_text("[project]\n", encoding="utf-8")
     config = tmp_path / "lefthook.yml"
-    legacy = hooks.SOURCE_STAGED_COMMAND.removesuffix(" --trust-repository-code")
+    legacy = hooks.SOURCE_STAGED_COMMAND.removesuffix(dropped)
     config.write_text(f"pre-commit:\n  commands:\n    standards:\n      run: {legacy}\n", encoding="utf-8")
     assert not hooks.lefthook_runs_staged_check(tmp_path)
     config.write_text(hooks.wire_lefthook_staged_check(tmp_path).contents, encoding="utf-8")
     assert hooks.lefthook_runs_staged_check(tmp_path)
-    assert hooks.SOURCE_STAGED_COMMAND in config.read_text(encoding="utf-8")
+    assert hooks.canonical_staged_command(tmp_path) in config.read_text(encoding="utf-8")
     assert hooks.wire_lefthook_staged_check(tmp_path).contents == config.read_text(encoding="utf-8")
 
 
