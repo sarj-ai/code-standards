@@ -102,6 +102,12 @@ def _observe(repository: Path, command: tuple[str, ...]) -> str:
     return subprocess.run(command, cwd=repository, check=True, capture_output=True, text=True).stdout.strip()
 
 
+def _assert_repeatable_selectors(repository: Path, before: str, after: str, expected: list[str]) -> None:
+    result = rule_changes.compare(repository, before=before, after=after)
+    assert result["changedSelectors"] == expected
+    assert rule_changes.compare(repository, before=before, after=after) == result
+
+
 def _write_revision(root: Path, rules: list[dict[str, JsonValue]], message: str) -> str:
     inventory_rules = [
         {
@@ -328,11 +334,8 @@ def test_changes_rejects_inventory_entries_outside_exact_schema(repository: Path
         rule_changes.compare(repository, before=before, after=broken)
 
 
-def test_cli_emits_versioned_json(repository: Path, capsys: pytest.CaptureFixture[str]) -> None:
-    before = _write_revision(repository, [], "base")
-    after = _write_revision(repository, [_rule("new-rule")], "candidate")
-
-    status = main(
+def _changes_cli(repository: Path, before: str, after: str, *options: str) -> int:
+    return main(
         [
             "--root",
             str(repository),
@@ -343,10 +346,16 @@ def test_cli_emits_versioned_json(repository: Path, capsys: pytest.CaptureFixtur
             before,
             "--after",
             after,
-            "--format",
-            "json",
+            *options,
         ]
     )
+
+
+def test_cli_emits_versioned_json(repository: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    before = _write_revision(repository, [], "base")
+    after = _write_revision(repository, [_rule("new-rule")], "candidate")
+
+    status = _changes_cli(repository, before, after, "--format", "json")
 
     assert status == 0
     payload: dict[str, object] = json.loads(capsys.readouterr().out)  # pyright: ignore[reportAny] -- inspect the stdlib decoder's untyped JSON payload before asserting the serialized contract.
@@ -361,21 +370,7 @@ def test_cli_added_level_gate_prints_warning_stage_command(
     before = _write_revision(repository, [], "base")
     after = _write_revision(repository, [_rule("error-first", level="error")], "candidate")
 
-    status = main(
-        [
-            "--root",
-            str(repository),
-            "maintain",
-            "rules",
-            "changes",
-            "--before",
-            before,
-            "--after",
-            after,
-            "--require-added-level",
-            "warning",
-        ]
-    )
+    status = _changes_cli(repository, before, after, "--require-added-level", "warning")
 
     assert status == 1
     stderr = capsys.readouterr().err
@@ -391,21 +386,7 @@ def test_cli_added_level_gate_rejects_unsupported_error_stage(
     after = _write_revision(repository, [_rule("warning-first")], "candidate")
 
     with pytest.raises(SystemExit, match="2"):
-        main(
-            [
-                "--root",
-                str(repository),
-                "maintain",
-                "rules",
-                "changes",
-                "--before",
-                before,
-                "--after",
-                after,
-                "--require-added-level",
-                "error",
-            ]
-        )
+        _changes_cli(repository, before, after, "--require-added-level", "error")
 
     error = capsys.readouterr().err
     assert "--require-added-level" in error
@@ -416,19 +397,7 @@ def test_cli_added_level_gate_rejects_unsupported_error_stage(
 def test_cli_rejects_missing_revision(repository: Path, capsys: pytest.CaptureFixture[str]) -> None:
     current = _write_revision(repository, [], "base")
 
-    status = main(
-        [
-            "--root",
-            str(repository),
-            "maintain",
-            "rules",
-            "changes",
-            "--before",
-            "missing",
-            "--after",
-            current,
-        ]
-    )
+    status = _changes_cli(repository, "missing", current)
 
     assert status == 2
     assert "cannot compare rule revisions" in capsys.readouterr().err
@@ -512,24 +481,7 @@ def test_error_first_approval_is_exact_and_does_not_allow_disabled_rules(
     rule["key"] = f"{engine}:{rule_id}"
     rule["engine"] = engine
     after = _write_revision(repository, [rule], "candidate")
-    assert (
-        main(
-            [
-                "--root",
-                str(repository),
-                "maintain",
-                "rules",
-                "changes",
-                "--before",
-                before,
-                "--after",
-                after,
-                "--require-added-level",
-                "warning",
-            ]
-        )
-        == expected_status
-    )
+    assert _changes_cli(repository, before, after, "--require-added-level", "warning") == expected_status
 
 
 @pytest.mark.parametrize(
@@ -555,20 +507,7 @@ def test_explicit_user_error_first_admission_preserves_exact_selector_scope(
     approved = {**_rule(rule_id, level="error"), "key": selector, "engine": engine}
     before = _write_revision(repository, [], "base")
     after = _write_revision(repository, [approved], "approved strict DevOps rule")
-    arguments = [
-        "--root",
-        str(repository),
-        "maintain",
-        "rules",
-        "changes",
-        "--before",
-        before,
-        "--after",
-        after,
-        "--require-added-level",
-        "warning",
-    ]
-    assert main(arguments) == 0
+    assert _changes_cli(repository, before, after, "--require-added-level", "warning") == 0
     captured = capsys.readouterr()
     assert not captured.err
     assert selector in captured.out
@@ -583,8 +522,7 @@ def test_explicit_user_error_first_admission_preserves_exact_selector_scope(
         "engine": engine,
     }
     invalid_after = _write_revision(repository, [approved, foreign, similarly_named], "unapproved neighboring rules")
-    arguments[arguments.index("--after") + 1] = invalid_after
-    assert main(arguments) == 1
+    assert _changes_cli(repository, before, invalid_after, "--require-added-level", "warning") == 1
     rejected = capsys.readouterr()
     assert "new judgment rules must enter the fleet at warning level" in rejected.err
     suggested = [
@@ -643,9 +581,7 @@ def test_runtime_import_ownership(repository: Path, case: str) -> None:
         repository / "observe.py",
         "import sys\nsys.path.insert(0,'packages/python/src')\nfrom engine.alpha import check\nprint(check())\n",
     )
-    before_output = subprocess.run(
-        (sys.executable, str(script)), cwd=repository, check=True, capture_output=True, text=True
-    ).stdout
+    before_output = _observe(repository, (sys.executable, str(script)))
     match case:
         case "parent-init":
             _write(initializer, "FLAG=True\n")
@@ -654,15 +590,11 @@ def test_runtime_import_ownership(repository: Path, case: str) -> None:
         case _:
             _write(helper, "def evaluate():\n return True\n")
     after = _commit(repository, "packages", "runtime candidate")
-    after_output = subprocess.run(
-        (sys.executable, str(script)), cwd=repository, check=True, capture_output=True, text=True
-    ).stdout
+    after_output = _observe(repository, (sys.executable, str(script)))
     positive = case not in {"unrelated-init", "shadowed", "mutated-import-function"}
-    assert before_output.strip() == "False"
-    assert after_output.strip() == ("True" if positive else "False")
-    result = rule_changes.compare(repository, before=before, after=after)
-    assert result["changedSelectors"] == (["python:alpha"] if positive else [])
-    assert rule_changes.compare(repository, before=before, after=after) == result
+    assert before_output == "False"
+    assert after_output == ("True" if positive else "False")
+    _assert_repeatable_selectors(repository, before, after, (["python:alpha"] if positive else []))
 
 
 @pytest.mark.parametrize("case", ["invalid-header", "missing", "truncated", "trailer", "failed-status"])
@@ -728,20 +660,10 @@ def test_functional_registry_keeps_called_rule_dependency(repository: Path) -> N
         repository / "observe.py",
         "import sys\nsys.path.insert(0,'packages/python/src')\nfrom engine.alpha import check\nprint(check())\n",
     )
-    assert (
-        subprocess.run(
-            (sys.executable, str(script)), cwd=repository, capture_output=True, text=True, check=True
-        ).stdout.strip()
-        == "False"
-    )
+    assert _observe(repository, (sys.executable, str(script))) == "False"
     _write(package / "beta.py", source.replace("False", "True"))
     after = _commit(repository, "packages", "functional registry candidate")
-    assert (
-        subprocess.run(
-            (sys.executable, str(script)), cwd=repository, capture_output=True, text=True, check=True
-        ).stdout.strip()
-        == "True"
-    )
+    assert _observe(repository, (sys.executable, str(script))) == "True"
     assert rule_changes.compare(repository, before=before, after=after)["changedSelectors"] == [
         "python:alpha",
         "python:beta",
@@ -805,8 +727,14 @@ def test_invalid_native_python_encoding_fails_at_the_immutable_boundary(reposito
         rule_changes.compare(repository, before=revision, after=revision)
 
 
+@pytest.fixture(scope="module")
+def compiler_cache(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return tmp_path_factory.mktemp("node-compile-cache")
+
+
 @pytest.fixture
-def installed_rule_comparison_compiler(repository: Path) -> None:
+def installed_rule_comparison_compiler(repository: Path, compiler_cache: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("NODE_COMPILE_CACHE", str(compiler_cache))
     _prepare_rule_comparison_parser_metadata(repository)
     installed = Path(__file__).parents[2] / "typescript/node_modules/typescript"
     compiler = repository / "packages/typescript/node_modules/typescript"
@@ -876,9 +804,7 @@ def test_commonjs_runtime_dependency_ownership(repository: Path, case: str, sour
     runtime_changes = tracks_helper or case == "literal-computed-abstention"
     assert before_output == "false"
     assert after_output == ("true" if runtime_changes else "false")
-    result = rule_changes.compare(repository, before=before, after=after)
-    assert result["changedSelectors"] == (["oxlint:alpha"] if tracks_helper else [])
-    assert rule_changes.compare(repository, before=before, after=after) == result
+    _assert_repeatable_selectors(repository, before, after, (["oxlint:alpha"] if tracks_helper else []))
 
 
 @pytest.mark.parametrize("suffix", [".cjs", ".mjs"])
@@ -928,9 +854,7 @@ def test_javascript_bytes_match_native_decoding(
         source_bytes.replace(b"\xff", b"\xfe") if b"\xff" in source_bytes else source_bytes + b"\n// source edit"
     )
     after = _commit(repository, "packages", "immutable JavaScript byte change")
-    result = rule_changes.compare(repository, before=before, after=after)
-    assert result["changedSelectors"] == ["oxlint:alpha"]
-    assert rule_changes.compare(repository, before=before, after=after) == result
+    _assert_repeatable_selectors(repository, before, after, ["oxlint:alpha"])
 
 
 @pytest.mark.parametrize("owner", ["source", "test"])
@@ -947,9 +871,7 @@ def test_commonjs_literal_closure_tracks_transitive_owner(repository: Path, owne
     _write(leaf, "module.exports=true;")
     after = _commit(repository, "packages", "transitive CommonJS helper change")
     assert _observe(repository, observe) == "true"
-    result = rule_changes.compare(repository, before=before, after=after)
-    assert result["changedSelectors"] == ["oxlint:alpha"]
-    assert rule_changes.compare(repository, before=before, after=after) == result
+    _assert_repeatable_selectors(repository, before, after, ["oxlint:alpha"])
 
 
 @pytest.mark.usefixtures("installed_rule_comparison_compiler")
@@ -984,9 +906,7 @@ def test_commonjs_explicit_code_target_uses_runtime_file_not_typescript_substitu
     after = _commit(repository, "packages", "runtime file versus unrelated type implementation")
     positive = changed_suffix == ".js"
     assert _observe(repository, observe) == ("true" if positive else "false")
-    result = rule_changes.compare(repository, before=before, after=after)
-    assert result["changedSelectors"] == (["oxlint:alpha"] if positive else [])
-    assert rule_changes.compare(repository, before=before, after=after) == result
+    _assert_repeatable_selectors(repository, before, after, (["oxlint:alpha"] if positive else []))
 
 
 @pytest.mark.parametrize("suffix", [".js", ".mjs", ".cjs", ".ts"])
@@ -1013,9 +933,7 @@ def test_commonjs_supported_explicit_code_extensions_track_exact_native_target(r
     _write(helper, helpers[suffix].replace("false", "true"))
     after = _commit(repository, "packages", "native exact extension helper change")
     assert _observe(repository, observe) == "true"
-    result = rule_changes.compare(repository, before=before, after=after)
-    assert result["changedSelectors"] == ["oxlint:alpha"]
-    assert rule_changes.compare(repository, before=before, after=after) == result
+    _assert_repeatable_selectors(repository, before, after, ["oxlint:alpha"])
 
 
 @pytest.mark.parametrize("owner", ["source", "test"])
@@ -1040,9 +958,7 @@ def test_literal_runtime_json_dependency_tracks_immutable_leaf(
     _write(helper, "true")
     after = _commit(repository, "packages", "native JSON dependency counterfactual")
     assert _observe(repository, observe) == "true"
-    result = rule_changes.compare(repository, before=before, after=after)
-    assert result["changedSelectors"] == ["oxlint:alpha"]
-    assert rule_changes.compare(repository, before=before, after=after) == result
+    _assert_repeatable_selectors(repository, before, after, ["oxlint:alpha"])
 
 
 @pytest.mark.parametrize("leaf_count", [1, 8])
@@ -1123,10 +1039,7 @@ def test_json_leaf_requires_actual_immutable_byte_identity(repository: Path) -> 
     source = _write(repository / str(entry["source"]), "console.log(require('./helper.json'));")
     _write(source.with_name("helper.json"), "false")
     revision = _write_revision(repository, [entry], "JSON leaf byte identity fixture")
-    assert (
-        subprocess.run(("node", str(source)), cwd=repository, check=True, capture_output=True, text=True).stdout.strip()
-        == "false"
-    )
+    assert _observe(repository, ("node", str(source))) == "false"
     leaf_oid = _git(repository, "rev-parse", f"{revision}:packages/typescript/src/helper.json").encode()
     intercepted: list[bytes] = []
 
@@ -1265,9 +1178,7 @@ def test_rule_comparison_attests_the_declared_authoring_parser(repository: Path,
     after = _write_revision(repository, [entry], "declared parser changed owner")
     _change_rule_comparison_parser_metadata(repository, case)
     if case == "matching":
-        result = rule_changes.compare(repository, before=before, after=after)
-        assert result["changedSelectors"] == ["oxlint:alpha"]
-        assert rule_changes.compare(repository, before=before, after=after) == result
+        _assert_repeatable_selectors(repository, before, after, ["oxlint:alpha"])
     else:
         with pytest.raises(ValueError, match="rule comparison requires"):
             rule_changes.compare(repository, before=before, after=after)
