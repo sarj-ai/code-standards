@@ -39,6 +39,7 @@ PUBLIC_COMMANDS = (
     "analyze",
     "check",
     "commit-message",
+    "squash-message",
     "validate-slack-automations",
     "fix",
     "doctor",

@@ -3714,6 +3714,17 @@ def cmd_commit_message(args: _Args) -> int:
     return 1
 
 
+def cmd_squash_message() -> int:
+    from sarj_standards.libs.repository import squash_message  # ruff: ignore[import-outside-top-level] -- load only for this command.
+
+    message = squash_message.squash_message(squash_message.PullRequestText.model_validate_json(sys.stdin.read()))
+    if not message:
+        print("error: the pull request text explains nothing; say there what changed and why", file=sys.stderr)
+        return 1
+    print(message, end="")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     raw_argv = _root_option_first(
         sys.argv[1:] if argv is None else argv  # sarj-noqa: SARJ533 -- typed CLI forwarding
@@ -3791,6 +3802,8 @@ def _dispatch(args: _Args) -> int:
             return cmd_analyze_sources(args)
         case "commit-message":
             return cmd_commit_message(args)
+        case "squash-message":
+            return cmd_squash_message()
         case "validate-slack-automations":
             return cmd_validate_slack_automations(args)
         case "observe":
@@ -3970,6 +3983,13 @@ def build_app(handler: Callable[[_Args], int] = _dispatch) -> typer.Typer:
                 message_file=message_file,
             )
         )
+
+    @app.command(
+        "squash-message",
+        help="turn `gh pr view N --json author,body,commits` on stdin into the text for `gh pr merge N --squash --body-file`",
+    )
+    def command_squash_message(ctx: typer.Context) -> int:
+        return handler(_Args(dest=_command_root(ctx), cmd="squash-message"))
 
     @app.command("doctor", help="diagnose adoption health and optionally repair safe drift")
     def command_doctor(

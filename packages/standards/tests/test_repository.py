@@ -580,6 +580,33 @@ def test_file_conventions_accepts_unquoted_eslint_registry_keys(tmp_path: Path) 
     assert not findings
 
 
+@pytest.mark.parametrize(
+    ("tasks", "messages"),
+    [
+        (("a", "b", "c"), []),
+        (("a", "c", "b"), ["iac/b must come before iac/c"]),
+        (("a", "b", "b", "c"), ["iac/b has more than one task"]),
+        (("a", "c"), ["iac/b has no task"]),
+        (("a", "b", "c", "d"), ["iac/d is not a live rule"]),
+    ],
+    ids=["sorted", "unsorted", "repeated", "missing", "retired"],
+)
+def test_file_conventions_check_calibration_tasks(tmp_path: Path, tasks: tuple[str, ...], messages: list[str]) -> None:
+    campaign = {"tasks": [{"family": "iac", "ruleId": rule} for rule in tasks]}
+    inventory = {"rules": [{"family": "iac", "id": rule} for rule in ("a", "b", "c")]}
+    _git_repo(
+        tmp_path,
+        {
+            "configs/rule-calibration-campaign.v1.json": json.dumps(campaign),
+            "configs/rule-inventory.v1.json": json.dumps(inventory),
+        },
+    )
+
+    findings = repository.check_file_conventions(tmp_path, _policy())
+
+    assert [finding.message for finding in findings] == messages
+
+
 def test_file_conventions_reject_forbidden_paths(tmp_path: Path) -> None:
     _git_repo(tmp_path, {"scripts/check.sh": "#!/bin/sh\n"})
     (tmp_path / "configs").mkdir()

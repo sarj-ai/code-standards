@@ -81,8 +81,7 @@ def test_staged_check_finds_unused_export_even_without_changed_iac_files(tmp_pat
     report = _report(root)
     assert not report.issues
     assert report.completion is Completion.COMPLETE
-    assert len(report.diagnostics) == 1
-    finding = report.diagnostics[0]
+    [finding] = report.diagnostics
     assert finding.code == "SARJ223"
     assert finding.rule_id == "no-unused-module-outputs"
     assert finding.location.path == "infra/child/outputs.tf"

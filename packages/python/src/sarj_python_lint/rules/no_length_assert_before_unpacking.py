@@ -1,0 +1,346 @@
+import ast
+from itertools import pairwise
+from typing import TYPE_CHECKING, Final, NamedTuple, final, override
+
+from sarj_python_lint._fixes import python_source_hash
+from sarj_python_lint.rule_base import (
+    AutofixPolicy,
+    Diagnostic,
+    ExampleOutcome,
+    Fix,
+    Rule,
+    RuleCategory,
+    RuleDocumentation,
+    RuleExample,
+    Severity,
+    TextEdit,
+)
+from sarj_python_lint.rules._ast_index import children, walk as walk_ast
+from sarj_python_lint.rules._comments import comment_line_numbers
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
+
+    from pydantic import NonNegativeInt
+
+    from sarj_python_lint._file_context import PythonFileContext
+
+
+_PATH: Final = "tests/test_search.py"
+_HEAD: Final = """\
+from app.search import search
+
+
+def test_search_scores_the_match() -> None:
+    found = search("tea", titles=["Green tea", "Coffee"])
+"""
+_INDEXED: Final = _HEAD + "    assert len(found) == 1\n    match = found[0]\n    assert match.score == 0.5\n"
+_UNPACKED: Final = _HEAD + "    [match] = found\n    assert match.score == 0.5\n"
+_COUNTED: Final = (
+    _HEAD + "    assert len(found) == 2\n    first, second = found\n    assert first.score > second.score\n"
+)
+_NAMED: Final = _HEAD + "    first, second = found\n    assert first.score > second.score\n"
+_READ_IN_PLACE: Final = _HEAD + "    assert len(found) == 1\n    assert found[0].score == 0.5\n"
+_MAPPING_TYPES: Final = frozenset(
+    {
+        "dict",
+        "Dict",
+        "defaultdict",
+        "DefaultDict",
+        "OrderedDict",
+        "Mapping",
+        "MutableMapping",
+        "MappingProxyType",
+        "Counter",
+        "ChainMap",
+    }
+)
+
+
+class _Length(NamedTuple):
+    counted: ast.expr
+    size: NonNegativeInt
+
+
+class _Unpacking(NamedTuple):
+    check: ast.Assert
+    assignment: ast.Assign
+    replacement: str
+
+
+@final
+class NoLengthAssertBeforeUnpacking(Rule):
+    id = "no-length-assert-before-unpacking"
+    code = "SARJ815"
+    documentation = RuleDocumentation(
+        default_level=Severity.WARNING,
+        summary="Unpack a result in a test instead of asserting its length first.",
+        rationale=(
+            "Unpacking already fails when the number of elements is wrong, so `assert len(found) == 1` in front of "
+            "`match = found[0]`, or `assert len(found) == 2` in front of `first, second = found`, checks the same "
+            "thing twice. `[match] = found` states the size and names the element in one line."
+        ),
+        remediation="Write `[match] = found`, or delete the length assertion in front of `first, second = found`.",
+        category=RuleCategory.TESTING,
+        autofix=AutofixPolicy.SAFE,
+        limitations=(
+            (
+                "Reports `assert len(x) == n` with a literal `n` only when the next statement unpacks `x` into `n` "
+                "plain targets, or when `n` is 1 and the next statement is `name = x[0]`. `x` must be a name, an "
+                "attribute or a literal subscript, so evaluating it once instead of twice changes nothing."
+            ),
+            (
+                "Reports nothing for an assertion with a message, in a file that names `AssertionError`, or inside "
+                "`try` and `with pytest.raises(...)` or `suppress(...)`: a wrong size raises `ValueError` after the "
+                "change. Only `test_*.py` modules are read, because a shared helper can be tested with "
+                "`pytest.raises(AssertionError)` in another module."
+            ),
+            (
+                "The type of `x` is not resolved. A mapping whose key is `0` would be unpacked into its key, and a "
+                "class with `__getitem__` whose `__iter__` gives other values would change meaning. An `x` that the "
+                "module builds as a dictionary, `Counter` or `defaultdict`, or annotates as a mapping, in the usual forms, is skipped."
+            ),
+            (
+                "A type checker that narrows a union of tuples by the length assertion loses that narrowing. A "
+                "`pytest.raises(...)` that is kept in a variable and entered later is not recognised."
+            ),
+            "The safe autofix is withheld when a comment is on or between the two statements.",
+        ),
+        examples={
+            "single-element": RuleExample(
+                title="The only element is read by index",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _INDEXED},
+                fixed_files={_PATH: _UNPACKED},
+                focus_path=_PATH,
+                expected_count=1,
+                public=True,
+            ),
+            "counted-unpacking": RuleExample(
+                title="The unpacking already checks the size",
+                outcome=ExampleOutcome.MATCH,
+                files={_PATH: _COUNTED},
+                fixed_files={_PATH: _NAMED},
+                focus_path=_PATH,
+                expected_count=1,
+                public=False,
+            ),
+            "read-in-place": RuleExample(
+                title="The element gets no name",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={_PATH: _READ_IN_PLACE},
+                focus_path=_PATH,
+                expected_count=0,
+                public=True,
+            ),
+        },
+    )
+    description = documentation.summary
+
+    @override
+    def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
+        if (
+            context.tree is None
+            or context.generated
+            or "len" not in context.symbol_source
+            or "AssertionError" in context.symbol_source
+            or not context.path.stem.startswith("test_")
+        ):
+            return []
+        found = list(_unpackings(context.tree, context.source))
+        if not found:
+            return []
+        comments = comment_line_numbers(context.source)
+        return [
+            Diagnostic(
+                path=context.path,
+                line=check.lineno,
+                col=check.col_offset + 1,
+                code=self.code,
+                message=f"unpacking already checks the length; write `{replacement}` without the assertion",
+                severity=Severity.WARNING,
+                fixes=(
+                    ()
+                    if assignment.end_lineno is None
+                    or assignment.end_col_offset is None
+                    or not comments.isdisjoint(range(check.lineno, assignment.end_lineno + 1))
+                    else _build_fix(check, assignment, replacement, context.source)
+                ),
+            )
+            for check, assignment, replacement in found
+        ]
+
+
+def _unpackings(tree: ast.Module, source: str) -> Iterator[_Unpacking]:
+    mappings = _mapping_names(tree)
+    for block in _blocks(tree):
+        for check, assignment in pairwise(block):
+            if (
+                not isinstance(check, ast.Assert)
+                or not isinstance(assignment, ast.Assign)
+                or (length := _asserted_length(check)) is None
+                or _is_mapping(length.counted, mappings)
+            ):
+                continue
+            targets = _unpacked_targets(assignment, length, source)
+            if targets is not None:
+                yield _Unpacking(check, assignment, f"{targets} = {_on_one_line(length.counted, source)}")
+
+
+def _on_one_line(expression: ast.expr, source: str) -> str:
+    written = ast.get_source_segment(source, expression)
+    if written is None or len(written.splitlines()) != 1:
+        return ast.unparse(expression)
+    return written
+
+
+def _asserted_length(check: ast.Assert) -> _Length | None:
+    match check:
+        case ast.Assert(
+            test=ast.Compare(
+                left=ast.Call(func=ast.Name(id="len"), args=[counted], keywords=[]),
+                ops=[ast.Eq()],
+                comparators=[ast.Constant(value=int(size))],
+            ),
+            msg=None,
+        ) if not isinstance(size, bool) and _is_plain(counted):
+            return _Length(counted, size)
+        case _:
+            return None
+
+
+def _is_mapping(counted: ast.expr, mappings: frozenset[str]) -> bool:
+    return ast.unparse(counted) in mappings
+
+
+def _blocks(node: ast.AST) -> Iterator[list[ast.stmt]]:
+    match node:
+        case ast.Try() | ast.TryStar():
+            return
+        case ast.With(items=items) | ast.AsyncWith(items=items) if any(
+            _expects_failure(item.context_expr) for item in items
+        ):
+            return
+        case ast.Module(body=body) | ast.ClassDef(body=body):
+            blocks = []
+        case (
+            ast.FunctionDef(body=body)
+            | ast.AsyncFunctionDef(body=body)
+            | ast.With(body=body)
+            | ast.AsyncWith(body=body)
+            | ast.match_case(body=body)
+        ):
+            blocks = [body]
+        case (
+            ast.If(body=body, orelse=orelse)
+            | ast.For(body=body, orelse=orelse)
+            | ast.AsyncFor(body=body, orelse=orelse)
+            | ast.While(body=body, orelse=orelse)
+        ):
+            blocks = [body, orelse]
+        case _:
+            blocks = []
+    yield from blocks
+    for child in children(node):
+        if isinstance(child, ast.stmt | ast.match_case):
+            yield from _blocks(child)
+
+
+def _expects_failure(manager: ast.expr) -> bool:
+    match manager:
+        case ast.Call(func=ast.Name(id=name) | ast.Attribute(attr=name)):
+            return name in {"raises", "RaisesGroup", "suppress", "assertRaises", "assertRaisesRegex"}
+        case _:
+            return False
+
+
+def _is_plain(expression: ast.expr) -> bool:
+    match expression:
+        case ast.Name():
+            return True
+        case ast.Attribute(value=value) | ast.Subscript(value=value, slice=ast.Constant()):
+            return _is_plain(value)
+        case _:
+            return False
+
+
+def _unpacked_targets(assignment: ast.Assign, length: _Length, source: str) -> str | None:
+    wanted = ast.dump(length.counted)
+    match assignment:
+        case ast.Assign(
+            targets=[ast.Name(id=name)], value=ast.Subscript(value=container, slice=ast.Constant(value=int(index)))
+        ) if length.size == 1 and index == 0 and not isinstance(index, bool) and ast.dump(container) == wanted:
+            return f"[{name}]"
+        case ast.Assign(targets=[ast.Tuple(elts=elements) | ast.List(elts=elements) as target], value=value) if (
+            len(elements) == length.size
+            and not any(isinstance(element, ast.Starred) for element in elements)
+            and ast.dump(value) == wanted
+        ):
+            return _on_one_line(target, source)
+        case _:
+            return None
+
+
+def _mapping_names(tree: ast.Module) -> frozenset[str]:
+    names: set[str] = set()
+    for node in walk_ast(tree):
+        match node:
+            case ast.Assign(targets=targets, value=value) if _builds_mapping(value):
+                names.update(map(ast.unparse, targets))
+            case ast.NamedExpr(target=target, value=value) if _builds_mapping(value):
+                names.add(target.id)
+            case ast.AnnAssign(target=target, annotation=annotation) if _is_mapping_type(annotation):
+                names.add(ast.unparse(target))
+            case ast.arg(arg=name, annotation=ast.expr() as annotation) if _is_mapping_type(annotation):
+                names.add(name)
+            case _:
+                pass
+    return frozenset(names)
+
+
+def _builds_mapping(value: ast.expr) -> bool:
+    match value:
+        case ast.Dict() | ast.DictComp():
+            return True
+        case ast.Call(func=ast.Attribute(value=owner, attr="fromkeys")):
+            return _is_mapping_type(owner)
+        case ast.Call(func=built):
+            return _is_mapping_type(built)
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            return _builds_mapping(left) or _builds_mapping(right)
+        case ast.NamedExpr(value=named):
+            return _builds_mapping(named)
+        case _:
+            return False
+
+
+def _is_mapping_type(annotation: ast.expr) -> bool:
+    match annotation:
+        case ast.Name(id=name) | ast.Attribute(attr=name) | ast.Constant(value=str(name)):
+            return name.partition("[")[0].rpartition(".")[2] in _MAPPING_TYPES
+        case ast.Subscript(value=generic):
+            return _is_mapping_type(generic)
+        case ast.BinOp(left=left, right=right):
+            return _is_mapping_type(left) or _is_mapping_type(right)
+        case _:
+            return False
+
+
+def _build_fix(check: ast.Assert, assignment: ast.Assign, replacement: str, source: str) -> tuple[Fix, ...]:
+    return (
+        Fix(
+            "Unpack without the length assertion",
+            AutofixPolicy.SAFE,
+            python_source_hash(source),
+            (
+                TextEdit(
+                    check.lineno,
+                    check.col_offset + 1,
+                    assignment.end_lineno or assignment.lineno,
+                    (assignment.end_col_offset or 0) + 1,
+                    replacement,
+                ),
+            ),
+        ),
+    )

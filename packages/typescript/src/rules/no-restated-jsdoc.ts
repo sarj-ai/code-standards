@@ -5,7 +5,7 @@
  * the port covers all of it.
  */
 
-import type { Comment } from "@oxlint/plugins";
+import type { Comment, Fixer } from "@oxlint/plugins";
 
 import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { parentOf } from "../utils/ast.js";
@@ -39,6 +39,20 @@ const STOPWORDS: ReadonlySet<string> = new Set(
 
 const WORD_RE = /\p{L}+/gu;
 const BEHAVIORAL_PROSE_RE = /\b(?:not|no|never|if|when|unless|must|should|may|can|could|would|optional|required|default|true|false|null|undefined|before|after|until|once|again|only|always)\b|\d|["'`<>=+*/%&|!~^-]/i;
+
+/** Words whose loss tells a reader nothing. Every other word must stand in the declaration before the fixer deletes it. */
+const EMPTY_WORDS: ReadonlySet<string> = new Set(
+  `the a an this that of for is are and function method component hook class
+   prop props param parameter argument arg value given provided specified`.split(/\s+/),
+);
+/** Words that relate what stands before them to what follows, so their order carries meaning. */
+const RELATION_WORDS: ReadonlySet<string> = new Set(
+  "to from into by per over on in at with via as".split(" "),
+);
+const PLURAL_RE = /s$/u;
+const PARTICIPLE_RE = /ed$/u;
+const SYMBOL_RE = /[^\p{L}\p{M}\s.,]/u;
+const AGENT_RE = /ers?$/u;
 
 const TYPE_PREFIX_RE = /^\{[^}]*\}\s*/;
 const TYPED_TAG_RE = /^\s*\{/;
@@ -140,10 +154,10 @@ export default defineRule({
       // `no-typed-doc-sections` owns @param/@returns repetition on fully
       // typed signatures. Keeping one owner prevents duplicate diagnostics.
       if ((claims.paramTags.length > 0 || claims.returnTags.length > 0) && documentsTypedFunction(sourceCode, comment)) return;
-      if (repeatsDeclaration(claims, declaration)) reportRestated(comment);
+      if (repeatsDeclaration(claims, declaration)) reportRestated(comment, addsNoWord(claims, declaration));
     }
 
-    function reportRestated(comment: Comment): void {
+    function reportRestated(comment: Comment, deletable: boolean): void {
       const text = sourceCode.text;
       const removal = ownLineCommentRemovalRange(text, comment);
       if (removal === null) {
@@ -153,10 +167,12 @@ export default defineRule({
       context.report({
         node: comment,
         messageId: "restatesSignature",
-        fix: (fixer) => {
-          const endings = commentLineEndings(text, removal);
-          return endings === null ? null : fixer.replaceTextRange([removal.range[0], removal.range[1]], endings);
-        },
+        ...(deletable && {
+          fix: (fixer: Fixer) => {
+            const endings = commentLineEndings(text, removal);
+            return endings === null ? null : fixer.replaceTextRange([removal.range[0], removal.range[1]], endings);
+          },
+        }),
         suggest: [
           {
             messageId: "deleteBlock",
@@ -253,6 +269,43 @@ function repeatsDeclaration({ describedText, paramTags, returnTags }: JsDocClaim
     for (const part of leaf) known.add(part);
   }
   return returnTags.every((tag) => covered(tag.text.replace(TYPE_PREFIX_RE, ""), known));
+}
+
+/** Stricter than `repeatsDeclaration`: no word, plural or direction would be lost with the block. */
+function addsNoWord({ describedText, paramTags, returnTags }: JsDocClaims, { name, params }: DeclarationNames): boolean {
+  const declared = [splitIdentifier(name), ...params.map(splitIdentifier)];
+  const [firstParam, ...otherParams] = params;
+  const soleParam = new Set(firstParam !== undefined && otherParams.length === 0 ? splitIdentifier(firstParam) : []);
+  if (returnTags.some((tag) => tag.text.trim() !== "")) return false;
+  const texts = [
+    describedText,
+    ...paramTags.map((tag) => PARAM_TAG_RE.exec(tag.text)?.[2] ?? tag.text),
+  ];
+  const getter = declared[0]?.[0] === "get";
+  return texts.every((text) => standsInNames(getter ? text.replace(/^\s*returns?\b/iu, "") : text, declared, soleParam));
+}
+
+function standsInNames(text: string, declared: readonly (readonly string[])[], soleParam: ReadonlySet<string>): boolean {
+  if (SYMBOL_RE.test(text)) return false;
+  const words = (text.toLowerCase().replace(/\b(creates?(?: an?)?) new\b/u, "$1").match(WORD_RE) ?? [])
+    .filter((word) => !EMPTY_WORDS.has(word));
+  const opensWithArticle = /^\s*(?:the|an?)\b/iu.test(text);
+  return words.every((word, index) => {
+    if (!RELATION_WORDS.has(word)) return declared.flat().some((part) => sameWord(word, part, index === 0 && !opensWithArticle));
+    const before = words[index - 1];
+    const after = words[index + 1];
+    if (before === undefined || after === undefined) return false;
+    return word === "by" && soleParam.has(after) || declared.some((parts) => parts.some((part, at) =>
+      part === word && sameWord(before, parts[at - 1] ?? "", at === 1) && sameWord(after, parts[at + 1] ?? "", false)));
+  });
+}
+
+/** One word in two verb forms. A plural noun, or `loader` beside `load`, is another word. */
+function sameWord(word: string, part: string, isVerb: boolean): boolean {
+  if (word === part || isVerb && word === `${part}s`) return true;
+  return stem(word) === stem(part) && !AGENT_RE.test(word) && !AGENT_RE.test(part) &&
+    PARTICIPLE_RE.test(word) === PARTICIPLE_RE.test(part) &&
+    (isVerb || PLURAL_RE.test(word) === PLURAL_RE.test(part));
 }
 
 function tokensOf(names: readonly string[]): Set<string> {

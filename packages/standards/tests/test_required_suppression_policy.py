@@ -76,9 +76,7 @@ def test_native_suppression_policy_cannot_be_excluded_or_baselined(
         else (),
     )
     report = analyze([str(path)], root=tmp_path, policy=Policy.from_manifest(tmp_path, manifest))
-    findings = [item for item in report.diagnostics if item.code == code]
-    assert len(findings) == 1
-    finding = findings[0]
+    [finding] = [item for item in report.diagnostics if item.code == code]
     assert "required-source-policy" in finding.tags
     assert not baseline.is_baselineable(finding)
     assert finding.fingerprint is not None
@@ -100,9 +98,7 @@ def test_upstream_suppression_policy_cannot_be_excluded_or_baselined(tmp_path: P
     )
     policy = Policy.from_manifest(tmp_path, manifest)
     report = report_from_tools(tmp_path, tools)
-    findings = policy.filter_diagnostics(report.diagnostics)
-    assert len(findings) == 1
-    finding = findings[0]
+    [finding] = policy.filter_diagnostics(report.diagnostics)
     assert finding.fingerprint is not None
     active = api._without_baselined_diagnostics(report, {finding.fingerprint: 100})  # ruff: ignore[private-member-access] -- exercise the full gate's existing-baseline filter.  # pyright: ignore[reportPrivateUsage]
     assert len(active.diagnostics) == 1

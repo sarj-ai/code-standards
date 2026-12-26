@@ -5,6 +5,7 @@ const error = { messageId: "readonlyArrayParameter" } as const;
 
 ruleTester().run("prefer-readonly-array-parameter", rule, {
   valid: [
+    "export function run(rows: string[], handle: (rows: string[]) => number) { return handle(rows); }",
     "export function total(rows: readonly number[]): number { return rows.reduce((sum, row) => sum + row, 0); }",
     "export function append(rows: number[], row: number): void { rows.push(row); }",
     "export function order(rows: number[]): void { rows.sort((a, b) => a - b); }",
@@ -47,6 +48,19 @@ ruleTester().run("prefer-readonly-array-parameter", rule, {
     { code: "export function size(rows: number[]): number { return rows.length; }", filename: "src/size.test.ts" },
   ],
   invalid: [
+    { name: "changes no unnamed function when another one stays mutable", code: "const api = { run: (xs: string[]) => xs.length }; const keep = (rows: string[]) => rows.map((row, i, all: string[]) => { all.push(row); return i; }).length; api.run = keep; export { api };", output: null, errors: [error, error] },
+    { name: "changes no shared function when another one stays mutable: defaultCallback", code: "export function total(rows: string[]) { return rows.length; } export function report(aggregate = total) { return aggregate([]); } export const f = () => report((rs: string[]) => keep(rs)); export function keep(rows: string[]) { return rows.map((row, i, all: string[]) => { all.push(row); return i; }).length; }", output: null, errors: [error, error, error] },
+    { name: "changes no shared function when another one stays mutable: field", code: "class A { size = (xs: string[]) => xs.length; } export class B extends A { override size = (xs: string[]) => keep(xs); } export function keep(rows: string[]) { return rows.map((row, i, all: string[]) => { all.push(row); return i; }).length; }", output: null, errors: [error, error, error] },
+    { name: "fixes a callback whose written type cannot take the array", code: "export function f(rows: string[], cb: (row: string) => number) { return rows.map(cb); }", output: "export function f(rows: readonly string[], cb: (row: string) => number) { return rows.map(cb); }", errors: [error] },
+    { name: "fixes a callback that only reads the array it receives, and its caller", code: "function dedupe(items: string[]) { return items.filter((item, i, self) => self.indexOf(item) === i); } export function f(items: string[]) { return dedupe(items); }", output: "function dedupe(items: readonly string[]) { return items.filter((item, i, self) => self.indexOf(item) === i); } export function f(items: readonly string[]) { return dedupe(items); }", errors: [error, error] },
+    { name: "leaves a caller alone when the helper it calls keeps a mutable parameter", code: "function helper(rows: string[]) { return rows.map((row, i, all: string[]) => { all.push(row); return i; }); } export function f(rows: string[]) { return helper(rows).length; }", output: null, errors: [error, error] },
+    { name: "leaves code alone that the edit would stop from compiling: typedCb", code: "export function each(rows: string[], cb: (r: string, i: number, all: string[]) => void) { rows.forEach(cb); }", output: null, errors: [{ messageId: "readonlyArrayParameter" }] },
+    { name: "leaves code alone that the edit would stop from compiling: through", code: "export function f(rows?: string[]) { return (rows ?? []).map((r, i, all) => { all.push(r); return i; }); }", output: null, errors: [{ messageId: "readonlyArrayParameter" }] },
+    { name: "leaves code alone that the edit would stop from compiling: thirdArg", code: "function take(xs: string[]) { xs.push(\"a\"); return 1; } export function f(rows: string[]) { return rows.map((r, i, all) => take(all) + i + r.length); }", output: null, errors: [{ messageId: "readonlyArrayParameter" }] },
+    { name: "leaves code alone that the edit would stop from compiling: thirdArgFn", code: "function cb(r: string, i: number, all: string[]) { all.push(\"a\"); return i + r; } export function f(rows: string[]) { return rows.map(cb); }", output: null, errors: [{ messageId: "readonlyArrayParameter" }] },
+    { name: "leaves code alone that the edit would stop from compiling: params", code: "export function f(rows: string[]) { return rows.length; } export function g() { const a: Parameters<typeof f>[0] = []; a.push(\"x\"); return f(a); }", output: null, errors: [{ messageId: "readonlyArrayParameter" }] },
+    { name: "leaves code alone that the edit would stop from compiling: reassignVar", code: "export let f = (rows: string[]) => rows.length; f = (rows) => { rows.push(\"a\"); return 1; };", output: null, errors: [{ messageId: "readonlyArrayParameter" }] },
+    { name: "leaves code alone that the edit would stop from compiling: cbReturn", code: "export function f(rows: string[]) { const last = rows.reduce((a, r, _i, all) => { all.push(a); return r; }, \"\"); return last; }", output: null, errors: [{ messageId: "readonlyArrayParameter" }] },
     {
       code: "export function stage(rows: string[]): string | null { return match(rows, 'a') ?? match(rows, 'b'); } function match(values: string[], name: string): string | null { return values.find(value => value === name) ?? null; }",
       output: "export function stage(rows: readonly string[]): string | null { return match(rows, 'a') ?? match(rows, 'b'); } function match(values: readonly string[], name: string): string | null { return values.find(value => value === name) ?? null; }",

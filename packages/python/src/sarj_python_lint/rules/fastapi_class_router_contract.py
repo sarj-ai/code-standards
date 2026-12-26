@@ -37,6 +37,27 @@ _TOP_LEVEL_COLLECTIONS = frozenset(
 _SCALARS = frozenset({"bool", "bytes", "float", "int", "str"})
 
 
+_MODEL_ROUTE = """\
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+
+class Item(BaseModel):
+    name: str
+
+
+class ItemRouter:
+    def build(self) -> APIRouter:
+        router = APIRouter()
+
+        @router.get("/item", {arguments}status_code=200)
+        def item() -> Item:
+            return Item(name="first")
+
+        return router
+"""
+
+
 @final
 class FastapiClassRouterContract(Rule):
     id = "fastapi-class-router-contract"
@@ -60,7 +81,7 @@ class FastapiClassRouterContract(Rule):
             "Response-model checks exclude literal or import-proven 204/205/304 statuses and proven non-JSON response classes, including raw Response.",
             "Unpacked metadata or an explicit unresolved status cannot prove a JSON response; receiver ownership remains checked while response-model inference abstains.",
             "Raw FastAPI responses in a return union, such as `Item | JSONResponse`, are left out of the response-model comparison.",
-            "The safe fix adds `response_model` only when the return annotation names a Pydantic model that is bound at import time and found in the same checkout.",
+            "The safe fix adds `response_model` only to a decorator with keyword arguments, when every decorator is a route and the return annotation names a Pydantic model that is bound at import time and found in the same checkout.",
             "Response classes require unshadowed native import provenance; direct provider writes/escapes, custom classes, and unresolved defaults disable JSON-model inference.",
         ),
         examples={
@@ -95,6 +116,25 @@ class FastapiClassRouterContract(Rule):
                 expected_count=0,
                 public=True,
                 scenario="application-composition",
+            ),
+            "missing-response-model": RuleExample(
+                title="A route leaves its response model to inference",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/routes.py": _MODEL_ROUTE.format(arguments="")},
+                fixed_files={"app/routes.py": _MODEL_ROUTE.format(arguments="response_model=Item, ")},
+                focus_path="app/routes.py",
+                expected_count=1,
+                public=True,
+                scenario="response-model",
+            ),
+            "declared-response-model": RuleExample(
+                title="A route declares the response model it returns",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/routes.py": _MODEL_ROUTE.format(arguments="response_model=Item, ")},
+                focus_path="app/routes.py",
+                expected_count=0,
+                public=True,
+                scenario="response-model",
             ),
             "class-router": RuleExample(
                 title="A class builds and returns its router",

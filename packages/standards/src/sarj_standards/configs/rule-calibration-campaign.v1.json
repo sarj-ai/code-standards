@@ -305,6 +305,14 @@
       "outcome": "Introduce SARJ240 at WARNING without autofix as a preventive check. Keep broader field calibration pending, since no live defect exists in the sampled sources."
     },
     {
+      "task": "rule-audit/iac/no-secret-value-data-source",
+      "family": "iac",
+      "ruleId": "no-secret-value-data-source",
+      "state": "pending",
+      "evidence": "Terraform keeps every attribute of a data source in state, and google_secret_manager_secret_version fetches secret_data unless fetch_secret_data is false (checked in the schemas of hashicorp/google 7.46.2 and 8.12.0: the attribute exists, and the only ephemeral Secret Manager block is the global one). On three consumer heads (all Terraform files) the rule reports 12 data sources, all read: 10 whose value a resource, provider, module or output uses and 2 whose value nothing reads. It is silent on the 10 data sources that set fetch_secret_data = false beside an ephemeral block or a version reference. Two more consumers report nothing. No existing rule reported any of the 12: SARJ246 looks at resources that write or generate secrets, not at reads.",
+      "outcome": "Introduce at WARNING without autofix: the value's reader has to move to a write-only argument or a provider block, and only a person can rotate what older state versions hold. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/iac/no-silent-prefix-removal",
       "family": "iac",
       "ruleId": "no-silent-prefix-removal",
@@ -1660,6 +1668,14 @@
       "family": "python",
       "ruleId": "no-keyed-accessor-helper",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/python/no-length-assert-before-unpacking",
+      "family": "python",
+      "ruleId": "no-length-assert-before-unpacking",
+      "state": "pending",
+      "evidence": "Run on every Python test file of three consumer repositories (branches of 2026-12-25) and this repository: 88 findings (49, 35 and 4) and 17 here, now rewritten. All 105 read; none wrong. A first version also read helper modules and reported one whose assertions another module tests with pytest.raises(AssertionError); only test_*.py modules are read now. Each finding asserts a literal length and in the next statement unpacks the same plain expression into that many names, or reads its only element by index 0 into a name. Unpacking raises ValueError for every size the assertion rejects. The type is not resolved: a mapping keyed by 0 that the rule does not recognise would be unpacked into its key, and none occurs in these repositories. Reads without a name (`assert found[0].score == 1`, about 470 sites) are not reported, because the rewrite needs a new name.",
+      "outcome": "Introduce at WARNING with a safe autofix, withheld next to comments. Evaluate error promotion after consumers are clean."
     },
     {
       "task": "rule-audit/python/no-literal-flag-argument",
@@ -4329,6 +4345,14 @@
       "outcome": "Keep SARJ323 at warning for exact repeated paragraphs and sentences of at least ten words. Remediation is manual."
     },
     {
+      "task": "rule-audit/text/require-download-checksum",
+      "family": "text",
+      "ruleId": "require-download-checksum",
+      "state": "pending",
+      "evidence": "Read over 939 shell scripts, Dockerfiles, Makefiles and GitHub Actions files of this repository and six consumers. 57 calls download a program or an archive; 46 of them sit in a file that compares a checksum, which shows the practice is already the normal one. The rule reports the other 11, all read: seven release files or packages saved and installed or run as they arrive, three install scripts piped into a shell and one source archive piped into tar. None is wrong. Two known misses are packages in a script that checks a different file. No existing rule asks for a checksum.",
+      "outcome": "Introduce at WARNING without autofix: only a person can choose the version and vouch for its checksum. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/text/slack-event-text-in-mrkdwn",
       "family": "text",
       "ruleId": "slack-event-text-in-mrkdwn",
@@ -4851,6 +4875,14 @@
       "outcome": "Describe selected failure-bearing operations and configurable threshold; preserve cohesive recovery boundaries during manual review. Preserve existing severity; no promotion or new autofix."
     },
     {
+      "task": "rule-audit/typescript/no-filler-toast",
+      "family": "typescript",
+      "ruleId": "no-filler-toast",
+      "state": "pending",
+      "evidence": "Three consumer web apps, about 1,750 component files: 45 findings, all read and all true. 23 toast titles were a bare status with the fact in the description, 22 success messages said successfully after a verb such as updated or deleted. Not reported and read as near misses: 2 tooltips where the adverb limits a count, and a message kept in a property named message. The rule does not run on test files, whose copies of these texts change with the source.",
+      "outcome": "Introduce at WARNING with editor suggestions and no autofix, because tests assert these texts. Promotion to error follows in a separate change once the consumers are clean. Project toast wrappers, titles from variables and languages other than English remain known false negatives."
+    },
+    {
       "task": "rule-audit/typescript/no-first-party-module-mock",
       "family": "typescript",
       "ruleId": "no-first-party-module-mock",
@@ -5345,9 +5377,9 @@
       "task": "rule-audit/typescript/no-query-error-before-data",
       "family": "typescript",
       "ruleId": "no-query-error-before-data",
-      "state": "pending",
-      "evidence": "TanStack Query 5 keeps `data` and sets `isError` when a background refetch fails, and names that state `isRefetchError`. One consumer web app has 17 early exits on a bare `isError` before the data is read. Three also hide the content on every fetch through an exit on `isFetching` and are exempt. Three more are missed: two take a parameter with a hand-written type and one picks between two results. The other 11 are reported: nine can replace loaded content after one failed refetch, and two gate a save or a confirmation on fresh data and now say so by naming both error states. An earlier draft that did not trace the result to a hook also matched awaited responses and plain props; both are tests now. Four other consumer repositories and this repository have 0 findings.",
-      "outcome": "Introduce at WARNING without autofix, as every new rule does: what a failed refresh should show belongs to the feature. Promotion to error follows once the consumer has fixed its sites. Parameters with a hand-written type, conditional expressions and a `switch` on `status` remain known false negatives."
+      "state": "complete",
+      "evidence": "TanStack Query 5 keeps `data` and sets `isError` when a background refetch fails, and names that state `isRefetchError`. One consumer web app has 17 early exits on a bare `isError` before the data is read. Three also hide the content on every fetch through an exit on `isFetching` and are exempt. Three more are missed: two take a parameter with a hand-written type and one picks between two results. The other 11 are reported: six can replace loaded content after one failed refetch and now test `isLoadingError`, and five gate a save or say what is missing, need fresh data and now say so by naming both error states. An earlier draft that did not trace the result to a hook also matched awaited responses and plain props; both are tests now. Four other consumer repositories and this repository have 0 findings.",
+      "outcome": "Promoted from warning to error, without autofix: every finding was a true early exit, no false positive was found, tests that fail only the first load cannot see the fault, and a warning does not fail a check. The consumer fixed its sites, so a later scan has 0 findings in five consumer repositories and this repository. What a failed refresh should show belongs to the feature. Parameters with a hand-written type, conditional expressions and a `switch` on `status` remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/no-raw-env",
