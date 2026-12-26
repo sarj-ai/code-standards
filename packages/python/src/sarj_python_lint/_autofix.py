@@ -1539,7 +1539,10 @@ def _inert_annotation(annotation: ast.expr | None) -> bool:
     return annotation is None or all(isinstance(node, _LOADING_NODES) for node in ast.walk(annotation))
 
 
-_STEPDOWN_POSITION = re.compile(r"\b(?:above|below|preceding|previous|following)\b", re.IGNORECASE)
+_STEPDOWN_POSITION = re.compile(
+    r"\b(?:above|below|preceding|previous|following|earlier|later|next\s+(?:method|function|helper|definition))\b",
+    re.IGNORECASE,
+)
 _STEPDOWN_DIRECTIVE = re.compile(
     r"\b(?:noqa|pragma|pyright|mypy|pylint|flake8|nosec|nosemgrep|typechecker|coverage|isort|ruff|black|yapf|autopep8|"
     r"fmt|lint|coding|region|endregion|type-ignore|type-check|shellcheck)\b|^[-!@]|^[\w-]+\s*[:=]",
@@ -1577,9 +1580,14 @@ def _stepdown_edits(
     caller = _inert_stepdown_caller(helper, later, postponed_annotations=postponed_annotations, in_class=in_class)
     if caller is None or (span := source.full_statement(helper)) is None:
         return []
+    crossed = [
+        node for node in later[: later.index(caller) + 1] if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+    ]
+    if any(_STEPDOWN_POSITION.search(ast.get_docstring(node) or "") for node in (helper, *crossed)):
+        return []
     edits = (
-        _stepdown_method_move(source, helper, caller, span)
-        if in_class
+        ([] if _order_shapes_class(scope, helper, crossed) else _stepdown_method_move(source, helper, caller, span))
+        if isinstance(scope, ast.ClassDef)
         else _stepdown_move(source, helper, caller, span)
     )
     comments = _stepdown_comments(helper, caller, source)
@@ -1587,12 +1595,23 @@ def _stepdown_edits(
         return edits
     if (
         source.moved_comments
-        or not _stepdown_stationary_move(source, helper, later[: later.index(caller) + 1], comments, in_class=in_class)
+        or not _stepdown_stationary_move(source, helper, crossed, comments, in_class=in_class)
         or not source.rewrite_checks.preserves_checks(edits, code)
     ):
         return []
     source.moved_comments = True
     return edits
+
+
+def _order_shapes_class(scope: ast.ClassDef, helper: ast.stmt, crossed: Sequence[ast.stmt]) -> bool:
+    stored = _stored_attributes(helper)
+    return bool(scope.keywords) or any(not stored.isdisjoint(_stored_attributes(node)) for node in crossed)
+
+
+def _stored_attributes(node: ast.AST) -> frozenset[str]:
+    return frozenset(
+        child.attr for child in ast.walk(node) if isinstance(child, ast.Attribute) and isinstance(child.ctx, ast.Store)
+    )
 
 
 def _stepdown_method_move(
@@ -1723,8 +1742,8 @@ def _stepdown_stationary_move(
 ) -> bool:
     definitions = [node for node in stationary if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)]
     if source.rewrite_checks.observes_namespace or not all(
-        _stationary_suite_comment(comment, definitions, source)
-        or (_suite_comment_moves(comment) and _stationary_suite_comment(comment, [helper], source))
+        _STEPDOWN_POSITION.search(comment.string) is None
+        and _stationary_suite_comment(comment, [helper, *definitions], source)
         for comment in comments
     ):
         return False
@@ -1755,10 +1774,6 @@ def _stationary_suite_comment(
             return first.lineno > definition.lineno
         return _stepdown_leading_suite_comment(line, first.lineno, source)
     return False
-
-
-def _suite_comment_moves(comment: tokenize.TokenInfo) -> bool:
-    return _STEPDOWN_POSITION.search(comment.string) is None
 
 
 def _stepdown_leading_suite_comment(line: int, first_statement: int, source: _Source) -> bool:

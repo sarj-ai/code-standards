@@ -87,7 +87,13 @@ class RewriteChecks:
             and not any(_adds_finding(self.context, after, other) for other in without_adding)
         )
 
+    @cached_property
+    def _formatted(self) -> bool:
+        return _formatter_preserves_tokens(self.context.path, self.context.source)
+
     def preserves_checks(self, edits: Sequence[TextEdit], code: str) -> bool:
+        if not self._formatted:
+            return False
         updated = apply_edits(self.context.source, edits)
         after = PythonFileContext(self.context.path, updated, self.context.session)
         return (

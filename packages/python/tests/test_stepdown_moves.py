@@ -127,6 +127,32 @@ def test_keeps_methods_that_cannot_move_safely(subtests: pytest.Subtests) -> Non
         ("members-are-listed", "return self._parse(value)", "return self._parse(value) + len(vars(Orders))"),
         ("comment-above", "    def _parse", "    # Parsing.\n    def _parse"),
         ("comment-between", "    def load", "    # Loading.\n    def load"),
+        (
+            "later-comment",
+            "        return int(value)",
+            "        # Shared with the next method.\n        return int(value)",
+        ),
+        (
+            "caller-comment",
+            "        return self._parse",
+            "        # Uses the helper above.\n        return self._parse",
+        ),
+        (
+            "helper-docstring",
+            "        return int(value)",
+            '        """Used by load below."""\n        return int(value)',
+        ),
+        (
+            "caller-docstring",
+            "        return self._parse",
+            '        """Wrap the helper above."""\n        return self._parse',
+        ),
+        ("metaclass", "class Orders:", "class Orders(metaclass=Ordered):"),
+        (
+            "shared-attribute",
+            "return int(value)\n\n    def load(self, value: str) -> int:\n",
+            "self.raw = value\n        return int(value)\n\n    def load(self, value: str) -> int:\n        self.raw = None\n",
+        ),
         ("directive", "return int(value)", "return int(value)  # pragma: no cover"),
         ("positional-comment", "        return int(value)", "        # Used by load below.\n        return int(value)"),
         (

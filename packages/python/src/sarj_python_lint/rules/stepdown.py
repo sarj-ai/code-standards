@@ -74,11 +74,16 @@ class Stepdown(Rule):
             ),
             (
                 "Indented comments inside a function body stay with that function. Comments on headers, between "
-                "definitions or above the helper block the fix, as do directives, legal notices, visible namespace or "
-                "frame inspection, and, in the helper, words such as `above` and `below`. With comments, a helper that "
-                "names a crossed definition is not moved."
+                "definitions or above the helper block the fix, as do directives and legal notices, and comments or "
+                "docstrings with words such as `above` and `below`. With comments, a helper that names a crossed "
+                "definition is not moved."
             ),
-            "The fix leaves two blank lines between top-level definitions and one between methods.",
+            (
+                "A method is not moved when a method it would cross assigns the same attribute, because mypy takes the "
+                "type from the first assignment, when the class declares a metaclass or another class keyword, or when "
+                "the module inspects a namespace or frames."
+            ),
+            "The fix leaves two blank lines between top-level definitions and keeps one between formatted methods.",
             "Generated files, tests, `__main__.py`, mutual recursion, and helpers with multiple callers are excluded.",
             "Decorated definitions and dynamic references that cannot prove a sole caller are not reported.",
             "Only lexically resolved builtin classmethod/staticmethod decorators are transparent; other decorators and executable statements are movement barriers.",
