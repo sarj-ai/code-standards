@@ -296,12 +296,14 @@ def test_the_workers_of_a_check_killed_below_uvx_are_ended(launcher: _Launcher) 
 
 
 @_only_linux
-def test_workers_keep_running_while_their_check_does(launcher: _Launcher) -> None:
+@pytest.mark.parametrize("hide", ["", "ctypes.CDLL(None).prctl(4, 0); "], ids=["readable", "unreadable"])
+def test_workers_keep_running_while_their_check_does(launcher: _Launcher, hide: str) -> None:
+    uses_its_workers_later = "time.sleep(2); list(pool.map(abs, range(8))); pathlib.Path('done').touch()\n"
     check = _check_with_workers(
-        launcher, "time.sleep(2); list(pool.map(abs, range(8))); pathlib.Path('done').touch()\n"
+        launcher, f"import ctypes; {hide}pathlib.Path('ready').touch(); {uses_its_workers_later}"
     )
 
-    launcher.finish(f"{check} >/dev/null 2>&1 &\nwhile [ ! -s workers ]; do sleep 0.05; done; {_KILLED_BY_SOMEBODY}")
+    launcher.finish(f"{check} >/dev/null 2>&1 &\nwhile [ ! -e ready ]; do sleep 0.05; done; {_KILLED_BY_SOMEBODY}")
 
     deadline = time.monotonic() + 10
     while not (launcher.root / "done").exists() and time.monotonic() < deadline:
@@ -319,3 +321,11 @@ def test_other_background_processes_are_left_alone(launcher: _Launcher, end: str
     for number in left:
         os.kill(number, signal.SIGKILL)
     assert len(left) == 1
+
+
+@_only_linux
+def test_a_python_without_process_descriptors_still_answers(launcher: _Launcher) -> None:
+    with launcher.start(_KILLED_BY_SOMEBODY, before="import os; del os.pidfd_open\n") as process:
+        _, stderr = process.communicate(timeout=20)
+
+    assert (process.returncode, stderr.count(_NOT_JUDGED), "Traceback" in stderr) == (137, 1, False)
