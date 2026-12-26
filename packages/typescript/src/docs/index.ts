@@ -162,6 +162,7 @@ import { NO_SEARCH_PARAM_FILTER_READ_OUTSIDE_PARSER_DOCUMENTATION } from "./no-s
 import { NO_SECRET_IN_LOG_DOCUMENTATION } from "./no-secret-in-log.js";
 import { NO_SELECT_STAR_DOCUMENTATION } from "./no-select-star.js";
 import { NO_SENTINEL_RETURN_ON_CATCH_DOCUMENTATION } from "./no-sentinel-return-on-catch.js";
+import { NO_SERVER_DATA_IN_EFFECT_DOCUMENTATION } from "./no-server-data-in-effect.js";
 import { NO_SERVER_ENV_IN_CLIENT_COMPONENT_DOCUMENTATION } from "./no-server-env-in-client-component.js";
 import { NO_SERVER_FILE_UPLOADS_DOCUMENTATION } from "./no-server-file-uploads.js";
 import { NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION } from "./no-shared-mutable-zod-default.js";
@@ -483,6 +484,7 @@ export const RULE_DOCUMENTATION = {
   "no-secret-in-log": NO_SECRET_IN_LOG_DOCUMENTATION,
   "no-select-star": NO_SELECT_STAR_DOCUMENTATION,
   "no-sentinel-return-on-catch": NO_SENTINEL_RETURN_ON_CATCH_DOCUMENTATION,
+  "no-server-data-in-effect": NO_SERVER_DATA_IN_EFFECT_DOCUMENTATION,
   "no-server-env-in-client-component": NO_SERVER_ENV_IN_CLIENT_COMPONENT_DOCUMENTATION,
   "no-server-file-uploads": NO_SERVER_FILE_UPLOADS_DOCUMENTATION,
   "no-shared-mutable-zod-default": NO_SHARED_MUTABLE_ZOD_DEFAULT_DOCUMENTATION,

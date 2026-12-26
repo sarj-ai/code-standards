@@ -35,7 +35,7 @@ interface SetterBuckets {
   readonly data: ReadonlySet<string>;
 }
 
-function inspectFunction(node: FnNode, report: (target: Node) => void): void {
+export function inspectFunction(node: FnNode, report: (target: Node) => void): void {
   if (node.body?.type !== "BlockStatement") return;
   const candidate = collectCandidate(node.body);
   if (
