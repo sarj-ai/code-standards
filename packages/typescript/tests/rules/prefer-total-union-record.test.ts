@@ -43,6 +43,7 @@ ruleTester({ cwd: FIXTURES }).run("prefer-total-union-record", rule, typed({
     { name: "abstains with no compiler services", code: CLOSED_LOOKUP, settings: { sarj: { typeAware: false } } },
   ],
   invalid: [
+    { name: "leaves code alone that the edit would stop from compiling: reactState", code: "type Kind = \"a\" | \"b\"; const T: Record<string, number> = { a: 1, b: 2 }; declare const React: { useState<S>(s: S): [S, (s: S) => void] }; export function f(k: Kind) { const [v, setV] = React.useState(T[k]); setV(undefined); return v; }", output: null, errors: [{ messageId: "total" }] },
     { name: "leaves code alone that the edit would stop from compiling: letLookup", code: "type Kind = \"a\" | \"b\"; const T: Record<string, number> = { a: 1, b: 2 }; export function f(k: Kind, c: boolean) { let v = T[k]; if (c) v = undefined; return v; }", output: null, errors: [{ messageId: "total" }] },
     { name: "leaves code alone that the edit would stop from compiling: partialLet", code: "type Kind = \"a\" | \"b\"; const T: Partial<Record<Kind, number>> = { a: 1, b: 2 }; export function f(k: Kind, c: boolean) { let v = T[k]; if (c) v = undefined; return v; }", output: null, errors: [{ messageId: "partial" }] },
     { name: "leaves code alone that the edit would stop from compiling: partialArr", code: "type Kind = \"a\" | \"b\"; const T: Partial<Record<Kind, number>> = { a: 1, b: 2 }; export function f(k: Kind) { const o = [T[k]]; o.push(undefined); return o; }", output: null, errors: [{ messageId: "partial" }] },

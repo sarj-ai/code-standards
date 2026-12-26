@@ -5,9 +5,9 @@
 import type { ESTree, Node, SourceCode, TsVariable } from "../types.js";
 import { outerExpression, parentOf } from "./ast.js";
 import { isConstDeclaration } from "./stable-value-binding.js";
-import { findVariable, staticPropertyName } from "./static-string.js";
+import { findVariable, getPropertyName, staticPropertyName } from "./static-string.js";
 
-const OBJECT_READERS: ReadonlySet<string> = new Set(["entries", "hasOwn", "keys", "values"]);
+const READER_CALLS: ReadonlySet<string> = new Set(["JSON.stringify", "Object.entries", "Object.hasOwn", "Object.keys", "Object.values"]);
 const HOOK_NAME_RE = /^use[A-Z]/u;
 
 interface TableUseOptions {
@@ -57,16 +57,18 @@ function tableUse(value: Node, source: SourceCode, options: TableUseOptions): "l
 
 function callKeepsNoType(call: ESTree.CallExpression, value: Node, source: SourceCode): boolean {
   if (call.callee === value) return false;
+  // A callback beside the table can receive it with an inferred type.
+  if (call.arguments.some((argument) => argument.type === "ArrowFunctionExpression" || argument.type === "FunctionExpression")) return false;
   if (parentOf(call)?.type === "ExpressionStatement") return true;
   const { callee } = call;
   if (callee.type === "MemberExpression") {
-    return callee.object.type === "Identifier" && callee.object.name === "Object" &&
-      OBJECT_READERS.has(staticPropertyName(callee, source) ?? "") &&
-      (findVariable(source.getScope(callee.object), "Object")?.defs.length ?? 0) === 0;
+    return callee.object.type === "Identifier" &&
+      READER_CALLS.has(`${callee.object.name}.${staticPropertyName(callee, source) ?? ""}`) &&
+      (findVariable(source.getScope(callee.object), callee.object.name)?.defs.length ?? 0) === 0;
   }
   if (callee.type !== "Identifier") return false;
   const [definition, extra] = findVariable(source.getScope(callee), callee.name)?.defs ?? [];
-  if (definition === undefined || extra !== undefined || (definition.type as string) === "Parameter") return false;
+  if (definition === undefined || extra !== undefined || (definition.type as string) === "Parameter" || (definition.node.type === "VariableDeclarator" && definition.node.id.typeAnnotation != null)) return false;
   const declared = definition.node.type === "VariableDeclarator" ? definition.node.init : definition.node;
   return (declared?.type === "FunctionDeclaration" || declared?.type === "ArrowFunctionExpression" || declared?.type === "FunctionExpression") &&
     declared.typeParameters == null;
@@ -103,7 +105,7 @@ export function lookupTypeStaysLocal(member: ESTree.MemberExpression): boolean {
       case "AssignmentPattern":
         return false;
       case "CallExpression":
-        return parent.callee.type !== "Identifier" || !HOOK_NAME_RE.test(parent.callee.name);
+        return !HOOK_NAME_RE.test(parent.callee.type === "Identifier" ? parent.callee.name : getPropertyName(parent.callee) ?? "");
       case "VariableDeclarator":
         return parent.id.typeAnnotation != null || (!nested && isConstDeclaration(parentOf(parent)));
       default:

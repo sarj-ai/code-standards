@@ -513,6 +513,7 @@ RULE_TESTER.run("no-comment-cruft", rule, {
     { name: "keeps an underline that points into the line above", code: "const x = 1;\n// total = price * rate\n//         ~~~~~\nconst y = 2;", output: null, errors: [{ messageId: "sectionBanner" }] },
     { name: "keeps the line under a sum", code: "const x = 1;\n// subtotal 10\n// tax 2\n// -----------\n// total 12\nconst y = 2;", output: null, errors: [{ messageId: "sectionBanner" }] },
     { name: "keeps a sample that the sentence above introduces", code: "// Sections are split by a line like:\n// ----------\nconst y = 2;", output: null, errors: [{ messageId: "sectionBanner" }] },
+    { name: "keeps rules around a licence in JSDoc", code: "// ======\n/** Copyright Sarj */\n// ======\nconst y = 2;", output: null, errors: [{ messageId: "sectionBanner" }, { messageId: "sectionBanner" }] },
     {
       name: "removes a banner above the JSDoc of the next declaration",
       code: "const x = 1;\n// ======\n// Helpers\n// ======\n/** Clears it for a null id: `a | b`. */\nconst y = 2;", output: "const x = 1;\n\n// Helpers\n\n/** Clears it for a null id: `a | b`. */\nconst y = 2;",

@@ -45,6 +45,7 @@ ruleTester().run("prefer-readonly-record-constant", rule, {
     { code: "const LABELS: Record<string, string> = { a: 'A' }; export const a = LABELS.a;", filename: "src/labels.test.ts" },
   ],
   invalid: [
+    { name: "leaves code alone that the edit would stop from compiling: callback", code: "const LABELS: Record<string, string> = { a: \"b\" }; function update<X>(t: X, g: (t: X) => void) { g(t); } export function f() { update(LABELS, (t) => { t.x = \"1\"; }); }", output: null, errors: [{ messageId: "readonlyRecord" }] },
     { name: "leaves code alone that the edit would stop from compiling: clone", code: "const LABELS: Record<string, string> = { a: \"b\" }; export function f() { const copy = structuredClone(LABELS); copy.x = \"1\"; return copy; }", output: null, errors: [{ messageId: "readonlyRecord" }] },
     { name: "leaves code alone that the edit would stop from compiling: cond", code: "const LABELS: Record<string, string> = { a: \"b\" }; export function f(c: boolean, o: Record<string, string>) { const t = c ? LABELS : o; t.x = \"1\"; return t; }", output: null, errors: [{ messageId: "readonlyRecord" }] },
     { name: "leaves code alone that the edit would stop from compiling: holder", code: "const LABELS: Record<string, string> = { a: \"b\" }; export function f() { const h = { t: LABELS }; h.t.x = \"1\"; return h; }", output: null, errors: [{ messageId: "readonlyRecord" }] },

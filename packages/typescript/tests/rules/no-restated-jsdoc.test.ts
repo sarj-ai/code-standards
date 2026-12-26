@@ -130,6 +130,7 @@ RULE_TESTER.run("no-restated-jsdoc", rule, {
     })),
     ...[
       ["/** Renders the user card. */", "export function renderUserCard() { return 1; }"],
+      ["/** Returns the user. */", "export function getUser() { return 1; }"],
       ["/** Creates a new user. */", "export function createUser() { return 1; }"],
     ].map(([doc, declaration]) => ({
       name: `deletes ${doc}`, code: `${doc}\n${declaration}`, output: `\n${declaration}`, errors: [restatesSignature(declaration ?? "")],

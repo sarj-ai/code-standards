@@ -30,6 +30,11 @@ const CHILD_PROCESS_MODULES: ReadonlySet<string> = new Set(["child_process", "no
 /** `node:child_process` functions whose second argument is typed `readonly string[]`. */
 const CHILD_PROCESS_CALLS: ReadonlySet<string> = new Set(["execFile", "execFileSync", "fork", "spawn", "spawnSync"]);
 
+/** Members that hand the array itself to their callback. */
+const CALLBACK_METHODS: ReadonlySet<string> = new Set([
+  "every", "filter", "find", "findIndex", "findLast", "findLastIndex", "flatMap", "forEach", "map", "reduce", "reduceRight", "some",
+]);
+
 type FunctionNode = ESTree.Function | ESTree.ArrowFunctionExpression;
 
 export default defineRule({
@@ -48,13 +53,15 @@ export default defineRule({
       if (fn.body === null || fn.body === undefined) return;
       for (const parameter of fn.params) {
         const annotation = mutableArrayAnnotation(parameter);
-        if (annotation === null || !onlyReads(parameter, fn, context.sourceCode)) continue;
+        const chain = new Set<Node>([parameter]);
+        if (annotation === null || !onlyReads(parameter, fn, context.sourceCode, chain)) continue;
         const binding = parameter.type === "AssignmentPattern" ? parameter.left : parameter;
         context.report({
           node: annotation,
           messageId: "readonlyArrayParameter",
           data: { name: binding.type === "Identifier" ? binding.name : "" },
-          ...(parameterTypeIsFree(parameter, fn, context.sourceCode) && {
+          // The edit only compiles when every parameter this array reaches gets it too.
+          ...([...chain].every((reached) => parameterTypeIsFree(reached, context.sourceCode)) && {
             fix: (fixer: Fixer) => fixer.insertTextBefore(annotation, "readonly "),
           }),
         });
@@ -73,7 +80,8 @@ export default defineRule({
 });
 
 /** Whether no other code takes its own type from this parameter: a callback that receives the array, `typeof fn`, or a reassigned binding. */
-function parameterTypeIsFree(parameter: Node, fn: FunctionNode, source: SourceCode): boolean {
+function parameterTypeIsFree(parameter: Node, source: SourceCode): boolean {
+  const fn = parentOf(parameter) as FunctionNode;
   const binding = parameter.type === "AssignmentPattern" ? parameter.left : parameter;
   const handsArrayOn = source.getDeclaredVariables(fn)
     .find((variable) => variable.identifiers.includes(binding as ESTree.BindingIdentifier))
@@ -89,9 +97,11 @@ function parameterTypeIsFree(parameter: Node, fn: FunctionNode, source: SourceCo
 }
 
 /** `rows.map((row, index, all) => …)` hands the array itself to its callback, `reduce` one place later. */
-function callbackReceivesArray(identifier: Node, source: SourceCode): boolean {
-  const member = parentOf(outerExpression(identifier));
-  if (member?.type !== "MemberExpression") return false;
+function callbackReceivesArray(expression: Node, source: SourceCode): boolean {
+  const value = outerExpression(expression);
+  const member = parentOf(value);
+  if (member?.type === "LogicalExpression" || (member?.type === "ConditionalExpression" && member.test !== value)) return callbackReceivesArray(member, source);
+  if (member?.type !== "MemberExpression" || !CALLBACK_METHODS.has(getPropertyName(member) ?? "")) return false;
   let callee = outerExpression(member);
   const chain = parentOf(callee);
   if (chain?.type === "ChainExpression") callee = outerExpression(chain);
@@ -100,12 +110,30 @@ function callbackReceivesArray(identifier: Node, source: SourceCode): boolean {
   const [callback] = call.arguments;
   const inline = callback?.type === "ArrowFunctionExpression" || callback?.type === "FunctionExpression";
   const received = inline ? callback : callback === undefined ? null : localFunction(callback, source);
-  if (received === null) return false;
+  if (received === null) return callback !== undefined && hasUnknownParameters(callback, source);
   const arrayIndex = (getPropertyName(member) ?? "").startsWith("reduce") ? 3 : 2;
-  return received.params.length > arrayIndex || received.params.some((item) => item.type === "RestElement");
+  if (received.params.some((item) => item.type === "RestElement")) return true;
+  const array = received.params[arrayIndex];
+  return array !== undefined && !(inline && onlyReadsInferred(array, received, source));
 }
 
-function onlyReads(parameter: Node, fn: FunctionNode, source: SourceCode, visiting: Set<Node> = new Set([parameter])): boolean {
+/** `filter((row, index, all) => all.indexOf(row) === index)`: the callback takes its type from the array and only reads it. */
+function onlyReadsInferred(array: Node, callback: FunctionNode, source: SourceCode): boolean {
+  if (array.type !== "Identifier" || array.typeAnnotation != null) return false;
+  const reached = new Set<Node>();
+  return (source.getDeclaredVariables(callback).find((variable) => variable.name === array.name)?.references ?? [])
+    .every((reference) => readOnlyUse(reference.identifier, source, reached) && !callbackReceivesArray(reference.identifier, source)) && reached.size === 0;
+}
+
+/** Whether a callback that is not written here, imported or global may declare a mutable array parameter. */
+function hasUnknownParameters(callback: Node, source: SourceCode): boolean {
+  if (callback.type === "CallExpression") return false;
+  if (callback.type !== "Identifier") return true;
+  const definition = findVariable(source.getScope(callback), callback.name)?.defs[0];
+  return definition !== undefined && (definition.type as string) !== "ImportBinding";
+}
+
+function onlyReads(parameter: Node, fn: FunctionNode, source: SourceCode, visiting: Set<Node>): boolean {
   const binding = parameter.type === "AssignmentPattern" ? parameter.left : parameter;
   const declared = source.getDeclaredVariables(fn).find(variable => variable.identifiers.includes(binding as ESTree.BindingIdentifier));
   if (declared === undefined) return false;

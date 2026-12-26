@@ -4,6 +4,7 @@ import type { Comment, Fixer } from "@oxlint/plugins";
 
 import { defineRule, type ESTree, type Identifier, type Node, type ObjectPropertyNode, type Scope, type SourceCode, tsReference } from "../types.js";
 import { forEachAstChild, forEachOwnAstChild, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { nativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { enclosingFunction, stableConstInitializer, typeOnlyReference } from "../utils/stable-value-binding.js";
@@ -66,7 +67,7 @@ export default defineRule({
         if (builderKind !== null) {
           comments ??= source.getAllComments();
           const fix =
-            builderKind === "useProjection" && before !== undefined && after !== undefined
+            builderKind === "useProjection" && before !== undefined && after !== undefined && !hasAnyType(node.right, tsrs)
               ? buildProjectionFix(node, before, after, source, comments)
               : null;
           context.report({ node, messageId: builderKind, ...(fix !== null && { fix }) });
@@ -155,8 +156,22 @@ function extractProjectionFixParts(
   return { loopParam: loopDecl.id, pushed };
 }
 
+/** With type information, an `any` that arrives through a call or a property is visible too. */
+function hasAnyType(iterable: Node, tsrs: TsrsServices | null): boolean {
+  return tsrs?.run((file) => file.typesOf([iterable]).some((type) => type !== undefined && (type.flags & nativeTypes(file).sync.TypeFlags.Any) !== 0)) ?? false;
+}
+
+/** `path.join(…)` and `Math.round(…)` are never narrowed. */
+function isModuleFunction(member: ESTree.MemberExpression, source: SourceCode): boolean {
+  const call = parentOf(member);
+  if (call?.type !== "CallExpression" || call.callee !== member || member.object.type !== "Identifier") return false;
+  const definition = findVariable(source.getScope(member.object), member.object.name)?.defs[0];
+  return definition === undefined || (definition.type as string) === "ImportBinding";
+}
+
 /** `Array.from` infers nothing from `any`, and no overload takes a union of two collections. */
 function hasUncheckedElement(iterable: ESTree.Expression, source: SourceCode): boolean {
+  if (iterable.type === "TSAsExpression") return iterable.typeAnnotation.type === "TSAnyKeyword";
   const value = unwrapExpression(iterable);
   if (value.type === "CallExpression") return source.getText(value.callee) === "JSON.parse";
   if (value.type !== "Identifier") return false;
@@ -173,7 +188,7 @@ function losesNarrowing(pushed: ESTree.Expression, loop: ESTree.ForOfStatement, 
   const paths = new Set<string>();
   const collect = (node: Node): boolean => {
     if (node.type === "MemberExpression") {
-      if (!isLoopValue(node, loop, source)) paths.add(accessPath(node, source));
+      if (!isLoopValue(node, loop, source) && !isModuleFunction(node, source)) paths.add(accessPath(node, source));
     } else if (node.type === "Identifier" && isWrittenElsewhere(node, owner, before, source)) return true;
     return forEachAstChild(node, source.visitorKeys, collect);
   };

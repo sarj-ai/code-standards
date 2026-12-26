@@ -39,14 +39,14 @@ ruleTester().run("prefer-collection-projection", rule, {
     },
     {
       name: "autofixes braceless unguarded projection loop",
-      code: "function list(items) { const values = []; for (const item of items) values.push(project(item)); return values; }",
-      output: "function list(items) { return Array.from(items, (item) => project(item)); }",
+      code: "function list(items: string[]) { const values = []; for (const item of items) values.push(project(item)); return values; }",
+      output: "function list(items: string[]) { return Array.from(items, (item) => project(item)); }",
       errors: [{ messageId: "useProjection" }],
     },
     {
       name: "autofixes destructured array binding pattern",
-      code: "function list(headers) { const keys = []; for (const [name] of headers) keys.push(name); return keys; }",
-      output: "function list(headers) { return Array.from(headers, ([name]) => name); }",
+      code: "function list(headers: Map<string, string>) { const keys = []; for (const [name] of headers) keys.push(name); return keys; }",
+      output: "function list(headers: Map<string, string>) { return Array.from(headers, ([name]) => name); }",
       errors: [{ messageId: "useProjection" }],
     },
     {

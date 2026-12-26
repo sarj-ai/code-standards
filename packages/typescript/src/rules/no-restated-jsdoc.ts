@@ -281,15 +281,17 @@ function addsNoWord({ describedText, paramTags, returnTags }: JsDocClaims, { nam
     describedText,
     ...paramTags.map((tag) => PARAM_TAG_RE.exec(tag.text)?.[2] ?? tag.text),
   ];
-  return texts.every((text) => standsInNames(text, declared, soleParam));
+  const getter = declared[0]?.[0] === "get";
+  return texts.every((text) => standsInNames(getter ? text.replace(/^\s*returns?\b/iu, "") : text, declared, soleParam));
 }
 
 function standsInNames(text: string, declared: readonly (readonly string[])[], soleParam: ReadonlySet<string>): boolean {
   if (SYMBOL_RE.test(text)) return false;
   const words = (text.toLowerCase().replace(/\b(creates?(?: an?)?) new\b/u, "$1").match(WORD_RE) ?? [])
     .filter((word) => !EMPTY_WORDS.has(word));
+  const opensWithArticle = /^\s*(?:the|an?)\b/iu.test(text);
   return words.every((word, index) => {
-    if (!RELATION_WORDS.has(word)) return declared.flat().some((part) => sameWord(word, part, index === 0));
+    if (!RELATION_WORDS.has(word)) return declared.flat().some((part) => sameWord(word, part, index === 0 && !opensWithArticle));
     const before = words[index - 1];
     const after = words[index + 1];
     if (before === undefined || after === undefined) return false;

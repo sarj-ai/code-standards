@@ -83,7 +83,7 @@ const ENUMERATED_PREAMBLE_MIN_ITEMS = 2;
 const BANNER_FULL_RE = /^[\s\-=*#~_+.]{4,}$/;
 const CRON_WILDCARDS_RE = /^\*(?:[\t ]+\*)+$/u;
 const FRAME_OR_COLUMN_RULE_RE = /[+~_]|[-=*#]{2}[\t ]+[-=*#]{2}/u;
-const FRAMED_LICENSE_RE = /\(c\)|©|\bMIT\b|\bApache\b|Source Code Form/iu;
+const FRAMED_LICENSE_RE = /\([cC]\) ?\d|©|\bMIT\b|\bApache\b|Source Code Form/u;
 const INTRODUCES_SAMPLE_RE = /(?:\S+\s+){3,}\S*:$/u;
 const ENDS_IN_NUMBER_RE = /\d$/u;
 const DRAWN_CELL_RE = /[|\u2500-\u257F]|[^\s.!?:](?:\t| {2,})\S/u;
@@ -506,7 +506,7 @@ function isPureBannerComment(comment: Comment): boolean {
 function touchingCommentLines(comments: readonly Comment[], index: number, isStandalone: (comment: Comment) => boolean): string[] {
   const touches = (above: Comment | undefined, below: Comment | undefined): boolean =>
     above !== undefined && below !== undefined && below.loc.start.line === above.loc.end.line + 1 &&
-    [above, below].every((comment) => isStandalone(comment) && (comment === comments[index] || !comment.value.startsWith("*")));
+    [above, below].every((comment) => isStandalone(comment) && (comment === comments[index] || !comment.value.startsWith("*") || LICENSE_RE.test(comment.value) || FRAMED_LICENSE_RE.test(comment.value)));
   let start = index;
   let end = index;
   while (touches(comments[start - 1], comments[start])) start -= 1;
