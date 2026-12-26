@@ -304,10 +304,12 @@ def _function_findings(
         yield from _nested_findings(node.returns, semantics)
         return
     record = _unwrap_return_annotation(node.returns, imports, _TYPING_SOURCES)
-    if isinstance(record, ast.Subscript) and correlated_slots(node, record, semantics):
+    legacy = not inherited_contract(owner) and _is_public_record_tuple(node.returns, imports, legacy=True)
+    if isinstance(record, ast.Subscript) and correlated_slots(
+        node, record, semantics, context, infer_payloads=legacy or public_subclass
+    ):
         yield _Finding(node, _CORRELATED_MSG, Severity.WARNING if public_subclass else Severity.ERROR)
         return
-    legacy = not inherited_contract(owner) and _is_public_record_tuple(node.returns, imports, legacy=True)
     yield _Finding(node, _MSG, Severity.ERROR if legacy else Severity.WARNING)
 
 

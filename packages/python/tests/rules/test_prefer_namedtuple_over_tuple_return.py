@@ -313,6 +313,314 @@ def test_correlated_optional_slots_are_errors(source: str) -> None:
     assert [(finding.severity, "variant" in finding.message) for finding in findings] == [(Severity.ERROR, True)]
 
 
+def test_correlated_payloads_follow_parameter_types_and_guards(subtests: pytest.Subtests) -> None:
+    cases = [
+        (
+            "from threading import Lock\nlock = Lock()\n"
+            "def save(label: str | None, labels: list[str]) -> tuple[bool, str | None]:\n"
+            "    if label is None:\n        return False, None\n"
+            "    with lock:\n        if label in labels:\n            return True, label\n"
+            "        label = label.strip()\n        labels.append(label)\n    return True, 'added'\n"
+        ),
+        (
+            "def consume(note: str | None) -> tuple[bool, str | None]:\n"
+            "    if note is None:\n        return False, None\n"
+            "    try:\n        return True, note\n    finally:\n        note = None\n"
+        ),
+        (
+            "current: str | None = None\ndef save(current: str | None) -> tuple[bool, str | None]:\n"
+            "    def cache(value: str):\n        global current\n        current = value\n"
+            "    if current is None:\n        return False, None\n    cache(current)\n    return True, current\n"
+        ),
+        (
+            "def language(local: bool, ready: bool) -> tuple[bool, str | None]:\n"
+            "    if not ready:\n        return False, None\n    name: str\n"
+            "    if local:\n        name = 'de'\n    else:\n        name = 'en'\n    return True, name\n"
+        ),
+        (
+            "label: str | None = None\ndef reset():\n    global label\n    label = None\n"
+            "def read(label: str | None) -> tuple[bool, str | None]:\n"
+            "    if label is None:\n        return False, None\n    return True, label\n"
+        ),
+        (
+            "def select(code: str | None, active: bool) -> tuple[bool, str | None]:\n"
+            "    if code is not None:\n        if active:\n            return True, code\n"
+            "        else:\n            code = None\n    return False, None\n"
+        ),
+        (
+            "def choose(code: str | None, active: bool) -> tuple[bool, str | None]:\n"
+            "    if code is not None:\n        if active:\n            return True, code\n"
+            "        else:\n            code = 'inactive'\n            raise ValueError(code)\n    return False, None\n"
+        ),
+        (
+            "def verify(code: str) -> tuple[bool, str | None]:\n"
+            "    if not code:\n        return False, None\n    return True, code\n"
+        ),
+        (
+            "def label(value: str, ready: bool) -> tuple[bool, str | None]:\n"
+            "    if ready:\n        return True, value\n    return False, None\n"
+        ),
+        (
+            "current: str | None = None\ndef set_label(value: str | None):\n    global current\n    current = value\n"
+            "def read() -> tuple[bool, str | None]:\n"
+            "    if current is None:\n        return False, None\n    return True, current\n"
+        ),
+        (
+            "from uuid import UUID as Key\n"
+            "def region(key: Key, /, *, size: int) -> tuple[Key | None, int | None]:\n"
+            "    if size < 0:\n        return None, None\n    return key, size\n"
+        ),
+        (
+            "from typing import Annotated, NewType\nItemId = NewType('ItemId', int)\n"
+            "def select(key: Annotated[ItemId, 'indexed'], ok: bool) -> tuple[bool, ItemId | None]:\n"
+            "    if ok:\n        return True, key\n    return False, None\n"
+        ),
+        (
+            "from typing import Literal\n"
+            "def channel(ok: bool, *, name: \"Literal['web', 'app']\" = 'web') -> tuple[bool, str | None]:\n"
+            "    if ok:\n        return True, name\n    return False, None\n"
+        ),
+        (
+            "from datetime import date\ntype Day = date\nclass Calendar[date]:\n"
+            "    def select(self, day: Day, ok: bool) -> tuple[bool, Day | None]:\n"
+            "        if ok:\n            return True, day\n        return False, None\n"
+        ),
+        (
+            "class Task:\n    done: bool\n"
+            "def finish(task: Task) -> tuple[bool, Task | None]:\n"
+            "    if task.done:\n        return False, None\n    task.done = True\n    return True, task\n"
+        ),
+        (
+            "def save(index: dict[str, str | None], key: str) -> tuple[bool, dict[str, str | None] | None]:\n"
+            "    if key in index:\n        return False, None\n    index[key] = None\n    return True, index\n"
+        ),
+        (
+            "def verify(code: str | None, fallback: str | None) -> tuple[bool, str | None]:\n"
+            "    if code is None:\n        code = fallback\n    if not code:\n        return False, None\n"
+            "    return True, code\n"
+        ),
+        (
+            "def lookup(labels: dict[str, str]) -> tuple[bool, str | None]:\n"
+            "    label = labels.get('title')\n    if label:\n        return True, label\n    return False, None\n"
+        ),
+        (
+            "def first(items: list[str | None]) -> tuple[bool, str | None]:\n"
+            "    for item in items:\n        if not item:\n            continue\n        return True, item\n"
+            "    return False, None\n"
+        ),
+        (
+            "def span(items: list[str]) -> tuple[int | None, int | None]:\n"
+            "    start = None\n    stop = None\n    for i, item in enumerate(items):\n"
+            "        if item == 'open':\n            start = i\n        elif item == 'close':\n            stop = i\n"
+            "    if start is None:\n        return None, None\n    left = start - 1 if start else start\n"
+            "    if stop is None:\n        end = len(items) - 1\n    else:\n        end = stop\n    return left, end\n"
+        ),
+    ]
+    for source in cases:
+        with subtests.test(source):
+            assert [(item.severity, "variant" in item.message) for item in _check(source)] == [(Severity.ERROR, True)]
+
+
+def test_unproven_or_rebound_payloads_keep_record_advice(subtests: pytest.Subtests) -> None:
+    cases = [
+        (
+            "def read(ready: bool, value: str = None) -> tuple[bool, str | None]:\n"
+            "    if ready:\n        return True, value\n"
+        ),
+        (
+            "from typing import Literal\ndef read(ready: bool, value: Literal['ok', None]) -> tuple[bool, str | None]:\n"
+            "    if ready:\n        return True, value\n"
+        ),
+        (
+            "from typing import Annotated, Optional as Maybe\ntype Note = Annotated[Maybe[str], 'optional']\n"
+            "def read(ready: bool, value: Note) -> tuple[bool, str | None]:\n    if ready:\n        return True, value\n"
+        ),
+        (
+            "type Token = str\ndef read[Token](ready: bool, value: Token) -> tuple[bool, Token | None]:\n"
+            "    if ready:\n        return True, value\n"
+        ),
+        (
+            "def read(value: str, labels: dict[str, str], ok: bool) -> tuple[bool, str | None]:\n"
+            "    value = labels.get(value)\n    if ok:\n        return True, value\n"
+        ),
+        (
+            "def read(value: str, fallback: str | None) -> tuple[bool, str | None]:\n"
+            "    if value:\n        value = fallback\n        return True, value\n"
+        ),
+        (
+            "def read(value: str | None, labels: dict[str, str | None]) -> tuple[bool, str | None]:\n"
+            "    if value is not None:\n        match labels:\n            case {'default': value}:\n"
+            "                return True, value\n"
+        ),
+        (
+            "def read(value: str | None, items: list[str | None]) -> tuple[bool, str | None]:\n"
+            "    if value:\n        for value in items:\n            return True, value\n"
+        ),
+        (
+            "def read(value: str | None, items: list[str | None]) -> tuple[bool, str | None]:\n"
+            "    edits = ((value := item) for item in items)\n"
+            "    if value:\n        next(edits, None)\n        return True, value\n"
+        ),
+        (
+            "def read(value: str | None) -> tuple[bool, str | None]:\n"
+            "    def clear():\n        nonlocal value\n        value = None\n"
+            "    if value is not None:\n        clear()\n        return True, value\n"
+        ),
+    ]
+    for source in cases:
+        with subtests.test(source):
+            complete = f"{source}    return False, None\n"
+            assert ["variant" in item.message for item in _check(complete)] == [False]
+
+
+@pytest.mark.parametrize(
+    ("declaration", "first", "second"),
+    [
+        ("from enum import Enum\nclass State(Enum):\n    ACTIVE = 1\n    LIVE = 1", "State.ACTIVE", "State.LIVE"),
+        ("State = int", "False", "0"),
+    ],
+)
+def test_potentially_equal_tags_do_not_support_new_payload_inference(declaration: str, first: str, second: str) -> None:
+    source = (
+        f"{declaration}\ndef choose(value: str, ready: bool) -> tuple[State, str | None]:\n"
+        f"    if ready:\n        return {first}, value\n    return {second}, None\n"
+    )
+    assert ["variant" in item.message for item in _check(source)] == [False]
+
+
+@pytest.mark.parametrize("guard", ["not note", "note is None"])
+def test_shared_names_can_change_after_a_guard(guard: str) -> None:
+    source = (
+        "note: str | None = 'first'\ndef clear():\n    global note\n    note = None\n"
+        "def read(redact: bool) -> tuple[bool, str | None]:\n"
+        f"    if {guard}:\n        return False, None\n    if redact:\n        clear()\n    return True, note\n"
+    )
+    nested = (
+        "def outer():\n    note: str | None = 'first'\n    def clear():\n        nonlocal note\n        note = None\n"
+        "    def read(redact: bool) -> tuple[bool, str | None]:\n"
+        f"        if {guard}:\n            return False, None\n        if redact:\n            clear()\n"
+        "        return True, note\n"
+    )
+    assert ["variant" in item.message for item in _check(source)] == [False]
+    assert ["variant" in item.message for item in _check(nested)] == [False]
+
+
+def test_guard_does_not_survive_an_intervening_assignment() -> None:
+    source = (
+        "def read(value: str | None, labels: dict[str, str]) -> tuple[bool, str | None]:\n"
+        "    if not value:\n        return False, None\n"
+        "    if (value := labels.get(value)) == '':\n        return False, None\n    return True, value\n"
+    )
+    assert ["variant" in item.message for item in _check(source)] == [False]
+
+
+def test_payload_evidence_preserves_warning_severity() -> None:
+    source = (
+        "from abc import ABC\nfrom typing_extensions import Tuple\nfrom uuid import UUID as Key\n"
+        "def code(value: str) -> Tuple[bool, str | None]:\n"
+        "    if not value:\n        return False, None\n    return True, value\n"
+        "class Lookup(ABC):\n    def read(self, value: str, hit: bool) -> tuple[bool, str | None]:\n"
+        "        if hit:\n            return True, value\n        return False, None\n"
+        "class Cache[Key]:\n    def read(self, key: Key, hit: bool) -> tuple[bool, Key | None]:\n"
+        "        if hit:\n            return True, key\n        return False, None\n"
+        "class Store:\n    type Key = str | None\n"
+        "    def read(self, key: Key, hit: bool) -> tuple[bool, Key | None]:\n"
+        "        if hit:\n            return True, key\n        return False, None\n"
+    )
+    assert [(item.severity, "variant" in item.message) for item in _check(source)] == [
+        (Severity.WARNING, False),
+        (Severity.WARNING, True),
+        (Severity.ERROR, False),
+        (Severity.ERROR, False),
+    ]
+
+
+@pytest.mark.parametrize("shadow", ["items = [x for x in ['a']]", "def helper():\n        x = None"])
+def test_ambiguous_tags_and_warning_only_records_keep_the_existing_assignment_proof(shadow: str) -> None:
+    source = (
+        "from typing_extensions import Tuple\nfrom enum import Enum\n"
+        "class State(Enum):\n    ACTIVE = 1\n    LIVE = 1\n"
+        "def read(ok: bool) -> Tuple[bool, str | None]:\n"
+        f"    {shadow}\n    if ok:\n        x = 'hi'\n        return True, x\n    return False, None\n"
+        "def choose(ok: bool) -> tuple[State, str | None]:\n"
+        f"    {shadow}\n    if ok:\n        x = 'hi'\n        return State.ACTIVE, x\n    return State.LIVE, None\n"
+    )
+    assert [(item.severity, "variant" in item.message) for item in _check(source)] == [
+        (Severity.WARNING, False),
+        (Severity.ERROR, False),
+    ]
+
+
+@pytest.mark.parametrize("record", ["tuple", "Tuple"])
+def test_literal_replacement_keeps_a_proven_value(record: str) -> None:
+    source = (
+        "from typing_extensions import Tuple\n"
+        f"def read(value: str | None, ok: bool) -> {record}[bool, str | None]:\n"
+        "    if value is None:\n        return False, None\n    if ok:\n        value = 'ok'\n    return True, value\n"
+    )
+    assert [(item.severity, "variant" in item.message) for item in _check(source)] == [(Severity.ERROR, True)]
+
+
+@pytest.mark.parametrize(
+    "assignment",
+    ["copy = value", "def helper():\n        copy = value", "if value:\n        copy = value"],
+)
+def test_indirect_evidence_does_not_survive_capture(assignment: str) -> None:
+    source = (
+        "def read(value: str, item: dict[str, str | None]) -> tuple[bool, str | None]:\n"
+        f"    {assignment}\n    match item:\n        case {{'data': copy}}:\n            return True, copy\n"
+        "    return False, None\n"
+    )
+    assert ["variant" in item.message for item in _check(source)] == [False]
+
+
+@pytest.mark.parametrize(
+    ("prefix", "parameter", "setup", "call"),
+    [
+        ("", ", Factory: Callable[[], str | None]", "", "Factory()"),
+        ("", ", build: Callable[[], str | None]", "    Factory = build\n", "Factory()"),
+        ("def Factory() -> str | None:\n    return None\n", "", "", "Factory()"),
+        ("", ", str: Callable[[], str | None]", "", "str()"),
+    ],
+)
+def test_callable_name_is_not_a_constructor_proof(prefix: str, parameter: str, setup: str, call: str) -> None:
+    source = (
+        f"from collections.abc import Callable\n{prefix}"
+        f"def choose(value: str, ok: bool{parameter}) -> tuple[bool, str | None]:\n{setup}"
+        f"    if not ok:\n        return False, None\n    if value:\n        return True, value\n    return True, {call}\n"
+    )
+    assert ["variant" in item.message for item in _check(source)] == [False]
+
+
+def test_parameter_proof_is_limited_to_direct_return_slots() -> None:
+    source = (
+        "def choose(value: str, ready: bool) -> tuple[bool, str | None]:\n"
+        "    copy = value\n    if ready:\n        return True, copy\n    return False, None\n"
+    )
+    assert ["variant" in item.message for item in _check(source)] == [False]
+
+
+def test_match_capture_cannot_supply_evidence_for_another_return() -> None:
+    source = (
+        "def label(default: str, data: dict[str, str | None]) -> tuple[bool, str | None]:\n"
+        "    if not data:\n        return False, None\n    if 'fallback' in data:\n        return True, default\n"
+        "    value: str | None = 'unnamed'\n    match data:\n        case {'label': value}:\n            pass\n"
+        "    return True, value\n"
+    )
+    assert ["variant" in item.message for item in _check(source)] == [False]
+
+
+def test_call_fallback_keeps_existing_proof_and_checks_writes() -> None:
+    source = (
+        "def old(ok: bool) -> tuple[bool, Item | None]:\n"
+        "    if ok:\n        return True, Item()\n    return False, None\n"
+        "def changed(item: Item | None, other: Item | None, ok: bool) -> tuple[bool, Item | None]:\n"
+        "    if item is None:\n        return False, None\n    if ok:\n        return True, Item()\n"
+        "    item = other\n    return True, item\n"
+    )
+    assert ["variant" in item.message for item in _check(source)] == [True, False]
+
+
 def test_independent_optional_slots_keep_record_advice() -> None:
     source = "def load(a: int | None, b: str | None) -> tuple[int | None, str | None]:\n    return a, b\n"
     assert ["variant" in finding.message for finding in _check(source)] == [False]
