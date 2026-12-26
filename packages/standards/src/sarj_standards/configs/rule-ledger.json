@@ -249,6 +249,7 @@
       "no-task-spawn-in-constructor",
       "no-test-comments",
       "no-test-method-grafting",
+      "no-trailing-bare-return",
       "no-trailing-numeric-unit-assignment-comment",
       "no-transport-error-text-in-log",
       "no-type-checking-only-model-annotation",
@@ -1310,7 +1311,8 @@
       "SARJ810",
       "SARJ811",
       "SARJ812",
-      "SARJ813"
+      "SARJ813",
+      "SARJ814"
     ],
     "sql": [
       "SARJ101",
