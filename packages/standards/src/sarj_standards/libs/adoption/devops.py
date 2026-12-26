@@ -239,7 +239,7 @@ def _health_finding_for_tool(
             name,
             f"{error}, so its version is unknown and your code was not judged",
             f"doctor.devops.{name}.version",
-            "repeat the command once; the machine was too busy to answer in time",
+            "repeat the command once, often the machine was only busy; if it stays silent, run `code-standards setup --tools-only`",
         )
     except (OSError, ValueError, subprocess.SubprocessError) as error:
         return Finding(

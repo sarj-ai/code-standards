@@ -260,8 +260,7 @@ def test_doctor_blocks_on_a_silent_tool_without_calling_it_missing(tmp_path: Pat
         == "tflint query timed out after 5.0 seconds, so its version is unknown and your code was not judged"
     )
     assert finding.remediation is not None
-    assert "repeat the command once" in finding.remediation
-    assert "setup" not in finding.remediation
+    assert finding.remediation.startswith("repeat the command once")
 
 
 def test_doctor_still_asks_for_setup_when_another_version_answers(tmp_path: Path, pinned_tflint: _Tflint) -> None:
