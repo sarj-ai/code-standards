@@ -14,10 +14,10 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._exception_classes import exception_class_facts
-from sarj_python_lint.rules._model_scope import parse_annotation
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -291,7 +291,7 @@ def _extract_class_fields(cls: ast.ClassDef) -> dict[str, _FieldInfo]:
         if not isinstance(stmt, ast.AnnAssign) or not isinstance(stmt.target, ast.Name):
             continue
         name = stmt.target.id
-        annotation = parse_annotation(stmt.annotation)
+        annotation = AnnotationSemantics.parse(stmt.annotation)
         if annotation is None or name.startswith("_") or name == "model_config" or _is_classvar_or_final(annotation):
             continue
         info = _type_info(annotation)
@@ -436,7 +436,7 @@ def _is_classvar_or_final(annotation: ast.expr) -> bool:
 
 
 def _type_info(annotation: ast.expr) -> _TypeInfo:
-    match parse_annotation(annotation):
+    match AnnotationSemantics.parse(annotation):
         case ast.BinOp(op=ast.BitOr()) as union:
             union_parts = _split_union_parts(union)
             if len(union_parts.non_none) != 1:
