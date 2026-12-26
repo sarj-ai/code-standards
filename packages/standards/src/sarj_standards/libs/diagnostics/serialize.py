@@ -3,7 +3,7 @@ from __future__ import annotations
 from heapq import nsmallest
 import json
 import os
-from typing import TYPE_CHECKING, NamedTuple
+from typing import TYPE_CHECKING, NamedTuple, assert_never
 from urllib.parse import quote, quote_from_bytes
 
 from .models import (
@@ -406,11 +406,15 @@ def _sarif_rule_id(diagnostic: Diagnostic) -> str:
 
 
 def _sarif_level(severity: Severity) -> str:
-    if severity is Severity.ERROR:
-        return "error"
-    if severity is Severity.WARNING:
-        return "warning"
-    return "note"
+    match severity:
+        case Severity.ERROR:
+            return "error"
+        case Severity.WARNING:
+            return "warning"
+        case Severity.INFO:
+            return "note"
+        case unreachable:
+            assert_never(unreachable)
 
 
 def _policy_failure_lines(report: AnalysisReport) -> list[str]:

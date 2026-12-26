@@ -1195,6 +1195,14 @@ def test_sarif_keeps_nonfilesystem_surrogate_paths_outside_its_uri_domain(tmp_pa
         to_sarif(report)
 
 
+@pytest.mark.parametrize(
+    ("severity", "level"), [(Severity.ERROR, "error"), (Severity.WARNING, "warning"), (Severity.INFO, "note")]
+)
+def test_sarif_level_for_each_severity(tmp_path: Path, severity: Severity, level: str) -> None:
+    diagnostic = Diagnostic("E001", "found", severity, "fixture", Location("example.py"))
+    assert _first_sarif_result(_findings_report(tmp_path, diagnostic))["level"] == level
+
+
 def test_sarif_qualifies_rule_identity_by_analyzer(tmp_path: Path) -> None:
     diagnostics = (
         Diagnostic("E001", "first", Severity.ERROR, "tool-a", Location("a.py"), help="First rule"),
