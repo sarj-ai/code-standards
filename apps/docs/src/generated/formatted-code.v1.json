@@ -29925,7 +29925,7 @@
       "optionsSchemaSource": null
     },
     "python:no-offset-pagination": {
-      "sourceSha256": "dfb9c1991b39cf832f8ff81fdd184390c49bad2e75fd799c65bcb928b5dbc28b",
+      "sourceSha256": "80374ff85f13f5fb24879489c8f6a7912f614bfdc1f383150b13be17968640b6",
       "examples": [
         {
           "expectedCount": 1,
