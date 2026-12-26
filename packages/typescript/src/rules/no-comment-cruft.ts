@@ -81,6 +81,9 @@ const ENUMERATED_ITEM_MIN_WORDS = 3;
 const ENUMERATED_PREAMBLE_MIN_ITEMS = 2;
 
 const BANNER_FULL_RE = /^[\s\-=*#~_+.]{4,}$/;
+const CRON_WILDCARDS_RE = /^\*(?:[\t ]+\*)+$/u;
+const FRAME_OR_COLUMN_RULE_RE = /\+|[-=~_*#][\t ]+[-=~_*#]/u;
+const DRAWN_CELL_RE = /[|\u2500-\u257F]|[^\s.!?:](?:\t| {2,})\S/u;
 const BANNER_RUN_RE = /={4,}|-{4,}|#{4,}|\*{4,}|~{4,}|[\u2500-\u257f]{4,}/;
 
 const REGION_MARKER_RE = /^#?(?:end)?region\b(.*)$/i;
@@ -496,6 +499,31 @@ function isPureBannerComment(comment: Comment): boolean {
   return lines.length > 0 && lines.every((line) => BANNER_FULL_RE.test(line));
 }
 
+/** The raw body lines of the comments that touch `comments[index]` without a blank or code line between them. */
+function touchingCommentLines(comments: readonly Comment[], index: number): string[] {
+  const touches = (above: Comment | undefined, below: Comment | undefined): boolean =>
+    above !== undefined && below !== undefined && below.loc.start.line <= above.loc.end.line + 1;
+  let start = index;
+  let end = index;
+  while (touches(comments[start - 1], comments[start])) start -= 1;
+  while (touches(comments[end], comments[end + 1])) end += 1;
+  return comments.slice(start, end + 1)
+    .flatMap((comment) => comment.value.split("\n").map((line) => comment.type === "Block" ? line.replace(/^\s*\*(?=\s|$)/u, "") : line))
+    .map((line) => line.trimEnd())
+    .filter((line) => line.trim().length > 0);
+}
+
+/** Lines that are only punctuation can still be a cron schedule, a table or box border, or the frame of a licence. */
+function punctuationCarriesMeaning(lines: readonly string[]): boolean {
+  const rules = lines.filter((line) => BANNER_FULL_RE.test(line.trim()));
+  const content = lines.filter((line) => !BANNER_FULL_RE.test(line.trim()));
+  if (rules.some((line) => CRON_WILDCARDS_RE.test(line.trim()))) return true;
+  if (content.length === 0) return false;
+  const margin = Math.min(...content.map((line) => line.search(/\S/u)));
+  return content.some((line) => LICENSE_RE.test(line) || DRAWN_CELL_RE.test(line.trim())) ||
+    rules.some((line) => FRAME_OR_COLUMN_RULE_RE.test(line.trim()) || line.search(/\S/u) > margin);
+}
+
 function hasCommentedOutCode(
   texts: readonly string[],
   { precedingProse, allowCall }: { precedingProse: boolean; allowCall: boolean },
@@ -593,7 +621,7 @@ export default defineRule({
     /** Remove a pure banner comment, with the pure banners in its `//` run. */
     function bannerFix(comments: readonly Comment[], index: number): FixFn | undefined {
       const comment = comments[index];
-      if (comment === undefined || !isPureBannerComment(comment)) return undefined;
+      if (comment === undefined || !isPureBannerComment(comment) || punctuationCarriesMeaning(touchingCommentLines(comments, index))) return undefined;
       const start = lineRunStart(comments, index);
       let end = index;
       while (end + 1 < comments.length && areAdjacentLineComments(comments[end], comments[end + 1])) end += 1;

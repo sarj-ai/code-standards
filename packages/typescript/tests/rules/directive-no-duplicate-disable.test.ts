@@ -130,7 +130,7 @@ RULE_TESTER.run("directive-no-duplicate-disable", rule, {
     },
     {
       name: "deletes whole multi-rule comment when every rule ID is redundant",
-      code: "/* eslint-disable no-undef, no-console */\nconsole.log(report); // eslint-disable-line no-undef, no-console -- redundant\n",
+      code: "/* eslint-disable no-undef, no-console */\nconsole.log(report); // eslint-disable-line no-undef, no-console\n",
       output: "/* eslint-disable no-undef, no-console */\nconsole.log(report);\n",
       errors: [duplicateRule("no-undef"), duplicateRule("no-console")],
     },
@@ -216,6 +216,18 @@ RULE_TESTER.run("directive-no-duplicate-disable", rule, {
       name: "bails out when disable-next-line covers a block disable closed on a later line",
       code: "// eslint-disable-next-line no-console\n/* eslint-disable no-console */\nconsole.log(report);\n/* eslint-enable no-console */\n",
       output: null,
+      errors: [duplicateRule("no-console")],
+    },
+    {
+      name: "keeps a duplicate that gives its own reason",
+      code: "/* eslint-disable no-console */\nconsole.log(report); // eslint-disable-line no-console -- the CLI prints its report\n",
+      output: null,
+      errors: [duplicateRule("no-console")],
+    },
+    {
+      name: "deletes a duplicate whose reason the earlier directive also gives",
+      code: "/* eslint-disable no-console -- the CLI prints its report */\nconsole.log(report); // eslint-disable-line no-console --  the CLI prints its report\n",
+      output: "/* eslint-disable no-console -- the CLI prints its report */\nconsole.log(report);\n",
       errors: [duplicateRule("no-console")],
     },
     {

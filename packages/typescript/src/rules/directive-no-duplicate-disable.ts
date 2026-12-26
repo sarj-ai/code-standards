@@ -24,6 +24,7 @@ const KEYWORD_RE = /^(\s*)(\S+)/u;
 const RULE_DELIMITER_RE = /[\s,]+/u;
 const RULE_WORD_RE = /[^\s,]+/gu;
 const LIST_TAIL_RE = /^\s*(?:-{2,}[\s\S]*)?$/u;
+const REASON_RE = /\s-{2,}\s([\s\S]*)$/u;
 const UNSAFE_LINE_SEP_RE = /\r(?!\n)|[\u2028\u2029]/u;
 const PRECEDING_OXLINT_NEXT_LINE_RE = /\boxlint-disable-next-line\b/iu;
 
@@ -103,7 +104,12 @@ function computeCommentFixes(
     }
     if (removableRuleIndices.size === 0) continue;
 
-    const fix = buildCommentFix(sourceCode, comment, directive, removableRuleIndices);
+    const keptReasons = new Set(
+      [...directiveByComment.keys()]
+        .filter((other) => other.range[0] < comment.range[0] && !fixes.has(other))
+        .map(directiveReason),
+    );
+    const fix = buildCommentFix(sourceCode, comment, directive, removableRuleIndices, keptReasons);
     if (fix === null) continue;
 
     fixes.set(comment, fix);
@@ -187,6 +193,7 @@ function buildCommentFix(
   comment: Comment,
   directive: DisableDirective,
   removableRuleIndices: ReadonlySet<number>,
+  keptReasons: ReadonlySet<string>,
 ): FixFn | null {
   const ruleIds = directive.value === "" ? null : directive.value.split(RULE_DELIMITER_RE);
   const removeWholeComment =
@@ -194,8 +201,16 @@ function buildCommentFix(
       ? removableRuleIndices.has(0)
       : ruleIds.every((_, index) => removableRuleIndices.has(index));
 
-  if (removeWholeComment) return fullCommentRemovalFix(sourceCode, comment);
+  if (removeWholeComment) {
+    const reason = directiveReason(comment);
+    return reason === "" || keptReasons.has(reason) ? fullCommentRemovalFix(sourceCode, comment) : null;
+  }
   return ruleIds === null ? null : subsetRuleRemovalFix(comment, directive, ruleIds, removableRuleIndices);
+}
+
+/** What a directive says after `--`, with its whitespace collapsed. */
+function directiveReason(comment: Comment): string {
+  return (REASON_RE.exec(comment.value)?.[1] ?? "").replaceAll(/\s+/gu, " ").trim();
 }
 
 function fullCommentRemovalFix(sourceCode: SourceCode, comment: Comment): FixFn | null {

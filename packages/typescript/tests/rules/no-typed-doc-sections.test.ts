@@ -128,6 +128,12 @@ RULE_TESTER.run("no-typed-doc-sections", rule, {
       errors: [{ messageId: "typedSection" }],
     },
     {
+      name: "keeps the tabs that indent the block and its retained lines",
+      code: "class Client {\n\t/**\n\t * Reads the ledger.\n\t *\tcolumn\n\t * @param id the identifier\n\t */\n\tfetchValue(id: string): number { return 1; }\n}",
+      output: "class Client {\n\t/**\n\t * Reads the ledger.\n\t *\tcolumn\n\t */\n\tfetchValue(id: string): number { return 1; }\n}",
+      errors: [{ messageId: "typedSection" }],
+    },
+    {
       name: "flags one vacuous tag while preserving the meaningful tag",
       code: "/** @param id the identifier\n * @returns Whether the feature is enabled.\n */\nexport function fetchValue(id: string): boolean { return true; }", output: "/**\n * @returns Whether the feature is enabled.\n */\nexport function fetchValue(id: string): boolean { return true; }",
       errors: [{ messageId: "typedSection" }],

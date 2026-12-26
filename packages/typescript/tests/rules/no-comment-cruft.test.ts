@@ -505,6 +505,17 @@ RULE_TESTER.run("no-comment-cruft", rule, {
       code: "const x = 1;\n// const a = 1;\n// const b = 2;\nconst y = 2;",
       errors: [{ messageId: "commentedOutCode" }],
     },
+    { name: "keeps a cron schedule of wildcards", code: "const x = 1;\n// * * * * *\nconst y = 2;", output: null, errors: [{ messageId: "sectionBanner" }] },
+    { name: "keeps the frame of an ASCII box", code: "const x = 1;\n// +------+\n// | API  |\n// +------+\nconst y = 2;", output: null, errors: [{ messageId: "sectionBanner" }] },
+    { name: "keeps the rule under a table head", code: "const x = 1;\n// name     value\n// -------------\n// retries  3\nconst y = 2;", output: null, errors: [{ messageId: "sectionBanner" }] },
+    { name: "keeps a column rule", code: "const x = 1;\n// name\n// ---- ----\n// retries\nconst y = 2;", output: null, errors: [{ messageId: "sectionBanner" }] },
+    { name: "keeps the frame of a licence", code: "const x = 1;\n// ================\n// Copyright Sarj\n// ================\nconst y = 2;", output: null, errors: [{ messageId: "sectionBanner" }] },
+    { name: "keeps an underline that points into the line above", code: "const x = 1;\n// total = price * rate\n//         ~~~~~\nconst y = 2;", output: null, errors: [{ messageId: "sectionBanner" }] },
+    {
+      name: "keeps rules around a licence in a block comment of their own",
+      code: "// ================\n/* Copyright Sarj */\n// ================\nconst y = 2;", output: null,
+      errors: [{ messageId: "sectionBanner" }, { messageId: "sectionBanner" }],
+    },
     {
       name: "coalesces the borders of one line-comment banner",
       code: "const x = 1;\n// ----------------\n// HANDLERS\n// ----------------\nconst y = 2;", output: "const x = 1;\n\n// HANDLERS\n\nconst y = 2;",
