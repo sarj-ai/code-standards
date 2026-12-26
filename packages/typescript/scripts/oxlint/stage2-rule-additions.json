@@ -1045,6 +1045,9 @@
     "@sarj/agree-noun-with-count": {
       "level": "warn"
     },
+    "@sarj/no-lost-error-cause": {
+      "level": "warn"
+    },
     "@sarj/no-query-error-before-data": {
       "level": "error"
     },

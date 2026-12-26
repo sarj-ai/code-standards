@@ -99,6 +99,7 @@ import noLengthGuardIndexZero from "./rules/no-length-guard-index-zero.js";
 import noLogOnlyCatch from "./rules/no-log-only-catch.js";
 import noLogicalOrFallback from "./rules/no-logical-or-fallback.js";
 import noLongComment from "./rules/no-long-comment.js";
+import noLostErrorCause from "./rules/no-lost-error-cause.js";
 import noMagicArithmetic from "./rules/no-magic-arithmetic.js";
 import noMagicZIndex from "./rules/no-magic-z-index.js";
 import noManualAsyncStateTriplet from "./rules/no-manual-async-state-triplet.js";
@@ -416,6 +417,7 @@ const RULES = {
   "no-log-only-catch": noLogOnlyCatch,
   "no-logical-or-fallback": noLogicalOrFallback,
   "no-long-comment": noLongComment,
+  "no-lost-error-cause": noLostErrorCause,
   "no-magic-arithmetic": noMagicArithmetic,
   "no-magic-z-index": noMagicZIndex,
   "no-manual-async-state-triplet": noManualAsyncStateTriplet,

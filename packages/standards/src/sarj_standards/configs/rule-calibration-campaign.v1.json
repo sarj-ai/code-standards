@@ -5183,6 +5183,14 @@
       "outcome": "Keep warning-only concision guidance and no deletion suggestion. Eight sentences or 120 words is not proof that rationale is useless; preserve substantive constraints and do not expand to arbitrary multiline prose."
     },
     {
+      "task": "rule-audit/typescript/no-lost-error-cause",
+      "family": "typescript",
+      "ruleId": "no-lost-error-cause",
+      "state": "pending",
+      "evidence": "Three product repositories hold 26 findings, all read: 15 hide a network, storage or contract failure, six are deliberate and asserted by a test that expects no cause, and five are borderline because the class already narrows the failure. Four open source TypeScript projects hold 72 more; about 55 were read and three are open to argument. Reading earlier drafts removed conditions that combine two signs of one failure, pure checks that throw the same error inside the try, and pure checks that quote the message of a validator.",
+      "outcome": "Introduce at WARNING without a fixer, because the error class may first need an options parameter. Promise catch callbacks, factories whose name does not end in Error, and calls that receive the error and do nothing with it remain known false negatives."
+    },
+    {
       "task": "rule-audit/typescript/no-magic-arithmetic",
       "family": "typescript",
       "ruleId": "no-magic-arithmetic",

@@ -656,6 +656,7 @@
 {"code":"@sarj/no-log-only-catch","family":"typescript","id":"no-log-only-catch","source":"packages/typescript/src/rules/no-log-only-catch.ts","test":"packages/typescript/tests/rules/no-log-only-catch.test.ts"},
 {"code":"@sarj/no-logical-or-fallback","family":"typescript","id":"no-logical-or-fallback","source":"packages/typescript/src/rules/no-logical-or-fallback.ts","test":"packages/typescript/tests/rules/no-logical-or-fallback.test.ts"},
 {"code":"@sarj/no-long-comment","family":"typescript","id":"no-long-comment","source":"packages/typescript/src/rules/no-long-comment.ts","test":"packages/typescript/tests/rules/no-long-comment.test.ts"},
+{"code":"@sarj/no-lost-error-cause","family":"typescript","id":"no-lost-error-cause","source":"packages/typescript/src/rules/no-lost-error-cause.ts","test":"packages/typescript/tests/rules/no-lost-error-cause.test.ts"},
 {"code":"@sarj/no-magic-arithmetic","family":"typescript","id":"no-magic-arithmetic","source":"packages/typescript/src/rules/no-magic-arithmetic.ts","test":"packages/typescript/tests/rules/no-magic-arithmetic.test.ts"},
 {"code":"@sarj/no-magic-z-index","family":"typescript","id":"no-magic-z-index","source":"packages/typescript/src/rules/no-magic-z-index.ts","test":"packages/typescript/tests/rules/no-magic-z-index.test.ts"},
 {"code":"@sarj/no-manual-async-state-triplet","family":"typescript","id":"no-manual-async-state-triplet","source":"packages/typescript/src/rules/no-manual-async-state-triplet.ts","test":"packages/typescript/tests/rules/no-manual-async-state-triplet.test.ts"},

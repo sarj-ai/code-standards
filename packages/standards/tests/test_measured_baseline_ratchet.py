@@ -264,6 +264,28 @@ def test_reworded_rule_keeps_rows_written_with_its_former_message() -> None:
     assert visible == (added, elsewhere)
 
 
+def test_reworded_empty_catch_rule_keeps_rows_written_with_its_former_message() -> None:
+    def empty_catch(path: str) -> Diagnostic:
+        return Diagnostic(
+            "sarj(no-log-only-catch)",
+            "Empty catch silently swallows the error. Rethrow it, handle it, or put the call in a function that returns "
+            "whether it worked.",
+            Severity.ERROR,
+            "oxlint",
+            Location(path),
+            rule_id="@sarj/no-log-only-catch",
+        )
+
+    written = "587c8e92fad0438c5297b28a28c5d3bcef1918be81d620d3b7da1ba37fae23d6"
+    accepted, added, elsewhere = _report(
+        empty_catch(_PAGE), empty_catch(_PAGE), empty_catch("app/panel.tsx")
+    ).diagnostics
+
+    visible = api._without_baselined_diagnostics(_report(accepted, added, elsewhere), {written: 1}).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert visible == (added, elsewhere)
+
+
 def test_reworded_zod_recovery_rule_keeps_rows_written_with_its_former_messages() -> None:
     def recovery(message: str, path: str) -> Diagnostic:
         return Diagnostic(

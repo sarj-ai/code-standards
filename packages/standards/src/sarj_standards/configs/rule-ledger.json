@@ -658,6 +658,7 @@
       "no-log-only-catch",
       "no-logical-or-fallback",
       "no-long-comment",
+      "no-lost-error-cause",
       "no-magic-arithmetic",
       "no-magic-z-index",
       "no-manual-async-state-triplet",
