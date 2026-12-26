@@ -567,5 +567,6 @@
   "SARJ814": "no-trailing-bare-return",
   "SARJ815": "no-length-assert-before-unpacking",
   "SARJ816": "prefer-no-key-update-lock",
-  "SARJ817": "no-assert-all-of-possibly-empty"
+  "SARJ817": "no-assert-all-of-possibly-empty",
+  "SARJ818": "no-hidden-blocking-call-in-async"
 }

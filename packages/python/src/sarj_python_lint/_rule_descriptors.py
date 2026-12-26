@@ -87,6 +87,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-hidden-blocking-call-in-async"),
+        module="sarj_python_lint.rules.no_hidden_blocking_call_in_async",
+        class_name="NoHiddenBlockingCallInAsync",
+        code="SARJ818",
+        description="Keep blocking calls off the event loop when a helper or an inferred path hides them.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-trailing-bare-return"),
         module="sarj_python_lint.rules.no_trailing_bare_return",
         class_name="NoTrailingBareReturn",

@@ -27457,6 +27457,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-hidden-blocking-call-in-async": {
+      "sourceSha256": "fbe59d4f6d4eede9e046b59d11fb8c64e8425a913f88338d40918fb7f101b20f",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/prompts.py",
+              "source": "import asyncio\nfrom pathlib import Path\n\n\ndef load_prompt(name: str) -> str:\n    return (Path(\"prompts\") / name).read_text()\n\n\nasync def show_prompt(name: str) -> str:\n    return await asyncio.to_thread(load_prompt, name)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/prompts.py",
+          "id": "helper-in-a-thread",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The helper runs in a thread"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/prompts.py",
+              "source": "from pathlib import Path\n\n\ndef load_prompt(name: str) -> str:\n    return (Path(\"prompts\") / name).read_text()\n\n\nasync def show_prompt(name: str) -> str:\n    return load_prompt(name)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/prompts.py",
+          "id": "helper-reads-a-file",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An endpoint reads a file through a helper"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-hidden-constructor-fallback": {
       "sourceSha256": "0979b4ac00f926745f989223de2608319f556fdb75679f348fcaa397505cfcce",
       "examples": [

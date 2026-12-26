@@ -19,7 +19,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._resource_provenance import ResourceProvenance, import_name_for_binding
+from sarj_python_lint.rules._resource_provenance import ResourceProvenance, import_location, import_name_for_binding
 
 
 if TYPE_CHECKING:
@@ -512,7 +512,7 @@ class _ValidationResults:
                 and root.id not in self.provenance.mutated
             ):
                 return None
-        location = self._import_location(self.context, binding, tuple(reversed(attributes)))
+        location = import_location(self.context, binding, tuple(reversed(attributes)))
         return self._imported_function(location) if location is not None else None
 
     def _follow_aliases(self, expression: ast.expr) -> ast.expr | None:
@@ -531,23 +531,6 @@ class _ValidationResults:
                 return None
             expression = value
         return None
-
-    def _import_location(
-        self, owner: PythonFileContext, binding: ast.alias, attributes: tuple[str, ...] = ()
-    ) -> tuple[Path, str] | None:
-        parent = owner.parents.get(binding)
-        match parent:
-            case ast.ImportFrom(module=module, level=level):
-                parts = (*((module,) if module else ()), *((binding.name, *attributes[:-1]) if attributes else ()))
-                module = ".".join(parts)
-                name = attributes[-1] if attributes else binding.name
-            case ast.Import() if attributes:
-                prefix = binding.name if binding.asname else binding.name.partition(".")[0]
-                module, name, level = ".".join((prefix, *attributes[:-1])), attributes[-1], 0
-            case _:
-                return None
-        path = owner.session.local_source.resolve_module(owner.path, module, level, facts=owner.session.first_party)
-        return (path, name) if path is not None else None
 
     def _imported_function(self, location: tuple[Path, str]) -> _ResolvedValidation | None:
         seen: set[tuple[Path, str]] = set()
@@ -572,10 +555,7 @@ class _ValidationResults:
                 return None
             if isinstance(binding, ast.FunctionDef | ast.AsyncFunctionDef):
                 return _ResolvedValidation(owner, binding, tuple(namespaces))
-            if not isinstance(binding, ast.alias):
-                return None
-            next_location = self._import_location(owner, binding)
-            if next_location is None:
+            if not isinstance(binding, ast.alias) or (next_location := import_location(owner, binding)) is None:
                 return None
             location = next_location
         return None
@@ -698,7 +678,7 @@ class _ValidationResults:
             return qualified.rpartition(".")[2] in _VALUE_TYPING
         if qualified is not None and qualified.startswith("builtins."):
             return qualified.rpartition(".")[2] in _VALUE_BUILTINS and provenance.builtin_namespace_untouched
-        location = self._import_location(provenance.context, binding, tuple(reversed(attributes)))
+        location = import_location(provenance.context, binding, tuple(reversed(attributes)))
         if location is None or remaining <= 0:
             return False
         path, name = location
@@ -740,22 +720,24 @@ class _ValidationResults:
                 return True
             if binding is _UnboundTypeName.NAME:
                 return base.id in (_VALUE_BUILTINS | {"object"}) and provenance.builtin_namespace_untouched
-            if isinstance(binding, ast.alias) and binding not in seen:
-                location = self._import_location(provenance.context, binding)
-                if location is not None:
-                    path, name = location
-                    provider = self._source_provenance(path)
-                    return (
-                        provider is not None
-                        and provider.context.tree is not None
-                        and self._nominal_base(
-                            provider,
-                            ast.Name(id=name, ctx=ast.Load()),
-                            provider.context.tree,
-                            remaining - 1,
-                            seen | {binding},
-                        )
+            if (
+                isinstance(binding, ast.alias)
+                and binding not in seen
+                and (location := import_location(provenance.context, binding)) is not None
+            ):
+                path, name = location
+                provider = self._source_provenance(path)
+                return (
+                    provider is not None
+                    and provider.context.tree is not None
+                    and self._nominal_base(
+                        provider,
+                        ast.Name(id=name, ctx=ast.Load()),
+                        provider.context.tree,
+                        remaining - 1,
+                        seen | {binding},
                     )
+                )
         return False
 
     def _expected_exception(self, node: ast.AST) -> bool:

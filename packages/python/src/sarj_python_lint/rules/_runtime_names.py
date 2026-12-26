@@ -84,6 +84,11 @@ class RuntimeNames:
             return None
         return self._assignment(stable[0])
 
+    def declarations(self, node: ast.Name) -> tuple[ast.AST, ...]:
+        if self.inventory.wildcard or node.id in self.inventory.external_bindings:
+            return ()
+        return self.inventory.bindings.get(self._binding_scope(node.id, node), {}).get(node.id, ())
+
     def banned_references(self, names: frozenset[str]) -> list[BuiltinReference]:
         references = [
             reference

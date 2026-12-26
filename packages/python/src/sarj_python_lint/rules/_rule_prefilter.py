@@ -201,6 +201,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-hand-run-coroutine-test": RulePrefilter(
             "test", ((False, ("asyncio",)), (False, ("async",)), (False, ("run",)))
         ),
+        "no-hidden-blocking-call-in-async": RulePrefilter("prod", ((False, ("async def",)),)),
         "no-hidden-constructor-fallback": RulePrefilter("prod"),
         "no-http-exception-in-services": RulePrefilter("prod", ((False, ("HTTPException",)), (False, ("raise",)))),
         "no-http-exception-not-found": RulePrefilter(None, ((False, ("HTTPException",)),)),

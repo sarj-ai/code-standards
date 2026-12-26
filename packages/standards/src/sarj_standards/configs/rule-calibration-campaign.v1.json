@@ -1577,6 +1577,14 @@
       "outcome": "Introduce at WARNING with a safe autofix. Evaluate error promotion after consumers are clean."
     },
     {
+      "task": "rule-audit/python/no-hidden-blocking-call-in-async",
+      "family": "python",
+      "ruleId": "no-hidden-blocking-call-in-async",
+      "state": "pending",
+      "evidence": "Run on three consumer repositories (branches of 2026-12-26), seven open source projects and this repository: 20 consumer findings (10, 7 and 3), 22 open source findings and none here. The author read all 42: none wrong, 34 real, 8 harmless (offline evaluations, a terminal app, one-time startup reads). None is on a line that Ruff's ASYNC rules report. A second reviewer's near misses added the other ways a file can run its own loop, and startup steps. Following methods of other classes, inherited methods and constructors was measured and left out: four more sites in all, two of them real at most.",
+      "outcome": "Introduce at WARNING without autofix: a helper that writes shared state may not be safe in a thread. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/no-hidden-constructor-fallback",
       "family": "python",
       "ruleId": "no-hidden-constructor-fallback",
