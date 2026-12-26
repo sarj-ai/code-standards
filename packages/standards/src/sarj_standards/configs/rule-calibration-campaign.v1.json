@@ -623,6 +623,14 @@
       "outcome": "Promote the default to ERROR under the explicitly requested strict policy. Curated durable containers with absent/literal-disabled guards block. Unknown guard or destructive options and ABANDON alternatives remain WARNING. Preserve reasoned exact exceptions; no autofix."
     },
     {
+      "task": "rule-audit/iac/require-pubsub-subscription-expiration-policy",
+      "family": "iac",
+      "ruleId": "require-pubsub-subscription-expiration-policy",
+      "state": "pending",
+      "evidence": "An earlier subscription omitted expiration_policy despite prevent_destroy. SARJ287 finds it. After remediation all 17 declarations in 904 Terraform files across ten repositories declare a policy. In 99 parseable public files the rule found 111 omissions. All 30 randomly sampled findings were true omissions. One further file failed parsing and was excluded. Tests cover static and dynamic policies, Terraform JSON, override files and scoped suppression.",
+      "outcome": "Release a warning first. Choosing between automatic expiry and indefinite retention requires the subscription owner's judgment. No autofix."
+    },
+    {
       "task": "rule-audit/iac/require-uptime-check-create-first",
       "family": "iac",
       "ruleId": "require-uptime-check-create-first",
