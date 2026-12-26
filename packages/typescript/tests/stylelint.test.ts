@@ -367,6 +367,9 @@ describe("@sarj/no-literal-color-outside-token", () => {
     ["hex", ".a { color: #fff; }", 1],
     ["invalid hex left to color-no-invalid-hex", ".a { color: #12; }", 0],
     ["named", ".a { background: white; }", 1],
+    ["border image stops", ".a { border-image: linear-gradient(red, blue) 1; }", 2],
+    ["list image stops", ".a { list-style-image: radial-gradient(red, blue); }", 2],
+    ["generated image stops", ".a { content: repeating-linear-gradient(white, red 5px); }", 2],
     ["light-dark literals", ".a { color: light-dark(black, white); }", 2],
     ["two literals", ".a { border: 1px solid #334fae; background: #3b5bdb; }", 2],
     ["color function", ".a { box-shadow: 0 1px 2px rgb(0 0 0 / 5%); }", 1],
@@ -396,12 +399,94 @@ describe("@sarj/no-literal-color-outside-token", () => {
     ],
     ["strings and urls", '.a { content: "white #fff"; background-image: url("#red"); }'],
     ["non-color identifiers", ".a { animation-name: tan; grid-area: navy; }"],
+    ["paint worklet name and arguments", ".a { background: paint(tan, red, #abc); }"],
+    ["element reference", ".a { background-image: element(#abc); }"],
+    ["registered token", '@property --brand { syntax: "<color>"; inherits: false; initial-value: #fff; }'],
     [
       "values the parser rejects",
       ".a { color: theme(colors.red.500); filter: progid:DXImageTransform.Microsoft.Alpha(opacity=50); }",
     ],
   ])("accepts %s", async (_label, css) => {
     expect(await count(css)).toBe(0);
+  });
+
+  async function fix(code: string, tokens: Record<string, string>) {
+    return stylelint.lint({
+      code,
+      fix: true,
+      configBasedir: PACKAGE,
+      config: { plugins: ["@sarj/eslint-plugin/stylelint"], rules: { [RULE]: [true, { tokens }] } },
+    });
+  }
+
+  it("locates repeated color functions exactly and leaves them alone without a mapping", async () => {
+    const code = ".a { box-shadow: 0 1px rgb(1 2 3), 0 2px rgb(1 2 3); }";
+    const report = await stylelint.lint({ code, fix: true, configFile: CONFIG, configBasedir: PACKAGE });
+    expect(report.code).toBe(code);
+    const spans = report.results.flatMap((result) => result.warnings.filter((w) => w.rule === RULE));
+    expect(spans.map((w) => w.column).sort((a, b) => a - b)).toEqual([
+      code.indexOf("rgb") + 1, code.lastIndexOf("rgb") + 1,
+    ]);
+  });
+
+  it("replaces only mapped literals and preserves comments and repeated stops on a second pass", async () => {
+    const code = ".a { background: linear-gradient(#fff, /* frost */ rgb(1 2 3), #fff, red); }";
+    const tokens = { "#fff": "--paper", "rgb(1 2 3)": "--ink" };
+    const first = await fix(code, tokens);
+    const expected = ".a { background: linear-gradient(var(--paper), /* frost */ var(--ink), var(--paper), red); }";
+    expect(first.code).toBe(expected);
+    expect(first.results[0]?.warnings).toMatchObject([{ rule: RULE, severity: "error" }]);
+    expect((await fix(expected, tokens)).code).toBe(expected);
+  });
+
+  it("keeps token definitions, fallbacks, disabled lines and adjacent units intact", async () => {
+    const code = `:root { --paper: #fff; }
+.a { color: var(--ink, #fff); box-shadow: 0 1px#fff; }
+/* stylelint-disable-next-line ${RULE} */
+.b { color: #fff; }`;
+    const report = await fix(code, { "#fff": "--paper" });
+    expect(report.code).toBe(code);
+    expect(report.results[0]?.warnings).toMatchObject([{ rule: RULE, line: 2 }]);
+  });
+
+  it("preserves mapped references and context-dependent colors", async () => {
+    const code = ".a { background: -moz-element(#abc), paint(icon, red); color: rgb(from currentColor r g b / 0.5); fill: attr(red); }";
+    const report = await fix(code, {
+      "#abc": "--brand",
+      "rgb(from currentColor r g b / 0.5)": "--muted",
+      red: "--alert",
+    });
+    expect(report.code).toBe(code);
+    expect(report.results[0]?.warnings).toEqual([]);
+  });
+
+  it("fixes only literal origins inside dynamic colors", async () => {
+    const code = ".a { color: rgb(from #fff r g b / var(--alpha)); border-color: rgb(from light-dark(red, blue) r g b); }";
+    const report = await fix(code, { "#fff": "--paper", red: "--day", blue: "--night" });
+    expect(report.code).toBe(
+      ".a { color: rgb(from var(--paper) r g b / var(--alpha)); border-color: rgb(from light-dark(var(--day), var(--night)) r g b); }",
+    );
+  });
+
+  it("leaves system colors to the browser even with an exact mapping", async () => {
+    const color = "rgb(from CanvasText r g b / 0.5)";
+    const code = `.a { color: ${color}; }`;
+    const report = await fix(code, { [color]: "--muted" });
+    expect(report.code).toBe(code);
+    expect(report.results[0]?.warnings).toEqual([]);
+  });
+
+  it("maps nested gradient stops in an image on the first pass", async () => {
+    const code = ".a { list-style-image: linear-gradient(light-dark(red, blue), color-mix(in srgb, white, var(--ink))); }";
+    const report = await fix(code, { red: "--day", blue: "--night", white: "--paper" });
+    expect(report.code).toBe(
+      ".a { list-style-image: linear-gradient(light-dark(var(--day), var(--night)), color-mix(in srgb, var(--paper), var(--ink))); }",
+    );
+  });
+
+  it("rejects a replacement that is not a custom property name", async () => {
+    const report = await fix(".a { color: #fff; }", { "#fff": "--paper, red" });
+    expect(report.results[0]?.invalidOptionWarnings).toHaveLength(1);
   });
 });
 
