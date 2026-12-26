@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, final, override
 
+from sqlglot import exp
+
 from sarj_sql_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -14,7 +16,7 @@ from sarj_sql_lint.rule_base import (
     RuleExample,
     source_location,
 )
-from sarj_sql_lint.rules._column_contracts import child
+from sarj_sql_lint.rules._column_contracts import child, unparenthesize
 from sarj_sql_lint.rules._later_checks import is_rollback, later_defaults
 from sarj_sql_lint.rules._schema_invariants import (
     clean_column_key,
@@ -23,6 +25,7 @@ from sarj_sql_lint.rules._schema_invariants import (
     is_authored_postgres_migration,
     is_generated_or_identity,
     is_text_column,
+    is_text_type,
     parse_migration_schema,
     string_literal_default,
 )
@@ -30,8 +33,6 @@ from sarj_sql_lint.rules._schema_invariants import (
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    from sqlglot import exp
 
 
 _DEFAULT = re.compile(r"\bDEFAULT\b", re.IGNORECASE)
@@ -61,8 +62,8 @@ class NoEmptyStringDefaultSql(Rule):
             "Checks CREATE TABLE column definitions and ALTER TABLE ADD COLUMN and ALTER COLUMN SET DEFAULT statements in authored PostgreSQL migrations; dumps, generated migrations, down migrations, ClickHouse/MySQL/SQLite files, and COPY input are excluded.",
             "Flags TEXT, VARCHAR, CHAR, and BPCHAR columns declaring DEFAULT '' (including explicit text casts such as ''::TEXT).",
             "Generated and identity columns are excluded.",
-            "SET DEFAULT '' is reported without knowing the column type, which another migration declares; a BYTEA column would be reported too.",
-            "A default is accepted when a later statement or a later migration under the same migrations directory drops or replaces it, or drops the column or table; a replacement that is empty again is reported where it is set, unless it is inside a DO block. Table renames and SET SCHEMA are followed; column renames, dynamic SQL and files over 1 MB are not.",
+            "SET DEFAULT '' is skipped when a cast or the same file gives the column a non-text type. When only another migration declares the type, it is reported for every type, including BYTEA, HSTORE and TSVECTOR.",
+            "A default is accepted when a later statement or a later migration under the same migrations directory drops or replaces it, or drops the column or table; a replacement that is empty again is reported where it is set, unless it is inside a DO block or written as E'' or $$$$. Table renames and SET SCHEMA are followed; column renames, dynamic SQL and files over 1 MB are not.",
         ),
         examples={
             "empty-string-default": RuleExample(
@@ -101,12 +102,18 @@ class NoEmptyStringDefaultSql(Rule):
         if _DEFAULT.search(source) is None or not is_authored_postgres_migration(path, source):
             return []
         schema = parse_migration_schema(source)
+        other_types = {
+            (owner.table_key, clean_column_key(column))
+            for owner, column in schema.declared_columns()
+            if not is_text_column(column)
+        }
         declarations = [
             *((owner, column) for owner, column in schema.declared_columns() if _has_empty_string_default(column)),
             *(
                 (change, change.column)
                 for change in schema.altered_defaults
-                if _is_empty_string(child(change.column, "default"))
+                if _sets_empty_text(change.column)
+                and (change.table_key, clean_column_key(change.column)) not in other_types
             ),
         ]
         findings: list[Diagnostic] = []
@@ -139,6 +146,14 @@ def _has_empty_string_default(column: exp.ColumnDef) -> bool:
     return (
         is_text_column(column) and not is_generated_or_identity(column) and _is_empty_string(default_expression(column))
     )
+
+
+def _sets_empty_text(column: exp.AlterColumn) -> bool:
+    default = child(column, "default")
+    if default is None or not _is_empty_string(default):
+        return False
+    value = unparenthesize(default)
+    return not isinstance(value, exp.Cast) or is_text_type(child(value, "to"))
 
 
 def _is_empty_string(default: exp.Expr | None) -> bool:

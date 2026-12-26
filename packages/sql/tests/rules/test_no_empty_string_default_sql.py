@@ -48,6 +48,9 @@ def test_accepts_nullable_non_empty_or_non_text_defaults(subtests: pytest.Subtes
         "CREATE TABLE team_group (id UUID PRIMARY KEY, derived TEXT GENERATED ALWAYS AS ('') STORED);",
         "ALTER TABLE team_group ALTER COLUMN status SET DEFAULT 'active';",
         "ALTER TABLE team_group ALTER COLUMN description DROP DEFAULT;",
+        "ALTER TABLE team_group ALTER COLUMN attributes SET DEFAULT ''::hstore;",
+        "CREATE TABLE team_group (icon BYTEA);\nALTER TABLE team_group ALTER COLUMN icon SET DEFAULT '';",
+        """CREATE TABLE "Group" ("dName" TEXT DEFAULT '');\nALTER TABLE "Group" ALTER COLUMN "dName" DROP DEFAULT;""",
     ]:
         with subtests.test(ddl=ddl):
             assert NoEmptyStringDefaultSql().check(_PATH, ddl) == []
@@ -121,6 +124,13 @@ def test_reports_an_empty_default_where_it_was_last_set(tmp_path: Path, declarat
 def test_accepts_a_backfill_default_dropped_in_the_same_migration() -> None:
     source = f"{_DECLARATIONS[1]}\nALTER TABLE team_group ALTER COLUMN description DROP DEFAULT;"
     assert NoEmptyStringDefaultSql().check(_PATH, source) == []
+
+
+@pytest.mark.parametrize("directory", ["down", "rollback", "Rollbacks"])
+def test_skips_a_rollback_directory(directory: str) -> None:
+    path = Path("down/supabase/migrations", directory, "002_group.sql")
+    assert NoEmptyStringDefaultSql().check(path, _DECLARATIONS[2]) == []
+    assert len(NoEmptyStringDefaultSql().check(Path("down/supabase/migrations/002_group.sql"), _DECLARATIONS[2])) == 1
 
 
 def test_skips_a_rollback_that_restores_a_default() -> None:

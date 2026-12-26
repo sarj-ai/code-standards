@@ -464,7 +464,11 @@ def string_literal_default(expr: exp.Expr) -> str | None:
 
 
 def is_text_column(column: exp.ColumnDef) -> bool:
-    return isinstance(column.kind, exp.DataType) and column.kind.is_type(*_TEXT_TYPES)
+    return is_text_type(column.kind)
+
+
+def is_text_type(kind: exp.Expr | None) -> bool:
+    return isinstance(kind, exp.DataType) and kind.is_type(*_TEXT_TYPES)
 
 
 def is_temporal_column(column: exp.ColumnDef) -> bool:

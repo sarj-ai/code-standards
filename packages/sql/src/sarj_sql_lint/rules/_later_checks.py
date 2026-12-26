@@ -204,9 +204,21 @@ def _constraint_actions(sources: Sequence[str]) -> Iterator[tuple[str, Sequence[
 def is_rollback(path: Path, source: str, offset: int) -> bool:
     return (
         _DOWN_FILE.search(path.name) is not None
+        or _in_down_directory(path)
         or in_dbmate_down_section(source, offset)
         or offset >= _other_down_start(source)
     )
+
+
+def _in_down_directory(path: Path) -> bool:
+    root = migration_root(path)
+    return root is not None and not _DOWN_DIRECTORIES.isdisjoint(
+        part.lower() for part in path.relative_to(root).parts[:-1]
+    )
+
+
+def _unquoted(name: str) -> str:
+    return name[1:-1].replace('""', '"') if name.startswith('"') else name
 
 
 @lru_cache(maxsize=8)
@@ -223,7 +235,10 @@ def _later_history(
     accepts: Callable[[Sequence[Token], tuple[str, ...]], bool] | None = None,
     default: str = "",
 ) -> _ColumnHistory:
-    history = _ColumnHistory(relation_key(declaration.table_key), columns, accepts or _lists_values, default)
+    schema, table = map(_unquoted, declaration.table_key)
+    history = _ColumnHistory(
+        relation_key((schema, table)), tuple(map(_unquoted, columns)), accepts or _lists_values, default
+    )
     following = [statement for statement in _table_statements(source) if statement.start >= declaration.offset]
     match declaration:
         case AddedColumn() if following:
