@@ -12915,7 +12915,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-router-refresh-after-revalidating-action": {
-      "sourceSha256": "c6357cde941828af9be9a8aee3917c4a7ba7e3850172919df084cdb26f1ef3e4",
+      "sourceSha256": "95cf5c11eda2d219dfa9ffb94e87f0b412010014e210e78aa5ef44779dd1654a",
       "examples": [
         {
           "expectedCount": 0,
@@ -12935,6 +12935,44 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Let the action response update the route"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/actions.ts",
+              "source": "\"use server\";\nimport { revalidatePath } from \"next/cache\";\n\nexport async function saveItem(\n  name: string,\n): Promise<{ data: string } | { error: string }> {\n  try {\n    await writeItem(name);\n    revalidatePath(\"/items\");\n    return { data: name };\n  } catch {\n    return { error: \"Could not save\" };\n  }\n}\n"
+            },
+            {
+              "path": "src/save-button.tsx",
+              "source": "\"use client\";\nimport { saveItem } from \"./actions\";\n\nexport function SaveButton({ name }: { name: string }) {\n  const onSave = async () => {\n    const result = await saveItem(name);\n    if (\"error\" in result) {\n      toast.error(result.error);\n      return;\n    }\n    toast(\"Saved\");\n  };\n  return <button onClick={onSave}>Save</button>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-button.tsx",
+          "id": "guarded-action-revalidates",
+          "outcome": "accept",
+          "scenarioId": "guarded-return",
+          "title": "Let the revalidated success path update the route"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/actions.ts",
+              "source": "\"use server\";\nimport { revalidatePath } from \"next/cache\";\n\nexport async function saveItem(\n  name: string,\n): Promise<{ data: string } | { error: string }> {\n  try {\n    await writeItem(name);\n    revalidatePath(\"/items\");\n    return { data: name };\n  } catch {\n    return { error: \"Could not save\" };\n  }\n}\n"
+            },
+            {
+              "path": "src/save-button.tsx",
+              "source": "\"use client\";\nimport { useRouter } from \"next/navigation\";\nimport { saveItem } from \"./actions\";\n\nexport function SaveButton({ name }: { name: string }) {\n  const router = useRouter();\n  const onSave = async () => {\n    const result = await saveItem(name);\n    if (\"error\" in result) {\n      toast.error(result.error);\n      return;\n    }\n    toast(\"Saved\");\n    router.refresh();\n  };\n  return <button onClick={onSave}>Save</button>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/save-button.tsx",
+          "id": "refresh-after-guarded-revalidation",
+          "outcome": "reject",
+          "scenarioId": "guarded-return",
+          "title": "Do not refresh after guarding out the non-revalidating error return"
         },
         {
           "expectedCount": 1,
