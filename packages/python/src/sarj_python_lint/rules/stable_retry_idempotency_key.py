@@ -885,18 +885,16 @@ def _resolve_exception_names(expr: ast.expr, context: PythonFileContext, *, dept
             return None
 
 
-def _exception_func_predicate_is_unsafe(
-    call: ast.Call, context: PythonFileContext, *, visited: frozenset[str] = frozenset()
-) -> bool:
+def _exception_func_predicate_is_unsafe(call: ast.Call, context: PythonFileContext) -> bool:
     if not call.args:
         return False
     target = call.args[0]
     name = target.attr if isinstance(target, ast.Attribute) else target.id if isinstance(target, ast.Name) else None
-    if name is None or name in visited or context.tree is None:
+    if name is None or context.tree is None:
         return False
     if (fn := _find_same_module_function(context.tree, name)) is None:
         return False
-    return _predicate_function_is_unsafe(fn, context, visited=visited | {name})
+    return _predicate_function_is_unsafe(fn, context, visited=frozenset({name}))
 
 
 def _find_same_module_function(tree: ast.Module, name: str) -> _Function | None:

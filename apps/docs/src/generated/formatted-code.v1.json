@@ -471,7 +471,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-comment-cruft": {
-      "sourceSha256": "66915847178863b0ca55f5ff748e3c4a545f64010f5264d17517d25c0b25bbba",
+      "sourceSha256": "3b11bf08cc6a58f8cf8c27a55e8d6b940495333d2eeab99df7b06f2d755fa375",
       "examples": [
         {
           "expectedCount": 1,
@@ -2958,7 +2958,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-unreachable-environment-default": {
-      "sourceSha256": "c76032c595bd89c76aaa00df39c9410c41753b49156e2b24d6b31f9249dfa08c",
+      "sourceSha256": "5c514a8c715a9c7c287497a7cc9ca1b1d21f358654ea14760fda3d00f3f3c1ba",
       "examples": [
         {
           "expectedCount": 1,
@@ -10768,6 +10768,42 @@
           "outcome": "reject",
           "scenarioId": "quadratic-lookup",
           "title": "Linear array lookup inside a loop"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-query-error-before-data": {
+      "sourceSha256": "e71063d4501b0a9e4d71840ca2a5c683ea3185fa14d6753c7211efee6637a028",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "call-notes.tsx",
+              "source": "import { useQuery } from \"@tanstack/react-query\";\n\nexport function CallNotes({\n  options,\n}: {\n  options: { queryKey: string[]; queryFn: () => Promise<string[]> };\n}) {\n  const notes = useQuery(options);\n  if (notes.isLoadingError) return <p role=\"alert\">The notes did not load.</p>;\n  if (notes.data === undefined) return <p>Loading…</p>;\n  return (\n    <ul>\n      {notes.isRefetchError ? (\n        <li role=\"status\">The notes could not be refreshed.</li>\n      ) : null}\n      {notes.data.map((note) => (\n        <li key={note}>{note}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call-notes.tsx",
+          "id": "accepts-loading-error",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only a failed first load replaces the content"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "call-notes.tsx",
+              "source": "import { useQuery } from \"@tanstack/react-query\";\n\nexport function CallNotes({\n  options,\n}: {\n  options: { queryKey: string[]; queryFn: () => Promise<string[]> };\n}) {\n  const notes = useQuery(options);\n  if (notes.isError) return <p role=\"alert\">The notes did not load.</p>;\n  if (notes.data === undefined) return <p>Loading…</p>;\n  return (\n    <ul>\n      {notes.data.map((note) => (\n        <li key={note}>{note}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call-notes.tsx",
+          "id": "rejects-error-before-data",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "One failed refetch replaces the loaded notes"
         }
       ],
       "optionsSchemaSource": null
@@ -18746,7 +18782,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-zod-discriminated-union": {
-      "sourceSha256": "880731ec300773fbdb1c0237cb31985c7019a1c052ae4ae82cb323fdc20c4a80",
+      "sourceSha256": "789d124c7a2ecf54756b8c8ca9b939721d5812a9fc94f5ee856c1d8c74557f47",
       "examples": [
         {
           "expectedCount": 0,
@@ -18771,12 +18807,7 @@
               "source": "import { z } from \"zod\";\nconst CommandSchema = z.union([\n  z.object({ kind: z.literal(\"start\"), id: z.string() }),\n  z.object({ kind: z.literal(\"stop\"), reason: z.string() }),\n]);\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "src/command.ts",
-              "source": "import { z } from \"zod\";\nconst CommandSchema = z.discriminatedUnion(\"kind\", [\n  z.object({ kind: z.literal(\"start\"), id: z.string() }),\n  z.object({ kind: z.literal(\"stop\"), reason: z.string() }),\n]);\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "src/command.ts",
           "id": "existing-object-discriminator",
           "outcome": "reject",
@@ -22780,7 +22811,7 @@
       "optionsSchemaSource": null
     },
     "python:no-bare-mock-call-assertion": {
-      "sourceSha256": "b82d45c0c657e5e4ec12d2913d264a082661a74a312ac7f517d0e929518f1e7c",
+      "sourceSha256": "006882e8bcf34fc43cd63abd4c40fac11fe0e80cb26b3e2f47e1b7adb8336c34",
       "examples": [
         {
           "expectedCount": 0,
@@ -28875,7 +28906,7 @@
       "optionsSchemaSource": null
     },
     "python:no-nonempty-only-assertion": {
-      "sourceSha256": "636bc9d59484f1dab18900652b20678b4d5dc179bac3c1a9c53de44815cbecde",
+      "sourceSha256": "641886e3dd07fbcc75de658b1ff0f2236a24bde2c62dc70bb42ddbec920be81e",
       "examples": [
         {
           "expectedCount": 0,
@@ -32412,6 +32443,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-trailing-bare-return": {
+      "sourceSha256": "390ca1be368695985b013d366ffa714dc5ee567eacc106f258aceb575511e2f0",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/notify.py",
+              "source": "def notify(user: str, outbox: list[str]) -> None:\n    try:\n        outbox.append(user)\n        return\n    except ValueError:\n        outbox.clear()\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/notify.py",
+              "source": "def notify(user: str, outbox: list[str]) -> None:\n    try:\n        outbox.append(user)\n    except ValueError:\n        outbox.clear()\n"
+            }
+          ],
+          "focusPath": "app/notify.py",
+          "id": "return-that-ends-the-last-block",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A bare return at the end of the last try body"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/notify.py",
+              "source": "def notify(user: str, outbox: list[str]) -> None:\n    if not user:\n        outbox.clear()\n        return\n    outbox.append(user)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/notify.py",
+          "id": "return-that-skips-code",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A bare return that skips the rest of the function"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-trailing-numeric-unit-assignment-comment": {
       "sourceSha256": "d03b5cc30d9e792f5d75ba49604d1fc34ae68824433d51b65724370f17f70752",
       "examples": [
@@ -33077,7 +33149,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unused-private-default": {
-      "sourceSha256": "994f09a07dbcd4b61149bde625f2e78154c06fe697a458b295c8fe640a2fc618",
+      "sourceSha256": "1b35a507537e4f7841e59a7fcf73765cb9508e9a8c481fd871296b65850231dc",
       "examples": [
         {
           "expectedCount": 1,
@@ -33100,6 +33172,21 @@
           "title": "Both calls pass the language"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/reminders.py",
+              "source": "def _reminder(name: str, language: str = \"en\") -> str:\n    return f\"{name} ({language})\"\n\n\ndef first_reminder(name: str, language: str) -> str:\n    return _reminder(name)\n\n\ndef last_reminder(name: str) -> str:\n    return _reminder(name)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reminders.py",
+          "id": "no-call-passes-it",
+          "outcome": "reject",
+          "scenarioId": "never-passed",
+          "title": "No call passes the language"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -33113,6 +33200,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The parameter is required"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/reminders.py",
+              "source": "def _reminder(name: str) -> str:\n    return f\"{name} (en)\"\n\n\ndef first_reminder(name: str) -> str:\n    return _reminder(name)\n\n\ndef last_reminder(name: str) -> str:\n    return _reminder(name)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reminders.py",
+          "id": "value-in-the-body",
+          "outcome": "accept",
+          "scenarioId": "never-passed",
+          "title": "The body uses the value"
         }
       ],
       "optionsSchemaSource": null
@@ -43645,7 +43747,7 @@
       "optionsSchemaSource": null
     },
     "sql:combine-alter-table": {
-      "sourceSha256": "fb717469ac05c85ca7a2d92757911ec45f802048baa8bcab5d402a6e18a71054",
+      "sourceSha256": "fc6dc96b11c2a2eaf3587e7550209b58dfb5226aca949bfd07c55587d43453ee",
       "examples": [
         {
           "expectedCount": 1,
@@ -43954,7 +44056,7 @@
       "optionsSchemaSource": null
     },
     "sql:idempotent-ddl": {
-      "sourceSha256": "8ad7d3c4e42d08d41363d4327f8bd08a518b15afb4f3c4cf80a3c8789b2f7a97",
+      "sourceSha256": "d6db422a901121fd4029e4e5e70ade45e6360ad290ba0d83d59a57252b177d7b",
       "examples": [
         {
           "expectedCount": 0,
@@ -44373,7 +44475,7 @@
       "optionsSchemaSource": null
     },
     "sql:new-table-inline-constraints": {
-      "sourceSha256": "e6657732b15eb3eecaacbd0773ecb82a89266704ae918db06d8153e9edb8dc2d",
+      "sourceSha256": "46547a02a2cdb83e607340b692105abc95880ba914ad1bcb3f2e95c2944d163f",
       "examples": [
         {
           "expectedCount": 0,
@@ -44816,7 +44918,7 @@
       "optionsSchemaSource": null
     },
     "sql:no-migration-comment-cruft": {
-      "sourceSha256": "16ab3a6320a7e0005895bf57982ed30835fdf29dbaf164fd29b34d695035f1a2",
+      "sourceSha256": "5561a09dbea2fd63ba81b75d4aaadb8d190fe88f5b879a4fe922be0979bce8a4",
       "examples": [
         {
           "expectedCount": 1,
@@ -46237,7 +46339,7 @@
       "optionsSchemaSource": null
     },
     "text:commented-out-config": {
-      "sourceSha256": "78ec3446a0eacef60c51fa08de396d608fb53e49969641a2dfd1f27c2d0181d8",
+      "sourceSha256": "65c58a9dc2c95829682116cccc3ff5fad565476b7b305414ba96cac752cc70ec",
       "examples": [
         {
           "expectedCount": 1,

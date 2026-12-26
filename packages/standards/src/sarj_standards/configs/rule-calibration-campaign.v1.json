@@ -346,9 +346,9 @@
       "task": "rule-audit/iac/no-unreachable-environment-default",
       "family": "iac",
       "ruleId": "no-unreachable-environment-default",
-      "state": "pending",
+      "state": "complete",
       "evidence": "Seeded from root inputs whose default is an empty text, null or a foreign address although every environment sets its own value; an environment that forgets the input is then planned with it, for example with an automatically assigned load balancer address. On three consumer heads (816 Terraform and tfvars files) SARJ274 reports 25 inputs in 4 roots; each was read and no environment uses the default. Labeled near misses: switches, a default that equals one environment's value, one value everywhere, an environment without the input, null with nullable = false, override files, auto-loaded, generated or deeply nested files, example inputs, folders that a module block or a test uses, set order and environments without a tfvars file.",
-      "outcome": "Introduce at WARNING without autofix: a local run without a tfvars file may rely on the default."
+      "outcome": "Promoted to ERROR without autofix after the consumer findings were fixed: the three consumer heads (810 Terraform and tfvars files) report none. A local run that needs the default takes a reasoned suppression."
     },
     {
       "task": "rule-audit/iac/no-unrestricted-global-internal-load-balancer",
@@ -918,9 +918,9 @@
       "task": "rule-audit/python/no-bare-mock-call-assertion",
       "family": "python",
       "ruleId": "no-bare-mock-call-assertion",
-      "state": "pending",
-      "evidence": "Run on every Python file of three consumer repositories (7,013 files) and this repository (1,961 files): 17 findings (8, 5 and 4; 0 here), all read by the author and by an independent reviewer: each is an argument-free assert_called_once or assert_awaited_once statement on a mock whose arguments the same test never reads. None wrong. A first version also reported a hand-written counter class with an assert_awaited_once method; a module that implements such a method is now skipped. Six of the 17 mocked callees take no arguments, so there the gain is only that assert_*_with() fails on an unexpected argument. Reads of mock_calls on a parent mock, statements under pytest.raises and mocks with an assert_*_with call or a call_args, await_args or mock_calls read in the same test stay silent. In a trial rewrite of four sites, run against six deliberate faults in the code under test, the argument assertions caught every fault the bare ones caught and two more (a wrong argument each, both on callees with arguments).",
-      "outcome": "Introduce at WARNING without an autofix: the expected arguments are not derivable. Evaluate error promotion after consumers are clean."
+      "state": "complete",
+      "evidence": "Run on every Python file of three consumer repositories (7,013 files) and this repository (1,961 files): 17 findings (8, 5 and 4; 0 here), all read by the author and by an independent reviewer: each is an argument-free assert_called_once or assert_awaited_once statement on a mock whose arguments the same test never reads. None wrong. A first version also reported a hand-written counter class with an assert_awaited_once method; a module that implements such a method is now skipped. Six of the 17 mocked callees take no arguments, so there the gain is only that assert_*_with() fails on an unexpected argument. Reads of mock_calls on a parent mock, statements under pytest.raises and mocks with an assert_*_with call or a call_args, await_args or mock_calls read in the same test stay silent. In a trial rewrite of four sites, run against six deliberate faults in the code under test, the argument assertions caught every fault the bare ones caught and two more (a wrong argument each, both on callees with arguments). Rescanned later on 2026-12-25: the same 17 findings, none new. The first repository then rewrote its 8 with the expected arguments; against six deliberate faults in the code under test (a wrong enum member, a dropped keyword, a wrong language code) the bare assertions caught none and the argument assertions all six. The second repository has since rewritten its 5. The 4 left are in the third, on untyped mocks: its type checker rejects the assertion through an untyped attribute, so the mock needs a typed name first (tried on the 4: it type-checks at 3).",
+      "outcome": "Promoted SARJ811 to ERROR without an autofix: the expected arguments are not derivable, and the rewrite needs empty parentheses when the callee takes no arguments and a typed name when the mock is untyped."
     },
     {
       "task": "rule-audit/python/no-bare-test-phase-comments",
@@ -1843,9 +1843,9 @@
       "task": "rule-audit/python/no-nonempty-only-assertion",
       "family": "python",
       "ruleId": "no-nonempty-only-assertion",
-      "state": "pending",
-      "evidence": "Run on every Python test file of three consumer repositories and this repository: 8 findings (2, 6 and 0; 0 here), all read by the author and by an independent reviewer: each asserts only that a length is positive (`len(x) > 0` or `len(x) >= 1`) and the test never reads the value again. A first version also reported `x != []` and counted a read anywhere in the test: 29 findings (12, 7 and 0; 10 here). Comparisons with an empty literal were dropped, because most were presence checks on filtered log lines or the second half of a reported / not reported pair. Parametrized tests were dropped, because three shared lower bounds here cover cases with one and with two findings. Assertions in test doubles are not reported (4 argument checks in fakes), a guard in front of a later read stays silent (3 sites), and so does a value that an earlier assertion found empty (1 site, a list of keepalive times whose size depends on timing; the reviewer judged that finding wrong).",
-      "outcome": "Introduce at WARNING without an autofix: the expected contents are not derivable. Evaluate error promotion after consumers are clean."
+      "state": "complete",
+      "evidence": "Run on every Python test file of three consumer repositories and this repository: 8 findings (2, 6 and 0; 0 here), all read by the author and by an independent reviewer: each asserts only that a length is positive (`len(x) > 0` or `len(x) >= 1`) and the test never reads the value again. A first version also reported `x != []` and counted a read anywhere in the test: 29 findings (12, 7 and 0; 10 here). Comparisons with an empty literal were dropped, because most were presence checks on filtered log lines or the second half of a reported / not reported pair. Parametrized tests were dropped, because three shared lower bounds here cover cases with one and with two findings. Assertions in test doubles are not reported (4 argument checks in fakes), a guard in front of a later read stays silent (3 sites), and so does a value that an earlier assertion found empty (1 site, a list of keepalive times whose size depends on timing; the reviewer judged that finding wrong). Rescanned later on 2026-12-25: no new finding. All 8 are rewritten since; against deliberate faults in the code under test the rewritten assertions of the 7 that this rule's authors changed caught every fault the old ones caught and more.",
+      "outcome": "Promoted SARJ813 to ERROR without an autofix: the expected contents are not derivable. A size that depends on timing keeps its lower bound next to an assertion about the elements."
     },
     {
       "task": "rule-audit/python/no-nonlocal-statement",
@@ -2374,6 +2374,14 @@
       "outcome": "Promote the default to ERROR under the explicitly requested strict policy. Require a scoped patch or declared callback seam for source-resolved methods in tests; preserve intentional interception with an exact exception. Preserve reasoned exact exceptions; no autofix."
     },
     {
+      "task": "rule-audit/python/no-trailing-bare-return",
+      "family": "python",
+      "ruleId": "no-trailing-bare-return",
+      "state": "pending",
+      "evidence": "Run on every Python file of three consumer repositories (7,040 files) and this repository (1,990 files): 12 findings (0, 10 and 2; 0 here), all read: each is a bare return that ends the last try body, except handler or with block of a function that returns no value, with only handlers or nothing after it. None wrong. Every finding has a safe fix; applied to all 12, a second run reports nothing, and each fix deletes one line. Compiled before and after, the four files give the same instructions and constants in 11 of 12 places; the twelfth, a return in an async with block, differs only in how the block's exit is laid out. An independent scanner that looks one block deep lists 8 of the 12 and nothing else; the other 4 are in functions it skips by name or two blocks deep.",
+      "outcome": "Introduce at WARNING with a safe autofix. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/no-trailing-numeric-unit-assignment-comment",
       "family": "python",
       "ruleId": "no-trailing-numeric-unit-assignment-comment",
@@ -2484,7 +2492,7 @@
       "family": "python",
       "ruleId": "no-unused-private-default",
       "state": "pending",
-      "evidence": "Run on every tracked Python file of three consumer repositories: 97 findings (68, 23 and 6). For each one, every direct call in the file passes the parameter and no other Python file imports, reads, patches or names the function. After the defaults were deleted, a separate reviewer matched every call in the three repositories and found none that leaves the argument out.",
+      "evidence": "Run on every tracked Python file of three consumer repositories: 97 findings (68, 23 and 6). For each one, every direct call in the file passes the parameter and no other Python file imports, reads, patches or names the function. After the defaults were deleted, a separate reviewer matched every call in the three repositories and found none that leaves the argument out. Follow-up 2026-12-25: the rule also reports a parameter that no call passes, outside tests and for plain default values. On the same three repositories that adds 9 findings (5, 2 and 2); all were read and none has a caller, a test or a patch that sets the parameter. A parameter that sets a sleep stays silent, because no-fixed-sleep-in-loop asks for it.",
       "outcome": "Introduce at WARNING with a suggested edit. Evaluate error promotion after consumers and this repository are clean."
     },
     {
@@ -5330,6 +5338,14 @@
       "state": "complete",
       "evidence": "Consumer snapshot calibration (type-aware tsrs array-receiver verification with small-literal and loop-exit exclusions; inspected slice drained cleanly with 0 false positives) and code-standards dogfood re-run on main (0 findings); rule unit and executable example suites pass.",
       "outcome": "Promoted no-quadratic-lookup-in-loop from warning to error."
+    },
+    {
+      "task": "rule-audit/typescript/no-query-error-before-data",
+      "family": "typescript",
+      "ruleId": "no-query-error-before-data",
+      "state": "pending",
+      "evidence": "TanStack Query 5 keeps `data` and sets `isError` when a background refetch fails, and names that state `isRefetchError`. One consumer web app has 17 early exits on a bare `isError` before the data is read. Three also hide the content on every fetch through an exit on `isFetching` and are exempt. Three more are missed: two take a parameter with a hand-written type and one picks between two results. The other 11 are reported: nine can replace loaded content after one failed refetch, and two gate a save or a confirmation on fresh data and now say so by naming both error states. An earlier draft that did not trace the result to a hook also matched awaited responses and plain props; both are tests now. Four other consumer repositories and this repository have 0 findings.",
+      "outcome": "Introduce at WARNING without autofix, as every new rule does: what a failed refresh should show belongs to the feature. Promotion to error follows once the consumer has fixed its sites. Parameters with a hand-written type, conditional expressions and a `switch` on `status` remain known false negatives."
     },
     {
       "task": "rule-audit/typescript/no-raw-env",
