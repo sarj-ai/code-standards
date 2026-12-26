@@ -42,7 +42,7 @@ from sarj_python_lint.rules import (
 )
 from sarj_python_lint.rules._annotation_semantics import bit_or_members
 from sarj_python_lint.rules._ast_index import object_list, walk
-from sarj_python_lint.rules._ast_names import root_name
+from sarj_python_lint.rules._ast_names import dotted_name, root_name
 from sarj_python_lint.rules._closed_helpers import dynamic_namespace
 from sarj_python_lint.rules._comments import has_legal_notice
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
@@ -91,6 +91,20 @@ _GUARD_LINE_LENGTH = 100
 _GUARD_MAX_BOOLEAN_TERMS = 5
 _CONSTANT_TRUE_DEPTH_LIMIT = 32
 _INERT_DEFAULT_NODE_LIMIT: Final = 128
+_LOADING_NODES: Final = (
+    ast.Name,
+    ast.Attribute,
+    ast.Subscript,
+    ast.Constant,
+    ast.Tuple,
+    ast.List,
+    ast.Starred,
+    ast.BinOp,
+    ast.UnaryOp,
+    ast.expr_context,
+    ast.operator,
+    ast.unaryop,
+)
 _MAX_FIX_PASSES: Final = 256
 _TRIPLE_QUOTE_LENGTH: Final = 3
 _REPEATED_TEST: Final = re.compile(r"\b(?:autouse|pytestmark|pytest_generate_tests)\b")
@@ -138,6 +152,7 @@ class _Source:
             else {}
         )
         self.comment_lines = sorted(self.comments)
+        self.moved_comments = False
         self.export_locations = frozenset(
             (diagnostic.line, diagnostic.col) for diagnostic in diagnostics if diagnostic.code == "SARJ098"
         )
@@ -1465,8 +1480,8 @@ def _inert_definition(node: ast.FunctionDef | ast.AsyncFunctionDef, *, postponed
     if node.decorator_list or node.type_params:
         return False
     return not (
-        any(not _inert_default(value) for value in args.defaults)
-        or any(value is not None and not _inert_default(value) for value in args.kw_defaults)
+        any(not _movable_default(value) for value in args.defaults)
+        or any(value is not None and not _movable_default(value) for value in args.kw_defaults)
         or (
             not postponed_annotations
             and (
@@ -1479,6 +1494,10 @@ def _inert_definition(node: ast.FunctionDef | ast.AsyncFunctionDef, *, postponed
             )
         )
     )
+
+
+def _movable_default(value: ast.expr) -> bool:
+    return dotted_name(value) is not None or _inert_default(value)
 
 
 def _inert_default(value: ast.expr) -> bool:
@@ -1517,11 +1536,10 @@ def _inert_default(value: ast.expr) -> bool:
 
 
 def _inert_annotation(annotation: ast.expr | None) -> bool:
-    return annotation is None or (
-        isinstance(annotation, ast.Constant) and (annotation.value is None or isinstance(annotation.value, str))
-    )
+    return annotation is None or all(isinstance(node, _LOADING_NODES) for node in ast.walk(annotation))
 
 
+_STEPDOWN_POSITION = re.compile(r"\b(?:above|below|preceding|previous|following)\b", re.IGNORECASE)
 _STEPDOWN_DIRECTIVE = re.compile(
     r"\b(?:noqa|pragma|pyright|mypy|pylint|flake8|nosec|nosemgrep|typechecker|coverage|isort|ruff|black|yapf|autopep8|"
     r"fmt|lint|coding|region|endregion|type-ignore|type-check|shellcheck)\b|^[-!@]|^[\w-]+\s*[:=]",
@@ -1534,24 +1552,66 @@ def _stepdown_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
     if tree is None:
         return []
     postponed_annotations = _postponed_module_annotations(tree) or bool(source.context.nodes(ast.TemplateStr))
-    for index, helper in enumerate(tree.body):
-        if (
-            not isinstance(helper, ast.FunctionDef | ast.AsyncFunctionDef)
-            or not _at(helper, diagnostic)
-            or not _inert_definition(helper, postponed_annotations=postponed_annotations)
-        ):
-            continue
-        caller = _inert_stepdown_caller(helper, tree.body[index + 1 :], postponed_annotations=postponed_annotations)
-        if caller is None or (span := source.full_statement(helper)) is None:
-            continue
-        edits = _stepdown_move(source, helper, caller, span)
-        comments = _stepdown_comments(helper, caller, source)
-        if not comments or (
-            _stepdown_stationary_move(source, helper, tree.body[index + 1 : tree.body.index(caller) + 1], comments)
-            and source.rewrite_checks.preserves_checks(edits, diagnostic.code)
-        ):
-            return edits
+    for scope in (tree, *source.context.nodes(ast.ClassDef)):
+        for index, helper in enumerate(scope.body):
+            if isinstance(helper, ast.FunctionDef | ast.AsyncFunctionDef) and _at(helper, diagnostic):
+                return _stepdown_edits(
+                    source, scope, index, helper, code=diagnostic.code, postponed_annotations=postponed_annotations
+                )
     return []
+
+
+def _stepdown_edits(
+    source: _Source,
+    scope: ast.Module | ast.ClassDef,
+    index: int,
+    helper: ast.FunctionDef | ast.AsyncFunctionDef,
+    *,
+    code: str,
+    postponed_annotations: bool,
+) -> list[TextEdit]:
+    in_class = isinstance(scope, ast.ClassDef)
+    later = scope.body[index + 1 :]
+    if not _inert_definition(helper, postponed_annotations=postponed_annotations):
+        return []
+    caller = _inert_stepdown_caller(helper, later, postponed_annotations=postponed_annotations, in_class=in_class)
+    if caller is None or (span := source.full_statement(helper)) is None:
+        return []
+    edits = (
+        _stepdown_method_move(source, helper, caller, span)
+        if in_class
+        else _stepdown_move(source, helper, caller, span)
+    )
+    comments = _stepdown_comments(helper, caller, source)
+    if not edits or not comments:
+        return edits
+    if (
+        source.moved_comments
+        or not _stepdown_stationary_move(source, helper, later[: later.index(caller) + 1], comments, in_class=in_class)
+        or not source.rewrite_checks.preserves_checks(edits, code)
+    ):
+        return []
+    source.moved_comments = True
+    return edits
+
+
+def _stepdown_method_move(
+    source: _Source,
+    helper: ast.FunctionDef | ast.AsyncFunctionDef,
+    caller: ast.FunctionDef | ast.AsyncFunctionDef,
+    span: _Span,
+) -> list[TextEdit]:
+    if source.rewrite_checks.observes_namespace or source.full_statement(caller) is None:
+        return []
+    newline = "\r\n" if source.lines[helper.lineno - 1].endswith("\r\n") else "\n"
+    caller_end = _last_line(caller)
+    after_caller = source.starts[caller_end]
+    caller_ending = "" if source.lines[caller_end - 1].endswith("\n") else newline
+    moved = source.text[span.start : span.end]
+    return [
+        TextEdit(span.start, source.starts[_stepdown_blank_end(source.lines, _last_line(helper))], ""),
+        TextEdit(after_caller, after_caller, caller_ending + newline + moved),
+    ]
 
 
 def _stepdown_move(
@@ -1604,12 +1664,17 @@ def _postponed_module_annotations(tree: ast.Module) -> bool:
 
 
 def _inert_stepdown_caller(
-    helper: ast.FunctionDef | ast.AsyncFunctionDef, later: Sequence[ast.stmt], *, postponed_annotations: bool
+    helper: ast.FunctionDef | ast.AsyncFunctionDef,
+    later: Sequence[ast.stmt],
+    *,
+    postponed_annotations: bool,
+    in_class: bool,
 ) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
     callers = [
         node
         for node in later
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and _calls_function(node, helper.name)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and (_reads_attribute(node, helper.name) if in_class else _calls_function(node, helper.name))
     ]
     if len(callers) != 1 or not _inert_definition(callers[0], postponed_annotations=postponed_annotations):
         return None
@@ -1628,6 +1693,10 @@ def _calls_function(node: ast.AST, name: str) -> bool:
         isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == name
         for call in ast.walk(node)
     )
+
+
+def _reads_attribute(node: ast.AST, name: str) -> bool:
+    return any(isinstance(read, ast.Attribute) and read.attr == name for read in ast.walk(node))
 
 
 def _stepdown_comments(
@@ -1649,16 +1718,22 @@ def _stepdown_stationary_move(
     helper: ast.FunctionDef | ast.AsyncFunctionDef,
     stationary: Sequence[ast.stmt],
     comments: Sequence[tokenize.TokenInfo],
+    *,
+    in_class: bool,
 ) -> bool:
     definitions = [node for node in stationary if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)]
     if source.rewrite_checks.observes_namespace or not all(
-        _stationary_suite_comment(comment, definitions, source) for comment in comments
+        _stationary_suite_comment(comment, definitions, source)
+        or (_suite_comment_moves(comment) and _stationary_suite_comment(comment, [helper], source))
+        for comment in comments
     ):
         return False
     crossed_names = {node.name for node in definitions}
-    return not any(isinstance(node, ast.Name) and node.id in crossed_names for node in ast.walk(helper)) and not any(
-        _stationary_depends_on_helper(node, helper.name) for node in definitions
-    )
+    return not any(
+        (isinstance(node, ast.Name) and node.id in crossed_names)
+        or (in_class and isinstance(node, ast.Attribute) and node.attr in crossed_names)
+        for node in ast.walk(helper)
+    ) and not any(_stationary_depends_on_helper(node, helper.name) for node in definitions)
 
 
 def _stationary_suite_comment(
@@ -1680,6 +1755,10 @@ def _stationary_suite_comment(
             return first.lineno > definition.lineno
         return _stepdown_leading_suite_comment(line, first.lineno, source)
     return False
+
+
+def _suite_comment_moves(comment: tokenize.TokenInfo) -> bool:
+    return _STEPDOWN_POSITION.search(comment.string) is None
 
 
 def _stepdown_leading_suite_comment(line: int, first_statement: int, source: _Source) -> bool:

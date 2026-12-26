@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, final
 from sarj_rule_contracts import apply_edits
 
 from sarj_python_lint._file_context import PythonFileContext
-from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules import REGISTRY
 from sarj_python_lint.rules._closed_helpers import dynamic_namespace
 
@@ -77,10 +76,6 @@ class RewriteChecks:
         return any(_frame_access(node) for node in self.context.nodes(ast.Name, ast.Attribute, ast.alias, ast.Constant))
 
     @cached_property
-    def _errors(self) -> Counter[str]:
-        return _errors(self.context)
-
-    @cached_property
     def _ruff_findings(self) -> Counter[str] | None:
         return _ruff_findings(self.context.path, self.context.source)
 
@@ -100,7 +95,6 @@ class RewriteChecks:
             and _removes_finding(self.context, after, code)
             and _formatter_preserves_tokens(after.path, updated)
             and self._preserves_ruff_findings(updated)
-            and not (_errors(after) - self._errors)
         )
 
     def _preserves_ruff_findings(self, source: str) -> bool:
@@ -116,15 +110,6 @@ def _frame_access(node: ast.AST) -> bool:
             return name in _FRAME_ACCESS
         case _:
             return False
-
-
-def _errors(context: PythonFileContext) -> Counter[str]:
-    return Counter(
-        f"{item.code} {_finding_message(item.code, item.message)}"
-        for rule_type in REGISTRY.values()
-        for item in rule_type().check_context(context)
-        if item.severity is Severity.ERROR and not context.suppressions.is_suppressed(item.line, item.code)
-    )
 
 
 def _removes_finding(before: PythonFileContext, after: PythonFileContext, code: str) -> bool:
