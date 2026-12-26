@@ -1,6 +1,7 @@
 from dataclasses import dataclass, replace
 from pathlib import PurePosixPath
 import re
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.interpreter_argv import UnprovableCommandError, classify_interpreter, unwrap_command
@@ -23,16 +24,26 @@ if TYPE_CHECKING:
     from pydantic import JsonValue
 
 
-_DOWNLOADERS: Final = frozenset({"curl", "wget"})
 _SHELLS: Final = frozenset({"sh", "bash", "dash", "zsh"})
 _INTERPRETERS: Final = _SHELLS | {"python", "python3", "perl", "node"}
 _LOADERS: Final = _SHELLS | {"source", ".", "eval"}
-_CURL_SENDS_OR_ASKS: Final[re.Pattern[str]] = re.compile(
-    r"-[fgiksSLvN#]*(?:I[A-Za-z#]*|T.*|X(?:DELETE|HEAD|PATCH|POST|PUT))"
-)
-_SENDS_OR_ASKS: Final[re.Pattern[str]] = re.compile(
-    r"--head|--spider|--data-binary|--(?:upload|post)-file(?:=.*)?|(?:--(?:request|method)=)?(?:DELETE|HEAD|PATCH|POST|PUT)"
-    r"|(?:-[A-Za-z]*[oO]|--output(?:-document)?=)?/dev/null"
+_METHODS: Final = "(?:DELETE|HEAD|PATCH|POST|PUT)"
+_SENDS_OR_ASKS: Final[Mapping[str, re.Pattern[str]]] = MappingProxyType(
+    {
+        "curl": re.compile(
+            r"(?:^| )(?:(?:-[fiksSLvO]*I[A-Za-z]*|--head|--request[ =]"
+            + _METHODS
+            + r"|-[fiksSLv]*X ?"
+            + _METHODS
+            + ")(?: |$)"
+            r"|-[fiksSLv]*T|--upload-file|--data-binary|(?:-[A-Za-z]*o ?|--output[ =])/dev/null(?: |$))"
+        ),
+        "wget": re.compile(
+            r"(?:^| )(?:--spider|--post-file|--method[ =]"
+            + _METHODS
+            + r"|(?:-[A-Za-z]*O ?|--output-document[ =])/dev/null)(?:[ =]|$)"
+        ),
+    }
 )
 _VERIFIED: Final[re.Pattern[str]] = re.compile(
     r"^(?!\s*#).*(?:\bsha(?:1|224|256|384|512)sum\b|\bshasum\b|\bb2sum\b|\bopenssl\s+(?:dgst|sha\d+)\b|\bgpgv\b|\s--verify\b"
@@ -46,7 +57,7 @@ _PROGRAM_URL: Final[re.Pattern[str]] = re.compile(
 _REMOTE_URL: Final[re.Pattern[str]] = re.compile(r"https?://(?!localhost|127\.|\[)[\w.-]+(?::\d+)?/")
 _HEREDOC_SCRIPT: Final[re.Pattern[str]] = re.compile(r"\s*#!\s*\S*/(?:env\s+)?(?:ba|da)?sh\b")
 _SHELL_OPTION: Final[re.Pattern[str]] = re.compile(r"-[a-z]+")
-_TAR_LIST: Final[re.Pattern[str]] = re.compile(r"--list|-[vzjJfaO]*t[vzjJfaO]*")
+_TAR_LIST: Final[re.Pattern[str]] = re.compile(r"--list|-[vzjJfP]*t[vzjJfP]*")
 _EXAMPLE_PATH = "install-tool.sh"
 _EXAMPLE = """#!/usr/bin/env bash
 set -euo pipefail
@@ -93,6 +104,7 @@ class RequireDownloadChecksum(Rule):
         ),
         limitations=(
             "Reports a curl or wget call with a literal host that is piped into a shell, an interpreter or tar, or whose URL ends in a script, archive or package suffix or is a release download.",
+            "A saved response to a HEAD request or an upload is not a download, but a piped one always counts, whatever the request. curl's -d and -F are not read.",
             "For a saved file, any checksum or signature command in the file counts as the check, so one checked download hides an unchecked one beside it. A download that goes straight into a program can't be checked first and is always reported.",
             "The rule can't tell a program from data: an archive or a release file that holds only data is reported too.",
             "A URL held in a variable is not followed, and a check in another file is not seen. A program whose URL has no known suffix and is no release download is not recognised when it is saved.",
@@ -125,7 +137,7 @@ class RequireDownloadChecksum(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Finding]:
-        if not any(name in source for name in _DOWNLOADERS):
+        if not any(name in source for name in _SENDS_OR_ASKS):
             return []
         checked = _VERIFIED.search(source) is not None
         return [
@@ -158,7 +170,7 @@ def _lines(path: Path, source: str) -> Iterator[_Download]:
 
 
 def _script_lines(source: str) -> Iterator[_Download]:
-    if not any(name in source for name in _DOWNLOADERS):
+    if not any(name in source for name in _SENDS_OR_ASKS):
         return
     try:
         nodes = list(shell_nodes(dict(parse_shell(source))))
@@ -188,22 +200,17 @@ def _downloads(node: Mapping[str, JsonValue], url: re.Pattern[str]) -> Iterator[
         match call:
             case {"Type": "CallExpr", "Args": list() as arguments, "Pos": {"Line": int(line)}}:
                 words = _words(arguments)
+                piped = url is _REMOTE_URL
+                program = PurePosixPath(words[0]).name if words else ""
+                sends_or_asks = _SENDS_OR_ASKS.get(program)
                 if (
-                    words
-                    and PurePosixPath(words[0]).name in _DOWNLOADERS
-                    and not _sends_or_asks(PurePosixPath(words[0]).name, words[1:])
+                    sends_or_asks is not None
+                    and (piped or sends_or_asks.search(" ".join(words[1:])) is None)
                     and any(map(url.match, words[1:]))
                 ):
-                    yield _Download(line, piped=url is _REMOTE_URL)
+                    yield _Download(line, piped=piped)
             case _:
                 continue
-
-
-def _sends_or_asks(program: str, arguments: Sequence[str]) -> bool:
-    return any(
-        _SENDS_OR_ASKS.fullmatch(word) or (program == "curl" and _CURL_SENDS_OR_ASKS.fullmatch(word))
-        for word in arguments
-    )
 
 
 def _loaded(arguments: Sequence[JsonValue]) -> Iterator[_Download]:
