@@ -44373,7 +44373,7 @@
       "optionsSchemaSource": null
     },
     "sql:new-table-inline-constraints": {
-      "sourceSha256": "601075a265cc41e6094039233f72b1656729c718beb69c33ce07385505cefbe1",
+      "sourceSha256": "46547a02a2cdb83e607340b692105abc95880ba914ad1bcb3f2e95c2944d163f",
       "examples": [
         {
           "expectedCount": 0,

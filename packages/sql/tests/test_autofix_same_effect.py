@@ -99,6 +99,7 @@ def test_a_banner_that_states_a_reason_is_kept(subtests: pytest.Subtests) -> Non
         ("-- ==== 実行しないでください ====\n", "-- ==== 実行しないでください ====\n"),
         ("-- ---- Down Migration ----\n", "-- ---- Down Migration ----\n"),
         ("-- ==== Irreversible ====\n", "-- ==== Irreversible ====\n"),
+        ("-- ==== Unused indexes ====\n", "-- ==== Unused indexes ====\n"),
         ("-- ==== Requires superuser ====\n", "-- ==== Requires superuser ====\n"),
         ("-- ==== Audit log tables ====\n", "\n"),
         ("-- ==========\n", "\n"),
@@ -120,25 +121,29 @@ def test_prose_that_starts_like_sql_is_kept(subtests: pytest.Subtests) -> None:
             assert _fix(source, _CRUFT) == source
 
 
-def test_an_unnamed_constraint_does_not_meet_a_foreign_key_with_its_default_name(subtests: pytest.Subtests) -> None:
-    for name, added in [
-        ("seat_a_key", "UNIQUE (a)"),
-        ("seat_a_not_null", "PRIMARY KEY (a)"),
-        ("seat_a_check", "CHECK (a > 0)"),
+def test_an_unnamed_constraint_does_not_meet_another_kind_with_its_default_name(subtests: pytest.Subtests) -> None:
+    for named, added in [
+        ("seat_a_key FOREIGN KEY (b) REFERENCES row (id)", "UNIQUE (a)"),
+        ("seat_a_not_null FOREIGN KEY (b) REFERENCES row (id)", "PRIMARY KEY (a)"),
+        ("seat_a_check FOREIGN KEY (b) REFERENCES row (id)", "CHECK (a > 0)"),
+        ("seat_pkey UNIQUE (b)", "PRIMARY KEY (a)"),
     ]:
-        with subtests.test(name=name):
-            source = (
-                f"CREATE TABLE seat (a INT, b INT, CONSTRAINT {name} FOREIGN KEY (b) REFERENCES row (id));\n"
-                f"ALTER TABLE seat ADD {added};\n"
-            )
+        with subtests.test(named=named):
+            source = f"CREATE TABLE seat (a INT, b INT, CONSTRAINT {named});\nALTER TABLE seat ADD {added};\n"
 
             assert _fix(source, _KEYS) == source
 
 
-def test_an_unnamed_constraint_moves_beside_a_named_primary_key(subtests: pytest.Subtests) -> None:
-    columns = "a INT, b INT, CONSTRAINT seat_pkey PRIMARY KEY (a)"
-    for added in ["UNIQUE (b)", "CHECK (b > 0)", "FOREIGN KEY (b) REFERENCES row (id)"]:
-        with subtests.test(added=added):
+def test_an_unnamed_constraint_moves_beside_a_named_constraint(subtests: pytest.Subtests) -> None:
+    for named, added in [
+        ("seat_pkey PRIMARY KEY (a)", "UNIQUE (b)"),
+        ("seat_pkey PRIMARY KEY (a)", "CHECK (b > 0)"),
+        ("seat_pkey PRIMARY KEY (a)", "FOREIGN KEY (b) REFERENCES row (id)"),
+        ("seat_b_fkey FOREIGN KEY (b) REFERENCES row (id)", "PRIMARY KEY (a)"),
+        ("seat_b_fkey FOREIGN KEY (b) REFERENCES row (id)", "CHECK (a > 0)"),
+    ]:
+        columns = f"a INT, b INT, CONSTRAINT {named}"
+        with subtests.test(named=named, added=added):
             source = f"CREATE TABLE seat ({columns});\nALTER TABLE seat ADD {added};\n"
 
             assert _fix(source, _KEYS) == f"CREATE TABLE seat ({columns},\n    {added});\n"

@@ -4,6 +4,7 @@ from bisect import bisect_right
 from collections import Counter
 from dataclasses import dataclass
 import re
+from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple, final, override
 
 from sarj_rule_contracts import TextEdit, apply_edits
@@ -60,7 +61,14 @@ if TYPE_CHECKING:
 _NON_NEWLINE = re.compile(r"[^\r\n]")
 _NON_PRODUCTION = frozenset({"test", "tests", "testing", "__tests__", "fixtures", "vendor", "node_modules"})
 _MAX_RELATION_PARTS = 2
-_DEFAULT_KEY_NAME = re.compile(r"_(?:p?key|check|not_null|fkey|excl)[0-9]*\"?$", re.IGNORECASE)
+_DEFAULT_NAMES = MappingProxyType(
+    {
+        "PRIMARY": re.compile(r"_(?:pkey|not_null)[0-9]*\"?$", re.IGNORECASE),
+        "UNIQUE": re.compile(r"_key[0-9]*\"?$", re.IGNORECASE),
+        "CHECK": re.compile(r"_check[0-9]*\"?$", re.IGNORECASE),
+        "FOREIGN": re.compile(r"_fkey[0-9]*\"?$", re.IGNORECASE),
+    }
+)
 
 
 class _StatementSpan(NamedTuple):
@@ -170,7 +178,7 @@ class NewTableInlineConstraints(Rule):
             "Foreign keys remain separate when their referenced table or matching unique key is declared after the child definition in the same section; cyclic table dependencies are not reordered. Unknown key expressions retain conservative ordering checks.",
             "Only plain unique indexes over original columns without guards, ordering, expressions, predicates, concurrency, or physical options are candidates for an inline UNIQUE constraint. Later named index attachment, alteration, or removal preserves the standalone index contract, including Down sections. No automatic rewrite changes catalog objects or migration behavior.",
             "Relation matching preserves explicit schemas and quoted identifier case; search_path, catalog-qualified foreign-key targets, and unsupported unquoted identifier spellings are not inferred.",
-            "Safe autofix only inlines single-action ALTER TABLE ... ADD constraints immediately following a non-empty CREATE TABLE in the same migration section without ONLY, IF EXISTS, descendant modifiers, or comments overlapping the rewritten boundary. A key over columns that already have a PRIMARY KEY or UNIQUE constraint stays separate, because CREATE TABLE can merge the two. So does an unnamed key when the table names a constraint in the style of a default key name. Standalone CREATE UNIQUE INDEX statements, multi-action or non-adjacent ALTER TABLE statements, and constructs unparseable after inlining require a manual fix.",
+            "Safe autofix only inlines single-action ALTER TABLE ... ADD constraints immediately following a non-empty CREATE TABLE in the same migration section without ONLY, IF EXISTS, descendant modifiers, or comments overlapping the rewritten boundary. A key over columns that already have a PRIMARY KEY or UNIQUE constraint stays separate, because CREATE TABLE can merge the two. So does an unnamed constraint when the table gives its default name to a constraint of another kind. Standalone CREATE UNIQUE INDEX statements, multi-action or non-adjacent ALTER TABLE statements, and constructs unparseable after inlining require a manual fix.",
         ),
         examples={
             "separate-new-table-primary-key": RuleExample(
@@ -415,7 +423,7 @@ def _adjacent_inline_edits(
         not _has_clean_boundary(context, created, alter_span.end, header_start, header_end)
         or has_tool_directive(context.source, created.end, header_start)
         or _repeats_declared_key(created.statement.tokens, alter_stmt.tokens)
-        or _default_key_name_may_clash(created.statement.tokens, alter_stmt.tokens)
+        or _default_name_may_clash(created.statement.tokens, alter_stmt.tokens)
     ):
         return None
     edits = _build_inline_edits(context.source, created, alter_span.end, header_start, header_end)
@@ -549,14 +557,18 @@ def _repeats_declared_key(create_tokens: Sequence[Token], alter_tokens: Sequence
     return segments is None or any(_declared_key_columns(segment) == added for segment in segments)
 
 
-def _default_key_name_may_clash(create_tokens: Sequence[Token], alter_tokens: Sequence[Token]) -> bool:
+def _default_name_may_clash(create_tokens: Sequence[Token], alter_tokens: Sequence[Token]) -> bool:
     altered = table_actions(alter_tokens)
-    if altered is None or consume(altered[1][0], 1, "CONSTRAINT"):
+    if altered is None:
         return False
+    kind = next((kind for kind in _DEFAULT_NAMES if consume(altered[1][0], 1, kind)), None)
+    if kind is None:
+        return False
+    same_kind = (kind, "REFERENCES") if kind == "FOREIGN" else (kind,)
     return any(
         consume(create_tokens, index, "CONSTRAINT")
-        and _DEFAULT_KEY_NAME.search(name.text) is not None
-        and any(consume(create_tokens, index + 2, word) for word in ("FOREIGN", "REFERENCES"))
+        and _DEFAULT_NAMES[kind].search(name.text) is not None
+        and not any(consume(create_tokens, index + 2, word) for word in same_kind)
         for index, name in enumerate(create_tokens[1:])
     )
 

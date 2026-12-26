@@ -426,7 +426,7 @@ _CONFIG_RESTATEMENT_RE = re.compile(r"^(?P<key>.+?)\s+(?:is|equals)\s+(?P<value>
 _YAML_SCALAR_ENTRY_RE = re.compile(r"^\s*(?:-\s+)?(?P<key>[A-Za-z_][\w.-]*)\s*:\s*(?P<value>[^\s].*?)\s*$")
 _TOML_SCALAR_ENTRY_RE = re.compile(r"^\s*(?P<key>[A-Za-z_][\w.-]*)\s*=\s*(?P<value>[^\s].*?)\s*$")
 _YAML_CONSTANTS: Final = frozenset({"true", "false", "yes", "no", "on", "off", "null"})
-_PLAIN_NUMBER_RE = re.compile(r"[-+]?\d[\d_]*(?:\.\d+)?[A-Za-z%]*")
+_PLAIN_NUMBER_RE = re.compile(r"[-+]?\.?\d[\w.]*%?|null|~|\$\{\w+\}")
 _TAGGED_NAME_RE = re.compile(r"[\w./-]+:[\w.-]+")
 _CONFIG_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]*|\d+(?:\.\d+)?")
 _QUOTED_SCALAR_MIN_LENGTH: Final = 2

@@ -121,8 +121,8 @@ def test_disabled_sql_narration_is_fixable_when_selected() -> None:
 @pytest.mark.parametrize(
     "source",
     [
-        "-- ==== Old ====\n-- ==== Unused ====\nSELECT 1;\n",
-        "-- ==== Old ====\n-- DROP TABLE old;\nSELECT 1;\n",
+        "-- ==== Data ====\n-- ==== Setup ====\nSELECT 1;\n",
+        "-- ==== Data ====\n-- DROP TABLE old;\nSELECT 1;\n",
     ],
 )
 def test_banner_and_disabled_code_groups_converge_in_one_application(source: str) -> None:

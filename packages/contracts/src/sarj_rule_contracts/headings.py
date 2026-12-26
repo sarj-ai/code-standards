@@ -26,8 +26,8 @@ _STRUCTURE_WORDS = frozenset(
         "iam",
         "indexes",
     }
-    | {"indices", "locals", "network", "networking", "of", "old", "outputs", "policies", "providers", "resources"}
-    | {"schema", "section", "seed", "setup", "storage", "tables", "the", "triggers", "types", "unused", "variables"}
+    | {"indices", "locals", "network", "networking", "of", "outputs", "policies", "providers", "resources"}
+    | {"schema", "section", "seed", "setup", "storage", "tables", "the", "triggers", "types", "variables"}
     | {"views"}
 )
 
