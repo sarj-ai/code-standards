@@ -173,7 +173,7 @@ _CONFIGURATION_FAILURES: Final = ("Failed to parse oxlint configuration file.", 
 _MISSING_TSGOLINT: Final = "Failed to find tsgolint executable"
 _TYPE_CHECKER_FAILURE_RE: Final = re.compile(r"Error running (?:tsgolint|type-aware linter): .*")
 _KILLED_BELOW_NODE_RE: Final = re.compile(r"^ +signal: 'SIGKILL',$", re.MULTILINE)
-_KILLED: Final = "killed"
+KILLED: Final = "killed"
 _TYPE_SERVER_LOST: Final = "type-server-lost"
 _PLUGIN_CRASH: Final = "Error running JS plugin."
 _STALE_SUPPRESSIONS: Final = "There are suppressions that do not occur anymore."
@@ -605,7 +605,7 @@ def coverage_issue(output: ProcessOutput, *, root: Path, cwd: Path, selected: fr
 
 
 def lost_a_process(report: ToolReport) -> bool:
-    return any(issue.kind in {_KILLED, _TYPE_SERVER_LOST} for issue in report.issues)
+    return any(issue.kind in {KILLED, _TYPE_SERVER_LOST} for issue in report.issues)
 
 
 def read_oxlint(output: ProcessOutput, *, root: Path, cwd: Path, selected: bool) -> OxlintResult:
@@ -614,7 +614,7 @@ def read_oxlint(output: ProcessOutput, *, root: Path, cwd: Path, selected: bool)
             f"{process} was killed by SIGKILL before it finished, so these files were not judged; "
             "often the machine ran out of memory"
         )
-        return OxlintResult((), (ExecutionIssue("oxlint", _KILLED, message, output.returncode),))
+        return OxlintResult((), (ExecutionIssue("oxlint", KILLED, message, output.returncode),))
     if output.returncode not in {0, 1}:
         message = _redact(output.stderr.strip() or output.stdout.strip() or f"oxlint exited {output.returncode}", root)
         return OxlintResult((), (ExecutionIssue("oxlint", "tool-failure", message, output.returncode),))
