@@ -138,7 +138,7 @@ class ResultCache:
         return cls(Path(value), writable)
 
 
-class UnknownInputsError(ValueError):
+class UnknownInputsError(ValueError):  # sarj-noqa: SARJ542 -- Abort reuse when cache inputs cannot be proven.
     pass
 
 

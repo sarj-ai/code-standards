@@ -126,7 +126,7 @@ def reused_or_run(
             return None
         try:
             return encode_result(CachedResult((report,))) if snapshot() == before[0] else None
-        except UnknownInputsError:
+        except ValueError:
             return None
 
     def watched_run() -> ToolReport:
