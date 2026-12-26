@@ -144,13 +144,7 @@ function isFiniteStringLiteralUnionNode(
 }
 
 function groupByOwner(slots: readonly LifecycleSlot[]): readonly (readonly LifecycleSlot[])[] {
-  const byOwner = new Map<Owner, LifecycleSlot[]>();
-  for (const slot of slots) {
-    const group = byOwner.get(slot.owner) ?? [];
-    group.push(slot);
-    byOwner.set(slot.owner, group);
-  }
-  return [...byOwner.values()];
+  return [...Map.groupBy(slots, ({ owner }) => owner).values()];
 }
 
 function lifecycleSlot(

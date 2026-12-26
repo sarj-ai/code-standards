@@ -81,6 +81,7 @@ export default {
         "@sarj/prefer-shadcn-primitives": "off",
       },
     },
+    { files: ["**/*.test.ts"], rules: { "@sarj/no-independent-await-in-loop": "off" } },
     { files: ["src/components/CodeBlock.astro"], rules: { "no-restricted-imports": "off" } },
     { files: ["src/lib/source-revision.ts"], rules: { "@sarj/no-raw-env": "off" } },
     ...Object.entries(CLIENT_SCRIPT_RULES_ESLINT_NEVER_RAN).map(([file, rules]) => ({

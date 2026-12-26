@@ -86,7 +86,11 @@ async function verify() {
         response(`third-party-linters/${provider}/${nonce}`),
         response(`third-party-linters/${provider}/rules.json${nonce}`),
       ]);
-      return { indexResponse, provider, providerResponse };
+      const [providerPage, indexText] = await Promise.all([
+        providerResponse.text(),
+        indexResponse.text(),
+      ]);
+      return { indexResponse, indexText, provider, providerPage, providerResponse };
     }),
   );
   assert.equal(
@@ -124,7 +128,7 @@ async function verify() {
     ruffIndexResponse.headers.get("content-type") ?? "",
     /^application\/json\b/u,
   );
-  for (const { indexResponse, provider, providerResponse } of mobileProviders) {
+  for (const { indexResponse, indexText, provider, providerPage, providerResponse } of mobileProviders) {
     assert.ok(
       providerResponse.ok,
       `${provider} provider page returned ${String(providerResponse.status)}`,
@@ -133,9 +137,9 @@ async function verify() {
       indexResponse.ok,
       `${provider} rules index returned ${String(indexResponse.status)}`,
     );
-    assert.match(await providerResponse.text(), /Third party Rules/u);
+    assert.match(providerPage, /Third party Rules/u);
     const index = record(
-      (await indexResponse.json()) as unknown,
+      JSON.parse(indexText) as unknown,
       "provider index",
     );
     const entries = array(index["entries"], "provider entries");

@@ -60,7 +60,7 @@ function assertNoCrashes(diagnostics: readonly Diagnostic[]): void {
   );
 }
 try {
-  for (const kind of ["original", "bundled"]) {
+  await Promise.all(["original", "bundled"].map(async (kind) => {
     const implementation =
       kind === "original"
         ? `import {createRequire} from "node:module"; const rule=createRequire(import.meta.url)(${JSON.stringify(join(source, "node_modules/@next/eslint-plugin-next/dist/rules", `${ruleId}.js`))}).default; export default {rules:{${JSON.stringify(ruleId)}:rule}};`
@@ -75,7 +75,7 @@ try {
         rules: { [`next-js/${ruleId}`]: "error" },
       }),
     );
-  }
+  }));
   const cycle = join(root, "cycle.ts");
   await writeFile(
     cycle,

@@ -27,6 +27,7 @@ import namedChildSchemaType from "./rules/named-child-schema-type.js";
 import noAdjacentBooleanParameters from "./rules/no-adjacent-boolean-parameters.js";
 import noAmbientLocaleFormat from "./rules/no-ambient-locale-format.js";
 import noArbitraryTailwindValues from "./rules/no-arbitrary-tailwind-values.js";
+import noAsyncReduce from "./rules/no-async-reduce.js";
 import noBareReturnFromTestCatch from "./rules/no-bare-return-from-test-catch.js";
 import noBarrelIconImport from "./rules/no-barrel-icon-import.js";
 import noBespokeApiCaseConversion from "./rules/no-bespoke-api-case-conversion.js";
@@ -84,6 +85,7 @@ import noHardcodedModelRenderCondition from "./rules/no-hardcoded-model-render-c
 import noImperativeEnumSubsetRejection from "./rules/no-imperative-enum-subset-rejection.js";
 import noImpossibleZodLiteralBounds from "./rules/no-impossible-zod-literal-bounds.js";
 import noInOperatorOnBuiltInCollections from "./rules/no-in-operator-on-built-in-collections.js";
+import noIndependentAwaitInLoop from "./rules/no-independent-await-in-loop.js";
 import noInlineZodRefinement from "./rules/no-inline-zod-refinement.js";
 import noInsecureRandomId from "./rules/no-insecure-random-id.js";
 import noInvalidTypedMutation from "./rules/no-invalid-typed-mutation.js";
@@ -345,6 +347,7 @@ const RULES = {
   "no-adjacent-boolean-parameters": noAdjacentBooleanParameters,
   "no-ambient-locale-format": noAmbientLocaleFormat,
   "no-arbitrary-tailwind-values": noArbitraryTailwindValues,
+  "no-async-reduce": noAsyncReduce,
   "no-bare-return-from-test-catch": noBareReturnFromTestCatch,
   "no-barrel-icon-import": noBarrelIconImport,
   "no-bespoke-api-case-conversion": noBespokeApiCaseConversion,
@@ -402,6 +405,7 @@ const RULES = {
   "no-imperative-enum-subset-rejection": noImperativeEnumSubsetRejection,
   "no-impossible-zod-literal-bounds": noImpossibleZodLiteralBounds,
   "no-in-operator-on-built-in-collections": noInOperatorOnBuiltInCollections,
+  "no-independent-await-in-loop": noIndependentAwaitInLoop,
   "no-inline-zod-refinement": noInlineZodRefinement,
   "no-insecure-random-id": noInsecureRandomId,
   "no-invalid-typed-mutation": noInvalidTypedMutation,

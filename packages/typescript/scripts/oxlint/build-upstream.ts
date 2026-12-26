@@ -21,6 +21,7 @@ import { parseArgs } from "node:util";
 import { build, type Plugin } from "esbuild";
 import { z } from "zod";
 
+import { mapChunked } from "../../src/utils/map-chunked.ts";
 import { PACKAGE_DIR } from "./lib.ts";
 
 const SnapshotManifestSchema = z.object({
@@ -65,12 +66,12 @@ if (!values.refresh) {
   const sourceLock = await readFile(join(SNAPSHOTS, "sources.lock.json"));
   if (hash("sha256", sourceLock) !== manifest.sourceLockSha256)
     throw new Error("Upstream snapshot source lock integrity mismatch");
-  for (const [file, digest] of Object.entries(manifest.files)) {
+  await mapChunked(Object.entries(manifest.files), async ([file, digest]) => {
     const bytes = await readFile(join(SNAPSHOTS, file));
     if (hash("sha256", bytes) !== digest)
       throw new Error(`Upstream snapshot integrity mismatch: ${file}`);
     await copyFile(join(SNAPSHOTS, file), join(PACKAGE_DIR, "dist", file));
-  }
+  });
   process.exit(0);
 }
 await mkdir(SNAPSHOTS, { recursive: true });
@@ -200,18 +201,18 @@ export * as ESLintUtils from ${JSON.stringify(join(dirname(path), "eslint-utils/
 
 // The authored plugin bundles jsonc-parser; its other dependencies stay external.
 const bundledPackages = new Set<string>([join(PACKAGE_DIR, "node_modules/jsonc-parser")]);
-for (const [alias, name, subpath] of PLUGINS) {
+function rulesRoot(
+  alias: string,
+  { name, packageRoot, directRules }: { readonly name: string; readonly packageRoot: string; readonly directRules: boolean },
+): string {
+  if (alias === "next-js") return join(packageRoot, "dist");
+  return directRules && alias !== "unicorn-js" ? dirname(resolveSource(name)) : packageRoot;
+}
+const summaries = await mapChunked(PLUGINS, async ([alias, name, subpath]) => {
   // Refresh inputs are direct dependencies in the locked npm source fixture.
   const packageRoot = join(sourceRoot, "node_modules", name);
   const directRules = ["unicorn-js", "jsdoc-js", "react-js", "next-js"].includes(alias);
-  const root =
-    alias === "next-js"
-      ? join(packageRoot, "dist")
-      : alias === "unicorn-js"
-        ? packageRoot
-        : directRules
-          ? dirname(resolveSource(name))
-          : packageRoot;
+  const root = rulesRoot(alias, { name, packageRoot, directRules });
   // Next is an opt-in compatibility export, never part of the default profile.
   const rules = (
     alias === "next-js" ? ["next-js/no-location-assign-relative-destination"] : RULE_IDS
@@ -288,16 +289,17 @@ for (const [alias, name, subpath] of PLUGINS) {
   }
   if (inputs.some((input) => ENGINE.test(input)))
     throw new Error(`${alias} bundles the ESLint engine`);
-  for (const output of result.outputFiles) await writeFile(output.path, output.contents);
-  console.log(`${alias}: ${String(rules.length)} upstream rules, no ESLint engine`);
-}
+  await mapChunked(result.outputFiles, async (output) => writeFile(output.path, output.contents));
+  return `${alias}: ${String(rules.length)} upstream rules, no ESLint engine`;
+}, 4);
+for (const summary of summaries) console.log(summary);
 
 const notices: string[] = [
   "Bundled upstream components",
   "Generated from the exact build inputs and pinned npm lockfiles.",
   "These notices apply to the respective upstream components; Sarj-authored code retains its own license.",
 ];
-for (const packageRoot of [...bundledPackages].sort()) {
+const packageNotices = await mapChunked([...bundledPackages].sort(), async (packageRoot) => {
   const metadata = UpstreamMetadataSchema.parse(
     JSON.parse(await readFile(join(packageRoot, "package.json"), "utf8")),
   );
@@ -305,12 +307,7 @@ for (const packageRoot of [...bundledPackages].sort()) {
     .filter((entry) => entry.isFile() && /^(?:licen[sc]e|copying|notice)(?:[._-].*)?$/iu.test(entry.name))
     .map((entry) => entry.name)
     .sort();
-  let texts: string[] = [];
-  const batchSize = 8;
-  for (let index = 0; index < licenseFiles.length; index += batchSize) {
-    const batch = licenseFiles.slice(index, index + batchSize);
-    texts.push(...(await Promise.all(batch.map(async (file) => `${file}\n${await readFile(join(packageRoot, file), "utf8")}`))));
-  }
+  let texts = await mapChunked(licenseFiles, async (file) => `${file}\n${await readFile(join(packageRoot, file), "utf8")}`);
   if (texts.length === 0) {
     // https://github.com/vercel/next.js/blob/54b876b6b161b0ecda19562eb264bec637e60d6d/license.md
     // This npm release omits its license. Preserve the matching upstream tag's
@@ -319,18 +316,20 @@ for (const packageRoot of [...bundledPackages].sort()) {
       throw new Error(`Missing upstream license text: ${metadata.name}@${metadata.version}`);
     texts = [await readFile(join(SNAPSHOTS, "next-LICENSE.txt"), "utf8")];
   }
-  notices.push(
+  return [
     `\n=== ${metadata.name}@${metadata.version} (${metadata.license}) ===\n`,
     `Source package: https://www.npmjs.com/package/${metadata.name}/v/${metadata.version}\n`,
     ...texts,
-  );
-}
+  ];
+});
+notices.push(...packageNotices.flat());
 await writeFile(join(SNAPSHOTS, "THIRD_PARTY_NOTICES.txt"), `${notices.join("\n")}\n`);
 
 await copyFile(join(sourceRoot, "package-lock.json"), join(SNAPSHOTS, "sources.lock.json"));
-const files: Record<string, string> = {};
-for (const file of (await readdir(SNAPSHOTS)).filter((file) => /\.js$/u.test(file)).sort())
-  files[file] = hash("sha256", await readFile(join(SNAPSHOTS, file)));
+const snapshots = (await readdir(SNAPSHOTS)).filter((file) => /\.js$/u.test(file)).sort();
+const files: Record<string, string> = Object.fromEntries(
+  await mapChunked(snapshots, async (file) => [file, hash("sha256", await readFile(join(SNAPSHOTS, file)))] as const),
+);
 files["THIRD_PARTY_NOTICES.txt"] = hash(
   "sha256",
   await readFile(join(SNAPSHOTS, "THIRD_PARTY_NOTICES.txt")),

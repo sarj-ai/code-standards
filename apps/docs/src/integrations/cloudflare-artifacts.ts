@@ -66,22 +66,32 @@ async function verifyIndexableSitemap(dir: URL): Promise<void> {
     );
   }
 
-  for (const location of locations) {
-    const url = new URL(location);
-    if (url.origin !== SITE_ORIGIN || !url.pathname.startsWith(SITE_BASE_PATH)) {
-      throw new Error(`Cross-origin sitemap URL: ${location}`);
-    }
-    const relativePath = `${url.pathname.slice(SITE_BASE_PATH.length)}index.html`;
-    const document = await readFile(new URL(relativePath, dir), "utf8");
-    if (document.includes('name="robots" content="noindex')) {
-      throw new Error(`Sitemap URL is marked noindex: ${location}`);
-    }
-    if (!document.includes(`rel="canonical" href="${location}"`)) {
-      throw new Error(
-        `Sitemap URL is missing its self-canonical link: ${location}`,
-      );
+  const batchSize = 32;
+  for (let index = 0; index < locations.length; index += batchSize) {
+    const batch = locations.slice(index, index + batchSize);
+    const documents = await Promise.all(
+      batch.map(async (location) => [location, await readSitemapPage(location, dir)] as const),
+    );
+    for (const [location, document] of documents) {
+      if (document.includes('name="robots" content="noindex')) {
+        throw new Error(`Sitemap URL is marked noindex: ${location}`);
+      }
+      if (!document.includes(`rel="canonical" href="${location}"`)) {
+        throw new Error(
+          `Sitemap URL is missing its self-canonical link: ${location}`,
+        );
+      }
     }
   }
+}
+
+async function readSitemapPage(location: string, dir: URL): Promise<string> {
+  const url = new URL(location);
+  if (url.origin !== SITE_ORIGIN || !url.pathname.startsWith(SITE_BASE_PATH)) {
+    throw new Error(`Cross-origin sitemap URL: ${location}`);
+  }
+  const relativePath = `${url.pathname.slice(SITE_BASE_PATH.length)}index.html`;
+  return readFile(new URL(relativePath, dir), "utf8");
 }
 
 async function writeContentSecurityPolicyHeader(dir: URL, assetRoot: URL): Promise<void> {

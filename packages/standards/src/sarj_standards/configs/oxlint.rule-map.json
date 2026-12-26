@@ -5252,8 +5252,8 @@
     }
   },
   "no-await-in-loop": {
-    "kind": "native",
-    "oxlintId": "no-await-in-loop",
+    "kind": "replaced",
+    "oxlintId": "@sarj/no-independent-await-in-loop",
     "contexts": {
       "source-ts": "error",
       "source-tsx": "error",
@@ -5261,7 +5261,8 @@
       "source-jsx": "error",
       "config-ts": "error",
       "design-system-tsx": "error"
-    }
+    },
+    "reason": "The native rule also reports loops whose turns depend on each other, such as retries, paging and chunks, and pushed them into async reduce and recursion. The @sarj rule reports only loops over independent items."
   },
   "no-case-declarations": {
     "kind": "native",

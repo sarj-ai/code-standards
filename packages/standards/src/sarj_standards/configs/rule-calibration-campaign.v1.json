@@ -4628,6 +4628,14 @@
       "outcome": "Promoted no-arbitrary-tailwind-values from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-async-reduce",
+      "family": "typescript",
+      "ruleId": "no-async-reduce",
+      "state": "pending",
+      "evidence": "Three product repositories hold 23 findings, all read: each chains promises where a loop with await says the same, and none is a false alarm. One open source project holds seven more, also read and correct. A second attack removed catch calls on values that are no promises; a callback that reads its accumulator as a plain value was excluded from the start because Node.js streams await it.",
+      "outcome": "Introduce at WARNING without a fixer, because the loop needs an early exit that only the author can place. Promotion to error follows once the consumers are clean. Callbacks from other modules and an accumulator renamed before it is awaited remain known false negatives."
+    },
+    {
       "task": "rule-audit/typescript/no-bare-return-from-test-catch",
       "family": "typescript",
       "ruleId": "no-bare-return-from-test-catch",
@@ -5071,6 +5079,14 @@
       "state": "complete",
       "evidence": "No corpus findings; tests provide positive evidence.",
       "outcome": "Retain warning."
+    },
+    {
+      "task": "rule-audit/typescript/no-independent-await-in-loop",
+      "family": "typescript",
+      "ruleId": "no-independent-await-in-loop",
+      "state": "pending",
+      "evidence": "Replaces the native no-await-in-loop and reports a part of it. The three product repositories hold one finding outside tests, whose disable comment states a reason. About 70 findings outside tests in four open source projects were read with an earlier draft; ordered hooks and steps were wrong and are now excluded, and three or four stay open to argument because the order matters only to the other side. Later review removed calls that share one database transaction and lists of chunks, then lists that grow while they are walked, ordered writes and gates in nested loops, generators, and state that ends the loop by throwing.",
+      "outcome": "Introduce as a warning without a fixer, as every new rule, and promote it after the first consumer upgrade. Consumers delete the old disable comments, or rename them where a loop is still reported. Clients hidden behind a method or a store remain known false positives, and aliases of an object that keeps state are not followed."
     },
     {
       "task": "rule-audit/typescript/no-inline-zod-refinement",

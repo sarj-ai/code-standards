@@ -159,7 +159,7 @@ RULE_TESTER.run("no-hand-rolled-sleep", rule, withDefaults({ filename: SERVER },
       options: [{ allowIn: ["**/lib/sleep.ts"] }],
     },
     {
-      name: "leaves polling loops to no-await-in-loop",
+      name: "ignores a named sleep in a polling loop",
       code: "while (!done) { await sleep(50); }",
     },
     {"name": "ignores scripts with only a type import", "code": "import type { Stats } from \"node:fs\";\nawait new Promise((resolve) => setTimeout(resolve, 60));", "filename": "/repo/scripts/seed.ts"},

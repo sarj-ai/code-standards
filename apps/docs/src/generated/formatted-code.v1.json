@@ -5520,6 +5520,42 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allow\": {\n      \"description\": \"Exact utility tokens or trailing-wildcard prefixes exempt from the arbitrary value check.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"allowedPrefixes\": {\n      \"description\": \"Utility prefixes permitted to use arbitrary bracket values (for example structural grid tracks).\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-async-reduce": {
+      "sourceSha256": "c720352498605872217c8eeab3f814a67bb78a896a8064861e2fd393c924828d",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "first-failure.ts",
+              "source": "export async function firstFailure(\n  ids: readonly string[],\n  remove: (id: string) => Promise<string | null>,\n): Promise<string | null> {\n  return ids.reduce<Promise<string | null>>(async (previous, id) => {\n    const failure = await previous;\n    return failure ?? (await remove(id));\n  }, Promise.resolve(null));\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "first-failure.ts",
+          "id": "chains-promises",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Each turn awaits the promise of the one before"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "first-failure.ts",
+              "source": "export async function firstFailure(\n  ids: readonly string[],\n  remove: (id: string) => Promise<string | null>,\n): Promise<string | null> {\n  for (const id of ids) {\n    const failure = await remove(id);\n    if (failure !== null) return failure;\n  }\n  return null;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "first-failure.ts",
+          "id": "loops-and-returns",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A loop returns at the first failure"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-bare-return-from-test-catch": {
       "sourceSha256": "cec2e1376798abfa89bc83026a70a86fe4e5e2194b62cec985a0629367fc2e8b",
       "examples": [
@@ -8734,6 +8770,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Preserve ordinary object property narrowing"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-independent-await-in-loop": {
+      "sourceSha256": "ab6d686c457703fd174a82dd6ca37efdc27929893d11343e82ec0f87354586ac",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "load-orders.ts",
+              "source": "const ORDERS_AT_ONCE = 5;\n\nexport async function loadOrders(\n  ids: readonly string[],\n  load: (id: string) => Promise<string>,\n): Promise<string[]> {\n  const orders: string[] = [];\n  for (let start = 0; start < ids.length; start += ORDERS_AT_ONCE) {\n    const chunk = ids.slice(start, start + ORDERS_AT_ONCE);\n    orders.push(...(await Promise.all(chunk.map(async (id) => load(id)))));\n  }\n  return orders;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "load-orders.ts",
+          "id": "runs-chunks-together",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Five orders load at a time"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "load-orders.ts",
+              "source": "export async function loadOrders(\n  ids: readonly string[],\n  load: (id: string) => Promise<string>,\n): Promise<string[]> {\n  const orders: string[] = [];\n  for (const id of ids) {\n    orders.push(await load(id));\n  }\n  return orders;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "load-orders.ts",
+          "id": "waits-for-each-item",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "No order needs the one before it"
         }
       ],
       "optionsSchemaSource": null
@@ -16553,7 +16625,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-group-by": {
-      "sourceSha256": "387ef9c3793689dd49a4013a368015c9044ecdf6c2e5b82a36bbf3b4409f5642",
+      "sourceSha256": "2073b2c54ecc2adb1ce75d1cc9a0f4a1d0b4124a53d5f0b1a7f35d40b8aea51c",
       "examples": [
         {
           "expectedCount": 0,

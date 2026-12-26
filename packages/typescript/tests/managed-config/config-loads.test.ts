@@ -32,13 +32,13 @@ const FILES: Readonly<Record<string, string>> = {
     "",
   ].join("\n"),
   "src/sample.ts": [
-    "async function load(): Promise<number> {",
-    "  return 1;",
+    "async function load(item = 1): Promise<number> {",
+    "  return item;",
     "}",
     "",
     "export async function run(items: readonly number[]): Promise<number> {",
     "  let total = 0;",
-    "  for (const item of items) total += await load() + item;",
+    "  for (const item of items) total += await load(item);",
     "  load();",
     "  return total;",
     "}",
@@ -182,7 +182,7 @@ const FILES: Readonly<Record<string, string>> = {
   "tests/sample.test.ts": [
     "export async function run(items: readonly number[], load: () => Promise<number>): Promise<number> {",
     "  let total = 0;",
-    "  for (const item of items) total += await load() + item;",
+    "  for (const item of items) total += await load(item);",
     "  return total;",
     "}",
     "",
@@ -194,8 +194,8 @@ const FILES: Readonly<Record<string, string>> = {
     "",
   ].join("\n"),
   "vite.config.ts": [
-    "async function load(): Promise<number> {",
-    "  return 1;",
+    "async function load(item = 1): Promise<number> {",
+    "  return item;",
     "}",
     "",
     "load();",
@@ -385,7 +385,7 @@ describe("the managed Oxlint config in a consumer", () => {
   it("runs native, JS plugin, @sarj and type-aware rules and the type check on source", () => {
     expect(codesOf("src/sample.ts")).toEqual(expect.arrayContaining([
       "@sarj(no-enum)",
-      "eslint(no-await-in-loop)",
+      "@sarj(no-independent-await-in-loop)",
       "eslint-js(no-restricted-syntax)",
       "typescript(TS2322)",
       "typescript(no-floating-promises)",
@@ -393,7 +393,7 @@ describe("the managed Oxlint config in a consumer", () => {
   });
 
   it("applies the test overrides", () => {
-    expect(codesOf("tests/sample.test.ts")).not.toContain("eslint(no-await-in-loop)");
+    expect(codesOf("tests/sample.test.ts")).not.toContain("@sarj(no-independent-await-in-loop)");
     expect(codesOf("tests/sample.bun.test.ts")).toContain("jest(prefer-to-be)");
   });
 

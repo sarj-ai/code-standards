@@ -84,6 +84,7 @@ try {
     const results = [];
     for (const kind of ["original", "bundled"]) {
       const config = join(root, `${kind}.json`);
+      // eslint-disable-next-line @sarj/no-independent-await-in-loop -- Every run lints and fixes the same fixture file, so two runs at once would overwrite each other.
       await writeFile(
         config,
         JSON.stringify({
