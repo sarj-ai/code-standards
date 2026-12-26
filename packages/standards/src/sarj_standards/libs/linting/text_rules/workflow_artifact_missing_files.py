@@ -42,7 +42,7 @@ class WorkflowArtifactMissingFiles(Rule):
     id = "workflow-artifact-missing-files"
     documentation = RuleMeta(
         code=_CODE,
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Set if-no-files-found explicitly on every actions/upload-artifact step.",
         rationale=(
             "When if-no-files-found is omitted, actions/upload-artifact defaults to warn and exits successfully "

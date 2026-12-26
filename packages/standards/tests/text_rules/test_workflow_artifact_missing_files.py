@@ -5,7 +5,7 @@ from sarj_rule_contracts.examples import verify_examples
 
 from sarj_standards.libs.linting.text_rules.workflow_artifact_missing_files import WorkflowArtifactMissingFiles
 from sarj_standards.libs.repository.rule_examples import selected
-from sarj_standards.libs.rules import RuleSelector
+from sarj_standards.libs.rules import DefaultLevel, RuleSelector
 
 
 _WORKFLOW = Path(".github/workflows/ci.yml")
@@ -20,6 +20,7 @@ def rule() -> WorkflowArtifactMissingFiles:
 
 def test_documented_examples() -> None:
     rule = selected(RuleSelector.parse("text:workflow-artifact-missing-files"))
+    assert rule.spec.default_level is DefaultLevel.ERROR
     verify_examples(rule.spec.examples, rule.analyze)
 
 
