@@ -23191,7 +23191,7 @@
       "optionsSchemaSource": null
     },
     "python:no-broad-keyword-capture": {
-      "sourceSha256": "78ace9888a8396774c57b5199a87ad6882d31de38344346cc048b2ef40867489",
+      "sourceSha256": "141c5cf6a43128d1c75c3c586f6e7a57d89c42f42aa0e75664162d215e99b6c8",
       "examples": [
         {
           "expectedCount": 1,
@@ -23237,6 +23237,36 @@
           "outcome": "accept",
           "scenarioId": "dynamic-boundary",
           "title": "Document why template fields require an open object-valued interface"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_order.py",
+              "source": "def test_no_order_is_sent(bank):\n    def forbidden(**_kwargs: object) -> None:\n        raise AssertionError\n\n    bank.send = forbidden\n    assert bank.preview()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_order.py",
+          "id": "local-double-that-rejects-every-call",
+          "outcome": "accept",
+          "scenarioId": "rejecting-double",
+          "title": "A double that fails the test on any call hides no wrong keyword"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_order.py",
+              "source": "def test_outage_is_reported(bank):\n    def unavailable(**_kwargs: object) -> None:\n        raise TimeoutError\n\n    bank.send = unavailable\n    assert bank.order() is None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_order.py",
+          "id": "local-double-that-simulates-an-outage",
+          "outcome": "reject",
+          "scenarioId": "rejecting-double",
+          "title": "An outage the caller handles hides a wrong keyword"
         },
         {
           "expectedCount": 1,
