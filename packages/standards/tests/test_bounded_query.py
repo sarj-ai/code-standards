@@ -22,16 +22,16 @@ _SECOND = 1_000_000_000
 _BURN_FOREVER = "while True: pass"
 _CLONE_CALLS = {"x86_64": 56, "aarch64": 220}
 _BLOCK_THEN = """
-import ctypes, os, time
+import ctypes, os, signal, time
 SIGCHLD, CLONE_VFORK = 17, 0x4000
+signal.signal(SIGCHLD, signal.SIG_IGN)
 for _ in range({blocks}):
     child = ctypes.CDLL(None).syscall({clone}, CLONE_VFORK | SIGCHLD, 0, 0, 0, 0)
     if child == 0:
         time.sleep(2.5 / {blocks})
         os._exit(0)
     assert child > 0
-    os.waitpid(child, 0)
-    busy_until = time.process_time() + 0.7 / {blocks}
+    busy_until = time.process_time() + 0.6 / {blocks}
     while time.process_time() < busy_until: pass
 print('finished', flush=True)
 {then}
