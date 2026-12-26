@@ -1501,7 +1501,7 @@ const RULES = {
 
 // Vitest rules: on in tests when Vitest is a test framework, off in Bun and Playwright tests.
 const VITEST_RULES = {
-  "vitest/expect-expect": ["warn", {"assertFunctionNames": ["expect", "expectTypeOf", "assert", "assertType"], "additionalTestBlockFunctions": []}],
+  "vitest/expect-expect": ["warn", {"assertFunctionNames": ["expect", "expectTypeOf", "assert", "assertType", "fc.assert"], "additionalTestBlockFunctions": []}],
   "vitest/no-focused-tests": "error",
   "vitest/prefer-called-once": "error",
   "vitest/prefer-expect-resolves": "error",
