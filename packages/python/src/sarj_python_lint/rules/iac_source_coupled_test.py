@@ -16,6 +16,7 @@ from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules.no_raw_source_text_test_oracle import (
     IAC_JSON_SOURCE_SUFFIXES,
     FunctionAnalyzer,
+    ephemeral_fixture_names,
     module_source_path_tuples,
     top_level_test_functions,
 )
@@ -91,12 +92,15 @@ class IacSourceCoupledTest(Rule):
         imports = context.module_imports
         source_lines = context.source_lines
         module_tuples = module_source_path_tuples(tree, imports, IAC_SOURCE_SUFFIXES)
+        ephemeral_fixtures = ephemeral_fixture_names(tree, imports)
         assertions = [
             assertion
             for function, unittest_style in top_level_test_functions(tree, imports)
             for assertion in FunctionAnalyzer(
                 IAC_SOURCE_SUFFIXES,
                 module_path_tuples=module_tuples,
+                module_paths=frozenset(),
+                ephemeral_fixtures=ephemeral_fixtures,
                 imports=imports,
                 suppression_code=self.code,
                 suppression_lines=source_lines,
