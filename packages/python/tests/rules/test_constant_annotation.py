@@ -160,9 +160,9 @@ def test_bare_final_dictionary_gets_the_type_of_its_literals(literal: str, mappi
 
 
 @pytest.mark.parametrize("name", ["RATES", "_EXPORTED"])
-def test_public_bare_final_dictionary_is_left_alone(name: str) -> None:
+def test_public_bare_final_dictionary_is_left_alone(name: str, tmp_path: Path) -> None:
     source = f"from typing import Final\n\n__all__ = ['_EXPORTED']\n{name}: Final = {{'a': 1}}\n"
-    assert fix_source(_PATH, source, rule_ids=[_MAPPING]) == source
+    assert fix_source(tmp_path / "table.py", source, rule_ids=[_MAPPING]) == source
 
 
 @pytest.mark.parametrize("rule", [_CONSTANT, _MAPPING])

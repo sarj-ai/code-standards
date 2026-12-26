@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_names import argument_names as _argument_names
 from sarj_python_lint.rules._constant_annotation import ConstantAnnotations
 from sarj_python_lint.rules._constant_reads import exported_names, is_read
+from sarj_python_lint.rules._constant_uses import ConstantUses
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -137,8 +138,8 @@ class PreferImmutableModuleConstant(Rule):
             "Changing a list or set to an immutable type can affect consumers, serialization, and concrete API methods.",
             "Test, test-support, and generated files are excluded.",
             (
-                "The autofix declares a list or set as `Final` with its type unchanged. A private dictionary that the "
-                "module only reads becomes `Final[Mapping[K, V]]` when literals and enum members of the same file prove "
+                "The autofix declares a list or set as `Final` with its type unchanged. A dictionary that the "
+                "module only reads, and that a Git search shows no other file writes to or passes on, becomes `Final[Mapping[K, V]]` when literals and enum members of the same file prove "
                 "its types and any annotation says the same. Tuple values, other dictionaries, names bound twice, and modules that inspect "
                 "annotations are left for review."
             ),
@@ -264,9 +265,11 @@ class _ConstantFixes:
         annotations = self._annotations
         if kind != "dict" or self._written(name):
             return annotations.bare_final(statement)
-        if name.startswith("_") and name not in self._exported:
-            return annotations.final_mapping(statement)
-        return ()
+        if name in self._exported or not (fixes := annotations.final_mapping(statement)):
+            return ()
+        uses = ConstantUses(self._context, [name])
+        settled = not uses.written_by_an_importer(name) if name.startswith("_") else uses.only_read(name)
+        return fixes if settled else ()
 
     def _written(self, name: str) -> bool:
         parents = self._context.parents

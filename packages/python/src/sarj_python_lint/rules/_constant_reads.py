@@ -34,6 +34,37 @@ _READING_CALLS: Final = frozenset(
 )
 
 
+def unread_names(
+    node: ast.AST, parents: Mapping[ast.AST, ast.AST], bare: frozenset[str], candidates: frozenset[str]
+) -> frozenset[str]:
+    match node:
+        case ast.Name(id=name, ctx=ast.Load()) if name in bare:
+            unread = not is_read(node, parents)
+        case ast.Attribute(attr=name, ctx=ast.Load()) if name in candidates:
+            unread = not is_read(node, parents)
+        case ast.Name(id=name, ctx=ast.Store() | ast.Del()) if name in bare:
+            unread = not _declaration(node, parents)
+        case ast.Attribute(attr=name, ctx=ast.Store() | ast.Del()) if name in candidates:
+            unread = True
+        case ast.Global(names=names) | ast.Nonlocal(names=names):
+            return candidates.intersection(names)
+        case ast.ImportFrom(names=aliases):
+            return candidates.intersection(alias.name for alias in aliases if alias.asname not in {None, alias.name})
+        case _:
+            return frozenset()
+    return frozenset({name}) if unread else frozenset()
+
+
+def _declaration(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    match parents.get(node):
+        case ast.AnnAssign(target=target) as statement if target is node:
+            return isinstance(parents.get(statement), ast.Module | ast.ClassDef)
+        case ast.Assign(targets=targets) as statement if any(target is node for target in targets):
+            return isinstance(parents.get(statement), ast.ClassDef)
+        case _:
+            return False
+
+
 def is_read(node: ast.expr, parents: Mapping[ast.AST, ast.AST], *, aliased: bool = False) -> bool:
     parent = parents.get(node)
     match parent:

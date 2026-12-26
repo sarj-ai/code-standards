@@ -65,7 +65,7 @@ class ClassUses:
 
     @cached_property
     def _sources(self) -> Sequence[str] | None:
-        return _sources_naming(self._words(), self._context)
+        return sources_naming(self._words(), self._context)
 
     def _words(self) -> Sequence[str]:
         words: set[str] = set()
@@ -89,7 +89,7 @@ def has_plain_bases(owner: ast.ClassDef) -> bool:
     )
 
 
-def _sources_naming(words: Sequence[str], context: PythonFileContext) -> Sequence[str] | None:
+def sources_naming(words: Sequence[str], context: PythonFileContext) -> Sequence[str] | None:
     if (found := files_with_any_word(context.path, words)) is None or len(found) > _MOST_FILES:
         return None
     try:
