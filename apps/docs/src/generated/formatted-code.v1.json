@@ -23912,7 +23912,7 @@
       "optionsSchemaSource": null
     },
     "python:no-asyncio-mark-in-auto-mode": {
-      "sourceSha256": "9ac1e587b9d3ff0e5095bb5e3c668b84aeca3f5430205991aa12773d4bb2caaa",
+      "sourceSha256": "21f15a0c729cecdf9ffbf235cbbcd03ffb37d0549188849119e730f7a843c513",
       "examples": [
         {
           "expectedCount": 1,

@@ -19,16 +19,19 @@ if TYPE_CHECKING:
 
 _MAX_ANCESTORS: Final = 24
 _PLUGIN_FLAG: Final = "-p"
-_PLUGIN_FLAG_LEN: Final = len(_PLUGIN_FLAG)
+_OVERRIDE_FLAG: Final = "-o"
+_SHORT_FLAG_MIN_LEN: Final = 2
+_NO_ARG_SHORT_FLAGS: Final = frozenset("vqxslaAE")
 _FIXTURE_QUALIFIED_NAMES: Final = frozenset({"pytest.fixture", "pytest_asyncio.fixture"})
 _DEDICATED_FILES: Final = ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini")
 _FILES_IN_PYTEST_ORDER: Final = (*_DEDICATED_FILES, "pyproject.toml", "tox.ini", "setup.cfg")
 
 
 @dataclass(frozen=True, slots=True)
-class _ParsedAddoptsPlugins:
+class _ParsedAddopts:
     plugins: tuple[str, ...]
-    has_unparsed: bool
+    overrides_asyncio: bool = False
+    has_unparsed: bool = False
 
 
 class PytestConfig(NamedTuple):
@@ -88,12 +91,12 @@ def _directory_config(directory: Path) -> PytestConfig | None:
         except OSError, UnicodeError, tomllib.TOMLDecodeError, ConfigParserError:
             return PytestConfig(directory, asyncio_auto=False)
         if is_object_mapping(options):
-            raw_addopts = options.get("addopts")
-            overridden = "asyncio" in str(raw_addopts or "")
-            parsed_addopts = _parse_addopts_plugins(raw_addopts)
+            parsed_addopts = _parse_addopts(options.get("addopts"))
             return PytestConfig(
                 directory,
-                options.get("asyncio_mode") == "auto" and not overridden,
+                options.get("asyncio_mode") == "auto"
+                and not parsed_addopts.overrides_asyncio
+                and not parsed_addopts.has_unparsed,
                 options.get("asyncio_default_test_loop_scope") in {None, "function"},
                 "usefixtures" in options,
                 parsed_addopts.plugins,
@@ -105,24 +108,75 @@ def _directory_config(directory: Path) -> PytestConfig | None:
     return None
 
 
-def _parse_addopts_plugins(raw: object) -> _ParsedAddoptsPlugins:
+@dataclass(frozen=True, slots=True)
+class _ShortFlagMatch:
+    flag: str
+    attached: str
+
+
+def _parse_addopts(raw: object) -> _ParsedAddopts:
     if (args := _tokenize_addopts(raw)) is None:
-        return _ParsedAddoptsPlugins((), has_unparsed=True)
+        return _ParsedAddopts((), overrides_asyncio=True, has_unparsed=True)
     plugins: list[str] = []
+    overrides_asyncio = False
     index = 0
     while index < len(args):
         arg = args[index]
-        if arg == _PLUGIN_FLAG:
+        if arg == "--":
+            break
+        if (short := _match_bundled_short_flag(arg)) is not None:
+            if short.attached:
+                value = short.attached
+                index += 1
+            elif index + 1 < len(args):
+                value = args[index + 1]
+                index += 2
+            else:
+                return _ParsedAddopts(tuple(plugins), overrides_asyncio=True, has_unparsed=True)
+            overrides_asyncio = _apply_flag_value(short.flag, value, plugins) or overrides_asyncio
+        elif arg == "--override-ini":
             if index + 1 >= len(args):
-                return _ParsedAddoptsPlugins(tuple(plugins), has_unparsed=True)
-            _append_addopts_plugin(plugins, args[index + 1])
+                return _ParsedAddopts(tuple(plugins), overrides_asyncio=True, has_unparsed=True)
+            overrides_asyncio = overrides_asyncio or ("asyncio" in args[index + 1].lower())
             index += 2
-        elif arg.startswith(_PLUGIN_FLAG) and len(arg) > _PLUGIN_FLAG_LEN:
-            _append_addopts_plugin(plugins, arg[_PLUGIN_FLAG_LEN:])
-            index += 1
         else:
+            overrides_asyncio = overrides_asyncio or _long_arg_overrides_asyncio(arg)
             index += 1
-    return _ParsedAddoptsPlugins(tuple(plugins), has_unparsed=False)
+    return _ParsedAddopts(tuple(plugins), overrides_asyncio=overrides_asyncio, has_unparsed=False)
+
+
+def _match_bundled_short_flag(arg: str) -> _ShortFlagMatch | None:
+    if not arg.startswith("-") or arg.startswith("--") or len(arg) < _SHORT_FLAG_MIN_LEN:
+        return None
+    flags = arg[1:]
+    for pos, ch in enumerate(flags):
+        if ch in {_PLUGIN_FLAG[1], _OVERRIDE_FLAG[1]}:
+            return _ShortFlagMatch(ch, flags[pos + 1 :])
+        if ch not in _NO_ARG_SHORT_FLAGS:
+            return None
+    return None
+
+
+def _apply_flag_value(flag: str, value: str, plugins: list[str]) -> bool:
+    if flag == _PLUGIN_FLAG[1]:
+        return _record_addopts_plugin(plugins, value)
+    return "asyncio" in value.lower()
+
+
+def _record_addopts_plugin(plugins: list[str], plugin: str) -> bool:
+    if "asyncio" in plugin.lower():
+        return True
+    if not plugin.startswith("no:"):
+        plugins.append(plugin)
+    return False
+
+
+def _long_arg_overrides_asyncio(arg: str) -> bool:
+    if arg.startswith("--asyncio"):
+        return True
+    if arg.startswith("--override-ini="):
+        return "asyncio" in arg.split("=", 1)[1].lower()
+    return False
 
 
 def _tokenize_addopts(raw: object) -> list[str] | None:
@@ -143,11 +197,6 @@ def _tokenize_addopts(raw: object) -> list[str] | None:
     return None
 
 
-def _append_addopts_plugin(plugins: list[str], plugin: str) -> None:
-    if not plugin.startswith("no:"):
-        plugins.append(plugin)
-
-
 def _parse_pythonpath(raw: object) -> tuple[str, ...]:
     if isinstance(raw, str):
         return tuple(raw.split())
@@ -164,12 +213,26 @@ def _options(path: Path) -> object:
     text = path.read_text(encoding="utf-8")
     if path.suffix == ".toml":
         document = tomllib.loads(text)
-        table = _entry(_entry(document, "tool") if path.name == "pyproject.toml" else document, "pytest")
-        return _entry(table, "ini_options") or table
+        if path.name == "pyproject.toml":
+            return _toml_pytest_options(_entry(_entry(document, "tool"), "pytest"))
+        return _entry(document, "pytest")
     parser = ConfigParser(interpolation=None)
     parser.read_string(text)
     section = "tool:pytest" if path.name == "setup.cfg" else "pytest"
     return dict(parser.items(section)) if parser.has_section(section) else None
+
+
+def _toml_pytest_options(table: object) -> object:
+    if not is_object_mapping(table):
+        return None
+    if "ini_options" not in table:
+        return table
+    ini_options = table["ini_options"]
+    if len(table) == 1:
+        return ini_options
+    if is_object_mapping(ini_options) and ini_options:
+        return {}
+    return table
 
 
 def _entry(table: object, key: str) -> object:
