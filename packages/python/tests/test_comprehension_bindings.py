@@ -160,6 +160,14 @@ def test_leaves_places_where_a_binding_would_change_the_program_alone(subtests: 
             "stored-matches-lose-their-optional-type",
             f"{_PATTERN}def run(xs):\n    found = [_WORD.match(x) for x in xs if _WORD.match(x)]\n    return found\n",
         ),
+        (
+            "matches-stored-in-tuples",
+            f"{_PATTERN}def run(xs):\n    found = [(x, _WORD.match(x)) for x in xs if _WORD.match(x)]\n    return found\n",
+        ),
+        (
+            "matches-stored-through-a-call",
+            f"{_PATTERN}def run(xs):\n    found = list(_WORD.match(x) for x in xs if _WORD.match(x))\n    return found\n",
+        ),
         ("self-documenting-over-lines", _function('[f"""{x.strip()\n=}""" for x in xs if x.strip()]')),
         ("generator-given-to-own-list", _function("list(x.strip() for x in xs if x.strip())", "def run(xs, list):")),
         ("inside-an-escaping-generator", _function("([x.strip() for x in row if x.strip()] for row in xs)")),
@@ -243,3 +251,10 @@ def test_fixes_generators_that_are_consumed_on_the_spot(subtests: pytest.Subtest
 def test_fixes_calls_beside_an_ordinary_comment() -> None:
     source = _function("[x.strip() for x in xs if x.strip()]  # ignore blank lines")
     assert ":= x.strip()" in _fixed(source)
+
+
+def test_fixes_stored_values_read_from_a_match() -> None:
+    source = (
+        f"{_PATTERN}def run(xs):\n    found = [_WORD.match(x)[0] for x in xs if _WORD.match(x)]\n    return found\n"
+    )
+    assert "[matched[0] for x in xs if (matched := _WORD.match(x))]" in _fixed(source)

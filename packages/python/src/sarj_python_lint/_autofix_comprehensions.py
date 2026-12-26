@@ -150,9 +150,14 @@ class ComprehensionFixes:
                 return None
 
     def _stores_or_compares(self, node: _Comprehension, call: ast.Call) -> bool:
-        stored = isinstance(self.context.parents.get(node), ast.Assign)
-        return _compares_with_itself(node, call) or (
-            stored and any(ast.compare(call, result) for result in _results(node))
+        if _compares_with_itself(node, call):
+            return True
+        statement: ast.AST | None = node
+        while isinstance(statement, ast.expr | ast.keyword | ast.comprehension):
+            statement = self.context.parents.get(statement)
+        return isinstance(statement, ast.Assign) and any(
+            ast.compare(call, other) and not isinstance(self.context.parents.get(other), ast.Attribute | ast.Subscript)
+            for other in _calls(_results(node))
         )
 
     def _is_pattern(self, receiver: ast.Name) -> bool:
