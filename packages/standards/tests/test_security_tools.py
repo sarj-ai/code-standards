@@ -300,6 +300,55 @@ def test_host_access_is_an_error(tmp_path: Path, code: str, severity: Severity) 
     assert security_tools.parse_checkov(json.dumps(report), root=tmp_path)[0].severity is severity
 
 
+@pytest.mark.parametrize(
+    ("framework", "resource", "filename", "source"),
+    [
+        (
+            "kubernetes",
+            "RoleBinding.team.reader",
+            "access.yaml",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: RoleBinding\n"
+                "metadata: {name: reader, namespace: team}\n"
+                "roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: reader}\n"
+                "subjects: [{kind: ServiceAccount, name: default, namespace: team}]\n"
+            ),
+        ),
+        (
+            "terraform",
+            "kubernetes_cluster_role_binding_v1.reader",
+            "main.tf",
+            (
+                'resource "kubernetes_cluster_role_binding_v1" "reader" {\n'
+                '  metadata { name = "reader" }\n'
+                '  role_ref {\n    api_group = "rbac.authorization.k8s.io"\n'
+                '    kind = "ClusterRole"\n    name = "reader"\n  }\n'
+                '  subject {\n    kind = "ServiceAccount"\n    name = "default"\n    namespace = "team"\n  }\n}\n'
+            ),
+        ),
+    ],
+)
+def test_default_service_account_bindings_are_blocked(
+    tmp_path: Path, framework: str, resource: str, filename: str, source: str
+) -> None:
+    path = _write(tmp_path / filename, source)
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert argv[argv.index("--framework") + 1] == framework
+        assert "CKV_K8S_42" in argv[argv.index("--check") + 1].split(",")
+        report = _checkov(path, code="CKV_K8S_42", resource=resource)
+        report["check_type"] = framework
+        return ProcessOutput(1, json.dumps(report), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    (finding,) = result.diagnostics
+    assert finding.code == "CKV_K8S_42"
+    assert finding.severity is Severity.ERROR
+    assert finding.help is not None
+    assert "dedicated ServiceAccount" in finding.help
+
+
 @pytest.mark.parametrize("kind", ["Role", "ClusterRole"])
 def test_wildcard_permissions_are_an_error(tmp_path: Path, kind: str) -> None:
     path = _write(

@@ -24,7 +24,7 @@ VERSIONS: Final[Mapping[SecurityTool, str]] = MappingProxyType({"zizmor": "1.33.
 TOOLS: Final[tuple[SecurityTool, ...]] = ("zizmor", "checkov")
 TERRAFORM_CHECKS: Final = ("CKV_GCP_114", "CKV_GCP_41", "CKV_GCP_95", "CKV_GCP_97")
 CHECKOV_ERROR_CHECKS: Final = frozenset(
-    {"CKV_K8S_16", "CKV_K8S_17", "CKV_K8S_18", "CKV_K8S_27", "CKV_K8S_39", "CKV_K8S_49"}
+    {"CKV_K8S_16", "CKV_K8S_17", "CKV_K8S_18", "CKV_K8S_27", "CKV_K8S_39", "CKV_K8S_42", "CKV_K8S_49"}
 )
 _POD_HARDENING_CHECKS: Final = frozenset({"CKV_K8S_20", "CKV_K8S_30", "CKV_K8S_31", "CKV_K8S_37"})
 _COMPLETE_POD_CHECKS: Final = _POD_HARDENING_CHECKS | {"CKV_K8S_10", "CKV_K8S_12", "CKV_K8S_13", "CKV_K8S_43"}
@@ -430,6 +430,9 @@ def _diagnostic(
         tool,
         Location(path.relative_to(root.resolve()).as_posix(), position=position),
         rule_id=rule,
+        help="Bind the role to a dedicated ServiceAccount and assign it to the pods that need it."
+        if tool == "checkov" and rule == "CKV_K8S_42"
+        else None,
         notes=("Image digest validation is deferred until this template is rendered; scan the rendered artifact.",)
         if deferred_digest
         else (),
