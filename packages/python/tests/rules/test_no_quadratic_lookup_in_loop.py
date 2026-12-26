@@ -334,3 +334,138 @@ def test_reports_container_rebuilt_for_each_membership_test(body: str, line: int
 )
 def test_ignores_container_built_once_or_per_item(body: str) -> None:
     assert _check(body) == []
+
+
+_OWN_ITEM_SEARCHES = {
+    "set-comprehension": ("return {row for row in rows if rows.count(row) > 1}", 2, "rows.count(row)"),
+    "generator": ("return any(rows.count(row) > 1 for row in rows)", 2, "rows.count(row)"),
+    "for": ("for row in rows:\n    if rows.count(row) > 1:\n        report(row)", 3, "rows.count(row)"),
+    "async-for": ("async for row in rows:\n    report(rows.index(row))", 3, "rows.index(row)"),
+    "unique-items": ("for row in set(rows):\n    report(rows.count(row))", 3, "rows.count(row)"),
+    "nested-wrappers": (
+        "for row in sorted(set(rows), reverse=True):\n    report(rows.count(row))",
+        3,
+        "rows.count(row)",
+    ),
+    "enumerate": ("for place, row in enumerate(rows, 1):\n    report(place, rows.count(row))", 3, "rows.count(row)"),
+    "attribute": ("return {row: items.rows.index(row) for row in items.rows}", 2, "items.rows.index(row)"),
+    "tuple-item": ("return {b for a, b in rows if rows.count((a, b)) > 1}", 2, "rows.count((a, b))"),
+    "second-generator": ("return [row for item in items for row in item if item.count(row) > 1]", 2, "item.count(row)"),
+    "outer-loop": (
+        "for row in rows:\n    for item in items:\n        report(item, rows.index(row))",
+        4,
+        "rows.index(row)",
+    ),
+    "test-before-raise": (
+        "for row in rows:\n    if rows.count(row) > 1:\n        raise ValueError(row)",
+        3,
+        "rows.count(row)",
+    ),
+    "branch-continues": (
+        "for row in rows:\n    if row.id == more:\n        report(rows.index(row))\n        continue",
+        4,
+        "rows.index(row)",
+    ),
+    "source-of-inner-loop": (
+        "for row in rows:\n    if (await rows_ready()) and rows.count(row) > 1:\n        report(row)",
+        3,
+        "rows.count(row)",
+    ),
+    "asserted-over-copy": (
+        "for row in rows:\n    report(next(item for item in items if rows.count(row) > 1))",
+        3,
+        "rows.count(row)",
+    ),
+    "beside-await": ("for row in rows:\n    report(at=rows.index(row))", 3, "rows.index(row)"),
+    "condition-of-next": ("return [part for row in rows for part in split(rows.index(row))]", 2, "rows.index(row)"),
+    "argument-of-command": ("for row in list(rows):\n    assert rows.count(row) == 1", 3, "rows.count(row)"),
+    "sliced-local": (
+        "names = rows[::2]\nreturn {name for name in names if names.count(name) > 1}",
+        3,
+        "names.count(name)",
+    ),
+}
+
+
+def test_warns_when_a_loop_searches_its_sequence_for_the_current_item(subtests: pytest.Subtests) -> None:
+    for name, (body, line, call) in _OWN_ITEM_SEARCHES.items():
+        with subtests.test(name):
+            [finding] = _check(body)
+            assert (finding.line, finding.severity) == (line, Severity.WARNING)
+            assert f"`{call}`" in finding.message
+
+
+_OTHER_SEARCHES = {
+    "other-sequence": "return {row for row in rows if items.count(row) > 1}",
+    "other-value": "return {row for row in rows if rows.count(more) > 1}",
+    "field-of-item": "return {row.id for row in rows if rows.count(row.id) > 1}",
+    "discarded-command": "for row in rows:\n    rows.index(row)",
+    "awaited-command": "for row in rows:\n    await rows.index(row)",
+    "return-exits-loop": "for row in rows:\n    if row.id == more:\n        return rows.index(row)",
+    "rebound-item": "for row in rows:\n    row = row.strip()\n    report(rows.count(row))",
+    "rebound-sequence": "for row in rows:\n    report(rows.index(row))\n    rows = trim(rows)",
+    "call-receiver": "return {row for row in read() if read().count(row) > 1}",
+    "unpacked-item": "for place, row in rows:\n    report(rows.count(row))",
+    "shadowed-builtin": "sorted = more\nfor row in sorted(rows):\n    report(rows.count(row))",
+    "shadowed-enumerate": "enumerate = more\nfor place, row in enumerate(rows):\n    report(rows.count(row))",
+    "other-call": "for row in filter(rows):\n    report(rows.count(row))",
+    "search-from-position": "for row in rows:\n    report(rows.index(row, 1))",
+    "small-literal": "for row in ('a', 'b'):\n    report(rows.count(row))",
+    "after-loop": "for row in rows:\n    pass\nreturn rows.index(row)",
+    "deletes-from-sequence": "for row in tuple(rows):\n    if row.done:\n        del rows[rows.index(row)]",
+    "inserts-into-sequence": "for row in list(rows):\n    rows.insert(rows.index(row), more)",
+    "branch-breaks": "for row in rows:\n    if row.id == more:\n        place = rows.index(row)\n        break",
+    "else-branch-breaks": "for row in rows:\n    if row.id != more:\n        skip(row)\n    else:\n        place = rows.index(row)\n        break",
+    "inner-comprehension-item": "for row in rows:\n    report(row, [rows.index(row) for row in more])",
+    "inner-loop-item": "for row in rows:\n    for row in row.parts:\n        report(rows.index(row))",
+    "augmented-item": "for row in rows:\n    row += more\n    report(rows.index(row))",
+    "context-manager-item": "for row in rows:\n    with open(row) as row:\n        report(rows.count(row))",
+    "captured-item": "for row in rows:\n    match row.part:\n        case row:\n            report(rows.count(row))",
+    "augmented-sequence": "for row in tuple(rows):\n    report(rows.index(row))\n    rows += [more]",
+    "augmented-attribute": "for row in items.rows:\n    report(items.rows.index(row))\n    items.rows += more",
+    "replaced-attribute": "for row in items.rows:\n    report(items.rows.index(row))\n    items.rows = more",
+    "deque-rotated": "for row in tuple(rows):\n    if row.done:\n        rows.rotate(-rows.index(row))",
+    "handler-raises": "for row in rows:\n    try:\n        parse(row)\n    except ValueError:\n        line = rows.index(row)\n        raise Bad(line)",
+    "case-breaks": "for row in rows:\n    match row:\n        case 1:\n            place = rows.index(row)\n            break",
+    "with-breaks": "for row in rows:\n    if row.ok:\n        with more:\n            place = rows.index(row)\n            break",
+    "returned-from-try": "for row in rows:\n    try:\n        return rows.index(row)\n    except ValueError:\n        report(row)",
+    "assert-message": "for row in rows:\n    assert row.ok, rows.index(row)",
+    "first-match": "return next(rows.index(row) for row in rows if row.ok)",
+    "first-match-with-default": "return next((rows.index(row) for row in rows if row.ok), next((item for item in items), None))",
+    "try-breaks": "for row in rows:\n    if row.ok:\n        try:\n            place = rows.index(row)\n            break\n        except ValueError:\n            skip(row)",
+    "small-literal-sorted": "names = ('b', 'a')\nreturn {name: names.index(name) for name in sorted(names)}",
+    "small-local": "names = ('a', 'b')\nreturn {name: names.index(name) for name in names}",
+    "loop-runs-once": "for row in rows:\n    place = rows.index(row)\n    return place",
+    "in-lambda": "for row in rows:\n    later(lambda: rows.index(row))",
+}
+
+
+def test_ignores_searches_for_something_else(subtests: pytest.Subtests) -> None:
+    for name, body in _OTHER_SEARCHES.items():
+        with subtests.test(name):
+            assert _check(body) == []
+
+
+@pytest.mark.parametrize(
+    ("body", "remedy"),
+    [
+        ("for row in rows:\n    report(rows.count(row))", "`collections.Counter`"),
+        ("for row in rows:\n    report(rows.index(row))", "`enumerate()`"),
+        ("return [row for at, row in enumerate(rows) if rows.index(row) == at]", "`dict.fromkeys()`"),
+        ("for row in sorted(tuple(rows)):\n    report(rows.index(row))", "first position in a dict"),
+    ],
+    ids=["count", "index", "dedupe", "reordered"],
+)
+def test_names_the_one_pass_replacement(body: str, remedy: str) -> None:
+    [finding] = _check(body)
+    assert remedy in finding.message
+
+
+def test_ignores_searches_of_a_small_module_constant() -> None:
+    source = "ORDER = ('b', 'a')\ndef scan():\n    return {name: ORDER.index(name) for name in sorted(ORDER)}\n"
+    assert NoQuadraticLookupInLoop().check(Path("app/lookups.py"), source) == []
+
+
+def test_a_proven_list_keeps_its_error() -> None:
+    [finding] = _check("names = list(rows)\nreturn {name for name in names if names.count(name) > 1}")
+    assert finding.severity is Severity.ERROR
