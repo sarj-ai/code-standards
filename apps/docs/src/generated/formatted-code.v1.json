@@ -19397,6 +19397,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:prefer-zod-nullish": {
+      "sourceSha256": "f0c2346bce53eaf8acd1da63c6d84efc11294eda726a95ecaacb37a675f6e740",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nconst PatchSchema = z.object({ label: z.string().nullable().optional() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "nullable-optional",
+          "outcome": "reject",
+          "scenarioId": "patch",
+          "title": "Two calls allow an omitted or null label"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/schema.ts",
+              "source": "import { z } from \"zod\";\nconst PatchSchema = z.object({ label: z.string().nullish() });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/schema.ts",
+          "id": "nullish",
+          "outcome": "accept",
+          "scenarioId": "patch",
+          "title": "One call allows an omitted or null label"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-zod-parse-output-type": {
       "sourceSha256": "088842389e2dd5df8ab5e7182cb5dd4965a318205444c677c4dba68c32519acd",
       "examples": [

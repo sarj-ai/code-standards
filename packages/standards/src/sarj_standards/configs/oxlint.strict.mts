@@ -338,6 +338,7 @@ const RULES = {
   "@sarj/prefer-stub-env-in-tests": "error",
   "@sarj/prefer-zod-array-parse": "error",
   "@sarj/prefer-zod-instant-schema": "error",
+  "@sarj/prefer-zod-nullish": "warn",
   "@sarj/prefer-zod-url-field": "error",
   "@sarj/repeated-test-composition": "error",
   "@sarj/repeated-wide-object-argument-in-test": "warn",

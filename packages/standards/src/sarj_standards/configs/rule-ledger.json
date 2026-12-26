@@ -838,6 +838,7 @@
       "prefer-zod-field-bounds",
       "prefer-zod-infer",
       "prefer-zod-instant-schema",
+      "prefer-zod-nullish",
       "prefer-zod-parse-output-type",
       "prefer-zod-url-field",
       "production-derived-test-cases",
