@@ -10601,7 +10601,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-non-exhaustive-union-branch": {
-      "sourceSha256": "c63190873fd00d6ae37d1ffc8ccb320c452061e3f8e41fc5580435562565ac3e",
+      "sourceSha256": "c85dd0728b6f09592f5f998d1604edfd553f910d5d3d3a1f06e644fede213630",
       "examples": [
         {
           "expectedCount": 1,

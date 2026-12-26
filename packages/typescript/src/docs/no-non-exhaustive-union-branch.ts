@@ -10,9 +10,9 @@ export const NO_NON_EXHAUSTIVE_UNION_BRANCH_DOCUMENTATION = {
   category: "correctness",
   requiresTypeInformation: true,
   limitations: [
-    "Requires type information and inspects outermost chained ternaries and `if / else if / else` statements that compare the same pure identifier or static member path via `===` across at least two branches.",
+    "Requires type information and inspects outermost chained ternaries, `if / else if / else` chains, and sequential early-return `if` guards that compare the same pure identifier or static member path via `===` across at least two branches.",
     "Only fires when the subject's un-narrowed type is a finite literal union of between 3 and 16 non-nullish members and the fallback branch silently absorbs at least one unnamed literal member.",
-    "Exempts single-branch boolean or presence predicates, two-member unions, sparse nullish-fallback projections (`: null` / `: undefined` with two or more unhandled members), open `string`/`number` types, and fallback branches that throw or contain a `never` witness.",
+    "Exempts single-branch boolean or presence predicates, two-member unions, sparse nullish or boolean-false fallback projections (`null` / `undefined` / `false` / bare `return;` with two or more unhandled members), open `string`/`number` types, and fallback branches that throw or contain a `never` witness.",
   ],
   examples: [
     {
