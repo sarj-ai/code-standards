@@ -221,6 +221,7 @@
       "no-redeclared-shared-constant",
       "no-redundant-attribute-unpacking",
       "no-redundant-hypothesis-fixture-suppression",
+      "no-redundant-hypothesis-max-examples",
       "no-redundant-local-alias",
       "no-redundant-module-alias-exports",
       "no-redundant-sql-alias",
@@ -1357,6 +1358,7 @@
       "SARJ819",
       "SARJ820",
       "SARJ821",
+      "SARJ822",
       "SARJ823"
     ],
     "sql": [
