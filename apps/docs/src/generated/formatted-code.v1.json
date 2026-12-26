@@ -39232,8 +39232,23 @@
       "optionsSchemaSource": null
     },
     "python:prefer-or-pattern": {
-      "sourceSha256": "2dae7e7d9e7c12e56839c5a92bb5e6861f04733a3f001070c95a2f53103bf4da",
+      "sourceSha256": "fdb1cf8e9edf67e4c82a0da0150c31d645862128c2194577dad298f261b57aa3",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/settings.py",
+              "source": "def status(value):\n    match value:\n        case \"queued\" | \"running\":\n            return \"active\"\n        case \"done\":\n            return \"closed\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/settings.py",
+          "id": "combined-string-cases",
+          "outcome": "accept",
+          "scenarioId": "separated",
+          "title": "String cases share their handling after review"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -39248,6 +39263,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Adjacent match arms repeat one body"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/settings.py",
+              "source": "def status(value):\n    match value:\n        case \"queued\":\n            return \"active\"\n        case \"done\":\n            return \"closed\"\n        case \"running\":\n            return \"active\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/settings.py",
+          "id": "separated-match-arms",
+          "outcome": "reject",
+          "scenarioId": "separated",
+          "title": "Separated string cases repeat one body and need review"
         },
         {
           "expectedCount": 0,
