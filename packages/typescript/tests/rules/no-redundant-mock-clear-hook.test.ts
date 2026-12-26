@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -12,6 +12,15 @@ import { ruleTester, withDefaults } from "./_tester.js";
 const VITEST_4 = mkdtempSync(join(tmpdir(), "vitest-4-"));
 writeFileSync(join(VITEST_4, "package.json"), '{"devDependencies":{"vitest":"^4.0.0"}}');
 afterAll(() => { rmSync(VITEST_4, { recursive: true }); });
+
+function testInVitest5Project(files: Readonly<Record<string, string>>): string {
+  const root = mkdtempSync(join(VITEST_4, "project-"));
+  const app = join(root, "packages", "app");
+  mkdirSync(app, { recursive: true });
+  for (const [path, text] of Object.entries({ "package.json": '{"devDependencies":{"vitest":"^5.1.2"}}', ...files })) writeFileSync(join(root, path), text);
+  return join(app, "save.test.ts");
+}
+const CLEAR_IN_HOOK = "beforeEach(() => { vi.clearAllMocks(); }); it(name, () => { vi.fn(); });\nexport { beforeEach };\n";
 
 const IMPORTS = 'import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";\n';
 const USES = "it(name, () => { vi.fn(); });\nexport { afterEach, beforeEach };\n";
@@ -27,6 +36,18 @@ ruleTester().run("no-redundant-mock-clear-hook", rule, withDefaults({ filename: 
       writeFileSync(join(folder, "package.json"), JSON.stringify({ devDependencies: { vitest: range } }));
       return { name: `an unclear version, ${range}`, filename: join(folder, "save.test.ts"), code: `${IMPORTS}beforeEach(() => { vi.clearAllMocks(); });` };
     }),
+    ...[
+      ["the configuration turns clearing off", { "vitest.config.ts": "export default { test: { clearMocks: false } };" }],
+      ["the configuration computes the setting", { "vite.config.mts": "export default { test: { clearMocks: isLocal } };" }],
+      ["a quoted key", { "vitest.config.js": 'export default { test: { "clearMocks": false } };' }],
+      ["a project file beside the test", { "packages/app/vitest.unit.config.ts": "export default { test: { clearMocks: false } };" }],
+      ["a shared file that the configuration imports", { "vitest.config.ts": 'import { shared } from "./shared.js";', "shared.ts": "export const shared = { clearMocks: false };" }],
+      ["a shared file that a project extends", { "vitest.config.ts": 'export default { test: { projects: [{ extends: "./shared.mjs" }] } };', "shared.mjs": "export default { test: { clearMocks: false } };" }],
+      ["files that import each other", { "vitest.config.ts": 'import "./one";', "one.ts": 'import "./vitest.config"; import "./two";', "two.ts": "export const clearMocks = false;" }],
+      ["a script turns clearing off", { "package.json": '{"scripts":{"test":"vitest run --no-clearMocks"},"devDependencies":{"vitest":"^5.1.2"}}' }],
+      ["a script with a dashed option", { "package.json": '{"scripts":{"test":"vitest run --clear-mocks=false"},"devDependencies":{"vitest":"^5.1.2"}}' }],
+    ].map(([name, files]) => ({ name: name as string, filename: testInVitest5Project(files as Record<string, string>), code: IMPORTS + CLEAR_IN_HOOK })),
+    kept("the file changes the settings", "vi.setConfig({ clearMocks: false }); beforeEach(() => { vi.clearAllMocks(); });"),
     { name: "Vitest 4 does not clear by itself", filename: join(VITEST_4, "save.test.ts"), code: `${IMPORTS}beforeEach(() => { vi.clearAllMocks(); });` },
     { name: "another framework", code: 'import { beforeEach, vi } from "other"; beforeEach(() => { vi.clearAllMocks(); });' },
     kept("a clear between two phases of a test", "it(name, () => { run(); vi.clearAllMocks(); run(); });"),
@@ -86,6 +107,15 @@ ruleTester().run("no-redundant-mock-clear-hook", rule, withDefaults({ filename: 
     kept("a receiver with an effect", "beforeEach(() => { makeMock().mockClear(); mocks[next()].mockClear(); vi.mocked(makeMock()).mockClear(); });"),
   ],
   invalid: [
+    ...[
+      ["the configuration says what is the default", { "vitest.config.ts": "export default { test: { clearMocks: true } };" }],
+      ["the configuration sets something else", { "vitest.config.ts": 'import "./missing"; export default { test: { globals: false } };' }],
+      ["an alias names a file that mentions the setting", { "vitest.config.ts": 'export default { resolve: { alias: { app: "./app.ts" } } };', "app.ts": "export const clearMocks = false;" }],
+      ["another tool's file mentions the setting", { "jest.config.ts": "export default { clearMocks: false };" }],
+    ].map(([name, files]) => ({
+      name: name as string, filename: testInVitest5Project(files as Record<string, string>), errors,
+      code: IMPORTS + CLEAR_IN_HOOK, output: `${IMPORTS} it(name, () => { vi.fn(); });\nexport { beforeEach };\n`,
+    })),
     reported("the only statement goes with its hook and blank line", `\nbeforeEach(() => {\n  vi.clearAllMocks();\n});\n\nafterEach(stop);\n${USES}`, `\nafterEach(stop);\n${USES}`),
     reported("other statements stay", `beforeEach(() => {\n  vi.clearAllMocks();\n  save.mockResolvedValue(1);\n});\n${USES}`, `beforeEach(() => {\n  save.mockResolvedValue(1);\n});\n${USES}`),
     reported("setup in front cannot call a mock", `beforeEach(() => { vi.stubEnv("A", "1"); save.mockReturnValue(vi.fn()); state.value = null; state.run = () => run(); vi.clearAllMocks(); });\n${USES}`,
