@@ -61,8 +61,15 @@ def _emit_all(event):
     assert '`kind` to `_emit` as one of 2 fixed values ("channel.closed", "channel.opened")' in finding.message
 
 
-def test_skips_kind_methods_used_by_name(tmp_path: Path) -> None:
-    source = """\
+@pytest.mark.parametrize(
+    "dispatch",
+    [
+        'methodcaller("_emit", name)(channel)',
+        "match channel:\n        case Channel(_emit=send):\n            return send(name)",
+    ],
+)
+def test_skips_kind_methods_used_by_name(tmp_path: Path, dispatch: str) -> None:
+    source = f"""\
 from operator import methodcaller
 
 class Channel:
@@ -74,7 +81,7 @@ class Channel:
         self._emit("channel.closed")
 
 def notify(channel, name):
-    methodcaller("_emit", name)(channel)
+    {dispatch}
 """
     assert _check(tmp_path, source) == []
 
@@ -130,6 +137,8 @@ def test_skips_open_or_inconsistent_segmented_values(tmp_path: Path, parameter: 
         "callback = _emit",
         "__all__ = ['_emit']",
         "register('app.channel._emit')",
+        "import pkgutil\ndef extension(name):\n    return pkgutil.resolve_name('app.handoff:_emit')(name)",
+        "def extension(name):\n    from app.handoff import _emit as dispatch\n    return dispatch(name)",
         "def unrelated(_emit):\n    _emit('channel.closed')",
     ],
 )

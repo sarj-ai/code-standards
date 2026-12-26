@@ -560,10 +560,7 @@ def _plain_kind_helper(function: _Function, context: PythonFileContext) -> bool:
         or context.dynamic_namespace
         or context.has_wildcard_import
         or not context.imports.builtin_is_unshadowed("str")
-        or any(
-            isinstance(node.value, str) and function.name in node.value.split(".")
-            for node in context.nodes(ast.Constant)
-        )
+        or _referenced_by_name(function, context)
     ):
         return False
     positional = [*function.args.posonlyargs, *function.args.args]
@@ -578,6 +575,17 @@ def _plain_kind_helper(function: _Function, context: PythonFileContext) -> bool:
         and bool(positional)
         and positional[0].arg == "self"
         and context.binding_inventory.bindings.get(owner, {}).get(function.name) == (function,)
+    )
+
+
+def _referenced_by_name(function: _Function, context: PythonFileContext) -> bool:
+    return (
+        any(alias.name == function.name for alias in context.nodes(ast.alias))
+        or any(function.name in pattern.kwd_attrs for pattern in context.nodes(ast.MatchClass))
+        or any(
+            isinstance(node.value, str) and function.name in node.value.replace(":", ".").split(".")
+            for node in context.nodes(ast.Constant)
+        )
     )
 
 
