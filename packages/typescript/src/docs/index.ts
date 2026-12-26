@@ -24,6 +24,7 @@ import { NO_ADJACENT_BOOLEAN_PARAMETERS_DOCUMENTATION } from "./no-adjacent-bool
 import { NO_AMBIENT_LOCALE_FORMAT_DOCUMENTATION } from "./no-ambient-locale-format.js";
 import { NO_ARBITRARY_TAILWIND_VALUES_DOCUMENTATION } from "./no-arbitrary-tailwind-values.js";
 import { NO_ASYNC_REDUCE_DOCUMENTATION } from "./no-async-reduce.js";
+import { NO_ASYNC_TAIL_RECURSION_DOCUMENTATION } from "./no-async-tail-recursion.js";
 import { NO_BARE_RETURN_FROM_TEST_CATCH_DOCUMENTATION } from "./no-bare-return-from-test-catch.js";
 import { NO_BARREL_ICON_IMPORT_DOCUMENTATION } from "./no-barrel-icon-import.js";
 import { NO_BESPOKE_API_CASE_CONVERSION_DOCUMENTATION } from "./no-bespoke-api-case-conversion.js";
@@ -344,6 +345,7 @@ export const RULE_DOCUMENTATION = {
   "no-ambient-locale-format": NO_AMBIENT_LOCALE_FORMAT_DOCUMENTATION,
   "no-arbitrary-tailwind-values": NO_ARBITRARY_TAILWIND_VALUES_DOCUMENTATION,
   "no-async-reduce": NO_ASYNC_REDUCE_DOCUMENTATION,
+  "no-async-tail-recursion": NO_ASYNC_TAIL_RECURSION_DOCUMENTATION,
   "no-bare-return-from-test-catch": NO_BARE_RETURN_FROM_TEST_CATCH_DOCUMENTATION,
   "no-barrel-icon-import": NO_BARREL_ICON_IMPORT_DOCUMENTATION,
   "no-bespoke-api-case-conversion": NO_BESPOKE_API_CASE_CONVERSION_DOCUMENTATION,

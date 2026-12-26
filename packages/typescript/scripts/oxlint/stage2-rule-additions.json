@@ -1054,6 +1054,9 @@
     "@sarj/no-async-reduce": {
       "level": "warn"
     },
+    "@sarj/no-async-tail-recursion": {
+      "level": "warn"
+    },
     "@sarj/no-query-error-before-data": {
       "level": "error"
     },

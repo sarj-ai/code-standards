@@ -5600,6 +5600,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-async-tail-recursion": {
+      "sourceSha256": "7b3cf9f76ee43c9f0d219dff2c4a5c85c24d92e9cfed5019494f9d59b9ce9bef",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "list-all.ts",
+              "source": "interface Page {\n  items: readonly string[];\n  next: string | null;\n}\n\nexport async function listAll(\n  load: (cursor: string | null) => Promise<Page>,\n  cursor: string | null = null,\n): Promise<string[]> {\n  const page = await load(cursor);\n  if (page.next === null) return [...page.items];\n  return [...page.items, ...(await listAll(load, page.next))];\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "list-all.ts",
+          "id": "calls-itself-for-the-next-page",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Each page is read by another call"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "list-all.ts",
+              "source": "interface Page {\n  items: readonly string[];\n  next: string | null;\n}\n\nexport async function listAll(\n  load: (cursor: string | null) => Promise<Page>,\n): Promise<string[]> {\n  const items: string[] = [];\n  let cursor: string | null = null;\n  do {\n    const page: Page = await load(cursor);\n    items.push(...page.items);\n    cursor = page.next;\n  } while (cursor !== null);\n  return items;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "list-all.ts",
+          "id": "loops-over-the-pages",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A loop keeps the cursor to itself"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-bare-return-from-test-catch": {
       "sourceSha256": "cec2e1376798abfa89bc83026a70a86fe4e5e2194b62cec985a0629367fc2e8b",
       "examples": [

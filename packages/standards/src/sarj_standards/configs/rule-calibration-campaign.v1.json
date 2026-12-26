@@ -4660,6 +4660,14 @@
       "outcome": "Introduce at WARNING without a fixer, because the loop needs an early exit that only the author can place. Promotion to error follows once the consumers are clean. Callbacks from other modules and an accumulator renamed before it is awaited remain known false negatives."
     },
     {
+      "task": "rule-audit/typescript/no-async-tail-recursion",
+      "family": "typescript",
+      "ruleId": "no-async-tail-recursion",
+      "state": "pending",
+      "evidence": "Three product repositories hold 36 findings, all read: each function pages, polls, retries or walks a list by calling itself, and a loop with await says the same. Their six functions that walk trees or fall back once stay unreported. A sample from 14 open source projects showed single fallbacks, so calls that pass a flag, or a constant beside unchanged arguments, are now read as one extra run.",
+      "outcome": "Introduce at WARNING without a fixer, because the loop needs local variables that only the author can name. Promotion to error follows once the consumers are clean. A single rerun that no flag or constant marks remains a known false positive; turns started from timers, callbacks or a second function remain known false negatives."
+    },
+    {
       "task": "rule-audit/typescript/no-bare-return-from-test-catch",
       "family": "typescript",
       "ruleId": "no-bare-return-from-test-catch",

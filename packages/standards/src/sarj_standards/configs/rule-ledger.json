@@ -589,6 +589,7 @@
       "no-ambient-locale-format",
       "no-arbitrary-tailwind-values",
       "no-async-reduce",
+      "no-async-tail-recursion",
       "no-bare-return-from-test-catch",
       "no-barrel-icon-import",
       "no-bespoke-api-case-conversion",
