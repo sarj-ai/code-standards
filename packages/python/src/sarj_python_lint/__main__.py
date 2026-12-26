@@ -33,7 +33,7 @@ from sarj_python_lint.suppression_policy import PROTECTED_SUPPRESSION_CODES
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Mapping, Sequence
 
     from sarj_rule_contracts import SourceCatalog
 
@@ -132,15 +132,21 @@ def _canonical_rule_ids(rule_names: Sequence[str]) -> list[RuleId]:
 
 
 def _check(
-    rule_names: Sequence[str], paths: Sequence[Path], *, jobs: int = 1, sources: SourceCatalog | None = None
+    rule_names: Sequence[str],
+    paths: Sequence[Path],
+    *,
+    jobs: int = 1,
+    sources: SourceCatalog | None = None,
+    only: frozenset[RuleId] | None = None,
 ) -> list[Diagnostic]:
     with analysis():
         selected = _canonical_rule_ids(rule_names)
         if _UNUSED_SUPPRESSION not in selected:
-            return _check_retained(selected, paths, jobs=jobs, sources=sources)
+            return _check_retained(selected, paths, jobs=jobs, sources=sources, only=only)
         from sarj_python_lint.rules import DEFAULT_REGISTRY  # ruff: ignore[import-outside-top-level] -- only unused-suppression judgement needs the default rule set.
 
-        diags = _check_retained([*selected, *DEFAULT_REGISTRY], paths, jobs=jobs, sources=sources)
+        needed = None if only is not None and _UNUSED_SUPPRESSION in only else only
+        diags = _check_retained([*selected, *DEFAULT_REGISTRY], paths, jobs=jobs, sources=sources, only=needed)
     from sarj_python_lint.rules._runtime_registry import canonical_rule_codes  # ruff: ignore[import-outside-top-level] -- descriptor codes avoid importing skipped rules.
 
     registry = _rule_registry()
@@ -151,7 +157,12 @@ def _check(
 
 
 def _check_retained(
-    rule_names: Sequence[str], paths: Sequence[Path], *, jobs: int, sources: SourceCatalog | None
+    rule_names: Sequence[str],
+    paths: Sequence[Path],
+    *,
+    jobs: int,
+    sources: SourceCatalog | None,
+    only: frozenset[RuleId] | None = None,
 ) -> list[Diagnostic]:
     from sarj_python_lint._analysis_session import AnalysisSession  # ruff: ignore[import-outside-top-level] -- construct semantic state only for analysis.
     from sarj_python_lint.rules._paths import clear_path_caches  # ruff: ignore[import-outside-top-level] -- analysis owns semantic cache lifetime.
@@ -172,6 +183,9 @@ def _check_retained(
         rules = _instantiate_applicable_rules(registry, rule_ids, loaded, session)
         session.lazy_project_sources = source_inputs is None or jobs <= 1 or len(loaded) <= 1
         _prepare_project(rules, expanded, loaded, session, source_inputs=source_inputs)
+        if only is not None:
+            needed = _with_competing_codes(only)
+            rules = [rule for rule in rules if rule.code in needed]
     if (parallel := _parallel_diagnostics(rules, loaded, session, jobs=jobs, source_inputs=source_inputs)) is not None:
         return parallel
     return _check_loaded_serial(
@@ -373,11 +387,12 @@ def analyze(
     root: Path | None = None,
     jobs: int = 1,
     sources: SourceCatalog | None = None,
+    only: frozenset[RuleId] | None = None,
 ) -> list[Diagnostic]:
     if jobs < 1:
         msg = "jobs must be at least 1"
         raise ValueError(msg)
-    diagnostics = _check(rule_ids, paths, jobs=jobs, sources=sources)
+    diagnostics = _check(rule_ids, paths, jobs=jobs, sources=sources, only=only)
     return diagnostics if baseline is None else _apply_baseline(diagnostics, _read_baseline(baseline), root=root)
 
 
@@ -417,6 +432,13 @@ _DIAGNOSTIC_PRECEDENCE = MappingProxyType(
         "SARJ613": frozenset({"SARJ530"}),
         "SARJ643": frozenset({"SARJ530"}),
     }
+)
+
+_COMPOSITION_CODES = frozenset({"SARJ066", "SARJ457"})
+_OUTCOME_CODES = frozenset({"SARJ510", "SARJ571"})
+_FIELD_CONSENSUS_CODES = frozenset({"SARJ093", "SARJ530", "SARJ573", "SARJ613", "SARJ643"})
+_COMPETING_CODES = frozenset(_DIAGNOSTIC_PRECEDENCE).union(
+    *_DIAGNOSTIC_PRECEDENCE.values(), _COMPOSITION_CODES, _OUTCOME_CODES, _FIELD_CONSENSUS_CODES
 )
 
 _ADVISORY_PRECEDENCE = frozenset({("SARJ611", "SARJ530")})
@@ -462,6 +484,12 @@ class _DiagnosticOwners:
         return present
 
 
+def _with_competing_codes(rule_ids: Collection[RuleId]) -> frozenset[str]:
+    registry = _rule_registry()
+    codes = frozenset(registry[rule_id].code for rule_id in rule_ids)
+    return codes if codes.isdisjoint(_COMPETING_CODES) else codes | _COMPETING_CODES
+
+
 def deduplicate_diagnostics(
     diags: list[Diagnostic], *, source: str | None = None, context: PythonFileContext | None = None
 ) -> list[Diagnostic]:
@@ -475,9 +503,9 @@ def deduplicate_diagnostics(
         or ("SARJ447" in codes and "SARJ008" in codes)
         or ("SARJ094" in codes and not codes.isdisjoint(_DIAGNOSTIC_PRECEDENCE["SARJ094"]))
     )
-    needs_composition_owners = {"SARJ066", "SARJ457"} <= codes
+    needs_composition_owners = codes >= _COMPOSITION_CODES
     needs_field_owners = {"SARJ400", "SARJ491"} <= codes
-    needs_outcome_owners = {"SARJ510", "SARJ571"} <= codes
+    needs_outcome_owners = codes >= _OUTCOME_CODES
     tree = (
         _diagnostic_owner_tree(source, context)
         if needs_docstring_owners
@@ -564,7 +592,7 @@ def _field_owner_location(diagnostic: Diagnostic, fields: tuple[ast.AnnAssign, .
 
 def _deduplicate_test_composition(diags: list[Diagnostic], tree: ast.Module | None) -> list[Diagnostic]:
     codes = {diagnostic.code for diagnostic in diags}
-    if tree is None or not {"SARJ066", "SARJ457"} <= codes:
+    if tree is None or not codes >= _COMPOSITION_CODES:
         return diags
     whole_tests = {
         (diagnostic.path, diagnostic.line): diagnostic.severity for diagnostic in diags if diagnostic.code == "SARJ066"
@@ -585,7 +613,7 @@ def _deduplicate_test_composition(diags: list[Diagnostic], tree: ast.Module | No
 
 
 def _deduplicate_outcome_variants(diags: list[Diagnostic], tree: ast.Module | None) -> list[Diagnostic]:
-    if tree is None or not {"SARJ510", "SARJ571"} <= {diagnostic.code for diagnostic in diags}:
+    if tree is None or not {diagnostic.code for diagnostic in diags} >= _OUTCOME_CODES:
         return diags
     proven = _proven_outcome_models(diags, tree)
     return [

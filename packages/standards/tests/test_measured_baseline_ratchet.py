@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from sarj_python_lint.rule_base import Rule
+    from sarj_rule_contracts import RuleId
 
 
 _PAGE = "app/page.tsx"
@@ -161,12 +162,45 @@ def test_deleting_a_method_keeps_the_accepted_row_of_its_class(
 @dataclass(frozen=True, slots=True)
 class _RecordedBase:
     recorded: AnalysisReport
+    asked: list[tuple[frozenset[str], frozenset[RuleId]]] = field(default_factory=list)
 
-    def report(self, files: frozenset[str]) -> AnalysisReport | None:
-        return self.recorded if files else None
+    def report(self, files: frozenset[str], python_rules: frozenset[RuleId]) -> AnalysisReport | None:
+        self.asked.append((files, python_rules))
+        return self.recorded
 
-    def report_with_base_imports(self, files: frozenset[str]) -> AnalysisReport | None:
-        return self.recorded if files else None
+    def report_with_base_imports(self, files: frozenset[str], python_rules: frozenset[RuleId]) -> AnalysisReport | None:
+        self.asked.append((files, python_rules))
+        return self.recorded
+
+
+def _python_finding(path: str, rule: str) -> Diagnostic:
+    finding = Diagnostic(
+        "SARJ000", rule, Severity.ERROR, "sarj-python-lint", Location(path, position=Position(3, 0, 0)), rule
+    )
+    return replace(finding, fingerprint=f"{path}:{rule}")
+
+
+def _python_report(*diagnostics: Diagnostic) -> AnalysisReport:
+    return AnalysisReport.from_tools(
+        Path(), (ToolReport("sarj-python-lint", Completion.COMPLETE, diagnostics=diagnostics),)
+    )
+
+
+def test_the_base_runs_only_the_rules_and_files_whose_findings_no_row_accepts() -> None:
+    accepted, older, unrelated = (
+        _python_finding("app.py", "accepted-rule"),
+        _python_finding("app.py", "older-rule"),
+        _python_finding("elsewhere.py", "unselected-rule"),
+    )
+    scope = baseline.KnownChangedLines(frozenset({"app.py"}), {"app.py": frozenset({90})})
+    base = _RecordedBase(_python_report(older))
+
+    visible = api._without_baselined_diagnostics(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+        _python_report(accepted, older, unrelated), {"app.py:accepted-rule": 1}, changed_scope=scope, base_analysis=base
+    )
+
+    assert visible.diagnostics == (unrelated,)
+    assert base.asked == [(frozenset({"app.py"}), frozenset({"older-rule"}))] * 2
 
 
 @pytest.mark.parametrize("current", [pytest.param(5, id="unchanged"), pytest.param(4, id="shrunk-by-earlier-commit")])

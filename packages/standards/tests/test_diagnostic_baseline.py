@@ -2,9 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 from datetime import timedelta
-from functools import partial
 import json
-import multiprocessing
 import os
 from pathlib import Path
 import shlex
@@ -48,9 +46,9 @@ from sarj_standards.libs.diagnostics.serialize import to_github, to_sarif, to_te
 from sarj_standards.libs.diagnostics.unfinished import has_findings_to_fix, unfinished_steps_text
 from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.linting import autofix, external
-from sarj_standards.libs.linting.analysis import analyze, native_metadata, normalize_native, report_from_tools
+from sarj_standards.libs.linting.analysis import native_metadata, normalize_native, report_from_tools
 from sarj_standards.libs.linting.policy import Policy
-from sarj_standards.libs.rules import oxlint_ids
+from sarj_standards.libs.rules import RuleId, oxlint_ids
 from tests.manifests import make_manifest
 
 
@@ -1617,36 +1615,6 @@ def git_root(tmp_path: Path) -> Path:
     return tmp_path
 
 
-@pytest.mark.parametrize(
-    ("selected", "expected"),
-    [(["changed.py"], [{"changed.py": b"value = 1\n"}]), (["changed.py", "same.py"], []), (["same.py"], [])],
-)
-def test_base_speculation_runs_only_for_a_changed_file_selection(
-    git_root: Path, monkeypatch: pytest.MonkeyPatch, selected: list[str], expected: list[dict[str, bytes]]
-) -> None:
-    for name in ("changed.py", "same.py"):
-        (git_root / name).write_text("value = 1\n", encoding="utf-8")
-    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
-    subprocess.run(("git", "commit", "-qm", "base"), cwd=git_root, check=True)
-    base = subprocess.check_output(("git", "rev-parse", "HEAD"), cwd=git_root, text=True).strip()
-    (git_root / "changed.py").write_text("value = 2\n", encoding="utf-8")
-    subprocess.run(("git", "commit", "-qam", "head"), cwd=git_root, check=True)
-    monkeypatch.setenv("SARJ_STANDARDS_BASE", base)
-    started: list[dict[str, bytes]] = []
-
-    def capture(_root: Path, _analysis: object, blobs: dict[str, bytes]) -> None:
-        started.append(dict(blobs))
-
-    speculation = api._Speculation  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- the speculation boundary has no public seam.
-    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- capture the speculated sources instead of spawning a full analysis process.
-        speculation, "start", capture
-    )
-    base_analysis = api._BaseAnalysis  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- start() selects the speculated sources.
-    files = [str(git_root / name) for name in selected]
-    base_analysis.start(git_root, partial(analyze, root=git_root), files, staged=False, parallel=True, baselined=True)
-    assert started == expected
-
-
 def test_staged_base_analysis_waits_for_a_request_and_reads_the_committed_source(git_root: Path) -> None:
     source = git_root / "app.py"
     original = b"value = 1\n"
@@ -1659,18 +1627,24 @@ def test_staged_base_analysis_waits_for_a_request_and_reads_the_committed_source
     seen: list[Mapping[Path, bytes]] = []
 
     def inspect(
-        paths: Sequence[str], /, *, revision: Mapping[Path, bytes], root: Path = git_root
+        paths: Sequence[str],
+        /,
+        *,
+        revision: Mapping[Path, bytes],
+        root: Path = git_root,
+        python_rules: frozenset[RuleId] | None = None,
     ) -> api.AnalysisReport:
         assert paths == ["app.py"]
+        assert python_rules == {"no-print"}
         seen.append(revision)
         return report_from_tools(root, ())
 
-    base_analysis = api._BaseAnalysis  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- the worker is observable only at its scheduling boundary.
-    base = base_analysis.start(git_root, inspect, [str(source)], staged=True, parallel=True, baselined=True)
+    base = api._BaseAnalysis(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- the base request has no public seam.
+        git_root, inspect, staged=True
+    )
 
-    assert base.speculation is None
     assert not seen
-    assert base.report(frozenset({"app.py"})) is not None
+    assert base.report(frozenset({"app.py"}), frozenset({RuleId("no-print")})) is not None
     assert seen == [{source: original}]
 
 
@@ -1788,58 +1762,6 @@ def test_analysis_changed_scope_reuses_and_narrows_precomputed_scope(
     assert api._staged_scope_candidates(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- verify baselined staged sources are selected for early scope prep.
         git_root, [str(git_root / "README.md"), str(git_root / "reported.ts")], budget, staged=True
     ) == frozenset({"reported.ts"})
-
-
-def _large_revision_report(paths: Sequence[str], *, revision: Mapping[Path, bytes]) -> api.AnalysisReport:
-    tools = tuple(ToolReport(f"tool-{index}", Completion.COMPLETE) for index in range(_PIPE_OVERFLOW_TOOLS))
-    return report_from_tools(next(iter(revision)).parent, tools[: len(paths) * _PIPE_OVERFLOW_TOOLS])
-
-
-_PIPE_OVERFLOW_TOOLS = 20_000
-
-
-def test_base_speculation_exits_once_its_report_is_sent(tmp_path: Path) -> None:
-    speculation_type = api._Speculation  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- the speculation boundary has no public seam.
-    blobs = {"changed.py": b"value = 1\n"}
-    speculation = speculation_type.start(tmp_path, _large_revision_report, blobs)
-    speculation.process.join(timeout=60)
-    assert speculation.process.exitcode == 0
-    report = speculation.take(blobs)
-    assert report is not None
-    assert len(report.tools) == _PIPE_OVERFLOW_TOOLS
-
-
-def _killed_while_sending(sent: bytes) -> api.AnalysisReport | None:
-    context = multiprocessing.get_context("spawn")
-    receiver, sender = context.Pipe(duplex=False)
-    os.write(sender.fileno(), sent)
-    sender.close()
-    speculation_type = api._Speculation  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- the speculation boundary has no public seam.
-    process = context.Process(target=print)
-    process.start()
-    return speculation_type({}, process, receiver.recv).take({})
-
-
-@pytest.mark.parametrize("sent", [b"", b"\x00\x00", b"\x00\x00\x03\xe8partial"], ids=["nothing", "header", "body"])
-def test_a_base_speculation_killed_while_sending_leaves_the_work_to_the_check(sent: bytes) -> None:
-    assert _killed_while_sending(sent) is None
-
-
-def _score_report(paths: Sequence[str], *, revision: Mapping[Path, bytes]) -> api.AnalysisReport:
-    score = Path("/proc/self/oom_score_adj").read_text(encoding="ascii").strip()
-    return report_from_tools(next(iter(revision)).parent, [ToolReport(score, Completion.COMPLETE) for _ in paths])
-
-
-@pytest.mark.skipif(sys.platform != "linux", reason="only Linux lets a process offer its memory first")
-def test_base_speculation_is_killed_before_the_check_when_memory_runs_out(tmp_path: Path) -> None:
-    own = Path("/proc/self/oom_score_adj")
-    before = own.read_text(encoding="ascii")
-    speculation_type = api._Speculation  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- the speculation boundary has no public seam.
-    blobs = {"changed.py": b"value = 1\n"}
-    report = speculation_type.start(tmp_path, _score_report, blobs).take(blobs)
-    assert report is not None
-    assert [tool.name for tool in report.tools] == ["1000"]
-    assert own.read_text(encoding="ascii") == before
 
 
 def test_staged_changed_lines_cannot_consume_baseline_allowance(git_root: Path) -> None:

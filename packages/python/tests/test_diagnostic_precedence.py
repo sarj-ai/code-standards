@@ -6,13 +6,20 @@ from itertools import permutations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import pytest
+from sarj_rule_contracts import RuleId
+
 from sarj_python_lint.__main__ import analyze, deduplicate_diagnostics, main
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import Diagnostic, Severity
+from sarj_python_lint.rules import DEFAULT_REGISTRY
 
 
 if TYPE_CHECKING:
-    import pytest
+    from collections.abc import Iterable
+
+
+_COMPETING = frozenset({"SARJ034", "SARJ093", "SARJ420", "SARJ457", "SARJ521", "SARJ530", "SARJ571"})
 
 
 def _diagnostic(code: str, *, line: int = 3) -> Diagnostic:
@@ -463,3 +470,79 @@ def test_numeric_magnitude_and_temporal_role_get_distinct_advice(tmp_path: Path)
         (3, "SARJ530", Severity.ERROR),
         (4, "SARJ573", Severity.ERROR),
     ]
+
+
+def _reported(
+    path: Path, code: str, *, only: frozenset[RuleId] | None = None, selected: Iterable[RuleId | str] = DEFAULT_REGISTRY
+) -> list[tuple[int, int, str, Severity]]:
+    return [
+        (item.line, item.col, item.message, item.severity)
+        for item in analyze([*selected], [path], only=only)
+        if item.code == code
+    ]
+
+
+def test_a_narrowed_run_reports_what_the_full_run_reports_for_examples_of_competing_rules(tmp_path: Path) -> None:
+    examples = [
+        (RuleId(rule_id), rule.code, name, example)
+        for rule_id, rule in DEFAULT_REGISTRY.items()
+        if rule.documentation is not None and rule.code in _COMPETING
+        for name, example in rule.documentation.examples.items()
+    ]
+    different: list[str] = []
+    for rule_id, code, name, example in examples:
+        root = tmp_path / rule_id / name
+        for item_path, item_source in example.files.items():
+            (root / item_path).parent.mkdir(parents=True, exist_ok=True)
+            (root / item_path).write_text(item_source, encoding="utf-8")
+        focus = root / example.focus_path
+        if _reported(focus, code, only=frozenset({rule_id})) != _reported(focus, code):
+            different.append(f"{rule_id}/{name}")
+    assert different == []
+
+
+def test_a_narrowed_run_keeps_the_rule_that_hides_a_finding(tmp_path: Path) -> None:
+    source = tmp_path / "payment.py"
+    source.write_text(
+        "from pydantic import BaseModel, Field\n\n\nclass Payment(BaseModel):\n    amount: float = Field(gt=0)\n",
+        encoding="utf-8",
+    )
+    assert _reported(source, "SARJ530", only=frozenset({RuleId("prefer-typed-settings-field")})) == []
+
+
+_INJECTED_OWNER = "no-psycopg-execution-outside-injected-owner"
+
+
+@pytest.mark.parametrize(
+    "selected",
+    [tuple(DEFAULT_REGISTRY), ("no-unused-suppression", _INJECTED_OWNER)],
+    ids=("default-rules", "selected-with-unused-suppressions"),
+)
+def test_a_narrowed_run_of_a_single_file_rule_still_reads_the_project(
+    tmp_path: Path, selected: tuple[str, ...]
+) -> None:
+    files = {
+        "pyproject.toml": '[project]\nname = "example"\n',
+        "app/__init__.py": "",
+        "app/patch.py": "import psycopg_pool\n\npsycopg_pool.AsyncConnectionPool = object\n",
+        "app/retry_rows.py": (
+            "import app.patch\nfrom psycopg_pool import AsyncConnectionPool\n\n\n"
+            "async def retry_rows(pool: AsyncConnectionPool) -> None:\n"
+            "    async with pool.connection() as conn:\n"
+            '        await conn.execute("UPDATE jobs SET state = 1")\n'
+        ),
+    }
+    for name, content in files.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(content, encoding="utf-8")
+    source = tmp_path / "app/retry_rows.py"
+    only = frozenset({RuleId(_INJECTED_OWNER)})
+
+    def agreed() -> bool:
+        narrowed = _reported(source, "SARJ415", only=only, selected=selected)
+        assert narrowed == _reported(source, "SARJ415", selected=selected)
+        return bool(narrowed)
+
+    assert not agreed()
+    source.write_text(source.read_text(encoding="utf-8").replace("import app.patch", "import os"), encoding="utf-8")
+    assert agreed()
