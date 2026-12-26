@@ -21967,7 +21967,7 @@
       "optionsSchemaSource": null
     },
     "python:excessive-commentary": {
-      "sourceSha256": "b64af91a3d85e415743bc7070ae8e804f3be6d0f1ad37b0c56cda1e26a8d17f5",
+      "sourceSha256": "ef4df49afffa47110f1413451bd8fd59341e43148899ab20f70a41db0f25554d",
       "examples": [
         {
           "expectedCount": 1,
@@ -24144,7 +24144,7 @@
       "optionsSchemaSource": null
     },
     "python:no-comment-cruft": {
-      "sourceSha256": "f24aca617e98f24f6e270879cb49b819f16492e2d997b4e1091fb8079f840a95",
+      "sourceSha256": "40504029d5d9a29f67d25d8101562f2b68fc7d4af34c7ca103dfc5c805fe25b0",
       "examples": [
         {
           "expectedCount": 1,
@@ -31805,7 +31805,7 @@
       "optionsSchemaSource": null
     },
     "python:no-restated-closed-domain-description": {
-      "sourceSha256": "028c75451f21da93a5702bb9cc6326e7f768838aadb7d5032e5b13fe5e443862",
+      "sourceSha256": "6a810a67a6a3f03b98a34442e4b8f26fe6d832f0a4c2e1eb01c0182d98443937",
       "examples": [
         {
           "expectedCount": 0,
@@ -31841,7 +31841,7 @@
       "optionsSchemaSource": null
     },
     "python:no-restated-comment": {
-      "sourceSha256": "1a735f4aa96b97b5dbe87605486496af4c097246b0c36e3f055a513f8c3d40d9",
+      "sourceSha256": "0f61bfb073a49b25b94d51bbb08ebeda1e18e9550f5fcbf775760d8e20a56575",
       "examples": [
         {
           "expectedCount": 0,
@@ -33595,7 +33595,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unnecessary-docstring": {
-      "sourceSha256": "ee44a407051dd340cf28e5613896a9f392ae3f444b7cf0f683a53f4d0e17a7f9",
+      "sourceSha256": "410a0d18772511170d02bd8eb9429b315c785dbaabc39e10484f740133f04374",
       "examples": [
         {
           "expectedCount": 0,
@@ -41773,7 +41773,7 @@
       "optionsSchemaSource": null
     },
     "python:redundant-class-docstring": {
-      "sourceSha256": "d508b92b48a0637763ce6b624c94705b734abf1f4a8f89fa05ece875d7dea380",
+      "sourceSha256": "3c58859afc58785d182b99b823bebd04f869fd0c7a7a8928155b86404218a812",
       "examples": [
         {
           "expectedCount": 0,
@@ -41809,7 +41809,7 @@
       "optionsSchemaSource": null
     },
     "python:redundant-docstring": {
-      "sourceSha256": "eaf8dcfc2e803e33efd4b206eda93b9631354b3289e2e7ba9ed22588db46531b",
+      "sourceSha256": "27f0be0c560dc8b5c1e4f4768003b30765a4d7a3c46e53da89b620f6d349cf9a",
       "examples": [
         {
           "expectedCount": 0,
@@ -41845,7 +41845,7 @@
       "optionsSchemaSource": null
     },
     "python:redundant-module-docstring": {
-      "sourceSha256": "99ab484fe3e6d622811037268d7f087950230127ffc8a82a1da70d3ef6530346",
+      "sourceSha256": "cbe7aaab4ee9c8920cd6546a90aff2e7ca04764f4bb917d6dc18d2f78ab59509",
       "examples": [
         {
           "expectedCount": 0,
@@ -43744,7 +43744,7 @@
       "optionsSchemaSource": null
     },
     "python:restated-test-docstring": {
-      "sourceSha256": "bb02acdbbcf605676fcb3ee97ca5fbc9ab93c473ab52499b1cafbd30c5d756a2",
+      "sourceSha256": "d783745d2f7c956adc7e354031bf3f74068631bc01569aed645d8485daa51b4a",
       "examples": [
         {
           "expectedCount": 1,

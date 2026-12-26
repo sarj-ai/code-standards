@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.redundant_class_docstring import RedundantClassDocstring
 
 
@@ -92,28 +93,144 @@ def test_nested_class_is_checked():
     ("imports", "base"),
     [
         ("from pydantic import BaseModel", "BaseModel"),
+        ("from pydantic import BaseModel as PM", "PM"),
         ("import pydantic", "pydantic.BaseModel"),
-        ("from pydantic_settings import BaseSettings", "BaseSettings"),
-        ("from pydantic import RootModel", "RootModel"),
-        ("from typing import TypedDict", "TypedDict"),
+        ("from pydantic import RootModel", "RootModel[int]"),
+        ("from pydantic import BaseModel", "BaseModel, frozen=True"),
         ("from enum import Enum", "Enum"),
-        ("from enum import EnumMeta", "EnumMeta"),
-        ("from enum import Flag", "Flag"),
+        ("from enum import Enum as E", "E"),
         ("from enum import StrEnum", "StrEnum"),
-        ("from enum import IntEnum", "IntEnum"),
-        ("from enum import IntFlag", "IntFlag"),
-        ("from enum import ReprEnum", "ReprEnum"),
         ("import enum", "enum.Enum"),
     ],
 )
-def test_schema_carrying_bases_are_exempt(imports: str, base: str):
-    # A pydantic model's class docstring is emitted as the JSON-Schema `description`, which FastAPI publishes and an LLM tool schema ships to the model.
+def test_schema_docstring_that_repeats_the_class_name_is_a_warning(imports: str, base: str) -> None:
     source = f'{imports}\nclass ShipmentResponse({base}):\n    """Shipment response."""\n\n    x: int = 1\n'
+    (finding,) = _check(source)
+    assert (finding.line, finding.severity, finding.fixes) == (3, Severity.WARNING, ())
+
+
+def _model(name: str, docstring: str, *, prefix: str = "", body: str = "    x: int = 1\n") -> list[Diagnostic]:
+    return _check(f'from pydantic import BaseModel\n{prefix}class {name}(BaseModel):\n    """{docstring}"""\n\n{body}')
+
+
+@pytest.mark.parametrize(
+    ("name", "docstring"),
+    [
+        ("LoginRequest", "Login request model."),
+        ("PasswordUpdateRequest", "Request model for password update."),
+        ("UserCreateRequest", "Request model for a new user create."),
+        ("KeycloakResource", "Enum of Keycloak resources."),
+        ("KPIThresholdUpdate", "Model for an existing KPI threshold update."),
+        ("KPIThresholdFilters", "Filters for querying KPI thresholds."),
+        ("PaginatedUsersResponse", "Paginated response for user listings."),
+        ("OrderItem", "A single order item."),
+    ],
+)
+def test_schema_docstring_with_only_generic_words_added_is_reported(name: str, docstring: str) -> None:
+    assert len(_model(name, docstring)) == 1
+
+
+@pytest.mark.parametrize(
+    ("name", "docstring"),
+    [
+        pytest.param("RefreshRequest", "Token refresh request model.", id="novel-noun"),
+        pytest.param("SearchRequest", "Search request with partial match.", id="matching-mode"),
+        pytest.param("User", "New user.", id="new-without-create"),
+        pytest.param("User", "Existing user.", id="existing-without-update"),
+        pytest.param("User", "User for querying.", id="querying-without-filter"),
+        pytest.param("UserResponse", "Response for user listings.", id="listings-without-page"),
+        pytest.param("Message", "Response model.", id="only-generic-words"),
+        pytest.param("RetryDelay", "Retry delay in seconds.", id="unit"),
+        *(pytest.param("StartEnd", f"Start {sign} end", id=f"sign-{sign}") for sign in "%$€<>=≥≤+/"),
+        pytest.param("StartEnd2", "Start end 2", id="digit"),
+        pytest.param("RoleRequest", "Role request for the API.", id="api"),
+        pytest.param("Headers", "Request headers.", id="request-qualifies"),
+        pytest.param("Status", "Response status.", id="response-qualifies"),
+        pytest.param("Usage", "Model usage.", id="model-qualifies"),
+        pytest.param("Status", "Status of the response.", id="response-after-of"),
+        pytest.param("ProcessingOrder", "Processed order.", id="other-verb-form"),
+        pytest.param("Users", "A single user.", id="single-of-many"),
+        pytest.param("Discount", "Discount. >>> Discount", id="doctest"),
+        pytest.param("DeviceAuthorization", "Response of `device_authorization`.", id="code-reference"),
+        pytest.param("RetryPolicy", "Retry policy must run before the lock.", id="constraint"),
+        pytest.param("RetryPolicy", "All retry policies.", id="scope"),
+        pytest.param("ProtocolVersion", "Protocol version 3.", id="number"),
+    ],
+)
+def test_schema_docstring_with_an_informative_word_is_kept(name: str, docstring: str) -> None:
+    assert _model(name, docstring) == []
+
+
+@pytest.mark.parametrize(
+    "module",
+    [
+        "agents",
+        "langchain_openai",
+        "groq",
+        "mistralai",
+        "cohere",
+        "ollama",
+        "fastmcp",
+        "mcp.server.fastmcp",
+        "pydantic_ai",
+        "livekit.agents",
+        "google.genai",
+        "langchain_core.tools",
+    ],
+)
+def test_schema_docstring_in_a_file_that_talks_to_a_model_is_kept(module: str) -> None:
+    assert _model("LoginRequest", "Login request.", prefix=f"from {module} import thing\n") == []
+    assert _model("LoginRequest", "Login request.", prefix=f"import {module}\n") == []
+
+
+@pytest.mark.parametrize("module", ["google.cloud.bigquery", "agents_store", "openai_types"])
+def test_an_unrelated_import_does_not_keep_the_schema_docstring(module: str) -> None:
+    assert len(_model("LoginRequest", "Login request.", prefix=f"import {module}\n")) == 1
+
+
+@pytest.mark.parametrize("call", ["LoginRequest.model_json_schema()", "client.with_structured_output(LoginRequest)"])
+def test_schema_sent_to_a_model_is_kept(call: str) -> None:
+    assert _model("LoginRequest", "Login request.", prefix=f"def ask(client):\n    return {call}\n") == []
+
+
+def test_a_docstring_reader_anywhere_in_the_file_keeps_schema_docstrings() -> None:
+    reader = "def describe(model):\n    return model.__doc__\n"
+    assert _model("LoginRequest", "Login request.", prefix=reader) == []
+
+
+@pytest.mark.parametrize("module", ["pydantic_settings", "pydantic_settings.sources"])
+def test_command_line_models_keep_their_help(module: str) -> None:
+    assert _model("DeployService", "Deploy the service.", prefix=f"from {module} import CliSubCommand\n") == []
+
+
+def test_a_word_supplied_only_by_the_base_class_is_kept() -> None:
+    source = 'from pydantic import BaseModel\nclass RoleBase(BaseModel):\n    x: int\nclass Create(RoleBase):\n    """Create a role."""\n\n    y: int\n'
     assert _check(source) == []
 
 
-def test_a_generic_schema_base_is_exempt():
-    source = 'from pydantic import RootModel\nclass Page(RootModel[int]):\n    """Page root model."""\n\n    x = 1\n'
+def test_words_of_the_base_class_do_not_count() -> None:
+    source = 'from enum import Enum\nclass TenantScoped(Enum):\n    pass\nclass Role(TenantScoped):\n    """Tenant scoped role."""\n\n    x = 1\n'
+    assert _check(source) == []
+
+
+def test_schema_docstring_scope_excludes_decorated_empty_and_suppressed_classes() -> None:
+    assert _model("LoginRequest", "Login request.", prefix="@register\n") == []
+    assert _model("LoginRequest", "Login request.", body="") == []
+    source = 'from pydantic import BaseModel\nclass Login(BaseModel):\n    """Login."""  # sarj-noqa: SARJ085\n\n    x: int\n'
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("imports", "base"),
+    [
+        ("from typing import TypedDict", "TypedDict"),
+        ("from enum import EnumMeta", "EnumMeta"),
+        ("from enum import ReprEnum", "ReprEnum"),
+        ("from abc import ABC", "ABC"),
+    ],
+)
+def test_other_bases_are_owned_by_no_unnecessary_docstring(imports: str, base: str) -> None:
+    source = f'{imports}\nclass ShipmentResponse({base}):\n    """Shipment response."""\n\n    x: int = 1\n'
     assert _check(source) == []
 
 
@@ -210,8 +327,6 @@ def test_unparseable_source_returns_nothing():
 @pytest.mark.parametrize(
     ("imports", "base"),
     [
-        ("from pydantic import BaseModel as PM", "PM"),
-        ("from enum import Enum as E", "E"),
         ("from typing import TypedDict as TD", "TD"),
         ("from sqlmodel import SQLModel", "SQLModel"),
         ("from graphene import ObjectType as GraphType", "GraphType"),
@@ -223,7 +338,7 @@ def test_aliased_schema_bases_are_exempt(imports: str, base: str) -> None:
     assert _check(source) == []
 
 
-def test_local_descendant_of_schema_base_is_exempt() -> None:
+def test_local_descendant_of_schema_base_is_reported() -> None:
     source = '''
 from pydantic import BaseModel
 
@@ -236,7 +351,7 @@ class RetryPolicy(SchemaBase):
     attempts = 3
 '''
 
-    assert _check(source) == []
+    assert [finding.severity for finding in _check(source)] == [Severity.WARNING]
 
 
 def test_aliased_schema_decorator_is_exempt() -> None:
@@ -304,7 +419,7 @@ BaseModel = object
     assert _check(source) == []
 
 
-def test_nested_descendant_of_schema_base_is_exempt() -> None:
+def test_nested_descendant_of_schema_base_is_reported() -> None:
     source = '''
 from pydantic import BaseModel
 
@@ -318,7 +433,7 @@ def build():
         attempts = 3
 '''
 
-    assert _check(source) == []
+    assert [finding.severity for finding in _check(source)] == [Severity.WARNING]
 
 
 def test_imported_pydantic_dataclasses_module_is_resolved() -> None:

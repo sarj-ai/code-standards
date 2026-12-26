@@ -3,6 +3,7 @@ from __future__ import annotations
 import ast
 from itertools import starmap
 import re
+from types import MappingProxyType
 from typing import TYPE_CHECKING, NamedTuple
 
 from sarj_python_lint.rules._ast_index import walk as walk_ast
@@ -10,8 +11,9 @@ from sarj_python_lint.rules._comments import split_identifier, stem
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Collection, Iterable
 
+    from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._ast_index import NodeIndex
     from sarj_python_lint.rules._imports import ImportIndex
 
@@ -141,6 +143,59 @@ VALUE_MARKER_RE = re.compile(
     r"utc|iso.?8601|e\.?164|base64|utf-?8|px|dbfs?|db)\b|%",
     re.IGNORECASE | re.MULTILINE,
 )
+
+_PROSE_WORD_RE = re.compile(r"[^\W\d_]+(?:'[^\W\d_]+)?|\d+")
+_PLAIN_PROSE_RE = re.compile(r"(?:[^\W\d]|[\s.,:;'\"()!–—-])*")
+_FILLER_WORDS = frozenset(
+    {
+        *("a", "an", "by", "for", "from", "in", "of", "the", "with"),
+        *("fetch", "get", "retrieve", "return"),
+        *("data", "detail", "information"),
+    }
+)
+_PAGE_WORDS = frozenset({"list", "page", "paginated"})
+_IMPLIED_WORDS = MappingProxyType(
+    {
+        "new": frozenset({"add", "create", "insert", "register"}),
+        "existing": frozenset({"delete", "edit", "modify", "patch", "remove", "update"}),
+        "querying": frozenset({"filter", "search"}),
+        "listing": _PAGE_WORDS,
+    }
+)
+_SHAPE_NOUNS = r"\b(?:(?:class|enum|enumeration|model|object|payload|request|response|schema)(?:\s+|(?=[.!]*$)))+"
+_LEADING_SHAPE_RE = re.compile(rf"{_SHAPE_NOUNS}(?=(?:for|of|to)\b)", re.IGNORECASE)
+_TRAILING_SHAPE_RE = re.compile(rf"{_SHAPE_NOUNS}[.!]*$", re.IGNORECASE)
+_PREPOSITION_RE = re.compile(r"\b(?:by|for|from|in|of|to|with)\b", re.IGNORECASE)
+_MODEL_SDK_PREFIXES = (
+    "agents.",
+    "anthropic.",
+    "autogen.",
+    "cohere.",
+    "crewai.",
+    "dspy.",
+    "fastapi_mcp.",
+    "fastmcp.",
+    "google.adk.",
+    "google.genai.",
+    "google.generativeai.",
+    "groq.",
+    "haystack.",
+    "instructor.",
+    "langchain.",
+    "langchain_",
+    "langgraph.",
+    "litellm.",
+    "livekit.",
+    "llama_index.",
+    "mcp.",
+    "mistralai.",
+    "ollama.",
+    "openai.",
+    "pydantic_ai.",
+    "smolagents.",
+    "vertexai.",
+)
+_MODEL_SCHEMA_METHODS = frozenset({"model_json_schema", "with_structured_output"})
 
 PROMPT_DECORATOR_MARKERS = frozenset(
     {
@@ -348,6 +403,78 @@ def restates(text: str, known: Iterable[str]) -> bool:
     if not content:
         return False
     return all(stem(word) in known_stems for word in content)
+
+
+def restates_names(text: str, names: Collection[str], *, filler: Collection[str]) -> bool:
+    content = [word for match in _PROSE_WORD_RE.finditer(text) if (word := match.group(0).lower()) not in filler]
+    return bool(content) and all(stem(word) in names for word in content)
+
+
+def restates_words(text: str, names: Collection[str], *, filler: Collection[str]) -> bool:
+    if _PLAIN_PROSE_RE.fullmatch(text) is None:
+        return False
+    content = _prose_words(text) - {*filler}
+    return bool(content) and content <= {*names}
+
+
+def name_words(name: str) -> set[str]:
+    return {_singular(part) for part in split_identifier(name)}
+
+
+def restates_function_name(docstring: str, name: str, *, owner_name: str, lookup_names: Collection[str]) -> bool:
+    own = name_words(name)
+    known = _with_implied(own | name_words(owner_name), name) | _FILLER_WORDS
+    subject, _, lookup = docstring.partition(" by ")
+    return (
+        restates_words(subject, known, filler=())
+        and (not lookup or restates_words(lookup, known | {*lookup_names}, filler=()))
+        and not _prose_words(docstring) <= _FILLER_WORDS
+        and not _prose_words(docstring).isdisjoint(own - _FILLER_WORDS or own)
+    )
+
+
+def restates_class_name(docstring: str, name: str) -> bool:
+    text = _LEADING_SHAPE_RE.sub("", docstring)
+    if (trailing := _TRAILING_SHAPE_RE.search(text)) and not _PREPOSITION_RE.search(text[: trailing.start()]):
+        text = text[: trailing.start()]
+    return restates_words(text, _with_implied(name_words(name), name), filler=_FILLER_WORDS)
+
+
+def _with_implied(names: set[str], name: str) -> set[str]:
+    implied = {word for word, verbs in _IMPLIED_WORDS.items() if not verbs.isdisjoint(names)}
+    singular = name_words(name) == {*split_identifier(name)}
+    return names | implied | ({"single"} if singular else set())
+
+
+def _prose_words(text: str) -> set[str]:
+    return {_singular(match.group(0).lower()) for match in _PROSE_WORD_RE.finditer(text)}
+
+
+def _singular(word: str) -> str:
+    if word.endswith("ies"):
+        return f"{word.removesuffix('ies')}y"
+    return word if word.endswith(("ss", "us", "is")) else word.removesuffix("s")
+
+
+def may_publish_docstrings_to_model(context: PythonFileContext) -> bool:
+    return (
+        bool(context.consumed_docstring_names)
+        or imports_any(context, _MODEL_SDK_PREFIXES)
+        or any(node.attr in _MODEL_SCHEMA_METHODS for node in context.nodes(ast.Attribute))
+    )
+
+
+def imports_any(context: PythonFileContext, prefixes: tuple[str, ...]) -> bool:
+    return any(
+        f"{name}.".startswith(prefixes)
+        for node in context.nodes(ast.Import, ast.ImportFrom)
+        for name in _imported_names(node)
+    )
+
+
+def _imported_names(node: ast.Import | ast.ImportFrom) -> list[str]:
+    prefix = "" if isinstance(node, ast.Import) else f"{'.' * node.level}{node.module or ''}."
+    return [f"{prefix}{alias.name}" for alias in node.names]
 
 
 def consumed_docstring_names(tree: ast.Module, *, node_index: NodeIndex | None = None) -> frozenset[str]:

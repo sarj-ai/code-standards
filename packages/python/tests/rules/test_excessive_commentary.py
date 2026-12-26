@@ -266,10 +266,33 @@ def test_two_line_hidden_constraint_is_reported_in_production_and_budgeted_in_te
         pytest.param("# TODO(API-812): remove the adapter.\nvalue = 1\n", id="tracked-todo"),
         pytest.param("value = 1  # Seconds.\n", id="concise-inline"),
         pytest.param("value = 1  # see noqa: E501\n", id="prose-before-directive"),
+        pytest.param("value = 1  # ty: ignore this branch\n", id="ty-prose"),
+        pytest.param("value = 1  # ty: checked by hand\n", id="ty-label"),
+        pytest.param("value = 1  # ty: ignore[]\n", id="ty-without-rule"),
+        pytest.param("value = 1  # ty: ignore[all of these]\n", id="ty-prose-in-brackets"),
+        pytest.param("value = 1  # TY: ignore[call-arg]\n", id="ty-wrong-case"),
+        pytest.param("value = 1  # gitleaks: allow\n", id="gitleaks-with-space"),
+        pytest.param("value = 1  # gitleaks:allowed\n", id="gitleaks-longer-word"),
+        pytest.param("value = 1  # gitleaks reports this\n", id="gitleaks-prose"),
     ],
 )
 def test_every_ordinary_production_comment_is_reported(source: str) -> None:
     assert len(ExcessiveCommentary().check(Path("app/service.py"), source)) == 1
+
+
+@pytest.mark.parametrize(
+    "comment",
+    [
+        "ty: ignore[unresolved-attribute]",
+        "ty:ignore[unresolved-attribute, invalid-argument-type]",
+        "ty: ignore[unresolved-attribute] -- vendor 2.1 stubs omit value",
+        "gitleaks:allow",
+        "gitleaks:allow -- documentation key",
+    ],
+)
+def test_ty_and_gitleaks_directives_are_not_comments(comment: str) -> None:
+    source = f"value = vendor.value  # {comment}\n# {comment}\nother = 1\n"
+    assert ExcessiveCommentary().check(Path("app/service.py"), source) == []
 
 
 _CASES = (

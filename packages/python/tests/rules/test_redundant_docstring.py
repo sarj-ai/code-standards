@@ -3,6 +3,8 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_python_lint._autofix import fix_source
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.redundant_docstring import RedundantDocstring
 
 
@@ -367,3 +369,180 @@ def test_inline_suppression_is_honored() -> None:
     source = 'def get_user():\n    """Get user."""  # sarj-noqa: SARJ050\n    return None\n'
 
     assert _check(source) == []
+
+
+_ROUTER = "from fastapi import APIRouter\nrouter = APIRouter()\n"
+_ROUTE = "@router.get('/roles/{role_id}')\n"
+
+
+def _published(
+    signature: str,
+    docstring: str,
+    *,
+    prefix: str = _ROUTER,
+    decorators: str = _ROUTE,
+) -> list[Diagnostic]:
+    return _check(f'{prefix}{decorators}def {signature}:\n    """{docstring}"""\n    return load()\n')
+
+
+def _abstract(
+    signature: str, docstring: str, *, decorator: str = "abc.abstractmethod", rest: str = ""
+) -> list[Diagnostic]:
+    return _check(
+        f'import abc\nclass RoleStore(abc.ABC):\n    @{decorator}\n    def {signature}:\n        """{docstring}"""\n{rest}'
+    )
+
+
+@pytest.mark.parametrize(
+    ("signature", "docstring"),
+    [
+        ("get_role(role_id: str) -> RoleResponse", "Get a role by ID."),
+        ("get_role(role_id: str) -> RoleResponse", "Retrieve role details."),
+        ("get_threshold(threshold_id: str)", "Get a threshold by ID."),
+        ("create_user(data: UserCreate)", "Create a new user."),
+        ("update_user(data: UserUpdate)", "Update an existing user."),
+    ],
+)
+def test_route_docstring_that_repeats_the_name_is_a_warning(signature: str, docstring: str) -> None:
+    (finding,) = _published(signature, docstring)
+    assert (finding.line, finding.severity, finding.fixes) == (5, Severity.WARNING, ())
+    assert finding.message.endswith("only repeats its name; delete it.")
+
+
+@pytest.mark.parametrize(
+    ("signature", "docstring"),
+    [
+        pytest.param("refresh(data: Tokens)", "Refresh token.", id="novel-noun"),
+        pytest.param("search_users(query: str)", "Search users with partial match.", id="matching-mode"),
+        pytest.param("get_transactions(user: User)", "Get transactions of authenticated customers only.", id="scope"),
+        pytest.param("get_profile(current_user: CurrentUser)", "Get the current profile.", id="parameter-word"),
+        pytest.param("get_user(user_id: str)", "Get a new user.", id="new-without-create"),
+        pytest.param("get_user(user_id: str)", "Get an existing user.", id="existing-without-update"),
+        pytest.param("get_user(user_id: str)", "Get a user by email.", id="lookup-by-unnamed-key"),
+        pytest.param("delete_user(user_id: str)", "Delete a user permanently.", id="behavior"),
+        pytest.param("get_user(user_id: str)", "Get response data.", id="only-generic-words"),
+        pytest.param("get_delay()", "Get the delay in seconds.", id="unit"),
+        pytest.param("create() -> Session", "Create a session.", id="word-from-the-return-type"),
+        *(pytest.param("start_end()", f"start {sign} end", id=f"sign-{sign}") for sign in "%$€<>=≥≤+/"),
+        pytest.param("line_2()", "Line 2.", id="digit"),
+        pytest.param("processing_orders()", "Processed orders.", id="other-verb-form"),
+        pytest.param("get_users()", "Get a single user.", id="single-of-many"),
+        pytest.param("get_roles()", "Fetch the roles from the API.", id="api"),
+        pytest.param("get_user()", "Get a user, because the cache is stale.", id="reason"),
+    ],
+)
+def test_route_docstring_with_an_informative_word_is_kept(signature: str, docstring: str) -> None:
+    assert _published(signature, docstring) == []
+
+
+@pytest.mark.parametrize(
+    ("prefix", "decorators"),
+    [
+        pytest.param("", _ROUTE, id="unknown-router"),
+        pytest.param(_ROUTER, f"@tool\n{_ROUTE}", id="tool-decorator"),
+        pytest.param(_ROUTER, f"@limited\n{_ROUTE}", id="other-decorator"),
+        pytest.param(_ROUTER, "@router.websocket('/roles')\n", id="websocket"),
+        pytest.param(f"from fastapi_mcp import FastApiMCP\n{_ROUTER}", _ROUTE, id="route-published-as-tool"),
+        pytest.param(f"from openai import OpenAI\n{_ROUTER}", _ROUTE, id="model-client"),
+        pytest.param(f"{_ROUTER}HELP = registry.handler.__doc__\n", _ROUTE, id="docstring-reader"),
+    ],
+)
+def test_route_docstring_a_model_or_tool_may_read_is_kept(prefix: str, decorators: str) -> None:
+    assert _published("get_role(role_id: str)", "Get a role.", prefix=prefix, decorators=decorators) == []
+
+
+@pytest.mark.parametrize(
+    ("prefix", "decorator"),
+    [
+        ("from agents import function_tool\n", "@function_tool"),
+        ("from livekit.agents import function_tool\n", "@function_tool()"),
+        ("from pydantic_ai import Agent\nagent = Agent('m')\n", "@agent.tool_plain"),
+        ("from mcp.server.fastmcp import FastMCP\nmcp = FastMCP('x')\n", "@mcp.tool()"),
+        ("from tools import function_tool\n", "@function_tool"),
+        ("import typer\napp = typer.Typer()\n", "@app.command()"),
+        ("from pydantic import computed_field\n", "@computed_field\n@property"),
+    ],
+)
+def test_text_read_by_a_model_or_a_person_at_runtime_is_kept(prefix: str, decorator: str) -> None:
+    assert _published("get_role(role_id: str)", "Get a role.", prefix=prefix, decorators=f"{decorator}\n") == []
+
+
+@pytest.mark.parametrize(
+    ("signature", "docstring"),
+    [
+        ("get_by_slug(self, slug: str)", "Get a role by slug."),
+        ("delete(self, role_id: str) -> None", "Delete a single role by role ID."),
+        ("update(self, role_id: str)", "Update an existing role."),
+    ],
+)
+def test_abstract_method_is_told_to_keep_a_body(signature: str, docstring: str) -> None:
+    (finding,) = _abstract(signature, docstring)
+    assert (finding.line, finding.severity) == (5, Severity.WARNING)
+    assert finding.message.endswith("replace it with `...`.")
+
+
+def test_abstract_method_contract_and_other_owners_are_kept() -> None:
+    assert _abstract("get(self, role_id: str)", "Get a role, or None when it was deleted.") == []
+    assert _abstract("get(self, role_id: str)", "Get a role.", decorator="registered") == []
+    assert _abstract("get(self, role_id: str)", "Get a role.", rest="        raise NotImplementedError\n") == []
+    assert _abstract("get(self, role_id: str)", "Get a role.") != []
+    assert _abstract("get(self, role_id: str):  # sarj-noqa: SARJ050\n    #", "Get a role.") == []
+
+
+def test_a_method_docstring_must_repeat_a_word_of_its_own_name() -> None:
+    source = 'class RoleSensor:\n    @property\n    def {name}(self) -> State:\n        """{text}"""\n        return self.role\n'
+    assert _check(source.format(name="native_value", text="Return the state of the sensor.")) == []
+    assert _check(source.format(name="data", text="Return the role.")) == []
+    assert _check(source.format(name="get", text="Return the role.")) == []
+    assert len(_check(source.format(name="native_value", text="Return the value of the sensor."))) == 1
+    assert _check(source.format(name="get", text="Get the data.")) == []
+    assert _check(source.format(name="get_topic", text="Get the role.")) == []
+    assert len(_check(source.format(name="get", text="Get the role."))) == 1
+
+
+def test_only_the_direct_class_name_counts_for_a_method() -> None:
+    source = 'import abc\nclass Role:\n    class Store(abc.ABC):\n        @abc.abstractmethod\n        def get(self):\n            """Get a role."""\n'
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    "decorator",
+    ["property", "functools.cached_property", "property\n    @abc.abstractmethod", "override\n    @property"],
+)
+def test_property_docstring_that_repeats_the_name_is_a_warning(decorator: str) -> None:
+    source = (
+        "import abc, functools\nfrom typing import override\nclass Settings:\n"
+        f'    @{decorator}\n    def topic_id(self) -> str:\n        """The {{}}."""\n        return self.topic\n'
+    )
+    assert [finding.severity for finding in _check(source.format("topic ID"))] == [Severity.WARNING]
+    assert _check(source.format("topic ID without its project")) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "docstring"),
+    [
+        ("id", "Return the request ID."),
+        ("status", "The response status."),
+        ("headers", "Request headers."),
+        ("token", "The model token."),
+        ("url", "The schema URL."),
+        ("size", "Payload size."),
+        ("name", "The class name."),
+        ("path", "The endpoint path."),
+    ],
+)
+def test_a_noun_that_says_what_the_property_belongs_to_is_kept(name: str, docstring: str) -> None:
+    source = f'class Call:\n    @property\n    def {name}(self) -> str:\n        """{docstring}"""\n        return self._raw\n'
+    assert _check(source) == []
+    assert len(_check(source.replace(docstring, f"The {name}."))) == 1
+
+
+def test_a_shadowed_property_name_is_not_a_property() -> None:
+    assert _published("topic()", "The topic.", prefix="property = registry.add\n", decorators="@property\n") == []
+
+
+@pytest.mark.parametrize("docstring", ["Get a role.", "Get role."])
+def test_published_docstrings_are_not_edited_automatically(docstring: str) -> None:
+    source = f'{_ROUTER}{_ROUTE}def get_role():\n    """{docstring}"""\n    return load()\n'
+    assert len(_check(source)) == 1
+    assert fix_source(Path("app.py"), source, rule_ids=[RedundantDocstring.id]) == source

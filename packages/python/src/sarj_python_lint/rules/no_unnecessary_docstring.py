@@ -57,7 +57,7 @@ _LIVEKIT_TOOL_DECORATORS = frozenset(
 _OPENAI_TOOL_DECORATORS = frozenset({"agents.function_tool"})
 _PYDANTIC_DOC_DECORATORS = frozenset({"pydantic.computed_field"})
 _FASTAPI_CONSTRUCTORS = frozenset({"fastapi.APIRouter", "fastapi.FastAPI"})
-_FASTAPI_ROUTE_METHODS = frozenset({"api_route", "delete", "get", "head", "options", "patch", "post", "put", "trace"})
+FASTAPI_ROUTE_METHODS = frozenset({"api_route", "delete", "get", "head", "options", "patch", "post", "put", "trace"})
 _TYPER_CONSTRUCTORS = frozenset({"typer.Typer"})
 _TYPER_DOC_METHODS = frozenset({"callback", "command"})
 _CLICK_DOC_DECORATORS = frozenset({"click.command", "click.group"})
@@ -111,8 +111,8 @@ class NoUnnecessaryDocstring(ProjectRule):
             "second maintenance surface that agents expand and maintainers must review."
         ),
         remediation=(
-            "Delete empty docstrings and name restatements. Review factual docstrings and move hidden invariants to "
-            "concise local comments where appropriate. Clarify author-controlled names, types, and structure. When "
+            "Delete empty docstrings and name restatements. Review factual docstrings and move a hidden invariant into a "
+            "name, type, helper or assertion, or into documentation; production code carries no ordinary comments. When "
             "external tooling consumes __doc__, use an exact SARJ420 suppression that names the consumer."
         ),
         category=RuleCategory.MAINTAINABILITY,
@@ -371,6 +371,22 @@ def _docstring_owners(
         node
         for node in walk_ast(tree, index=node_index)
         if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef))
+    )
+
+
+def route_docstring_owners(context: PythonFileContext) -> frozenset[int]:
+    tree = context.tree
+    if tree is None:
+        return frozenset()
+    return _fastapi_docstring_consumers(tree, _import_bindings(tree, _module_bound_names(tree)))
+
+
+def schema_docstring_owners(context: PythonFileContext) -> frozenset[int]:
+    tree = context.tree
+    if tree is None:
+        return frozenset()
+    return _schema_docstring_consumers(
+        tree, _import_bindings(tree, _module_bound_names(tree)), node_index=context.node_index
     )
 
 
@@ -857,7 +873,7 @@ def _is_fastapi_route(decorator: ast.expr, bindings: Mapping[str, bool]) -> bool
     if (
         not isinstance(receiver, ast.Name)
         or not bindings.get(receiver.id)
-        or decorator.func.attr not in _FASTAPI_ROUTE_METHODS
+        or decorator.func.attr not in FASTAPI_ROUTE_METHODS
     ):
         return False
     description = next((keyword.value for keyword in decorator.keywords if keyword.arg == "description"), None)
