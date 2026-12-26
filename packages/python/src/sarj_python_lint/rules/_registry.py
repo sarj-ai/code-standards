@@ -202,6 +202,7 @@ from sarj_python_lint.rules.prefer_namedtuple_over_tuple_return import (
     PreferNamedtupleOverTupleReturn,
 )
 from sarj_python_lint.rules.prefer_native_string_check import PreferNativeStringCheck
+from sarj_python_lint.rules.prefer_no_key_update_lock import PreferNoKeyUpdateLock
 from sarj_python_lint.rules.prefer_nominal_id_types import PreferNominalIdTypes
 from sarj_python_lint.rules.prefer_nominal_index_key import PreferNominalIndexKey
 from sarj_python_lint.rules.prefer_non_nullable_collection import (
@@ -877,6 +878,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoUnnecessaryDocstring.id: NoUnnecessaryDocstring,
         NoUnusedValueMarker.id: NoUnusedValueMarker,
         NoUnusedUnderscoredKeywordParameter.id: NoUnusedUnderscoredKeywordParameter,
+        PreferNoKeyUpdateLock.id: PreferNoKeyUpdateLock,
         PreferNominalIdTypes.id: PreferNominalIdTypes,
         NoAnyMappingTypes.id: NoAnyMappingTypes,
         NoImportRetentionConstant.id: NoImportRetentionConstant,

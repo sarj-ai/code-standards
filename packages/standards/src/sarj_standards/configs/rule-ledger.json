@@ -330,6 +330,7 @@
       "prefer-named-state-transition",
       "prefer-native-string-check",
       "prefer-next-over-search-loop",
+      "prefer-no-key-update-lock",
       "prefer-nominal-id-types",
       "prefer-nominal-index-key",
       "prefer-nominal-mapping-keys",
@@ -1312,7 +1313,8 @@
       "SARJ811",
       "SARJ812",
       "SARJ813",
-      "SARJ814"
+      "SARJ814",
+      "SARJ816"
     ],
     "sql": [
       "SARJ101",
