@@ -31,7 +31,8 @@ old text to `_FORMER_MESSAGES` in `libs/linting/analysis.py`, or consumers' base
 matching and their upgrade fails.
 
 Do not edit release versions, sibling pins, the bundle, the baseline's `bundleVersion`
-or `catalogDigest`, or other version-derived files in a feature PR; `release-ready` fails one that does.
+or other version-derived files in a feature PR; `release-ready` fails one that does. Leave the
+baseline's `catalogDigest` to the stamp too: no check here compares it.
 The `release-stamp` workflow assigns
 versions on main: it bumps each target changed since its tag, opens one stamp PR,
 waits for its complete CI and merges it; `release` then publishes. To merge a
