@@ -10,6 +10,7 @@ from sarj_python_lint.__main__ import analyze, main
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules.no_partial_type_is import NoPartialTypeIs
 from sarj_python_lint.rules.no_shallow_container_type_guard import NoShallowContainerTypeGuard
+from sarj_python_lint.rules.prefer_runtime_validation import PreferRuntimeValidation
 
 
 if TYPE_CHECKING:
@@ -176,6 +177,7 @@ def test_labeled_cases(case: EvaluationCase) -> None:
 @pytest.mark.parametrize("example", tuple(NoPartialTypeIs.public_examples().values()))
 def test_public_examples(example: RuleExample) -> None:
     assert len(_check(example.focus_source)) == example.expected_count
+    assert PreferRuntimeValidation().check(Path(example.focus_path), example.focus_source) == []
 
 
 def test_metadata_and_exact_suppression() -> None:
@@ -186,6 +188,8 @@ def test_metadata_and_exact_suppression() -> None:
     finding = _check(_BASE)[0]
     assert (finding.code, finding.line, finding.col) == ("SARJ512", 3, 5)
     assert "false-branch" in finding.message
+    assert "bool" in docs.remediation
+    assert "TypeGuard" not in docs.remediation
     assert _check(_BASE.replace("value > 0", "value > 0  # sarj-noqa: SARJ512 -- reviewed contract")) == []
     assert len(_check(_BASE.replace("value > 0", "value > 0  # sarj-noqa: SARJ511 -- unrelated"))) == 1
 

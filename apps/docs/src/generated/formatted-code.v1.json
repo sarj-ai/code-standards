@@ -29732,7 +29732,7 @@
       "optionsSchemaSource": null
     },
     "python:no-partial-type-is": {
-      "sourceSha256": "7d552269072794cc785bd7f84517d97436f7457f4377265b4aa0b556f5d47acf",
+      "sourceSha256": "b86e9ea1552c085c96b07a49724f1de0dccbcb1ae4786bcf9e95cedf064be929",
       "examples": [
         {
           "expectedCount": 1,
@@ -29750,21 +29750,6 @@
           "title": "Every declared literal belongs to the TypeIs target"
         },
         {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "app/guards.py",
-              "source": "from typing import TypeGuard\n\n\ndef is_positive(value: object) -> TypeGuard[int]:\n    return isinstance(value, int) and value > 0\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "app/guards.py",
-          "id": "partial-type-guard",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "TypeGuard permits an intentional partial predicate"
-        },
-        {
           "expectedCount": 1,
           "files": [
             {
@@ -29778,6 +29763,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Zero is still an integer in the false branch"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/guards.py",
+              "source": "def is_positive(value: object) -> bool:\n    return isinstance(value, int) and value > 0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/guards.py",
+          "id": "positive-value-filter",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Return bool to filter for positive integers"
         },
         {
           "expectedCount": 0,
