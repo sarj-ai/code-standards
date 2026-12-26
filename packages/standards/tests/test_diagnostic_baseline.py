@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from datetime import timedelta
 from functools import partial
 import json
 import multiprocessing
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import sys
 from typing import TYPE_CHECKING, Unpack
@@ -43,7 +45,7 @@ from sarj_standards.libs.diagnostics import (
     diagnostic_fingerprint,
 )
 from sarj_standards.libs.diagnostics.serialize import to_github, to_sarif, to_text
-from sarj_standards.libs.diagnostics.unfinished import unfinished_steps_text
+from sarj_standards.libs.diagnostics.unfinished import has_findings_to_fix, unfinished_steps_text
 from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.linting import autofix, external
 from sarj_standards.libs.linting.analysis import analyze, native_metadata, normalize_native, report_from_tools
@@ -382,9 +384,7 @@ def test_baseline_fix_leaves_an_edit_on_the_line_of_another_accepted_error(
 
 
 _RUFF_SOURCE = (
-    "import os\n\n\n"
-    "def limit(enabled: bool, size: int = 1000000) -> int:\n"
-    "    return size if enabled else 2000000\n"
+    "import os\n\n\ndef limit(enabled: bool, size: int = 1000000) -> int:\n    return size if enabled else 2000000\n"
 )
 _RUFF_CONFIG = 'lint.select = ["FBT001", "F401"]\n'
 
@@ -2046,33 +2046,166 @@ def test_rename_with_an_executable_mode_change_keeps_the_finding_active(git_root
     assert baseline.touches_changed_lines(finding, scope)
 
 
-def test_changed_line_timeout_keeps_findings_active(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_changed_line_timeout_keeps_findings_active(git_root: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     def expire(
         arguments: Sequence[str],
         *,
         cwd: Path,
-        env: Mapping[str, str],
-        check: bool,
-        capture_output: bool,
-        timeout: float,
-    ) -> None:
-        assert cwd == tmp_path
-        assert env["GIT_OPTIONAL_LOCKS"] == "0"
-        assert {name for name in env if name.startswith("GIT_")} == {"GIT_OPTIONAL_LOCKS"}
-        assert not check
-        assert capture_output
-        raise subprocess.TimeoutExpired(arguments, timeout)
+        environment: Mapping[str, str],
+        stdin: bytes | None,
+        limit: timedelta,
+        wall_limit: timedelta,
+    ) -> subprocess.CompletedProcess[bytes]:
+        assert cwd == git_root
+        assert {name for name in environment if name.startswith("GIT_")} == {"GIT_OPTIONAL_LOCKS"}
+        assert environment["GIT_OPTIONAL_LOCKS"] == "0"
+        assert stdin is None
+        assert limit < wall_limit
+        raise subprocess.TimeoutExpired(arguments, limit.total_seconds())
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- force a process timeout that fixture data cannot produce reliably.
-        subprocess, "run", expire
+        baseline, "run_bounded_query", expire
     )
 
-    scope = baseline.changed_line_scope(tmp_path, staged=True, paths=("app.py",))
+    scope = baseline.changed_line_scope(git_root, staged=True, paths=("app.py",))
     finding = Diagnostic("X", "new", Severity.ERROR, "ruff", Location("app.py"))
 
-    assert scope is not None
-    assert scope.failed
+    assert scope == baseline.UnavailableChangedLines("git diff timed out after 30.0 seconds")
     assert baseline.touches_changed_lines(finding, scope)
+
+
+@pytest.fixture
+def edited_beside_an_accepted_finding(git_root: Path) -> Path:
+    accepted, planted = _planted_beside_an_accepted_finding(git_root, digest=baseline.bundled_catalog_digest())
+    Path(planted).unlink()
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    subprocess.run(("git", "commit", "-qm", "base"), cwd=git_root, check=True)
+    source = Path(accepted)
+    source.write_text(source.read_text(encoding="utf-8") + "ready = True\n", encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    return git_root
+
+
+@pytest.fixture
+def failing_git_diff(tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch) -> None:
+    real = shutil.which("git")
+    assert real is not None
+    tools = tmp_path_factory.mktemp("tools")
+    fake = tools / "git"
+    fake.write_text(
+        f"""#!/bin/sh
+case " $* " in *" diff "*"--diff-filter=ACMR"*) echo "fatal: unable to read tree" >&2; exit 128 ;; esac
+exec {shlex.quote(real)} "$@"
+""",
+        encoding="utf-8",
+    )
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tools), prepend=os.pathsep)
+
+
+@pytest.mark.usefixtures("failing_git_diff")
+@pytest.mark.parametrize("external", [False, True])
+def test_a_failed_line_comparison_says_that_the_errors_may_be_accepted(
+    edited_beside_an_accepted_finding: Path, *, external: bool
+) -> None:
+    root = edited_beside_an_accepted_finding
+    planted = root / "planted.py"
+    planted.write_text("logger.info('answer', token=token)\n", encoding="utf-8")
+    subprocess.run(("git", "add", "."), cwd=root, check=True)
+
+    report = api.Standards(root).analyze(
+        ["accepted.py", "planted.py"], staged=True, external=external, rules=["python:no-secret-in-log"]
+    )
+
+    assert report.exit_code == 2
+    assert {item.location.path for item in report.diagnostics} == {"accepted.py", "planted.py"}
+    [issue] = report.issues
+    assert issue.kind == "baseline-comparison-failure"
+    assert "git diff failed with exit 128: fatal: unable to read tree" in issue.message
+    assert "findings above may already be accepted" in unfinished_steps_text(report)
+    assert not has_findings_to_fix(report)
+
+
+@pytest.mark.parametrize("planted", [False, True])
+def test_a_finished_line_comparison_reports_only_the_new_finding(
+    edited_beside_an_accepted_finding: Path, *, planted: bool
+) -> None:
+    root = edited_beside_an_accepted_finding
+    if planted:
+        (root / "planted.py").write_text("logger.info('answer', token=token)\n", encoding="utf-8")
+        subprocess.run(("git", "add", "."), cwd=root, check=True)
+
+    report = api.Standards(root).analyze(
+        ["accepted.py", "planted.py"][: 1 + planted], staged=True, rules=["python:no-secret-in-log"]
+    )
+
+    assert report.issues == ()
+    assert report.exit_code == int(planted)
+    assert [item.location.path for item in report.diagnostics] == ["planted.py"] * planted
+
+
+@pytest.mark.parametrize(
+    ("paths", "staged", "region", "kinds"),
+    [
+        (None, False, None, ["line-comparison-failure"]),
+        (["a.sh"], False, None, []),
+        (None, True, None, []),
+        (["a.sh"], True, Region(Position(0, 0, 0), Position(0, 1, 1)), ["line-comparison-failure"]),
+    ],
+    ids=("whole-repository", "named-file", "staged-file", "staged-lines"),
+)
+def test_a_failed_line_comparison_without_a_baseline_names_shell_formatting(
+    tmp_path: Path, paths: list[str] | None, *, staged: bool, region: Region | None, kinds: list[str]
+) -> None:
+    finding = Diagnostic(
+        "format", "unformatted", Severity.ERROR, "shfmt", Location("a.sh", region=region), rule_id="format"
+    )
+    report = report_from_tools(tmp_path, (ToolReport("shfmt", Completion.COMPLETE, diagnostics=(finding,)),))
+    scope = baseline.UnavailableChangedLines("git diff failed")
+
+    checked = api._with_failed_comparison(report, baseline.Budget({}, None), scope, paths=paths, staged=staged)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- shfmt is not installed everywhere.
+
+    assert [issue.kind for issue in checked.issues] == kinds
+    assert all("shell formatting of unchanged lines" in issue.message for issue in checked.issues)
+    assert "already be accepted" not in unfinished_steps_text(checked)
+
+
+def test_a_baseline_is_not_written_when_the_line_comparison_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    finding = Diagnostic("format", "unformatted", Severity.ERROR, "shfmt", Location("a.sh"), rule_id="format")
+    report = report_from_tools(tmp_path, (ToolReport("shfmt", Completion.COMPLETE, diagnostics=(finding,)),))
+    failed = api._with_failed_comparison(  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- shfmt is not installed everywhere.
+        report, baseline.Budget({}, None), baseline.UnavailableChangedLines("git diff failed"), paths=None, staged=False
+    )
+
+    def analyze_unfinished(
+        _self: api.Standards, _paths: Sequence[str] | None = None, **_options: Unpack[StandardsAnalyzeOptions]
+    ) -> AnalysisReport:
+        return failed
+
+    monkeypatch.setattr(api.Standards, "analyze", analyze_unfinished)  # sarj-noqa: SARJ445 -- supply shfmt's report.
+    output = tmp_path / "new-baseline.json"
+
+    assert cli_main(["--root", str(tmp_path), "baseline", "init", "--output", str(output)]) == 2
+    assert not output.exists()
+    assert "line-comparison-failure: could not read which lines changed" in capsys.readouterr().err
+
+
+@pytest.mark.usefixtures("failing_git_diff")
+def test_a_failed_line_comparison_does_not_stop_a_check_with_only_warnings(git_root: Path) -> None:
+    source = git_root / "app.py"
+    source.write_text("logger.info('request', token=token)\n", encoding="utf-8")
+    finding = Diagnostic("X", "old", Severity.WARNING, "ruff", Location("app.py"), fingerprint="a" * 64)
+    report = report_from_tools(git_root, (ToolReport("ruff", Completion.COMPLETE, diagnostics=(finding,)),))
+    budget = baseline.Budget({"a" * 64: 1}, None)
+    subprocess.run(("git", "add", "."), cwd=git_root, check=True)
+    scope = baseline.changed_line_scope(git_root, staged=True, paths=("app.py",))
+
+    checked = api._with_failed_comparison(report, budget, scope, paths=None, staged=True)  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- no bundled rule of a fixed level isolates a warning.
+
+    assert isinstance(scope, baseline.UnavailableChangedLines)
+    assert checked == report
 
 
 def test_nonstaged_changed_scope_ignores_a_foreign_hook_repository(
@@ -2156,17 +2289,16 @@ def test_non_utf8_git_paths_preserve_byte_identity(monkeypatch: pytest.MonkeyPat
         arguments: Sequence[str],
         *,
         cwd: Path,
-        env: Mapping[str, str],
-        check: bool,
-        capture_output: bool,
-        timeout: float,
+        environment: Mapping[str, str],
+        stdin: bytes | None,
+        limit: timedelta,
+        wall_limit: timedelta,
     ) -> subprocess.CompletedProcess[bytes]:
         assert cwd == tmp_path
-        assert env["GIT_OPTIONAL_LOCKS"] == "0"
-        assert {name for name in env if name.startswith("GIT_")} == {"GIT_OPTIONAL_LOCKS"}
-        assert not check
-        assert capture_output
-        assert timeout == 30
+        assert {name for name in environment if name.startswith("GIT_")} == {"GIT_OPTIONAL_LOCKS"}
+        assert environment["GIT_OPTIONAL_LOCKS"] == "0"
+        assert stdin is None
+        assert limit < wall_limit
         output = (
             b":100644 100644 " + b"a" * 40 + b" " + b"b" * 40 + b" M\0raw-\xff.py\0"
             if "--raw" in arguments
@@ -2176,7 +2308,7 @@ def test_non_utf8_git_paths_preserve_byte_identity(monkeypatch: pytest.MonkeyPat
         return subprocess.CompletedProcess(arguments, 0, stdout=output, stderr=b"")
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- supply Git byte-protocol output unsupported by this filesystem.
-        subprocess, "run", git_diff
+        baseline, "run_bounded_query", git_diff
     )
 
     scope = baseline.changed_line_scope(tmp_path, staged=True)
@@ -2352,7 +2484,7 @@ def test_changed_lines_use_exclusive_range_ends(start: Position, end: Position, 
 @pytest.mark.parametrize(
     "scope",
     [
-        baseline.UnavailableChangedLines(),
+        baseline.UnavailableChangedLines("git diff failed"),
         baseline.KnownChangedLines(frozenset({"app.py"}), {}),
         baseline.KnownChangedLines(frozenset({"app.py"}), {"app.py": frozenset()}),
     ],
