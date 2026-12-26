@@ -2431,7 +2431,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.require_precise_factory_signature",
         class_name="RequirePreciseFactorySignature",
         code="SARJ473",
-        description="Give an injected callable a precise signature when its calls or its default show one.",
+        description="Give an injected callable a precise signature when its calls, its default or its dataclass field show one.",
         aliases=(),
         enabled_by_default=True,
     ),

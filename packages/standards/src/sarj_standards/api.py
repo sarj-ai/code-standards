@@ -14,7 +14,7 @@ import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- latest updates execute a fixed uvx argv.
 import threading
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Final, Self, TypeGuard
+from typing import TYPE_CHECKING, Final, Protocol, Self, TypeGuard
 import weakref
 
 from ._meta import __version__ as __version__
@@ -998,7 +998,11 @@ def _with_shell_format_severity(
     return report_from_tools(report.root, tools, coverage=report.coverage)
 
 
-def _revision_report(analysis: Callable[..., AnalysisReport], root: Path, blobs: Mapping[str, bytes]) -> AnalysisReport:
+class _RevisionAnalysis(Protocol):
+    def __call__(self, paths: Sequence[str], /, *, revision: Mapping[Path, bytes]) -> AnalysisReport: ...
+
+
+def _revision_report(analysis: _RevisionAnalysis, root: Path, blobs: Mapping[str, bytes]) -> AnalysisReport:
     return analysis(sorted(blobs), revision={(root / path).resolve(): raw for path, raw in blobs.items()})
 
 
@@ -1006,7 +1010,7 @@ _KILLED_FIRST: Final = "1000"
 
 
 def _send_revision_report(
-    sender: Connection, analysis: Callable[..., AnalysisReport], root: Path, blobs: Mapping[str, bytes]
+    sender: Connection, analysis: _RevisionAnalysis, root: Path, blobs: Mapping[str, bytes]
 ) -> None:
     _offer_memory_first(Path("/proc/self/oom_score_adj"))
     sender.send(_revision_report(analysis, root, blobs))
@@ -1034,7 +1038,7 @@ class _Speculation:
     receive: Callable[[], object]
 
     @classmethod
-    def start(cls, root: Path, analysis: Callable[..., AnalysisReport], blobs: Mapping[str, bytes]) -> Self:
+    def start(cls, root: Path, analysis: _RevisionAnalysis, blobs: Mapping[str, bytes]) -> Self:
         context = multiprocessing.get_context("spawn")
         receiver, sender = context.Pipe(duplex=False)
         process = context.Process(target=_send_revision_report, args=(sender, analysis, root, blobs), daemon=True)
@@ -1066,7 +1070,7 @@ def _differs(path: Path, base: bytes) -> bool:
 @dataclass(frozen=True, slots=True)
 class _BaseAnalysis:
     root: Path
-    analysis: Callable[..., AnalysisReport]
+    analysis: _RevisionAnalysis
     staged: bool
     speculation: _Speculation | None
 
@@ -1074,7 +1078,7 @@ class _BaseAnalysis:
     def start(
         cls,
         root: Path,
-        analysis: Callable[..., AnalysisReport],
+        analysis: _RevisionAnalysis,
         python_files: Sequence[str],
         *,
         staged: bool,

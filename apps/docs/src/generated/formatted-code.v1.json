@@ -42337,7 +42337,7 @@
       "optionsSchemaSource": null
     },
     "python:require-precise-factory-signature": {
-      "sourceSha256": "8b630aa60fc9890cddaaa756c6cc9826d4cd89200110f4ac94ef053ba430d744",
+      "sourceSha256": "9ddf454a3c94c88db9a79d0fa7bdd21fc9ebad734355548de236851fc4969072",
       "examples": [
         {
           "expectedCount": 0,
@@ -42353,6 +42353,21 @@
           "outcome": "accept",
           "scenarioId": "partial-erasure",
           "title": "Direct partial construction keeps native argument checking"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/startup.py",
+              "source": "from collections.abc import Callable\nfrom dataclasses import dataclass\n\n\n@dataclass(frozen=True)\nclass Startup:\n    dial: Callable[..., str]\n\n\ndef start(startup: Startup) -> str:\n    return startup.dial(number=\"1\", timeout=5)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/startup.py",
+          "id": "erased-dataclass-field",
+          "outcome": "reject",
+          "scenarioId": "dataclass-field",
+          "title": "A dataclass holds a function whose arguments nobody checks"
         },
         {
           "expectedCount": 1,
@@ -42413,6 +42428,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Factory declares its keyword contract"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/startup.py",
+              "source": "from dataclasses import dataclass\nfrom typing import Protocol\n\n\nclass Dial(Protocol):\n    def __call__(self, *, number: str, timeout: int) -> str: ...\n\n\n@dataclass(frozen=True)\nclass Startup:\n    dial: Dial\n\n\ndef start(startup: Startup) -> str:\n    return startup.dial(number=\"1\", timeout=5)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/startup.py",
+          "id": "protocol-dataclass-field",
+          "outcome": "accept",
+          "scenarioId": "dataclass-field",
+          "title": "A callable Protocol states the field's arguments"
         },
         {
           "expectedCount": 0,
