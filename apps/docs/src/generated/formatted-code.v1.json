@@ -42133,7 +42133,7 @@
       "optionsSchemaSource": null
     },
     "python:require-precise-factory-signature": {
-      "sourceSha256": "cabbe07e77680e7a879e28be7209005ad15dd54f61e8d745fbd02025dbdb1d0f",
+      "sourceSha256": "8b630aa60fc9890cddaaa756c6cc9826d4cd89200110f4ac94ef053ba430d744",
       "examples": [
         {
           "expectedCount": 0,

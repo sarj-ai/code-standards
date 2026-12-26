@@ -50,7 +50,7 @@ class RequirePreciseFactorySignature(ProjectRule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Private module-level functions with closed, statically resolved direct callers block as errors. Public, async, or escaped callable contracts retain advisory findings so published dynamic APIs are preserved.",
-            "A `Callable[..., T]` parameter is also an error when its default is an undecorated, non-generic first-party module function that does not take both `*args` and `**kwargs`: that function already states the contract. Defaults that are lambdas, methods, partials, classes or third-party functions are not considered by this check.",
+            "A `Callable[..., T]` parameter is also an error when its default is an undecorated first-party module function without type parameters that does not take both `*args` and `**kwargs`: that function already states the contract. An import the project index cannot resolve, or a name an enclosing function or class binds again, is not reported. Defaults that are lambdas, methods, partials, classes or third-party functions are not considered by this check.",
             "Only undecorated module-level functions with proven standard Callable[..., OwnedClass] or functools.partial[OwnedClass] parameters directly called with at least one named keyword are considered. Imported classes require scanned first-party declarations; direct partial construction and calls remain native type-checker ownership. A constructor parameter stored once on a private self field is also considered, as a warning, when every use of that field in the file is a direct fixed-keyword call from a method of the same class.",
             "Tests, test support, generated code, unresolved/string/generic annotations, positional-only calls, unpacking, forwarding, nested captures, rebinding and ambiguous imports are excluded. Import capture checks are conservative across the file, so an unrelated local pattern, exception or walrus binding can prevent a warning.",
             "A fixed call demonstrates signature erasure, not a current runtime defect. Genuine dynamic APIs can use a reasoned suppression. No autofix: the correct contract depends on whether classes or function factories are intended.",
@@ -182,6 +182,7 @@ class RequirePreciseFactorySignature(ProjectRule):
             and context.module_imports.resolved_qualified_name(annotation.value) in _CALLABLES
             and _erased_result(annotation, context) is not None
             and _known_function(default.value, context)
+            and not _shadowed(function, default.value, context)
         ]
 
     def _function_findings(
@@ -253,6 +254,16 @@ def _known_function(default: ast.expr, context: PythonFileContext) -> bool:
         and declaration.tree is not None
         and _plain_function(declaration.tree, symbol.name)
     )
+
+
+def _shadowed(function: ast.FunctionDef | ast.AsyncFunctionDef, default: ast.expr, context: PythonFileContext) -> bool:
+    root, owner = _root(default), None
+    scope = context.parents.get(function)
+    while scope is not None:
+        if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            owner = scope
+        scope = context.parents.get(scope)
+    return root is not None and owner is not None and any(_binds_name(node, root) for node in walk(owner))
 
 
 def _plain_function(tree: ast.Module, name: str) -> bool:

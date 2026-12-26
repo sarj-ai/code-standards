@@ -510,6 +510,10 @@ def test_ignores_unknown_default(subtests: pytest.Subtests) -> None:
         "opaque-default": _DEFAULT.replace("capture: bool = False", "**options: str") + _RUN,
         "rebound-default": _DEFAULT + "command = other\n" + _RUN,
         "conditional-default": _DEFAULT + "if fast:\n    def command(): ...\n" + _RUN,
+        "enclosing-parameter": _DEFAULT + "def outer(command):\n    " + _RUN.replace("\n    ", "\n        "),
+        "class-attribute": _DEFAULT
+        + "class Release:\n    command = other\n    "
+        + _RUN.replace("\n    ", "\n        "),
         "third-party-default": "from collections.abc import Callable\nimport uvicorn\ndef main(serve: Callable[..., None] = uvicorn.run): ...\n",
     }
     for name, source in sources.items():
