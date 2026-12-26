@@ -48,6 +48,7 @@ def test_type_checking_import_serves_annotations_that_cannot_be_evaluated(
         "other_parameter": "def count(items: list[str], job: Job) -> int:\n    return len(items)\n",
         "keyword_only": "def count(items: list[str], *, job: Job) -> int:\n    return len(items)\n",
         "same_parameter": "def count(items: list[Job]) -> int:\n    return len(items)\n",
+        "union_in_a_container": "def count(items: list[str], jobs: dict[str, Job | None]) -> int:\n    return len(items)\n",
         "method": "class Runner(Base):\n    @staticmethod\n    def count(items: list[str], job: Job) -> int:\n        return len(items)\n",
     }
     for case, body in bodies.items():
@@ -68,6 +69,8 @@ def test_annotations_that_may_be_evaluated_keep_the_type_checking_import_away(
         "builtin_name": "def count(items: list[int], name: str) -> int:\n    return len(items)\n",
         "quoted": "def count(items: list[int], job: 'Job') -> int:\n    return len(items)\n",
         "metadata": "def count(items: list[int], job: Annotated[Job, Depends(load)]) -> int:\n    return len(items)\n",
+        "named_metadata": "def count(items: list[int], job: Annotated[Job, JOB_DEP]) -> int:\n    return len(items)\n",
+        "alias_of_metadata": "def count(items: list[int], job: Injected[Job]) -> int:\n    return len(items)\n",
         "built_default": "def count(items: list[int], job: Job = Depends(load)) -> int:\n    return len(items)\n",
         "bound_later": "def count(items: list[int], job: Job) -> int:\n    return len(items)\n\n\nJob = int\n",
         "type_parameter": "def count[Job](items: list[int], job: Job) -> int:\n    return len(items)\n",

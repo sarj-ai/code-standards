@@ -6,12 +6,16 @@ from sarj_python_lint.rules._ast_index import walk as walk_ast
 
 
 if TYPE_CHECKING:
+    from collections.abc import Set as AbstractSet
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._runtime_names import RuntimeNames
 
 
 TYPE_CHECKING_NAMES: Final = frozenset({"typing.TYPE_CHECKING", "typing_extensions.TYPE_CHECKING"})
 _BUILTIN_NAMES: Final = frozenset(dir(builtins))
+_CONTAINERS: Final = frozenset({"dict", "frozenset", "list", "set", "tuple", "type"})
+_PLAIN_PARTS: Final = (ast.Name, ast.Attribute, ast.Constant, ast.Tuple, ast.BinOp, ast.BitOr, ast.Load)
 
 
 def cannot_be_evaluated(
@@ -36,10 +40,19 @@ def _names_only_the_checker_knows(
     context: PythonFileContext,
     names: RuntimeNames,
 ) -> bool:
-    parts = list(walk_ast(annotation))
-    return not any(isinstance(part, ast.Call | ast.IfExp | ast.Lambda | ast.BoolOp) for part in parts) and any(
-        isinstance(part, ast.Name) and _only_the_checker_knows(part.id, function, context, names) for part in parts
+    known = {
+        part
+        for part in walk_ast(annotation)
+        if isinstance(part, ast.Name) and _only_the_checker_knows(part.id, function, context, names)
+    }
+    return known != set() and all(
+        isinstance(part, _PLAIN_PARTS) or (isinstance(part, ast.Subscript) and _is_plain_head(part.value, known, names))
+        for part in walk_ast(annotation)
     )
+
+
+def _is_plain_head(head: ast.expr, known: AbstractSet[ast.Name], names: RuntimeNames) -> bool:
+    return isinstance(head, ast.Name) and (head in known or (head.id in _CONTAINERS and names.builtin(head)))
 
 
 def _only_the_checker_knows(

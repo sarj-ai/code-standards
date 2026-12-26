@@ -346,7 +346,7 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                 "`set` to `Collection`). It uses the target ABC when it is already imported at module level from "
                 "`collections.abc` or `typing` (or under `TYPE_CHECKING` when `from __future__ import annotations` "
                 "is present, or when the project requires Python 3.14 for a private or nested function, or one with a "
-                "parameter without a default whose type only the checker imports, because its annotations cannot be "
+                "parameter without a default whose plain type (no `Annotated`) only the checker imports, because its annotations cannot be "
                 "evaluated today either; never for a function given to a pydantic validator) and unshadowed in the "
                 "function scope and PEP 695 type "
                 "parameters. When the module neither binds nor reads that name, it adds a runtime import from "
