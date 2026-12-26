@@ -456,6 +456,47 @@ def test_baseline_fix_keeps_dependent_parameter_edits_together(
     assert ledger.read_bytes() == original
 
 
+_PARTIAL = "def count(rows: list[dict], flags: list[bool]) -> int:\n    return len(rows) + len(flags)\n"
+_SEPARATE = (
+    "def size(rows: list[dict]) -> int:\n    return len(rows)\n\n\n"
+    "def total(left: list[int], right: list[int]) -> int:\n    return len(left) + len(right)\n"
+)
+_PARAMETER_RULE = "prefer-read-only-container-parameter"
+
+
+def _accept_parameters(root: Path) -> list[str]:
+    batch = root / "batch"
+    batch.mkdir()
+    (batch / "partial.py").write_text(_PARTIAL, encoding="utf-8")
+    (batch / "separate.py").write_text(_SEPARATE, encoding="utf-8")
+    _accept_batch(root)
+    return ["--root", str(root), "baseline", "fix", "--rule", f"python:{_PARAMETER_RULE}", "batch"]
+
+
+def test_baseline_fix_keeps_a_parameter_line_with_one_unfixable_error(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command = _accept_parameters(git_root)
+    assert cli_main(command) == 0
+    output = capsys.readouterr()
+    assert "Fixed 1 file(s) and removed 2 accepted diagnostic(s)." in output.out
+    assert "not fixed: batch/partial.py: an edit would touch a line with another accepted error" in output.err
+    fixed = "from collections.abc import Sequence\n\n\n" + _SEPARATE.replace("list[int]", "Sequence[int]")
+    expected = {"partial.py": _PARTIAL, "separate.py": fixed}
+    assert _texts(git_root / "batch") == expected
+    ledger = git_root / "diagnostic-baseline.json"
+    rows = baseline.matching_rows(ledger, selectors=frozenset(), paths=frozenset())
+    assert sorted(row.path for row in rows if row.rule_id == _PARAMETER_RULE) == [
+        "batch/partial.py",
+        "batch/partial.py",
+        "batch/separate.py",
+    ]
+    remaining = ledger.read_bytes()
+    assert cli_main(command) == 0
+    assert _texts(git_root / "batch") == expected
+    assert ledger.read_bytes() == remaining
+
+
 def test_baseline_fix_ignores_an_excluded_ruff_error(git_root: Path) -> None:
     command = _accept_ruff(git_root)
     manifest = replace(_manifest("diagnostic-baseline.json"), configs=("ruff",), excluded_rules=("ruff:FBT001",))
