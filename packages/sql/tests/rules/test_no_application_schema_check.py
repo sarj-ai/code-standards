@@ -140,6 +140,15 @@ def test_quoted_lowercase_json_function_has_the_same_schema_contract(function: s
     assert len(_check(source)) == 1
 
 
+def test_reports_check_after_copy_input_with_function_trivia() -> None:
+    source = r"""COPY docs (body) FROM STDIN;
+CREATE TABLE ignored (payload JSONB CHECK (JSONB_TYPEOF /* copy data */ (payload) = 'object'));
+\.
+CREATE TABLE item (payload JSONB CHECK ("jsonb_typeof" /* built-in */ (payload) = 'object'));
+"""
+    assert [finding.line for finding in _check(source)] == [4]
+
+
 def test_dollar_identifier_suffix_does_not_become_a_native_json_function() -> None:
     assert _check("CREATE TABLE event (payload jsonb CHECK (custom$jsonb_typeof(payload) = 'array'));") == []
 
