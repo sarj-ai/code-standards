@@ -208,6 +208,23 @@ function rulesRoot(
   if (alias === "next-js") return join(packageRoot, "dist");
   return directRules && alias !== "unicorn-js" ? dirname(resolveSource(name)) : packageRoot;
 }
+
+function localAdapter(alias: string, rules: readonly string[]): string {
+  if (alias === "effects" && rules.includes("no-derived-state")) {
+    return `import { localDerivedState } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-derived-state.ts"))};\nrules["no-derived-state"]=localDerivedState(rules["no-derived-state"]);\nimport { localDeferredSetters } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-deferred-setters.ts"))};\nrules["no-adjust-state-on-prop-change"]=localDeferredSetters(rules["no-adjust-state-on-prop-change"]);\nimport { localParentData, localParentLiveState } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-parent-state.ts"))};\nrules["no-pass-live-state-to-parent"]=localParentLiveState(rules["no-pass-live-state-to-parent"],rules["no-pass-data-to-parent"]);\nrules["no-pass-data-to-parent"]=localParentData(rules["no-pass-data-to-parent"]);`;
+  }
+  if (alias === "@tanstack/query" && rules.includes("infinite-query-property-order")) {
+    return `import { localInfiniteQueryPropertyOrder } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-infinite-query-property-order.ts"))};\nrules["infinite-query-property-order"]=localInfiniteQueryPropertyOrder(rules["infinite-query-property-order"]);\nimport { localPreferQueryOptions } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-prefer-query-options.ts"))};\nrules["prefer-query-options"]=localPreferQueryOptions(rules["prefer-query-options"]);\nimport { localStableQueryClient } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-stable-query-client.ts"))};\nrules["stable-query-client"]=localStableQueryClient(rules["stable-query-client"]);`;
+  }
+  if (alias === "@eslint-react" && rules.includes("use-state")) {
+    return `import { localUseState } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-use-state.ts"))};\nrules["use-state"]=localUseState(rules["use-state"]);`;
+  }
+  if (alias === "testing-library" && rules.includes("prefer-presence-queries")) {
+    return `import { localPresenceQueries } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-presence-queries.ts"))};\nrules["prefer-presence-queries"]=localPresenceQueries(rules["prefer-presence-queries"]);`;
+  }
+  return "";
+}
+
 const summaries = await mapChunked(PLUGINS, async ([alias, name, subpath]) => {
   // Refresh inputs are direct dependencies in the locked npm source fixture.
   const packageRoot = join(sourceRoot, "node_modules", name);
@@ -237,23 +254,12 @@ const summaries = await mapChunked(PLUGINS, async ([alias, name, subpath]) => {
       : directRules
         ? `const rules=${rawRules};`
         : `import plugin from ${JSON.stringify(name)};const rules=Object.fromEntries(${JSON.stringify(rules)}.map(id=>{if(!plugin.rules[id])throw new Error("Missing upstream rule: "+id);return [id,plugin.rules[id]]}));`;
-  const effectsAdapter = alias === "effects" && rules.includes("no-derived-state")
-    ? `import { localDerivedState } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-derived-state.ts"))};\nrules["no-derived-state"]=localDerivedState(rules["no-derived-state"]);\nimport { localDeferredSetters } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-deferred-setters.ts"))};\nrules["no-adjust-state-on-prop-change"]=localDeferredSetters(rules["no-adjust-state-on-prop-change"]);\nimport { localParentData, localParentLiveState } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-parent-state.ts"))};\nrules["no-pass-live-state-to-parent"]=localParentLiveState(rules["no-pass-live-state-to-parent"],rules["no-pass-data-to-parent"]);\nrules["no-pass-data-to-parent"]=localParentData(rules["no-pass-data-to-parent"]);`
-    : "";
-  const queryAdapter = alias === "@tanstack/query" && rules.includes("infinite-query-property-order")
-    ? `import { localInfiniteQueryPropertyOrder } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-infinite-query-property-order.ts"))};\nrules["infinite-query-property-order"]=localInfiniteQueryPropertyOrder(rules["infinite-query-property-order"]);\nimport { localPreferQueryOptions } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-prefer-query-options.ts"))};\nrules["prefer-query-options"]=localPreferQueryOptions(rules["prefer-query-options"]);\nimport { localStableQueryClient } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-stable-query-client.ts"))};\nrules["stable-query-client"]=localStableQueryClient(rules["stable-query-client"]);`
-    : "";
-  const testingLibraryAdapter = alias === "testing-library" && rules.includes("prefer-presence-queries")
-    ? `import { localPresenceQueries } from ${JSON.stringify(join(PACKAGE_DIR, "scripts/oxlint/local-presence-queries.ts"))};\nrules["prefer-presence-queries"]=localPresenceQueries(rules["prefer-presence-queries"]);`
-    : "";
   const result = await build({
     stdin: {
       contents: [
         ...(directRules ? imports : []),
         conversion,
-        effectsAdapter,
-        queryAdapter,
-        testingLibraryAdapter,
+        localAdapter(alias, rules),
         `export default {meta:${JSON.stringify({ name: upstream.name, version: upstream.version })},rules};`,
       ].join("\n"),
       resolveDir: sourceRoot,
