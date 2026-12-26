@@ -1200,7 +1200,7 @@ const RULES = {
   "@sarj/no-state-update-before-transition-await": "error",
   "@sarj/no-unguarded-async-transition": "warn",
   "@sarj/no-form-get-values-in-render": "error",
-  "@sarj/no-query-error-before-data": "warn",
+  "@sarj/no-query-error-before-data": "error",
   "@sarj/no-unreleased-object-url-state": "error",
   "@sarj/no-mirroring-query-data-in-state": "error",
   "@sarj/no-raw-history-search-manipulation": "warn",
