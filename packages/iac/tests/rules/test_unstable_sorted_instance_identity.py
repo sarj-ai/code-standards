@@ -28,52 +28,42 @@ def test_binds_count_and_replacement_to_the_same_cross_file_sorted_input(tmp_pat
     resource = tmp_path / "main.tf"
     resource.write_text(_SORTED.replace("length(sort(var.member_ids))", "length(local.sorted_ids)"))
 
-    findings = analyze([_RULE], [resource])
-
-    assert len(findings) == 1
-    finding = findings[0]
+    [finding] = analyze([_RULE], [resource])
     assert (finding.path, finding.line, finding.col) == (resource, 3, 3)
     assert finding.severity is DefaultLevel.WARNING
     assert "var.member_ids" in finding.message
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        _INPUT + _SORTED.replace("sort(var.member_ids)", "var.member_ids"),
-        _INPUT + _SORTED.replace("triggers_replace", "input"),
-        _INPUT + _SORTED.replace("length(sort(var.member_ids))", "2"),
-        _INPUT + _SORTED.replace("terraform_data", "example_data"),
-        _SORTED.replace("var.member_ids", '["api", "worker"]'),
+def test_leaves_replacements_without_a_binding_proof_for_review(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        ("caller-preserves-order", _INPUT + _SORTED.replace("sort(var.member_ids)", "var.member_ids")),
+        ("input-update", _INPUT + _SORTED.replace("triggers_replace", "input")),
+        ("fixed-replica-count", _INPUT + _SORTED.replace("length(sort(var.member_ids))", "2")),
+        ("unknown-provider", _INPUT + _SORTED.replace("terraform_data", "example_data")),
+        ("fixed-sorted-values", _SORTED.replace("var.member_ids", '["api", "worker"]')),
         (
+            "different-sorted-inputs",
             _INPUT
             + _INPUT.replace("member_ids", "other_ids")
-            + _SORTED.replace("sort(var.member_ids)[", "sort(var.other_ids)[")
+            + _SORTED.replace("sort(var.member_ids)[", "sort(var.other_ids)["),
         ),
-        _INPUT + _SORTED.replace("}\n", "\n  lifecycle {\n    ignore_changes = [triggers_replace]\n  }\n}\n"),
         (
+            "replacement-trigger-ignored",
+            _INPUT + _SORTED.replace("}\n", "\n  lifecycle {\n    ignore_changes = [triggers_replace]\n  }\n}\n"),
+        ),
+        (
+            "variable-validation",
             'variable "member_ids" {\n'
             "  type = list(string)\n"
             "  validation {\n"
             '    condition = var.member_ids == tolist(["api", "worker"])\n'
             '    error_message = "The initial members are fixed."\n'
             "  }\n"
-            "}\n" + _SORTED
+            "}\n" + _SORTED,
         ),
-    ],
-    ids=[
-        "caller-preserves-order",
-        "input-update",
-        "fixed-replica-count",
-        "unknown-provider",
-        "fixed-sorted-values",
-        "different-sorted-inputs",
-        "replacement-trigger-ignored",
-        "variable-validation",
-    ],
-)
-def test_leaves_replacements_without_a_binding_proof_for_review(source: str) -> None:
-    assert UnstableSortedInstanceIdentity().check(Path("main.tf"), source) == []
+    ]:
+        with subtests.test(case):
+            assert UnstableSortedInstanceIdentity().check(Path("main.tf"), source) == []
 
 
 def test_skips_modules_with_override_files(tmp_path: Path) -> None:

@@ -159,6 +159,7 @@
       "no-invalid-pydantic-validator-return",
       "no-json-schema-example-values",
       "no-keyed-accessor-helper",
+      "no-length-assert-before-unpacking",
       "no-literal-flag-argument",
       "no-logical-or-fallback",
       "no-loguru-exc-info",
@@ -892,6 +893,7 @@
       "no-unsafe-command-argument-interpolation",
       "no-wildcard-secret-read-permission",
       "repeated-instruction-text",
+      "require-download-checksum",
       "slack-event-text-in-mrkdwn",
       "subshell-masked-pipeline-failure",
       "test-file-outside-testpaths",
@@ -1313,7 +1315,8 @@
       "SARJ811",
       "SARJ812",
       "SARJ813",
-      "SARJ814"
+      "SARJ814",
+      "SARJ815"
     ],
     "sql": [
       "SARJ101",
@@ -1464,7 +1467,8 @@
       "SARJ331",
       "SARJ332",
       "SARJ333",
-      "SARJ334"
+      "SARJ334",
+      "SARJ335"
     ]
   },
   "retired": [

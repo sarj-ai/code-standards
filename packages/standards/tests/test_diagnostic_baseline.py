@@ -630,8 +630,7 @@ def test_promotions_preserve_published_warning_debt_without_accepting_new_findin
     standards = api.Standards(git_root)
     raw = standards.analyze([filename], mode=api.AnalysisMode.RAW, rules=[selector])
     assert raw.exit_code == 1
-    assert len(raw.diagnostics) == 1
-    finding = raw.diagnostics[0]
+    [finding] = raw.diagnostics
     assert finding.fingerprint == published_fingerprint
     assert finding.severity is Severity.ERROR
     baseline_path = git_root / "diagnostic-baseline.json"

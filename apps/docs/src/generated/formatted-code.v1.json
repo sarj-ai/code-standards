@@ -27892,6 +27892,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-length-assert-before-unpacking": {
+      "sourceSha256": "0440d7342ac8af57b6d478bc64619f5e40faf3db8f31caef6c128dcc2cd5caa6",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_search.py",
+              "source": "from app.search import search\n\n\ndef test_search_scores_the_match() -> None:\n    found = search(\"tea\", titles=[\"Green tea\", \"Coffee\"])\n    assert len(found) == 1\n    assert found[0].score == 0.5\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_search.py",
+          "id": "read-in-place",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The element gets no name"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_search.py",
+              "source": "from app.search import search\n\n\ndef test_search_scores_the_match() -> None:\n    found = search(\"tea\", titles=[\"Green tea\", \"Coffee\"])\n    assert len(found) == 1\n    match = found[0]\n    assert match.score == 0.5\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "tests/test_search.py",
+              "source": "from app.search import search\n\n\ndef test_search_scores_the_match() -> None:\n    found = search(\"tea\", titles=[\"Green tea\", \"Coffee\"])\n    [match] = found\n    assert match.score == 0.5\n"
+            }
+          ],
+          "focusPath": "tests/test_search.py",
+          "id": "single-element",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The only element is read by index"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-literal-flag-argument": {
       "sourceSha256": "508cf76eca9d2f95cafd03491e44bc2d144016ba925d169dbe4db2ce5214400e",
       "examples": [
@@ -39931,7 +39972,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-typed-range-object": {
-      "sourceSha256": "3f450521170e05fce95d76a5cd491db75412e6d2ac17b1861a2341670f9676c6",
+      "sourceSha256": "d876610456287c6c65344e2cb579c45535bb2a5a8fcd868e35ff5f8df7c86092",
       "examples": [
         {
           "expectedCount": 1,
@@ -47208,6 +47249,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "The same instruction appears twice in one file"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:require-download-checksum": {
+      "sourceSha256": "ae0fb7da261bd91ce5078bc40d372946df11aaa260ec577e00f6fed1761647a7",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncurl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o /tmp/tool\necho \"$TOOL_SHA256  /tmp/tool\" | sha256sum --check\ninstall -m 0755 /tmp/tool /usr/local/bin/tool\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "checked-release",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The script stops when the file is not the expected one"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "install-tool.sh",
+              "source": "#!/usr/bin/env bash\nset -euo pipefail\ncurl -fsSL https://github.com/example/tool/releases/download/v1.4.0/tool-linux-amd64 -o /tmp/tool\ninstall -m 0755 /tmp/tool /usr/local/bin/tool\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "install-tool.sh",
+          "id": "unchecked-release",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The release file is installed as it arrives"
         }
       ],
       "optionsSchemaSource": null
