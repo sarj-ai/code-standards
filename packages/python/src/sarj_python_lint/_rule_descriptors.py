@@ -69,6 +69,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-length-assert-before-unpacking"),
+        module="sarj_python_lint.rules.no_length_assert_before_unpacking",
+        class_name="NoLengthAssertBeforeUnpacking",
+        code="SARJ815",
+        description="Unpack a result in a test instead of asserting its length first.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-trailing-bare-return"),
         module="sarj_python_lint.rules.no_trailing_bare_return",
         class_name="NoTrailingBareReturn",

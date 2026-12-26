@@ -159,6 +159,7 @@
       "no-invalid-pydantic-validator-return",
       "no-json-schema-example-values",
       "no-keyed-accessor-helper",
+      "no-length-assert-before-unpacking",
       "no-literal-flag-argument",
       "no-logical-or-fallback",
       "no-loguru-exc-info",
@@ -1313,7 +1314,8 @@
       "SARJ811",
       "SARJ812",
       "SARJ813",
-      "SARJ814"
+      "SARJ814",
+      "SARJ815"
     ],
     "sql": [
       "SARJ101",
