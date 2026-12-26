@@ -4,7 +4,10 @@ from pathlib import Path
 
 import pytest
 
+from sarj_iac_lint.rule_base import Rule
 from sarj_iac_lint.rules.no_project_basic_privilege import NoProjectBasicPrivilege
+from sarj_iac_lint.rules.no_project_privileged_role_for_service_account import NoProjectPrivilegedRoleForServiceAccount
+from sarj_iac_lint.rules.no_project_secret_access_for_service_account import NoProjectSecretAccessForServiceAccount
 
 
 _PROJECTED_ROLES = (
@@ -424,3 +427,87 @@ def test_static_role_expression_depth_is_bounded() -> None:
     role = f'{opening}"roles/editor"{closing}'
     source = f'resource "google_project_iam_member" "app" {{\nrole = {role}\n}}'
     assert NoProjectBasicPrivilege().check(Path("main.tf"), source) == []
+
+
+_ROLES = '["roles/viewer", "roles/editor"]'
+_COUNT = "count = length(local.roles)"
+_INDEXED = "local.roles[count.index]"
+
+
+@pytest.fixture
+def basic_privilege_rule() -> Rule:
+    return NoProjectBasicPrivilege()
+
+
+def test_count_must_cover_the_indexed_role_tuple(basic_privilege_rule: Rule, subtests: pytest.Subtests) -> None:
+    for roles, count, role, expected in [
+        (_ROLES, _COUNT, _INDEXED, 1),
+        ('[("roles/viewer"), (("roles/editor")),]', _COUNT, _INDEXED, 1),
+        (_ROLES, _COUNT, "local.roles[count /* instance */ .index]", 1),
+        (_ROLES, "count = length(local . roles)", "local. roles[count. index]", 1),
+        (_ROLES, _COUNT, "local . ro les[count.index]", 0),
+        (_ROLES, _COUNT, "local.roles[count.in dex]", 0),
+        (_ROLES, _COUNT, "local.roles[local.index]", 0),
+        ('[("roles/editor"), (var.role)]', _COUNT, _INDEXED, 0),
+        ('[("roles/editor",)]', _COUNT, _INDEXED, 0),
+        (f"local.alias\nalias = ({_ROLES})", "count = (length((local.roles)))", "((local.roles)[(count.index)])", 1),
+        ('["roles/viewer"]', _COUNT, _INDEXED, 0),
+        ("[]", _COUNT, _INDEXED, 0),
+        ('["roles/editor", var.role]', _COUNT, _INDEXED, 0),
+        ('["roles/editor", "roles/${var.role}"]', _COUNT, _INDEXED, 0),
+        ('["roles/editor",,]', _COUNT, _INDEXED, 0),
+        (f"toset({_ROLES})", _COUNT, _INDEXED, 0),
+        ("local.roles", _COUNT, _INDEXED, 0),
+        (f"{_ROLES}\nroles = []", _COUNT, _INDEXED, 0),
+        (f'{_ROLES}\nother = ["roles/viewer"]', "count = length(local.other)", _INDEXED, 0),
+        (f'{_ROLES}\nother = ["roles/viewer", "roles/viewer"]', _COUNT, "local.other[count.index]", 0),
+        (_ROLES, "", _INDEXED, 0),
+        (_ROLES, "count = 1", _INDEXED, 0),
+        (_ROLES, "count = length(local.roles) - 1", _INDEXED, 0),
+        (_ROLES, "count = length(local.roles, 1)", _INDEXED, 0),
+        (_ROLES, "count = sum(local.roles)", _INDEXED, 0),
+        (_ROLES, f"{_COUNT}\ncount = 0", _INDEXED, 0),
+        (_ROLES, f"{_COUNT}\nfor_each = {{}}", _INDEXED, 0),
+        (_ROLES, _COUNT, f"{_INDEXED}\nrole = var.role", 0),
+        (_ROLES, _COUNT, "local.roles", 0),
+        (_ROLES, _COUNT, "local.roles[0]", 0),
+        (_ROLES, _COUNT, "local.roles[count.index % 1]", 0),
+        (_ROLES, _COUNT, f'{_INDEXED} == "roles/editor" ? "roles/viewer" : "roles/viewer"', 0),
+        (_ROLES, f"count = length({_ROLES})", f"({_ROLES})[count.index]", 0),
+    ]:
+        with subtests.test(roles=roles, count=count, role=role):
+            source = (
+                f"locals {{\n  roles = {roles}\n}}\n"
+                'resource "google_project_iam_member" "reader" {\n'
+                f"  {count}\n  role = {role}\n"
+                '  member = "group:readers@example.com"\n}'
+            )
+            assert len(basic_privilege_rule.check(Path("main.tf"), source)) == expected
+
+
+def test_count_is_not_an_iterator_on_nested_policy_bindings(basic_privilege_rule: Rule) -> None:
+    source = (
+        f"locals {{ roles = {_ROLES} }}\n"
+        'data "google_iam_policy" "policy" {\n'
+        f"  binding {{\n    {_COUNT}\n    role = {_INDEXED}\n  }}\n}}\n"
+        'resource "google_project_iam_policy" "app" { policy_data = data.google_iam_policy.policy.policy_data }'
+    )
+    assert basic_privilege_rule.check(Path("main.tf"), source) == []
+
+
+@pytest.mark.parametrize(
+    ("member", "condition", "expected"),
+    [
+        ("serviceAccount:app@example.com", "", ["SARJ213", "SARJ235"]),
+        ("group:app@example.com", "", []),
+        ("serviceAccount:app@example.com", 'condition { expression = "false" }', []),
+    ],
+)
+def test_counted_bindings_preserve_service_account_checks(member: str, condition: str, expected: list[str]) -> None:
+    source = (
+        'locals { roles = ["roles/storage.objectAdmin", "roles/secretmanager.secretAccessor"] }\n'
+        'resource "google_project_iam_binding" "app" {\n'
+        f'  {_COUNT}\n  role = {_INDEXED}\n  members = ["{member}"]\n  {condition}\n}}'
+    )
+    rules = (NoProjectSecretAccessForServiceAccount(), NoProjectPrivilegedRoleForServiceAccount())
+    assert [finding.code for rule in rules for finding in rule.check(Path("main.tf"), source)] == expected

@@ -41,7 +41,8 @@ class NoProjectSecretAccessForServiceAccount(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only google_project_iam_member and google_project_iam_binding resources in .tf files are checked.",
-            "Roles must resolve to static strings or literal for_each role sets through same-file locals and joins; members must directly declare `serviceAccount:` strings or templates, or read a service account's `member`, individually or in a list, including up to 32 nested `toset` and `tolist` conversions.",
+            "Roles can be static strings or literal for_each role sets through same-file locals and joins. Members must directly declare `serviceAccount:` strings or templates, or read a service account's `member`, individually or in a list, including up to 32 nested `toset` and `tolist` conversions.",
+            "For `role = local.roles[count.index]`, `count = length(local.roles)` must use the same local. It must resolve through unique same-file declarations to a tuple of literal strings.",
             "For dynamic conditions comparing a literal role against the grant's role-set iterator, literal empty or singleton tuple branches determine which roles receive a condition. IAM condition expressions are outside the scope of this check.",
             "Human users and groups are not reported, and access inherited from folders or organizations is not inferred.",
         ),
