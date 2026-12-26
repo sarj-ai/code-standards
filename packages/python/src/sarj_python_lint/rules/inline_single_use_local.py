@@ -26,7 +26,6 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._comments import comment_line_numbers
-from sarj_python_lint.rules._declared_types import rebinds_names
 from sarj_python_lint.rules._httpx_clients import stable_binding
 from sarj_python_lint.rules._inline_proofs import (
     NESTED_DEFINITIONS,
@@ -171,7 +170,7 @@ class InlineSingleUseLocal(Rule):
             "The name must be bound exactly once in the function, must not be global, nonlocal or captured by a nested scope, and every read must be in the header of the immediately following statement (the whole simple statement, an if test, for iterable, with items or match subject).",
             "Reads inside lambdas, comprehensions, conditional expressions, non-first boolean operands, while tests and compound-statement bodies are excluded because inlining would change how often or whether the value is evaluated.",
             "The matcher excludes calls, awaits, yields, assignment expressions, comprehensions, subscripts and non-callee attribute reads evaluated before the first read. Callable lookup and implicit operations can still affect evaluation order.",
-            "Single reads have an inline edit when removing the assignment preserves syntax and comments. The edit is applied when only constants, unchanged locals, builtins, names the module binds once, and attributes of imported modules, of classes, of built-in containers and compiled patterns, methods of the same class, or methods that the declared type of a name defines are read first, or when computing the value cannot affect what is read first: a display, f-string, standard-library call or method of a built-in type over values of declared types runs no project code. If the receiver may be a property or has no declared type, the value must also be unable to fail. Other calls moved after a method lookup require manual review. So does an object that could be freed earlier than before: beyond a simple read, the value must be plain data, such as a string, parsed JSON, a validated model, or the result of a function or method, in this file or an imported first-party one, whose return annotation names only plain data.",
+            "Single reads have an inline edit when removing the assignment preserves syntax and comments. The edit is applied when only constants, unchanged locals, builtins, names the module binds once, and attributes of imported modules, of classes, of built-in containers and compiled patterns, methods of the same class, or methods that the declared type of a name defines are read first, or when computing the value and what is read first cannot affect each other: a display, f-string, standard-library call or method of a built-in type over values of declared types runs no project code. If the receiver may be a property or has no declared type, the value must also read nothing that can change and be unable to fail. A property in a subclass of another file and values that contradict their annotations are not seen. Other calls moved after a method lookup require manual review. So does an object that could be freed earlier than before: beyond a simple read, the value must be plain data, such as a string, parsed JSON, a validated model, or the result of a function or method, in this file or an imported first-party one, whose return annotation names only plain data.",
             "The fix keeps the assignment when removing it would create code that Ruff asks to fold or simplify (such as SIM102, SIM105, SIM108, SIM110, SIM117, PLR5501, C414, G004), or inline a call with a literal string or f-string argument into a raise, which can trigger Ruff EM101 or EM102.",
             "`return name` is owned by Ruff RET504, assertions are excluded because optimized runs remove them, and exception-constructor arguments in `raise` are excluded because Ruff EM101/EM102 require the message variable.",
             "The `:=` form is suggested only when two or three reads sit inside the next statement's top-level call and the first read is a direct argument of that call. Comments between the statements, suppressions, generated files and stubs are respected.",
@@ -319,7 +318,7 @@ def _fixes(
         return ()
     if assignment.end_col_offset is None:
         return ()
-    if comments.intersection(range(assignment.lineno - 1, read.lineno + 1)) or rebinds_names(context):
+    if comments.intersection(range(assignment.lineno - 1, read.lineno + 1)) or context.rebinds_names:
         return ()
     if (
         _ruff_would_fold(context.parents.get(assignment), finding)
@@ -459,7 +458,7 @@ def _ruff_would_simplify(context: PythonFileContext, finding: _Finding) -> bool:
     if not isinstance(parent, ast.Call):
         return False
     outer = terminal_name(parent.func)
-    if display and outer == "join":
+    if (display and outer in {"fromkeys", "join"}) or (outer == "starmap" and _calls_zip(finding.assignment.value)):
         return True
     match finding.assignment.value:
         case ast.JoinedStr() | ast.BinOp() | ast.Call(func=ast.Attribute(attr="format") | ast.Name(id="str" | "repr")):
@@ -473,6 +472,10 @@ def _ruff_would_simplify(context: PythonFileContext, finding: _Finding) -> bool:
             return (outer in _COLLECTIONS and inner in _COLLECTIONS) or outer in {"int", inner}
         case _:
             return False
+
+
+def _calls_zip(value: ast.expr) -> bool:
+    return isinstance(value, ast.Call) and terminal_name(value.func) == "zip"
 
 
 def _views_keys(value: ast.expr) -> bool:
@@ -500,7 +503,7 @@ def _cannot_reach(
 ) -> bool:
     quiet = QuietValues(context, records)
     if any(word in context.source for word in ("ctypes", "weakref")) or not all(
-        isinstance(node, ast.Name | ast.Attribute) or quiet.runs_no_own_code(node) for node in before
+        isinstance(node, ast.Name | ast.Attribute) or quiet.reads_only_fixed_values(node) for node in before
     ):
         return False
     before = [node for node in before if isinstance(node, ast.Name | ast.Attribute)]

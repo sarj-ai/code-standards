@@ -2,7 +2,7 @@ import ast
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Final, final
 
-from sarj_python_lint.rules._ast_names import unqualified_name
+from sarj_python_lint.rules._ast_names import terminal_name, unqualified_name
 from sarj_python_lint.rules._declared_types import own_writes
 from sarj_python_lint.rules._inline_proofs import builtin_instance
 from sarj_python_lint.rules._runtime_names import RuntimeNames
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from sarj_python_lint.rules._plain_records import PlainRecords
 
 
-_CLOCKS: Final = frozenset(
+_FUNCTIONS: Final = frozenset(
     {
         "datetime.date.today",
         "datetime.datetime.now",
@@ -30,56 +30,55 @@ _CLOCKS: Final = frozenset(
         "uuid.uuid4",
         "uuid.uuid6",
         "uuid.uuid7",
+        "base64.b64decode",
+        "base64.b64encode",
+        "base64.urlsafe_b64decode",
+        "base64.urlsafe_b64encode",
+        "datetime.date",
+        "datetime.date.fromisoformat",
+        "datetime.datetime",
+        "datetime.datetime.combine",
+        "datetime.datetime.fromisoformat",
+        "datetime.datetime.fromtimestamp",
+        "datetime.datetime.strptime",
+        "datetime.time",
+        "datetime.timedelta",
+        "decimal.Decimal",
+        "fractions.Fraction",
+        "html.escape",
+        "html.unescape",
+        "json.dumps",
+        "json.loads",
+        "math.ceil",
+        "math.floor",
+        "math.sqrt",
+        "os.fspath",
+        "os.getenv",
+        "pathlib.Path",
+        "pathlib.PurePath",
+        "pathlib.PurePosixPath",
+        "re.escape",
+        "re.findall",
+        "re.split",
+        "re.sub",
+        "shlex.join",
+        "shlex.quote",
+        "shlex.split",
+        "textwrap.dedent",
+        "textwrap.indent",
+        "unicodedata.normalize",
+        "urllib.parse.quote",
+        "urllib.parse.quote_plus",
+        "urllib.parse.unquote",
+        "urllib.parse.urlencode",
+        "urllib.parse.urljoin",
+        "uuid.UUID",
+        "uuid.uuid3",
+        "uuid.uuid5",
     }
 )
-_FUNCTIONS: Final = _CLOCKS | {
-    "base64.b64decode",
-    "base64.b64encode",
-    "base64.urlsafe_b64decode",
-    "base64.urlsafe_b64encode",
-    "datetime.date",
-    "datetime.date.fromisoformat",
-    "datetime.datetime",
-    "datetime.datetime.combine",
-    "datetime.datetime.fromisoformat",
-    "datetime.datetime.fromtimestamp",
-    "datetime.datetime.strptime",
-    "datetime.time",
-    "datetime.timedelta",
-    "decimal.Decimal",
-    "fractions.Fraction",
-    "html.escape",
-    "html.unescape",
-    "json.dumps",
-    "json.loads",
-    "math.ceil",
-    "math.floor",
-    "math.sqrt",
-    "os.fspath",
-    "os.getenv",
-    "pathlib.Path",
-    "pathlib.PurePath",
-    "pathlib.PurePosixPath",
-    "re.escape",
-    "re.findall",
-    "re.split",
-    "re.sub",
-    "shlex.join",
-    "shlex.quote",
-    "shlex.split",
-    "textwrap.dedent",
-    "textwrap.indent",
-    "unicodedata.normalize",
-    "urllib.parse.quote",
-    "urllib.parse.quote_plus",
-    "urllib.parse.unquote",
-    "urllib.parse.urlencode",
-    "urllib.parse.urljoin",
-    "uuid.UUID",
-    "uuid.uuid3",
-    "uuid.uuid5",
-}
-_HOLDERS: Final = frozenset({"builtins.dict.fromkeys", "functools.partial"})
+_CERTAIN_CALLS: Final = frozenset({"uuid.uuid4"})
+_HOLDERS: Final = frozenset({"builtins.dict.fromkeys"})
 _CERTAIN_BUILTINS: Final = frozenset({"bool", "len", "repr", "str"})
 _BUILTINS: Final = _CERTAIN_BUILTINS | {
     "abs",
@@ -125,8 +124,8 @@ _SCALARS: Final = frozenset(
 )
 _PATHS: Final = frozenset({"pathlib.Path", "pathlib.PurePath", "pathlib.PurePosixPath"})
 _PLAIN_BASES: Final = frozenset({"abc.ABC", "pydantic.BaseModel", "typing.NamedTuple", "typing.Protocol"})
+_CLASS_KINDS: Final = frozenset({"dataclasses.dataclass", "typing.final", "typing.runtime_checkable"})
 _MAX_BASES: Final = 4
-_EMPTY_FACTORIES: Final = frozenset({"dict", "frozenset", "list", "set", "tuple"})
 _METHOD_KINDS: Final = frozenset({"abstractmethod", "classmethod", "final", "override", "staticmethod"})
 _NATIVE: Final = frozenset(
     {
@@ -208,12 +207,14 @@ class QuietValues:
 
     def is_certain(self, node: ast.expr) -> bool:
         match node:
-            case ast.Constant() | ast.Name():
+            case ast.Constant():
                 return True
+            case ast.Name(id=name):
+                return self._keeps_its_value(name)
             case ast.JoinedStr(values=values) | ast.List(elts=values) | ast.Tuple(elts=values):
                 return all(map(self.is_certain, values))
             case ast.FormattedValue(value=value, format_spec=None):
-                return isinstance(value, ast.Name) or self._is_certain_scalar(value)
+                return self._is_certain_scalar(value)
             case ast.Dict(keys=keys, values=values):
                 return all(key is not None and self._is_certain_scalar(key) for key in keys) and all(
                     map(self.is_certain, values)
@@ -227,21 +228,35 @@ class QuietValues:
 
     def _is_certain_call(self, call: ast.Call, callee: ast.expr) -> bool:
         arguments = _arguments(call)
-        if self._qualified(callee) in _CLOCKS:
-            return all(isinstance(argument, ast.Name | ast.Attribute | ast.Constant) for argument in arguments)
+        if self._qualified(callee) in _CERTAIN_CALLS:
+            return not arguments
         if isinstance(callee, ast.Name) and self._names.builtin(callee):
             return callee.id in _CERTAIN_BUILTINS and all(map(self._is_certain_scalar, arguments))
-        if self._builds_a_record(call):
+        if self._names_a_new_type(call):
             return all(map(self.is_certain, arguments))
         return (
             isinstance(callee, ast.Attribute)
             and callee.attr in _CERTAIN_METHODS.get(self._head(callee.value) or "", ())
-            and self.is_certain(callee.value)
+            and self._is_certain_scalar(callee.value)
             and all(map(self._is_certain_scalar, arguments))
         )
 
     def _is_certain_scalar(self, node: ast.expr) -> bool:
-        return self._is_scalar(node) and self.is_certain(node)
+        return self._is_scalar(node) and self.is_certain(node) and not self._may_default_to_none(node)
+
+    def _keeps_its_value(self, name: str) -> bool:
+        inventory = self._context.binding_inventory
+        tree = self._context.tree
+        return name not in inventory.external_bindings and (
+            tree is None or name not in inventory.bindings.get(tree, {}) or name.isupper()
+        )
+
+    def _may_default_to_none(self, node: ast.expr) -> bool:
+        return isinstance(node, ast.Name) and any(
+            argument.arg == node.id and isinstance(default, ast.Constant) and default.value is None
+            for arguments in self._context.nodes(ast.arguments)
+            for argument, default in _defaults(arguments)
+        )
 
     def _is_quiet_index(self, index: ast.expr) -> bool:
         return self.runs_no_own_code(index) if isinstance(index, ast.Slice) else self._is_quiet_data(index)
@@ -254,7 +269,7 @@ class QuietValues:
 
     def _is_quiet_call(self, call: ast.Call) -> bool:
         callee = call.func
-        if self._builds_a_record(call):
+        if self._names_a_new_type(call):
             return self._all_quiet(_arguments(call))
         if not all(self._is_quiet_data(argument) or self._is_time_zone(argument) for argument in _arguments(call)):
             return False
@@ -263,6 +278,8 @@ class QuietValues:
         match callee:
             case ast.Name() if self._names.builtin(callee):
                 return callee.id in _BUILTINS
+            case ast.Attribute(attr="pop" | "popitem", value=owner) if not self._holds_scalars(owner):
+                return False
             case ast.Attribute(value=owner):
                 return self._is_native(owner) and self.runs_no_own_code(owner)
             case _:
@@ -280,6 +297,21 @@ class QuietValues:
             case _:
                 return False
 
+    def reads_only_fixed_values(self, node: ast.expr) -> bool:
+        match node:
+            case ast.JoinedStr(values=values):
+                return all(map(self.reads_only_fixed_values, values))
+            case ast.Constant():
+                return True
+            case ast.FormattedValue(value=ast.Name() as value, format_spec=None):
+                return self._is_scalar(value)
+            case ast.BinOp(op=ast.Div(), left=left, right=right):
+                return self._head(left) in _PATHS and all(
+                    self._head(side) in _PATHS | {"str"} and self.runs_no_own_code(side) for side in (left, right)
+                )
+            case _:
+                return False
+
     def _names_a_method(self, owner: ast.expr, name: str) -> bool:
         return (site := self._site(owner)) is not None and self._is_member(site, name, _is_method)
 
@@ -292,9 +324,10 @@ class QuietValues:
         family = self._family(site)
         if (
             family is None
-            or any("__getattribute__" in member.context.source for member in family)
+            or self._is_set_on_a_class(name)
+            or any(self._computes_attributes(member) for member in family)
             or any(
-                isinstance(member, ast.FunctionDef) and not _is_method(member, context)
+                _may_be_computed(member, context)
                 for context in (*(parent.context for parent in family), self._context)
                 for node in context.nodes(ast.ClassDef)
                 for member in context.binding_inventory.bindings.get(node, {}).get(name, ())
@@ -310,6 +343,25 @@ class QuietValues:
             return accepts is _is_field and any(own_writes(name, parent) for parent in family)
         return all(accepts(member, context) for member, context in declared)
 
+    def _is_set_on_a_class(self, name: str) -> bool:
+        return any(
+            node.attr == name
+            and isinstance(node.ctx, ast.Store)
+            and (owner := (terminal_name(node.value) or "").lstrip("_"))
+            and (owner == "cls" or owner[:1].isupper())
+            for node in self._context.nodes(ast.Attribute)
+        )
+
+    def _computes_attributes(self, site: ClassSite) -> bool:
+        return (
+            "__getattr" in site.context.source
+            or bool(site.node.keywords)
+            or not all(
+                self._types.origin(item.func if isinstance(item, ast.Call) else item, site.context) in _CLASS_KINDS
+                for item in site.node.decorator_list
+            )
+        )
+
     def _family(self, site: ClassSite) -> list[ClassSite] | None:
         family: list[ClassSite] = []
         pending = [site]
@@ -324,6 +376,10 @@ class QuietValues:
                     return None
                 pending.append(parent)
         return family
+
+    def _holds_scalars(self, owner: ast.expr) -> bool:
+        known = self._types.of(owner)
+        return known is not None and all(part.head in _SCALARS for part in known.args)
 
     def _is_native(self, owner: ast.expr) -> bool:
         return self._head(owner) in _NATIVE or (isinstance(owner, ast.Name) and builtin_instance(owner, self._context))
@@ -344,15 +400,11 @@ class QuietValues:
     def _is_scalar(self, node: ast.expr) -> bool:
         return self._head(node) in _SCALARS
 
-    def _builds_a_record(self, call: ast.Call) -> bool:
+    def _names_a_new_type(self, call: ast.Call) -> bool:
         if not isinstance(call.func, ast.Name) or not self._records.is_data(call):
             return False
-        if (site := self._types.bare_class(call.func, self._context)) is None:
-            alias = self._types.alias_value(call.func, self._context)
-            return alias is not None and isinstance(alias.value, ast.Call)
-        return not site.node.bases and all(
-            _has_plain_default(item.value) for item in site.node.body if isinstance(item, ast.AnnAssign)
-        )
+        alias = self._types.alias_value(call.func, self._context)
+        return alias is not None and isinstance(alias.value, ast.Call)
 
     def _qualified(self, node: ast.expr) -> str | None:
         return self._names.imported_qualified(node)
@@ -364,22 +416,34 @@ def _is_method(member: ast.AST, _context: PythonFileContext) -> bool:
     )
 
 
-def _is_field(member: ast.AST, context: PythonFileContext) -> bool:
-    return isinstance(member, ast.Name) and isinstance(context.parents.get(member), ast.AnnAssign)
-
-
-def _has_plain_default(value: ast.expr | None) -> bool:
-    match value:
-        case None | ast.Constant() | ast.Attribute() | ast.Name():
-            return True
-        case ast.Call(func=ast.Name(id="field"), args=[], keywords=keywords):
-            return not any(
-                item.arg is None
-                or (item.arg == "default_factory" and unqualified_name(item.value) not in _EMPTY_FACTORIES)
-                for item in keywords
-            )
+def _may_be_computed(member: ast.AST, context: PythonFileContext) -> bool:
+    match member, context.parents.get(member):
+        case ast.FunctionDef(), _:
+            return not _is_method(member, context)
+        case ast.Name(), ast.Assign(value=ast.Call(func=callee)) | ast.AnnAssign(value=ast.Call(func=callee)):
+            return unqualified_name(callee) not in {"Field", "field"}
         case _:
             return False
+
+
+def _defaults(arguments: ast.arguments) -> Iterable[tuple[ast.arg, ast.expr | None]]:
+    positional = [*arguments.posonlyargs, *arguments.args]
+    return (
+        *zip(positional[len(positional) - len(arguments.defaults) :], arguments.defaults, strict=True),
+        *zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True),
+    )
+
+
+def _is_field(member: ast.AST, context: PythonFileContext) -> bool:
+    declaration = context.parents.get(member)
+    return (
+        isinstance(member, ast.Name)
+        and isinstance(declaration, ast.AnnAssign)
+        and (
+            not isinstance(declaration.value, ast.Call)
+            or unqualified_name(declaration.value.func) in {"Field", "field"}
+        )
+    )
 
 
 def _is_display(node: ast.expr) -> bool:

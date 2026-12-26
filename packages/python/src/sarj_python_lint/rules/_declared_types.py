@@ -10,7 +10,6 @@ from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint._repository_words import is_only_module, module_file
 from sarj_python_lint.rules._ast_names import unqualified_name
 from sarj_python_lint.rules._inline_proofs import replaces_attribute
-from sarj_python_lint.rules._namespace_access import names_can_be_rebound
 
 
 if TYPE_CHECKING:
@@ -213,7 +212,7 @@ class DeclaredTypes:
 
     def of(self, node: ast.expr) -> KnownType | None:
         context = self._context
-        if rebinds_names(context):
+        if context.rebinds_names:
             return None
         return self._value(node, context)
 
@@ -287,7 +286,7 @@ class DeclaredTypes:
         module = self._module_file(alias.name)
         return module is not None and (
             module.tree is None
-            or rebinds_names(module)
+            or module.rebinds_names
             or not _is_settled_member(module.tree, node.attr, module, absent=False)
         )
 
@@ -837,7 +836,7 @@ class DeclaredTypes:
             if (following := self._imported(alias, owner)) is None:
                 return found
             if following.tree is None or (
-                self._refuses_rebinding and ("__getattr__" in following.source or rebinds_names(following))
+                self._refuses_rebinding and ("__getattr__" in following.source or following.rebinds_names)
             ):
                 return None
             found = self._found(alias.name, following.tree, following)
@@ -936,10 +935,6 @@ def _is_settled_member(scope: ast.AST, name: str, context: PythonFileContext, *,
             return True
         case _:
             return False
-
-
-def rebinds_names(context: PythonFileContext) -> bool:
-    return context.dynamic_namespace and names_can_be_rebound(context.nodes(ast.AST), context.imports, context.parents)
 
 
 def _literals(parts: Sequence[ast.expr]) -> KnownType | None:
