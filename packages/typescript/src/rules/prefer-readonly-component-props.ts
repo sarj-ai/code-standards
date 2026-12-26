@@ -8,11 +8,12 @@ import type { Node as TsNode, SourceFile, TypeNode } from "tsrs/ast";
 import type { Symbol as TsSymbol, Type } from "tsrs/sync";
 
 import { type Context, defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
-import { forEachAstChild, parentOf, unwrapExpression, type VisitorKeys } from "../utils/ast.js";
+import { forEachAstChild, isWrittenOrDeleted, parentOf, unwrapExpression, type VisitorKeys } from "../utils/ast.js";
 import { declarationNode, nativeTypes, type NativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { getPropertyName } from "../utils/static-string.js";
+import { stableConstInitializer } from "../utils/stable-value-binding.js";
+import { findVariable, getPropertyName, staticPropertyName } from "../utils/static-string.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
 
 const NAME = "prefer-readonly-component-props";
@@ -26,6 +27,7 @@ const JSX_DIRECTIVE = /@jsx(?:ImportSource|Runtime|Frag)?(?:\s|$)/iu;
 // @types/react 19.3.3 index.d.ts. Its managed attributes preserve plain function props.
 const REACT_DECLARATION_SHA256 = "1b275182d00cb42b6420064dc5c2f586939d05e3abbe3aad0d3e5f370e1a78aa";
 const verifiedReactDeclarations = new WeakMap<SourceFile, boolean>();
+const DOM_GLOBALS: ReadonlySet<string> = new Set(["document", "window"]);
 const FC_TYPE_NAMES: ReadonlySet<string> = new Set([
   "FC",
   "FunctionComponent",
@@ -71,6 +73,7 @@ export default defineRule({
     const componentParamTypes = new Set<string>();
     const reported = new Set<ESTree.TSPropertySignature>();
     let allowJsx = false;
+    let writtenNames: ReadonlySet<string> | null = null;
 
     function inspectStatement(statement: ESTree.Statement): void {
       if (statement.type === "ExportNamedDeclaration") {
@@ -241,13 +244,16 @@ export default defineRule({
         }
         reported.add(member);
         const name = member.key.type === "Identifier" ? member.key.name : source.getText(member.key);
+        const writtenName = member.key.type === "Literal" ? String(member.key.value) : name;
+        writtenNames ??= writtenMemberNames(source);
         const firstFinding = wrapper === undefined;
         if (firstFinding) wrapper = literal === undefined ? null : readonlyWrapperSuggestion(literal, context) ?? null;
+        const fixable = !(preferWrapper && wrapper) && !writtenNames.has(writtenName);
         context.report({
           node: member,
           messageId: "mutableComponentProp",
           data: { name },
-          ...(!(preferWrapper && wrapper) && ({ fix: (fixer: Fixer) => fixer.insertTextBefore(member.key, "readonly ") })),
+          ...(fixable && ({ fix: (fixer: Fixer) => fixer.insertTextBefore(member.key, "readonly ") })),
           ...(!!(firstFinding && wrapper) && ({ suggest: [wrapper] })),
         });
       }
@@ -259,6 +265,7 @@ export default defineRule({
         exportedPropsNames.clear();
         componentParamTypes.clear();
         reported.clear();
+        writtenNames = null;
         const text = context.sourceCode.text;
         if (isTestFile(context) || isGeneratedFile(context, text) || NON_TS_JS_EXT.test(context.filename)) {
           return false;
@@ -274,6 +281,29 @@ export default defineRule({
     };
   },
 });
+
+/** Every property name this file assigns, updates or deletes on some object: a `readonly` there may no longer compile. */
+function writtenMemberNames(source: SourceCode): ReadonlySet<string> {
+  const names = new Set<string>();
+  const visit = (node: Node): void => {
+    if (node.type === "MemberExpression" && isWrittenOrDeleted(node) && !isDomValue(node.object, source)) names.add(staticPropertyName(node, source) ?? source.getText(node.property));
+    forEachAstChild(node, source.visitorKeys, visit);
+  };
+  visit(source.ast);
+  return names;
+}
+
+/** `document.title`, or a const made with `document.createElement(…)` or `new`: a platform type, not a props contract. */
+function isDomValue(object: Node, source: SourceCode): boolean {
+  let value = unwrapExpression(object);
+  while (value.type === "MemberExpression") value = unwrapExpression(value.object);
+  if (value.type !== "Identifier") return false;
+  if (DOM_GLOBALS.has(value.name)) return (findVariable(source.getScope(value), value.name)?.defs.length ?? 0) === 0;
+  const declared = stableConstInitializer(source, value)?.declaration;
+  if (declared === undefined || declared.id.typeAnnotation != null) return false;
+  return declared.init?.type === "NewExpression" ||
+    (declared.init?.type === "CallExpression" && source.getText(declared.init.callee).startsWith("document.createElement"));
+}
 
 function readonlyWrapperSuggestion(literal: ESTree.TSTypeLiteral, context: Context): Suggestion | undefined {
   const source = context.sourceCode;

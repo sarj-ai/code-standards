@@ -4,9 +4,10 @@ import type { Comment, Fixer } from "@oxlint/plugins";
 
 import { defineRule, type ESTree, type Identifier, type Node, type ObjectPropertyNode, type Scope, type SourceCode, tsReference } from "../types.js";
 import { forEachAstChild, forEachOwnAstChild, outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { nativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
-import { stableConstInitializer, typeOnlyReference } from "../utils/stable-value-binding.js";
+import { enclosingFunction, stableConstInitializer, typeOnlyReference } from "../utils/stable-value-binding.js";
 import { findVariable, getPropertyName, staticPropertyName } from "../utils/static-string.js";
 import { type TsrsFile, tsrsServices, type TsrsServices } from "../utils/tsrs-services.js";
 import { hasIdentifierNamed } from "../utils/unused-private-binding.js";
@@ -66,7 +67,7 @@ export default defineRule({
         if (builderKind !== null) {
           comments ??= source.getAllComments();
           const fix =
-            builderKind === "useProjection" && before !== undefined && after !== undefined
+            builderKind === "useProjection" && before !== undefined && after !== undefined && !hasAnyType(node.right, tsrs)
               ? buildProjectionFix(node, before, after, source, comments)
               : null;
           context.report({ node, messageId: builderKind, ...(fix !== null && { fix }) });
@@ -106,6 +107,8 @@ function buildProjectionFix(
     parts === null ||
     hasCommentInSpan(comments, before.range[0], after.range[1]) ||
     hasIdentifierNamed(source, "eval") ||
+    hasUncheckedElement(node.right, source) ||
+    losesNarrowing(parts.pushed, node, before, source) ||
     hasWithStatement(source) ||
     isArrayShadowed(source, before) ||
     isArrayRuntimeMutated(source)
@@ -151,6 +154,71 @@ function extractProjectionFixParts(
     return null;
   }
   return { loopParam: loopDecl.id, pushed };
+}
+
+/** With type information, an `any` that arrives through a call or a property is visible too. */
+function hasAnyType(iterable: Node, tsrs: TsrsServices | null): boolean {
+  return tsrs?.run((file) => file.typesOf([iterable]).some((type) => type !== undefined && (type.flags & nativeTypes(file).sync.TypeFlags.Any) !== 0)) ?? false;
+}
+
+/** `path.join(…)` and `Math.round(…)` are never narrowed. */
+function isModuleFunction(member: ESTree.MemberExpression, source: SourceCode): boolean {
+  const call = parentOf(member);
+  if (call?.type !== "CallExpression" || call.callee !== member || member.object.type !== "Identifier") return false;
+  const definition = findVariable(source.getScope(member.object), member.object.name)?.defs[0];
+  return definition === undefined || (definition.type as string) === "ImportBinding";
+}
+
+/** `Array.from` infers nothing from `any`, and no overload takes a union of two collections. */
+function hasUncheckedElement(iterable: ESTree.Expression, source: SourceCode): boolean {
+  if (iterable.type === "TSAsExpression") return iterable.typeAnnotation.type === "TSAnyKeyword";
+  const value = unwrapExpression(iterable);
+  if (value.type === "CallExpression") return source.getText(value.callee) === "JSON.parse";
+  if (value.type !== "Identifier") return false;
+  const binding = findVariable(source.getScope(value), value.name)?.identifiers[0];
+  const annotation = binding?.type === "Identifier" ? binding.typeAnnotation?.typeAnnotation : undefined;
+  return annotation?.type === "TSAnyKeyword" || (annotation?.type === "TSUnionType" &&
+    annotation.types.filter((type) => type.type !== "TSNullKeyword" && type.type !== "TSUndefinedKeyword").length > 1);
+}
+
+/** TypeScript forgets inside a callback what a check proved about a property, or about a variable that is written later. */
+function losesNarrowing(pushed: ESTree.Expression, loop: ESTree.ForOfStatement, before: ESTree.Statement, source: SourceCode): boolean {
+  const owner = enclosingFunction(before);
+  if (owner === null) return true;
+  const paths = new Set<string>();
+  const collect = (node: Node): boolean => {
+    if (node.type === "MemberExpression") {
+      if (!isLoopValue(node, loop, source) && !isModuleFunction(node, source)) paths.add(accessPath(node, source));
+    } else if (node.type === "Identifier" && isWrittenElsewhere(node, owner, before, source)) return true;
+    return forEachAstChild(node, source.visitorKeys, collect);
+  };
+  if (collect(pushed)) return true;
+  if (paths.size === 0) return false;
+  const mentionsPath = (node: Node): boolean => node.range[0] < before.range[0] &&
+    ((node.type === "MemberExpression" && paths.has(accessPath(node, source))) || forEachAstChild(node, source.visitorKeys, mentionsPath));
+  return mentionsPath(owner);
+}
+
+function isLoopValue(member: ESTree.MemberExpression, loop: ESTree.ForOfStatement, source: SourceCode): boolean {
+  let root: Node = member;
+  while (root.type === "MemberExpression") root = unwrapExpression(root.object);
+  if (root.type !== "Identifier") return false;
+  const binding = findVariable(source.getScope(root), root.name)?.identifiers[0];
+  return binding !== undefined && binding.range[0] >= loop.range[0] && binding.range[1] <= loop.range[1];
+}
+
+function isWrittenElsewhere(identifier: Identifier, owner: Node, before: ESTree.Statement, source: SourceCode): boolean {
+  const variable = findVariable(source.getScope(identifier), identifier.name);
+  return variable?.references.some((reference) => reference.init !== true && reference.isWrite() &&
+    (reference.identifier.range[0] > before.range[0] || enclosingFunction(reference.identifier) !== owner)) ?? false;
+}
+
+/** One spelling for `a.b`, `a?.b`, `a!.b` and `a["b"]`. */
+function accessPath(member: ESTree.MemberExpression, source: SourceCode): string {
+  const object = unwrapExpression(member.object);
+  const base = object.type === "MemberExpression" ? accessPath(object, source) : source.getText(object);
+  const key = member.property.type === "PrivateIdentifier" ? source.getText(member.property) : getPropertyName(member);
+  return key === null ? `${base}[${source.getText(member.property)}]` : `${base}.${key}`;
 }
 
 function hasCommentInSpan(comments: readonly Comment[], start: number, end: number): boolean {
