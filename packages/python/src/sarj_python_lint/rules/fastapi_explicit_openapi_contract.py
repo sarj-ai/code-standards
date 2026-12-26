@@ -151,8 +151,9 @@ class FastapiExplicitOpenapiContract(Rule):
             "Imported dependency aliases are followed only through unique, nonsymlinked relative or same-package modules inside the detected checkout; traversal is bounded and ambiguity remains diagnostic.",
             (
                 "The autofix covers parameter locations only. It moves a marker from the default into `Annotated`, and adds "
-                "`Path()` when the literal route path names the parameter. Other inferred parameters, comments inside "
-                "the parameter, types that are imported or aliased (except with `Depends`), defaults of another type, "
+                "`Path()` when the literal route path names the parameter, or `Body()` when the type is a first-party "
+                "pydantic model and no route is a GET or HEAD. Other inferred parameters, comments inside "
+                "the parameter, other types that are imported or aliased (except with `Depends`), defaults of another type, "
                 "a function that is used elsewhere in its file or has other decorators, and a required "
                 "parameter after an optional one are left for review."
             ),

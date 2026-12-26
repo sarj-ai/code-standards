@@ -1,4 +1,5 @@
 from pathlib import Path
+import subprocess
 
 import pytest
 
@@ -202,3 +203,101 @@ def test_existing_aliases_are_used_and_other_paths_refused(subtests: pytest.Subt
         with subtests.test(case=case):
             expected = handler if marker is None else handler.replace("str", f"Annotated[str, {marker}]")
             assert _fixed(imports + handler) == imports + expected
+
+
+_ROUTER = """\
+from typing import Annotated
+
+from fastapi import APIRouter, Body, Path
+
+from app.models import AnyId, CallId, Generic, Maybe, Mixed, Plain, Row, Settings, Tagged
+from elsewhere import Unknown
+
+router = APIRouter()
+
+
+@router.{method}("/calls/{{call_id}}", status_code=200)
+async def handle({parameters}): ...
+"""
+_MODELS = """\
+from typing import Annotated, NewType
+
+from fastapi import Path
+from pydantic import AfterValidator, BaseModel, Field
+from pydantic_settings import BaseSettings
+
+RawId = NewType("RawId", str)
+CallId = Annotated[RawId, AfterValidator(str)]
+Maybe = Annotated[str | None, AfterValidator(str)]
+Tagged = Annotated[str, Path(min_length=3)]
+AnyId = Annotated[str, Field(min_length=3)]
+
+
+class Base(BaseModel):
+    name: str
+
+
+class Row(Base, frozen=True):
+    pass
+
+
+class Generic[T](BaseModel):
+    item: T
+
+
+class Mixed(BaseModel, str):
+    pass
+
+
+class Plain:
+    pass
+
+
+class Settings(BaseSettings):
+    pass
+"""
+
+
+def _fixed_checkout(root: Path, parameters: str, method: str) -> str:
+    (root / "app").mkdir(exist_ok=True)
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    (root / "app/models.py").write_text(_MODELS, encoding="utf-8")
+    source = _ROUTER.format(parameters=parameters, method=method)
+    path = root / "app/api.py"
+    path.write_text(source, encoding="utf-8")
+    fixed = fix_source(path, source, rule_ids=[_RULE])
+    assert fix_source(path, fixed, rule_ids=[_RULE]) == fixed
+    return fixed
+
+
+def test_marks_bodies_and_paths_whose_type_another_file_declares(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    for before, after in (
+        ("body: Row", "body: Annotated[Row, Body()]"),
+        ("body: Row, other: Row", "body: Annotated[Row, Body()], other: Annotated[Row, Body()]"),
+        ("call_id: CallId", "call_id: Annotated[CallId, Path()]"),
+    ):
+        with subtests.test(before):
+            expected = _ROUTER.format(parameters=after, method="post")
+            assert _fixed_checkout(tmp_path, before, "post") == expected
+
+
+def test_leaves_types_that_prove_no_body_or_path(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    for parameters, method in (
+        ("body: Row", "get"),
+        ("body: Generic", "post"),
+        ("body: Mixed", "post"),
+        ("body: Plain", "post"),
+        ("body: Settings", "post"),
+        ("body: Unknown", "post"),
+        ("body: list[Row]", "post"),
+        ("body: Row | None", "post"),
+        ("body: CallId", "post"),
+        ("call_id: Row", "post"),
+        ("call_id: Maybe", "get"),
+        ("call_id: Tagged", "get"),
+        ("call_id: AnyId", "get"),
+        ("call_id: Unknown", "get"),
+    ):
+        with subtests.test(parameters, method=method):
+            expected = _ROUTER.format(parameters=parameters, method=method)
+            assert _fixed_checkout(tmp_path, parameters, method) == expected

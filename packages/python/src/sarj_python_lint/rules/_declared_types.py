@@ -24,6 +24,7 @@ _UNION: Final = "|"
 _LITERAL: Final = "Literal"
 _REST: Final = "..."
 _UNREAD: Final = "?"
+_REPEATED: Final = "?~"
 _PROXY: Final = "MappingProxyType"
 _TYPE_WORDS: Final = re.compile(r"[\w\s.,\[\]|]+")
 _FUNCTIONS: Final = (ast.FunctionDef, ast.AsyncFunctionDef)
@@ -114,6 +115,11 @@ _PLAIN_BASES: Final = frozenset(
     }
 )
 _FINAL: Final = frozenset({"typing.final", "typing_extensions.final"})
+_TRUTHFUL: Final = _FINAL | {"abc.abstractmethod", "typing.override", "typing_extensions.override"}
+_PATHS: Final = frozenset({"pathlib.Path", "pathlib.PurePath", "pathlib.PurePosixPath"})
+_PATH_TO_PATH: Final = frozenset(
+    {"absolute", "expanduser", "joinpath", "relative_to", "resolve", "with_name", "with_stem", "with_suffix"}
+)
 _NONE_MEMBERS: Final = frozenset(dir(None))
 _PROTOCOLS: Final = frozenset({"typing.Protocol", "typing_extensions.Protocol"})
 _SELF: Final = frozenset({"Self"})
@@ -136,6 +142,10 @@ class KnownType:
     @property
     def is_unread(self) -> bool:
         return self.head.startswith(_UNREAD)
+
+    @property
+    def is_repeated_alias(self) -> bool:
+        return self.head.startswith(_REPEATED)
 
     @property
     def without_none(self) -> KnownType:
@@ -167,6 +177,11 @@ class ClassSite(NamedTuple):
     node: ast.ClassDef
 
 
+class Alias(NamedTuple):
+    context: PythonFileContext
+    value: ast.expr
+
+
 class _Name(NamedTuple):
     context: PythonFileContext
     nodes: Sequence[ast.AST]
@@ -186,6 +201,7 @@ class DeclaredTypes:
     def __init__(self, context: PythonFileContext) -> None:
         self._context = context
         self._classes: dict[str, ClassSite] = {}
+        self._new_types: dict[str, KnownType] = {}
         self._active: set[ast.AST] = set()
         self._files: dict[str, Path | None] = {}
         self._modules: dict[Path, PythonFileContext] = {}
@@ -198,6 +214,24 @@ class DeclaredTypes:
 
     def class_of(self, known: KnownType) -> ClassSite | None:
         return self._classes.get(known.head)
+
+    def annotated(self, annotation: ast.expr, context: PythonFileContext) -> KnownType | None:
+        return self._annotation(annotation, context)
+
+    def base_of(self, known: KnownType) -> KnownType | None:
+        return self._new_types.get(known.head)
+
+    def alias_value(self, node: ast.Name) -> Alias | None:
+        match self._settled_name(node.id, node, self._context):
+            case _Name(context=owner, nodes=[ast.Name() as target]):
+                pass
+            case _:
+                return None
+        match owner.parents.get(target):
+            case ast.Assign(targets=[_], value=value):
+                return Alias(owner, value)
+            case _:
+                return None
 
     def named(self, name: str) -> KnownType | None:
         tree = self._context.tree
@@ -419,6 +453,8 @@ class DeclaredTypes:
         if isinstance(node.value, ast.Name) and (owner := self._class_named(node.value, context)) is not None:
             return self._class(owner.node, owner.context) if _is_enum_member(owner, node.attr) else None
         known = self._value(node.value, context)
+        if known is not None and known.head in _PATHS:
+            return _path_part(known, node.attr)
         site = None if known is None else self.class_of(known)
         found = None if site is None else self._field(site, node.attr, hops=0)
         declared = None if found is None else self.class_of(found)
@@ -447,7 +483,7 @@ class DeclaredTypes:
 
     def _is_final(self, site: ClassSite) -> bool:
         return not site.node.bases and any(
-            self._origin(item, site.context) in _FINAL for item in site.node.decorator_list
+            self.origin(item, site.context) in _FINAL for item in site.node.decorator_list
         )
 
     def _call(self, node: ast.Call, context: PythonFileContext) -> KnownType | None:
@@ -458,6 +494,8 @@ class DeclaredTypes:
                 return self._class(declaration, owner) if self._builds_itself(declaration, owner) else None
             case _, _Name(context=owner, nodes=[ast.Name() as target]):
                 return self._new_type(target, owner)
+            case callee, _Name(nodes=[ast.alias()]) if (origin := self.origin(callee, context)) in _PATHS:
+                return KnownType(origin)
             case _, _Name() as found if _is_proxy(found) and len(node.args) == 1:
                 known = self._value(node.args[0], context)
                 return None if known is None or known.head not in MAPPINGS else KnownType(_PROXY, known.args)
@@ -491,7 +529,11 @@ class DeclaredTypes:
     def _returned(
         self, function: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
     ) -> KnownType | None:
-        if function.decorator_list or function.returns is None or function.type_params:
+        if (
+            function.returns is None
+            or function.type_params
+            or any(self.origin(item, context) not in _TRUTHFUL for item in function.decorator_list)
+        ):
             return None
         return self._annotation(function.returns, context)
 
@@ -597,6 +639,8 @@ class DeclaredTypes:
                 return KnownType(f"{module}.{word}" if known else f"{_UNREAD}{module}.{word}")
             case [ast.Name() as target]:
                 match found.context.parents.get(target):
+                    case ast.TypeAlias(type_params=[], value=value) if value in self._active:
+                        known = KnownType(f"{_REPEATED}{found.context.path.absolute()}:{name}")
                     case ast.TypeAlias(type_params=[], value=value) | ast.Assign(targets=[_], value=value):
                         known = self._annotation(value, found.context) or self._new_type(target, found.context)
                     case _:
@@ -611,11 +655,11 @@ class DeclaredTypes:
                 self._head(word, callee, context) == "NewType"
             ):
                 known = self._annotation(base, context)
-                return (
-                    KnownType(f"{context.path.absolute()}:{target.id}")
-                    if known is not None and known.is_never_none
-                    else None
-                )
+                if known is None or not known.is_never_none:
+                    return None
+                head = f"{context.path.absolute()}:{target.id}"
+                self._new_types[head] = known
+                return KnownType(head)
             case _:
                 return None
 
@@ -623,7 +667,7 @@ class DeclaredTypes:
         if node.type_params or any(isinstance(base, ast.Subscript) for base in node.bases):
             return None
         members = context.binding_inventory.bindings.get(node, {})
-        fits_none = any(self._origin(base, context) in _PROTOCOLS for base in node.bases) and (
+        fits_none = any(self.origin(base, context) in _PROTOCOLS for base in node.bases) and (
             len(node.bases) > 1 or all(name in _NONE_MEMBERS for name in members)
         )
         head = f"{_UNREAD if fits_none else ''}{context.path.absolute()}:{node.lineno}:{node.name}"
@@ -641,20 +685,20 @@ class DeclaredTypes:
 
     def _base_builds_itself(self, base: ast.expr, context: PythonFileContext, hops: int) -> bool:
         if not isinstance(base, ast.Name):
-            return self._origin(base, context) in _PLAIN_BASES
+            return self.origin(base, context) in _PLAIN_BASES
         match self._settled_name(base.id, base, context):
             case _Name(context=owner, nodes=[ast.ClassDef() as declaration]):
                 return self._builds_itself(declaration, owner, hops=hops + 1)
             case _Name(nodes=[]):
                 return isinstance(vars(builtins).get(base.id), type) and base.id != "type"
             case _:
-                return self._origin(base, context) in _PLAIN_BASES
+                return self.origin(base, context) in _PLAIN_BASES
 
     def _keeps_the_class(self, decorator: ast.expr, context: PythonFileContext) -> bool:
         written = decorator.func if isinstance(decorator, ast.Call) else decorator
-        return self._origin(written, context) in _KEEPING_DECORATORS
+        return self.origin(written, context) in _KEEPING_DECORATORS
 
-    def _origin(self, node: ast.expr, context: PythonFileContext) -> str | None:
+    def origin(self, node: ast.expr, context: PythonFileContext) -> str | None:
         match node:
             case ast.Name(id=name):
                 field = ""
@@ -750,11 +794,25 @@ def _builtin_method(known: KnownType, name: str) -> KnownType | None:
     match known:
         case KnownType(head="str") if name in _TEXT_TO_TEXT:
             return _STR
+        case KnownType(head=head) if head in _PATHS and name in _PATH_TO_PATH:
+            return known
         case KnownType(head="str") if name in _TEXT_TO_LIST:
             return KnownType("list", (_STR,))
         case KnownType(head=head, args=[key, value]) if head in MAPPINGS:
             views = {"items": KnownType("tuple", (key, value)), "keys": key, "values": value}
             return KnownType("Iterable", (views[name],)) if name in views else None
+        case _:
+            return None
+
+
+def _path_part(path: KnownType, name: str) -> KnownType | None:
+    match name:
+        case "parent":
+            return path
+        case "parents":
+            return KnownType("Sequence", (path,))
+        case "name" | "stem" | "suffix":
+            return _STR
         case _:
             return None
 

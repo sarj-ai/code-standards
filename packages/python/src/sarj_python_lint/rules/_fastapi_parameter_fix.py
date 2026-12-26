@@ -8,6 +8,7 @@ from sarj_python_lint.rule_base import AutofixPolicy, Fix, TextEdit
 from sarj_python_lint.rules._abc_import_edit import missing_from_import, missing_typing_import
 from sarj_python_lint.rules._ast_index import walk
 from sarj_python_lint.rules._comments import comment_line_numbers
+from sarj_python_lint.rules._declared_types import Alias, DeclaredTypes
 from sarj_python_lint.rules._fastapi import path_parameters
 
 
@@ -27,7 +28,10 @@ _MARKER_MODULES: Final = frozenset({"fastapi", "fastapi.param_functions"})
 _SCALARS: Final = frozenset({"str", "int", "float", "bool", "bytes"})
 _BUILTINS: Final = frozenset(dir(builtins))
 _ANNOTATED: Final = frozenset({"typing.Annotated", "typing_extensions.Annotated"})
-_PATH: Final = frozenset({"fastapi.Path"})
+_BODY_METHODS: Final = frozenset({"delete", "patch", "post", "put"})
+_SCALAR_HEADS: Final = frozenset({"float", "int", "str", "uuid.UUID"})
+_VALIDATORS: Final = frozenset({"pydantic.AfterValidator", "pydantic.BeforeValidator"})
+_MAX_MODEL_BASES: Final = 6
 _CONTAINERS: Final = frozenset({"list", "dict", "set", "tuple"})
 _KNOWN_TYPES: Final = frozenset(
     {
@@ -78,7 +82,7 @@ class ParameterFixes:
         else:
             imports = []
         edit = (
-            self._path_edit(parameter, annotation, annotated, imports)
+            self._undeclared_edit(parameter, annotation, annotated, imports)
             if default is None
             else self._default_edit(parameter, annotation, default, annotated)
         )
@@ -120,24 +124,65 @@ class ParameterFixes:
     def _in_every_path(self, parameter: ast.arg) -> bool:
         return all(route.path is not None and parameter.arg in path_parameters(route.path) for route in self._routes)
 
-    def _path_edit(
+    def _undeclared_edit(
         self, parameter: ast.arg, annotation: ast.expr, annotated: str, imports: list[TextEdit]
     ) -> TextEdit | None:
-        if (
-            not self._in_every_path(parameter)
-            or not self._plain_type(annotation)
-            or _accepts(annotation, None)
-            or self._before_type(parameter, annotation) != ":"
-        ):
+        name = self._undeclared_marker(parameter, annotation)
+        if name is None or self._before_type(parameter, annotation) != ":":
             return None
-        marker = self._local_name(_PATH)
+        marker = self._local_name(frozenset({f"fastapi.{name}"}))
         if marker is None:
-            marker = "Path"
+            marker = name
             fastapi_import = missing_from_import("fastapi", marker, self._context, before_line=self._function.lineno)
             if fastapi_import is None:
                 return None
             imports.append(fastapi_import)
         return self._replacement(annotation, annotation, f"{annotated}[{self._text(annotation)}, {marker}()]")
+
+    def _undeclared_marker(self, parameter: ast.arg, annotation: ast.expr) -> str | None:
+        if self._in_every_path(parameter):
+            is_scalar = self._plain_type(annotation) and not _accepts(annotation, None)
+            return "Path" if is_scalar or self._is_checked_scalar(annotation) else None
+        is_body = (
+            not self._in_a_path(parameter.arg)
+            and all(route.method in _BODY_METHODS for route in self._routes)
+            and self._is_model(annotation)
+        )
+        return "Body" if is_body else None
+
+    def _is_checked_scalar(self, annotation: ast.expr) -> bool:
+        types = DeclaredTypes(self._context)
+        if not isinstance(annotation, ast.Name) or (alias := types.alias_value(annotation)) is None:
+            return False
+        match alias:
+            case Alias(
+                context=context,
+                value=ast.Subscript(value=ast.Name() as head, slice=ast.Tuple(elts=[scalar, *metadata])),
+            ):
+                pass
+            case _:
+                return False
+        known = types.annotated(scalar, context)
+        return (
+            types.origin(head, context) in _ANNOTATED
+            and known is not None
+            and (types.base_of(known) or known).head in _SCALAR_HEADS
+            and all(isinstance(item, ast.Call) and types.origin(item.func, context) in _VALIDATORS for item in metadata)
+        )
+
+    def _is_model(self, annotation: ast.expr) -> bool:
+        types = DeclaredTypes(self._context)
+        base = annotation
+        context = self._context
+        for _ in range(_MAX_MODEL_BASES):
+            known = types.annotated(base, context)
+            site = None if known is None else types.class_of(known)
+            if site is None:
+                return base is not annotation and types.origin(base, context) == "pydantic.BaseModel"
+            if len(site.node.bases) != 1:
+                return False
+            base, context = site.node.bases[0], site.context
+        return False
 
     def _default_edit(
         self, parameter: ast.arg, annotation: ast.expr, default: ast.expr, annotated: str
