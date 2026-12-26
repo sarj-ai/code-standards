@@ -277,6 +277,12 @@ def test_image_template_defer_is_informational_and_resource_scoped(tmp_path: Pat
     assert security_tools.parse_checkov(json.dumps(resources), root=tmp_path)[0].severity is Severity.WARNING
 
 
+def test_a_bucket_that_can_become_public_is_reported(tmp_path: Path) -> None:
+    path = _write(tmp_path / "main.tf", 'resource "google_storage_bucket" "uploads" {\n  name = "uploads"\n}\n')
+    report = _checkov(path, code="CKV_GCP_114", resource="google_storage_bucket.uploads")
+    assert security_tools.parse_checkov(json.dumps(report), root=tmp_path)[0].severity is Severity.WARNING
+
+
 @pytest.mark.parametrize(
     ("code", "severity"),
     [

@@ -27,6 +27,10 @@ __run_by__ = "Makefile"
 
 _CHECKOV_POLICIES: Final[Mapping[str, tuple[str, str]]] = MappingProxyType(
     {
+        "CKV_GCP_114": (
+            "Enforce public access prevention on Cloud Storage buckets",
+            "gcp/GoogleStoragePublicAccessPrevention",
+        ),
         "CKV_GCP_41": (
             "Avoid project-level Service Account User and Token Creator grants",
             "gcp/GoogleRoleServiceAccountUser",
