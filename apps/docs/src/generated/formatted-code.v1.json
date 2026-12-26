@@ -4676,6 +4676,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-pubsub-subscription-expiration-policy": {
+      "sourceSha256": "e1302e8dfd767fa21bcc7587664705fcfa60fd42eaef86609c185851edd7965d",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_pubsub_subscription\" \"events\" {\n  name  = \"events-sub\"\n  topic = google_pubsub_topic.events.name\n\n  expiration_policy {\n    ttl = \"\"\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "explicit-never-expire",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Setting expiration_policy { ttl = \"\" } disables inactivity deletion"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_pubsub_subscription\" \"events\" {\n  name  = \"events-sub\"\n  topic = google_pubsub_topic.events.name\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "implicit-expiry",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Omitting expiration_policy inherits Cloud Pub/Sub's 31-day inactivity deletion default"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-uptime-check-create-first": {
       "sourceSha256": "f24ac0b50643259fd9ae8688fa5080f599f0d50dd8f7ef5e57877d2995c3361a",
       "examples": [
