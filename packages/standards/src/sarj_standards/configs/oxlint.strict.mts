@@ -1546,7 +1546,7 @@ const VITEST_RULES = {
   "vitest/prefer-to-contain": "error",
   "vitest/prefer-to-have-length": "error",
   "vitest/prefer-todo": "error",
-  "vitest/require-to-throw-message": "warn",
+  "vitest/require-to-throw-message": "error",
   "vitest/warn-todo": "error",
 } satisfies OxlintConfig["rules"];
 

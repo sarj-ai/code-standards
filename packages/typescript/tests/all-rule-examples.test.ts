@@ -113,7 +113,7 @@ it("hoisting the documented refinement preserves acceptance, rejection and trimm
 it("the documented payload validator validates actual response data", async () => {
   const source = focusSource("prefer-schema-for-api-payload", "validated-payload");
   await expect(execute(source, "load(new Response(JSON.stringify({ id: 'user-1' })));", { ...ZOD_GLOBALS, Response })).resolves.toBe("user-1");
-  await expect(execute(source, "load(new Response(JSON.stringify({ id: 1 })));", { ...ZOD_GLOBALS, Response })).rejects.toThrow();
+  await expect(execute(source, "load(new Response(JSON.stringify({ id: 1 })));", { ...ZOD_GLOBALS, Response })).rejects.toThrow(z.ZodError);
 });
 
 it("removing declaration commentary preserves the enum's public values", () => {
