@@ -316,3 +316,182 @@ def test_correlated_optional_slots_are_errors(source: str) -> None:
 def test_independent_optional_slots_keep_record_advice() -> None:
     source = "def load(a: int | None, b: str | None) -> tuple[int | None, str | None]:\n    return a, b\n"
     assert ["variant" in finding.message for finding in _check(source)] == [False]
+
+
+def test_owned_public_returns_start_as_warnings_without_parameter_findings(subtests: pytest.Subtests) -> None:
+    cases = [
+        ("from abc import ABC as Base", "Base"),
+        ("from typing import Generic, TypeVar\nT = TypeVar('T')", "Generic[T]"),
+        ("import pydantic as p", "p.BaseModel"),
+        ("from pydantic import RootModel", "RootModel[int]"),
+        ("from pydantic_settings import BaseSettings", "BaseSettings"),
+        ("from pydantic import BaseModel\nfrom abc import ABC", "BaseModel, ABC"),
+        ("from enum import Enum", "Enum"),
+        ("import enum", "enum.StrEnum"),
+        ("from enum import IntFlag", "IntFlag"),
+    ]
+    for imports, bases in cases:
+        with subtests.test(bases):
+            findings = _check(
+                f"{imports}\nclass Record({bases}):\n"
+                "    def pair(self, previous: tuple[int, int]) -> tuple[int, int]: ...\n"
+                "    async def pairs(self) -> list[tuple[str, int]]: ...\n"
+                "    def values(self) -> tuple[int, ...]: ...\n"
+            )
+            assert [finding.severity for finding in findings] == [Severity.WARNING, Severity.WARNING]
+
+
+def test_only_new_public_returns_downgrade_correlated_slot_advice() -> None:
+    findings = _check(
+        "from abc import ABC\nclass Lookup(ABC):\n"
+        "    def read(self, ok: bool) -> tuple[bool, str | None]:\n"
+        "        if ok:\n            return True, 'data'\n        return False, None\n"
+        "    def _read(self, ok: bool) -> tuple[bool, str | None]:\n"
+        "        if ok:\n            return True, 'data'\n        return False, None\n"
+    )
+    assert [(item.severity, "variant" in item.message) for item in findings] == [
+        (Severity.WARNING, True),
+        (Severity.ERROR, True),
+    ]
+
+
+def test_preserves_external_and_framework_contracts(subtests: pytest.Subtests) -> None:
+    cases = [
+        "from vendor import BaseModel\nclass Record(BaseModel):",
+        "from pydantic import BaseModel\nclass BaseModel: ...\nclass Record(BaseModel):",
+        "from abc import ABC\nfrom vendor import Port\nclass Record(ABC, Port):",
+        "from typing import Protocol\nclass Record(Protocol):",
+        "from abc import ABC\nclass Port(ABC): ...\nclass Record(Port):",
+        "from abc import ABC\nfrom typing import override\nclass Record(ABC):\n    @override",
+        "from pydantic import BaseModel, model_serializer as emit\nclass Record(BaseModel):\n    @emit",
+        "from pydantic import BaseModel, functional_serializers as hooks\nclass Record(BaseModel):\n    @hooks.model_serializer",
+        "from pydantic import BaseModel, computed_field\nclass Record(BaseModel):\n    @computed_field\n    @property",
+        "import pydantic as p\nclass Record(p.BaseModel):\n    @p.field_serializer('coordinates')",
+        (
+            "from typing import Generic, TypeVar\nfrom pydantic import model_serializer\n"
+            "from pydantic.dataclasses import dataclass\nT = TypeVar('T')\n"
+            "@dataclass\nclass Record(Generic[T]):\n    @model_serializer(mode='plain')"
+        ),
+    ]
+    for declaration in cases:
+        with subtests.test(declaration):
+            assert _check(f"{declaration}\n    def pair(self) -> tuple[str, int]: ...\n") == []
+
+
+def test_local_import_can_shadow_the_module_base() -> None:
+    assert (
+        _check(
+            "from pydantic import BaseModel\n"
+            "def factory():\n"
+            "    from collections import UserDict as BaseModel\n"
+            "    class Empty(BaseModel[str, str]):\n"
+            "        def popitem(self) -> tuple[str, str]: raise KeyError('empty')\n"
+        )
+        == []
+    )
+
+
+def test_return_type_parameters_shadow_only_their_own_module_bindings() -> None:
+    findings = _check(
+        "from abc import ABC\nfrom typing import Tuple as Pair\n"
+        "type Result = tuple[str, int]\n"
+        "class Box[Result](ABC):\n"
+        "    def read(self) -> Result: ...\n"
+        "    def many(self) -> list[Result]: ...\n"
+        "    def actual(self) -> tuple[Result, int]: ...\n"
+        "class Stream(ABC):\n"
+        "    def read[Result](self) -> 'Result': ...\n"
+        "    def many[Result](self) -> list[Result]: ...\n"
+        "    def unchanged(self) -> Result: ...\n"
+        "    def custom[Pair](self) -> Pair[str, int]: ...\n"
+        "    def builtin[tuple](self) -> tuple[str, int]: ...\n"
+    )
+    assert [item.line for item in findings] == [7, 11]
+
+
+@pytest.mark.parametrize(
+    "binding",
+    ["type Result = str", "Result: TypeAlias = str", "class Result: ...", "from app import Result", "Result = str"],
+)
+def test_class_binding_shadows_module_tuple_only_on_its_owner(binding: str) -> None:
+    findings = _check(
+        "from abc import ABC\nfrom typing import TypeAlias\n"
+        "type Result = tuple[str, int]\n"
+        "class Reader(ABC):\n"
+        f"    {binding}\n"
+        "    def read(self) -> Result: ...\n"
+        "class Other(ABC):\n"
+        "    def read(self) -> Result: ...\n"
+    )
+    assert [item.line for item in findings] == [8]
+
+
+def test_annotation_only_fields_do_not_shadow_return_types() -> None:
+    findings = _check(
+        "from abc import ABC\nfrom typing import Tuple as Pair\n"
+        "type Result = tuple[str, int]\n"
+        "class Reader(ABC):\n"
+        "    Result: str\n"
+        "    Pair: str\n"
+        "    def read(self) -> Result: ...\n"
+        "    def next_pair(self) -> Pair[str, int]: ...\n"
+    )
+    assert [item.line for item in findings] == [7, 8]
+
+
+def test_serializer_can_share_the_imported_decorator_name() -> None:
+    findings = _check(
+        "from pydantic import BaseModel, model_serializer as serialize\n"
+        "class Packet(BaseModel):\n"
+        "    @serialize\n"
+        "    def serialize(self) -> tuple[int, int]: ...\n"
+    )
+    assert findings == []
+
+
+@pytest.mark.parametrize(("source", "expected"), [("pydantic", []), ("vendor", [5])])
+def test_class_local_decorator_import_precedes_the_method_binding(source: str, expected: list[int]) -> None:
+    findings = _check(
+        "from pydantic import BaseModel\n"
+        "class Packet(BaseModel):\n"
+        f"    from {source} import model_serializer as serialize\n"
+        "    @serialize(mode='plain')\n"
+        "    def serialize(self) -> tuple[int, int]: ...\n"
+    )
+    assert [item.line for item in findings] == expected
+
+
+def test_model_hooks_are_scoped_to_the_framework() -> None:
+    findings = _check(
+        "from pydantic_settings import BaseSettings\nfrom abc import ABC\n"
+        "class Config(BaseSettings):\n"
+        "    def model_dump(self) -> tuple[str, int]: ...\n"
+        "    @classmethod\n    def settings_customise_sources(cls) -> tuple[Source, Source]: ...\n"
+        "class Export(ABC):\n"
+        "    def model_dump(self) -> tuple[str, int]: ...\n"
+        "from vendor import model_serializer\n"
+        "class Custom(BaseSettings):\n"
+        "    @model_serializer\n    def encode(self) -> tuple[str, int]: ...\n"
+    )
+    assert [item.line for item in findings] == [8, 12]
+
+
+@pytest.mark.parametrize(
+    "usage",
+    [
+        "    def order(self, rows): return sorted(rows, key=self.rank)",
+        "    @classmethod\n    def order(cls, rows): return sorted(rows, key=cls.rank)",
+        "ordered = sorted(rows, key=Ordering.rank)",
+        "ordered = sorted(rows, key=Ordering().rank)",
+        "def order(ordering: Ordering, rows): return sorted(rows, key=ordering.rank)",
+    ],
+)
+def test_public_method_sort_keys_are_scoped_to_their_receiver(usage: str) -> None:
+    findings = _check(
+        "from abc import ABC\nclass Other(ABC):\n"
+        "    def rank(self) -> tuple[str, int]: ...\n"
+        "class Ordering(ABC):\n"
+        "    @staticmethod\n    def rank(row: Row) -> tuple[str, int]: ...\n"
+        f"{usage}\n"
+    )
+    assert [item.line for item in findings] == [3]
