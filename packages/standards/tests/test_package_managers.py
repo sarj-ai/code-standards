@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import json
 import shlex
+import subprocess
+import sys
 from typing import TYPE_CHECKING
 
 import pytest
@@ -10,13 +12,11 @@ import yaml
 from sarj_standards.libs.adoption import lifecycle, manifest, packagemanager, scaffold
 from sarj_standards.libs.adoption.packagemanager import PackageManager, YarnVariant
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
-from tests.cli_process import run_forked_cli
 from tests.oxlint_project import MODULES
 
 
 if TYPE_CHECKING:
     from pathlib import Path
-    import subprocess
 
     from pydantic import JsonValue
 
@@ -32,7 +32,12 @@ def _cli(*args: str) -> subprocess.CompletedProcess[str]:
         root = command[index + 1]
         command = [*command[:index], *command[index + 2 :]]
         command[0:0] = ["--root", root]
-    return run_forked_cli(*command)
+    return subprocess.run(
+        [sys.executable, "-m", "sarj_standards", *command],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
 
 
 def _project(root: Path, lockfile: str, package_json: dict[str, JsonValue] | None = None) -> Path:
