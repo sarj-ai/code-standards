@@ -24,7 +24,7 @@ from sarj_python_lint.rules._runtime_names import RuntimeNames
 
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Collection, Iterator
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -83,8 +83,13 @@ class NoRedundantHypothesisFixtureSuppression(Rule):
         limitations=(
             (
                 "Checks test functions and plain Test class methods decorated only with Hypothesis `@given` and "
-                "inline `@settings` in either order. Requires explicit strategies for all parameters except the method "
-                "receiver. Skips unpacked arguments, defaults, positional-only and variadic signatures and shared settings."
+                "`@settings` in either order. Requires strategies for every parameter except the method receiver. "
+                "Skips unpacked arguments, defaults, positional-only and variadic signatures."
+            ),
+            (
+                "Checks inline settings and private module settings used only as decorators on eligible tests. "
+                "Skips shared settings in modules with `__all__`, dynamic namespace access or references that pass "
+                "the Hypothesis module itself. Check for external users before changing a shared definition."
             ),
             (
                 "Requires module-level imports. Skips nested classes, tests referenced in the module and modules reading "
@@ -135,31 +140,21 @@ class NoRedundantHypothesisFixtureSuppression(Rule):
         attributes = {node.attr for node in context.nodes(ast.Attribute)}
         if _reads_settings(names, attributes):
             return []
-        findings: list[Diagnostic] = []
-        self_fixture = None
-        for test in collected_tests(context.tree.body):
-            if (match := _inline_checks(test, names, attributes)) is None:
-                continue
-            if isinstance(context.parents.get(test), ast.ClassDef):
-                if self_fixture is None:
-                    self_fixture = _has_self_fixture(context.tree, context)
-                if self_fixture:
-                    continue
-            findings.append(
-                Diagnostic(
-                    path=context.path,
-                    line=match.redundant[0].lineno,
-                    col=match.redundant[0].col_offset + 1,
-                    code=self.code,
-                    message=(
-                        "`@given` supplies every explicit test argument. Check whether "
-                        "`HealthCheck.function_scoped_fixture` can be removed from `suppress_health_check`."
-                    ),
-                    severity=Severity.WARNING,
-                    fixes=_remove_checks(match, names),
-                )
+        return [
+            Diagnostic(
+                path=context.path,
+                line=match.redundant[0].lineno,
+                col=match.redundant[0].col_offset + 1,
+                code=self.code,
+                message=(
+                    "`@given` supplies every explicit test argument. Check whether "
+                    "`HealthCheck.function_scoped_fixture` can be removed from `suppress_health_check`."
+                ),
+                severity=Severity.WARNING,
+                fixes=_remove_checks(match, names),
             )
-        return findings
+            for match in _suppressions(context.tree, names, attributes)
+        ]
 
 
 def _reads_settings(names: RuntimeNames, attributes: Collection[str]) -> bool:
@@ -181,16 +176,51 @@ def _reads_settings(names: RuntimeNames, attributes: Collection[str]) -> bool:
     return False
 
 
+def _suppressions(tree: ast.Module, names: RuntimeNames, attributes: Collection[str]) -> Iterator[_Suppression]:
+    decorators: set[ast.Name] = set()
+    self_fixture = None
+    for test in collected_tests(tree.body):
+        if (settings := _test_settings(test, names, attributes)) is None:
+            continue
+        if isinstance(names.context.parents.get(test), ast.ClassDef):
+            if self_fixture is None:
+                self_fixture = _has_self_fixture(tree, names.context)
+            if self_fixture:
+                continue
+        if isinstance(settings, ast.Name):
+            decorators.add(settings)
+        else:
+            yield settings
+    if not decorators or "__all__" in names.inventory.bindings.get(tree, {}) or names.context.dynamic_namespace:
+        return
+    yield from _private_suppressions(tree, names, attributes, decorators)
+
+
 def _has_self_fixture(tree: ast.Module, context: PythonFileContext) -> bool:
     config = context.session.pytest_config.nearest(context.path)
     for module in (tree, *conftest_trees(context.path, config)):
         if module is None or _stored_fixture_decorator(module):
             return True
         imports = ImportIndex.from_tree(module, module_scope_only=True)
+        aliases = {alias.asname or alias.name for alias in nodes(module, ast.alias) if alias.name == "fixture"}
+        assignments = sorted(nodes(module, ast.Assign, ast.AnnAssign), key=lambda stmt: (stmt.lineno, stmt.col_offset))
+        for target, value in assigned_values(assignments):
+            if isinstance(target, ast.Name) and _fixture_factory(value, imports, aliases):
+                aliases.add(target.id)
         candidates = nodes(module, ast.FunctionDef, ast.AsyncFunctionDef, ast.Call, ast.Name, ast.alias)
-        if any(_may_register_self(node, imports) for node in candidates):
+        if any(_may_register_self(node, imports, aliases) for node in candidates):
             return True
     return False
+
+
+def _fixture_factory(expr: ast.expr, imports: ImportIndex, aliases: Collection[str]) -> bool:
+    while True:
+        match expr:
+            case ast.Call(args=[inner, *_]) | ast.Attribute(value=inner, attr="__call__"):
+                expr = inner
+            case _:
+                break
+    return is_fixture_name(expr, imports=imports) or (isinstance(expr, ast.Name) and expr.id in aliases)
 
 
 def _stored_fixture_decorator(module: ast.Module) -> bool:
@@ -209,14 +239,20 @@ def _stored_fixture_decorator(module: ast.Module) -> bool:
     )
 
 
-def _may_register_self(node: _Test | ast.Call | ast.Name | ast.alias, imports: ImportIndex) -> bool:
+def _may_register_self(
+    node: _Test | ast.Call | ast.Name | ast.alias, imports: ImportIndex, aliases: Collection[str]
+) -> bool:
     match node:
         case ast.Name():
             return node.id == "self" and isinstance(node.ctx, ast.Store)
         case ast.alias():
             return (node.asname or node.name) == "self"
+        case ast.Call(keywords=[]):
+            return False
         case ast.Call():
-            fixture = is_fixture_name(node.func, imports=imports) or any(kw.arg == "autouse" for kw in node.keywords)
+            fixture = any(kw.arg == "autouse" for kw in node.keywords) or any(
+                _fixture_factory(expr, imports, aliases) for expr in (node.func, *node.args)
+            )
             return _may_name_self(node, fixture=fixture)
         case ast.FunctionDef() | ast.AsyncFunctionDef():
             if node.name == "self" and node.decorator_list:
@@ -259,7 +295,49 @@ def _origin(expression: ast.expr, names: RuntimeNames) -> str | None:
             return None
 
 
-def _inline_checks(test: _Test, names: RuntimeNames, attributes: Collection[str]) -> _Suppression | None:
+def _private_suppressions(
+    tree: ast.Module, names: RuntimeNames, attributes: Collection[str], decorators: Collection[ast.Name]
+) -> Iterator[_Suppression]:
+    if any(_exposes_settings(node, names) for node in names.context.nodes(ast.Name, ast.Call)):
+        return
+    for statement in tree.body:
+        match statement:
+            case (
+                ast.Assign(targets=[ast.Name() as target], value=ast.Call() as call)
+                | ast.AnnAssign(target=ast.Name() as target, value=ast.Call() as call)
+            ):
+                pass
+            case _:
+                continue
+        if not target.id.startswith("_") or target.id.startswith("__") or target.id in attributes:
+            continue
+        reads = names.inventory.reads.get(target.id, ())
+        if not reads or not all(
+            use in decorators and use.lineno > target.lineno and names.declarations(use) == (target,) for use in reads
+        ):
+            continue
+        if _origin(call.func, names) == "hypothesis.settings" and (match := _suppression(call, names)) is not None:
+            yield match
+
+
+def _exposes_settings(node: ast.Name | ast.Call, names: RuntimeNames) -> bool:
+    if isinstance(node, ast.Name) and not isinstance(node.ctx, ast.Load):
+        return False
+    parent = names.context.parents.get(node)
+    if not isinstance(parent, ast.Attribute) and names.imported_qualified(node) == "hypothesis":
+        return True
+    if isinstance(parent, ast.keyword):
+        parent = names.context.parents.get(parent)
+    if isinstance(parent, ast.Call):
+        if parent.func is node or names.qualified(parent.func) == "hypothesis.settings":
+            return False
+    elif not isinstance(parent, ast.arguments):
+        return False
+    value = names.assigned_value(node) if isinstance(node, ast.Name) else node
+    return isinstance(value, ast.Call) and names.qualified(value.func) == "hypothesis.settings"
+
+
+def _test_settings(test: _Test, names: RuntimeNames, attributes: Collection[str]) -> _Suppression | ast.Name | None:
     owner = names.context.parents.get(test)
     if (
         test.name in names.inventory.reads
@@ -269,19 +347,24 @@ def _inline_checks(test: _Test, names: RuntimeNames, attributes: Collection[str]
     ):
         return None
     match test.decorator_list:
-        case [ast.Call() as first, ast.Call() as second]:
+        case [ast.Call() as given, settings] if _origin(given.func, names) == "hypothesis.given":
             pass
-        case _:
-            return None
-    match _origin(first.func, names), _origin(second.func, names):
-        case "hypothesis.given", "hypothesis.settings":
-            given, settings = first, second
-        case "hypothesis.settings", "hypothesis.given":
-            given, settings = second, first
+        case [settings, ast.Call() as given] if _origin(given.func, names) == "hypothesis.given":
+            pass
         case _:
             return None
     if not _fully_generated(test, given, owner):
         return None
+    match settings:
+        case ast.Name():
+            return settings
+        case ast.Call() if _origin(settings.func, names) == "hypothesis.settings":
+            return _suppression(settings, names)
+        case _:
+            return None
+
+
+def _suppression(settings: ast.Call, names: RuntimeNames) -> _Suppression | None:
     checks = next((kw.value for kw in settings.keywords if kw.arg == "suppress_health_check"), None)
     if not isinstance(checks, ast.List | ast.Tuple):
         return None
