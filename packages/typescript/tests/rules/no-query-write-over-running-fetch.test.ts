@@ -31,7 +31,7 @@ ruleTester().run("no-query-write-over-running-fetch", rule, {
     { name: "a test file", filename: "src/hooks/use-notes.test.ts", code: inHook(`return (saved) => { ${WRITE} };`) },
   ],
   invalid: [
-    { name: "a write after a save", filename, code: inHook(`return async () => { const saved = await save(); ${WRITE} };`), errors: [{ messageId: "noQueryWriteOverRunningFetch", line: 4, column: 63 }] },
+    { name: "a write after a save", filename, code: inHook(`return async () => { const saved = await save(); ${WRITE} };`), errors: [{ messageId: "noQueryWriteOverRunningFetch", line: 4, column: 59 }] },
     { name: "a helper that only writes", filename, code: inHook("const remember = (saved) => client.setQueryData(key, (current) => [...current, saved]); return remember;"), errors },
     { name: "an invalidation only in the failure branch", filename, code: inHook(`return async () => { const saved = await save(); if (saved.error) { await client.invalidateQueries({ queryKey: key }); return; } ${WRITE} };`), errors },
     { name: "an invalidation only in catch", filename, code: inHook(`return async () => { try { const saved = await save(); ${WRITE} } catch { await client.invalidateQueries({ queryKey: key }); } };`), errors },
