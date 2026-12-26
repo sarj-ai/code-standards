@@ -21,7 +21,7 @@ _LIMIT: Final = timedelta(minutes=1)
 _WALL_LIMIT: Final = timedelta(minutes=5)
 
 
-_SOURCES: Final = ("*.py", "*.pyi", "*.sql", "*.tf", "*pyproject.toml")
+_SOURCES: Final = (":(top)*.py", ":(top)*.pyi", ":(top)*.sql", ":(top)*.tf", ":(top)*pyproject.toml")
 
 
 @contextmanager
@@ -53,7 +53,7 @@ def _checked_out(root: Path, folder: Path) -> Path:
         completed.check_returncode()
         return os.fsdecode(completed.stdout).removesuffix("\n")
 
-    if query("status", "--porcelain", "--", *_SOURCES, extra={}):
+    if query("status", "--porcelain", "--untracked-files=all", "--", *_SOURCES, extra={}):
         message = "source files have changes that are not committed"
         raise ValueError(message)
     objects = (root / query("rev-parse", "--git-path", "objects")).resolve()

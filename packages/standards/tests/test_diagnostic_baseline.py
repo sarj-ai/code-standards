@@ -2000,6 +2000,23 @@ def test_an_uncommitted_edit_elsewhere_does_not_make_an_old_error_new(
     assert ("source files have changes that are not committed" in capsys.readouterr().err) is not staged
 
 
+def test_an_untracked_file_above_the_root_does_not_make_an_old_error_new(
+    git_root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    root = git_root / "nested"
+    package = _identified_package(root, "")
+    (root / "service" / "pyproject.toml").rename(git_root / "pyproject.toml")
+    monkeypatch.setenv("SARJ_STANDARDS_BASE", _commit_all(git_root))
+    (package / "models.py").write_text(_IDENTIFIED_MODEL % ' = ""', encoding="utf-8")
+    _commit_all(git_root)
+    subprocess.run(("git", "config", "status.showUntrackedFiles", "no"), cwd=git_root, check=True)
+    (git_root / "common").mkdir()
+    (git_root / "common" / "emails.py").write_text(_NOMINAL_EMAIL, encoding="utf-8")
+
+    assert _identifier_errors(root) == []
+    assert "source files have changes that are not committed" in capsys.readouterr().err
+
+
 def test_an_unreadable_base_keeps_old_errors_and_says_so(
     git_root: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
