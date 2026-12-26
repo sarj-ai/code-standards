@@ -147,6 +147,9 @@ class _Source:
         self.test_comment_locations = frozenset(
             (diagnostic.line, diagnostic.col) for diagnostic in diagnostics if diagnostic.code == "SARJ551"
         )
+        self.mock_setup_locations = frozenset(
+            (diagnostic.line, diagnostic.col) for diagnostic in diagnostics if diagnostic.code == "SARJ067"
+        )
 
     @cached_property
     def enums(self) -> EnumFixes:
@@ -850,43 +853,103 @@ def _mock_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
             return call_edits
         match assignment:
             case ast.Assign(targets=[ast.Attribute(attr="return_value" | "side_effect")]):
-                if (span := source.full_statement(assignment)) is not None:
+                if (
+                    not source.comments_between(assignment.lineno, _last_line(assignment))
+                    and not _would_empty_enclosing_block(source, assignment)
+                    and (span := source.full_statement(assignment)) is not None
+                ):
                     return [TextEdit(*span, "")]
             case _:
                 continue
     return []
 
 
+def _would_empty_enclosing_block(source: _Source, assignment: ast.Assign) -> bool:
+    owner = source.context.parents.get(assignment)
+    if owner is None or isinstance(owner, ast.Module):
+        return False
+    block = _enclosing_statement_block(owner, assignment)
+    if block is None:
+        return False
+    return all((statement.lineno, statement.col_offset + 1) in source.mock_setup_locations for statement in block)
+
+
+def _enclosing_statement_block(owner: ast.AST, statement: ast.stmt) -> list[ast.stmt] | None:
+    match owner:
+        case (
+            ast.FunctionDef()
+            | ast.AsyncFunctionDef()
+            | ast.ClassDef()
+            | ast.With()
+            | ast.AsyncWith()
+            | ast.ExceptHandler()
+            | ast.match_case()
+        ):
+            return owner.body if statement in owner.body else None
+        case ast.If() | ast.For() | ast.AsyncFor() | ast.While():
+            if statement in owner.body:
+                return owner.body
+            return owner.orelse if statement in owner.orelse else None
+        case ast.Try() | ast.TryStar():
+            for branch in (owner.body, owner.orelse, owner.finalbody):
+                if statement in branch:
+                    return branch
+            return None
+        case _:
+            return None
+
+
 def _may_run_after_the_assertion(source: _Source, diagnostic: Diagnostic) -> bool:
-    unused = re.match(r"`([^`.]+)\.\w+` is configured here, but", diagnostic.message)
-    return unused is not None and any(
+    unused = re.match(
+        r"`([^`.]+)(?:\.[^`]+)*\.(?:return_value|side_effect)` is configured here, but",
+        diagnostic.message,
+    )
+    if unused is None:
+        return False
+    name = unused[1]
+    return any(
         isinstance(assignment.value, ast.Call)
         and root_name(assignment.value.func) == "mocker"
         and any(
-            isinstance(target, ast.Name) and target.id == unused[1]
+            isinstance(target, ast.Name) and target.id == name
             for target in (assignment.targets if isinstance(assignment, ast.Assign) else [assignment.target])
         )
         for assignment in source.context.nodes(ast.Assign, ast.AnnAssign)
+    ) or any(
+        isinstance(item.context_expr, ast.Call)
+        and root_name(item.context_expr.func) == "mocker"
+        and isinstance(item.optional_vars, ast.Name)
+        and item.optional_vars.id == name
+        for item in source.context.nodes(ast.withitem)
     )
 
 
 def _mock_constructor_fix(
     source: _Source, assignment: ast.Assign | ast.AnnAssign, diagnostic: Diagnostic
 ) -> list[TextEdit]:
+    assigned = (
+        assignment.targets[0]
+        if isinstance(assignment, ast.Assign) and len(assignment.targets) == 1
+        else assignment.target
+        if isinstance(assignment, ast.AnnAssign)
+        else None
+    )
     call = assignment.value
-    if not isinstance(call, ast.Call) or source.comments_between(assignment.lineno, _last_line(assignment)):
+    if (
+        not isinstance(assigned, ast.Name)
+        or not isinstance(call, ast.Call)
+        or source.comments_between(assignment.lineno, _last_line(assignment))
+    ):
         return []
     if _type_parameter_reference(call.func, source.context):
         return []
     dead_target = re.match(r"`[^`]+\.(return_value|side_effect)`", diagnostic.message)
     if dead_target is None:
         return []
-    replacement = ast.Call(
-        func=call.func,
-        args=call.args,
-        keywords=[keyword for keyword in call.keywords if keyword.arg != dead_target[1]],
-    )
-    return [source.replace(call, ast.unparse(replacement))]
+    kept = [keyword for keyword in call.keywords if keyword.arg != dead_target[1]]
+    if len(kept) == len(call.keywords):
+        return []
+    return [source.replace(call, ast.unparse(ast.Call(func=call.func, args=call.args, keywords=kept)))]
 
 
 def _disjoint_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
