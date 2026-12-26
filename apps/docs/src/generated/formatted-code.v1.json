@@ -3891,7 +3891,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-computed-pod-template-annotations": {
-      "sourceSha256": "291af6fce04b22d7589cb96a48d9af3ef326d5a32ff1213e4636cb87a0dd9445",
+      "sourceSha256": "3355ae0b87797c6eade784fa50f533f35a0de21288fc600455a992991f119e97",
       "examples": [
         {
           "expectedCount": 0,
@@ -3906,7 +3906,7 @@
           "id": "annotations-computed",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "computed_fields covers the pod-template annotations"
+          "title": "computed_fields covers the pod-template annotations and provider defaults"
         },
         {
           "expectedCount": 1,
@@ -3922,6 +3922,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A Deployment manifest sets pod-template annotations without computed_fields"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_manifest\" \"app\" {\n  manifest = {\n    apiVersion = \"apps/v1\"\n    kind       = \"Deployment\"\n    metadata   = { name = \"app\", namespace = \"app\" }\n    spec = {\n      template = {\n        metadata = { labels = { app = \"app\" }, annotations = { \"checksum/config\" = \"abc\" } }\n      }\n    }\n  }\n  computed_fields = [\"metadata\", \"spec.template.metadata.annotations\"]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "defaults-covered-by-prefix",
+          "outcome": "accept",
+          "scenarioId": "provider-defaults",
+          "title": "computed_fields covers the provider defaults through the metadata prefix"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_manifest\" \"app\" {\n  manifest = {\n    apiVersion = \"apps/v1\"\n    kind       = \"Deployment\"\n    metadata   = { name = \"app\", namespace = \"app\" }\n    spec = {\n      template = {\n        metadata = { labels = { app = \"app\" }, annotations = { \"checksum/config\" = \"abc\" } }\n      }\n    }\n  }\n  computed_fields = [\"spec.template.metadata.annotations\"]\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "defaults-dropped",
+          "outcome": "reject",
+          "scenarioId": "provider-defaults",
+          "title": "computed_fields covers pod-template annotations but drops the provider defaults"
         }
       ],
       "optionsSchemaSource": null
