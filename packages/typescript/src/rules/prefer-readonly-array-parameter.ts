@@ -37,6 +37,15 @@ const CALLBACK_METHODS: ReadonlySet<string> = new Set([
 
 type FunctionNode = ESTree.Function | ESTree.ArrowFunctionExpression;
 
+interface Finding {
+  readonly annotation: ESTree.TSArrayType;
+  readonly name: string;
+  /** Whether every parameter this array reaches can become readonly too. The edit only compiles then. */
+  readonly free: boolean;
+  /** Whether other code may infer a type from one of those functions. */
+  readonly shared: boolean;
+}
+
 export default defineRule({
   meta: {
     type: "suggestion",
@@ -49,6 +58,8 @@ export default defineRule({
     },
   },
   createOnce(context) {
+    let findings: Finding[] = [];
+
     function inspect(fn: FunctionNode): void {
       if (fn.body === null || fn.body === undefined) return;
       for (const parameter of fn.params) {
@@ -56,25 +67,36 @@ export default defineRule({
         const chain = new Set<Node>([parameter]);
         if (annotation === null || !onlyReads(parameter, fn, context.sourceCode, chain)) continue;
         const binding = parameter.type === "AssignmentPattern" ? parameter.left : parameter;
-        context.report({
-          node: annotation,
-          messageId: "readonlyArrayParameter",
-          data: { name: binding.type === "Identifier" ? binding.name : "" },
-          // The edit only compiles when every parameter this array reaches gets it too.
-          ...([...chain].every((reached) => parameterTypeIsFree(reached, context.sourceCode)) && {
-            fix: (fixer: Fixer) => fixer.insertTextBefore(annotation, "readonly "),
-          }),
+        const reached = [...chain];
+        findings.push({
+          annotation,
+          name: binding.type === "Identifier" ? binding.name : "",
+          free: reached.every((item) => parameterTypeIsFree(item, context.sourceCode)),
+          shared: reached.some((item) => functionIsUsedAsValue(parentOf(item) as FunctionNode, context.sourceCode)),
         });
       }
     }
 
     return {
       before() {
+        findings = [];
         return !NON_TS_FILE_RE.test(context.filename) && !isTestFile(context) && !isGeneratedFile(context, context.sourceCode.text);
       },
       FunctionDeclaration: inspect,
       FunctionExpression: inspect,
       ArrowFunctionExpression: inspect,
+      "Program:exit"() {
+        // A function that stays mutable may have to match another one's inferred type, so then no shared function changes.
+        const someStayMutable = findings.some((finding) => !finding.free);
+        for (const { annotation, name, free, shared } of findings) {
+          context.report({
+            node: annotation,
+            messageId: "readonlyArrayParameter",
+            data: { name },
+            ...(free && !(shared && someStayMutable) && { fix: (fixer: Fixer) => fixer.insertTextBefore(annotation, "readonly ") }),
+          });
+        }
+      },
     };
   },
 });
@@ -96,6 +118,23 @@ function parameterTypeIsFree(parameter: Node, source: SourceCode): boolean {
     ?.references.some((reference) => parentOf(reference.identifier)?.type === "TSTypeQuery");
 }
 
+/** A function without a name of its own, or a named one that is read without being called or exported. */
+function functionIsUsedAsValue(fn: FunctionNode, source: SourceCode): boolean {
+  const owner = fn.type === "FunctionDeclaration" ? fn : parentOf(outerExpression(fn));
+  if (owner?.type !== "FunctionDeclaration" && owner?.type !== "VariableDeclarator") {
+    return owner?.type !== "MethodDefinition" && !(owner?.type === "Property" && owner.method) &&
+      !(owner?.type === "CallExpression" && owner.callee === outerExpression(fn));
+  }
+  const name = owner.id;
+  return name?.type === "Identifier" && (source.getDeclaredVariables(owner)
+    .find((variable) => variable.name === name.name)
+    ?.references.some((reference) => {
+      const value = outerExpression(reference.identifier);
+      const parent = parentOf(value);
+      return reference.init !== true && parent?.type !== "ExportSpecifier" && !(parent?.type === "CallExpression" && parent.callee === value);
+    }) ?? false);
+}
+
 /** `rows.map((row, index, all) => …)` hands the array itself to its callback, `reduce` one place later. */
 function callbackReceivesArray(expression: Node, source: SourceCode): boolean {
   const value = outerExpression(expression);
@@ -110,8 +149,8 @@ function callbackReceivesArray(expression: Node, source: SourceCode): boolean {
   const [callback] = call.arguments;
   const inline = callback?.type === "ArrowFunctionExpression" || callback?.type === "FunctionExpression";
   const received = inline ? callback : callback === undefined ? null : localFunction(callback, source);
-  if (received === null) return callback !== undefined && hasUnknownParameters(callback, source);
   const arrayIndex = (getPropertyName(member) ?? "").startsWith("reduce") ? 3 : 2;
+  if (received === null) return callback !== undefined && hasUnknownParameters(callback, arrayIndex, source);
   if (received.params.some((item) => item.type === "RestElement")) return true;
   const array = received.params[arrayIndex];
   return array !== undefined && !(inline && onlyReadsInferred(array, received, source));
@@ -126,10 +165,16 @@ function onlyReadsInferred(array: Node, callback: FunctionNode, source: SourceCo
 }
 
 /** Whether a callback that is not written here, imported or global may declare a mutable array parameter. */
-function hasUnknownParameters(callback: Node, source: SourceCode): boolean {
+function hasUnknownParameters(callback: Node, arrayIndex: number, source: SourceCode): boolean {
   if (callback.type === "CallExpression") return false;
   if (callback.type !== "Identifier") return true;
-  const definition = findVariable(source.getScope(callback), callback.name)?.defs[0];
+  const variable = findVariable(source.getScope(callback), callback.name);
+  const definition = variable?.defs[0];
+  const binding = variable?.identifiers[0];
+  const annotation = binding?.type === "Identifier" ? binding.typeAnnotation?.typeAnnotation : undefined;
+  if (annotation?.type === "TSFunctionType") {
+    return annotation.params.length > arrayIndex || annotation.params.some((item) => item.type === "RestElement");
+  }
   return definition !== undefined && (definition.type as string) !== "ImportBinding";
 }
 
