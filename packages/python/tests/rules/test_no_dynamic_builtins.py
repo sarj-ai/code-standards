@@ -2,7 +2,6 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import RuleId
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -21,10 +20,6 @@ def _hasattr_lines(source: str, path: str = "service/agent.py") -> list[int]:
         == "hasattr hides whether this attribute can be missing. Narrow the type with isinstance, a Protocol, "
         "or a typed wrapper instead."
     ]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoDynamicBuiltins, analyze)
 
 
 @pytest.mark.parametrize("name", ["locals", "globals", "compile", "__import__", "delattr", "getattr"])

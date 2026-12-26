@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.no_secret_value_data_source import NoSecretValueDataSource
 
 
@@ -16,10 +14,6 @@ def _source(kind: str = _VERSION, body: str = "", block: str = "data") -> str:
 
 def _messages(source: str, path: str = "main.tf") -> list[str]:
     return [diagnostic.message for diagnostic in NoSecretValueDataSource().check(Path(path), source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoSecretValueDataSource, analyze)
 
 
 def test_reports_a_data_source_that_fetches_the_value(subtests: pytest.Subtests) -> None:

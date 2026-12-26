@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.escape_like_pattern_input import EscapeLikePatternInput
 
@@ -11,10 +9,6 @@ from sarj_python_lint.rules.escape_like_pattern_input import EscapeLikePatternIn
 def _check(body: str, path: str = "app/store.py") -> list[Diagnostic]:
     source = f'def search(args, term: str, params: list[str]) -> None:\n    sql = "name ILIKE %s"\n    {body}\n'
     return EscapeLikePatternInput().check(Path(path), source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(EscapeLikePatternInput, analyze)
 
 
 @pytest.mark.parametrize(

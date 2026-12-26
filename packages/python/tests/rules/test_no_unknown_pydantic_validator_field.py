@@ -3,9 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_unknown_pydantic_validator_field import NoUnknownPydanticValidatorField
 
 
@@ -88,10 +86,6 @@ def test_uncertain_contracts(body: str) -> None:
         if body.startswith("# @generated")
         else _PREFIX + body,
     )
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoUnknownPydanticValidatorField, analyze)
 
 
 @pytest.mark.parametrize(

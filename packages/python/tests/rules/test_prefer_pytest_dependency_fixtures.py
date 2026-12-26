@@ -3,7 +3,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.autofix import fix_source
@@ -47,10 +46,6 @@ _CONTEXTS = (
 @pytest.fixture
 def rule() -> ProjectRule:
     return PreferPytestDependencyFixtures()
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferPytestDependencyFixtures, analyze)
 
 
 @pytest.mark.parametrize(

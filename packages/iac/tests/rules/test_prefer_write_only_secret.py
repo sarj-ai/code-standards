@@ -1,14 +1,9 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferWriteOnlySecret, analyze)
 
 
 def test_classifies_iterated_hmac_secret(tmp_path: Path) -> None:

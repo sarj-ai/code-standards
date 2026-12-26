@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_slash_collection_root_under_prefix import NoSlashCollectionRootUnderPrefix
 
 
@@ -16,10 +14,6 @@ def _module(constructor: str, decorator: str) -> str:
         f"from fastapi import APIRouter, FastAPI\n\nrouter = {constructor}\n\n"
         f"{decorator}\nasync def handler() -> None:\n    return None\n"
     )
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoSlashCollectionRootUnderPrefix, analyze)
 
 
 @pytest.mark.parametrize(

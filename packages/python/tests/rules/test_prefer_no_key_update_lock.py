@@ -3,9 +3,7 @@ from pathlib import Path
 
 from pydantic import NonNegativeInt
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import python_source_hash
 from sarj_python_lint.rule_base import AutofixPolicy
 from sarj_python_lint.rules.prefer_no_key_update_lock import PreferNoKeyUpdateLock
@@ -46,10 +44,6 @@ def _suggested(source: str) -> str | None:
     line = lines[edit.start_line - 1]
     lines[edit.start_line - 1] = line[: edit.start_col - 1] + edit.replacement.encode() + line[edit.start_col - 1 :]
     return b"".join(lines).decode("utf-8")
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferNoKeyUpdateLock, analyze)
 
 
 _REPORTED = {

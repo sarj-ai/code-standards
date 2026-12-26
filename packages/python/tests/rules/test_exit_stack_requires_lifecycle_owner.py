@@ -1,7 +1,6 @@
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -150,10 +149,6 @@ def _analyze(tmp_path: Path, source: str, name: str = "app/service.py") -> list[
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source, encoding="utf-8")
     return analyze([_RULE], [path], root=tmp_path)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(ExitStackRequiresLifecycleOwner, analyze)
 
 
 @pytest.mark.parametrize("source", list(_MATCHES.values()), ids=list(_MATCHES))

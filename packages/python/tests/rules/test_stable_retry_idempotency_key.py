@@ -3,7 +3,6 @@ from textwrap import dedent
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -21,10 +20,6 @@ _IMPORTS = (
 
 def _check(source: str, path: str = "app/operations.py") -> list[Diagnostic]:
     return StableRetryIdempotencyKey().check(Path(path), source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(StableRetryIdempotencyKey, analyze)
 
 
 def test_local_uuid_reports_at_request_with_warning_and_no_fix() -> None:

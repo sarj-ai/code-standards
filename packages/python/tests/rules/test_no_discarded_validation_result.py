@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze, main
 from sarj_python_lint.rules.no_discarded_validation_result import NoDiscardedValidationResult
@@ -380,10 +379,6 @@ _CASES = (
 def test_labeled_validation_cases(case: EvaluationCase) -> None:
     findings = NoDiscardedValidationResult().check(Path("app/counts.py"), case.source)
     assert len(findings) == int(case.expected is ExpectedOutcome.MATCH)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoDiscardedValidationResult, analyze)
 
 
 @pytest.mark.parametrize(

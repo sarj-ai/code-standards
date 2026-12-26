@@ -3,9 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.http_exception_detail_is_code import HttpExceptionDetailIsCode
@@ -159,10 +157,6 @@ def test_service_modules_are_left_to_the_services_rule() -> None:
 
     assert not _check(source, Path("app/services/tickets.py"))
     assert _check(source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(HttpExceptionDetailIsCode, analyze)
 
 
 _CODES = (

@@ -2,7 +2,6 @@ from textwrap import dedent
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
@@ -24,10 +23,6 @@ def _analyze(root: Path, source: str) -> list[Diagnostic]:
     target = root / "app.py"
     target.write_text(source, encoding="utf-8")
     return analyze([PreferContextvarTokenWith.id], [target])
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferContextvarTokenWith, analyze)
 
 
 @pytest.mark.parametrize(

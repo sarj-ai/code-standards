@@ -2,9 +2,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules import DEFAULT_REGISTRY
 from sarj_python_lint.rules.no_nonlocal_statement import NoNonlocalStatement
@@ -16,10 +14,6 @@ if TYPE_CHECKING:
 
 def _check(source: str, path: str = "app/counter.py") -> list[Diagnostic]:
     return NoNonlocalStatement().check(Path(path), source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoNonlocalStatement, analyze)
 
 
 def test_rule_is_enabled_by_default_as_an_error() -> None:

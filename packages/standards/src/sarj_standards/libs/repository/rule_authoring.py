@@ -261,7 +261,7 @@ from {module}.__main__ import analyze
 from {module}.rules.{snake} import {class_name}
 
 
-def test_documented_examples() -> None:
+def test_documented_examples_until_this_file_has_its_own_cases() -> None:
     verify_native_rule({class_name}, analyze)
 """
 

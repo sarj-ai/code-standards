@@ -4,9 +4,7 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import Severity
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.require_hidden_settings_input import RequireHiddenSettingsInput
@@ -32,10 +30,6 @@ def _findings(source: str) -> list[tuple[int, str]]:
 def _flagged_lines(source: str) -> list[int]:
     offset = _HEADER.count("\n")
     return [line - offset for line, _ in _findings(source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireHiddenSettingsInput, analyze)
 
 
 @pytest.mark.parametrize(

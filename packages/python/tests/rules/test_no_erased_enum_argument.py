@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -46,10 +45,6 @@ def _analyze(tmp_path: Path, files: dict[str, str]) -> list[str]:
     diagnostics = analyze([NoErasedEnumArgument.id], paths)
     assert all(diagnostic.severity is Severity.ERROR for diagnostic in diagnostics)
     return [f"{diagnostic.path.name}:{diagnostic.line}" for diagnostic in diagnostics]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoErasedEnumArgument, analyze)
 
 
 def test_reports_imported_function_and_exception_receivers(tmp_path: Path) -> None:

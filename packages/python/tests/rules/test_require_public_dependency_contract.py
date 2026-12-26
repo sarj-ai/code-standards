@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -13,10 +12,6 @@ from sarj_python_lint.rules.require_public_dependency_contract import RequirePub
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequirePublicDependencyContract, analyze)
 
 
 @pytest.mark.parametrize(

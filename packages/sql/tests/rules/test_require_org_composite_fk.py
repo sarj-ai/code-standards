@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_sql_lint.__main__ import analyze
 from sarj_sql_lint.rule_base import DefaultLevel
@@ -27,10 +26,6 @@ def _check(tmp_path: Path, source: str, *, earlier: str | None = None) -> list[t
     text = f"-- migrate:up\n{source}"
     path.write_text(text, encoding="utf-8")
     return [(hit.code, hit.line) for hit in _RULE.check(path, text)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireOrgCompositeFk, analyze)
 
 
 def test_severity_is_error(tmp_path: Path) -> None:

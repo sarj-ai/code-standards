@@ -3,7 +3,6 @@ from textwrap import dedent
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -23,10 +22,6 @@ def _check(source: str, path: str = "app/retry.py") -> list[Diagnostic]:
 
 def _policy(arguments: str, factory: str = "retry", imports: str = _IMPORTS) -> str:
     return f"{imports}\npolicy = {factory}({arguments})\n"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireInjectableRetrySleep, analyze)
 
 
 def test_reports_one_warning_at_the_policy_call() -> None:

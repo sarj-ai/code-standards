@@ -3,9 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_conflicting_pydantic_alias_validation import NoConflictingPydanticAliasValidation
 
 
@@ -102,10 +100,6 @@ def test_version_boundary(tmp_path: Path, dependency: str) -> None:
         + "class Model(BaseModel):\n    model_config = ConfigDict(validate_by_alias=False, validate_by_name=False)\n"
     )
     assert not NoConflictingPydanticAliasValidation().check(tmp_path / "models.py", source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoConflictingPydanticAliasValidation, analyze)
 
 
 @pytest.mark.parametrize(

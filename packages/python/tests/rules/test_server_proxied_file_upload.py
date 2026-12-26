@@ -4,9 +4,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.server_proxied_file_upload import ServerProxiedFileUpload
 
@@ -20,10 +18,6 @@ _ROUTER = "from typing import Annotated\nfrom fastapi import APIRouter, File, Up
 
 def _check(source: str, path: str = "app/routes.py") -> list[Diagnostic]:
     return ServerProxiedFileUpload().check(Path(path), source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(ServerProxiedFileUpload, analyze)
 
 
 @pytest.mark.parametrize(

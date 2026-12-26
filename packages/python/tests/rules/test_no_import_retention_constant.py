@@ -1,7 +1,6 @@
 from typing import TYPE_CHECKING, Final
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
@@ -23,10 +22,6 @@ def _analyze_source(tmp_path: Path, source: str, name: str = "speech.py") -> lis
     target = tmp_path / name
     target.write_text(source, encoding="utf-8", newline="")
     return analyze([NoImportRetentionConstant.id], [target])
-
-
-def test_documented_examples() -> None:
-    assert verify_native_rule(NoImportRetentionConstant, analyze) == 2
 
 
 @pytest.mark.parametrize(

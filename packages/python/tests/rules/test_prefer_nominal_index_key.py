@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -46,10 +45,6 @@ class Draft:
 
 def _check(body: str) -> list[str]:
     return [item.message for item in PreferNominalIndexKey().check(Path("app/orders.py"), _RECORDS + body)]
-
-
-def test_documented_examples() -> None:
-    assert verify_native_rule(PreferNominalIndexKey, analyze) == 2
 
 
 @pytest.mark.parametrize(

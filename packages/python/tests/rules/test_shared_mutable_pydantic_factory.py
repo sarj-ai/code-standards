@@ -3,9 +3,7 @@ from textwrap import dedent
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.shared_mutable_pydantic_factory import SharedMutablePydanticFactory
 
@@ -172,10 +170,6 @@ def test_labeled_cases(case: EvaluationCase) -> None:
     diagnostics = SharedMutablePydanticFactory().check(Path("models.py"), case.source)
     assert len(diagnostics) == (1 if case.expected is ExpectedOutcome.MATCH else 0)
     assert all(item.severity is Severity.ERROR for item in diagnostics)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(SharedMutablePydanticFactory, analyze)
 
 
 def test_import_aliases() -> None:

@@ -2,9 +2,7 @@ from pathlib import Path
 import textwrap
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules.inline_single_use_local import InlineSingleUseLocal
@@ -12,10 +10,6 @@ from sarj_python_lint.rules.inline_single_use_local import InlineSingleUseLocal
 
 def _check(source: str, path: str = "service.py"):
     return InlineSingleUseLocal().check(Path(path), textwrap.dedent(source))
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(InlineSingleUseLocal, analyze)
 
 
 def test_flags_single_use_call_argument() -> None:

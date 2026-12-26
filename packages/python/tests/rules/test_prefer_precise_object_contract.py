@@ -5,9 +5,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze, check_source, main
+from sarj_python_lint.__main__ import check_source, main
 from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rule_base import Severity
@@ -70,10 +69,6 @@ def _unproven_boundaries(path: Path, source: str, *, session: AnalysisSession | 
         for owner, annotation in declared_object_contracts(context, facts)
         if not has_explicit_opaque_boundary(owner, annotation, opaque, test_source=is_test_path(path))
     ]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferPreciseObjectContract, analyze)
 
 
 @pytest.mark.parametrize(("kind", "annotation", "opaque"), _ANNOTATIONS, ids=[case[0] for case in _ANNOTATIONS])

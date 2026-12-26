@@ -2,9 +2,7 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_false_default_in_patch_model import NoFalseDefaultInPatchModel
 
@@ -165,7 +163,3 @@ def test_each_defaulted_field_is_reported() -> None:
 
 def test_test_sources_are_excluded() -> None:
     assert NoFalseDefaultInPatchModel().check(Path("app/test_schemas.py"), _BAD) == []
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoFalseDefaultInPatchModel, analyze)

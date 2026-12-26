@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.require_uptime_check_create_first import RequireUptimeCheckCreateFirst
@@ -28,10 +27,6 @@ def _alert(value: str, body: str = "") -> str:
 
 def _messages(source: str) -> list[str]:
     return [diagnostic.message for diagnostic in RequireUptimeCheckCreateFirst().check(Path("main.tf"), source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireUptimeCheckCreateFirst, analyze)
 
 
 def test_reports_a_check_that_is_deleted_before_its_alert_lets_go(subtests: pytest.Subtests) -> None:

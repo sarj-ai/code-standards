@@ -4,9 +4,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_validation_error_text_in_log import NoValidationErrorTextInLog
 
@@ -484,7 +482,3 @@ def test_nested_try_owns_its_model_validation() -> None:
 def test_file_exclusions(path: str, prefix: str) -> None:
     source = prefix + _IMPORTS + _handler("        logger.warning('bad', error=str(exc))\n")
     assert not NoValidationErrorTextInLog().check(Path(path), source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoValidationErrorTextInLog, analyze)

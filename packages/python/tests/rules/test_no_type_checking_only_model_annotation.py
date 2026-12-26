@@ -3,9 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules.no_type_checking_only_model_annotation import NoTypeCheckingOnlyModelAnnotation
@@ -133,10 +131,6 @@ def test_near_misses(source: str) -> None:
 @pytest.mark.parametrize("path", [Path("tests/test_models.py")])
 def test_tests_are_excluded(path: Path) -> None:
     assert not _check(_HEAD + _LAZY + "class A(BaseModel):\n    total: Decimal\n", path)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoTypeCheckingOnlyModelAnnotation, analyze)
 
 
 def test_route_return_is_skipped_when_response_model_is_passed() -> None:

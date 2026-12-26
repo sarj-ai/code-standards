@@ -3,7 +3,6 @@ from typing import TYPE_CHECKING
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze, main
 from sarj_python_lint.rule_base import Severity
@@ -563,7 +562,3 @@ def test_warning_cli_exact_suppressions_and_blocking_precedence(
     output = capsys.readouterr().out
     assert "SARJ584 " in output
     assert "SARJ016" in output
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferRequiredPrerequisite, analyze)

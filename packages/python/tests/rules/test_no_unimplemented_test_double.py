@@ -1,15 +1,9 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_unimplemented_test_double import NoUnimplementedTestDouble
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoUnimplementedTestDouble, analyze)
 
 
 _STUB = "    def {name}(self):\n        raise NotImplementedError\n"

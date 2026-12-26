@@ -3,9 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from sarj_rule_contracts.examples import verify_native_rule
-
-from sarj_python_lint.__main__ import analyze, check_source
+from sarj_python_lint.__main__ import check_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.acquire_before_try import AcquireBeforeTry
 from sarj_python_lint.rules.no_unused_suppression import NoUnusedSuppression
@@ -17,10 +15,6 @@ if TYPE_CHECKING:
 
 def _check(source: str, path: str = "app/locks.py") -> list[Diagnostic]:
     return AcquireBeforeTry().check(Path(path), source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(AcquireBeforeTry, analyze)
 
 
 def test_flags_await_commit_between_pg_advisory_lock_and_try() -> None:

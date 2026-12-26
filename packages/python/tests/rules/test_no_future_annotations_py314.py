@@ -1,7 +1,6 @@
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
@@ -25,10 +24,6 @@ def py314_module(tmp_path: Path) -> Path:
     target = tmp_path / "pkg" / "mod.py"
     target.parent.mkdir(parents=True)
     return target
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoFutureAnnotationsPy314, analyze)
 
 
 @pytest.mark.parametrize(

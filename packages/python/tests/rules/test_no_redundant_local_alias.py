@@ -1,15 +1,10 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze, check_source
+from sarj_python_lint.__main__ import check_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_redundant_local_alias import NoRedundantLocalAlias
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoRedundantLocalAlias, analyze)
 
 
 @pytest.mark.parametrize(

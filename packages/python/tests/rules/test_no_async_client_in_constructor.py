@@ -3,7 +3,6 @@ from textwrap import indent
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
@@ -651,7 +650,3 @@ def test_constructor_fallback_advisories_do_not_duplicate_the_client_call(tmp_pa
         [NoAsyncClientInConstructor.id, "no-hidden-constructor-fallback", "no-nullable-dependency-fallback"], [path]
     )
     assert [(finding.code, finding.line) for finding in findings] == [("SARJ549", 4)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoAsyncClientInConstructor, analyze)

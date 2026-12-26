@@ -3,9 +3,7 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.nan_hidden_by_builtin_min import NanHiddenByBuiltinMin
 
@@ -285,7 +283,3 @@ def test_warning_is_at_the_reduction_and_can_be_suppressed() -> None:
 
 def test_runtime_test_files_are_excluded() -> None:
     assert NanHiddenByBuiltinMin().check(Path("tests/test_export.py"), _SOURCE) == []
-
-
-def test_documented_examples() -> None:
-    assert verify_native_rule(NanHiddenByBuiltinMin, analyze) == 2

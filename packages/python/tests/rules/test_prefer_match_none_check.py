@@ -2,9 +2,8 @@ from pathlib import Path
 import textwrap
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze, check_source
+from sarj_python_lint.__main__ import check_source
 from sarj_python_lint._autofix import fix_source
 from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.prefer_match_none_check import PreferMatchNoneCheck
@@ -17,10 +16,6 @@ def _check(source: str) -> list[Diagnostic]:
 
 def _lines(source: str) -> list[int]:
     return [diagnostic.line for diagnostic in _check(source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferMatchNoneCheck, analyze)
 
 
 @pytest.mark.parametrize(

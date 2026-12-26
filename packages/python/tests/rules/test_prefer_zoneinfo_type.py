@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
@@ -17,10 +16,6 @@ def _lines(tmp_path: Path, source: str) -> list[int]:
     path = tmp_path / "case.py"
     path.write_text(_IMPORTS + source, encoding="utf-8")
     return [finding.line - 3 for finding in analyze([_RULE], [path])]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferZoneinfoType, analyze)
 
 
 def test_error_without_autofix_is_enabled_by_default() -> None:

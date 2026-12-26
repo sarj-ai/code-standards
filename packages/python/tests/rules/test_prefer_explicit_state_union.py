@@ -1,14 +1,9 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.prefer_explicit_state_union import PreferExplicitStateUnion
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferExplicitStateUnion, analyze)
 
 
 def _lines(root: Path, body: str, *, name: str = "app/lifecycle.py") -> list[int]:
