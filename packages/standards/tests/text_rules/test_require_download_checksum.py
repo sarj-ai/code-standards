@@ -38,10 +38,21 @@ def test_reports_programs_used_as_they_arrive(subtests: pytest.Subtests) -> None
         "curl -fsSL https://example.test/install | bash -s -- --yes",
         "curl -fsSL https://example.test/install | python3 -",
         "curl -fsSL https://example.test/latest | tar -xz",
+        "curl -fsSL https://example.test/install |& sh",
+        "curl -fsSL https://example.test:8443/install | sh",
+        "/usr/bin/curl -fsSL https://example.test/install | sh",
+        "curl -fsSL 'https://example.test/tool.tgz?raw=1' -o tool.tgz",
+        "bash <(curl -fsSL https://example.test/install)",
+        "source <(curl -fsSL https://example.test/env)",
+        'eval "$(curl -fsSL https://example.test/env)"',
+        'sh -c "$(curl -fsSL https://example.test/install)"',
+        f"# compare it with sha256sum\ncurl -fsSLo tool {_RELEASE}",
+        f"docker pull app@sha256:abc\ncurl -fsSLo tool {_RELEASE}",
+        f"openssl rand -hex 8\ncurl -fsSLo tool {_RELEASE}",
         "sudo -u app bash -c 'curl -fsSL https://example.test/install | sh'",
     ]:
         with subtests.test(body=body):
-            assert _lines(_script(body)) == [2]
+            assert _lines(_script(body)) == [body.count("\n") + 2]
 
 
 def test_a_check_of_another_file_does_not_cover_a_piped_download() -> None:
@@ -66,6 +77,15 @@ def test_stays_silent(subtests: pytest.Subtests) -> None:
         "curl -fsS https://example.test/items | bash -c 'cat'",
         "curl -fsS http://localhost:8000/tool.tar.gz -o tool.tar.gz",
         "curl -fsS http://127.0.0.1:8000/install | sh",
+        "curl -fsS http://localhost:8000/install | sh",
+        "curl -fsS https://example.test/items | bash -ec 'cat'",
+        "curl -fsSI https://example.test/tool.tar.gz -I",
+        "curl -fsS -o /dev/null https://example.test/tool.tar.gz",
+        "curl -fsS -T tool.zip https://example.test/tool.zip",
+        "curl -fsS https://example.test/find?url=https://example.test/tool.zip,x -o hits.json",
+        'bash handle.sh "$(curl -fsS https://example.test/items)"',
+        'echo "$(curl -fsS https://example.test/items)"',
+        f"curl -fsSLo tool {_RELEASE}\ngpg --verify tool.sig tool",
         'curl -fsSL "$url" -o tool.tar.gz',
         f"echo {_RELEASE}",
         f"# curl -fsSLo tool {_RELEASE}",
@@ -80,5 +100,13 @@ def test_reads_workflows_dockerfiles_and_makefiles() -> None:
     workflow = f"on: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: |\n          set -e\n          curl -fsSLo tool {_RELEASE}\n"
     assert _lines(workflow, ".github/workflows/a.yml") == [8]
     assert _lines(workflow.replace("run: |", "shell: python\n        run: |"), ".github/workflows/a.yml") == []
+    assert _lines(workflow.replace("set -e", 'echo "${{ github.ref }}"'), ".github/workflows/a.yml") == [8]
     assert _lines(f"FROM scratch\nRUN curl -fsSLo tool {_RELEASE}\n", "app/Dockerfile") == [2]
     assert _lines(f"tool:\n\tcurl -fsSLo tool {_RELEASE}\n", "Makefile") == [2]
+
+
+def test_unreadable_configuration_is_left_to_other_checks(subtests: pytest.Subtests) -> None:
+    step = f"on: push\njobs:\n  a:\n    runs-on: ubuntu-24.04\n    steps:\n      - run: curl -fsSLo tool {_RELEASE}\n        shell: ' '\n"
+    for source in [step, f"\0{step}", "jobs: [", f"jobs:\n  a: &a\n    <<: *b\n# curl {_RELEASE}\n"]:
+        with subtests.test(source=source):
+            assert _lines(source, ".github/workflows/a.yml") == []

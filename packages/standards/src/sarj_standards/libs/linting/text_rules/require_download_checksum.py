@@ -4,6 +4,7 @@ import re
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.interpreter_argv import UnprovableCommandError, classify_interpreter, unwrap_command
+import yaml
 
 from sarj_standards.libs.linting.devops_programs import (
     WORKFLOW_EXPRESSION_RE,
@@ -25,16 +26,18 @@ if TYPE_CHECKING:
 _DOWNLOADERS: Final = frozenset({"curl", "wget"})
 _SHELLS: Final = frozenset({"sh", "bash", "dash", "zsh"})
 _INTERPRETERS: Final = _SHELLS | {"python", "python3", "perl", "node"}
+_LOADERS: Final = _SHELLS | {"source", ".", "eval"}
+_NOT_A_DOWNLOAD: Final = frozenset({"-I", "--head", "--spider", "/dev/null", "-T", "--upload-file", "-X", "--request"})
 _VERIFIED: Final[re.Pattern[str]] = re.compile(
-    r"sha(?:1|224|256|384|512)sum|shasum|\bb2sum|\bgpgv?\b|\bcosign\b|\bminisign\b|\bopenssl\b|\battestation\b|slsa-verifier"
-    r"|hashlib|sha256|sha512",
-    re.IGNORECASE,
+    r"^(?!\s*#).*(?:\bsha(?:224|256|384|512)sum\b|\bshasum\b|\bb2sum\b|\bopenssl\s+dgst\b|\bgpgv\b|\bgpg\b.*--verify\b"
+    r"|\bcosign\b|\bminisign\b|\bslsa-verifier\b|\battestation\s+verify\b|\bhashlib\b)",
+    re.MULTILINE,
 )
 _PROGRAM_URL: Final[re.Pattern[str]] = re.compile(
-    r"https?://(?!localhost|127\.|\[)[\w.-]+/(?:\S*/releases/(?:latest/)?download/\S+"
+    r"https?://(?!localhost|127\.|\[)[\w.-]+(?::\d+)?/(?:\S*/releases/(?:latest/)?download/\S+"
     r"|\S*\.(?:sh|bash|py|tar|tgz|txz|tbz2?|tar\.\w+|zip|deb|rpm|apk|pkg|dmg|whl|jar|AppImage|run|exe)(?:\?\S*)?$)"
 )
-_REMOTE_URL: Final[re.Pattern[str]] = re.compile(r"https?://(?!localhost|127\.|\[)[\w.-]+/")
+_REMOTE_URL: Final[re.Pattern[str]] = re.compile(r"https?://(?!localhost|127\.|\[)[\w.-]+(?::\d+)?/")
 _HEREDOC_SCRIPT: Final[re.Pattern[str]] = re.compile(r"\s*#!\s*\S*/(?:env\s+)?(?:ba|da)?sh\b")
 _SHELL_OPTION: Final[re.Pattern[str]] = re.compile(r"-[a-z]+")
 _EXAMPLE_PATH = "install-tool.sh"
@@ -83,9 +86,9 @@ class RequireDownloadChecksum(Rule):
         ),
         limitations=(
             "Reports a curl or wget call with a literal host that is piped into a shell, an interpreter or tar, or whose URL ends in a script, archive or package suffix or is a release download.",
-            "For a saved file, any checksum or signature command or sha256 value in the script counts as the check, so one checked download hides an unchecked one beside it. A download piped into a program can't be checked first and is always reported.",
-            "A URL held in a variable is not followed, and a check in another file is not seen.",
-            "Scripts passed to bash -c and heredocs that start with a shell shebang are read; other heredoc text is data.",
+            "For a saved file, any checksum or signature command in the file counts as the check, so one checked download hides an unchecked one beside it. A download that goes straight into a program can't be checked first and is always reported.",
+            "A URL held in a variable is not followed, and a check in another file is not seen. A program whose URL has no known suffix and is no release download is not recognised when it is saved.",
+            "Scripts passed to bash -c and heredocs that start with a shell shebang are read; other heredoc text, Terraform templates and exec-form RUN lines are not.",
         ),
         references=("https://docs.docker.com/build/building/best-practices/#add-or-copy",),
         examples={
@@ -137,11 +140,11 @@ def _lines(path: Path, source: str) -> Iterator[_Download]:
     relative = "/".join(parts[parts.index(".github") :]) if ".github" in parts else path.name
     try:
         blocks = execution_blocks(relative, source)
-    except ProgramProjectionError:
+    except ProgramProjectionError, yaml.YAMLError:
         return
     for block in blocks:
-        shell = PurePosixPath((block.runtime_shell or block.interpreter).split(maxsplit=1)[0]).name
-        if not block.argv and shell in {*_SHELLS, "shell"}:
+        command = (block.runtime_shell or block.interpreter).split(maxsplit=1)
+        if not block.argv and command and PurePosixPath(command[0]).name in {*_SHELLS, "shell"}:
             first = block.source_line or block.line
             yield from _shifted(_script_lines(WORKFLOW_EXPRESSION_RE.sub("expression", block.source)), first)
 
@@ -157,9 +160,10 @@ def _script_lines(source: str) -> Iterator[_Download]:
         match node:
             case {"Type": "BinaryCmd", "Op": "|" | "|&", "X": dict() as producer, "Y": dict() as consumer}:
                 if _runs_input(consumer):
-                    yield from (_Download(line, piped=True) for line in _downloads(producer, _REMOTE_URL))
+                    yield from _downloads(producer, _REMOTE_URL)
             case {"Type": "CallExpr", "Args": list() as words, "Pos": {"Line": int(line)}}:
-                yield from (_Download(found, piped=False) for found in _downloads(node, _PROGRAM_URL))
+                yield from _downloads(node, _PROGRAM_URL)
+                yield from _loaded(words)
                 yield from _shifted(_script_lines(_payload(words)), line)
             case {"Hdoc": {"Pos": {"Line": int(line)}} as body} if _HEREDOC_SCRIPT.match(script := _text(body)):
                 yield from _shifted(_script_lines(script), line)
@@ -171,15 +175,30 @@ def _shifted(found: Iterator[_Download], first: int) -> Iterator[_Download]:
     return (replace(download, line=first + download.line - 1) for download in found)
 
 
-def _downloads(node: Mapping[str, JsonValue], url: re.Pattern[str]) -> Iterator[int]:
+def _downloads(node: Mapping[str, JsonValue], url: re.Pattern[str]) -> Iterator[_Download]:
     for call in shell_nodes(dict(node)):
         match call:
             case {"Type": "CallExpr", "Args": list() as arguments, "Pos": {"Line": int(line)}}:
                 words = _words(arguments)
-                if words[:1] and words[0] in _DOWNLOADERS and any(map(url.match, words[1:])):
-                    yield line
+                if (
+                    words
+                    and PurePosixPath(words[0]).name in _DOWNLOADERS
+                    and _NOT_A_DOWNLOAD.isdisjoint(words)
+                    and any(map(url.match, words[1:]))
+                ):
+                    yield _Download(line, piped=url is _REMOTE_URL)
             case _:
                 continue
+
+
+def _loaded(arguments: Sequence[JsonValue]) -> Iterator[_Download]:
+    words = _words(arguments)
+    if not words or PurePosixPath(words[0]).name not in _LOADERS:
+        return
+    for word, argument in zip(words[1:], arguments[len(arguments) - len(words) + 1 :], strict=True):
+        if not word.startswith("-"):
+            yield from _downloads({"Word": argument}, _REMOTE_URL)
+            return
 
 
 def _runs_input(consumer: Mapping[str, JsonValue]) -> bool:
