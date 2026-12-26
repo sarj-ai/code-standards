@@ -2,6 +2,7 @@ import ast
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from itertools import takewhile
+import re
 from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -15,7 +16,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._closed_helpers import call_matches, closed_references, direct_call
+from sarj_python_lint.rules._closed_helpers import call_matches, closed_references, direct_call, returns_construction
 from sarj_python_lint.rules._closed_methods import closed_method_calls, is_method, takes_receiver
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._private_default_edits import (
@@ -31,7 +32,21 @@ if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
 
 
+_RESERVED_OPTION: Final = re.compile(
+    r"owner|tenant|org|user|customer|account|role|scope|permission|auth|token|secret|identity|group|phone|email|(?:^|_)ids?$"
+    r"|clock|sleep|limit|timeout|deadline|delay|interval",
+    re.IGNORECASE,
+)
 _PATH: Final = "app/reminders.py"
+_TEST_PATH: Final = "tests/test_reminders.py"
+_TEST_HELPER: Final = """\
+def _reminder(name: str{option}) -> Reminder:
+    return Reminder(name=name, language={language})
+
+
+def test_title() -> None:
+    assert _reminder("Weekly").title == "Weekly (en)"
+"""
 _CALLERS: Final = """\
 def _reminder(name: str, language: str{default}) -> str:
     return f"{{name}} ({{language}})"
@@ -129,6 +144,12 @@ class NoUnusedPrivateDefault(ProjectRule):
                 "these is reported. There is no automatic edit."
             ),
             (
+                "In tests, the rule reports a parameter that no call passes only on a private module helper that "
+                "forwards a string or boolean default once to a keyword of the same name. It skips conftest files, "
+                "identity, timing and limit options, and the shared synchronous factories checked by SARJ443. "
+                "Review the warning by hand. The rule does not change the signature."
+            ),
+            (
                 "`--fix` searches every file that Git tracks or would add for the name, and applies the edit when no other "
                 "file reaches the function and the defaults are literals of annotated parameters. It leaves the edit "
                 "to you when a comment or docstring of the function explains the parameter, a default names something, "
@@ -177,6 +198,24 @@ class NoUnusedPrivateDefault(ProjectRule):
                 outcome=ExampleOutcome.NO_MATCH,
                 files={_PATH: _FIXED_LANGUAGE},
                 focus_path=_PATH,
+                expected_count=0,
+                public=True,
+            ),
+            "fixed-test-option": RuleExample(
+                title="A test helper forwards a language no test sets",
+                scenario="test-helper",
+                outcome=ExampleOutcome.MATCH,
+                files={_TEST_PATH: _TEST_HELPER.format(option=', language: str = "en"', language="language")},
+                focus_path=_TEST_PATH,
+                expected_count=1,
+                public=True,
+            ),
+            "fixed-test-keyword": RuleExample(
+                title="The constructor names the fixed language",
+                scenario="test-helper",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={_TEST_PATH: _TEST_HELPER.format(option="", language='"en"')},
+                focus_path=_TEST_PATH,
                 expected_count=0,
                 public=True,
             ),
@@ -293,16 +332,13 @@ def _unused_defaults(function: Function, context: PythonFileContext) -> _UnusedD
     if not calls:
         return None
     by_every_call = calls[0].intersection(*calls)
-    by_some_call = calls[0].union(*calls)
     settled = by_every_call - _sharing_a_constant_in_use((*optional, *keyword_only), by_every_call)
     unused = _UnusedDefaults(
         always_passed=(
             *takewhile(lambda option: option.parameter.arg in settled, optional),
             *(option for option in keyword_only if option.parameter.arg in settled),
         ),
-        never_passed=()
-        if is_test_path(context.path)
-        else _never_passed(function, (*optional, *keyword_only), by_some_call),
+        never_passed=_never_passed(function, (*optional, *keyword_only), calls, context),
     )
     return (
         unused
@@ -313,14 +349,40 @@ def _unused_defaults(function: Function, context: PythonFileContext) -> _UnusedD
 
 
 def _never_passed(
-    function: Function, options: Sequence[UnusedDefault], by_some_call: frozenset[str]
+    function: Function,
+    options: Sequence[UnusedDefault],
+    calls: Sequence[frozenset[str]],
+    context: PythonFileContext,
 ) -> tuple[UnusedDefault, ...]:
-    return tuple(
+    by_some_call = frozenset[str]().union(*calls)
+    never_passed = tuple(
         option
         for option in options
         if option.parameter.arg not in by_some_call
         and _is_plain_value(option.default)
         and not _sets_a_sleep(function, option.parameter.arg)
+    )
+    if not never_passed or not is_test_path(context.path):
+        return never_passed
+    shared_factory = len(calls) > 1 and isinstance(function, ast.FunctionDef) and returns_construction(function.body)
+    if shared_factory or context.path.name == "conftest.py" or context.parents.get(function) is not context.tree:
+        return ()
+    return tuple(option for option in never_passed if _forwarded_test_option(option, context))
+
+
+def _forwarded_test_option(option: UnusedDefault, context: PythonFileContext) -> bool:
+    default = option.default
+    if not isinstance(default, ast.Constant) or not isinstance(default.value, str | bool):
+        return False
+    name = option.parameter.arg
+    if _RESERVED_OPTION.search(name) or name in context.resource_provenance.external_bindings:
+        return False
+    reads = context.resource_provenance.binding_reads(name, option.parameter)
+    if len(reads) != 1:
+        return False
+    keyword = context.parents.get(reads[0])
+    return (
+        isinstance(keyword, ast.keyword) and keyword.arg == name and isinstance(context.parents.get(keyword), ast.Call)
     )
 
 
