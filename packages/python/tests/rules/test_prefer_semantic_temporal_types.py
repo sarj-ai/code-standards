@@ -399,20 +399,20 @@ def _constant_lines(source: str, path: str = "app/client.py") -> list[int]:
 @pytest.mark.parametrize(
     "constant",
     [
-        "_AUTH_CODE_TTL = 300",
+        "_PREVIEW_TTL = 90",
         "REQUEST_TIMEOUT: Final = 5.0",
         "REQUEST_TIMEOUT: typing.Final[float] = 5.0",
         "REQUEST_TIMEOUT: int = 5",
         "TIMEOUT = 0.5",
-        "CHECK_DEADLINE = 540.0",
+        "EXPORT_DEADLINE = 45.0",
         "RETRY_DELAY = 2",
-        "_MIN_SPEECH_DURATION = 0.05",
+        "_FADE_DURATION = 0.25",
         "REFRESH_COOLDOWN = 10",
         "DRAIN_GRACE = 30.0",
-        "_POLL_INTERVAL = 10.0",
-        "CHECK_ATTEMPT_TIMEOUT = 20.0",
-        "RELOAD_TIMEOUT = 30  # the longest reload seen in class 7b",
-        "SCREEN_TIMEOUT = 20  # bounds the user's answer",
+        "_INBOX_POLL_INTERVAL = 4.0",
+        "LOGIN_ATTEMPT_TIMEOUT = 12.0",
+        "RELOAD_TIMEOUT = 30  # the longest reload in room 7b",
+        "SCREEN_TIMEOUT = 20  # limits how long the lamp stays on",
     ],
 )
 def test_constant_without_a_unit_is_a_warning(constant: str) -> None:
@@ -420,11 +420,10 @@ def test_constant_without_a_unit_is_a_warning(constant: str) -> None:
 
 
 def test_constant_message_names_both_answers() -> None:
-    [finding] = PreferSemanticTemporalTypes().check(Path("app/client.py"), "_AUTH_CODE_TTL = 300\n")
+    [finding] = PreferSemanticTemporalTypes().check(Path("app/client.py"), "_PREVIEW_TTL = 90\n")
     assert (finding.line, finding.col) == (1, 1)
     assert finding.message == (
-        "`_AUTH_CODE_TTL` does not say its unit. Use a timedelta, or name its unit, for example "
-        "`_AUTH_CODE_TTL_SECONDS`."
+        "`_PREVIEW_TTL` does not say its unit. Use a timedelta, or name its unit, for example `_PREVIEW_TTL_SECONDS`."
     )
 
 
@@ -448,7 +447,7 @@ def test_constant_message_names_both_answers() -> None:
         "MAX_WAIT = 150",
         "PROGRESS_INTERVAL = 500",
         "TIMEOUT_CODE = 5",
-        "HOST_SHARE_OF_TOOL_TIMEOUT = 0.8",
+        "CLIENT_SHARE_OF_TIMEOUT = 0.5",
         "RETRIES_BEFORE_TIMEOUT = 3",
         "HEARTBEATS_PER_DEADLINE = 3",
         "CACHE_TTL = 3600  # 1 hour",
@@ -458,6 +457,10 @@ def test_constant_message_names_both_answers() -> None:
         "CACHE_TTL = 3600  # msec",
         "CACHE_TTL = 3600  # µs",
         "CACHE_TTL = 3600  # microseconds",
+        "SPIN_TIMEOUT = 50  # nanoseconds",
+        "TRIAL_GRACE = 2  # months",
+        "ARCHIVE_TTL = 7\n'How long, in years.'",
+        "NANOSECOND_DELAY = 40",
         "FADE_DURATION = 16  # frames",
         "RELOAD_TIMEOUT = (\n    30  # seconds\n)",
         "CACHE_TTL = 300\n'How long a listing is reused, in seconds.'",

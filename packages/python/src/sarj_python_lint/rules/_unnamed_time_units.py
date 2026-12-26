@@ -31,6 +31,7 @@ _UNITS = frozenset(
         "microsecond",
         "microseconds",
         "ns",
+        "nanosecond",
         "nanoseconds",
         "mins",
         "minute",
@@ -73,8 +74,8 @@ _COUNTS = frozenset(
     ]
 )
 _STATED_UNIT = re.compile(
-    r"\d\s?[smh]\b|^# \(?s\)?$|\(s\)|(?:\b|\d)(?:m?secs?|seconds?|ms|[uµμ]s|(?:milli|micro)s(?:econds?)?|"
-    r"mins?|minutes?|hrs?|hours?|days?|weeks?|beats|frames|hops|steps|ticks)\b",
+    r"\d\s?[smh]\b|^# \(?s\)?$|\(s\)|(?:\b|\d)(?:m?secs?|seconds?|ms|[uµμ]s|(?:milli|micro|nano)s(?:econds?)?|"
+    r"mins?|minutes?|hrs?|hours?|days?|weeks?|months?|years?|beats|frames|hops|steps|ticks)\b",
     re.IGNORECASE,
 )
 _NUMBERS = frozenset({"int", "float"})
