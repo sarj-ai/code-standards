@@ -47346,7 +47346,7 @@
       "optionsSchemaSource": null
     },
     "text:require-download-checksum": {
-      "sourceSha256": "7454150afa3059295aa59bb7895d96d6c328de124286232a6b1789af0680d7c2",
+      "sourceSha256": "332ecf298c53cfc9123d59891a5bc8cc9c0834573a433ea3e1c6200d42b726e4",
       "examples": [
         {
           "expectedCount": 0,

@@ -27,7 +27,13 @@ _DOWNLOADERS: Final = frozenset({"curl", "wget"})
 _SHELLS: Final = frozenset({"sh", "bash", "dash", "zsh"})
 _INTERPRETERS: Final = _SHELLS | {"python", "python3", "perl", "node"}
 _LOADERS: Final = _SHELLS | {"source", ".", "eval"}
-_NOT_A_DOWNLOAD: Final = frozenset({"-I", "-sI", "--head", "--spider", "/dev/null", "--upload-file", "DELETE", "PUT"})
+_CURL_SENDS_OR_ASKS: Final[re.Pattern[str]] = re.compile(
+    r"-[fgiksSLvN#]*(?:I[A-Za-z#]*|T.*|X(?:DELETE|HEAD|PATCH|POST|PUT))"
+)
+_SENDS_OR_ASKS: Final[re.Pattern[str]] = re.compile(
+    r"--head|--spider|--data-binary|--(?:upload|post)-file(?:=.*)?|(?:--(?:request|method)=)?(?:DELETE|HEAD|PATCH|POST|PUT)"
+    r"|(?:-[A-Za-z]*[oO]|--output(?:-document)?=)?/dev/null"
+)
 _VERIFIED: Final[re.Pattern[str]] = re.compile(
     r"^(?!\s*#).*(?:\bsha(?:1|224|256|384|512)sum\b|\bshasum\b|\bb2sum\b|\bopenssl\s+(?:dgst|sha\d+)\b|\bgpgv\b|\s--verify\b"
     r"|\bcosign\b|\bminisign\b|\bslsa-verifier\b|\battestation\s+verify\b|\bhashlib\b)",
@@ -40,6 +46,7 @@ _PROGRAM_URL: Final[re.Pattern[str]] = re.compile(
 _REMOTE_URL: Final[re.Pattern[str]] = re.compile(r"https?://(?!localhost|127\.|\[)[\w.-]+(?::\d+)?/")
 _HEREDOC_SCRIPT: Final[re.Pattern[str]] = re.compile(r"\s*#!\s*\S*/(?:env\s+)?(?:ba|da)?sh\b")
 _SHELL_OPTION: Final[re.Pattern[str]] = re.compile(r"-[a-z]+")
+_TAR_LIST: Final[re.Pattern[str]] = re.compile(r"--list|-[vzjJfaO]*t[vzjJfaO]*")
 _EXAMPLE_PATH = "install-tool.sh"
 _EXAMPLE = """#!/usr/bin/env bash
 set -euo pipefail
@@ -87,6 +94,7 @@ class RequireDownloadChecksum(Rule):
         limitations=(
             "Reports a curl or wget call with a literal host that is piped into a shell, an interpreter or tar, or whose URL ends in a script, archive or package suffix or is a release download.",
             "For a saved file, any checksum or signature command in the file counts as the check, so one checked download hides an unchecked one beside it. A download that goes straight into a program can't be checked first and is always reported.",
+            "The rule can't tell a program from data: an archive or a release file that holds only data is reported too.",
             "A URL held in a variable is not followed, and a check in another file is not seen. A program whose URL has no known suffix and is no release download is not recognised when it is saved.",
             "Scripts passed to bash -c and heredocs that start with a shell shebang are read; other heredoc text, Terraform templates, exec-form RUN lines and RUN lines after a SHELL instruction are not.",
         ),
@@ -183,12 +191,19 @@ def _downloads(node: Mapping[str, JsonValue], url: re.Pattern[str]) -> Iterator[
                 if (
                     words
                     and PurePosixPath(words[0]).name in _DOWNLOADERS
-                    and _NOT_A_DOWNLOAD.isdisjoint(words)
+                    and not _sends_or_asks(PurePosixPath(words[0]).name, words[1:])
                     and any(map(url.match, words[1:]))
                 ):
                     yield _Download(line, piped=url is _REMOTE_URL)
             case _:
                 continue
+
+
+def _sends_or_asks(program: str, arguments: Sequence[str]) -> bool:
+    return any(
+        _SENDS_OR_ASKS.fullmatch(word) or (program == "curl" and _CURL_SENDS_OR_ASKS.fullmatch(word))
+        for word in arguments
+    )
 
 
 def _loaded(arguments: Sequence[JsonValue]) -> Iterator[_Download]:
@@ -210,9 +225,11 @@ def _runs_input(consumer: Mapping[str, JsonValue]) -> bool:
         case _:
             return False
     program = PurePosixPath(words[0]).name if words else ""
-    return program == "tar" or (
-        program in _INTERPRETERS and (words[1:2] in {(), ("-",)} or (program in _SHELLS and _reads_stdin(words[1:])))
-    )
+    if program == "tar":
+        return _TAR_LIST.fullmatch(f"-{words[1]}" if len(words) > 1 else "") is None and not any(
+            map(_TAR_LIST.fullmatch, words[1:])
+        )
+    return program in _INTERPRETERS and (words[1:2] in {(), ("-",)} or (program in _SHELLS and _reads_stdin(words[1:])))
 
 
 def _reads_stdin(options: Sequence[str]) -> bool:
