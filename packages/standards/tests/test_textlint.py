@@ -1599,6 +1599,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "baseline-gate-regeneration-command",
         "commented-out-config",
         "cloudbuild-contract",
+        "cloudbuild-explicit-logging",
         "no-shell-comments",
         "config-comment-wall",
         "curl-without-fail",

@@ -47433,7 +47433,7 @@
       "optionsSchemaSource": null
     },
     "text:build-image-digest": {
-      "sourceSha256": "e480a03ffc2ab8ebbf93962ded765db8661db65a3418ab0f0244709db3fcd0cf",
+      "sourceSha256": "66c9045afb6b53490e752ab8666f858b99411a92a0598a08590de2c3989a1af3",
       "examples": [
         {
           "expectedCount": 0,
@@ -47455,7 +47455,7 @@
           "files": [
             {
               "path": "cloudbuild.yaml",
-              "source": "steps:\n  - name: gcr.io/cloud-builders/docker@sha256:0000000000000000000000000000000000000000000000000000000000000000\n  - name: $_BUILDER\n"
+              "source": "steps:\n  - name: gcr.io/cloud-builders/docker@sha256:0000000000000000000000000000000000000000000000000000000000000000\n  - name: $_BUILDER\noptions:\n  logging: CLOUD_LOGGING_ONLY\n"
             }
           ],
           "fixedFiles": [],
@@ -47485,7 +47485,7 @@
           "files": [
             {
               "path": "cloudbuild.yaml",
-              "source": "steps:\n  - name: gcr.io/cloud-builders/gcloud\n    args: [version]\n"
+              "source": "steps:\n  - name: gcr.io/cloud-builders/gcloud\n    args: [version]\noptions:\n  logging: CLOUD_LOGGING_ONLY\n"
             }
           ],
           "fixedFiles": [],
@@ -47560,6 +47560,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Dependencies precede their consumers"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "text:cloudbuild-explicit-logging": {
+      "sourceSha256": "7209084210da93fba4503db9c960961c40f98927980110cf49e5164ed9237793",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "cloudbuild.yaml",
+              "source": "steps:\n  - name: gcr.io/cloud-builders/docker@sha256:0000000000000000000000000000000000000000000000000000000000000000\n    args: [build, .]\noptions:\n  logging: CLOUD_LOGGING_ONLY\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "cloudbuild.yaml",
+          "id": "explicit-cloud-logging",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Setting options.logging: CLOUD_LOGGING_ONLY avoids the legacy default GCS bucket"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "cloudbuild.yaml",
+              "source": "steps:\n  - name: gcr.io/cloud-builders/docker@sha256:0000000000000000000000000000000000000000000000000000000000000000\n    args: [build, .]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "cloudbuild.yaml",
+          "id": "implicit-default-logging",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A Cloud Build config without options.logging or a custom bucket falls back to the legacy bucket"
         }
       ],
       "optionsSchemaSource": null

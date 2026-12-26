@@ -896,6 +896,7 @@
       "baseline-gate-regeneration-command",
       "build-image-digest",
       "cloudbuild-contract",
+      "cloudbuild-explicit-logging",
       "commented-out-config",
       "config-comment-wall",
       "curl-without-fail",
@@ -1504,7 +1505,8 @@
       "SARJ333",
       "SARJ334",
       "SARJ335",
-      "SARJ336"
+      "SARJ336",
+      "SARJ337"
     ]
   },
   "retired": [
