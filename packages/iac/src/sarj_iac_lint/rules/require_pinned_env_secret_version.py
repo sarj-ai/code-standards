@@ -57,15 +57,15 @@ class RequirePinnedEnvSecretVersion(Rule):
         ),
         remediation=(
             "Set version to the version's number, or read it from the resource or data source of the secret version. A new "
-            "secret version then goes out as a new revision, and the previous revision keeps the old value. If the program "
+            "secret version then goes out as a new revision, and the previous revision still starts with the old value as long as that version stays enabled: a secret version that Terraform replaces needs deletion_policy ABANDON for that. If the program "
             "can read the secret from a file each time, a mounted volume may stay on latest."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Reports a literal latest in secret_key_ref of google_cloud_run_v2_service and google_cloud_run_v2_worker_pool.",
-            "Jobs are not reported, because every execution starts with the version of that moment. Secret volumes are not reported, because Cloud Run reads them again.",
-            "A version held in a variable, a local or a for_each value is not followed, and a missing version is not reported.",
+            "Jobs are left out by choice: the same advice holds, but no instance outlives its execution. Secret volumes are not reported, because Cloud Run reads them again.",
+            'Only a plain "latest" is reported: a variable, a local, a for_each value, a conditional or a missing version that ends up as latest is not.',
             "Anyone who rotates the secret must now also change the version here. Check how it is rotated before the change.",
         ),
         examples={

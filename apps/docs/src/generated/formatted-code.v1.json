@@ -4080,7 +4080,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-pinned-env-secret-version": {
-      "sourceSha256": "3927d83261f3483dcffef171b77509ae1a82c28a41f55b3d75e3db0d3fb78662",
+      "sourceSha256": "7cc0124ef6fb47aa71b51b3c0a0394c111dd543d0a803b8e9bebb20910c6c030",
       "examples": [
         {
           "expectedCount": 0,
