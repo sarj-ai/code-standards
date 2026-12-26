@@ -141,7 +141,7 @@ def test_typed_rules_falling_back_to_untyped_fail_the_run(tmp_path: Path) -> Non
     result = oxlint.read_oxlint(output, root=tmp_path, cwd=tmp_path, selected=False)
 
     (issue,) = result.issues
-    assert issue.kind == "tool-failure"
+    assert issue.kind == "type-server-lost"
     assert issue.message.startswith(oxlint.TSRS_FAILURE)
 
 
