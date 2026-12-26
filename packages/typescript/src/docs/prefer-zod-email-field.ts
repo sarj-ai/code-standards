@@ -12,9 +12,9 @@ export const PREFER_ZOD_EMAIL_FIELD_DOCUMENTATION = {
   category: "correctness",
   runtimeImports: ["zod"],
   limitations: [
-    "Checks direct properties of runtime-imported Zod `object`/`strictObject`/`looseObject` shapes and `.extend()`/`.safeExtend()` object literals whose name ends in `email`, `Email`, `_email`, or a separated `EMAIL` token, optionally followed by `Address`/`_address`/`_ADDRESS`.",
+    "Checks direct properties of runtime-imported Zod `object`/`strictObject`/`looseObject` shapes and `.extend()`/`.safeExtend()` object literals, including Zod Mini's `z.extend(Base, {...})`, whose name ends in `email`, `Email`, `_email`, or a separated `EMAIL` token, optionally followed by `Address`/`_address`/`_ADDRESS`.",
     "Plural email names (`emails`, `*Emails`, `*_emails`, `*_EMAILS`, `*EmailAddresses`) are checked only when declared as `z.array(z.string())` or `z.string().array()`; a plural plain string such as a delimited environment value is not reported.",
-    "Names that do not end in an email token (for example `emailBody`, `emailSubject`, `emailTemplate`, `emailDomain`, `VOICEMAIL`), `z.email()`, Zod 3 `z.string().email()`, regex/refined/piped/transformed/branded strings, named schemas, test files, and generated files are not reported.",
+    "Names that do not end in an email token (for example `emailBody`, `emailSubject`, `emailTemplate`, `emailDomain`, `VOICEMAIL`), `z.email()`, Zod 3 `z.string().email()`, regex/refined/piped/transformed/branded strings, `.check()` or `.with()` calls with anything but length, trim, case or normalize checks, named schemas, test files, and generated files are not reported.",
     "Provider-mirrored values whose producer accepts non-address text (for example Git commit author emails) cannot be distinguished by name; parse them with a named schema that documents the provider format, or suppress the diagnostic with a reason.",
   ],
   examples: [
