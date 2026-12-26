@@ -27520,7 +27520,7 @@
       "optionsSchemaSource": null
     },
     "python:no-hand-run-coroutine-test": {
-      "sourceSha256": "b89771db9f2d5067625eb62b5a2179a6607cc21eaac1cd6b80abfdf226f77835",
+      "sourceSha256": "5f4b26f5f41a948d42cafe62ee6a984e46feef404b11337e97c995d39ae1077f",
       "examples": [
         {
           "expectedCount": 1,
