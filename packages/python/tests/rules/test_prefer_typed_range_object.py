@@ -32,6 +32,7 @@ def test_documented_examples() -> None:
     "source",
     [
         "from datetime import date\n\ndef report(from_date: date, to_date: date) -> int:\n    return (to_date - from_date).days\n",
+        "from datetime import date\n\ndef report(from_date: 'date', to_date: date) -> int:\n    return (to_date - from_date).days\n",
         "from datetime import datetime\n\ndef calls(start: datetime, end: datetime) -> list[str]:\n    return []\n",
         "from datetime import datetime\n\ndef query(date_from: datetime | None, date_to: datetime | None) -> int:\n    return 0\n",
         "def capture(min_digits: int, max_digits: int) -> bool:\n    return min_digits < max_digits\n",
@@ -41,6 +42,12 @@ def test_documented_examples() -> None:
             "    account_id: str\n"
             "    start_date: datetime | None = None\n"
             "    end_date: datetime | None = None\n"
+        ),
+        (
+            "from datetime import date\nfrom pydantic import BaseModel\n\n"
+            "class DateRange(BaseModel):\n"
+            "    start_date: 'date | None' = None\n"
+            "    end_date: 'date | None' = None\n"
         ),
         (
             "from dataclasses import dataclass\n\n"
@@ -57,15 +64,24 @@ def test_documented_examples() -> None:
             "    start_date: date\n"
             "    end_date: date\n"
         ),
+        (
+            "from datetime import date\n\n"
+            "class InvalidRangeError(ValueError):\n"
+            "    def compare(self, start: date, end: date) -> bool:\n"
+            "        return start <= end\n"
+        ),
     ],
     ids=[
         "from-to-date-fn",
+        "quoted-date-fn",
         "temporal-start-end-fn",
         "optional-date-from-to-fn",
         "min-max-int-fn",
         "pydantic-model-with-other-fields",
+        "quoted-optional-pydantic-bounds",
         "dataclass-with-other-fields",
         "range-class-without-ordering-check",
+        "ordinary-method-on-exception",
     ],
 )
 def test_flags_loose_range_bounds(tmp_path: Path, source: str) -> None:
@@ -118,6 +134,26 @@ def test_flags_loose_range_bounds(tmp_path: Path, source: str) -> None:
         "def slice_text(text: str, start: int, end: int) -> str:\n    return text[start:end]\n",
         "def mismatched(start_date: str, end_date: str) -> tuple[str, str]:\n    return start_date, end_date\n",
         (
+            "from datetime import date\nfrom typing import ClassVar\nfrom pydantic import BaseModel\n\n"
+            "class Settings(BaseModel):\n"
+            "    start_date: 'ClassVar[date]' = date(2026, 1, 1)\n"
+            "    end_date: 'ClassVar[date]' = date(2026, 1, 31)\n"
+        ),
+        (
+            "from datetime import date\n\n"
+            "class StatementError(ValueError):\n"
+            "    pass\n\n"
+            "class InvalidStatementPeriodError(StatementError):\n"
+            "    def __init__(self, start: date, end: date) -> None:\n"
+            "        super().__init__(f'Statement period ends ({end}) before it starts ({start})')\n"
+        ),
+        (
+            "from datetime import date\n\n"
+            "class InvalidPeriodError(ValueError):\n"
+            "    def __new__(cls, start: date, end: date) -> 'InvalidPeriodError':\n"
+            "        return super().__new__(cls, f'{start} to {end}')\n"
+        ),
+        (
             "from datetime import time\n\n"
             "def in_daily_window(current: time, start: time, end: time) -> bool:\n"
             "    return start <= current < end if start < end else current >= start or current < end\n"
@@ -167,6 +203,9 @@ def test_flags_loose_range_bounds(tmp_path: Path, source: str) -> None:
         "fastapi-http-route-handler",
         "numeric-start-end-slice",
         "untyped-string-bounds",
+        "quoted-class-variables",
+        "exception-constructor-describes-reversed-bounds",
+        "exception-new-describes-reversed-bounds",
         "cyclic-wall-clock-time-window",
         "asymmetric-optional-dataclass-bounds",
         "asymmetric-optional-function-bounds",

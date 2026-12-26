@@ -16,6 +16,8 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._exception_classes import exception_class_facts
+from sarj_python_lint.rules._model_scope import parse_annotation
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -133,7 +135,7 @@ class PreferTypedRangeObject(Rule):
                 "(`start_at`/`end_at`, `starts_at`/`ends_at`, `start_date`/`end_date`, `from_date`/`to_date`, "
                 "`date_from`/`date_to`, `start_time`/`end_time`, `valid_from`/`valid_to`, `since`/`until`, "
                 "`min_<stem>`/`max_<stem>`, or temporal `start`/`end`) with matching non-cyclic temporal or numeric "
-                "annotations and matching optionality."
+                "annotations (including quoted annotations) and matching optionality."
             ),
             (
                 "Exempts classes that already declare a cross-field ordering invariant in `__post_init__` or a "
@@ -141,6 +143,7 @@ class PreferTypedRangeObject(Rule):
                 "wall-clock `time` pairs, asymmetric optional pairs such as an in-flight `(start_at, end_at | None)`, "
                 "and FastAPI HTTP route handlers whose flat query parameters are fixed by an external HTTP wire contract."
             ),
+            "Exempts exception constructors that may need to describe invalid bounds.",
             "Tests, test-support modules, and generated files are excluded.",
         ),
         examples={
@@ -227,7 +230,12 @@ def _check_function(
         return []
     owner = context.parents.get(fn)
     pairs = list(_find_pairs(_extract_function_params(fn)))
-    if not pairs:
+    if not pairs or (
+        fn.name in {"__init__", "__new__"}
+        and isinstance(owner, ast.ClassDef)
+        and (exception := exception_class_facts(context).exception_class(owner.name)) is not None
+        and exception.node is owner
+    ):
         return []
     diagnostics: list[Diagnostic] = []
     for pair in pairs:
@@ -283,9 +291,10 @@ def _extract_class_fields(cls: ast.ClassDef) -> dict[str, _FieldInfo]:
         if not isinstance(stmt, ast.AnnAssign) or not isinstance(stmt.target, ast.Name):
             continue
         name = stmt.target.id
-        if name.startswith("_") or name == "model_config" or _is_classvar_or_final(stmt.annotation):
+        annotation = parse_annotation(stmt.annotation)
+        if annotation is None or name.startswith("_") or name == "model_config" or _is_classvar_or_final(annotation):
             continue
-        info = _type_info(stmt.annotation)
+        info = _type_info(annotation)
         fields[name] = _FieldInfo(name, info.base_type, info.is_optional, stmt.lineno, stmt.col_offset + 1)
     return fields
 
@@ -427,17 +436,19 @@ def _is_classvar_or_final(annotation: ast.expr) -> bool:
 
 
 def _type_info(annotation: ast.expr) -> _TypeInfo:
-    match annotation:
-        case ast.BinOp(op=ast.BitOr()):
-            union_parts = _split_union_parts(annotation)
+    match parse_annotation(annotation):
+        case ast.BinOp(op=ast.BitOr()) as union:
+            union_parts = _split_union_parts(union)
             if len(union_parts.non_none) != 1:
                 return _TypeInfo(None, union_parts.has_none)
             inner = _type_info(union_parts.non_none[0])
             return _TypeInfo(inner.base_type, union_parts.has_none or inner.is_optional)
-        case ast.Subscript():
-            return _subscript_type_info(annotation)
+        case ast.Subscript() as wrapped:
+            return _subscript_type_info(wrapped)
+        case ast.Name() | ast.Attribute() as leaf:
+            return _TypeInfo(terminal_name(leaf), is_optional=False)
         case _:
-            return _TypeInfo(terminal_name(annotation), is_optional=False)
+            return _TypeInfo(None, is_optional=False)
 
 
 def _subscript_type_info(annotation: ast.Subscript) -> _TypeInfo:
