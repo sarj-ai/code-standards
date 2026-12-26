@@ -12,14 +12,14 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import nodes, walk as walk_ast
+from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_names import assigned_values
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
     from sarj_python_lint._file_context import PythonFileContext
-    from sarj_python_lint.rules._ast_index import NodeIndex
 
 
 _PARAMETRIZE = "parametrize"
@@ -33,6 +33,7 @@ class _UnnameableTable(NamedTuple):
 
 
 _OPAQUE_NODES = (ast.Dict, ast.Set, ast.DictComp, ast.SetComp, ast.ListComp, ast.GeneratorExp)
+_CONTAINER_LITERALS = (ast.Dict, ast.Set, ast.List, ast.Tuple)
 
 _NAMEABLE_CONSTRUCTORS = frozenset({"str", "bytes", "int", "float", "bool", "complex", "type"})
 _STRING_TRANSFORMS = frozenset({"encode", "format"})
@@ -61,6 +62,7 @@ class OpaqueParametrizeCaseNeedsId(Rule):
         aliases=("parametrize-case-needs-id",),
         limitations=(
             "Only import-proven pytest parametrization over static list or tuple tables in maintained test files is analyzed.",
+            "For tables passed by name, only module-level decorators with one string argument name and a single prior module assignment are checked. Only literal dict, set, list and tuple rows count. Lists must be used exclusively as pytest parameter tables. Starred ID sequences, inherited test classes and visible pytest_generate_tests hooks exclude named tables.",
             "Cases with a pytest-readable scalar column or a statically non-None explicit ID are allowed.",
             "Dynamic and callable IDs and repository-level pytest_make_parametrize_id hooks are not evaluated.",
         ),
@@ -108,7 +110,7 @@ class OpaqueParametrizeCaseNeedsId(Rule):
                 message=_message(count),
                 severity=Severity.WARNING,
             )
-            for node, count in _tables_with_unnameable_cases(tree, imports, node_index=context.node_index)
+            for node, count in _tables_with_unnameable_cases(context, imports)
         ]
         diags.sort(key=lambda d: (d.line, d.col))
         return diags
@@ -124,39 +126,105 @@ def _message(count: int) -> str:
     )
 
 
-def _tables_with_unnameable_cases(
-    tree: ast.Module, imports: ImportIndex, *, node_index: NodeIndex | None
-) -> list[_UnnameableTable]:
+def _tables_with_unnameable_cases(context: PythonFileContext, imports: ImportIndex) -> list[_UnnameableTable]:
     hits: list[_UnnameableTable] = []
-    for node in _decorator_calls(tree, node_index=node_index):
+    for node in _decorator_calls(context):
         if not _is_parametrize(node.func, imports):
             continue
-        argnames = _argument(node, 0, "argnames")
-        values = _argument(node, _VALUES_ARG_INDEX, "argvalues")
-        if argnames is None or values is None:
-            continue
-        if not isinstance(values, (ast.List, ast.Tuple)):
-            continue
-        width = _parametrize_width(argnames)
-        if width is None:
-            continue
-        explicit_ids = _explicit_decorator_ids(node, len(values.elts))
-        if explicit_ids is None:
-            continue
-        count = sum(
-            1
-            for case, has_explicit_id in zip(values.elts, explicit_ids, strict=True)
-            if not has_explicit_id and _is_unnameable(case, width, imports)
-        )
-        if count:
+        if count := _unnameable_case_count(context, node, imports):
             hits.append(_UnnameableTable(node, count))
     return hits
 
 
-def _decorator_calls(tree: ast.Module, *, node_index: NodeIndex | None) -> list[ast.Call]:
+def _unnameable_case_count(context: PythonFileContext, node: ast.Call, imports: ImportIndex) -> int:
+    argnames = _argument(node, 0, "argnames")
+    values = _argument(node, _VALUES_ARG_INDEX, "argvalues")
+    if argnames is None or values is None:
+        return 0
+    named = isinstance(values, ast.Name)
+    table = _named_table(context, node, argnames, values) if named else values
+    if not isinstance(table, (ast.List, ast.Tuple)):
+        return 0
+    width = _parametrize_width(argnames)
+    if width is None:
+        return 0
+    explicit_ids = _explicit_decorator_ids(node, len(table.elts), named=named)
+    if explicit_ids is None:
+        return 0
+    unnamed = (case for case, has_id in zip(table.elts, explicit_ids, strict=True) if not has_id)
+    if named:
+        return sum(isinstance(case, _CONTAINER_LITERALS) for case in unnamed)
+    return sum(_is_unnameable(case, width, imports) for case in unnamed)
+
+
+def _named_table(
+    context: PythonFileContext, decorator: ast.Call, argnames: ast.expr, reference: ast.Name
+) -> ast.List | ast.Tuple | None:
+    if (
+        not isinstance(argnames, ast.Constant)
+        or not isinstance(argnames.value, str)
+        or not argnames.value.strip().isidentifier()
+        or any(isinstance(arg, ast.Starred) for arg in decorator.args)
+        or any(keyword.arg is None for keyword in decorator.keywords)
+    ):
+        return None
+    owner = context.parents[decorator]
+    if context.tree is None or not _has_container_rows(context.tree, reference.id):
+        return None
+    provenance = context.static_resource_provenance
+    if isinstance(owner, ast.ClassDef) and (owner.bases or "pytest_generate_tests" in provenance.bindings.get(owner, {})):
+        return None
+    binding = provenance.binding(reference.id, reference)
+    if (
+        not isinstance(binding, ast.Name)
+        or not isinstance(provenance.scope(reference), ast.Module)
+        or reference.id in provenance.external_bindings
+        or "pytest_generate_tests" in provenance.bindings.get(context.tree, {})
+        or any(attr.attr == "pytestmark" for attr in context.nodes(ast.Attribute))
+    ):
+        return None
+    table = provenance.assignment_value(binding, reference)
+    if (
+        not isinstance(table, ast.List | ast.Tuple)
+        or any(isinstance(row, ast.Starred) for row in table.elts)
+        or provenance.runtime_import_name(decorator.func) != "pytest.mark.parametrize"
+        or (
+            isinstance(table, ast.List)
+            and not all(_only_passed_as_argvalues(context, read) for read in provenance.reads[reference.id])
+        )
+    ):
+        return None
+    return table
+
+
+def _has_container_rows(tree: ast.Module, name: str) -> bool:
+    return any(
+        isinstance(target, ast.Name)
+        and target.id == name
+        and isinstance(value, ast.List | ast.Tuple)
+        and any(isinstance(row, _CONTAINER_LITERALS) for row in value.elts)
+        for target, value in assigned_values(tree.body)
+    )
+
+
+def _only_passed_as_argvalues(context: PythonFileContext, read: ast.Name) -> bool:
+    parent = context.parents.get(read)
+    if isinstance(parent, ast.keyword):
+        parent = context.parents.get(parent)
+    if not isinstance(parent, ast.Call) or _argument(parent, _VALUES_ARG_INDEX, "argvalues") is not read:
+        return False
+    owner = context.parents.get(parent)
+    return (
+        isinstance(owner, _DECORATED_NODES)
+        and parent in owner.decorator_list
+        and context.static_resource_provenance.runtime_import_name(parent.func) == "pytest.mark.parametrize"
+    )
+
+
+def _decorator_calls(context: PythonFileContext) -> list[ast.Call]:
     return [
         dec
-        for node in nodes(tree, *_DECORATED_NODES, index=node_index)
+        for node in context.nodes(*_DECORATED_NODES)
         for dec in node.decorator_list
         if isinstance(dec, ast.Call)
     ]
@@ -176,11 +244,15 @@ def _has_keyword(node: ast.Call, name: str) -> bool:
     return any(kw.arg == name for kw in node.keywords)
 
 
-def _explicit_decorator_ids(node: ast.Call, case_count: int) -> tuple[bool, ...] | None:
+def _explicit_decorator_ids(node: ast.Call, case_count: int, *, named: bool) -> tuple[bool, ...] | None:
     ids = _argument(node, 3, "ids")
     if ids is None or _is_none(ids):
         return (False,) * case_count
-    if not isinstance(ids, (ast.List, ast.Tuple)) or len(ids.elts) != case_count:
+    if (
+        not isinstance(ids, ast.List | ast.Tuple)
+        or len(ids.elts) != case_count
+        or (named and any(isinstance(item, ast.Starred) for item in ids.elts))
+    ):
         return None
     return tuple(not _is_none(item) for item in ids.elts)
 
@@ -231,9 +303,9 @@ def _is_opaque_value(value: ast.expr, *, single_value: bool, imports: ImportInde
 def _is_nameable_call(call: ast.Call, imports: ImportIndex) -> bool:
     if isinstance(call.func, ast.Name) and call.func.id in _NAMEABLE_CONSTRUCTORS:
         return imports.builtin_is_unshadowed(call.func.id)
-    if imports.resolves(call.func, sources=_RE_SOURCES, symbol="compile"):
-        return True
-    if imports.resolves(call.func, sources=_TEXTWRAP_SOURCES, symbol="dedent"):
+    if imports.resolves(call.func, sources=_RE_SOURCES, symbol="compile") or imports.resolves(
+        call.func, sources=_TEXTWRAP_SOURCES, symbol="dedent"
+    ):
         return True
     return (
         isinstance(call.func, ast.Attribute)
@@ -283,9 +355,7 @@ def _statement_bound_names(statement: ast.stmt) -> frozenset[str]:
 
 def _is_unnameable_param(case: ast.Call, width: int, imports: ImportIndex) -> bool:
     case_id = next((keyword.value for keyword in case.keywords if keyword.arg == "id"), None)
-    if case_id is not None and not _is_none(case_id):
-        return False
-    if not case.args:
+    if not case.args or (case_id is not None and not _is_none(case_id)):
         return False
     if width == 1:
         return len(case.args) == 1 and _is_opaque_value(case.args[0], single_value=True, imports=imports)
