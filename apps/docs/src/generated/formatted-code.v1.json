@@ -3247,7 +3247,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-validation-of-new-log-metric": {
-      "sourceSha256": "68cfdccb60b92f062fbfcd897c05457e0bbc3d715f067f63a23756bf4c018a6c",
+      "sourceSha256": "2e6250e628386b75d39ea9e9a8a307f0424a11c2b31c93c3d662425daecf87db",
       "examples": [
         {
           "expectedCount": 0,

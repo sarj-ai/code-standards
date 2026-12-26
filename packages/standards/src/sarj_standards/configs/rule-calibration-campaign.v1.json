@@ -397,8 +397,8 @@
       "family": "iac",
       "ruleId": "no-validation-of-new-log-metric",
       "state": "pending",
-      "evidence": "Google refuses to create or update an alert whose PromQL condition reads a metric without a descriptor, unless disable_metric_validation is true. In 200 days the audit logs of the consumer projects hold six such refusals of Terraform on log-based metrics. On three consumer heads (all Terraform files) the rule reports 11 conditions, all read and all true: 7 read the metric directly and 4 through a local of the file. It is silent on the 51 that set the option.",
-      "outcome": "Introduce at WARNING with a safe fix that adds the option; it changes what Google checks when the alert is written, not when the alert fires. Threshold and absence conditions fail in the same way and have no option, so they stay out. Evaluate error promotion after consumers are clean."
+      "evidence": "Google refuses to create or update an alert whose PromQL condition reads a metric without a descriptor, unless disable_metric_validation is true. In 200 days the audit logs of the consumer projects hold six such refusals of Terraform on log-based metrics. On three consumer heads (all Terraform files) the rule reports 11 conditions, all read and all true: 7 read the metric directly and 4 through a local of the file. It is silent on the 51 that set the option. After those 11 were fixed, a second scan of 787 Terraform files found eight policies that use each.value.query. Following literal entries found two more affected policies, both confirmed. Five needed no warning. One still escapes detection because the query and metric share a name through a local without a resource reference.",
+      "outcome": "Keep WARNING. The existing fix adds the option for direct queries. Leave each.value findings for manual review because a loop can include unrelated metrics that should still be validated. Threshold and absence conditions fail in the same way and have no option, so they stay out. Evaluate error promotion after consumers are clean."
     },
     {
       "task": "rule-audit/iac/optional-resource-reference",

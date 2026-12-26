@@ -4,7 +4,14 @@ from typing import TYPE_CHECKING, Final, final, override
 
 from sarj_rule_contracts import TextEdit
 
-from sarj_iac_lint._hcl import physical_lines, tokens
+from sarj_iac_lint._hcl import (
+    call_arguments,
+    object_members,
+    physical_lines,
+    strip_outer_parentheses,
+    template_expressions,
+    tokens,
+)
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -15,7 +22,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
-from sarj_iac_lint.rules._literal_policy import balanced_blocks, local_collections
+from sarj_iac_lint.rules._literal_policy import balanced_blocks, group_body, local_collections, resolve_local_tokens
 
 
 if TYPE_CHECKING:
@@ -28,16 +35,16 @@ if TYPE_CHECKING:
 _ALERT = "google_monitoring_alert_policy"
 _CONDITION = "condition_prometheus_query_language"
 _FLAG = "disable_metric_validation"
-_METRIC: Final[re.Pattern[str]] = re.compile(r"(?<![\w.-])google_logging_metric\.")
-_LOCAL: Final[re.Pattern[str]] = re.compile(r"(?<![\w.-])local\.(\w+)")
 _PLAIN_FLAG: Final[re.Pattern[str]] = re.compile(rf"\s*{_FLAG}\s*=\s*(?P<value>[^\s#/]+)\s*")
 _VALIDATES: Final = frozenset({"false", "null"})
+_PREFIXED_KEY: Final[re.Pattern[str]] = re.compile(r'"([\w-]+)\$\{\w+\}"')
 
 
 @dataclass(frozen=True, slots=True)
 class _Reader:
     condition: Block
     query: Attribute
+    via_loop: bool
 
 
 def _example(flag: str) -> Mapping[str, str]:
@@ -75,7 +82,9 @@ class NoValidationOfNewLogMetric(Rule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             f"Checked is the query of {_CONDITION} blocks in {_ALERT} resources, together with the locals of the same file that it reads. Reading one key of a map counts as reading the whole map.",
-            "Only a reference to a google_logging_metric counts. A metric name written as text, or passed in through a variable, each.value or a module output, is not reported.",
+            "Only a reference to a google_logging_metric counts. A metric name written as text or passed through a variable or module output is ignored.",
+            "For query = each.value.field, the rule reads that field in literal for_each entries and merge arguments. A later unknown map hides earlier entries unless its keys have a distinct fixed prefix.",
+            "Loop findings have no automatic fix. Set disable_metric_validation per entry to keep checking alerts that only use built-in metrics.",
             "condition_threshold and condition_absent fail in the same way but have no such option: write a new alert on a new log-based metric in PromQL.",
             f"A {_FLAG} that is an expression is left alone.",
             "An alert that waits for its metric in another way, such as depends_on a time_sleep, is reported too.",
@@ -114,7 +123,9 @@ class NoValidationOfNewLogMetric(Rule):
                 reader.query.line,
                 reader.query.col,
                 self.code,
-                "Google refuses this alert while its new log-based metric doesn't exist yet, so the first apply in an "
+                f"A new log-based metric can block this loop. Set {_FLAG} = true only for alerts that read it"
+                if reader.via_loop
+                else "Google refuses this alert while its new log-based metric doesn't exist yet, so the first apply in an "
                 f"environment can fail; set {_FLAG} = true",
                 severity=DefaultLevel.WARNING,
             )
@@ -135,21 +146,80 @@ def _validating_readers(source: str) -> Iterator[_Reader]:
             continue
         for condition in _conditions(resource):
             query = condition.attribute("query")
-            if query is not None and _validates(condition) and _reads_log_metric(query.value, local_values):
-                yield _Reader(condition, query)
+            if query is None or not _validates(condition):
+                continue
+            if _reads_log_metric(tokens(query.value), local_values):
+                yield _Reader(condition, query, via_loop=False)
+            elif (
+                condition.type == _CONDITION
+                and condition.depth == resource.depth + 2
+                and _loop_reads_metric(resource, query, local_values)
+            ):
+                yield _Reader(condition, query, via_loop=True)
 
 
-def _reads_log_metric(query: str, local_values: Mapping[str, str]) -> bool:
+def _loop_reads_metric(resource: Block, query: Attribute, local_values: Mapping[str, str]) -> bool:
+    each = resource.attribute("for_each")
+    match strip_outer_parentheses(tokens(query.value)):
+        case (reference,) if each is not None and reference.startswith("each.value."):
+            field = reference.removeprefix("each.value.")
+        case _:
+            return False
+    collection = resolve_local_tokens(tokens(each.value), local_values)
+    if not collection or not field.isidentifier():
+        return False
+    for value in _policy_entries(collection, local_values).values():
+        fields = object_members(value)
+        if fields and field in fields and _reads_log_metric(fields[field], local_values):
+            return True
+    return False
+
+
+def _policy_entries(collection: tuple[str, ...], local_values: Mapping[str, str]) -> dict[str, tuple[str, ...]]:
+    arguments = call_arguments(collection) if collection[:1] == ("merge",) else (collection,)
+    entries: dict[str, tuple[str, ...]] = {}
+    for argument in arguments or ():
+        parts = resolve_local_tokens(argument, local_values) or ()
+        members = object_members(parts) if group_body(parts, "{", "}") is not None else None
+        if members is not None and all("$" not in key and "%" not in key for key in members):
+            entries.update(members)
+            continue
+        prefix = _key_prefix(parts)
+        entries = {key: value for key, value in entries.items() if not key.startswith(prefix)}
+    return entries
+
+
+def _key_prefix(parts: tuple[str, ...]) -> str:
+    match group_body(parts, "{", "}"):
+        case ("for", _, "in", _, ":", key, "=", ">", *_) if match := _PREFIXED_KEY.fullmatch(key):
+            return match[1]
+        case _:
+            return ""
+
+
+def _reads_log_metric(query: tuple[str, ...], local_values: Mapping[str, str]) -> bool:
     seen: set[str] = set()
     pending = [query]
     while pending:
-        value = pending.pop()
-        if _METRIC.search(value) is not None:
-            return True
-        new = {match[1] for match in _LOCAL.finditer(value)} - seen
-        seen |= new
-        pending.extend(local_values[name] for name in new if name in local_values)
+        parts = pending.pop()
+        references = set(_references(parts))
+        for part in parts:
+            for expression in template_expressions(part):
+                references.update(_references(tokens(expression)))
+        for reference in references:
+            if reference.startswith("google_logging_metric."):
+                return True
+            name = reference.removeprefix("local.").partition(".")[0]
+            if name not in seen and name in local_values:
+                seen.add(name)
+                pending.append(tokens(local_values[name]))
     return False
+
+
+def _references(parts: tuple[str, ...]) -> Iterator[str]:
+    for index, part in enumerate(parts):
+        if (index == 0 or parts[index - 1] != ".") and part.startswith(("google_logging_metric.", "local.")):
+            yield part
 
 
 def _conditions(block: Block) -> Iterator[Block]:
@@ -177,7 +247,7 @@ def log_metric_validation_edits(source: str, diagnostics: Sequence[Diagnostic]) 
     edits: list[TextEdit] = []
     for reader in _validating_readers(source):
         condition, query = reader.condition, reader.query
-        if (query.line, query.col) not in allowed:
+        if reader.via_loop or (query.line, query.col) not in allowed:
             continue
         flag = condition.attribute(_FLAG)
         if flag is not None:
