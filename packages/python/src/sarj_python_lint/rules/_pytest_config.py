@@ -1,11 +1,15 @@
+import ast
 from configparser import ConfigParser, Error as ConfigParserError
 import tomllib
 from typing import TYPE_CHECKING, Final, NamedTuple, final
+from warnings import catch_warnings, simplefilter
 
 from sarj_python_lint.json_boundary import is_object_mapping
+from sarj_python_lint.rules._ast_names import terminal_name
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 
@@ -18,6 +22,7 @@ class PytestConfig(NamedTuple):
     directory: Path
     asyncio_auto: bool
     asyncio_function_loop_scope: bool = True
+    uses_fixtures: bool = False
 
 
 @final
@@ -32,6 +37,25 @@ class PytestConfigFacts:
             if (config := self._configs[directory]) is not None:
                 return config
         return None
+
+
+def conftest_trees(path: Path, config: PytestConfig | None) -> Iterator[ast.Module | None]:
+    for directory in list(path.absolute().parents)[:_MAX_ANCESTORS]:
+        conftest = directory / "conftest.py"
+        if conftest.is_file():
+            try:
+                with catch_warnings():
+                    simplefilter("ignore", SyntaxWarning)
+                    tree = ast.parse(conftest.read_text(encoding="utf-8"))
+                yield tree
+            except OSError, UnicodeError, SyntaxError, MemoryError, RecursionError:
+                yield None
+        if config is not None and directory == config.directory:
+            return
+
+
+def is_fixture_name(expression: ast.expr) -> bool:
+    return (terminal_name(expression) or "").endswith("fixture")
 
 
 def _directory_config(directory: Path) -> PytestConfig | None:
@@ -49,6 +73,7 @@ def _directory_config(directory: Path) -> PytestConfig | None:
                 directory,
                 options.get("asyncio_mode") == "auto" and not overridden,
                 options.get("asyncio_default_test_loop_scope") in {None, "function"},
+                "usefixtures" in options,
             )
         if name in _DEDICATED_FILES:
             return PytestConfig(directory, asyncio_auto=False)

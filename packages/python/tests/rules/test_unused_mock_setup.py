@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 import pytest
 
 from sarj_python_lint._file_context import PythonFileContext
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rules.unused_mock_setup import UnusedMockSetup
 
 
@@ -1411,3 +1412,20 @@ def test_constructor_candidates_preserve_existing_function_discovery_and_resolve
 def test_extra_constructor_candidates_keep_the_complete_existing_analysis(assignment: str) -> None:
     context = PythonFileContext(Path(TEST_PATH), f"def test_value():\n    {assignment}\n")
     assert UnusedMockSetup().check_context(context) == []
+
+
+@pytest.mark.parametrize(
+    ("setup", "removed"),
+    [
+        ('mocker.patch("app.fetch_total")\n    fetch.return_value = 5', False),
+        ("Mock()\n    fetch.return_value = 5", True),
+    ],
+)
+def test_keeps_the_setup_of_a_patched_name_that_later_code_can_reach(setup: str, removed: bool) -> None:
+    source = (
+        f"from unittest.mock import Mock\n\n\ndef test_total_is_lazy(mocker):\n    fetch = {setup}\n    order = Order()\n"
+        "    fetch.assert_not_called()\n    assert order.total == 5\n"
+    )
+    assert len(_check(source)) == 1
+    fixed = fix_source(Path(TEST_PATH), source, rule_ids=[UnusedMockSetup.id])
+    assert fixed == (source.replace("    fetch.return_value = 5\n", "") if removed else source)

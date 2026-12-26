@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import pytest
@@ -12,7 +12,7 @@ from sarj_python_lint._analysis_session import AnalysisSession
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint._fixes import apply_fixes
 from sarj_python_lint.autofix import fix_paths, fix_source
-from sarj_python_lint.rule_base import Severity
+from sarj_python_lint.rule_base import AutofixPolicy, Diagnostic, Severity
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.inline_single_use_fixture import InlineSingleUseFixture
 
@@ -622,6 +622,17 @@ BAILOUT_CASES = (
 )
 
 
+def _applied(source: str, finding: Diagnostic) -> str:
+    return apply_fixes(source, [replace(fix, safety=AutofixPolicy.SAFE) for fix in finding.fixes])
+
+
+def _all_applied(source: str) -> str:
+    while findings := InlineSingleUseFixture().check(_PATH, source):
+        assert {fix.safety for fix in findings[0].fixes} == {AutofixPolicy.SUGGESTION}
+        source = _applied(source, findings[0])
+    return source
+
+
 def test_documented_examples() -> None:
     verify_native_rule(InlineSingleUseFixture, analyze)
 
@@ -656,22 +667,20 @@ def test_a_fixture_that_a_shared_fixture_reads_stays(case: _SharedCase, tmp_path
     assert len(findings) == case.findings
 
 
-@pytest.mark.parametrize(("conftest", "changed"), [(_AUTOUSE, 0), (_AUTOUSE.replace("order", "customer"), 1)])
-def test_the_fixer_reads_the_conftest_on_disk(tmp_path: Path, conftest: str, changed: int) -> None:
+@pytest.mark.parametrize(("conftest", "found"), [(_AUTOUSE, 0), (_AUTOUSE.replace("order", "customer"), 1)])
+def test_one_file_runs_read_the_conftest_on_disk(tmp_path: Path, conftest: str, found: int) -> None:
     path = tmp_path / "test_orders.py"
     path.write_text(_BASE, encoding="utf-8")
     (tmp_path / "conftest.py").write_text(conftest, encoding="utf-8")
     (tmp_path / "pyproject.toml").touch()
-    assert fix_paths([path], rule_ids=[_RULE_ID]) == changed
+    assert len(InlineSingleUseFixture().check(path, _BASE)) == found
+    assert fix_paths([path], rule_ids=[_RULE_ID]) == 0
 
 
 @pytest.mark.parametrize("case", AUTOFIX_CASES, ids=tuple(case.case_id for case in AUTOFIX_CASES))
-def test_safe_autofix_rewrites_supported_cases(case: _AutofixCase) -> None:
-    fixed = fix_source(_PATH, case.source, rule_ids=[_RULE_ID])
-    assert fixed == case.expected
-    assert InlineSingleUseFixture().check(_PATH, fixed) == []
-    assert fix_source(_PATH, fixed, rule_ids=[_RULE_ID]) == fixed
-    assert fix_source(_PATH, case.source, rule_ids=[]) == case.source
+def test_suggests_but_never_applies_the_supported_edits(case: _AutofixCase) -> None:
+    assert _all_applied(case.source) == case.expected
+    assert fix_source(_PATH, case.source, rule_ids=[_RULE_ID]) == case.source
 
 
 @pytest.mark.parametrize("case", BAILOUT_CASES, ids=tuple(case.case_id for case in BAILOUT_CASES))
@@ -691,7 +700,7 @@ def test_physical_line_unicode_separators_preserved() -> None:
     source = 'SENTINEL = "before\\u2028after"\n'.replace("\\u2028", "\u2028") + _BASE
     [finding] = InlineSingleUseFixture().check(_PATH, source)
     assert len(finding.fixes) == 1
-    fixed = apply_fixes(source, finding.fixes)
+    fixed = _applied(source, finding)
     assert 'SENTINEL = "before\u2028after"\n' in fixed
     assert InlineSingleUseFixture().check(_PATH, fixed) == []
 

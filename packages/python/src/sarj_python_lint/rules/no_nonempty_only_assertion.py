@@ -46,7 +46,7 @@ class NoNonemptyOnlyAssertion(Rule):
     id = "no-nonempty-only-assertion"
     code = "SARJ813"
     documentation = RuleDocumentation(
-        default_level=Severity.WARNING,
+        default_level=Severity.ERROR,
         summary="Assert what a collection or text holds, not only that it is not empty.",
         rationale=(
             "`assert len(found) > 0` passes for one wrong element as well as for the right ones, so the test keeps "
@@ -128,7 +128,7 @@ class NoNonemptyOnlyAssertion(Rule):
                     f"`{ast.unparse(statement.test)}` passes for any contents; "
                     "assert the exact contents or the exact length"
                 ),
-                severity=Severity.WARNING,
+                severity=Severity.ERROR,
             )
             for test in collected_tests(context.tree.body)
             if not _runs_for_many_inputs(test)

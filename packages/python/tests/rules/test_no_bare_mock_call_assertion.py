@@ -50,7 +50,7 @@ def test_reports_an_assertion_that_accepts_any_arguments(tmp_path: Path, asserti
         3,
         5,
         "SARJ811",
-        Severity.WARNING,
+        Severity.ERROR,
         (),
     )
     assert f"`{replacement}(...)`" in diagnostic.message
