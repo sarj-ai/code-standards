@@ -9705,6 +9705,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-lost-error-cause": {
+      "sourceSha256": "3e2b9fce45ed0fc9df16d73b22a7012c8da376f8da54af4d0ce1f5952ebb79fb",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/read-report.ts",
+              "source": "export class ReportStoreError extends Error {\n  override name = \"ReportStoreError\";\n\n  constructor() {\n    super(\"The report store did not answer\");\n  }\n}\n\nexport async function readReport(load: () => Promise<string>): Promise<string> {\n  try {\n    return await load();\n  } catch {\n    throw new ReportStoreError();\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/read-report.ts",
+          "id": "drops-the-cause",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Every failure becomes the same error"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/read-report.ts",
+              "source": "export class ReportStoreError extends Error {\n  override name = \"ReportStoreError\";\n\n  constructor(options?: ErrorOptions) {\n    super(\"The report store did not answer\", options);\n  }\n}\n\nexport async function readReport(load: () => Promise<string>): Promise<string> {\n  try {\n    return await load();\n  } catch (error) {\n    throw new ReportStoreError({ cause: error });\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/read-report.ts",
+          "id": "keeps-the-cause",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The original error stays on the new one"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-magic-arithmetic": {
       "sourceSha256": "23a948cb4259120fb6ea202f19e6cf7e2698c74fd9c8f84a5a6f4e774e36d840",
       "examples": [
@@ -13376,7 +13412,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"zodMajorVersion\": {\n      \"description\": \"Installed Zod major version whose factory defaults preserve returned identity.\",\n      \"maximum\": 4,\n      \"minimum\": 4,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-silent-promise-catch": {
-      "sourceSha256": "4832e9381eb4e1fa452a4373fd3f22377b6410e9282660eb6b0d701f5d60f604",
+      "sourceSha256": "0a61e5e68fe663e6002790bf1ed2099342bc2ccd05f1bebee73e3b3488c1dc1b",
       "examples": [
         {
           "expectedCount": 0,

@@ -95,6 +95,7 @@ import { NO_LENGTH_GUARD_INDEX_ZERO_DOCUMENTATION } from "./no-length-guard-inde
 import { NO_LOG_ONLY_CATCH_DOCUMENTATION } from "./no-log-only-catch.js";
 import { NO_LOGICAL_OR_FALLBACK_DOCUMENTATION } from "./no-logical-or-fallback.js";
 import { NO_LONG_COMMENT_DOCUMENTATION } from "./no-long-comment.js";
+import { NO_LOST_ERROR_CAUSE_DOCUMENTATION } from "./no-lost-error-cause.js";
 import { NO_MAGIC_ARITHMETIC_DOCUMENTATION } from "./no-magic-arithmetic.js";
 import { NO_MAGIC_Z_INDEX_DOCUMENTATION } from "./no-magic-z-index.js";
 import { NO_MANUAL_ASYNC_STATE_TRIPLET_DOCUMENTATION } from "./no-manual-async-state-triplet.js";
@@ -412,6 +413,7 @@ export const RULE_DOCUMENTATION = {
   "no-log-only-catch": NO_LOG_ONLY_CATCH_DOCUMENTATION,
   "no-logical-or-fallback": NO_LOGICAL_OR_FALLBACK_DOCUMENTATION,
   "no-long-comment": NO_LONG_COMMENT_DOCUMENTATION,
+  "no-lost-error-cause": NO_LOST_ERROR_CAUSE_DOCUMENTATION,
   "no-magic-arithmetic": NO_MAGIC_ARITHMETIC_DOCUMENTATION,
   "no-magic-z-index": NO_MAGIC_Z_INDEX_DOCUMENTATION,
   "no-manual-async-state-triplet": NO_MANUAL_ASYNC_STATE_TRIPLET_DOCUMENTATION,

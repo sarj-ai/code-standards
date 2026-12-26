@@ -115,6 +115,10 @@ _FORMER_MESSAGES: Final[Mapping[str, str]] = {
         "failures can be hidden. Call `event.preventDefault()` in `onClick` and close after the work settles, or use a "
         "regular `Button` instead."
     ),
+    "oxlint:@sarj/no-log-only-catch": (
+        "Empty catch silently swallows the error. Rethrow it, handle it, or add a comment explaining why it is safe to "
+        "ignore."
+    ),
     "oxlint:@sarj/no-unnecessary-div-wrapper": (
         "This bare `<div>` has no attributes and wraps a single JSX element. Remove the redundant wrapper node or add "
         "the layout/semantic attributes it requires."
