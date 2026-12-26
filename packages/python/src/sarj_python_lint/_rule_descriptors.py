@@ -2566,7 +2566,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.no_string_concat_in_loop",
         class_name="NoStringConcatInLoop",
         code="SARJ002",
-        description="Avoid repeatedly growing a proven string accumulator across a loop backedge.",
+        description="Avoid growing a string, bytes, tuple, list or dict in a loop by copying it on every iteration.",
         aliases=("inefficient-string-concat-in-loop",),
         enabled_by_default=True,
     ),
