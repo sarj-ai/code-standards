@@ -106,10 +106,14 @@ class NoNominalWrapOfRawField(ProjectRule):
                 "Call sites in tests are reported because they wrap the same production field."
             ),
             (
-                "A set or list comprehension over a first-party list field is reported when its single unfiltered "
+                "A set or list comprehension over a first-party collection field is reported when its single unfiltered "
                 "generator passes the original item directly to a `NewType` over the declared element carrier."
             ),
-            "An ordinary `for` loop over a slice of a typed argument's `list[Record]` field resolves its target to `Record`.",
+            (
+                "A loop or first-generator comprehension target over a declared `list`, `set`, `frozenset`, "
+                "`tuple[Record, ...]`, `Sequence` or other read-only collection of `Record` resolves to `Record`; so do "
+                "`mapping.get(key)`, `mapping[key]` and `mapping.values()` on a declared `dict` or `Mapping`."
+            ),
             (
                 "Enum wraps are reported for a first-party `StrEnum` over a `str` field or an `IntEnum` over an `int` "
                 "field, when the enum has at least two members. A wrap inside a `try` with handlers or after an "
@@ -177,7 +181,8 @@ class NoNominalWrapOfRawField(ProjectRule):
             return []
         bindings = _NominalBindings(context, tree)
         sources = _AnnotatedSources(context, bindings)
-        sources.sliced_list_rows = True
+        sources.typed_list_rows = True
+        sources.container_rows = True
         nominal = bindings.might_call_constructor()
         findings: list[Diagnostic] = []
         for call in candidate_calls:
@@ -241,7 +246,10 @@ class NoNominalWrapOfRawField(ProjectRule):
         if (record := sources.raw_field(field, carrier, list_at=comprehension)) is None:
             return None
         return self._finding(
-            context, call, f"`{record.name}.{field.attr}` has elements wrapped in `{target}`", f"list[{target}]"
+            context,
+            call,
+            f"`{record.name}.{field.attr}` has elements wrapped in `{target}`",
+            f"its elements as `{target}`",
         )
 
     def _attribute_wrap(
@@ -266,15 +274,17 @@ class NoNominalWrapOfRawField(ProjectRule):
             return None
         if record is None:
             return None
-        return self._finding(context, call, f"`{record.name}.{value.attr}` is wrapped in `{target}`", target)
+        return self._finding(
+            context, call, f"`{record.name}.{value.attr}` is wrapped in `{target}`", f"the field as `{target}`"
+        )
 
-    def _finding(self, context: PythonFileContext, node: ast.expr, subject: str, target: str) -> Diagnostic:
+    def _finding(self, context: PythonFileContext, node: ast.expr, subject: str, annotation: str) -> Diagnostic:
         return Diagnostic(
             context.path,
             node.lineno,
             node.col_offset + 1,
             self.code,
-            f"{subject} here but declares the bare carrier; annotate the field as `{target}` and use it unchanged.",
+            f"{subject} here but declares the bare carrier; annotate {annotation} and use it unchanged.",
             severity=Severity.ERROR,
         )
 
