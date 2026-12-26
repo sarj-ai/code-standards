@@ -1708,9 +1708,9 @@
       "task": "rule-audit/python/no-import-retention-constant",
       "family": "python",
       "ruleId": "no-import-retention-constant",
-      "state": "pending",
-      "evidence": "Calibrated on 6,545 tracked Python files from three consumer repositories: 135 findings (133, 2 and 0), every one an unread tuple whose name states the retention purpose. No false positive. A scan of this repository found one more unread tuple, `_SCOPE_NODES` in prefer-constant-time-secret-compare, now deleted. Two related tuples that mix in local definitions are deliberately not reported. Labeled near misses cover isinstance tuples, exports, rebinding, mixed elements, pytest fixture and registration imports.",
-      "outcome": "Introduce at WARNING with a safe autofix that deletes the constant and leaves its imports. Evaluate error promotion after consumers are clean."
+      "state": "complete",
+      "evidence": "Calibrated on 6,545 tracked Python files from three consumer repositories: 135 findings (133, 2 and 0), every one an unread tuple whose name states the retention purpose. No false positive. A scan of this repository found one more unread tuple, `_SCOPE_NODES` in prefer-constant-time-secret-compare, now deleted. Two related tuples that mix in local definitions are deliberately not reported. Labeled near misses cover isinstance tuples, exports, rebinding, mixed elements, pytest fixture and registration imports. On 2026-12-26 a scan with exceptions disabled found nothing in the same three repositories.",
+      "outcome": "Introduced as a warning with a safe autofix. Promoted to error once the three consumer repositories were clean."
     },
     {
       "task": "rule-audit/python/no-impossible-pydantic-field-bounds",

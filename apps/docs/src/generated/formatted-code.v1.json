@@ -28497,7 +28497,7 @@
       "optionsSchemaSource": null
     },
     "python:no-import-retention-constant": {
-      "sourceSha256": "8520bd3ba3f24feae77fe2e4ef647d033b95ba93078f4837d4d71feaa142b745",
+      "sourceSha256": "551132b86129b47a449c8307bda53f5782b70e533860a38087e62705d04430f9",
       "examples": [
         {
           "expectedCount": 1,

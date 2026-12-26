@@ -40,7 +40,7 @@ def _analyze_source(tmp_path: Path, source: str, name: str = "speech.py") -> lis
 def test_reports_and_deletes_unread_constant(tmp_path: Path, constant: str) -> None:
     source = f"{_IMPORTS}{constant}\n{_USES}"
     [finding] = _analyze_source(tmp_path, source)
-    assert (finding.code, finding.severity, finding.line, finding.col) == ("SARJ765", Severity.WARNING, 6, 1)
+    assert (finding.code, finding.severity, finding.line, finding.col) == ("SARJ765", Severity.ERROR, 6, 1)
     fixed = apply_fixes(source, finding.fixes)
     assert fixed == _IMPORTS.rstrip("\n") + "\n" + _USES
     assert _analyze_source(tmp_path, fixed) == []
