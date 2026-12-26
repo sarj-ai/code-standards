@@ -214,8 +214,8 @@ class RestatedTestDocstring(Rule):
         summary="Collected test docstring only repeats names and visible code.",
         rationale="A docstring that narrates visible test code creates duplicate prose that can drift without explaining the regression or contract.",
         remediation=(
-            "Delete only the restatement and put the scenario and expected outcome in the test name. Keep concise "
-            "non-obvious regression, constraint, or contract context in the docstring or a local comment."
+            "Delete the restatement and put the scenario and expected outcome in the test name. Put non-obvious "
+            "regression, constraint, or contract context in a helper name or an assertion message."
         ),
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.NONE,

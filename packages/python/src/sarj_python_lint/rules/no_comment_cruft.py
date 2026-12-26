@@ -444,10 +444,10 @@ class NoCommentCruft(Rule):
     code: str = "SARJ016"
     documentation: ClassVar[RuleDocumentation | None] = RuleDocumentation(
         summary="Commented-out code, mechanical narration, decorative banner, or untracked work marker.",
-        rationale="Mechanical narration and dead code obscure the constraints and rationale that comments should preserve.",
+        rationale="Mechanical narration and dead code hide the names, types and structure that should explain the code.",
         remediation=(
             "Delete the cruft. If author-controlled code is unclear without narration, clarify names, types, or "
-            "structure; keep only concise comments for a hidden reason or constraint."
+            "structure, and move a hidden reason or constraint into a name, helper, assertion, or documentation."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.SAFE,

@@ -226,11 +226,11 @@ class NoRestatedComment(Rule):
         summary="Short standalone comment lexically restates the immediately following simple action.",
         rationale=(
             "When a comment adds no rationale, scope, ordering, or constraint, it duplicates code and can become stale. "
-            "Preserve comments that add a constraint or rationale rather than restating identifiers."
+            "Names, types and assertions keep a real constraint checked."
         ),
         remediation=(
-            "Delete it if it merely narrates one statement. Preserve or rewrite comments that explain a reason, "
-            "constraint, consequence, ordering requirement, or meaningful region label."
+            "Delete it if it merely narrates one statement. Move a reason, constraint, consequence or "
+            "ordering requirement into a name, helper or assertion, or into documentation."
         ),
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.SAFE,
