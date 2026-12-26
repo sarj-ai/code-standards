@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 
 _WORKER_THRESHOLD: Final = 200_000
+_MAX_KEPT_FILES: Final = 32
 
 
 @final
@@ -26,14 +27,22 @@ class _Collector:
         self._loading = 0
         self._was_enabled = False
         self._project: ReferenceType[ProjectIndexSet] | None = None
+        self._kept_files = 0
 
     def watch_project(self, project: ProjectIndexSet) -> None:
+        self._kept_files += self._files_still_alive()
         self._project = ref(project)
 
     def _free_finished_project(self) -> None:
-        if self._project is not None and self._project() is not None:
-            gc.collect()
+        self._kept_files += self._files_still_alive()
         self._project = None
+        if self._kept_files > _MAX_KEPT_FILES:
+            gc.collect()
+            self._kept_files = 0
+
+    def _files_still_alive(self) -> int:
+        project = None if self._project is None else self._project()
+        return 0 if project is None else len(project.source_units)
 
     def start_worker(self) -> None:
         with self._lock:
