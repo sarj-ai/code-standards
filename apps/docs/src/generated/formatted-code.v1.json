@@ -33588,7 +33588,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unobserved-task-exception": {
-      "sourceSha256": "61d25f42dc4f18914f795db64ebae48ac9a6d4b49045861c50a46595fc580c91",
+      "sourceSha256": "4062038bb6345511e9ea2cdcd51c16996c0c9a34c81a1b4083faae68bb4861da",
       "examples": [
         {
           "expectedCount": 1,
@@ -33619,6 +33619,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The owner gathers the task when it stops"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/calls.py",
+              "source": "import asyncio\n\n\nasync def finish(call_id: str) -> None:\n    await asyncio.shield(_save(call_id))\n\n\nasync def _save(call_id: str) -> None:\n    await asyncio.sleep(1)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/calls.py",
+          "id": "shielded-inline-coroutine",
+          "outcome": "reject",
+          "scenarioId": "shield",
+          "title": "Cancelling the caller leaves the shielded save without an owner"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/calls.py",
+              "source": "import asyncio\nfrom contextlib import suppress\n\n\nasync def finish(call_id: str) -> None:\n    saving = asyncio.create_task(_save(call_id))\n    try:\n        await asyncio.shield(saving)\n    except asyncio.CancelledError:\n        while not saving.done():\n            with suppress(asyncio.CancelledError):\n                await asyncio.wait({saving})\n        raise\n\n\nasync def _save(call_id: str) -> None:\n    await asyncio.sleep(1)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/calls.py",
+          "id": "shielded-stored-task",
+          "outcome": "accept",
+          "scenarioId": "shield",
+          "title": "The caller waits for the stored task before it re-raises"
         }
       ],
       "optionsSchemaSource": null
