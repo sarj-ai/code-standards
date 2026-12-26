@@ -4,8 +4,10 @@ from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
+import sys
 from typing import ClassVar
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -715,6 +717,73 @@ def test_analysis_certificate_does_not_mask_metadata_failure(repository: Path, f
     )
     assert result.returncode != 0
     assert not (destination / "proof.json").exists()
+
+
+def test_pull_requests_check_changed_modules_and_their_imports_before_the_proof() -> None:
+    steps = workflow("ci.yml").jobs["static-analysis"].steps
+    names = [step.name for step in steps]
+    related = steps[names.index("Check changed modules and the modules they import")]
+    assert related.condition == steps[names.index("Check changed files against repository standards")].condition
+    assert related.run == "bash ../../.github/scripts/ci-check-related-sources.sh"
+    assert steps.index(related) < names.index("Record the successfully checked PR tree")
+
+
+def test_related_check_reads_the_source_folders_that_main_checks() -> None:
+    script = SCRIPT.with_name("ci-check-related-sources.sh").read_text()
+    manifest = SCRIPT.parents[2].joinpath(".sarj-standards.toml").read_text()
+    sources = re.search(r"^sources=\((.+)\)$", script, re.MULTILINE)
+    assert sources is not None
+    assert sources[1].split() == re.findall(r'^  "(packages/\w+/src)",$', manifest, re.MULTILINE)
+
+
+def test_related_check_leaves_out_what_main_changed_meanwhile(tmp_path: Path) -> None:
+    source = tmp_path / "packages/python/src"
+    git(tmp_path, "init", "--quiet", "--initial-branch=main")
+    identity = ("-c", "user.name=Test", "-c", "user.email=test@example.com")
+    git(tmp_path, *identity, "commit", "--quiet", "--allow-empty", "--message=base")
+    for branch, name in (("change", "mine.py"), ("main", "theirs.py")):
+        git(tmp_path, "checkout", "--quiet", "-B", branch, "main")
+        source.mkdir(parents=True, exist_ok=True)
+        source.joinpath(name).touch()
+        git(tmp_path, "add", ".")
+        git(tmp_path, *identity, "commit", "--quiet", f"--message={branch}")
+    git(tmp_path, *identity, "merge", "--quiet", "--no-edit", "change")
+    uv = tmp_path / "bin/uv"
+    uv.parent.mkdir()
+    uv.write_text('#!/usr/bin/env bash\n[[ "$*" == *" analyze "* ]] && echo "${@: -1}" || cat\n')
+    uv.chmod(0o755)
+    printed = subprocess.run(
+        ("bash", str(SCRIPT.with_name("ci-check-related-sources.sh"))),
+        cwd=tmp_path,
+        env={"PATH": f"{uv.parent}:{os.defpath}"},
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    ).stdout
+    assert printed == "packages/python/src/mine.py\n"
+
+
+def test_related_sources_are_changed_modules_and_what_they_import(tmp_path: Path) -> None:
+    changed = tmp_path / "a/src/a/changed.py"
+    modules = [tmp_path / "a/src/a" / name for name in ("sibling.py", "parent.py", "unrelated.py")]
+    other = tmp_path / "b/src/b/other.py"
+    for path in (*modules, other):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.touch()
+    changed.write_text(
+        "import os\nfrom . import sibling\nfrom a.parent import name\n\ndef late():\n    import b.other\n"
+    )
+    printed = subprocess.run(
+        (sys.executable, str(SCRIPT.with_name("ci_related_sources.py")), "--source=a/src", "--source=b/src"),
+        input="a/src/a/changed.py\na/src/a/deleted.py\na/src/a/data.json\ntools/loose.py\n",
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    ).stdout
+    assert printed.split() == ["a/src/a/changed.py", "a/src/a/parent.py", "a/src/a/sibling.py", "b/src/b/other.py"]
 
 
 @pytest.mark.parametrize("failed", ["none", "ruff", "ruff-helpers", "types", "dogfood", "shellcheck", "shfmt"])
