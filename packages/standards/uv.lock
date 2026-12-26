@@ -943,7 +943,7 @@ dev = [
 
 [[package]]
 name = "sarj-rule-contracts"
-version = "0.13.0"
+version = "0.14.0"
 source = { editable = "../contracts" }
 
 [package.metadata]
@@ -957,7 +957,7 @@ dev = [
 
 [[package]]
 name = "sarj-sql-lint"
-version = "0.99.0"
+version = "0.100.0"
 source = { editable = "../sql" }
 dependencies = [
     { name = "sarj-rule-contracts" },
