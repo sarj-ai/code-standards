@@ -38,6 +38,7 @@ from sarj_python_lint.rules._inline_proofs import (
 from sarj_python_lint.rules._logging import LOG_METHODS
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._plain_records import PlainRecords
+from sarj_python_lint.rules._quiet_values import QuietValues
 from sarj_python_lint.rules._runtime_names import RuntimeNames
 
 
@@ -97,6 +98,9 @@ _DATA_CALLS = frozenset(
         "zfill",
     }
 )
+_LAZY_VIEWS = frozenset({"enumerate", "filter", "iter", "map", "range", "zip"})
+_PATTERN_CALLS = frozenset({"findall", "finditer", "fullmatch", "match", "search", "split", "sub"})
+_TRANSLATIONS = frozenset({"_", "gettext", "ngettext", "pgettext"})
 _PROCESS_CALLS = frozenset({"Popen", "call", "check_call", "check_output", "run"})
 _SCALAR_BUILTINS = frozenset(
     {
@@ -166,7 +170,7 @@ class InlineSingleUseLocal(Rule):
             "The name must be bound exactly once in the function, must not be global, nonlocal or captured by a nested scope, and every read must be in the header of the immediately following statement (the whole simple statement, an if test, for iterable, with items or match subject).",
             "Reads inside lambdas, comprehensions, conditional expressions, non-first boolean operands, while tests and compound-statement bodies are excluded because inlining would change how often or whether the value is evaluated.",
             "The matcher excludes calls, awaits, yields, assignment expressions, comprehensions, subscripts and non-callee attribute reads evaluated before the first read. Callable lookup and implicit operations can still affect evaluation order.",
-            "Single reads have an inline edit when removing the assignment preserves syntax and comments. The edit is applied when only constants, unchanged locals, builtins, names the module binds once, and attributes of imported modules, of classes, of built-in containers and compiled patterns, methods of the same class, or methods that the declared type of a name defines are read first; moving a call after another method lookup requires manual review. So does an object that could be freed earlier than before: beyond a simple read, the value must be plain data, such as a string, parsed JSON, a validated model, or the result of a function or method, in this file or an imported first-party one, whose return annotation names only plain data.",
+            "Single reads have an inline edit when removing the assignment preserves syntax and comments. The edit is applied when only constants, unchanged locals, builtins, names the module binds once, and attributes of imported modules, of classes, of built-in containers and compiled patterns, methods of the same class, or methods that the declared type of a name defines are read first, or when computing the value and what is read first cannot affect each other: a display, f-string, standard-library call or method of a built-in type over values of declared types runs no project code. If the receiver may be a property or has no declared type, the value must also read nothing that can change and be unable to fail. A property in a subclass of another file and values that contradict their annotations are not seen. Other calls moved after a method lookup require manual review. So does an object that could be freed earlier than before: beyond a simple read, the value must be plain data, such as a string, parsed JSON, a validated model, or the result of a function or method, in this file or an imported first-party one, whose return annotation names only plain data.",
             "The fix keeps the assignment when removing it would create code that Ruff asks to fold or simplify (such as SIM102, SIM105, SIM108, SIM110, SIM117, PLR5501, C414, G004), or inline a call with a literal string or f-string argument into a raise, which can trigger Ruff EM101 or EM102.",
             "`return name` is owned by Ruff RET504, assertions are excluded because optimized runs remove them, and exception-constructor arguments in `raise` are excluded because Ruff EM101/EM102 require the message variable.",
             "The `:=` form is suggested only when two or three reads sit inside the next statement's top-level call and the first read is a direct argument of that call. Comments between the statements, suppressions, generated files and stubs are respected.",
@@ -314,7 +318,7 @@ def _fixes(
         return ()
     if assignment.end_col_offset is None:
         return ()
-    if comments.intersection(range(assignment.lineno - 1, read.lineno + 1)) or context.dynamic_namespace:
+    if comments.intersection(range(assignment.lineno - 1, read.lineno + 1)) or context.rebinds_names:
         return ()
     if (
         _ruff_would_fold(context.parents.get(assignment), finding)
@@ -454,11 +458,11 @@ def _ruff_would_simplify(context: PythonFileContext, finding: _Finding) -> bool:
     if not isinstance(parent, ast.Call):
         return False
     outer = terminal_name(parent.func)
-    if display and outer == "join":
+    if (display and outer in {"fromkeys", "join"}) or (outer == "starmap" and _calls_zip(finding.assignment.value)):
         return True
     match finding.assignment.value:
         case ast.JoinedStr() | ast.BinOp() | ast.Call(func=ast.Attribute(attr="format") | ast.Name(id="str" | "repr")):
-            return outer in LOG_METHODS or isinstance(parent.func, ast.Attribute)
+            return outer in LOG_METHODS or outer in _TRANSLATIONS
         case ast.List() | ast.Tuple() | ast.Set() | ast.Dict():
             return outer in _COLLECTIONS or outer in _PROCESS_CALLS
         case ast.Subscript(slice=ast.Slice()):
@@ -468,6 +472,10 @@ def _ruff_would_simplify(context: PythonFileContext, finding: _Finding) -> bool:
             return (outer in _COLLECTIONS and inner in _COLLECTIONS) or outer in {"int", inner}
         case _:
             return False
+
+
+def _calls_zip(value: ast.expr) -> bool:
+    return isinstance(value, ast.Call) and terminal_name(value.func) == "zip"
 
 
 def _views_keys(value: ast.expr) -> bool:
@@ -480,11 +488,26 @@ def _prefix_unaffected(context: PythonFileContext, finding: _Finding, records: P
     before = [node for node in finding.prefix if isinstance(node, ast.expr) and not isinstance(node, ast.Constant)]
     if all(isinstance(node, ast.Name) and node.id in finding.usage.stable_parameters for node in before):
         return not _builds_resource(finding.assignment.value) or _plain_data(context, records, finding.assignment.value)
-    return (
-        all(_keeps_meaning(node, context, finding, records) for node in before)
-        and _plain_data(context, records, finding.assignment.value)
-        and records.stays_the_same(finding.assignment.value, before)
-    )
+    value = finding.assignment.value
+    if not _plain_data(context, records, value):
+        return False
+    if all(_keeps_meaning(node, context, finding, records) for node in before) and records.stays_the_same(
+        value, before
+    ):
+        return True
+    return _cannot_reach(context, records, value, before)
+
+
+def _cannot_reach(
+    context: PythonFileContext, records: PlainRecords, value: ast.expr, before: Sequence[ast.expr]
+) -> bool:
+    quiet = QuietValues(context, records)
+    if any(word in context.source for word in ("ctypes", "weakref")) or not all(
+        isinstance(node, ast.Name | ast.Attribute) or quiet.reads_only_fixed_values(node) for node in before
+    ):
+        return False
+    before = [node for node in before if isinstance(node, ast.Name | ast.Attribute)]
+    return quiet.is_certain(value) or (quiet.runs_no_own_code(value) and all(map(quiet.is_plain_lookup, before)))
 
 
 def _keeps_meaning(node: ast.expr, context: PythonFileContext, finding: _Finding, records: PlainRecords) -> bool:
@@ -527,27 +550,57 @@ def _builds_resource(value: ast.expr) -> bool:
 
 def _plain_data(context: PythonFileContext, records: PlainRecords, value: ast.expr) -> bool:
     match value:
+        case ast.JoinedStr():
+            return True
         case ast.Await(value=ast.Call() as inner):
-            return (declares_plain_data(context, value) or records.holds(value)) or _plain_data(context, records, inner)
-        case ast.Attribute(value=inner) | ast.Subscript(value=inner):
+            return declares_plain_data(context, value) or records.holds(value) or _plain_data(context, records, inner)
+        case ast.Attribute(value=inner) | ast.Subscript(value=inner) | ast.Starred(value=inner):
             return _plain_data(context, records, inner)
         case ast.BinOp(left=left, right=right):
-            return _plain_data(context, records, left) and _plain_data(context, records, right)
-        case ast.Call(func=ast.Name() as callee) if RuntimeNames(context).builtin(callee):
-            return callee.id in _SCALAR_BUILTINS or (
-                callee.id in _COLLECTIONS | {"max", "min"}
-                and all(_plain_data(context, records, argument) for argument in _call_arguments(value))
-            )
-        case ast.Call(func=ast.Name(id=name) | ast.Attribute(attr=name)):
-            return (
-                name in _DATA_CALLS
-                or (declares_plain_data(context, value) or records.holds(value))
-                or RuntimeNames(context).imported_qualified(value.func) == "os.open"
-            )
+            return _all_plain(context, records, (left, right))
+        case ast.Dict(keys=keys, values=values):
+            return _all_plain(context, records, [item for item in (*keys, *values) if item is not None])
+        case ast.List(elts=elements) | ast.Tuple(elts=elements) | ast.Set(elts=elements):
+            return _all_plain(context, records, elements)
+        case ast.Call():
+            return _returns_plain_data(context, records, value)
         case _:
             return not any(
                 isinstance(node, ast.Call | ast.Await | ast.Yield | ast.YieldFrom) for node in walk_ast(value)
             )
+
+
+def _all_plain(context: PythonFileContext, records: PlainRecords, values: Sequence[ast.expr]) -> bool:
+    return all(_plain_data(context, records, value) for value in values)
+
+
+def _returns_plain_data(context: PythonFileContext, records: PlainRecords, call: ast.Call) -> bool:
+    quiet = QuietValues(context, records)
+    if quiet.is_data_call(call):
+        return True
+    if quiet.is_holder_call(call):
+        return _all_plain(context, records, _call_arguments(call))
+    match call.func:
+        case ast.Name(id=name) as callee if RuntimeNames(context).builtin(callee):
+            return name in _SCALAR_BUILTINS or (
+                name in _COLLECTIONS | _LAZY_VIEWS | {"max", "min"}
+                and _all_plain(context, records, _call_arguments(call))
+            )
+        case ast.Attribute(attr=name, value=ast.Name() as owner) if name in _PATTERN_CALLS and builtin_instance(
+            owner, context
+        ):
+            return True
+        case ast.Attribute(attr="get" | "pop", value=owner) if records.is_data(owner):
+            return _all_plain(context, records, _call_arguments(call))
+        case ast.Name(id=name) | ast.Attribute(attr=name):
+            return (
+                name in _DATA_CALLS
+                or declares_plain_data(context, call)
+                or records.holds(call)
+                or RuntimeNames(context).imported_qualified(call.func) == "os.open"
+            )
+        case _:
+            return False
 
 
 def _constant_global(node: ast.Name, context: PythonFileContext) -> bool:

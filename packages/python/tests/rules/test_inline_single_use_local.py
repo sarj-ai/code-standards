@@ -249,7 +249,7 @@ def test_keeps_directive_on_raise_line() -> None:
     "consumer",
     [
         "publish(items)  # retain the call annotation",
-        "receiver.publish(items)",
+        "receiver.publish(items)  # retain the call annotation",
         "publish(load(), items)",
         "publish(enabled and items)",
         "publish(lambda: items)",

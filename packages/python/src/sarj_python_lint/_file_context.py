@@ -13,7 +13,7 @@ from sarj_python_lint.rules._ast_index import NodeIndex, SharedModule, share_mod
 from sarj_python_lint.rules._binding_inventory import BindingInventory
 from sarj_python_lint.rules._fastapi import FastapiIndex
 from sarj_python_lint.rules._imports import ImportIndex
-from sarj_python_lint.rules._namespace_access import dynamic_file_namespace
+from sarj_python_lint.rules._namespace_access import dynamic_file_namespace, names_can_be_rebound
 from sarj_python_lint.rules._paths import is_generated
 from sarj_python_lint.rules._runtime_bindings import RuntimeBindings
 
@@ -141,6 +141,10 @@ class PythonFileContext:
     @cached_property
     def dynamic_namespace(self) -> bool:
         return dynamic_file_namespace(self.nodes(ast.AST), self.imports, self.parents)
+
+    @cached_property
+    def rebinds_names(self) -> bool:
+        return self.dynamic_namespace and names_can_be_rebound(self.nodes(ast.AST), self.imports, self.parents)
 
     @cached_property
     def fastapi(self) -> FastapiIndex:
