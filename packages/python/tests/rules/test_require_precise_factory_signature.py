@@ -554,6 +554,8 @@ def test_ignores_other_class_fields(subtests: pytest.Subtests) -> None:
         "not-a-dataclass": _FIELD + _STARTUP.replace("@dataclass(frozen=True)\n", ""),
         "other-decorator": _FIELD + "from app import dataclass\n" + _STARTUP,
         "other-callable": _FIELD + "from app import Callable\n" + _STARTUP,
+        "forwards-positional": _FIELD + _STARTUP + "    def run(self, args): return self.dial(*args)\n",
+        "forwards-keywords": _FIELD + _STARTUP + "def run(job, options): return job.dial(**options)\n",
     }
     for name, source in sources.items():
         with subtests.test(name):

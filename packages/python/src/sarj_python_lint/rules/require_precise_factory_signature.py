@@ -55,7 +55,7 @@ class RequirePreciseFactorySignature(ProjectRule):
         limitations=(
             "Private module-level functions with closed, statically resolved direct callers block as errors. Public, async, or escaped callable contracts retain advisory findings so published dynamic APIs are preserved.",
             "A `Callable[..., T]` parameter is also an error when its default is an undecorated first-party module function without type parameters that does not take both `*args` and `**kwargs`: that function already states the contract. An import the project index cannot resolve, or a name an enclosing function or class binds again, is not reported. Defaults that are lambdas, methods, partials, classes or third-party functions are not considered by this check.",
-            "A dataclass field annotated `Callable[..., T]` is also an error: the class names one function for every caller, so its arguments can be declared. A field whose result is `object` or `Any`, an optional field, a registry of callables such as `Mapping[str, Callable[..., T]]`, and classes that are not dataclasses are not considered by this check.",
+            "A dataclass field annotated `Callable[..., T]` is also an error: callers of a named field share one contract, so its arguments can be declared. A field that the same file calls with `*` or `**` unpacking, a field whose result is `object` or `Any`, an optional field, a registry of callables such as `Mapping[str, Callable[..., T]]`, and classes that are not dataclasses are not considered by this check.",
             "Only undecorated module-level functions with proven standard Callable[..., OwnedClass] or functools.partial[OwnedClass] parameters directly called with at least one named keyword are considered. Imported classes require scanned first-party declarations; direct partial construction and calls remain native type-checker ownership. A constructor parameter stored once on a private self field is also considered, as a warning, when every use of that field in the file is a direct fixed-keyword call from a method of the same class.",
             "Tests, test support, generated code, unresolved/string/generic annotations, positional-only calls, unpacking, forwarding, nested captures, rebinding and ambiguous imports are excluded. Import capture checks are conservative across the file, so an unrelated local pattern, exception or walrus binding can prevent a warning.",
             "A fixed call demonstrates signature erasure, not a current runtime defect. Genuine dynamic APIs can use a reasoned suppression. No autofix: the correct contract depends on whether classes or function factories are intended.",
@@ -234,6 +234,7 @@ class RequirePreciseFactorySignature(ProjectRule):
             and context.module_imports.resolved_qualified_name(field.annotation.value) in _CALLABLES
             and (result := _erased_result(field.annotation, context)) is not None
             and terminal_name(result) not in _OPAQUE_RESULTS
+            and not _forwarded(field.target.id, context)
         ]
 
     def _function_findings(
@@ -275,6 +276,18 @@ class RequirePreciseFactorySignature(ProjectRule):
 def _is_dataclass(owner: ast.ClassDef, context: PythonFileContext) -> bool:
     decorators = (item.func if isinstance(item, ast.Call) else item for item in owner.decorator_list)
     return any(context.module_imports.resolved_qualified_name(item) in _DATACLASSES for item in decorators)
+
+
+def _forwarded(field: str, context: PythonFileContext) -> bool:
+    return any(
+        isinstance(call.func, ast.Attribute)
+        and call.func.attr == field
+        and (
+            any(isinstance(argument, ast.Starred) for argument in call.args)
+            or any(keyword.arg is None for keyword in call.keywords)
+        )
+        for call in context.nodes(ast.Call)
+    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

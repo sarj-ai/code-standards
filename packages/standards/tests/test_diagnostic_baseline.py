@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from functools import partial
 import json
 import multiprocessing
 import os
@@ -1508,11 +1509,11 @@ def test_base_speculation_runs_only_for_a_changed_file_selection(
     )
     base_analysis = api._BaseAnalysis  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- start() selects the speculated sources.
     files = [str(git_root / name) for name in selected]
-    base_analysis.start(git_root, analyze, files, staged=False, parallel=True, baselined=True)
+    base_analysis.start(git_root, partial(analyze, root=git_root), files, staged=False, parallel=True, baselined=True)
     assert started == expected
 
 
-def _large_revision_report(paths: list[str], *, revision: dict[Path, bytes]) -> api.AnalysisReport:
+def _large_revision_report(paths: Sequence[str], *, revision: Mapping[Path, bytes]) -> api.AnalysisReport:
     tools = tuple(ToolReport(f"tool-{index}", Completion.COMPLETE) for index in range(_PIPE_OVERFLOW_TOOLS))
     return report_from_tools(next(iter(revision)).parent, tools[: len(paths) * _PIPE_OVERFLOW_TOOLS])
 
@@ -1547,7 +1548,7 @@ def test_a_base_speculation_killed_while_sending_leaves_the_work_to_the_check(se
     assert _killed_while_sending(sent) is None
 
 
-def _score_report(paths: list[str], *, revision: dict[Path, bytes]) -> api.AnalysisReport:
+def _score_report(paths: Sequence[str], *, revision: Mapping[Path, bytes]) -> api.AnalysisReport:
     score = Path("/proc/self/oom_score_adj").read_text(encoding="ascii").strip()
     return report_from_tools(next(iter(revision)).parent, [ToolReport(score, Completion.COMPLETE) for _ in paths])
 

@@ -42337,7 +42337,7 @@
       "optionsSchemaSource": null
     },
     "python:require-precise-factory-signature": {
-      "sourceSha256": "9ddf454a3c94c88db9a79d0fa7bdd21fc9ebad734355548de236851fc4969072",
+      "sourceSha256": "2b97e20be8862390eb68fb45b618a83721520ab99627e338e7ab523471f32a94",
       "examples": [
         {
           "expectedCount": 0,
