@@ -614,7 +614,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-coupled-bool-payload-variables": {
-      "sourceSha256": "95808e02b8151d56f0e50237ed9bd7b91b720fa09fb2920d02ff7971b6db3685",
+      "sourceSha256": "aca409e9885a353bdedf2f8dcf973bdc1f98ddc46f78ab5a1949d66d5cfe59b1",
       "examples": [
         {
           "expectedCount": 1,
@@ -2458,6 +2458,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A seven-day forecast keeps a one-hour retest window"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-secret-value-data-source": {
+      "sourceSha256": "81a53408541ae04ee5d47e362ec695d8515d646f4d0cb78eeeeeb3f431f7afb0",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "data \"google_secret_manager_secret_version\" \"db\" {\n  secret            = \"db-password\"\n  fetch_secret_data = false\n}\n\nephemeral \"google_secret_manager_secret_version\" \"db\" {\n  secret  = data.google_secret_manager_secret_version.db.secret\n  version = data.google_secret_manager_secret_version.db.version\n}\n\nresource \"google_sql_user\" \"api\" {\n  name                = \"api\"\n  instance            = var.instance\n  password_wo         = ephemeral.google_secret_manager_secret_version.db.secret_data\n  password_wo_version = data.google_secret_manager_secret_version.db.version\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "ephemeral-value",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "State holds the version number, not the password"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "data \"google_secret_manager_secret_version\" \"db\" {\n  secret = \"db-password\"\n}\n\nresource \"google_sql_user\" \"api\" {\n  name     = \"api\"\n  instance = var.instance\n  password = data.google_secret_manager_secret_version.db.secret_data\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "stored-value",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The data source saves the password in state"
         }
       ],
       "optionsSchemaSource": null
@@ -47177,7 +47213,7 @@
       "optionsSchemaSource": null
     },
     "text:require-download-checksum": {
-      "sourceSha256": "e1d69fa6cbfa21d5eee0c38df8445f6e9cd2268ab549ad3bb83e6e53c51d5877",
+      "sourceSha256": "e760dd11d79e9d77ffa15891bfa7708990b95cd404590fdef969f5221c4bee62",
       "examples": [
         {
           "expectedCount": 0,
