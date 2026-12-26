@@ -1239,7 +1239,14 @@ def _check_needed_tools(args: _Args, root: Path, scope: _CheckScope) -> int:
     files = args.files if args.files or args.staged or scope.pull_request_scoped else None
     if args.staged:
         files = [path for path in args.files if runner.accepts_hook_path(Path(path), root=root)]
-    missing = needed_tools.missing_tools(root, files, trusted=args.trust_repository_code, typescript=args.typescript)
+    missing = needed_tools.missing_tools(
+        root,
+        files,
+        trusted=args.trust_repository_code,
+        typescript=args.typescript,
+        python_types=args.python_type_check,
+        removes_unused=args.fix,
+    )
     if not missing:
         return 0
     print(needed_tools.missing_tools_text(missing), end="", file=sys.stderr)
@@ -1298,6 +1305,7 @@ def _check_after_fixes(args: _Args, root: Path, scope: _CheckScope, changed: Seq
     from sarj_standards.libs.diagnostics.unfinished import (  # ruff: ignore[import-outside-top-level] -- only a check that fixed files reports what the fixes left.
         has_findings_to_fix,
         unfinished_steps_text,
+        unresolved_imports_text,
     )
     from sarj_standards.libs.linting import after_fixes  # ruff: ignore[import-outside-top-level] -- only a check that fixed files reports what the fixes left.
 
@@ -1326,7 +1334,7 @@ def _check_after_fixes(args: _Args, root: Path, scope: _CheckScope, changed: Seq
         return _emit_fix_review_required(args, root)
     if not report.ok:
         print(to_text(report, max_diagnostics=_TEXT_DIAGNOSTIC_LIMIT).rstrip("\n"))
-        print(unfinished_steps_text(report), end="")
+        print(f"{unresolved_imports_text(report)}{unfinished_steps_text(report)}", end="")
         if has_findings_to_fix(report):
             print("code-standards: the fixes left the findings above. Solve them before you retry.")
         sys.stdout.flush()
@@ -1774,6 +1782,7 @@ def _print_canonical_report(
     from sarj_standards.libs.diagnostics.unfinished import (  # ruff: ignore[import-outside-top-level] -- keep CLI startup cheap
         has_findings_to_fix,
         unfinished_steps_text,
+        unresolved_imports_text,
     )
 
     rendered = (
@@ -1795,7 +1804,7 @@ def _print_canonical_report(
             "Agent: address the findings above. Run `code-standards fix --staged` for safe mechanical fixes, "
             "review the changes, stage the intended edits, and retry the commit."
         )
-    print(unfinished_steps_text(report), end="")
+    print(f"{unresolved_imports_text(report)}{unfinished_steps_text(report)}", end="")
     return exit_code
 
 

@@ -1877,7 +1877,7 @@ def _invoke_python_projects(
     project_mode: bool,
     trust: TrustMode,
 ) -> tuple[ToolReport, ...]:
-    projects = _group_python_projects(files, root)
+    projects = group_python_projects(files, root)
     if len(projects) > _MAX_PYTHON_PROJECTS:
         issue = ExecutionIssue(
             name,
@@ -1887,7 +1887,7 @@ def _invoke_python_projects(
         return (ToolReport(name, Completion.FAILED, issues=(issue,), analyzer_id=AnalyzerId(name)),)
     reports: list[ToolReport] = []
     for project, scoped_files in projects:
-        argv = _basedpyright_argv(project, scoped_files, project_mode=project_mode)
+        argv = basedpyright_argv(project, scoped_files, project_mode=project_mode)
         project_id = InvocationId(project.relative_to(root).as_posix()) or None
         if (issue := _project_executable_trust_issue(name, argv, trust=trust, runner=runner)) is not None:
             reports.append(
@@ -1943,7 +1943,7 @@ def _bound_python_project_report(report: ToolReport, files: Sequence[str], *, ro
     )
 
 
-def _basedpyright_argv(project: Path, files: Sequence[str], *, project_mode: bool) -> tuple[str, ...]:
+def basedpyright_argv(project: Path, files: Sequence[str], *, project_mode: bool) -> tuple[str, ...]:
     arguments = (_project_analyzer(project, "basedpyright"), "--outputjson")
     if project_mode:
         return arguments
@@ -2398,7 +2398,7 @@ def _project_executable_trust_issue(
     return None
 
 
-def _group_python_projects(files: Sequence[str], root: Path) -> tuple[tuple[Path, tuple[str, ...]], ...]:
+def group_python_projects(files: Sequence[str], root: Path) -> tuple[tuple[Path, tuple[str, ...]], ...]:
     fallback = _adopted_python_project(root)
     nearest = cache(
         partial(_nearest_analyzer_project, root=root, fallback=fallback, has_tool=cache(_pyproject_has_tool))
