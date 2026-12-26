@@ -511,6 +511,14 @@
       "outcome": "Promote the default to ERROR under the explicitly requested strict policy. Curated resources with absent or literal-disabled guards block. Dynamic guards and nonliteral/provider-policy alternatives remain WARNING. Preserve reasoned exact exceptions; no autofix."
     },
     {
+      "task": "rule-audit/iac/require-explicit-service-account-token-mount",
+      "family": "iac",
+      "ruleId": "require-explicit-service-account-token-mount",
+      "state": "pending",
+      "evidence": "Run on every Terraform file of three consumer heads (789 files): SARJ288 reports 21 resources (16, 5 and 0), with 0 false positives. Every reported ServiceAccount (11) and typed workload (6) omits automount_service_account_token, which causes hashicorp/kubernetes (schema Default: true in resource_kubernetes_service_account_v1.go and schema_pod_spec.go) to write automountServiceAccountToken: true to the cluster, including a StatefulSet that silently overrode its own ServiceAccount's false setting. Every reported kubernetes_manifest workload (4) omits automountServiceAccountToken on its pod spec. All resources that already set false or true explicitly are accepted. Labeled near misses: false, true, variable and local values, data sources, non-Kubernetes API groups, dynamic manifests (yamldecode, merge with variables, empty or cyclic merge), missing inner pod spec, other kinds, and malformed source (accepted); omitted, null, parenthesized null, commented, and wrong-location attributes across HCL and Terraform JSON (reported).",
+      "outcome": "Introduce at WARNING without autofix: only the owner knows whether a workload calls the Kubernetes API (true) or should opt out (false), and changing a workload pod spec rolls or replaces pods depending on kind. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/iac/require-helm-chart-version",
       "family": "iac",
       "ruleId": "require-helm-chart-version",
