@@ -9131,7 +9131,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-independent-await-in-loop": {
-      "sourceSha256": "ab6d686c457703fd174a82dd6ca37efdc27929893d11343e82ec0f87354586ac",
+      "sourceSha256": "c615df2da2485442418deae1e14dd9350a8def3932b3197d00223ea998c4a922",
       "examples": [
         {
           "expectedCount": 0,

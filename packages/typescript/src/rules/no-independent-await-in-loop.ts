@@ -1,7 +1,7 @@
 /** @fileoverview no-independent-await-in-loop — report loops that wait for each item although no turn needs an earlier one. */
 
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
-import { parentOf, unwrapExpression } from "../utils/ast.js";
+import { forEachAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isFunction, isLoop, type Loop, type LoopFlow, runsEveryTurn, traceLoop, writtenPlaces } from "../utils/loop-flow.js";
 import { isGeneratedFile, isStoryFile } from "../utils/paths.js";
@@ -17,9 +17,10 @@ const CHUNK_LIST = /(?:batches|chunks)$/iu;
 const CHUNKING_CALL = /chunk|^batched?$|Batches$/iu;
 const STEP_METHOD = /^(?:apply|down|execute|migrate|run|up)$/u;
 const TRANSACTION_NAME = /^#?(?:transaction|trx|tx)$/u;
-const TRANSACTION_TYPE = /\b(?:ClientBase|PoolClient|\w*Transaction)\b(?!\[)/u;
+const TRANSACTION_TYPE = /\b(?:ClientBase|PoolClient|Queryable\w*|TransactionClient|\w*Transaction)\b(?!\[)/u;
 const ORDERED_WRITE = /^write(?:ln|SSE)?$/u;
 const ITERATOR_TYPE = /\b(?:\w*Iterator|Generator)\b/u;
+const REVERSAL = /^(?:toReversed|reverse)$/u;
 const ITERATOR_METHODS: ReadonlySet<string> = new Set(["entries", "keys", "values"]);
 
 type Awaiting = ESTree.AwaitExpression | ESTree.ForOfStatement;
@@ -63,7 +64,7 @@ export default defineRule({
           const found = independentAwait(loop, awaits.filter((node) => !reported.has(node)), context.sourceCode);
           if (found === undefined) continue;
           for (const node of awaits) reported.add(node);
-          context.report({ node: found.type === "AwaitExpression" ? found : found.right, messageId: "independent" });
+          context.report({ node: reportedNode(found, loop), messageId: "independent" });
         }
       },
     };
@@ -81,6 +82,12 @@ function loopsAround(node: Awaiting): readonly Loop[] {
   return loops;
 }
 
+/** The `await` that waits, or the head of the loop when the `await` is part of an inner loop that needs its own turns. */
+function reportedNode(found: Awaiting, loop: Loop): Node {
+  if (loopsAround(found)[0] !== loop) return loop.type === "ForOfStatement" || loop.type === "ForInStatement" ? loop.right : loop.test ?? loop;
+  return found.type === "AwaitExpression" ? found : found.right;
+}
+
 function independentAwait(loop: Loop, awaits: readonly Awaiting[], source: SourceCode): Awaiting | undefined {
   const walk = walkOf(loop, source);
   if (walk === null || isSharedByWorkers(walk, loop, source)) return undefined;
@@ -90,14 +97,15 @@ function independentAwait(loop: Loop, awaits: readonly Awaiting[], source: Sourc
   const repeated = awaits.filter((node) => !flow.runsOnce(node));
   if (repeated.some((node) => flow.needsEarlierTurn(node) || usesTransaction(operandOf(node), loop, source) ||
     pacesEveryLoop(node, flow) || loopsAround(node)[0] === loop && setsThePace(node, flow, source))) return undefined;
-  return repeated.find((node) => flow.readsTurn(operandOf(node)));
+  return repeated.find((node) => flow.readsTurn(operandOf(node)) && !isWorkOfItem(node, walk, source) &&
+    (node.type === "ForOfStatement" || startsWork(operandOf(node), loop, source)));
 }
 
 /** How the loop walks a list, or null when it waits, polls or takes the list in chunks. */
 function walkOf(loop: Loop, source: SourceCode): Walk | null {
   if (loop.type === "ForOfStatement" || loop.type === "ForInStatement") {
     if (CHUNK.test(source.getText(loop.left)) || CHUNK_LIST.test(source.getText(loop.right)) ||
-      loop.right.type === "CallExpression" && CHUNKING_CALL.test(calleeName(loop.right) ?? "")) return null;
+      loop.right.type === "CallExpression" && CHUNKING_CALL.test(calleeName(loop.right) ?? "") || isReversed(loop.right, source)) return null;
     return { heads: writtenPlaces(loop.left, source), source: variableOf(loop.right, source), takesFrom: "list" };
   }
   for (const test of testsOf(loop)) {
@@ -107,6 +115,14 @@ function walkOf(loop: Loop, source: SourceCode): Walk | null {
     if (counter !== null) return { heads: new Set([counter]), source: counter, takesFrom: "counter" };
   }
   return null;
+}
+
+/** A list walked backwards undoes earlier steps, newest first. */
+function isReversed(list: Node, source: SourceCode): boolean {
+  const value = unwrapExpression(list);
+  if (value.type === "CallExpression") return REVERSAL.test(calleeName(value) ?? "");
+  const definition = variableOf(value, source)?.defs[0]?.node;
+  return definition?.type === "VariableDeclarator" && definition.init?.type === "CallExpression" && isReversed(definition.init, source);
 }
 
 /** The parts of the loop's own test that must all hold. */
@@ -159,7 +175,7 @@ function isSharedByWorkers({ source: variable, takesFrom }: Walk, loop: Loop, so
 
 /** Whether the `await` holds the loop back on purpose, runs a step of an ordered list, or already runs several calls together. */
 function setsThePace(node: Awaiting, flow: LoopFlow, source: SourceCode): boolean {
-  const operand = unwrapExpression(operandOf(node));
+  const operand = operandOf(node);
   if (parentOf(node)?.type === "ExpressionStatement" && !flow.readsTurn(operand)) return true;
   if (operand.type === "NewExpression") return operand.arguments.some((argument) => isFunction(argument) && /\bsetTimeout\b/u.test(source.getText(argument)));
   if (operand.type !== "CallExpression") return false;
@@ -173,13 +189,35 @@ function setsThePace(node: Awaiting, flow: LoopFlow, source: SourceCode): boolea
 
 /** An ordered write or a gate such as `limiter.take()` on an object that all turns share holds back the outer loops too. */
 function pacesEveryLoop(node: Awaiting, flow: LoopFlow): boolean {
-  const operand = unwrapExpression(operandOf(node));
+  const operand = operandOf(node);
   if (operand.type !== "CallExpression") return false;
   const name = calleeName(operand) ?? "";
   const [target] = operand.arguments;
   if (name === "appendFile") return target !== undefined && !flow.readsTurn(target);
   return operand.callee.type === "MemberExpression" && !flow.readsTurn(operand.callee.object) &&
     (ORDERED_WRITE.test(name) || parentOf(node)?.type === "ExpressionStatement" && !flow.readsTurn(operand));
+}
+
+/** `await task.warmup()`: the item does its own work and is given nothing, as a step of a sequence is. */
+function isWorkOfItem(node: Awaiting, { heads }: Walk, source: SourceCode): boolean {
+  const call = operandOf(node);
+  if (call.type !== "CallExpression" || call.arguments.length > 0) return false;
+  const callee = unwrapExpression(call.callee);
+  const item = callee.type === "MemberExpression" ? variableOf(callee.object, source) : null;
+  return item !== null && heads.has(item);
+}
+
+/** Whether the turn starts what it waits for. A promise that comes with the item already runs. */
+function startsWork(value: Node, loop: Loop, source: SourceCode, seen = new Set<TsVariable>()): boolean {
+  const node = unwrapExpression(value);
+  if (node.type === "MemberExpression") return startsWork(node.object, loop, source, seen);
+  if (node.type !== "Identifier") return node.type !== "ThisExpression";
+  const variable = variableOf(node, source);
+  if (variable === null || seen.has(variable)) return false;
+  seen.add(variable);
+  return variable.references.some(({ identifier, writeExpr }) => writeExpr != null &&
+    identifier.range[0] >= loop.body.range[0] && identifier.range[1] <= loop.body.range[1] &&
+    startsWork(writeExpr, loop, source, seen));
 }
 
 /** `await step()` and `await step.run()`: the items are the steps of a sequence. */
@@ -196,25 +234,29 @@ function usesTransaction(operand: Node, loop: Loop, source: SourceCode): boolean
   if (call.type !== "CallExpression") return false;
   const callee = unwrapExpression(call.callee);
   const receiver = callee.type === "MemberExpression" ? callee.object : null;
+  if (callee.type === "MemberExpression" && receiver?.type === "ThisExpression" && methodUsesTransaction(callee.property, source)) return true;
   const options = call.arguments.flatMap<Node>((argument) => argument.type === "ObjectExpression"
     ? argument.properties.map((property) => property.type === "Property" ? property.value : property.argument) : [argument]);
   return [receiver, ...options].some((node) => node !== null && isTransaction(node, loop, source)) ||
     receiver !== null && usesTransaction(receiver, loop, source);
 }
 
-function isTransaction(node: Node, loop: Loop, source: SourceCode): boolean {
+function isTransaction(node: Node, loop: Loop, source: SourceCode, seen = new Set<TsVariable>()): boolean {
   const value = unwrapExpression(node);
   if (value.type === "MemberExpression") {
     const { object, property } = value;
     if (property.type !== "Identifier" && property.type !== "PrivateIdentifier") return false;
-    return TRANSACTION_NAME.test(property.name) || isTransaction(object, loop, source) ||
+    return TRANSACTION_NAME.test(property.name) || isTransaction(object, loop, source, seen) ||
       object.type === "ThisExpression" && TRANSACTION_TYPE.test(fieldTypeOf(property, source));
   }
   const variable = variableOf(value, source);
   const definition = variable?.defs[0];
-  if (variable === null || definition === undefined || definition.name.range[0] >= loop.range[0] && definition.name.range[1] <= loop.range[1]) return false;
+  if (variable === null || definition === undefined || seen.has(variable) || definition.name.range[0] >= loop.range[0] && definition.name.range[1] <= loop.range[1]) return false;
+  seen.add(variable);
   if (TRANSACTION_NAME.test(variable.name) || TRANSACTION_TYPE.test(typeOfVariable(definition.name, source)) ||
-    variable.references.some(({ identifier }) => identifier.range[0] < loop.range[0] && beginsTransaction(identifier))) return true;
+    variable.references.some(({ identifier }) => identifier.range[0] < loop.range[0] && beginsTransaction(identifier)) ||
+    definition.node.type === "VariableDeclarator" && definition.node.init?.type === "NewExpression" &&
+      definition.node.init.arguments.some((argument) => isTransaction(argument, loop, source, seen))) return true;
   const callback = definition.type === "Parameter" ? parentOf(definition.node) : null;
   return callback?.type === "CallExpression" && opensTransaction(callback);
 }
@@ -233,11 +275,24 @@ function beginsTransaction(receiver: Node): boolean {
     (calleeName(call) === "startTransaction" || /^\s*(?:begin|start transaction)\b/iu.test(staticString(call.arguments[0]) ?? ""));
 }
 
+/** Whether `this.save()` calls a method of this class that uses a field with the transaction. */
+function methodUsesTransaction(name: Node, source: SourceCode): boolean {
+  const method = classBodyOf(name)?.body.find((member) => member.type === "MethodDefinition" && source.getText(member.key) === source.getText(name));
+  const uses = (node: Node): boolean => node.type === "MemberExpression" && node.object.type === "ThisExpression" &&
+    (node.property.type === "Identifier" || node.property.type === "PrivateIdentifier") && TRANSACTION_TYPE.test(fieldTypeOf(node.property, source)) ||
+    forEachAstChild(node, source.visitorKeys, uses);
+  return method !== undefined && uses(method);
+}
+
+function classBodyOf(node: Node): ESTree.ClassBody | null {
+  let owner: Node | null = node;
+  while (owner !== null && owner.type !== "ClassBody") owner = parentOf(owner);
+  return owner;
+}
+
 /** The written type of a field, declared in the class body or as a constructor parameter. */
 function fieldTypeOf(field: ESTree.IdentifierName | ESTree.PrivateIdentifier, source: SourceCode): string {
-  let owner: Node | null = field;
-  while (owner !== null && owner.type !== "ClassBody") owner = parentOf(owner);
-  for (const member of owner?.body ?? []) {
+  for (const member of classBodyOf(field)?.body ?? []) {
     if (member.type === "PropertyDefinition" && "name" in member.key && member.key.name === field.name) {
       return typeTextOf(member, source);
     }
@@ -277,7 +332,8 @@ function calleeName(call: ESTree.CallExpression): string | null {
 }
 
 function operandOf(node: Awaiting): Node {
-  return node.type === "AwaitExpression" ? node.argument : node.right;
+  const operand = unwrapExpression(node.type === "AwaitExpression" ? node.argument : node.right);
+  return operand.type === "ChainExpression" ? operand.expression : operand;
 }
 
 function variableOf(node: Node, source: SourceCode): TsVariable | null {
