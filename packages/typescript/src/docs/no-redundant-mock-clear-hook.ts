@@ -12,10 +12,10 @@ export const NO_REDUNDANT_MOCK_CLEAR_HOOK_DOCUMENTATION = {
   category: "testing",
   autofix: "safe",
   limitations: [
-    "Reported only for Vitest 5 or newer, as the closest package.json that names `vitest` says, or the installed version when that file gives no plain range. A project that sets `clearMocks: false` must turn the rule off.",
+    "Reported only for Vitest 5 or newer, as the closest package.json that names `vitest` says, or the installed version when that file gives no plain range. A project is skipped when a file of its configuration mentions `clearMocks` other than as `true`, except in a comment on a line of its own. Read are the `vite` and `vitest` files in the test's folder and above it, the file that a `vitest --config` script in a `package.json` there names, and the files that these name by a relative path. A setting from a shared package, an import alias, a project given as a glob or folder, a path built from parts, a path without `./` or a file extension, a path relative to `--root`, or a path in a configuration file outside the project's root folder is not seen: turn the rule off there.",
     "In `beforeEach`, a clear is reported only if nothing in front of it, in that hook or in an earlier one of the same file, could have called a mock. Hooks in setup files or registered by an imported helper are not seen.",
     "In `afterEach`, a clear is reported only if the teardown of the file reads no mock calls and calls nothing but Vitest, imported packages and globals. `beforeAll` hooks must keep to the same, and no setup hook may return a teardown.",
-    "A file with `aroundEach`, `aroundAll`, `onTestFinished`, `onTestFailed` or an extended test, or with a `test`, `it` or `pageTest` from another module than `vitest`, is not inspected.",
+    "A file whose `vi.setConfig` sets or may set `clearMocks`, or with `aroundEach`, `aroundAll`, `onTestFinished`, `onTestFailed` or an extended test, or with a `test`, `it` or `pageTest` from another module than `vitest`, is not inspected.",
     "A `mockClear` receiver must come from `vi.fn`, `vi.spyOn` or `vi.hoisted` in the file, or from a module that the file mocks with `vi.mock`. Mocks of other libraries are not cleared by Vitest.",
     "The fix is withheld next to comments, for a hook with a timeout or without braces around it, where lines without semicolons would join, and where the Vitest import cannot be shortened.",
     "Only calls that stand directly in the hook's body are inspected, not those in a branch or a helper.",
