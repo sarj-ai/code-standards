@@ -634,9 +634,9 @@
       "task": "rule-audit/iac/require-pubsub-subscription-expiration-policy",
       "family": "iac",
       "ruleId": "require-pubsub-subscription-expiration-policy",
-      "state": "pending",
+      "state": "complete",
       "evidence": "An earlier subscription omitted expiration_policy despite prevent_destroy. SARJ287 finds it. After remediation all 17 declarations in 904 Terraform files across ten repositories declare a policy. In 99 parseable public files the rule found 111 omissions. All 30 randomly sampled findings were true omissions. One further file failed parsing and was excluded. Tests cover static and dynamic policies, Terraform JSON, override files and scoped suppression.",
-      "outcome": "Release a warning first. Choosing between automatic expiry and indefinite retention requires the subscription owner's judgment. No autofix."
+      "outcome": "Promote the warning released in sarj-iac-lint 0.169.0 to an error. All 17 current declarations explicitly choose a policy. Leave the choice of lifetime to the subscription owner. No autofix or baseline."
     },
     {
       "task": "rule-audit/iac/require-uptime-check-create-first",

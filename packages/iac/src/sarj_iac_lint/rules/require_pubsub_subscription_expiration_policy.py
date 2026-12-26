@@ -29,7 +29,7 @@ class RequirePubsubSubscriptionExpirationPolicy(Rule):
     id = "require-pubsub-subscription-expiration-policy"
     code = "SARJ287"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Set an explicit expiration_policy on every Google Pub/Sub subscription.",
         rationale=(
             "Pub/Sub can delete a new subscription after 31 days of inactivity when no expiration policy is set. "
@@ -110,7 +110,7 @@ class RequirePubsubSubscriptionExpirationPolicy(Rule):
                     'subscription after 31 days of inactivity. Set expiration_policy { ttl = "" } to keep it or '
                     "specify an explicit inactivity duration."
                 ),
-                severity=DefaultLevel.WARNING,
+                severity=DefaultLevel.ERROR,
             )
             for block in top
             if block.type == "resource" and len(block.labels) == _ADDRESS_PARTS and block.labels[0] == _SUBSCRIPTION
