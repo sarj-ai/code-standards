@@ -186,6 +186,8 @@ def _monorepo(root: Path, log: Path) -> Path:
     (plugin / "dist").unlink()
     plugin.rmdir()
     plugin.symlink_to(TYPESCRIPT, target_is_directory=True)
+    (root / "web/node_modules/.pnpm").mkdir(exist_ok=True)
+    (root / "web/node_modules/.pnpm/lock.yaml").write_text("lockfileVersion: '9.0'\n", encoding="utf-8")
     (root / "service").mkdir()
     (root / "service/app.py").write_text("value = 1\n", encoding="utf-8")
     return root

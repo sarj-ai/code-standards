@@ -41,6 +41,7 @@ _UNREAD_FOLDERS: Final = frozenset(
     {".git", ".hg", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".uv-cache", ".venv", "__pycache__"}
 )
 _UNREAD_SUFFIXES: Final = frozenset({".md", ".py", ".pyc", ".pyi", ".sh", ".sql", ".tf", ".tfvars"})
+_WRITTEN_BY_EVERY_INSTALL: Final = frozenset({".bin", ".pnpm"})
 _PACKAGE_MANAGER_STATE: Final = frozenset(
     {".cache", ".modules.yaml", ".pnpm-workspace-state-v1.json", ".tmp", ".vite", ".vite-temp", ".vitest-cache"}
 )
@@ -202,7 +203,7 @@ class _Files:
 
 
 def _package_file(path: Path) -> str:
-    return _content(path) if path.parent.name == ".bin" else _status(path)
+    return _content(path) if path.parent.name in _WRITTEN_BY_EVERY_INSTALL else _status(path)
 
 
 def _content(path: Path) -> str:
