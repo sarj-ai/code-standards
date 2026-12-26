@@ -1381,7 +1381,7 @@ _COMMENTED_STEPDOWN = (
     ("old", "new"),
     [
         pytest.param(
-            '    return "pending"', '    # The empty status has a wire value.\n    return "pending"', id="moved-comment"
+            '    return "pending"', '    # See the caller below.\n    return "pending"', id="positional-comment"
         ),
         pytest.param("def render():", "# Public entry point.\ndef render():", id="module-boundary"),
         pytest.param("def render():", "def render():  # Public entry point.", id="header-comment"),

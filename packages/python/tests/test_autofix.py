@@ -687,8 +687,8 @@ def test_stepdown_preserves_postponed_signatures_and_converges(prefix: str, endi
 def test_stepdown_postponed_annotation_extension_retains_review_boundaries(subtests: pytest.Subtests) -> None:
     for case, source in [
         (
-            "without-future",
-            "def _helper(value: str) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
+            "conditional-annotation",
+            "def _helper(value: str if ready else bytes) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n",
         ),
         (
             "positional-computed-default",
@@ -748,7 +748,7 @@ def test_stepdown_postponed_annotation_extension_retains_review_boundaries(subte
         ),
         (
             "future-text-only",
-            '"""from __future__ import annotations"""\ndef _helper(value: str) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n',
+            '"""from __future__ import annotations"""\ndef _helper(value: str if ready else bytes) -> bool:\n    return bool(value)\n\ndef caller(value: str) -> bool:\n    return _helper(value)\n',
         ),
     ]:
         with subtests.test(case):
@@ -997,12 +997,12 @@ def test_stepdown_template_syntax_proves_deferred_annotation_evaluation(
             id="template-proof-keeps-computed-default-barrier",
         ),
         pytest.param(
-            "def template():\n    return 't\"value\"'\n\ndef _helper(value: str) -> str:\n    return value\n\n"
+            "def template():\n    return 't\"value\"'\n\ndef _helper(value: str if ready else bytes) -> str:\n    return value\n\n"
             "def caller(value: str) -> str:\n    return _helper(value)\n",
             id="template-text-does-not-prove-language-semantics",
         ),
         pytest.param(
-            'def template():\n    return f"value"\n\ndef _helper(value: str) -> str:\n    return value\n\n'
+            'def template():\n    return f"value"\n\ndef _helper(value: str if ready else bytes) -> str:\n    return value\n\n'
             "def caller(value: str) -> str:\n    return _helper(value)\n",
             id="fstring-does-not-prove-deferred-annotations",
         ),
