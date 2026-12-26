@@ -1,4 +1,6 @@
 from contextlib import contextmanager, suppress
+from contextvars import ContextVar
+from dataclasses import dataclass
 import json
 from pathlib import Path
 import re
@@ -26,9 +28,51 @@ _GENERATED: Final = re.compile(
 _GIT_TIMEOUT_SECONDS: Final = 5
 
 
+@dataclass(slots=True)
+class WatchedFolder:
+    path: Path
+    status: str
+    changed_by_others: bool = False
+
+    def compare(self) -> None:
+        self.changed_by_others = self.changed_by_others or file_status(self.path) != self.status
+
+
+_WATCHED: Final[ContextVar[WatchedFolder | None]] = ContextVar("watched_folder", default=None)
+
+
+@contextmanager
+def watched_folder(path: Path) -> Generator[WatchedFolder]:
+    folder = WatchedFolder(path.resolve(), file_status(path))
+    with _WATCHED.set(folder):
+        yield folder
+
+
+@contextmanager
+def _own_edit(directory: Path) -> Generator[None]:
+    folder = _WATCHED.get()
+    if folder is None or folder.path != directory.resolve():
+        yield
+        return
+    folder.compare()
+    try:
+        yield
+    finally:
+        folder.status = file_status(folder.path)
+
+
+def file_status(path: Path) -> str:
+    status = path.stat()
+    return f"{status.st_size}:{status.st_mtime_ns}:{status.st_ctime_ns}:{status.st_ino}"
+
+
 @contextmanager
 def generated_config(directory: Path, payload: Mapping[str, object], *, discover_ignored: bool) -> Generator[Path]:
-    with tempfile.NamedTemporaryFile("w", encoding="utf-8", prefix=_PREFIX, suffix=_SUFFIX, dir=directory) as overlay:
+    with _own_edit(directory):
+        overlay = tempfile.NamedTemporaryFile(  # ruff: ignore[open-file-without-context-manager] -- closing it is an edit of the folder too.
+            "w", encoding="utf-8", prefix=_PREFIX, suffix=_SUFFIX, dir=directory
+        )
+    try:
         _hold(overlay)
         export = "{ ...config, ignorePatterns: [] }" if discover_ignored else "config"
         overlay.write(
@@ -38,6 +82,9 @@ def generated_config(directory: Path, payload: Mapping[str, object], *, discover
         )
         overlay.flush()
         yield Path(overlay.name)
+    finally:
+        with _own_edit(directory):
+            overlay.close()
 
 
 def is_generated_config(path: Path) -> bool:
