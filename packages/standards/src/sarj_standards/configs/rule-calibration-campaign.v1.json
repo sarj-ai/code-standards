@@ -5398,14 +5398,6 @@
       "outcome": "Promoted from warning to error, without autofix: every finding was a true early exit, no false positive was found, tests that fail only the first load cannot see the fault, and a warning does not fail a check. The consumer fixed its sites, so a later scan has 0 findings in five consumer repositories and this repository. What a failed refresh should show belongs to the feature. Parameters with a hand-written type, negated conditions and a `switch` on `status` remain known false negatives."
     },
     {
-      "task": "rule-audit/typescript/no-query-write-over-running-fetch",
-      "family": "typescript",
-      "ruleId": "no-query-write-over-running-fetch",
-      "state": "pending",
-      "evidence": "TanStack Query 5: `setQueryData` leaves a running fetch alone, and the fetch then writes its own, older answer. The documentation cancels running fetches before an optimistic write for this reason; a test shows the same for a write after a successful save. One consumer web app has 10 findings in 8 files, all writes of a save's answer or a fresh read to a query that also refetches on focus, on mount or on an interval. Writes to client state (`skipToken`, `staleTime: Infinity`, `enabled: false`), writes after a cancel and a check for a running fetch are not reported; one fetched query in a file with `staleTime: Infinity` is missed. Four other consumer repositories and this repository have 0 findings.",
-      "outcome": "Introduce at WARNING without autofix, as every new rule does: the updater, the key and the wanted refetch belong to the feature. Promotion to error follows once the consumer has fixed its sites. The rule does not compare the cancelled key with the written one."
-    },
-    {
       "task": "rule-audit/typescript/no-raw-env",
       "family": "typescript",
       "ruleId": "no-raw-env",

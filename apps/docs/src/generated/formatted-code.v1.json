@@ -10886,7 +10886,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-query-error-before-data": {
-      "sourceSha256": "d0159d1989793cb7864d8d41593194ec95a100c470568af0c3774f75bbc6f0b6",
+      "sourceSha256": "1950ebde0af9961698b072d513dbfa6231c77fcb30010c7085d50b844c6ae7b8",
       "examples": [
         {
           "expectedCount": 0,
@@ -10947,42 +10947,6 @@
           "outcome": "reject",
           "scenarioId": "conditional",
           "title": "A conditional swaps the loaded notes for the error"
-        }
-      ],
-      "optionsSchemaSource": null
-    },
-    "oxlint:no-query-write-over-running-fetch": {
-      "sourceSha256": "37cc468bf966529fdc34798930b50c49de5732571b0c12095dc10f25d944cd43",
-      "examples": [
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "use-save-name.ts",
-              "source": "import { useQueryClient } from \"@tanstack/react-query\";\n\nexport function useSaveName(save: (name: string) => Promise<string>) {\n  const client = useQueryClient();\n  return async (name: string) => {\n    const saved = await save(name);\n    await client.cancelQueries({ queryKey: [\"name\"] });\n    client.setQueryData([\"name\"], saved);\n  };\n}\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "use-save-name.ts",
-          "id": "accepts-cancel-before-write",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "The running read is cancelled before the saved value is written"
-        },
-        {
-          "expectedCount": 1,
-          "files": [
-            {
-              "path": "use-save-name.ts",
-              "source": "import { useQueryClient } from \"@tanstack/react-query\";\n\nexport function useSaveName(save: (name: string) => Promise<string>) {\n  const client = useQueryClient();\n  return async (name: string) => {\n    client.setQueryData([\"name\"], await save(name));\n  };\n}\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "use-save-name.ts",
-          "id": "rejects-write-over-running-fetch",
-          "outcome": "reject",
-          "scenarioId": "primary",
-          "title": "A read that started before the save can put the old name back"
         }
       ],
       "optionsSchemaSource": null

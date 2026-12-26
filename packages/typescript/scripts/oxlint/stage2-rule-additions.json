@@ -1039,9 +1039,6 @@
     "@sarj/no-query-error-before-data": {
       "level": "error"
     },
-    "@sarj/no-query-write-over-running-fetch": {
-      "level": "warn"
-    },
     "@sarj/no-static-heavy-client-import": {
       "level": "error"
     },
