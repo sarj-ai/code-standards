@@ -411,11 +411,10 @@ def fix_baselined(
     ledger = root / adopted.diagnostic_baseline
     transaction.validate_targets(root, (ledger,))
     original_ledger = ledger.read_bytes()
-    scope = _baselined_scope(
-        Policy.from_manifest(root, adopted), paths, ledger=ledger, selector=selector, source=source
-    )
+    repository_policy = Policy.from_manifest(root, adopted)
+    scope = _baselined_scope(repository_policy, paths, ledger=ledger, selector=selector, source=source)
     held = (
-        _held_lines(root, ledger, scope, analyze(scope.compared, scope.rules), source=source)
+        _held_lines(root, ledger, scope, analyze(scope.compared, scope.rules), source=source, policy=repository_policy)
         if scope.moves_blocks or (scope.candidates and source == _PYTHON_SOURCE)
         else None
     )
@@ -442,7 +441,7 @@ def fix_baselined(
         raise ValueError(msg)
 
     report = analyze(compared, scope.rules)
-    before = _finding_counts(root, compared, report, selector=selector, source=source)
+    before = _finding_counts(root, compared, report, selector=selector, source=source, policy=repository_policy)
 
     def prune(applied: _FixPlan) -> int:
         with _applied_plan(root, applied, extra=(ledger,)) as mutation:
@@ -450,7 +449,12 @@ def fix_baselined(
                 msg = f"diagnostic baseline changed while planning: {ledger}"
                 raise OSError(msg)
             after = _finding_counts(
-                root, compared, analyze(compared, scope.rules), selector=selector, source=source
+                root,
+                compared,
+                analyze(compared, scope.rules),
+                selector=selector,
+                source=source,
+                policy=repository_policy,
             ) - _resolved_defaults(root, report, applied.changes)
             for change in plan.changes:
                 transaction.assert_expected(
@@ -629,7 +633,7 @@ def _uncommitted(root: Path, paths: Sequence[str]) -> tuple[str, ...]:
 
 
 def _held_lines(
-    root: Path, ledger: Path, scope: _BaselinedScope, report: AnalysisReport, *, source: str
+    root: Path, ledger: Path, scope: _BaselinedScope, report: AnalysisReport, *, source: str, policy: Policy
 ) -> dict[Path, Collection[int]]:
     from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- only baselined fixes read accepted rows.
 
@@ -644,7 +648,7 @@ def _held_lines(
         if (
             path not in held
             or (diagnostic.source == source and diagnostic.rule_id == scope.rule)
-            or (not scope.moves_blocks and diagnostic.severity is not Severity.ERROR)
+            or (not scope.moves_blocks and not _blocks_commit(diagnostic, policy))
         ):
             continue
         region, position = diagnostic.location.region, diagnostic.location.position
@@ -657,8 +661,12 @@ def _held_lines(
     return {path: range(1, sys.maxsize) if path in whole else lines for path, lines in held.items()}
 
 
+def _blocks_commit(diagnostic: Diagnostic, policy: Policy) -> bool:
+    return diagnostic.severity is Severity.ERROR and policy.allows_rule(diagnostic)
+
+
 def _finding_counts(
-    root: Path, paths: Sequence[str], report: AnalysisReport, *, selector: str, source: str
+    root: Path, paths: Sequence[str], report: AnalysisReport, *, selector: str, source: str, policy: Policy
 ) -> Counter[_Finding]:
     from sarj_standards.libs.diagnostics import baseline  # ruff: ignore[import-outside-top-level] -- only baselined fixes compare findings.
 
@@ -677,11 +685,23 @@ def _finding_counts(
         )
         for diagnostic in report.iter_diagnostics()
         if diagnostic.source == source
-        and (source != _PYTHON_SOURCE or diagnostic.rule_id == rule or diagnostic.severity is Severity.ERROR)
+        and (
+            source != _PYTHON_SOURCE
+            or diagnostic.rule_id == rule
+            or (_blocks_commit(diagnostic, policy) and not _compares_modules(diagnostic))
+        )
         and diagnostic.location.path in selected
         and diagnostic.fingerprint is not None
         and baseline.is_baselineable(diagnostic)
     )
+
+
+def _compares_modules(diagnostic: Diagnostic) -> bool:
+    from sarj_python_lint.rule_base import ProjectRule  # ruff: ignore[import-outside-top-level] -- only baselined Python fixes tell the file that caused a finding from the one that holds it.
+    from sarj_python_lint.rules import REGISTRY  # ruff: ignore[import-outside-top-level] -- only baselined Python fixes look up other rules.
+
+    rule = REGISTRY.get(diagnostic.rule_id or "")
+    return rule is not None and issubclass(rule, ProjectRule)
 
 
 def _resolved_defaults(root: Path, report: AnalysisReport, changes: Sequence[_Change]) -> Counter[_Finding]:

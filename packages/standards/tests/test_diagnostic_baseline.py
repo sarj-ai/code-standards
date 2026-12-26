@@ -21,6 +21,7 @@ from sarj_standards.cli.main import main as cli_main
 from sarj_standards.libs.adoption.manifest import (
     ALL_CAPABILITIES,
     MANIFEST_NAME,
+    ExclusionOverride,
     Manifest,
     as_table,
     load as load_manifest,
@@ -324,15 +325,37 @@ def test_baseline_fix_leaves_only_the_file_whose_fix_creates_an_unaccepted_findi
     assert baseline.load(git_root / "diagnostic-baseline.json") == kept
 
 
+_WALRUS_BEFORE_GUARD = (
+    "async def show(store, value):\n"
+    "    if value is None:\n"
+    "        return None\n"
+    "    row = await store.get(value)\n"
+    "    if row is None:\n"
+    "        return None\n"
+    "    return row.name\n"
+    "\n\n"
+    "def pick(first, second):\n"
+    "    if first is None:\n"
+    "        return None\n"
+    "    if second is None:\n"
+    "        return None\n"
+    "    return first.name + second.name\n"
+)
+
+
 def _accept_python(root: Path, source: str) -> Path:
     (root / "batch").mkdir()
     module = root / "batch/module.py"
     module.write_text(source, encoding="utf-8")
+    _accept_batch(root)
+    return module
+
+
+def _accept_batch(root: Path) -> None:
     initial = api.Standards(root).analyze(["batch"], mode=api.AnalysisMode.RAW)
     ledger = root / "diagnostic-baseline.json"
     ledger.write_text(_policy_baseline(initial.diagnostics), encoding="utf-8")
     (root / MANIFEST_NAME).write_text(_manifest(ledger.name).render(), encoding="utf-8")
-    return module
 
 
 def _accepted_rules(root: Path) -> set[str]:
@@ -354,6 +377,56 @@ def test_baseline_fix_leaves_an_edit_on_the_line_of_another_accepted_error(
     assert "not fixed: batch/module.py: an edit would touch a line with another accepted error" in output.err
     assert module.read_text(encoding="utf-8") == f"def limit(value):\n    wait(1_000_000)\n{held}"
     assert _accepted_rules(git_root) == {"no-dynamic-builtins", "numeric-literal-separators"}
+
+
+def test_baseline_fix_ignores_errors_of_a_rule_the_repository_turned_off(git_root: Path) -> None:
+    module = _accept_python(git_root, 'def limit(value):\n    return getattr(value, "limit", 3000000)\n')
+    manifest = replace(
+        _manifest("diagnostic-baseline.json"),
+        exclusion_overrides=(ExclusionOverride(("batch/**",), ("python:no-dynamic-builtins",), "Reads plugins."),),
+    )
+    (git_root / MANIFEST_NAME).write_text(manifest.render(), encoding="utf-8")
+    rule = "python:numeric-literal-separators"
+
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", rule, "batch"]) == 0
+
+    assert module.read_text(encoding="utf-8") == 'def limit(value):\n    return getattr(value, "limit", 3_000_000)\n'
+
+
+def test_baseline_fix_refuses_a_file_whose_fix_adds_an_error_of_another_accepted_rule(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = _WALRUS_BEFORE_GUARD
+    module = _accept_python(git_root, source)
+    rule = "python:prefer-walrus-awaited-none-guard"
+
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", rule, "batch"]) == 1
+
+    assert "not fixed: batch/module.py: the fix would leave a new finding" in capsys.readouterr().err
+    assert module.read_text(encoding="utf-8") == source
+
+
+def test_baseline_fix_goes_on_after_a_fix_makes_two_modules_alike(git_root: Path) -> None:
+    head = "from dataclasses import dataclass\n\n\n@dataclass(frozen=True, slots=True)\n"
+    fields = "    name: str\n    size: int\n\n    def show(self, value: int) -> None:\n"
+    direct = "        print(str(value))\n"
+    local = "        stored = str(value)\n        print(stored)\n"
+    sources = {
+        "alpha": f"{head}class Row:\n{fields}{local}",
+        "beta": f"{head}class Row:\n{fields}{direct}\n\n{_SINGLE}",
+        "gamma": f"{head}class Cell:\n{fields}{direct}",
+        "kappa": f"{head}class Cell:\n{fields}{direct}\n\n{_SINGLE}",
+    }
+    (git_root / "batch").mkdir()
+    (git_root / "batch/__init__.py").touch()
+    for name, source in sources.items():
+        (git_root / f"batch/{name}.py").write_text(source, encoding="utf-8")
+    _accept_batch(git_root)
+    assert "no-duplicate-record-class" in _accepted_rules(git_root)
+
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", _LOCAL, "batch"]) == 0
+
+    assert "inline-single-use-local" not in _accepted_rules(git_root)
 
 
 def test_baseline_fix_keeps_an_accepted_error_whose_message_names_moved_lines(git_root: Path) -> None:
