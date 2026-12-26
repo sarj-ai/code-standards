@@ -30,8 +30,10 @@ const SILENT_VI_METHODS: ReadonlySet<string> = new Set([
 const MOCK_SETUP_METHOD = /^mock(?:Clear|Reset|Restore|Implementation|Return|Resolved|Rejected|Throw)/u;
 // An afterEach or afterAll that reads calls depends on when they are cleared.
 const READS_CALLS = /\bexpect\b|\bassert|\.mock\b|\blastCall\b/u;
-// Code that runs around the hooks (wrappers, per-test callbacks, fixtures of an extended test) or changes the settings.
-const OTHER_SETUP = /\b(?:aroundAll|aroundEach|onTestFailed|onTestFinished|setConfig)\b|\.\s*extend\b/u;
+// Code that runs around the hooks: wrappers, per-test callbacks and the fixtures of an extended test.
+const OTHER_SETUP = /\b(?:aroundAll|aroundEach|onTestFailed|onTestFinished)\b|\.\s*extend\b/u;
+// `vi.setConfig` with `clearMocks`, or with options that are not all written in place.
+const SETS_CLEAR_MOCKS = /\.\s*setConfig\s*\(\s*(?:[^{\s]|\{[^}]*(?:\bclearMocks\b|\.\.\.|\[))/u;
 // A scoped package, a Node module or a plain name; `test/helpers` can be a path alias of the project.
 const PACKAGE = /^(?:node:.+|@[a-z][^/]*\/.+|[a-z][^/]*)$/u;
 const MAKES_A_MOCK = /^\w+\.(?:fn|hoisted|spyOn)\b/u;
@@ -72,7 +74,7 @@ export default defineRule({
           !isGeneratedFile({ filename: context.filename, cwd: context.cwd }, source.text) &&
           source.ast.body.some((statement) =>
             statement.type === "ImportDeclaration" && statement.source.value === "vitest" && statement.importKind !== "type") &&
-          !hasOtherSetup(source) && (vitestMajor(context.filename) ?? 0) >= FIRST_MAJOR_THAT_CLEARS &&
+          !hasOtherSetup(source) && !SETS_CLEAR_MOCKS.test(source.text) && (vitestMajor(context.filename) ?? 0) >= FIRST_MAJOR_THAT_CLEARS &&
           !mayTurnOffClearMocks(context.filename);
       },
       CallExpression(node: Node) {
