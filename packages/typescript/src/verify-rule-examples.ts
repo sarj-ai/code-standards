@@ -18,6 +18,7 @@ import { RuleTester } from "oxlint/plugins-dev";
 
 import type { DocumentedRule } from "./catalog.js";
 import type { DiagnosticExpectation, ExampleFile, RuleExample } from "./documentation.js";
+import { mapChunked } from "./utils/map-chunked.js";
 
 export type { ExampleFile, RuleExample } from "./documentation.js";
 
@@ -55,13 +56,13 @@ export async function verifyRuleExamples(rule: DocumentedRule, setup: Setup = {}
 }
 
 async function writeProject(root: string, example: RuleExample, setup: Setup): Promise<void> {
-  for (const file of example.files) {
+  await mapChunked(example.files, async (file) => {
     const path = fixturePath(root, file.path);
     validateFixtureSyntax(file, { exampleId: example.id, path });
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, file.source);
-  }
-  for (const dependency of example.installedDependencies ?? []) {
+  });
+  await mapChunked(example.installedDependencies ?? [], async (dependency) => {
     if (setup.installedDependencyRoot === undefined) throw new Error(`${example.id}: explicit installed dependency root is required`);
     const packageFile = fixturePath(resolve(setup.installedDependencyRoot), `node_modules/${dependency.module}/package.json`);
     const metadata: unknown = JSON.parse(await readFile(packageFile, "utf8"));
@@ -69,7 +70,7 @@ async function writeProject(root: string, example: RuleExample, setup: Setup): P
     const destination = fixturePath(root, `node_modules/${dependency.module}`);
     await mkdir(dirname(destination), { recursive: true });
     await symlink(dirname(packageFile), destination, process.platform === "win32" ? "junction" : "dir");
-  }
+  });
   if (!example.files.some((file) => file.path === "tsconfig.json")) {
     await writeFile(join(root, "tsconfig.json"), DEFAULT_TSCONFIG);
   }

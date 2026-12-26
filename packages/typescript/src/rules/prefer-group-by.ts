@@ -1,7 +1,7 @@
 /** @fileoverview prefer-group-by — Group an iterable with Map.groupBy. */
 
 import { defineRule, type ESTree, type Node, type SourceCode, type TsVariable } from "../types.js";
-import { parentOf } from "../utils/ast.js";
+import { forEachAstChild, parentOf } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { hasLocalValueBinding } from "../utils/has-local-value-binding.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
@@ -34,6 +34,7 @@ function freshMap(loop: ESTree.ForOfStatement, source: Readonly<SourceCode>): Ts
   const accumulator = constLocal(block.body[block.body.indexOf(loop) - 1]);
   if (accumulator?.value.type !== "NewExpression" || accumulator.value.arguments.length !== 0 ||
     accumulator.value.callee.type !== "Identifier" || accumulator.value.callee.name !== "Map" ||
+    accumulator.value.typeArguments?.params[1]?.type === "TSTupleType" ||
     hasLocalValueBinding(source, accumulator.value.callee)) return null;
   return bindingOf(accumulator.id, source);
 }
@@ -42,16 +43,49 @@ function hasBucketUpdate(group: GroupingLoop, statement: ESTree.Statement, posit
   const bucket = constLocal(statement);
   if (bucket === null) return false;
   const update = bucketUpdate(group, bucket, position);
-  if (update === null || !cleanPrelude(group.body.slice(0, position))) return false;
+  const prelude = group.body.slice(0, position);
+  if (update === null || !cleanPrelude(prelude) || prelude.some(statement => /\bawait\b/u.test(source.getText(statement)))) return false;
   const { lookup, push, store, usesDefault } = update;
   const [getKey] = lookup.call.arguments;
   const [setKey, stored] = store.call.arguments;
-  const key = bindingOf(getKey, source);
-  if (key?.defs.length !== 1 || bindingOf(setKey, source) !== key ||
-    key.references.some(reference => reference.isWrite() && !reference.init) ||
+  if (!isSameKey(getKey, setKey, group.item, source) || guardReadsKey(prelude[0], getKey, source) ||
     bindingOf(push.call.arguments[0], source) !== group.item ||
     !storesBucketOrItem(stored, usesDefault, bucket.id, group.item, source)) return false;
   return ownsMapUpdates(group, lookup.receiver, store.receiver, source);
+}
+
+function isSameKey(getKey: Argument | undefined, setKey: Argument | undefined, item: TsVariable, source: Readonly<SourceCode>): boolean {
+  const key = bindingOf(getKey, source);
+  if (key !== null) {
+    return key.defs.length === 1 && bindingOf(setKey, source) === key &&
+      !key.references.some(reference => reference.isWrite() && !reference.init);
+  }
+  return getKey !== undefined && setKey !== undefined && isFieldOf(getKey, item, source) && source.getText(getKey) === source.getText(setKey);
+}
+
+/** A guard such as `row.key === null` narrows the key, and Map.groupBy would bring the `null` back into its type. */
+function guardReadsKey(guard: ESTree.Statement | undefined, key: Argument | undefined, source: Readonly<SourceCode>): boolean {
+  if (guard?.type !== "IfStatement" || key === undefined) return false;
+  const definition = bindingOf(key, source)?.defs[0]?.node;
+  const value = definition?.type === "VariableDeclarator" && definition.init !== null ? definition.init : key;
+  const test = source.getText(guard.test);
+  return pathsOf(value, source).some(path => test.split(path).slice(1).some(rest => !/^[\w$]/u.test(rest)));
+}
+
+/** The key and every field path inside it: `row.owner.id` and `row.owner`, also in `keyOf(row.owner.id)`. */
+function pathsOf(value: Node, source: Readonly<SourceCode>): readonly string[] {
+  const paths = [source.getText(value)];
+  const visit = (node: Node): void => {
+    if (node.type === "MemberExpression") paths.push(source.getText(node));
+    forEachAstChild(node, source.visitorKeys, visit);
+  };
+  visit(value);
+  return paths;
+}
+
+function isFieldOf(key: Node, item: TsVariable, source: Readonly<SourceCode>): boolean {
+  if (key.type !== "MemberExpression" || key.computed) return false;
+  return bindingOf(key.object, source) === item || isFieldOf(key.object, item, source);
 }
 
 function bucketUpdate(group: GroupingLoop, bucket: NonNullable<ReturnType<typeof constLocal>>, position: number) {
@@ -70,14 +104,26 @@ function pushAndSet(group: GroupingLoop, bucket: string, position: number, usesD
   if (usesDefault && group.body.length === position + 3) {
     return { push: method(after, bucket, "push"), store: method(group.body[position + 2], group.map.name, "set") };
   }
-  if (!usesDefault && group.body.length === position + 2 && after?.type === "IfStatement" &&
-    after.test.type === "Identifier" && after.test.name === bucket) {
+  if (!usesDefault && group.body.length === position + 2 && after?.type === "IfStatement") {
+    const isPresent = presenceTest(after.test, bucket);
+    if (isPresent === null) return null;
+    const [present, missing] = isPresent ? [after.consequent, after.alternate] : [after.alternate, after.consequent];
     return {
-      push: method(singleStatement(after.consequent), bucket, "push"),
-      store: method(singleStatement(after.alternate), group.map.name, "set"),
+      push: method(singleStatement(present), bucket, "push"),
+      store: method(singleStatement(missing), group.map.name, "set"),
     };
   }
   return null;
+}
+
+/** Whether the test holds for a bucket that exists (`true`) or for a missing one (`false`); null for any other test. */
+function presenceTest(test: Node, bucket: string): boolean | null {
+  const isBucket = (node: Node): boolean => node.type === "Identifier" && node.name === bucket;
+  if (isBucket(test)) return true;
+  if (test.type === "UnaryExpression") return test.operator === "!" && isBucket(test.argument) ? false : null;
+  if (test.type !== "BinaryExpression" || !/^[!=]==?$/u.test(test.operator) || !isBucket(test.left) ||
+    test.right.type !== "Identifier" || test.right.name !== "undefined") return null;
+  return test.operator.startsWith("!");
 }
 
 function storesBucketOrItem(value: Argument | undefined, usesDefault: boolean, bucket: Node, item: TsVariable, source: Readonly<SourceCode>): boolean {

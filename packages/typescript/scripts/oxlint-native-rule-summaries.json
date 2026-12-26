@@ -92,7 +92,6 @@
   "no-alert": "Disallow `alert`, `confirm` and `prompt`",
   "no-array-constructor": "Disallow generic `Array` constructors",
   "no-async-promise-executor": "Disallow using an async function as a Promise executor",
-  "no-await-in-loop": "Disallow `await` inside of loops",
   "no-caller": "Disallow `arguments.caller` and `arguments.callee`",
   "no-case-declarations": "Disallow lexical declarations in case clauses",
   "no-class-assign": "Disallow reassigning class members",

@@ -368,7 +368,6 @@ const RULES = {
   "logical-assignment-operators": ["error", "always", {"enforceForIfStatements": false}],
   "no-array-constructor": "error",
   "no-async-promise-executor": "error",
-  "no-await-in-loop": "error",
   "no-case-declarations": "error",
   "no-compare-neg-zero": "error",
   "no-cond-assign": ["error", "except-parens"],
@@ -1206,6 +1205,8 @@ const RULES = {
   "@sarj/no-filler-toast": "warn",
   "@sarj/agree-noun-with-count": "warn",
   "@sarj/no-lost-error-cause": "warn",
+  "@sarj/no-independent-await-in-loop": "warn",
+  "@sarj/no-async-reduce": "warn",
   "@sarj/no-unreleased-object-url-state": "error",
   "@sarj/no-mirroring-query-data-in-state": "error",
   "@sarj/no-raw-history-search-manipulation": "warn",
@@ -1788,7 +1789,7 @@ export function createConfig(options: ConfigOptions = {}): OxlintConfig {
     {
       files: TEST_FILES,
       rules: {
-        "no-await-in-loop": "off",
+        "@sarj/no-independent-await-in-loop": "off",
         "no-extend-native": "off",
         "no-script-url": "off",
         "security/detect-non-literal-regexp": "off",

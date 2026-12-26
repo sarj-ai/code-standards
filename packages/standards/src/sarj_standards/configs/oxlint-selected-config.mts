@@ -93,16 +93,12 @@ async function loadConfig(path: string): Promise<Config> {
 
 // Every config reachable through `extends`, nearest first.
 async function chain(config: Config, directory: string): Promise<Config[]> {
-  const configs = [config];
-  for (const parent of config.extends ?? []) {
-    if (typeof parent === "string") {
-      const path = resolve(directory, parent);
-      configs.push(...(await chain(await loadConfig(path), dirname(path))));
-    } else {
-      configs.push(...(await chain(parent, directory)));
-    }
-  }
-  return configs;
+  const parents = await Promise.all((config.extends ?? []).map(async (parent) => {
+    if (typeof parent !== "string") return chain(parent, directory);
+    const path = resolve(directory, parent);
+    return chain(await loadConfig(path), dirname(path));
+  }));
+  return [config, ...parents.flat()];
 }
 
 function pluginName(plugin: JsPlugin): string {

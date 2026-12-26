@@ -87,6 +87,7 @@ export default defineConfig({
   rules: { ...SARJ_RULES },
   overrides: [
     ...SOURCE_OWNED_REJECTED_EXAMPLES,
+    { files: ["tests/**"], rules: { "@sarj/no-independent-await-in-loop": "off" } },
     {
       // Rule implementations and the documentation validator read raw ESTree
       // literals and rule options, whose primitive unions are the contract.

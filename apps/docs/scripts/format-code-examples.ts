@@ -13,6 +13,7 @@ import { validateCatalog } from "../src/lib/catalog-validation.ts";
 import { cliSha256, renderProjection, ruleSha256 } from "../src/lib/display-projection.ts";
 import { parseReference } from "../src/lib/parse-reference.ts";
 import { record, text } from "./_json.ts";
+import { mapChunked } from "./_map-chunked.ts";
 import { normalize, prefetchPythonExamples } from "./format-python-examples.ts";
 import * as prettierPluginSh from "prettier-plugin-sh";
 import prettierPluginToml from "prettier-plugin-toml";
@@ -118,37 +119,6 @@ function virtualPath(path: string) {
   return `example${extension === "" ? ".txt" : extension}`;
 }
 
-async function formatMarkdownFences(
-  source: string,
-  context: string,
-): Promise<string> {
-  const fencePattern = /```([A-Za-z0-9_-]*)\n([\s\S]*?)```/gu;
-  const output = [];
-  let offset = 0;
-  for (const match of source.matchAll(fencePattern)) {
-    output.push(source.slice(offset, match.index));
-    const language = match[1];
-    if (!language)
-      throw new Error(
-        `${context}: nonempty Markdown code fences require a language`,
-      );
-    const path = languageForFence(language);
-    if (!path)
-      throw new Error(
-        `${context}: unsupported Markdown fence language ${language}`,
-      );
-    const formatted = await formatCode({
-      source: match.at(2) ?? "",
-      path,
-      context: `${context} fenced ${language}`,
-    });
-    output.push(`\`\`\`${language}\n${formatted}\`\`\``);
-    offset = match.index + match[0].length;
-  }
-  output.push(source.slice(offset));
-  return output.join("");
-}
-
 function languageForFence(language: string) {
   return FENCE_PATHS[language.toLowerCase()];
 }
@@ -157,40 +127,6 @@ interface FormatRequest {
   readonly source: string;
   readonly path: string;
   readonly context: string;
-}
-
-async function formatWithPrettier({ source, path, context }: FormatRequest): Promise<string> {
-  const lower = path.toLowerCase();
-  let parser;
-  let plugins: Plugin[] = [];
-  if (/\.(?:ts|cts|mts)$/u.test(lower)) parser = "typescript";
-  else if (lower.endsWith(".tsx")) parser = "typescript";
-  else if (/\.(?:js|cjs|mjs)$/u.test(lower)) parser = "babel";
-  else if (lower.endsWith(".jsx")) parser = "babel";
-  else if (lower.endsWith(".json")) parser = "json";
-  else if (lower.endsWith(".jsonc")) parser = "json-stringify";
-  else if (/\.(?:yaml|yml)$/u.test(lower)) parser = "yaml";
-  else if (/\.(?:md|mdx)$/u.test(lower)) {
-    parser = lower.endsWith(".mdx") ? "mdx" : "markdown";
-    source = await formatMarkdownFences(source, context);
-  } else if (lower.endsWith(".toml")) {
-    parser = "toml";
-    plugins = [prettierPluginToml];
-  } else if (/\.(?:sh|bash|zsh)$/u.test(lower)) {
-    parser = "sh";
-    plugins = [prettierPluginSh];
-  }
-  if (!parser)
-    throw new Error(
-      `${context}: no formatter is registered for ${basename(path)}`,
-    );
-  return prettierFormat(normalize(source), {
-    filepath: virtualPath(path),
-    parser,
-    plugins,
-    printWidth: 88,
-    tabWidth: 2,
-  });
 }
 
 async function formatCode({ source, path, context }: FormatRequest): Promise<string> {
@@ -251,6 +187,73 @@ async function formatCode({ source, path, context }: FormatRequest): Promise<str
   return normalized;
 }
 
+async function formatWithPrettier({ source, path, context }: FormatRequest): Promise<string> {
+  const lower = path.toLowerCase();
+  let parser;
+  let plugins: Plugin[] = [];
+  if (/\.(?:ts|cts|mts)$/u.test(lower)) parser = "typescript";
+  else if (lower.endsWith(".tsx")) parser = "typescript";
+  else if (/\.(?:js|cjs|mjs)$/u.test(lower)) parser = "babel";
+  else if (lower.endsWith(".jsx")) parser = "babel";
+  else if (lower.endsWith(".json")) parser = "json";
+  else if (lower.endsWith(".jsonc")) parser = "json-stringify";
+  else if (/\.(?:yaml|yml)$/u.test(lower)) parser = "yaml";
+  else if (/\.(?:md|mdx)$/u.test(lower)) {
+    parser = lower.endsWith(".mdx") ? "mdx" : "markdown";
+    source = await formatMarkdownFences(source, context);
+  } else if (lower.endsWith(".toml")) {
+    parser = "toml";
+    plugins = [prettierPluginToml];
+  } else if (/\.(?:sh|bash|zsh)$/u.test(lower)) {
+    parser = "sh";
+    plugins = [prettierPluginSh];
+  }
+  if (!parser)
+    throw new Error(
+      `${context}: no formatter is registered for ${basename(path)}`,
+    );
+  return prettierFormat(normalize(source), {
+    filepath: virtualPath(path),
+    parser,
+    plugins,
+    printWidth: 88,
+    tabWidth: 2,
+  });
+}
+
+async function formatMarkdownFences(
+  source: string,
+  context: string,
+): Promise<string> {
+  const fencePattern = /```([A-Za-z0-9_-]*)\n([\s\S]*?)```/gu;
+  const fences = await mapChunked([...source.matchAll(fencePattern)], async (match) => {
+    const language = match[1];
+    if (!language)
+      throw new Error(
+        `${context}: nonempty Markdown code fences require a language`,
+      );
+    const path = languageForFence(language);
+    if (!path)
+      throw new Error(
+        `${context}: unsupported Markdown fence language ${language}`,
+      );
+    const formatted = await formatCode({
+      source: match.at(2) ?? "",
+      path,
+      context: `${context} fenced ${language}`,
+    });
+    return { match, text: `\`\`\`${language}\n${formatted}\`\`\`` };
+  });
+  const output = [];
+  let offset = 0;
+  for (const { match, text } of fences) {
+    output.push(source.slice(offset, match.index), text);
+    offset = match.index + match[0].length;
+  }
+  output.push(source.slice(offset));
+  return output.join("");
+}
+
 function runFormatter(
   command: string,
   args: readonly string[],
@@ -296,19 +299,6 @@ async function formatFile(file: ExampleFile, context: string) {
     ...file,
     source,
   };
-}
-
-async function mapChunked<T, R>(
-  items: readonly T[],
-  mapper: (item: T, index: number) => Promise<R>,
-  batchSize = 16,
-): Promise<R[]> {
-  const results: R[] = [];
-  for (let start = 0; start < items.length; start += batchSize) {
-    const batch = items.slice(start, start + batchSize);
-    results.push(...(await Promise.all(batch.map((item, offset) => mapper(item, start + offset)))));
-  }
-  return results;
 }
 
 async function formatJson() {
@@ -360,11 +350,7 @@ else {
     resolve(repositoryRoot, "packages/standards/.venv/bin/ruff"),
   );
 
-  const rules: Record<
-    string,
-    { sourceSha256: string; examples: RuleExample[]; optionsSchemaSource: string | null }
-  > = {};
-  for (const rule of catalog.rules) {
+  const displayedRules = await mapChunked(catalog.rules, async (rule) => {
     const examples = await mapChunked(rule.examples, (example) => formatExample(rule, example));
     for (const scenarioId of new Set(
       examples.map((example) => example.scenarioId),
@@ -387,7 +373,7 @@ else {
         `${rule.key}/${scenarioId}: formatting collapses before and after to the same code`,
       );
     }
-    rules[rule.key] = {
+    const displayed = {
       sourceSha256: ruleSha256(rule),
       examples,
       optionsSchemaSource:
@@ -399,7 +385,9 @@ else {
               context: `${rule.key}/optionsSchema`,
             }),
     };
-  }
+    return [rule.key, displayed] as const;
+  });
+  const rules = Object.fromEntries(displayedRules);
   for (const [ruleKey, displayed] of Object.entries(rules)) {
     for (const example of displayed.examples) {
       for (const file of [...example.files, ...example.fixedFiles]) {

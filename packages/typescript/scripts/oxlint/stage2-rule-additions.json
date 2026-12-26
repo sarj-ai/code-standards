@@ -1048,6 +1048,13 @@
     "@sarj/no-lost-error-cause": {
       "level": "warn"
     },
+    "@sarj/no-independent-await-in-loop": {
+      "level": "warn",
+      "files": "non-test"
+    },
+    "@sarj/no-async-reduce": {
+      "level": "warn"
+    },
     "@sarj/no-query-error-before-data": {
       "level": "error"
     },

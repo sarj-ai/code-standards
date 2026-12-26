@@ -82,12 +82,7 @@ function computeCommentFixes(
   directiveByComment: ReadonlyMap<Comment, DisableDirective>,
   enables: readonly DisableDirective[],
 ): Map<Comment, FixFn> {
-  const byComment = new Map<Comment, DuplicateDisable[]>();
-  for (const duplicate of duplicateDisables) {
-    const group = byComment.get(duplicate.comment);
-    if (group === undefined) byComment.set(duplicate.comment, [duplicate]);
-    else group.push(duplicate);
-  }
+  const byComment = Map.groupBy(duplicateDisables, ({ comment }) => comment);
 
   const fixes = new Map<Comment, FixFn>();
   const removedAreaIndices = new Set<number>();

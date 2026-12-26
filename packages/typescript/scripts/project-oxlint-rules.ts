@@ -17,6 +17,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { OxlintConfig } from "oxlint";
 import { z } from "zod";
 
+import { mapChunked } from "../src/utils/map-chunked.ts";
+
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const CONFIG_ROOT = join(PACKAGE_ROOT, "../standards/src/sarj_standards/configs");
 const OXLINT_BIN = join(PACKAGE_ROOT, "node_modules/.bin/oxlint");
@@ -182,16 +184,16 @@ function severity(value: unknown): Level | undefined {
 }
 
 async function jsPlugins(config: OxlintConfig): Promise<Map<string, Plugin & { readonly specifier: string }>> {
-  const loaded = new Map<string, Plugin & { readonly specifier: string }>();
-  for (const entry of config.jsPlugins ?? []) {
+  const entries = (config.jsPlugins ?? []).flatMap((entry) => {
     // eslint-disable-next-line @sarj/no-runtime-typeof -- Oxlint's ExternalPluginEntry is a bare specifier string or a named entry.
     if (typeof entry === "string") throw new Error(`unnamed JS plugin ${entry}`);
-    if (entry.name === "@sarj") continue;
+    return entry.name === "@sarj" ? [] : [entry];
+  });
+  return new Map(await mapChunked(entries, async ({ name, specifier }) => {
     // Bare specifiers resolve from this script, inside the package that installs the plugins.
-    const module = (await import(entry.specifier)) as { default?: Plugin } & Plugin;
-    loaded.set(entry.name, { rules: (module.default ?? module).rules, specifier: entry.specifier });
-  }
-  return loaded;
+    const module = (await import(specifier)) as { default?: Plugin } & Plugin;
+    return [name, { rules: (module.default ?? module).rules, specifier }] as const;
+  }));
 }
 
 function nativeRules(): Map<string, { readonly fix: string; readonly docsUrl: string }> {
