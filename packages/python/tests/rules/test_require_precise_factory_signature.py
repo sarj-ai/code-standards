@@ -475,6 +475,73 @@ def test_imported_owned_result_capture(
     assert rule.check(service, sources[service]) == []
 
 
+_COMMAND = "def command(tool: str, *args: str, capture: bool = False) -> str: ...\n"
+_DEFAULT = "from collections.abc import Callable\n" + _COMMAND
+_RUN = "def version(run: Callable[..., str] = command) -> str:\n    return run('git')\n"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _DEFAULT + _RUN,
+        _DEFAULT
+        + "def version(tag, /, *, run: Callable[..., str] = command) -> str:\n    return publish(tag, run=run)\n",
+        _DEFAULT + "class Release:\n    async def version(self, run: Callable[..., str] = command) -> str: ...\n",
+        _DEFAULT + "def version(run: Callable[..., list[str]] = command): ...\n",
+        _DEFAULT.replace("def command", "async def command") + _RUN,
+        _DEFAULT + _RUN + "def other():\n    command = 1\n    return command\n",
+    ],
+    ids=("called", "forwarded", "method", "container-result", "async-default", "local-name-elsewhere"),
+)
+def test_known_default_function(source: str) -> None:
+    [finding] = _check(source)
+    assert finding.severity is Severity.ERROR
+    assert "`run` defaults to `command`" in finding.message
+
+
+def test_ignores_unknown_default(subtests: pytest.Subtests) -> None:
+    sources = {
+        "precise": _DEFAULT + _RUN.replace("Callable[..., str]", "Callable[[str], str]"),
+        "no-default": _DEFAULT + _RUN.replace(" = command", ""),
+        "lambda": _DEFAULT + _RUN.replace("= command", "= lambda tool: tool"),
+        "optional": _DEFAULT + _RUN.replace("Callable[..., str] = command", "Callable[..., str] | None = None"),
+        "decorated-default": _DEFAULT.replace("def command", "@traced\ndef command") + _RUN,
+        "generic-default": _DEFAULT.replace("def command", "def command[T]") + _RUN,
+        "opaque-default": _DEFAULT.replace("capture: bool = False", "**options: str") + _RUN,
+        "rebound-default": _DEFAULT + "command = other\n" + _RUN,
+        "conditional-default": _DEFAULT + "if fast:\n    def command(): ...\n" + _RUN,
+        "third-party-default": "from collections.abc import Callable\nimport uvicorn\ndef main(serve: Callable[..., None] = uvicorn.run): ...\n",
+    }
+    for name, source in sources.items():
+        with subtests.test(name):
+            assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("statement", "default"),
+    [
+        ("from app.common import command", "command"),
+        ("import app.common as shared", "shared.command"),
+    ],
+    ids=("name", "module-attribute"),
+)
+@pytest.mark.parametrize("definition", [_COMMAND, "from vendor import command\n"], ids=("function", "re-export"))
+def test_imported_default_function(tmp_path: Path, statement: str, default: str, definition: str) -> None:
+    package = tmp_path / "project" / "app"
+    package.mkdir(parents=True)
+    (package.parent / "pyproject.toml").write_text("[project]\nname='example'\nversion='0.1.0'\n")
+    (package / "__init__.py").write_text("")
+    common, service = package / "common.py", package / "service.py"
+    common.write_text(definition)
+    service.write_text(
+        f"from collections.abc import Callable\n{statement}\ndef version(run: Callable[..., str] = {default}): ...\n"
+    )
+    sources = {path: path.read_text() for path in (common, service)}
+    rule = RequirePreciseFactorySignature()
+    rule.prepare(ProjectIndexSet.build(list(sources), sources))
+    assert bool(rule.check(service, sources[service])) is (definition == _COMMAND)
+
+
 @pytest.mark.parametrize("source", [_CASES[0].source, _PARTIAL_SOURCE], ids=("callable", "partial"))
 def test_cli_and_interactions_are_stable(tmp_path: Path, capsys: pytest.CaptureFixture[str], source: str) -> None:
     path = tmp_path / "service.py"
