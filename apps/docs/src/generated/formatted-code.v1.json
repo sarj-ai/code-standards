@@ -48390,7 +48390,7 @@
       "optionsSchemaSource": null
     },
     "text:workflow-artifact-retention": {
-      "sourceSha256": "737836298d79b40117d34649000d2246d43cb983ca47898f123eb7d7f4b35608",
+      "sourceSha256": "f1e12339004e554dc6de64e08df8c7442d15cbd1b4f2a7925c60e0ab064b3edd",
       "examples": [
         {
           "expectedCount": 0,
