@@ -111,12 +111,13 @@ class NoNominalWrapOfRawField(ProjectRule):
             ),
             (
                 "A loop or first-generator comprehension target over a declared `list`, `set`, `frozenset`, "
-                "`tuple[Record, ...]`, `Sequence` or other read-only collection of `Record` resolves to `Record`; so do "
-                "`mapping.get(key)`, `mapping[key]` and `mapping.values()` on a declared `dict` or `Mapping`."
+                "`tuple[Record, ...]`, `Sequence` or other standard collection or iterator of `Record` resolves to `Record`; so do "
+                "`mapping.get(key)`, `mapping.values()` and `mapping[key]` with a name, attribute or constant key on a "
+                "declared `dict` or `Mapping`."
             ),
             (
                 "Enum wraps are reported for a first-party `StrEnum` over a `str` field or an `IntEnum` over an `int` "
-                "field, when the enum has at least two members. A wrap inside a `try` with handlers or after an "
+                "field, when the enum has at least two members. A wrap inside a `try` with handlers, or after or under an "
                 "`in`/`not in` test of the same value is a parse of an open value and is not reported."
             ),
             (
@@ -332,13 +333,34 @@ def _parse_guarded(call: ast.Call, value: ast.expr, context: PythonFileContext) 
     while (parent := context.parents.get(node)) is not None and not isinstance(
         parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.Module
     ):
-        if isinstance(parent, ast.Try | ast.TryStar) and node in parent.body and parent.handlers:
+        if (isinstance(parent, ast.Try | ast.TryStar) and node in parent.body and parent.handlers) or any(
+            _tests_membership(guard, text) for guard in _enclosing_guards(parent, node)
+        ):
             return True
         node = parent
-    return parent is not None and any(
+    return parent is not None and _tests_membership(parent, text, before=call.lineno)
+
+
+def _enclosing_guards(parent: ast.AST, child: ast.AST) -> list[ast.expr]:
+    match parent:
+        case ast.IfExp(test=test) if child is not test:
+            return [test]
+        case (
+            ast.ListComp(generators=generators)
+            | ast.SetComp(generators=generators)
+            | ast.DictComp(generators=generators)
+            | ast.GeneratorExp(generators=generators)
+        ):
+            return [test for generator in generators for test in generator.ifs]
+        case _:
+            return []
+
+
+def _tests_membership(tree: ast.AST, text: str, *, before: int | None = None) -> bool:
+    return any(
         isinstance(test, ast.Compare)
         and isinstance(test.ops[0], ast.In | ast.NotIn)
         and ast.unparse(test.left) == text
-        and test.lineno < call.lineno
-        for test in walk_ast(parent)
+        and (before is None or test.lineno < before)
+        for test in walk_ast(tree)
     )

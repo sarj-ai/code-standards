@@ -18,6 +18,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import union_members
+from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_node
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, DeclaredContracts
 from sarj_python_lint.rules._imports import TYPING_SOURCES
@@ -345,6 +346,7 @@ class _AnnotatedSources:
                 | ast.Subscript(value=mapping, slice=ast.Name() | ast.Attribute() | ast.Constant())
             ) if (
                 self.container_rows
+                and not (isinstance(expression, ast.Call) and isinstance(expression.args[0], ast.Starred))
                 and (value := self._element_model(mapping, _ElementKind.VALUE, remaining - 1, at=at)) is not None
             ):
                 return value
@@ -390,7 +392,13 @@ class _AnnotatedSources:
             for generator in scope.generators
             if isinstance(generator.target, ast.Name) and generator.target.id == expression.id
         ]
-        if len(generators) != 1 or generators[0] is not scope.generators[0]:
+        bound = [
+            target
+            for generator in scope.generators
+            for target in walk_ast(generator.target)
+            if isinstance(target, ast.Name) and target.id == expression.id
+        ]
+        if len(generators) != 1 or len(bound) != 1 or generators[0] is not scope.generators[0]:
             return None
         return self._iterated_row(generators[0].iter, scope, remaining)
 

@@ -309,13 +309,17 @@ class Engine:
         pytest.param("    use(LedgerId(batch.by_name[key].ledger_id))\n", id="mapping-subscript"),
         pytest.param("    use({LedgerId(raw) for raw in batch.raw_ids})\n", id="raw-sequence-elements"),
         pytest.param(
+            "    if spare is not None:\n        for row in spare.updates:\n            use(LedgerId(row.ledger_id))\n",
+            id="guarded-optional-receiver",
+        ),
+        pytest.param(
             "    if (row := batch.by_name.get(key)) is not None:\n        use(LedgerId(row.ledger_id))\n",
             id="mapping-get",
         ),
     ],
 )
 def test_reports_raw_fields_of_rows_read_from_containers(body: str) -> None:
-    source = f"{_CONTAINERS}\n\ndef run(batch: Batch, rows: Sequence[Update], key: str) -> None:\n{body}"
+    source = f"{_CONTAINERS}\n\ndef run(batch: Batch, rows: Sequence[Update], key: str, spare: Batch | None) -> None:\n{body}"
     assert len(_check(source)) == 1
 
 
@@ -340,6 +344,11 @@ def test_reports_a_row_read_from_a_mapping_declared_in_the_initializer() -> None
         pytest.param("    for name in batch.by_name:\n        use(LedgerId(name.ledger_id))\n", id="mapping-keys"),
         pytest.param("    use(LedgerId(batch.updates[0].ledger_id))\n", id="sequence-index"),
         pytest.param("    use(LedgerId(batch.by_name.get(key, other).ledger_id))\n", id="get-with-default"),
+        pytest.param("    use(LedgerId(batch.by_name.get(*key).ledger_id))\n", id="get-with-unpacked-arguments"),
+        pytest.param(
+            "    use([LedgerId(row.ledger_id) for row in batch.updates for _, row in other])\n",
+            id="target-rebound-by-unpacking",
+        ),
     ],
 )
 def test_skips_container_reads_without_a_proven_record(body: str) -> None:
@@ -481,6 +490,17 @@ def test_reports_enum_wrap_of_raw_field(body: str) -> None:
             "def run(row: AttemptRow) -> None:\n    if row.family not in set(Family):\n        raise ValueError\n"
             "    use(Family(row.family))\n",
             id="membership-guard",
+        ),
+        pytest.param(
+            "def run(rows: list[AttemptRow]) -> None:\n"
+            "    use([Family(row.family) for row in rows if row.family in Family])\n",
+            id="comprehension-filter",
+        ),
+        pytest.param(
+            "def run(rows: list[AttemptRow]) -> None:\n"
+            "    for row in rows:\n"
+            "        use(Family(row.family) if row.family in Family else None)\n",
+            id="conditional-expression",
         ),
     ],
 )
