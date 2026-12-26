@@ -45,6 +45,7 @@ _COUNTED: Final = (
 _SAME_ELEMENTS: Final = frozenset(
     {"dict", "enumerate", "frozenset", "iter", "list", "reversed", "set", "sorted", "tuple"}
 )
+_EQUALITY_ASSERTS: Final = frozenset({"assertCountEqual", "assertEqual", "assertListEqual"})
 _VIEWS: Final = frozenset({"copy", "items", "keys", "values"})
 
 
@@ -84,10 +85,10 @@ class NoAssertAllOfPossiblyEmpty(Rule):
             (
                 "Stays silent when the function shows that `items` has elements: an assertion that reads it or "
                 "a name computed from it, `items[0]` with a literal index, an unpacking, `min`, `max` or `next`, "
-                "`items.append(...)` outside nested functions, a non-empty literal, a comprehension over one, an "
+                "`items.append(...)` outside nested functions and loops over unknown items, a non-empty literal, a comprehension over one, an "
                 "UPPER_CASE or CapWords name, or an `if` that reads it. What that other assertion proves is "
                 "not judged, except that `is not None`, `isinstance`, `not in`, `not items` and another `all(...)` "
-                "prove nothing. With an `if` clause nothing counts as proof, because the filter can drop every element."
+                "prove nothing. The result of a call that gets `items` counts as computed from it. With an `if` clause nothing counts as proof, because the filter can drop every element."
             ),
             (
                 "Elements that a fixture or a helper always provides are not recognised; the set comparison is still "
@@ -240,12 +241,14 @@ class _Evidence:
                 case _:
                     pass
 
-        self._read = self._with_sources(frozenset(_read_expressions(function)))
+        self._read = self._with_sources(set(_read_expressions(function)))
 
-    def _with_sources(self, read: frozenset[str]) -> frozenset[str]:
-        known = {ast.dump(ast.Name(name, ast.Load())): values for name, values in self._values.items()}
-        sources = read.union(*(_parts(*values) for name, values in known.items() if name in read))
-        return read if sources == read else self._with_sources(sources)
+    def _with_sources(self, read: set[str]) -> frozenset[str]:
+        unread = {ast.dump(ast.Name(name, ast.Load())): values for name, values in self._values.items()}
+        while computed := read & unread.keys():
+            for name in computed:
+                read.update(_parts(*unread.pop(name)))
+        return frozenset(read)
 
     def proves_elements(self, clause: ast.comprehension) -> bool:
         return not clause.ifs and self._has_elements(clause.iter, frozenset())
@@ -328,7 +331,7 @@ def _read_expressions(function: _Function) -> Iterator[str]:
                 yield from _parts(*_telling_conditions(test))
             case ast.If(test=test) | ast.IfExp(test=test):
                 yield from _parts(test)
-            case ast.Call(func=ast.Attribute(attr=name), args=arguments) if name.startswith("assert"):
+            case ast.Call(func=ast.Attribute(attr=name), args=arguments) if name in _EQUALITY_ASSERTS:
                 yield from _parts(*arguments)
             case ast.Call(func=ast.Name(id="max" | "min" | "next"), args=[value]):
                 yield from _parts(value)
@@ -349,13 +352,25 @@ def _own_nodes(node: ast.AST) -> Iterator[ast.AST]:
             yield from _own_nodes(child)
 
 
-def _appended_names(function: _Function) -> Iterator[str]:
-    for node in _own_nodes(function):
-        match node:
+def _appended_names(node: ast.AST) -> Iterator[str]:
+    for child in children(node):
+        match child:
+            case ast.For(iter=ast.Tuple() | ast.List() | ast.Call(func=ast.Name(id="range"))):
+                yield from _appended_names(child)
+            case (
+                ast.FunctionDef()
+                | ast.AsyncFunctionDef()
+                | ast.ClassDef()
+                | ast.Lambda()
+                | ast.For()
+                | ast.AsyncFor()
+                | ast.While()
+            ):
+                pass
             case ast.Call(func=ast.Attribute(value=ast.Name() as owner, attr="append")):
                 yield ast.dump(owner)
             case _:
-                pass
+                yield from _appended_names(child)
 
 
 def _parts(*conditions: ast.expr) -> Iterator[str]:
