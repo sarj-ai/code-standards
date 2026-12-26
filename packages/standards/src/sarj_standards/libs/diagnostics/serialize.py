@@ -406,11 +406,13 @@ def _sarif_rule_id(diagnostic: Diagnostic) -> str:
 
 
 def _sarif_level(severity: Severity) -> str:
-    if severity is Severity.ERROR:
-        return "error"
-    if severity is Severity.WARNING:
-        return "warning"
-    return "note"
+    match severity:
+        case Severity.ERROR:
+            return "error"
+        case Severity.WARNING:
+            return "warning"
+        case Severity.INFO:
+            return "note"
 
 
 def _policy_failure_lines(report: AnalysisReport) -> list[str]:
