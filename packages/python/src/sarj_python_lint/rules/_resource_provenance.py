@@ -339,7 +339,7 @@ class ResourceProvenance:
             or (isinstance(parent, ast.Tuple) and _except_type(self.parents.get(parent), parent))
             or (isinstance(parent, ast.ClassDef) and node in parent.bases)
             or (isinstance(parent, ast.Subscript) and parent.value is node)
-            or _in_annotation_slot(node, self.parents)
+            or in_annotation_slot(node, self.parents)
             or (
                 isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef)
                 and node in parent.decorator_list
@@ -602,7 +602,7 @@ def import_location(
     return (path, name) if path is not None else None
 
 
-def _in_annotation_slot(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bool:
+def in_annotation_slot(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bool:
     current = node
     while (parent := parents.get(current)) is not None:
         match parent:

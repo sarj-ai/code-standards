@@ -15,16 +15,21 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._annotation_semantics import module_rebindings, union_members
-from sarj_python_lint.rules._ast_index import has_own_yield, walk as walk_ast
+from sarj_python_lint.rules._ast_index import has_own_yield, parent_map, walk as walk_ast
 from sarj_python_lint.rules._ast_names import assigned_values, root_name as _root_name
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, SETTINGS_BASES, DeclaredContracts
 from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
+from sarj_python_lint.rules._namespace_access import dynamic_file_namespace
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit, SymbolRef
+from sarj_python_lint.rules._resource_provenance import in_annotation_slot
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Mapping, Sequence
+    from pathlib import Path
+
+    from pydantic import NonNegativeInt
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
@@ -45,6 +50,12 @@ class _ResolvedSymbol:
     provider: SourceUnit | None
 
 
+@dataclass(frozen=True, slots=True)
+class _SymbolChain:
+    resolved: _ResolvedSymbol
+    intermediates: tuple[SourceUnit, ...]
+
+
 _NonNegativeReplaceLimit = NewType("_NonNegativeReplaceLimit", int)
 
 
@@ -61,6 +72,56 @@ class _ClassDeclaration:
     provider: SourceUnit | None
 
 
+@dataclass(frozen=True, slots=True)
+class _StaticStrLength:
+    kind: Literal["str", "bytes"]
+    length: NonNegativeInt
+    has_repeat: bool
+
+
+_ANNOTATION_ATTRS = frozenset({"__annotations__", "__annotate__", "__annotate_func__"})
+_ANNOTATION_INSPECTORS = frozenset({"get_type_hints", "get_annotations", "signature"})
+_SHORT_LONG_STR_STRATEGIES = frozenset({None, "short", "disallow"})
+_INIT_HOOK_TOKENS = ("__getattr__", "__getattribute__", "__name__", "setattr")
+_MAX_STATIC_ARITH_BITS = 64
+_SAFE_ANNOTATION_BUILTINS = frozenset({"list", "tuple", "set", "frozenset", "dict", "type"})
+_SAFE_ANNOTATION_SUBSCRIPT_QUALIFIED = (
+    frozenset(f"builtins.{name}" for name in _SAFE_ANNOTATION_BUILTINS)
+    | frozenset(
+        f"{module}.{name}"
+        for module in TYPING_SOURCES
+        for name in (
+            "Annotated",
+            "Collection",
+            "Dict",
+            "FrozenSet",
+            "Iterable",
+            "List",
+            "Mapping",
+            "Optional",
+            "Sequence",
+            "Set",
+            "Tuple",
+            "Type",
+            "Union",
+        )
+    )
+    | frozenset(f"collections.abc.{name}" for name in ("Collection", "Iterable", "Mapping", "Sequence"))
+)
+_SAFE_DEFAULT_FACTORY_BUILTINS = frozenset({"list", "dict", "set", "tuple", "frozenset"})
+_SAFE_DEFAULT_FACTORY_CALLS = frozenset(
+    {
+        "datetime.datetime.now",
+        "datetime.datetime.utcnow",
+        "uuid.uuid4",
+        "uuid.uuid7",
+    }
+)
+_NON_SHRINKING_CASE_METHODS = frozenset({"upper", "lower", "casefold", "title", "capitalize", "swapcase"})
+_UNSAFE_PROVIDER_CLASS_ATTRS = frozenset({"mro", "register"})
+_PROVIDER_HOOK_ATTRS = frozenset({"__getattr__", "__getattribute__", "__name__"})
+
+
 @final
 class _CacheMiss:
     pass
@@ -72,6 +133,7 @@ _OPAQUE_NODES = (ast.Dict, ast.Set, ast.DictComp, ast.SetComp, ast.ListComp, ast
 _CONTAINER_LITERALS = (ast.Dict, ast.Set, ast.List, ast.Tuple)
 
 _SCALAR_TYPES = frozenset({"str", "bytes", "int", "float", "bool", "complex"})
+_SAFE_ANNOTATION_SCALAR_BUILTINS = _SCALAR_TYPES | _SAFE_ANNOTATION_BUILTINS | {"object"}
 _BUILTIN_SCALAR_QUALIFIED = frozenset(f"builtins.{name}" for name in _SCALAR_TYPES)
 _NAMEABLE_CONSTRUCTORS = _SCALAR_TYPES | {"type"}
 _PURE_STR_BYTES_TRANSFORMS = frozenset(
@@ -167,6 +229,46 @@ _OPAQUE_MODEL_BASES = (
     )
 )
 _DATACLASS_DECORATORS = frozenset({"dataclasses.dataclass", "pydantic.dataclasses.dataclass"})
+_SAFE_PROVIDER_CLASS_BASES = _OPAQUE_MODEL_BASES | _ENUM_BASES | _NAMEDTUPLE_BASES | frozenset({"builtins.object"})
+_SAFE_PROVIDER_CLASS_DECORATORS = _DATACLASS_DECORATORS | frozenset({"typing.final", "typing_extensions.final"})
+_SAFE_PROVIDER_FUNC_BUILTIN_DECORATORS = frozenset({"staticmethod", "classmethod", "property"})
+_SAFE_PROVIDER_FUNC_QUALIFIED_DECORATORS = frozenset(
+    {
+        "builtins.staticmethod",
+        "builtins.classmethod",
+        "builtins.property",
+        "functools.cache",
+        "functools.lru_cache",
+        "pydantic.model_validator",
+        "pydantic.field_validator",
+        "pydantic.functional_validators.model_validator",
+        "pydantic.functional_validators.field_validator",
+    }
+    | {f"{module}.overload" for module in TYPING_SOURCES}
+)
+_SAFE_PROVIDER_CALLS = frozenset(
+    {
+        "re.compile",
+        "builtins.frozenset",
+        "builtins.set",
+        "builtins.tuple",
+        "builtins.list",
+        "builtins.dict",
+        "pydantic.Field",
+        "pydantic.fields.Field",
+        "pydantic.ConfigDict",
+        "pydantic.config.ConfigDict",
+        "pydantic.AfterValidator",
+        "pydantic.BeforeValidator",
+        "pydantic.PlainValidator",
+        "pydantic.WrapValidator",
+        "pydantic.functional_validators.AfterValidator",
+        "pydantic.functional_validators.BeforeValidator",
+        "pydantic.functional_validators.PlainValidator",
+        "pydantic.functional_validators.WrapValidator",
+    }
+    | {f"{module}.{name}" for module in TYPING_SOURCES for name in ("TypeVar", "NewType", "ParamSpec", "TypeVarTuple")}
+)
 _TRANSPARENT_HELPER_DECORATORS = frozenset({"functools.cache", "functools.lru_cache"})
 _BUILTIN_EXCEPTIONS = frozenset(
     {
@@ -265,8 +367,9 @@ class OpaqueParametrizeCaseNeedsId(ProjectRule):
         aliases=("parametrize-case-needs-id",),
         limitations=(
             "Only import-proven pytest parametrization over static list or tuple tables in maintained test files is analyzed.",
+            "Inline single-argument tables can also contain module constants constructed from plain dataclasses or Pydantic models called by name or via a module-qualified import. Requires a unique earlier assignment, simple fields and methods, a hook-free provider module and ancestor package `__init__.py` files, and no visible escape of the class, sibling instances, value, or decorated test before collection. External side-effect hooks from unrelated imported modules outside the test module and its resolved provider or re-export chain are not tracked.",
             "For tables passed by name, only module-level decorators with one string argument name and a single prior module assignment are checked. Literal dict, set, list and tuple rows, plus provably opaque constructor calls (`BaseModel`, `@dataclass`, and `Exception` subclasses without a `__name__` attribute), count. Lists must be used exclusively as pytest parameter tables. Starred or keyword-unpacked decorator arguments, starred ID sequences, inherited test classes and visible pytest_generate_tests hooks exclude tables.",
-            "Cases with a pytest-readable scalar column (including provably-bound `str`/`bytes` constants and pure transforms, `.replace()` calls statically proven <= 100 characters/bytes, `base64` bytes encodings, scalar `NewType` wrappers, `Enum`/`HTTPStatus` constructors, and same-file helpers with explicit scalar return annotations) or a statically non-None explicit ID are allowed. Tables with two or more unnamed `lambda` cases lacking a readable column are flagged because pytest collapses them to numbered `<lambda>0` IDs.",
+            "Cases with a pytest-readable scalar column (including provably-bound `str`/`bytes` constants and pure transforms, `.replace()` calls statically proven <= 100 characters/bytes, `base64` bytes encodings, scalar `NewType` wrappers, `Enum`/`HTTPStatus` constructors, and same-file helpers with explicit scalar return annotations) or a statically non-None explicit ID are allowed. Static repeated `str`/`bytes` expressions (and concatenations, f-strings, pure transforms, or width-padding calls exceeding 100 characters/bytes) are flagged as opaque unless the nearest pytest config sets `parametrize_long_str_id_strategy` to `legacy` or `sha256` or a local ID owner or outer decorator is visible. Plain string literals over 100 characters are not flagged. Tables with two or more unnamed `lambda` cases lacking a readable column are flagged because pytest collapses them to numbered `<lambda>0` IDs.",
             "Dynamic and callable IDs and repository-level pytest_make_parametrize_id hooks are not evaluated.",
         ),
         examples={
@@ -346,9 +449,21 @@ class _ParametrizeAnalysis:
         self._str_bytes_enum_cache: dict[SymbolRef, str | None] = {}
         self._scalar_subclass_cache: dict[SymbolRef, str | None] = {}
         self._opaque_class_cache: dict[SymbolRef, bool] = {}
+        self._plain_model_cache: dict[SymbolRef, bool] = {}
+        self._model_row_cache: dict[ast.Name, bool] = {}
         self._static_str_bytes_expr_cache: dict[ast.Name, bool] = {}
         self._static_str_bytes_val_cache: dict[ast.Name, str | bytes | None] = {}
+        self._static_str_len_cache: dict[ast.Name, _StaticStrLength | None] = {}
+        self._static_int_cache: dict[ast.Name, int | None] = {}
+        self._unit_int_cache: dict[SymbolRef, int | None] = {}
         self._static_enum_member_val_cache: dict[tuple[ast.ClassDef, str], str | bytes | None] = {}
+        self._deferred_fn_cache: dict[ast.AST, bool] = {}
+        self._provider_clean_cache: dict[ast.ClassDef, bool] = {}
+        self._reexport_clean_cache: dict[SourceUnit, bool] = {}
+        self._init_clean_cache: dict[SourceUnit, bool] = {}
+        self._short_long_str_strategy: bool | None = None
+        self._table_flags_long_repeats: bool = True
+        self._accesses_annotations_cache: bool | None = None
 
     @property
     def provenance(self) -> ResourceProvenance:
@@ -376,21 +491,477 @@ class _ParametrizeAnalysis:
             return 0
         named = isinstance(values, ast.Name)
         table = _named_table(self.context, node, argnames, values) if named else values
-        if not isinstance(table, (ast.List, ast.Tuple)):
+        if not isinstance(table, (ast.List, ast.Tuple)) or (width := _parametrize_width(argnames)) is None:
             return 0
-        width = _parametrize_width(argnames)
-        if width is None:
-            return 0
-        table_has_starred = any(isinstance(elt, ast.Starred) for elt in table.elts)
-        explicit_ids = _explicit_decorator_ids(node, len(table.elts), table_has_starred=table_has_starred)
-        if explicit_ids is None:
-            return 0
-        unnamed = [case for case, has_id in zip(table.elts, explicit_ids, strict=True) if not has_id]
-        opaque = sum(
-            self._is_named_opaque_case(case) if named else self._is_unnameable(case, width) for case in unnamed
-        )
+        unnamed = _unnamed_rows(node, table)
+        self._table_flags_long_repeats = self._can_flag_long_repeat(node)
+        if named:
+            opaque = sum(self._is_named_opaque_case(case) for case in unnamed)
+        else:
+            opaque = self._inline_opaque_count(node, argnames, width, unnamed)
         lambdas = sum(self._is_unnamed_lambda_case(case, width) for case in unnamed)
         return opaque + (lambdas if lambdas >= _MIN_COLLIDING_LAMBDAS else 0)
+
+    def _can_flag_long_repeat(self, node: ast.Call) -> bool:
+        if not self._uses_short_long_str_strategy() or _has_id_owner(self.context, node):
+            return False
+        owner = self.context.parents.get(node)
+        if not isinstance(owner, _DECORATED_NODES) or node not in owner.decorator_list:
+            return False
+        index = owner.decorator_list.index(node)
+        if self.provenance.reads.get(owner.name) or not all(
+            isinstance(dec, ast.Call) and _is_parametrize(dec.func, self.imports)
+            for dec in owner.decorator_list[:index]
+        ):
+            return False
+        enclosing = self.context.parents.get(owner)
+        if isinstance(enclosing, ast.ClassDef):
+            return self._safe_owner(enclosing)
+        return True
+
+    def _inline_opaque_count(
+        self, node: ast.Call, argnames: ast.expr, width: int, unnamed: Sequence[ast.expr]
+    ) -> NonNegativeInt:
+        opaque = sum(self._is_unnameable(case, width) for case in unnamed)
+        if _single_argument_name(argnames):
+            models = sum(self._is_model_row(case) for case in unnamed if isinstance(case, ast.Name | ast.Call))
+            if models and not _has_id_owner(self.context, node):
+                opaque += models
+        return opaque
+
+    def _is_model_row(self, case: ast.expr) -> bool:
+        columns = self._case_columns(case, 1)
+        if not columns or len(columns) != 1 or not isinstance(row := columns[0], ast.Name):
+            return False
+        provenance = self.provenance
+        if (
+            not isinstance(provenance.scope(row), ast.Module)
+            or row.id in provenance.mutated
+            or row.id in provenance.external_bindings
+        ):
+            return False
+        binding = provenance.binding(row.id, row)
+        if not isinstance(binding, ast.Name):
+            return False
+        call = provenance.assignment_value(binding, row)
+        if not isinstance(call, ast.Call):
+            return False
+        if binding not in self._model_row_cache:
+            self._model_row_cache[binding] = self._opaque_model_binding(binding, call)
+        return self._model_row_cache[binding]
+
+    def _opaque_model_binding(self, binding: ast.Name, call: ast.Call) -> bool:
+        if (
+            not isinstance(call.func, ast.Name | ast.Attribute)
+            or (isinstance(call.func, ast.Name) and call.func.id in _BUILTIN_EXCEPTIONS)
+            or self.imports.resolved_qualified_name(call.func) in _BUILTIN_EXCEPTION_QUALIFIED
+            or any(kw.arg is None or kw.arg == "__name__" for kw in call.keywords)
+        ):
+            return False
+        resolved = self._constructor_symbol(call.func)
+        if resolved is None or resolved.provider is None or resolved.provider.tree is None:
+            return False
+        if resolved.symbol not in self._plain_model_cache:
+            self._plain_model_cache[resolved.symbol] = self._is_plain_model_constructor(resolved)
+        return self._plain_model_cache[resolved.symbol] and all(
+            self._safe_row_read(read) for read in self.provenance.reads[binding.id]
+        )
+
+    def _is_plain_model_constructor(self, resolved: _ResolvedSymbol) -> bool:
+        provider = resolved.provider
+        if (
+            self.provenance.dynamic_namespace
+            or self.provenance.wildcard
+            or self._accesses_annotations()
+            or provider is None
+            or provider.tree is None
+        ):
+            return False
+        declaration = _unique_class_definition(provider.tree, resolved.symbol.name)
+        if (
+            declaration is None
+            or not _plain_model(declaration, self.contracts.imports_for(provider))
+            or _has_reassigned_decorator_or_base(provider.tree, declaration)
+            or not self._external_provider_is_clean(provider, declaration)
+        ):
+            return False
+        return self._all_class_references_safe(resolved.symbol, provider, declaration)
+
+    def _external_provider_is_clean(self, provider: SourceUnit, declaration: ast.ClassDef) -> bool:
+        if provider is self.contracts.unit:
+            return True
+        return self._provider_is_clean(provider, declaration) and self._ancestor_inits_clean(provider)
+
+    def _ancestor_inits_clean(self, provider: SourceUnit) -> bool:
+        if provider not in self._init_clean_cache:
+            self._init_clean_cache[provider] = _ancestor_package_inits_clean(provider, self.contracts.project)
+        return self._init_clean_cache[provider]
+
+    def _provider_is_clean(self, provider: SourceUnit, declaration: ast.ClassDef) -> bool:
+        if declaration not in self._provider_clean_cache:
+            self._provider_clean_cache[declaration] = _is_clean_provider_unit(
+                provider, declaration, self.contracts.imports_for(provider)
+            )
+        return self._provider_clean_cache[declaration]
+
+    def _reexport_is_clean(self, unit: SourceUnit) -> bool:
+        if unit not in self._reexport_clean_cache:
+            self._reexport_clean_cache[unit] = _is_clean_reexport_unit(
+                unit, self.contracts.imports_for(unit)
+            ) and self._ancestor_inits_clean(unit)
+        return self._reexport_clean_cache[unit]
+
+    def _all_class_references_safe(self, target: SymbolRef, provider: SourceUnit, declaration: ast.ClassDef) -> bool:
+        if provider is self.contracts.unit and not self._binding_reads_safe(
+            declaration.name, declaration, self._safe_class_read
+        ):
+            return False
+        return all(
+            self._import_stmt_safe_for_model(stmt, target, provider)
+            for stmt in self.context.nodes(ast.Import, ast.ImportFrom)
+        )
+
+    def _import_stmt_safe_for_model(
+        self, stmt: ast.Import | ast.ImportFrom, target: SymbolRef, provider: SourceUnit
+    ) -> bool:
+        if isinstance(stmt, ast.ImportFrom):
+            return self._import_from_safe_for_model(stmt, target, provider)
+        return all(self._import_alias_safe_for_model(alias, target, provider) for alias in stmt.names)
+
+    def _import_alias_safe_for_model(self, alias: ast.alias, target: SymbolRef, provider: SourceUnit) -> bool:
+        local_name = alias.asname or alias.name.partition(".")[0]
+        imported_mod = alias.name if alias.asname else alias.name.partition(".")[0]
+        if not self._module_can_reach_target(imported_mod, target, provider):
+            return True
+        return self._binding_reads_safe(
+            local_name, alias, lambda read: self._safe_module_read(read, imported_mod, target, provider)
+        )
+
+    def _import_from_safe_for_model(self, stmt: ast.ImportFrom, target: SymbolRef, provider: SourceUnit) -> bool:
+        from_unit = self._resolve_import_from_unit(stmt)
+        base_module = (
+            from_unit.module
+            if from_unit is not None and from_unit.module is not None
+            else self._relative_base_module(stmt)
+        )
+        return all(
+            alias.name != "*"
+            and self._import_from_alias_safe(alias, base_module, target, provider)
+            and (
+                from_unit is None
+                or from_unit.module is None
+                or self._import_from_unit_alias_safe(alias, from_unit, target, provider)
+            )
+            for alias in stmt.names
+        )
+
+    def _relative_base_module(self, stmt: ast.ImportFrom) -> str | None:
+        if stmt.level == 0:
+            return stmt.module
+        owner = self.contracts.unit
+        if owner is None or owner.module is None:
+            return stmt.module
+        parts = owner.module.split(".")
+        pkg_parts = parts if owner.path.name == "__init__.py" else parts[:-1]
+        up = stmt.level - 1
+        if up > len(pkg_parts):
+            return stmt.module
+        prefix = pkg_parts[: len(pkg_parts) - up]
+        if stmt.module:
+            prefix = [*prefix, *stmt.module.split(".")]
+        return ".".join(prefix) if prefix else None
+
+    def _import_from_unit_alias_safe(
+        self, alias: ast.alias, from_unit: SourceUnit, target: SymbolRef, provider: SourceUnit
+    ) -> bool:
+        if from_unit.module is None:
+            return True
+        chain = self._follow_symbol_chain(SymbolRef(from_unit.module, alias.name))
+        if chain.resolved.symbol != target or chain.resolved.provider is not provider:
+            return True
+        local_name = alias.asname or alias.name
+        return all(self._reexport_is_clean(unit) for unit in chain.intermediates) and self._binding_reads_safe(
+            local_name, alias, self._safe_class_read
+        )
+
+    def _import_from_alias_safe(
+        self, alias: ast.alias, base_module: str | None, target: SymbolRef, provider: SourceUnit
+    ) -> bool:
+        local_name = alias.asname or alias.name
+        if base_module in {target.module, provider.module} and alias.name == target.name:
+            return self._binding_reads_safe(local_name, alias, self._safe_class_read)
+        sub_mod = f"{base_module}.{alias.name}" if base_module else alias.name
+        if self._module_can_reach_target(sub_mod, target, provider):
+            return self._binding_reads_safe(
+                local_name, alias, lambda read: self._safe_module_read(read, sub_mod, target, provider)
+            )
+        return True
+
+    def _resolve_import_from_unit(self, stmt: ast.ImportFrom) -> SourceUnit | None:
+        if (
+            stmt.level == 0
+            and stmt.module is not None
+            and (direct := self._source_unit_for_module(stmt.module)) is not None
+        ):
+            return direct
+        resolved_path = self.context.session.local_source.resolve_module(
+            self.context.path, stmt.module or "", stmt.level, facts=self.context.session.first_party
+        )
+        return self.contracts.project.unit(resolved_path) if resolved_path is not None else None
+
+    def _module_can_reach_target(self, mod_name: str, target: SymbolRef, provider: SourceUnit) -> bool:
+        provider_mods = _provider_modules(target, provider)
+        if _module_reaches_any(mod_name, provider_mods):
+            return True
+        if (unit := self._source_unit_for_module(mod_name)) is None:
+            return False
+        return any(
+            imported.module in provider_mods
+            or (
+                (chain := self._follow_symbol_chain(imported)).resolved.symbol == target
+                and chain.resolved.provider is provider
+            )
+            for imported in unit.imports.values()
+        )
+
+    def _binding_reads_safe(self, name: str, binding: ast.AST, check: Callable[[ast.expr], bool]) -> bool:
+        scope = self.provenance.scope(binding)
+        canonical = self.provenance.binding(name, binding)
+        if canonical is None or (scope is self.context.tree and name in self.provenance.external_bindings):
+            return False
+        return all(check(read) for read in self.provenance.binding_reads(name, canonical))
+
+    def _safe_module_read(self, expr: ast.expr, current_module: str, target: SymbolRef, provider: SourceUnit) -> bool:
+        parent = self.context.parents.get(expr)
+        if (
+            not isinstance(parent, ast.Attribute)
+            or parent.value is not expr
+            or not isinstance(parent.ctx, ast.Load)
+            or parent.attr.startswith("_")
+        ):
+            return False
+        next_module = f"{current_module}.{parent.attr}"
+        provider_mods = _provider_modules(target, provider)
+        if _module_reaches_any(next_module, provider_mods):
+            return self._safe_module_read(parent, next_module, target, provider)
+        if (current_unit := self._source_unit_for_module(current_module)) is not None:
+            return self._safe_unit_attribute_read(parent, current_unit, next_module, target, provider)
+        return current_module in provider_mods and parent.attr == target.name and self._safe_class_read(parent)
+
+    def _safe_unit_attribute_read(
+        self,
+        parent: ast.Attribute,
+        current_unit: SourceUnit,
+        next_module: str,
+        target: SymbolRef,
+        provider: SourceUnit,
+    ) -> bool:
+        if current_unit.module is None:
+            return False
+        chain = self._follow_symbol_chain(SymbolRef(current_unit.module, parent.attr))
+        if chain.resolved.symbol == target and chain.resolved.provider is provider:
+            return all(self._reexport_is_clean(unit) for unit in chain.intermediates) and self._safe_class_read(parent)
+        if self._module_can_reach_target(next_module, target, provider):
+            return self._safe_module_read(parent, next_module, target, provider)
+        return current_unit.tree is not None and _is_distinct_module_member(current_unit.tree, parent.attr)
+
+    def _safe_class_read(self, read: ast.expr) -> bool:
+        if self._in_deferred_function_body(read):
+            return True
+        if (current := self._climb_safe_annotation_wrappers(read)) is None:
+            return False
+        parent = self.context.parents.get(current)
+        match parent:
+            case ast.Call() if current is read and parent.func is read:
+                return self._safe_module_model_call(parent)
+            case ast.arg(annotation=annotation) if annotation is current:
+                args_node = self.context.parents.get(parent)
+                owner = self.context.parents.get(args_node) if args_node is not None else None
+                return isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef) and self._runs_only_after_collection(
+                    owner
+                )
+            case ast.FunctionDef(returns=annotation) | ast.AsyncFunctionDef(returns=annotation) if (
+                annotation is current
+            ):
+                return self._runs_only_after_collection(parent)
+            case ast.AnnAssign(annotation=annotation) if annotation is current:
+                return self._safe_ann_assign(parent)
+            case _:
+                return False
+
+    def _climb_safe_annotation_wrappers(self, read: ast.expr) -> ast.AST | None:
+        current: ast.AST = read
+        while (parent := self.context.parents.get(current)) is not None:
+            if not isinstance(parent, ast.BinOp | ast.Tuple | ast.Subscript):
+                return current
+            if not self._is_safe_annotation_parent(current, parent):
+                return None
+            current = parent
+        return current
+
+    def _is_safe_annotation_parent(self, current: ast.AST, parent: ast.BinOp | ast.Tuple | ast.Subscript) -> bool:
+        match parent:
+            case ast.BinOp(op=ast.BitOr(), left=left, right=right):
+                return self._is_safe_annotation_sibling(right if left is current else left)
+            case ast.Tuple(elts=elts) if current in elts:
+                return isinstance(self.context.parents.get(parent), ast.Subscript)
+            case ast.Subscript(value=container, slice=slice_node) if slice_node is current:
+                return self._is_safe_annotation_container(container)
+            case _:
+                return False
+
+    def _is_safe_annotation_container(self, container: ast.expr) -> bool:
+        if isinstance(container, ast.Name) and container.id in _SAFE_ANNOTATION_BUILTINS:
+            return self.imports.builtin_is_unshadowed(container.id)
+        return self.imports.resolved_qualified_name(container) in _SAFE_ANNOTATION_SUBSCRIPT_QUALIFIED
+
+    def _is_safe_annotation_sibling(self, node: ast.expr) -> bool:
+        match node:
+            case ast.Constant(value=None):
+                return True
+            case ast.Name(id=name) if name in _SAFE_ANNOTATION_SCALAR_BUILTINS:
+                return self.imports.builtin_is_unshadowed(name)
+            case ast.Subscript(value=container):
+                return self._is_safe_annotation_container(container)
+            case ast.BinOp(op=ast.BitOr(), left=left, right=right):
+                return self._is_safe_annotation_sibling(left) and self._is_safe_annotation_sibling(right)
+            case _:
+                return self.imports.resolved_qualified_name(node) in (
+                    _SAFE_ANNOTATION_SUBSCRIPT_QUALIFIED | _BUILTIN_SCALAR_QUALIFIED | {"builtins.object"}
+                )
+
+    def _safe_ann_assign(self, stmt: ast.AnnAssign) -> bool:
+        if self._accesses_annotations():
+            return False
+        owner = self.context.parents.get(stmt)
+        if owner is self.context.tree:
+            return True
+        return isinstance(owner, ast.ClassDef) and self._safe_owner(owner)
+
+    def _accesses_annotations(self) -> bool:
+        if self._accesses_annotations_cache is None:
+            names = _ANNOTATION_ATTRS | _ANNOTATION_INSPECTORS
+            self._accesses_annotations_cache = any(name in self.provenance.reads for name in names) or any(
+                attr.attr in names for attr in self.context.nodes(ast.Attribute)
+            )
+        return self._accesses_annotations_cache
+
+    def _safe_module_model_call(self, call: ast.Call) -> bool:
+        stmt = self.context.parents.get(call)
+        match stmt:
+            case ast.Assign(targets=[ast.Name() as target], value=value) if value is call:
+                pass
+            case ast.AnnAssign(target=ast.Name() as target, value=value) if value is call:
+                pass
+            case _:
+                return False
+        if (
+            self.context.parents.get(stmt) is not self.context.tree
+            or target.id in self.provenance.mutated
+            or target.id in self.provenance.external_bindings
+            or self.provenance.binding(target.id, target) is not target
+        ):
+            return False
+        return all(self._safe_sibling_instance_read(read) for read in self.provenance.reads[target.id])
+
+    def _safe_sibling_instance_read(self, read: ast.Name) -> bool:
+        if self._in_deferred_function_body(read) or self._is_deferred_default_arg(read):
+            return True
+        return _is_parametrize_argvalues_element(self.context, read)
+
+    def _is_deferred_default_arg(self, node: ast.AST) -> bool:
+        parent = self.context.parents.get(node)
+        if not isinstance(parent, ast.arguments) or (node not in parent.defaults and node not in parent.kw_defaults):
+            return False
+        owner = self.context.parents.get(parent)
+        return isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef) and self._runs_only_after_collection(owner)
+
+    def _in_deferred_function_body(self, node: ast.AST) -> bool:
+        current = node
+        while (parent := self.context.parents.get(current)) is not None:
+            if (
+                isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef)
+                and current in parent.body
+                and self._runs_only_after_collection(parent)
+            ):
+                return True
+            current = parent
+        return False
+
+    def _runs_only_after_collection(
+        self, fn: ast.FunctionDef | ast.AsyncFunctionDef, seen: frozenset[ast.AST] = frozenset()
+    ) -> bool:
+        if fn in seen:
+            return True
+        if (cached := self._deferred_fn_cache.get(fn)) is not None:
+            return cached
+        result = self._compute_runs_only_after_collection(fn, seen)
+        if not seen:
+            self._deferred_fn_cache[fn] = result
+        return result
+
+    def _compute_runs_only_after_collection(
+        self, fn: ast.FunctionDef | ast.AsyncFunctionDef, seen: frozenset[ast.AST]
+    ) -> bool:
+        owner = self.context.parents.get(fn)
+        if isinstance(owner, ast.ClassDef):
+            return self._safe_owner(owner) and all(self._is_deferred_decorator(dec) for dec in fn.decorator_list)
+        if (
+            owner is not self.context.tree
+            or fn.name in self.provenance.mutated
+            or fn.name in self.provenance.external_bindings
+            or not all(self._is_deferred_decorator(dec) for dec in fn.decorator_list)
+        ):
+            return False
+        next_seen = seen | {fn}
+        return all(self._read_is_in_deferred_caller(read, next_seen) for read in self.provenance.reads.get(fn.name, ()))
+
+    def _read_is_in_deferred_caller(self, read: ast.Name, seen: frozenset[ast.AST]) -> bool:
+        current: ast.AST = read
+        while (parent := self.context.parents.get(current)) is not None:
+            if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef):
+                return current in parent.body and self._runs_only_after_collection(parent, seen)
+            current = parent
+        return False
+
+    def _is_deferred_decorator(self, dec: ast.expr) -> bool:
+        if isinstance(dec, ast.Call):
+            return self.provenance.runtime_import_name(dec.func) in {"pytest.mark.parametrize", "pytest.fixture"}
+        return self.provenance.runtime_import_name(dec) == "pytest.fixture"
+
+    def _safe_row_read(self, read: ast.Name) -> bool:
+        scope = self.provenance.scope(read)
+        if isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+            return self._safe_owner(scope)
+        parent = self.context.parents.get(read)
+        if isinstance(parent, ast.Call) and self.provenance.runtime_import_name(parent.func) == "pytest.param":
+            parent = self.context.parents.get(parent)
+        if not isinstance(parent, ast.List | ast.Tuple):
+            return False
+        decorator = _argvalues_decorator(self.context, parent)
+        return (
+            decorator is not None
+            and _has_static_literal_ids(decorator)
+            and self._safe_owner(self.context.parents.get(decorator))
+        )
+
+    def _safe_owner(self, owner: ast.AST | None) -> bool:
+        return (
+            isinstance(owner, _DECORATED_NODES)
+            and self.context.parents.get(owner) is self.context.tree
+            and not self.provenance.reads.get(owner.name)
+            and (
+                not isinstance(owner, ast.ClassDef)
+                or (
+                    not owner.bases
+                    and not owner.keywords
+                    and all(_is_safe_owner_class_stmt(stmt, self.imports) for stmt in owner.body)
+                )
+            )
+            and all(
+                isinstance(dec, ast.Call) and _is_parametrize(dec.func, self.imports) for dec in owner.decorator_list
+            )
+        )
 
     def _is_named_opaque_case(self, case: ast.expr) -> bool:
         if isinstance(case, _CONTAINER_LITERALS):
@@ -438,8 +1009,211 @@ class _ParametrizeAnalysis:
                 return True
             case ast.Call():
                 return not self._is_nameable_call(value)
+            case ast.BinOp() | ast.JoinedStr() | ast.Name():
+                return self._is_long_repeated_str_or_bytes(value)
             case _:
                 return isinstance(value, _OPAQUE_NODES)
+
+    def _uses_short_long_str_strategy(self) -> bool:
+        if self._short_long_str_strategy is None:
+            config = self.context.session.pytest_config.nearest(self.context.path)
+            strategy = None if config is None else config.parametrize_long_str_id_strategy
+            self._short_long_str_strategy = strategy in _SHORT_LONG_STR_STRATEGIES
+        return self._short_long_str_strategy
+
+    def _is_long_repeated_str_or_bytes(self, value: ast.expr) -> bool:
+        if not self._table_flags_long_repeats:
+            return False
+        info = self._static_str_bytes_length(value)
+        return info is not None and info.has_repeat and info.length > _PYTEST_LONG_STR_CUTOFF
+
+    def _static_str_bytes_length(
+        self, node: ast.expr, *, seen: frozenset[ast.AST] = frozenset()
+    ) -> _StaticStrLength | None:
+        match node:
+            case ast.Constant(value=str() as text):
+                return _StaticStrLength("str", len(text), has_repeat=False)
+            case ast.Constant(value=bytes() as raw):
+                return _StaticStrLength("bytes", len(raw), has_repeat=False)
+            case ast.BinOp(op=ast.Mult(), left=left, right=right):
+                return self._static_repeat_length(left, right, seen=seen)
+            case ast.BinOp(op=ast.Add(), left=left, right=right):
+                return self._static_concat_length(left, right, seen=seen)
+            case ast.JoinedStr():
+                return self._static_joined_str_length(node, seen=seen)
+            case ast.Name():
+                return self._static_name_length(node, seen=seen)
+            case _:
+                return None
+
+    def _static_repeat_length(
+        self, left: ast.expr, right: ast.expr, *, seen: frozenset[ast.AST]
+    ) -> _StaticStrLength | None:
+        if (count := self._static_int_expr(right)) is not None:
+            inner = self._static_str_bytes_length(left, seen=seen)
+        elif (count := self._static_int_expr(left)) is not None:
+            inner = self._static_str_bytes_length(right, seen=seen)
+        else:
+            return None
+        if inner is None:
+            return None
+        total = 0 if count <= 0 else inner.length * count
+        return _StaticStrLength(inner.kind, total, has_repeat=True)
+
+    def _static_concat_length(
+        self, left: ast.expr, right: ast.expr, *, seen: frozenset[ast.AST]
+    ) -> _StaticStrLength | None:
+        left_info = self._static_str_bytes_length(left, seen=seen)
+        right_info = self._static_str_bytes_length(right, seen=seen)
+        if left_info is None or right_info is None or left_info.kind != right_info.kind:
+            return None
+        return _StaticStrLength(
+            left_info.kind,
+            left_info.length + right_info.length,
+            has_repeat=left_info.has_repeat or right_info.has_repeat,
+        )
+
+    def _static_joined_str_length(self, node: ast.JoinedStr, *, seen: frozenset[ast.AST]) -> _StaticStrLength:
+        min_len = 0
+        has_repeat = False
+        for part in node.values:
+            match part:
+                case ast.Constant(value=str() as text):
+                    min_len += len(text)
+                case ast.FormattedValue(value=expr, conversion=conv, format_spec=None) if conv in {-1, ord("s")}:
+                    info = self._static_str_bytes_length(expr, seen=seen)
+                    if info is not None and info.kind == "str":
+                        min_len += info.length
+                        has_repeat = has_repeat or info.has_repeat
+                case _:
+                    pass
+        return _StaticStrLength("str", min_len, has_repeat=has_repeat)
+
+    def _static_name_length(self, node: ast.Name, *, seen: frozenset[ast.AST]) -> _StaticStrLength | None:
+        if (
+            self.provenance.dynamic_namespace
+            or self.provenance.wildcard
+            or node.id in self.provenance.mutated
+            or node.id in self.provenance.external_bindings
+        ):
+            return None
+        binding = self.provenance.binding(node.id, node)
+        if (
+            not isinstance(binding, ast.Name)
+            or binding in seen
+            or self._is_skipped_enclosing_class_binding(binding, node)
+            or (value := self._assigned_prior_value(binding, node)) is None
+        ):
+            return None
+        if not isinstance((cached := self._static_str_len_cache.get(binding, _CACHE_MISS)), _CacheMiss):
+            return cached
+        result = self._static_str_bytes_length(value, seen=seen | {binding})
+        self._static_str_len_cache[binding] = result
+        return result
+
+    def _is_skipped_enclosing_class_binding(self, binding: ast.AST, at: ast.AST) -> bool:
+        binding_scope = self.provenance.scope(binding)
+        return isinstance(binding_scope, ast.ClassDef) and binding_scope is not self.provenance.scope(at)
+
+    def _static_int_expr(self, node: ast.expr, *, seen: frozenset[ast.AST] = frozenset(), depth: int = 0) -> int | None:
+        if depth >= _MAX_RESOLVE_DEPTH:
+            return None
+        if (literal := _static_int(node)) is not None:
+            return literal
+        match node:
+            case ast.UnaryOp(op=ast.USub() | ast.UAdd() as op, operand=operand):
+                if (inner := self._static_int_expr(operand, seen=seen, depth=depth + 1)) is None:
+                    return None
+                return -inner if isinstance(op, ast.USub) else inner
+            case ast.BinOp(op=ast.Add() | ast.Sub() | ast.Mult() as op, left=left, right=right):
+                return self._eval_static_int_binop(op, left, right, seen=seen, depth=depth + 1)
+            case ast.Name():
+                return self._static_int_name(node, seen=seen, depth=depth + 1)
+            case ast.Attribute():
+                return self._static_int_imported(node)
+            case _:
+                return None
+
+    def _eval_static_int_binop(
+        self,
+        op: ast.Add | ast.Sub | ast.Mult,
+        left: ast.expr,
+        right: ast.expr,
+        *,
+        seen: frozenset[ast.AST],
+        depth: int,
+    ) -> int | None:
+        left_val = self._static_int_expr(left, seen=seen, depth=depth)
+        right_val = self._static_int_expr(right, seen=seen, depth=depth)
+        if (
+            left_val is None
+            or right_val is None
+            or left_val.bit_length() > _MAX_STATIC_ARITH_BITS
+            or right_val.bit_length() > _MAX_STATIC_ARITH_BITS
+        ):
+            return None
+        return _apply_int_binop(op, left_val, right_val)
+
+    def _static_int_name(self, node: ast.Name, *, seen: frozenset[ast.AST], depth: int) -> int | None:
+        if (
+            self.provenance.dynamic_namespace
+            or self.provenance.wildcard
+            or node.id in self.provenance.mutated
+            or node.id in self.provenance.external_bindings
+        ):
+            return None
+        binding = self.provenance.binding(node.id, node)
+        if isinstance(binding, ast.alias):
+            return self._static_int_imported(node)
+        if (
+            not isinstance(binding, ast.Name)
+            or binding in seen
+            or self._is_skipped_enclosing_class_binding(binding, node)
+            or (value := self._assigned_prior_value(binding, node)) is None
+        ):
+            return None
+        if not isinstance((cached := self._static_int_cache.get(binding, _CACHE_MISS)), _CacheMiss):
+            return cached
+        result = self._static_int_expr(value, seen=seen | {binding}, depth=depth)
+        self._static_int_cache[binding] = result
+        return result
+
+    def _static_int_imported(self, expr: ast.Name | ast.Attribute) -> int | None:
+        if self.provenance.dynamic_namespace or self.provenance.wildcard:
+            return None
+        root = _root_name(expr)
+        if (
+            root is None
+            or root in self.provenance.mutated
+            or not isinstance(self.provenance.binding(root, expr), ast.alias)
+            or (resolved := self._resolve_symbol(expr)) is None
+        ):
+            return None
+        attr_name = expr.attr if isinstance(expr, ast.Attribute) else resolved.symbol.name
+        if any(
+            attr.attr == attr_name and isinstance(attr.ctx, ast.Store | ast.Del)
+            for attr in self.context.nodes(ast.Attribute)
+        ):
+            return None
+        return self._resolve_unit_int_constant(resolved)
+
+    def _resolve_unit_int_constant(self, resolved: _ResolvedSymbol) -> int | None:
+        symbol = resolved.symbol
+        if not isinstance((cached := self._unit_int_cache.get(symbol, _CACHE_MISS)), _CacheMiss):
+            return cached
+        provider = resolved.provider
+        if (
+            provider is None
+            or provider.tree is None
+            or not _is_static_int_provider(provider, self.contracts.imports_for(provider))
+        ):
+            return None
+        rhs = _unique_module_assignment_value(provider.tree, symbol.name)
+        result = (
+            _eval_unit_int_expr(rhs, provider.tree, seen_names=frozenset({symbol.name})) if rhs is not None else None
+        )
+        self._unit_int_cache[symbol] = result
+        return result
 
     def _is_nameable_call(self, call: ast.Call) -> bool:
         if isinstance(call.func, ast.Name) and call.func.id in _NAMEABLE_CONSTRUCTORS:
@@ -454,7 +1228,7 @@ class _ParametrizeAnalysis:
             return True
         if isinstance(call.func, ast.Attribute):
             if call.func.attr in _PURE_STR_BYTES_TRANSFORMS:
-                return self._is_static_str_or_bytes_expr(call.func.value)
+                return self._is_nameable_pure_str_bytes_call(call)
             if call.func.attr in _BOUNDED_WIDTH_STR_BYTES_TRANSFORMS:
                 return self._is_bounded_width_str_or_bytes_call(call)
             if call.func.attr == "replace":
@@ -471,10 +1245,55 @@ class _ParametrizeAnalysis:
             or self._call_target_has_dunder_name(call.func)
         )
 
-    def _is_bounded_width_str_or_bytes_call(self, call: ast.Call, *, seen: frozenset[ast.AST] = frozenset()) -> bool:
+    def _is_nameable_pure_str_bytes_call(self, call: ast.Call) -> bool:
+        if not isinstance(call.func, ast.Attribute) or not self._is_static_str_or_bytes_expr(call.func.value):
+            return False
+        if not self._table_flags_long_repeats:
+            return True
+        receiver_info = self._static_str_bytes_length(call.func.value)
+        if receiver_info is not None and receiver_info.has_repeat:
+            return self._is_short_repeated_transform_call(call, call.func.attr, receiver_info)
+        if (
+            call.func.attr == "join"
+            and len(call.args) == 1
+            and isinstance(call.args[0], ast.List | ast.Tuple)
+            and any(
+                (item_info := self._static_str_bytes_length(elt)) is not None and item_info.has_repeat
+                for elt in call.args[0].elts
+            )
+            and (evaluated := self._static_str_bytes_value(call)) is not None
+        ):
+            return len(evaluated) <= _PYTEST_LONG_STR_CUTOFF
+        return True
+
+    def _is_short_repeated_transform_call(self, call: ast.Call, attr: str, receiver_info: _StaticStrLength) -> bool:
+        if (evaluated := self._static_str_bytes_value(call)) is not None:
+            return len(evaluated) <= _PYTEST_LONG_STR_CUTOFF
+        if attr == "hex" and receiver_info.kind == "bytes":
+            return self._is_short_hex_call(call, receiver_info.length)
+        if attr in _NON_SHRINKING_CASE_METHODS or (attr == "encode" and len(call.args) <= 1 and not call.keywords):
+            return receiver_info.length <= _PYTEST_LONG_STR_CUTOFF
+        return True
+
+    def _is_short_hex_call(self, call: ast.Call, byte_len: int) -> bool:
+        if byte_len <= 0:
+            return True
+        if (
+            any(isinstance(arg, ast.Starred) for arg in call.args)
+            or any(kw.arg is None for kw in call.keywords)
+            or _argument(call, 0, "sep") is None
+        ):
+            return 2 * byte_len <= _PYTEST_LONG_STR_CUTOFF
+        bps_expr = _argument(call, 1, "bytes_per_sep")
+        bps = 1 if bps_expr is None else self._static_int_expr(bps_expr)
+        if bps is None or bps == 0:
+            return 2 * byte_len <= _PYTEST_LONG_STR_CUTOFF
+        return 2 * byte_len + (byte_len - 1) // abs(bps) <= _PYTEST_LONG_STR_CUTOFF
+
+    def _is_bounded_width_str_or_bytes_call(self, call: ast.Call) -> bool:
         if (
             not isinstance(call.func, ast.Attribute)
-            or not self._is_static_str_or_bytes_expr(call.func.value, seen=seen)
+            or not self._is_static_str_or_bytes_expr(call.func.value)
             or any(isinstance(arg, ast.Starred) for arg in call.args)
             or any(kw.arg is None for kw in call.keywords)
         ):
@@ -482,17 +1301,47 @@ class _ParametrizeAnalysis:
         width_expr = (
             call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "tabsize"), None)
         )
-        if width_expr is None:
-            return call.func.attr == "expandtabs"
-        width = _static_int(width_expr)
-        return width is not None and width <= _MAX_STATIC_STRING_LEN
+        if width_expr is None and call.func.attr != "expandtabs":
+            return False
+        if not self._table_flags_long_repeats:
+            return True
+        width = 8 if width_expr is None else self._static_int_expr(width_expr)
+        if width is None:
+            return False
+        if call.func.attr == "expandtabs":
+            return self._is_short_expandtabs_call(call.func.value, width)
+        receiver_info = self._static_str_bytes_length(call.func.value)
+        if receiver_info is not None and receiver_info.has_repeat and receiver_info.length > _PYTEST_LONG_STR_CUTOFF:
+            return False
+        return width <= _PYTEST_LONG_STR_CUTOFF
+
+    def _is_short_expandtabs_call(self, receiver_node: ast.expr, width: int) -> bool:
+        if (receiver := self._static_str_bytes_value(receiver_node)) is None:
+            if width >= 1 and (receiver_info := self._static_str_bytes_length(receiver_node)) is not None:
+                return not receiver_info.has_repeat or receiver_info.length <= _PYTEST_LONG_STR_CUTOFF
+            return True
+        return not _expandtabs_exceeds_cutoff(receiver, width)
 
     def _is_base64_bytes_call(self, call: ast.Call) -> bool:
         return self.imports.resolved_symbol(call.func, sources=_BASE64_SOURCES) in _BASE64_BYTES_FUNCS
 
     def _is_short_replace_call(self, call: ast.Call) -> bool:
-        result = self._static_str_bytes_value(call)
-        return result is not None and len(result) <= _PYTEST_LONG_STR_CUTOFF
+        if not isinstance(call.func, ast.Attribute):
+            return False
+        if not self._table_flags_long_repeats and self._is_static_str_or_bytes_expr(call.func.value):
+            return True
+        if (result := self._static_str_bytes_value(call)) is not None:
+            return len(result) <= _PYTEST_LONG_STR_CUTOFF
+        if (parsed := _parse_replace_args(call, self._static_int_expr)) is None:
+            return False
+        rec_info = self._static_str_bytes_length(call.func.value)
+        if rec_info is None or not rec_info.has_repeat or rec_info.length <= _MAX_STATIC_STRING_LEN:
+            return False
+        old_info = self._static_str_bytes_length(parsed.old)
+        new_info = self._static_str_bytes_length(parsed.new)
+        if old_info is None or new_info is None or len({rec_info.kind, old_info.kind, new_info.kind}) != 1:
+            return False
+        return new_info.length < old_info.length
 
     def _is_static_str_or_bytes_expr(self, node: ast.expr, *, seen: frozenset[ast.AST] = frozenset()) -> bool:
         match node:
@@ -516,10 +1365,10 @@ class _ParametrizeAnalysis:
                 return False
 
     def _is_static_str_or_bytes_repeat(self, left: ast.expr, right: ast.expr, *, seen: frozenset[ast.AST]) -> bool:
-        if (count := _static_int(right)) is not None:
-            return 0 <= count <= _MAX_STATIC_STRING_LEN and self._is_static_str_or_bytes_expr(left, seen=seen)
-        if (count := _static_int(left)) is not None:
-            return 0 <= count <= _MAX_STATIC_STRING_LEN and self._is_static_str_or_bytes_expr(right, seen=seen)
+        if self._static_int_expr(right) is not None:
+            return self._is_static_str_or_bytes_expr(left, seen=seen)
+        if self._static_int_expr(left) is not None:
+            return self._is_static_str_or_bytes_expr(right, seen=seen)
         return False
 
     def _is_str_or_bytes_enum_member(self, node: ast.Attribute) -> bool:
@@ -563,13 +1412,10 @@ class _ParametrizeAnalysis:
             or _is_bytes_fromhex_call(call.func, self.imports)
         ):
             return True
-        if isinstance(call.func, ast.Attribute):
-            if call.func.attr in _PURE_STR_BYTES_TRANSFORMS:
-                return self._is_static_str_or_bytes_expr(call.func.value, seen=seen)
-            if call.func.attr in _BOUNDED_WIDTH_STR_BYTES_TRANSFORMS:
-                return self._is_bounded_width_str_or_bytes_call(call, seen=seen)
-            if call.func.attr == "replace":
-                return self._is_short_replace_call(call)
+        if isinstance(call.func, ast.Attribute) and call.func.attr in (
+            _PURE_STR_BYTES_TRANSFORMS | _BOUNDED_WIDTH_STR_BYTES_TRANSFORMS | {"replace"}
+        ):
+            return self._is_static_str_or_bytes_expr(call.func.value, seen=seen)
         return (
             self._newtype_scalar_kind(call.func) in {"str", "bytes"}
             or self._scalar_subclass_kind(call.func) in {"str", "bytes"}
@@ -682,23 +1528,33 @@ class _ParametrizeAnalysis:
     def _static_repeat_value(
         self, left_node: ast.expr, right_node: ast.expr, *, seen: frozenset[ast.AST]
     ) -> str | bytes | None:
-        if (count := _static_int(right_node)) is not None:
+        if (count := self._static_int_expr(right_node)) is not None:
             seq = self._static_str_bytes_value(left_node, seen=seen)
-        elif (count := _static_int(left_node)) is not None:
+        elif (count := self._static_int_expr(left_node)) is not None:
             seq = self._static_str_bytes_value(right_node, seen=seen)
         else:
             return None
-        if seq is None or count < 0 or count > _MAX_STATIC_STRING_LEN or len(seq) * count > _MAX_STATIC_STRING_LEN:
+        if seq is None:
+            return None
+        if count <= 0:
+            return "" if isinstance(seq, str) else b""
+        if count > _MAX_STATIC_STRING_LEN or len(seq) * count > _MAX_STATIC_STRING_LEN:
             return None
         return seq * count
 
     def _static_name_value(self, node: ast.Name, *, seen: frozenset[ast.AST]) -> str | bytes | None:
-        if node.id in self.provenance.mutated or node.id in self.provenance.external_bindings:
+        if (
+            self.provenance.dynamic_namespace
+            or self.provenance.wildcard
+            or node.id in self.provenance.mutated
+            or node.id in self.provenance.external_bindings
+        ):
             return None
         binding = self.provenance.binding(node.id, node)
         if (
             not isinstance(binding, ast.Name)
             or binding in seen
+            or self._is_skipped_enclosing_class_binding(binding, node)
             or (value := self._assigned_prior_value(binding, node)) is None
         ):
             return None
@@ -854,7 +1710,10 @@ class _ParametrizeAnalysis:
                 return None
 
     def _eval_replace(self, call: ast.Call, *, seen: frozenset[ast.AST]) -> str | bytes | None:
-        if not isinstance(call.func, ast.Attribute) or (parsed := _parse_replace_args(call)) is None:
+        if (
+            not isinstance(call.func, ast.Attribute)
+            or (parsed := _parse_replace_args(call, self._static_int_expr)) is None
+        ):
             return None
         receiver = self._static_str_bytes_value(call.func.value, seen=seen)
         old_val = self._static_str_bytes_value(parsed.old, seen=seen)
@@ -1456,17 +2315,20 @@ class _ParametrizeAnalysis:
             return self.imports.builtin_is_unshadowed(call.func.id)
         if self.imports.resolved_qualified_name(call.func) in _BUILTIN_EXCEPTION_QUALIFIED:
             return True
-        root = _root_name(call.func)
-        if (
-            root is None
-            or root in self.provenance.mutated
-            or not isinstance(self.provenance.binding(root, call.func), ast.alias | ast.ClassDef)
-        ):
-            return False
-        resolved = self._resolve_symbol(call.func)
+        resolved = self._constructor_symbol(call.func)
         if resolved is None or resolved.provider is None or resolved.provider.tree is None:
             return False
         return self._symbol_is_opaque_class(resolved.symbol, resolved.provider)
+
+    def _constructor_symbol(self, func: ast.expr) -> _ResolvedSymbol | None:
+        root = _root_name(func)
+        if (
+            root is None
+            or root in self.provenance.mutated
+            or not isinstance(self.provenance.binding(root, func), ast.alias | ast.ClassDef)
+        ):
+            return None
+        return self._resolve_symbol(func)
 
     def _symbol_is_opaque_class(self, symbol: SymbolRef, provider: SourceUnit) -> bool:
         if (cached := self._opaque_class_cache.get(symbol)) is not None:
@@ -1541,21 +2403,28 @@ class _ParametrizeAnalysis:
         return self._resolve_symbol_in_unit(expression, owner) if owner is not None else None
 
     def _resolve_symbol_in_unit(self, expression: ast.expr, owner: SourceUnit) -> _ResolvedSymbol | None:
-        symbol = self.contracts.project.resolve(owner, expression)
+        if (symbol := self.contracts.project.resolve(owner, expression)) is None:
+            return None
+        return self._follow_symbol_chain(symbol).resolved
+
+    def _follow_symbol_chain(self, symbol: SymbolRef) -> _SymbolChain:
         seen: set[SymbolRef] = set()
-        while symbol is not None and symbol not in seen and len(seen) < _MAX_RESOLVE_DEPTH:
-            seen.add(symbol)
-            provider = self._source_unit_for_module(symbol.module)
+        intermediates: list[SourceUnit] = []
+        current = symbol
+        while current not in seen and len(seen) < _MAX_RESOLVE_DEPTH:
+            seen.add(current)
+            provider = self._source_unit_for_module(current.module)
             if provider is None or provider.tree is None:
-                return _ResolvedSymbol(symbol, None)
-            canonical = SymbolRef(provider.module, symbol.name) if provider.module is not None else symbol
+                return _SymbolChain(_ResolvedSymbol(current, None), tuple(intermediates))
+            canonical = SymbolRef(provider.module, current.name) if provider.module is not None else current
             if _module_defines_symbol(provider.tree, canonical.name):
-                return _ResolvedSymbol(canonical, provider)
+                return _SymbolChain(_ResolvedSymbol(canonical, provider), tuple(intermediates))
             reexport = provider.imports.get(canonical.name)
             if reexport is None or reexport == canonical:
-                return _ResolvedSymbol(canonical, provider)
-            symbol = reexport
-        return _ResolvedSymbol(symbol, None) if symbol is not None else None
+                return _SymbolChain(_ResolvedSymbol(canonical, provider), tuple(intermediates))
+            intermediates.append(provider)
+            current = reexport
+        return _SymbolChain(_ResolvedSymbol(current, None), tuple(intermediates))
 
 
 def _unnamed_param_args(case: ast.Call) -> Sequence[ast.expr] | None:
@@ -1657,18 +2526,18 @@ def _builtin_scalar_kind(expr: ast.expr, imports: ImportIndex) -> str | None:
     return None
 
 
-def _parse_replace_args(call: ast.Call) -> _ReplaceArgs | None:
+def _parse_replace_args(call: ast.Call, eval_int: Callable[[ast.expr], int | None]) -> _ReplaceArgs | None:
     if len(call.args) == _REPLACE_MIN_ARGS and not call.keywords:
         return _ReplaceArgs(call.args[0], call.args[1], None)
     if len(call.args) == _REPLACE_MAX_ARGS and not call.keywords:
-        limit = _static_int(call.args[2])
+        limit = eval_int(call.args[2])
         return (
             _ReplaceArgs(call.args[0], call.args[1], None if limit < 0 else _NonNegativeReplaceLimit(limit))
             if limit is not None
             else None
         )
     if len(call.args) == _REPLACE_MIN_ARGS and len(call.keywords) == 1 and call.keywords[0].arg == "count":
-        limit = _static_int(call.keywords[0].value)
+        limit = eval_int(call.keywords[0].value)
         return (
             _ReplaceArgs(call.args[0], call.args[1], None if limit < 0 else _NonNegativeReplaceLimit(limit))
             if limit is not None
@@ -1834,6 +2703,28 @@ def _safe_replace_bytes(
     return receiver.replace(old, new) if clamped is None else receiver.replace(old, new, clamped)
 
 
+def _expandtabs_exceeds_cutoff(receiver: str | bytes, tabsize: int) -> bool:
+    effective = max(0, tabsize)
+    tab: str | int = "\t" if isinstance(receiver, str) else ord("\t")
+    newlines: frozenset[str] | frozenset[int] = (
+        frozenset({"\n", "\r"}) if isinstance(receiver, str) else frozenset({ord("\n"), ord("\r")})
+    )
+    total = 0
+    column = 0
+    for ch in receiver:
+        if ch == tab:
+            if effective > 0:
+                advance = effective - (column % effective)
+                total += advance
+                column += advance
+        else:
+            total += 1
+            column = 0 if ch in newlines else column + 1
+        if total > _PYTEST_LONG_STR_CUTOFF:
+            return True
+    return False
+
+
 def _apply_str_strip(value: str, method: str, chars: str | None) -> str:
     if method == "strip":
         return value.strip(chars)
@@ -1884,32 +2775,47 @@ def _apply_bytes_case(value: bytes, method: str) -> bytes | None:
             return None
 
 
+def _single_argument_name(argnames: ast.expr) -> bool:
+    return (
+        isinstance(argnames, ast.Constant) and isinstance(argnames.value, str) and argnames.value.strip().isidentifier()
+    )
+
+
+def _has_id_owner(context: PythonFileContext, decorator: ast.Call) -> bool:
+    owner = context.parents[decorator]
+    bindings = context.static_resource_provenance.bindings
+    if isinstance(owner, ast.ClassDef) and (owner.bases or "pytest_generate_tests" in bindings.get(owner, {})):
+        return True
+    enclosing = context.parents.get(owner)
+    if isinstance(enclosing, ast.ClassDef) and (
+        enclosing.bases or "pytest_generate_tests" in bindings.get(enclosing, {})
+    ):
+        return True
+    return (
+        context.tree is None
+        or "pytest_generate_tests" in bindings.get(context.tree, {})
+        or any(attr.attr == "pytestmark" for attr in context.nodes(ast.Attribute))
+    )
+
+
 def _named_table(
     context: PythonFileContext, decorator: ast.Call, argnames: ast.expr, reference: ast.Name
 ) -> ast.List | ast.Tuple | None:
     if (
-        not isinstance(argnames, ast.Constant)
-        or not isinstance(argnames.value, str)
-        or not argnames.value.strip().isidentifier()
+        not _single_argument_name(argnames)
         or any(isinstance(arg, ast.Starred) for arg in decorator.args)
         or any(keyword.arg is None for keyword in decorator.keywords)
+        or context.tree is None
+        or not _has_candidate_named_rows(context.tree, reference.id)
     ):
-        return None
-    owner = context.parents[decorator]
-    if context.tree is None or not _has_candidate_named_rows(context.tree, reference.id):
         return None
     provenance = context.static_resource_provenance
-    if isinstance(owner, ast.ClassDef) and (
-        owner.bases or "pytest_generate_tests" in provenance.bindings.get(owner, {})
-    ):
-        return None
     binding = provenance.binding(reference.id, reference)
     if (
         not isinstance(binding, ast.Name)
         or not isinstance(provenance.scope(reference), ast.Module)
         or reference.id in provenance.external_bindings
-        or "pytest_generate_tests" in provenance.bindings.get(context.tree, {})
-        or any(attr.attr == "pytestmark" for attr in context.nodes(ast.Attribute))
+        or _has_id_owner(context, decorator)
     ):
         return None
     table = provenance.assignment_value(binding, reference)
@@ -1919,7 +2825,7 @@ def _named_table(
         or provenance.runtime_import_name(decorator.func) != "pytest.mark.parametrize"
         or (
             isinstance(table, ast.List)
-            and not all(_only_passed_as_argvalues(context, read) for read in provenance.reads[reference.id])
+            and any(_argvalues_owner(context, read) is None for read in provenance.reads[reference.id])
         )
     ):
         return None
@@ -1936,18 +2842,464 @@ def _has_candidate_named_rows(tree: ast.Module, name: str) -> bool:
     )
 
 
-def _only_passed_as_argvalues(context: PythonFileContext, read: ast.Name) -> bool:
+def _plain_model(declaration: ast.ClassDef, imports: ImportIndex) -> bool:
+    if declaration.keywords:
+        return False
+    if declaration.bases:
+        if (
+            declaration.decorator_list
+            or len(declaration.bases) != 1
+            or imports.resolved_qualified_name(declaration.bases[0]) not in _OPAQUE_MODEL_BASES
+        ):
+            return False
+    elif len(declaration.decorator_list) != 1 or not _has_dataclass_decorator(declaration, imports):
+        return False
+    return all(_plain_member(stmt, imports) for stmt in declaration.body)
+
+
+def _plain_member(stmt: ast.stmt, imports: ImportIndex) -> bool:
+    match stmt:
+        case ast.Pass() | ast.Expr(value=ast.Constant()):
+            return True
+        case ast.AnnAssign(target=ast.Name(id=name), value=value):
+            if name.startswith("__") or name == "model_post_init":
+                return False
+            return (
+                value is None
+                or isinstance(value, ast.Constant)
+                or (isinstance(value, ast.Call) and _is_safe_field_or_config_call(value, imports))
+            )
+        case ast.FunctionDef() | ast.AsyncFunctionDef():
+            return (
+                not stmt.name.startswith("__")
+                and stmt.name != "model_post_init"
+                and all(
+                    isinstance(dec, ast.Name) and dec.id == "property" and imports.builtin_is_unshadowed("property")
+                    for dec in stmt.decorator_list
+                )
+            )
+        case _:
+            return False
+
+
+def _is_safe_field_or_config_call(call: ast.Call, imports: ImportIndex) -> bool:
+    if (
+        imports.resolved_qualified_name(call.func) not in {"pydantic.Field", "pydantic.ConfigDict"}
+        or any(isinstance(arg, ast.Starred) for arg in call.args)
+        or any(kw.arg is None for kw in call.keywords)
+        or not all(_is_pure_literal_expr(arg) for arg in call.args)
+    ):
+        return False
+    return all(
+        _is_safe_default_factory(kw.value, imports) if kw.arg == "default_factory" else _is_pure_literal_expr(kw.value)
+        for kw in call.keywords
+    )
+
+
+def _is_pure_literal_expr(expr: ast.expr) -> bool:
+    match expr:
+        case ast.Constant() | ast.UnaryOp(op=ast.UAdd() | ast.USub(), operand=ast.Constant(value=int() | float())):
+            return True
+        case ast.Tuple(elts=elts) | ast.List(elts=elts) | ast.Set(elts=elts):
+            return all(_is_pure_literal_expr(elt) for elt in elts)
+        case ast.Dict(keys=keys, values=values):
+            return all(key is not None and _is_pure_literal_expr(key) for key in keys) and all(
+                _is_pure_literal_expr(val) for val in values
+            )
+        case _:
+            return False
+
+
+def _is_safe_default_factory(expr: ast.expr, imports: ImportIndex) -> bool:
+    match expr:
+        case ast.Name(id=name) | ast.Subscript(value=ast.Name(id=name)) if name in _SAFE_DEFAULT_FACTORY_BUILTINS:
+            return imports.builtin_is_unshadowed(name)
+        case ast.Lambda(args=args, body=ast.Call() as body) if (
+            not args.posonlyargs
+            and not args.args
+            and not args.kwonlyargs
+            and args.vararg is None
+            and args.kwarg is None
+        ):
+            return _is_safe_factory_call_target(body.func, imports) and all(
+                _is_safe_factory_arg(arg, imports) for arg in (*body.args, *(kw.value for kw in body.keywords))
+            )
+        case _:
+            return False
+
+
+def _is_safe_factory_call_target(func: ast.expr, imports: ImportIndex) -> bool:
+    if imports.resolved_qualified_name(func) in _SAFE_DEFAULT_FACTORY_CALLS:
+        return True
+    return (
+        isinstance(func, ast.Attribute)
+        and func.attr in {"now", "utcnow"}
+        and imports.resolved_qualified_name(func.value) == "datetime.datetime"
+    )
+
+
+def _is_safe_factory_arg(expr: ast.expr, imports: ImportIndex) -> bool:
+    return _is_pure_literal_expr(expr) or imports.resolved_qualified_name(expr) in {
+        "datetime.UTC",
+        "datetime.timezone.utc",
+    }
+
+
+def _argvalues_decorator(context: PythonFileContext, read: ast.expr) -> ast.Call | None:
     parent = context.parents.get(read)
     if isinstance(parent, ast.keyword):
         parent = context.parents.get(parent)
     if not isinstance(parent, ast.Call) or _argument(parent, _VALUES_ARG_INDEX, "argvalues") is not read:
-        return False
+        return None
     owner = context.parents.get(parent)
-    return (
+    if (
         isinstance(owner, _DECORATED_NODES)
         and parent in owner.decorator_list
         and context.static_resource_provenance.runtime_import_name(parent.func) == "pytest.mark.parametrize"
+    ):
+        return parent
+    return None
+
+
+def _argvalues_owner(context: PythonFileContext, read: ast.expr) -> ast.AST | None:
+    if (decorator := _argvalues_decorator(context, read)) is None:
+        return None
+    return context.parents.get(decorator)
+
+
+def _has_static_literal_ids(decorator: ast.Call) -> bool:
+    ids = _argument(decorator, 3, "ids")
+    if ids is None or _is_none(ids):
+        return True
+    return isinstance(ids, ast.List | ast.Tuple) and all(isinstance(item, ast.Constant) for item in ids.elts)
+
+
+def _provider_modules(target: SymbolRef, provider: SourceUnit) -> frozenset[str]:
+    return frozenset(mod for mod in (target.module, provider.module) if mod is not None)
+
+
+def _module_reaches_any(module: str, targets: frozenset[str]) -> bool:
+    return module in targets or any(target.startswith(f"{module}.") for target in targets)
+
+
+def _is_parametrize_argvalues_element(context: PythonFileContext, read: ast.Name) -> bool:
+    parent = context.parents.get(read)
+    match parent:
+        case ast.Call() if context.static_resource_provenance.runtime_import_name(parent.func) == "pytest.param":
+            parent = context.parents.get(parent)
+        case ast.List() | ast.Tuple():
+            grandparent = context.parents.get(parent)
+            if (
+                isinstance(grandparent, ast.List | ast.Tuple)
+                and (decorator := _argvalues_decorator(context, grandparent)) is not None
+                and _has_static_literal_ids(decorator)
+            ):
+                return True
+        case _:
+            pass
+    return (
+        isinstance(parent, ast.List | ast.Tuple)
+        and (decorator := _argvalues_decorator(context, parent)) is not None
+        and _has_static_literal_ids(decorator)
     )
+
+
+def _is_safe_owner_class_stmt(stmt: ast.stmt, imports: ImportIndex) -> bool:
+    match stmt:
+        case ast.Pass() | ast.Expr(value=ast.Constant(value=str())):
+            return True
+        case ast.FunctionDef() | ast.AsyncFunctionDef():
+            defaults = (*stmt.args.defaults, *(d for d in stmt.args.kw_defaults if d is not None))
+            return all(
+                isinstance(dec, ast.Call) and _is_parametrize(dec.func, imports) for dec in stmt.decorator_list
+            ) and all(_is_pure_literal_expr(default) for default in defaults)
+        case _:
+            return False
+
+
+def _has_reassigned_decorator_or_base(tree: ast.Module, declaration: ast.ClassDef) -> bool:
+    targets = [
+        expr.func if isinstance(expr, ast.Call) else expr for expr in (*declaration.decorator_list, *declaration.bases)
+    ]
+    roots = frozenset(root for target in targets if (root := _root_name(target)) is not None)
+    if not roots:
+        return False
+    attrs = frozenset(
+        target.attr if isinstance(target, ast.Attribute) else target.id
+        for target in targets
+        if isinstance(target, ast.Name | ast.Attribute)
+    )
+    return any(_node_mutates_decorator_or_base(node, roots, attrs) for node in walk_ast(tree))
+
+
+def _node_mutates_decorator_or_base(node: ast.AST, roots: frozenset[str], attrs: frozenset[str]) -> bool:
+    match node:
+        case ast.Name(id=name, ctx=ast.Store() | ast.Del()):
+            return name in roots
+        case ast.Attribute(value=owner, attr=attr, ctx=ast.Store() | ast.Del()):
+            return _root_name(owner) in roots or attr in attrs
+        case ast.Call(func=ast.Name(id="setattr") | ast.Attribute(attr="setattr")):
+            return True
+        case _:
+            return False
+
+
+def _is_static_int_provider(provider: SourceUnit, imports: ImportIndex) -> bool:
+    tree = provider.tree
+    if tree is None:
+        return False
+    nodes = tuple(walk_ast(tree))
+    if dynamic_file_namespace(nodes, imports, parent_map(tree)):
+        return False
+    return not any(
+        isinstance(node, ast.Global)
+        or (isinstance(node, ast.ImportFrom) and any(alias.name == "*" for alias in node.names))
+        for node in nodes
+    )
+
+
+def _ancestor_package_inits_clean(provider: SourceUnit, project: ProjectIndexSet) -> bool:
+    if provider.module is None or "." not in provider.module:
+        return True
+    depth = len(provider.module.split(".")) - 1
+    directory = provider.path.parent.parent if provider.path.name == "__init__.py" else provider.path.parent
+    for _ in range(depth):
+        init_path = directory / "__init__.py"
+        if init_path.is_file() and _init_file_has_hook_tokens(init_path, project):
+            return False
+        directory = directory.parent
+    return True
+
+
+def _init_file_has_hook_tokens(init_path: Path, project: ProjectIndexSet) -> bool:
+    unit = project.unit(init_path)
+    if unit is not None:
+        source = unit.source
+    else:
+        try:
+            source = init_path.read_text(encoding="utf-8")
+        except OSError, UnicodeError:
+            return True
+    return any(token in source for token in _INIT_HOOK_TOKENS)
+
+
+def _is_clean_provider_unit(provider: SourceUnit, declaration: ast.ClassDef, imports: ImportIndex) -> bool:
+    tree = provider.tree
+    if tree is None:
+        return False
+    nodes = tuple(walk_ast(tree))
+    parents = parent_map(tree)
+    if (
+        dynamic_file_namespace(nodes, imports, parents)
+        or _has_provider_hook_assignment(nodes)
+        or not all(
+            (stmt.lineno < declaration.lineno and isinstance(stmt, ast.Import | ast.ImportFrom))
+            or _is_safe_provider_top_level_stmt(stmt, declaration.name, imports)
+            for stmt in tree.body
+            if stmt is not declaration
+        )
+    ):
+        return False
+    return all(
+        _is_safe_provider_class_read(node, parents)
+        for node in nodes
+        if isinstance(node, ast.Name) and node.id == declaration.name and isinstance(node.ctx, ast.Load)
+    )
+
+
+def _has_provider_hook_assignment(nodes: Sequence[ast.AST]) -> bool:
+    return any(
+        isinstance(node, ast.Attribute)
+        and node.attr in _PROVIDER_HOOK_ATTRS
+        and isinstance(node.ctx, ast.Store | ast.Del)
+        for node in nodes
+    )
+
+
+def _is_clean_reexport_unit(unit: SourceUnit, imports: ImportIndex) -> bool:
+    tree = unit.tree
+    if tree is None or dynamic_file_namespace(tuple(walk_ast(tree)), imports, parent_map(tree)):
+        return False
+    return all(_is_safe_reexport_stmt(stmt, imports) for stmt in tree.body)
+
+
+def _is_safe_reexport_stmt(stmt: ast.stmt, imports: ImportIndex) -> bool:
+    match stmt:
+        case ast.Import() | ast.ImportFrom() | ast.Pass() | ast.Expr(value=ast.Constant()):
+            return True
+        case ast.If(test=test):
+            return _is_type_checking_guard(test, imports)
+        case ast.Assign(targets=[ast.Name(id="__all__")], value=value):
+            return isinstance(value, ast.List | ast.Tuple) and all(
+                isinstance(elt, ast.Constant) and isinstance(elt.value, str) for elt in value.elts
+            )
+        case ast.AnnAssign(target=ast.Name(id="__all__"), value=value):
+            return value is None or (
+                isinstance(value, ast.List | ast.Tuple)
+                and all(isinstance(elt, ast.Constant) and isinstance(elt.value, str) for elt in value.elts)
+            )
+        case _:
+            return False
+
+
+def _is_safe_provider_top_level_stmt(stmt: ast.stmt, class_name: str, imports: ImportIndex) -> bool:
+    match stmt:
+        case ast.TypeAlias() | ast.Pass() | ast.Expr(value=ast.Constant()):
+            return True
+        case ast.FunctionDef() | ast.AsyncFunctionDef():
+            return _is_safe_provider_function(stmt, imports)
+        case ast.ClassDef(bases=bases, decorator_list=decorators, keywords=keywords, body=body):
+            return (
+                not keywords
+                and all(imports.resolved_qualified_name(base) in _SAFE_PROVIDER_CLASS_BASES for base in bases)
+                and all(_is_safe_provider_class_decorator(dec, imports) for dec in decorators)
+                and all(_is_safe_provider_class_body_stmt(member, class_name, imports) for member in body)
+            )
+        case ast.If(test=test):
+            return _is_type_checking_guard(test, imports)
+        case ast.Assign(targets=targets, value=value):
+            return all(
+                isinstance(target, ast.Name) and target.id != class_name for target in targets
+            ) and _is_pure_provider_rhs(value, class_name, imports)
+        case ast.AnnAssign(target=ast.Name(id=name), value=value):
+            return name != class_name and (value is None or _is_pure_provider_rhs(value, class_name, imports))
+        case _:
+            return False
+
+
+def _is_safe_provider_function(stmt: ast.FunctionDef | ast.AsyncFunctionDef, imports: ImportIndex) -> bool:
+    defaults = (*stmt.args.defaults, *(d for d in stmt.args.kw_defaults if d is not None))
+    return all(_is_safe_provider_func_decorator(dec, imports) for dec in stmt.decorator_list) and all(
+        not any(isinstance(node, ast.Call) for node in walk_ast(default)) for default in defaults
+    )
+
+
+def _is_safe_provider_func_decorator(decorator: ast.expr, imports: ImportIndex) -> bool:
+    target = decorator.func if isinstance(decorator, ast.Call) else decorator
+    if isinstance(target, ast.Name) and target.id in _SAFE_PROVIDER_FUNC_BUILTIN_DECORATORS:
+        return imports.builtin_is_unshadowed(target.id)
+    return imports.resolved_qualified_name(target) in _SAFE_PROVIDER_FUNC_QUALIFIED_DECORATORS
+
+
+def _is_safe_provider_class_body_stmt(stmt: ast.stmt, class_name: str, imports: ImportIndex) -> bool:
+    match stmt:
+        case ast.Pass() | ast.Expr(value=ast.Constant()):
+            return True
+        case ast.FunctionDef() | ast.AsyncFunctionDef():
+            return _is_safe_provider_function(stmt, imports)
+        case ast.Assign(targets=targets, value=value):
+            return all(isinstance(target, ast.Name) for target in targets) and _is_pure_provider_rhs(
+                value, class_name, imports
+            )
+        case ast.AnnAssign(target=ast.Name(), value=value):
+            return value is None or _is_pure_provider_rhs(value, class_name, imports)
+        case _:
+            return False
+
+
+def _is_safe_provider_class_decorator(decorator: ast.expr, imports: ImportIndex) -> bool:
+    target = decorator.func if isinstance(decorator, ast.Call) else decorator
+    return imports.resolved_qualified_name(target) in _SAFE_PROVIDER_CLASS_DECORATORS
+
+
+def _is_type_checking_guard(test: ast.expr, imports: ImportIndex) -> bool:
+    return imports.resolves(test, sources=TYPING_SOURCES, symbol="TYPE_CHECKING")
+
+
+def _is_pure_provider_rhs(value: ast.expr, class_name: str, imports: ImportIndex) -> bool:
+    for node in walk_ast(value):
+        match node:
+            case ast.Name(id=name) if name == class_name:
+                return False
+            case ast.Call(func=func) if not _is_safe_provider_call(func, imports):
+                return False
+            case _:
+                pass
+    return True
+
+
+def _is_safe_provider_call(func: ast.expr, imports: ImportIndex) -> bool:
+    if isinstance(func, ast.Name) and func.id in {"frozenset", "set", "tuple", "list", "dict"}:
+        return imports.builtin_is_unshadowed(func.id)
+    return imports.resolved_qualified_name(func) in _SAFE_PROVIDER_CALLS
+
+
+def _is_safe_provider_class_read(node: ast.Name, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    if in_annotation_slot(node, parents):
+        return True
+    if not _is_inside_function_body(node, parents):
+        return False
+    match parents.get(node):
+        case ast.Call(func=func) if func is node:
+            return True
+        case ast.Attribute(value=owner, attr=attr, ctx=ast.Load()) if owner is node:
+            return not attr.startswith("_") and attr not in _UNSAFE_PROVIDER_CLASS_ATTRS
+        case ast.Call(func=ast.Name(id="isinstance" | "issubclass"), args=[_, second, *_]) if second is node:
+            return True
+        case _:
+            return False
+
+
+def _apply_int_binop(op: ast.Add | ast.Sub | ast.Mult, left: int, right: int) -> int:
+    match op:
+        case ast.Add():
+            return left + right
+        case ast.Sub():
+            return left - right
+        case ast.Mult():
+            return left * right
+
+
+def _eval_unit_int_expr(node: ast.expr, tree: ast.Module, *, seen_names: frozenset[str], depth: int = 0) -> int | None:
+    if depth >= _MAX_RESOLVE_DEPTH:
+        return None
+    if (literal := _static_int(node)) is not None:
+        return literal
+    match node:
+        case ast.UnaryOp(op=ast.USub() | ast.UAdd() as op, operand=operand):
+            inner = _eval_unit_int_expr(operand, tree, seen_names=seen_names, depth=depth + 1)
+            if inner is None:
+                return None
+            return -inner if isinstance(op, ast.USub) else inner
+        case ast.BinOp(op=ast.Add() | ast.Sub() | ast.Mult() as op, left=left, right=right):
+            left_val = _eval_unit_int_expr(left, tree, seen_names=seen_names, depth=depth + 1)
+            right_val = _eval_unit_int_expr(right, tree, seen_names=seen_names, depth=depth + 1)
+            if (
+                left_val is None
+                or right_val is None
+                or left_val.bit_length() > _MAX_STATIC_ARITH_BITS
+                or right_val.bit_length() > _MAX_STATIC_ARITH_BITS
+            ):
+                return None
+            return _apply_int_binop(op, left_val, right_val)
+        case ast.Name(id=name) if name not in seen_names:
+            rhs = _unique_module_assignment_value(tree, name)
+            return (
+                _eval_unit_int_expr(rhs, tree, seen_names=seen_names | {name}, depth=depth + 1)
+                if rhs is not None
+                else None
+            )
+        case _:
+            return None
+
+
+def _is_inside_function_body(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    current = node
+    while (parent := parents.get(current)) is not None:
+        if isinstance(parent, ast.FunctionDef | ast.AsyncFunctionDef) and current in parent.body:
+            return True
+        current = parent
+    return False
+
+
+def _is_distinct_module_member(tree: ast.Module, name: str) -> bool:
+    for statement in tree.body:
+        match statement:
+            case ast.ClassDef(name=decl) | ast.FunctionDef(name=decl) | ast.AsyncFunctionDef(name=decl) if decl == name:
+                return True
+            case _:
+                pass
+    return False
 
 
 def _decorator_calls(context: PythonFileContext) -> list[ast.Call]:
@@ -1968,6 +3320,14 @@ def _argument(node: ast.Call, position: int, name: str) -> ast.expr | None:
 
 def _has_keyword(node: ast.Call, name: str) -> bool:
     return any(kw.arg == name for kw in node.keywords)
+
+
+def _unnamed_rows(node: ast.Call, table: ast.Tuple | ast.List) -> list[ast.expr]:
+    table_has_starred = any(isinstance(elt, ast.Starred) for elt in table.elts)
+    explicit_ids = _explicit_decorator_ids(node, len(table.elts), table_has_starred=table_has_starred)
+    if explicit_ids is None:
+        return []
+    return [case for case, has_id in zip(table.elts, explicit_ids, strict=True) if not has_id]
 
 
 def _explicit_decorator_ids(node: ast.Call, total_cases: int, *, table_has_starred: bool) -> tuple[bool, ...] | None:

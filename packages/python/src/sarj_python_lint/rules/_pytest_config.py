@@ -11,8 +11,10 @@ from sarj_python_lint.rules._ast_names import terminal_name
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping, Sequence
     from pathlib import Path
+
+    from pydantic import PositiveInt
 
     from sarj_python_lint.rules._imports import ImportIndex
 
@@ -21,7 +23,9 @@ _MAX_ANCESTORS: Final = 24
 _PLUGIN_FLAG: Final = "-p"
 _OVERRIDE_FLAG: Final = "-o"
 _SHORT_FLAG_MIN_LEN: Final = 2
-_NO_ARG_SHORT_FLAGS: Final = frozenset("vqxslaAE")
+_NO_ARG_SHORT_FLAGS: Final = frozenset("vqxslaAEhV")
+_STANDALONE_VALUE_SHORT_FLAGS: Final = frozenset({"-k", "-m", "-c", "-W", "-r", "-n"})
+_LONG_STR_ID_STRATEGY_OPTION: Final = "parametrize_long_str_id_strategy"
 _FIXTURE_QUALIFIED_NAMES: Final = frozenset({"pytest.fixture", "pytest_asyncio.fixture"})
 _DEDICATED_FILES: Final = ("pytest.toml", ".pytest.toml", "pytest.ini", ".pytest.ini")
 _FILES_IN_PYTEST_ORDER: Final = (*_DEDICATED_FILES, "pyproject.toml", "tox.ini", "setup.cfg")
@@ -30,6 +34,7 @@ _FILES_IN_PYTEST_ORDER: Final = (*_DEDICATED_FILES, "pyproject.toml", "tox.ini",
 @dataclass(frozen=True, slots=True)
 class _ParsedAddopts:
     plugins: tuple[str, ...]
+    ini_overrides: tuple[str, ...] = ()
     overrides_asyncio: bool = False
     has_unparsed: bool = False
 
@@ -42,6 +47,7 @@ class PytestConfig(NamedTuple):
     addopts_plugins: tuple[str, ...] = ()
     pythonpath: tuple[str, ...] = ()
     has_unparsed_addopts: bool = False
+    parametrize_long_str_id_strategy: str | None = None
 
 
 @final
@@ -89,9 +95,10 @@ def _directory_config(directory: Path) -> PytestConfig | None:
         try:
             options = _options(path)
         except OSError, UnicodeError, tomllib.TOMLDecodeError, ConfigParserError:
-            return PytestConfig(directory, asyncio_auto=False)
+            return PytestConfig(directory, asyncio_auto=False, parametrize_long_str_id_strategy="unknown")
         if is_object_mapping(options):
-            parsed_addopts = _parse_addopts(options.get("addopts"))
+            raw_addopts = options.get("addopts")
+            parsed_addopts = _parse_addopts(raw_addopts)
             return PytestConfig(
                 directory,
                 options.get("asyncio_mode") == "auto"
@@ -102,6 +109,7 @@ def _directory_config(directory: Path) -> PytestConfig | None:
                 parsed_addopts.plugins,
                 _parse_pythonpath(options.get("pythonpath")),
                 parsed_addopts.has_unparsed,
+                _parse_long_str_id_strategy(options, raw_addopts, parsed_addopts),
             )
         if name in _DEDICATED_FILES:
             return PytestConfig(directory, asyncio_auto=False)
@@ -114,35 +122,73 @@ class _ShortFlagMatch:
     attached: str
 
 
+def _parse_long_str_id_strategy(
+    options: Mapping[object, object], raw_addopts: object, parsed_addopts: _ParsedAddopts
+) -> str | None:
+    raw = options.get(_LONG_STR_ID_STRATEGY_OPTION)
+    strategy = raw.strip() if isinstance(raw, str) else None
+    if parsed_addopts.has_unparsed and _LONG_STR_ID_STRATEGY_OPTION in str(raw_addopts or ""):
+        return "unknown"
+    for item in parsed_addopts.ini_overrides:
+        key, sep, value = item.partition("=")
+        if sep and key.strip() == _LONG_STR_ID_STRATEGY_OPTION:
+            strategy = value.strip()
+    return strategy
+
+
 def _parse_addopts(raw: object) -> _ParsedAddopts:
     if (args := _tokenize_addopts(raw)) is None:
         return _ParsedAddopts((), overrides_asyncio=True, has_unparsed=True)
     plugins: list[str] = []
+    ini_overrides: list[str] = []
     overrides_asyncio = False
     index = 0
-    while index < len(args):
+    while index < len(args) and args[index] != "--":
         arg = args[index]
-        if arg == "--":
-            break
-        if (short := _match_bundled_short_flag(arg)) is not None:
-            if short.attached:
-                value = short.attached
-                index += 1
-            elif index + 1 < len(args):
-                value = args[index + 1]
-                index += 2
-            else:
-                return _ParsedAddopts(tuple(plugins), overrides_asyncio=True, has_unparsed=True)
-            overrides_asyncio = _apply_flag_value(short.flag, value, plugins) or overrides_asyncio
-        elif arg == "--override-ini":
-            if index + 1 >= len(args):
-                return _ParsedAddopts(tuple(plugins), overrides_asyncio=True, has_unparsed=True)
-            overrides_asyncio = overrides_asyncio or ("asyncio" in args[index + 1].lower())
+        if arg in _STANDALONE_VALUE_SHORT_FLAGS:
             index += 2
-        else:
-            overrides_asyncio = overrides_asyncio or _long_arg_overrides_asyncio(arg)
-            index += 1
-    return _ParsedAddopts(tuple(plugins), overrides_asyncio=overrides_asyncio, has_unparsed=False)
+            continue
+        if (short := _match_bundled_short_flag(arg)) is not None:
+            if (consumed := _consume_flag_value(args, index, short.attached)) is None:
+                return _ParsedAddopts(tuple(plugins), tuple(ini_overrides), overrides_asyncio=True, has_unparsed=True)
+            index = consumed.next_index
+            overrides_asyncio = (
+                _apply_flag_value(short.flag, consumed.value, plugins, ini_overrides) or overrides_asyncio
+            )
+            continue
+        if arg == "--override-ini":
+            if (consumed := _consume_flag_value(args, index, "")) is None:
+                return _ParsedAddopts(tuple(plugins), tuple(ini_overrides), overrides_asyncio=True, has_unparsed=True)
+            index = consumed.next_index
+            overrides_asyncio = (
+                _apply_flag_value(_OVERRIDE_FLAG[1], consumed.value, plugins, ini_overrides) or overrides_asyncio
+            )
+            continue
+        overrides_asyncio = _record_long_arg(arg, ini_overrides) or overrides_asyncio
+        index += 1
+    return _ParsedAddopts(tuple(plugins), tuple(ini_overrides), overrides_asyncio=overrides_asyncio, has_unparsed=False)
+
+
+@dataclass(frozen=True, slots=True)
+class _ConsumedFlag:
+    value: str
+    next_index: PositiveInt
+
+
+def _consume_flag_value(args: Sequence[str], index: int, attached: str) -> _ConsumedFlag | None:
+    if attached:
+        return _ConsumedFlag(attached, index + 1)
+    if index + 1 < len(args):
+        return _ConsumedFlag(args[index + 1], index + 2)
+    return None
+
+
+def _record_long_arg(arg: str, ini_overrides: list[str]) -> bool:
+    if arg.startswith("--override-ini="):
+        override = arg.split("=", 1)[1]
+        ini_overrides.append(override)
+        return "asyncio" in override.lower()
+    return arg.startswith("--asyncio")
 
 
 def _match_bundled_short_flag(arg: str) -> _ShortFlagMatch | None:
@@ -157,9 +203,10 @@ def _match_bundled_short_flag(arg: str) -> _ShortFlagMatch | None:
     return None
 
 
-def _apply_flag_value(flag: str, value: str, plugins: list[str]) -> bool:
+def _apply_flag_value(flag: str, value: str, plugins: list[str], ini_overrides: list[str]) -> bool:
     if flag == _PLUGIN_FLAG[1]:
         return _record_addopts_plugin(plugins, value)
+    ini_overrides.append(value)
     return "asyncio" in value.lower()
 
 
@@ -168,14 +215,6 @@ def _record_addopts_plugin(plugins: list[str], plugin: str) -> bool:
         return True
     if not plugin.startswith("no:"):
         plugins.append(plugin)
-    return False
-
-
-def _long_arg_overrides_asyncio(arg: str) -> bool:
-    if arg.startswith("--asyncio"):
-        return True
-    if arg.startswith("--override-ini="):
-        return "asyncio" in arg.split("=", 1)[1].lower()
     return False
 
 
@@ -223,7 +262,7 @@ def _options(path: Path) -> object:
 
 
 def _toml_pytest_options(table: object) -> object:
-    if not is_object_mapping(table):
+    if not is_object_mapping(table) or not table:
         return None
     if "ini_options" not in table:
         return table
