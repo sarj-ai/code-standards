@@ -118,6 +118,7 @@ class Status(StrEnum):
 class AnalysisMode(StrEnum):
     POLICY = "policy"
     CORPUS = "corpus"
+    BASELINE = "baseline"
     OBSERVE = "observe"
     RAW = "raw"
 
@@ -415,6 +416,13 @@ class Standards:
             return _failed_analysis(self.root, "invalid-input", str(exc))
 
         def native_analysis() -> tuple[ToolReport, ...]:
+            baseline_guards = (
+                normalized_mode is AnalysisMode.BASELINE
+                and adopted is not None
+                and adopted.terraform_guard_contracts is not None
+                and bool(selected_groups.iac)
+                and (rule_selection is None or "no-terraform-guard-blocks" in rule_selection.ids_for(RuleEngine.IAC))
+            )
             native = analyze_paths(
                 active_selected,
                 root=self.root,
@@ -423,7 +431,7 @@ class Standards:
                 rule_selection=rule_selection,
                 python_jobs=_native_python_workers(jobs),
                 staged=staged,
-                use_guard_contracts=normalized_mode in _POLICY_OR_OBSERVE_MODES,
+                use_guard_contracts=normalized_mode in _POLICY_OR_OBSERVE_MODES or baseline_guards,
                 module_summaries=adopted is not None and adopted.terraform_module_summaries,
             )
             if rule_selection is None:
@@ -1246,7 +1254,7 @@ def _with_tracked_terraform_tests(root: Path, selected: Sequence[str]) -> list[s
 def _selection_policy(root: Path, adopted: Manifest | None, normalized_mode: AnalysisMode) -> Policy:
     return (
         Policy.corpus_from_manifest(root, adopted)
-        if normalized_mode is AnalysisMode.CORPUS
+        if normalized_mode in {AnalysisMode.CORPUS, AnalysisMode.BASELINE}
         else (
             Policy.observe_from_manifest(root, adopted)
             if normalized_mode is AnalysisMode.OBSERVE

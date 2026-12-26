@@ -3247,7 +3247,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-validation-of-new-log-metric": {
-      "sourceSha256": "68cfdccb60b92f062fbfcd897c05457e0bbc3d715f067f63a23756bf4c018a6c",
+      "sourceSha256": "2e6250e628386b75d39ea9e9a8a307f0424a11c2b31c93c3d662425daecf87db",
       "examples": [
         {
           "expectedCount": 0,
@@ -3379,6 +3379,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "one() is null when the module is absent"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:prefer-ephemeral-google-token": {
+      "sourceSha256": "2a57ac18d32eb34d23437cc22cb474f286df5f27c0c11ebed3bb6b5fed3a5b4f",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "ephemeral \"google_client_config\" \"current\" {}\n\nprovider \"kubernetes\" {\n  token = ephemeral.google_client_config.current.access_token\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "ephemeral-token",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The Kubernetes provider uses a temporary credential"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "data \"google_client_config\" \"current\" {}\n\nprovider \"kubernetes\" {\n  token = data.google_client_config.current.access_token\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "stored-token",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The client data source records its token in state"
         }
       ],
       "optionsSchemaSource": null
@@ -8523,7 +8559,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allowedPaths\": {\n      \"description\": \"Glob patterns, relative to the working directory, of the catalog modules allowed to list model ids, added to the built-in exemptions (stories, mocks, fixtures, config, scripts, docs).\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"minimumIds\": {\n      \"description\": \"How many model ids an array needs before it is reported.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    },\n    \"prefixes\": {\n      \"description\": \"Prefixes that mark a string as a model id; the rest of the id must carry a digit or end in `-latest` or `-preview`.\",\n      \"items\": { \"minLength\": 1, \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-hardcoded-model-render-condition": {
-      "sourceSha256": "d0b7a21928688bdee6fdca63b4cbb44bb0e09bfbcad6ba375ffe9d5b531c09c4",
+      "sourceSha256": "06b4ee63bf5d7bcdcd6e698c3139d79a72176299c143478bca2d5bb3e4d5230e",
       "examples": [
         {
           "expectedCount": 0,
@@ -29345,7 +29381,7 @@
       "optionsSchemaSource": null
     },
     "python:no-nominal-wrap-of-raw-field": {
-      "sourceSha256": "1a6fc5c2b3ebbcd696fa49dec2515bcc7bfcaf1680780803dc5c3d2f561c5ff5",
+      "sourceSha256": "bc24785aee62c3c3f8d56c526c5698b40368bdde6d17e565db72eba11c4424c8",
       "examples": [
         {
           "expectedCount": 0,
@@ -29381,7 +29417,7 @@
       "optionsSchemaSource": null
     },
     "python:no-none-passthrough-parameter": {
-      "sourceSha256": "d32ed81dd505e6319167aabba0e33042c9f1fa637f06127b8fd8dbff4d5d13f6",
+      "sourceSha256": "cfaa984d5b81b3fc743e2a38abef82c0e4fa9d9692dbd488077acd0cbdd3264b",
       "examples": [
         {
           "expectedCount": 1,
@@ -30887,7 +30923,7 @@
       "optionsSchemaSource": null
     },
     "python:no-raw-source-text-test-oracle": {
-      "sourceSha256": "18941500841db77ea84d373fccd967077fe1181350c896e8c4a29863403ff604",
+      "sourceSha256": "e3158af83fa24631c3ee69d8d0a8308d47132b7f0c59c8c2220f868b65f23269",
       "examples": [
         {
           "expectedCount": 0,
@@ -32434,7 +32470,7 @@
       "optionsSchemaSource": null
     },
     "python:no-state-dependent-nullable": {
-      "sourceSha256": "1038e890bd5dc4af0c4c19c9d4c385672a77f9eb7a51151dc6ea00f4f12b06b7",
+      "sourceSha256": "952c51d42e7f2937984020e8a3f6dde2020ce6c936e9bae639771881b3df43d6",
       "examples": [
         {
           "expectedCount": 0,
@@ -34457,7 +34493,7 @@
       "optionsSchemaSource": null
     },
     "python:opaque-parametrize-case-needs-id": {
-      "sourceSha256": "c7d6e966d3a79001b46f9f85267605d478eff4f052a7bfcb9d0e3612b7983cbc",
+      "sourceSha256": "aadc42ff4cc5d3cfa90986d094e90f51f574d7b19fde694adf0f460265a71da7",
       "examples": [
         {
           "expectedCount": 0,
@@ -36109,7 +36145,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-immutable-module-constant": {
-      "sourceSha256": "f245587d258bb72137f2b1f887abc03db4312e9c12f3c21ff92281810c3d110f",
+      "sourceSha256": "390818f37de67d35e7599c2b7d51737681a8b0de8beff59a7854f61564a4bf08",
       "examples": [
         {
           "expectedCount": 1,
@@ -39351,7 +39387,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-read-only-mapping-constant": {
-      "sourceSha256": "3318c6823e85914fa33a97dbcc8d9d353271123c2d50700c01edb97cdc59fede",
+      "sourceSha256": "fddee3c55fd38f4239de0d50ab572133564bf95962c7aa6e6c914d35d6a5b6ec",
       "examples": [
         {
           "expectedCount": 0,
@@ -45543,7 +45579,7 @@
       "optionsSchemaSource": null
     },
     "sql:no-empty-string-default-sql": {
-      "sourceSha256": "e1cc4ff61f9e6f2d16a3af2c1dad46f0713c2a97c2e8f0e6b30c305c7da24dae",
+      "sourceSha256": "5a4b9ec1995e76343654ae18a31d28fd1f770b302d1bd0d7427694783f41302e",
       "examples": [
         {
           "expectedCount": 1,

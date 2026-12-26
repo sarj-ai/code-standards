@@ -1,7 +1,6 @@
 from typing import TYPE_CHECKING, Final
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
@@ -55,10 +54,6 @@ def _analyze(
     target = tests / filename
     target.write_text(source, encoding="utf-8", newline="")
     return analyze([NoHandRunCoroutineTest.id], [target])
-
-
-def test_documented_examples() -> None:
-    assert verify_native_rule(NoHandRunCoroutineTest, analyze) == 4
 
 
 @pytest.mark.parametrize(

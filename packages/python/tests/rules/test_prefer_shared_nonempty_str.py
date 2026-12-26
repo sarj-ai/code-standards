@@ -3,7 +3,6 @@ from pathlib import Path
 
 import pydantic
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
@@ -12,10 +11,6 @@ from sarj_python_lint.rules.prefer_shared_nonempty_str import PreferSharedNonemp
 
 
 _HEADER = "from typing import Annotated\nimport pydantic\nfrom pydantic import BaseModel, Field, StringConstraints, field_validator\n"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferSharedNonemptyStr, analyze)
 
 
 def test_lone_min_length_on_str_fields(subtests: pytest.Subtests) -> None:

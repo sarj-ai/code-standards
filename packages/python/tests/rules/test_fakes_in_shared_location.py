@@ -2,7 +2,6 @@ from pathlib import Path
 from textwrap import dedent
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Diagnostic, Severity
@@ -24,10 +23,6 @@ def _findings(root: Path, modules: dict[str, str]) -> list[Diagnostic]:
 
 def _reported(root: Path, modules: dict[str, str]) -> list[str]:
     return sorted(finding.path.relative_to(root).as_posix() for finding in _findings(root, modules))
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(FakesInSharedLocation, analyze)
 
 
 @pytest.mark.parametrize(

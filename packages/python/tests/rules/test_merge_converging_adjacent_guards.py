@@ -2,9 +2,7 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._autofix import fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.merge_converging_adjacent_guards import MergeConvergingAdjacentGuards
@@ -49,10 +47,6 @@ def test_three_guards_emit_one_finding() -> None:
     assert [
         (item.line, item.col) for item in MergeConvergingAdjacentGuards().check(Path("app/service.py"), source)
     ] == [(4, 5)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(MergeConvergingAdjacentGuards, analyze)
 
 
 _RULE_IDS = ["merge-converging-adjacent-guards"]

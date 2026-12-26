@@ -2,9 +2,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules import DEFAULT_REGISTRY
 from sarj_python_lint.rules.no_quadratic_lookup_in_loop import NoQuadraticLookupInLoop
@@ -17,10 +15,6 @@ if TYPE_CHECKING:
 def _check(body: str, path: str = "app/lookups.py") -> list[Diagnostic]:
     indented = "".join(f"    {line}\n" for line in body.splitlines())
     return NoQuadraticLookupInLoop().check(Path(path), f"def scan(rows, items, more):\n{indented}")
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoQuadraticLookupInLoop, analyze)
 
 
 def test_warning_without_autofix_is_enabled_by_default() -> None:

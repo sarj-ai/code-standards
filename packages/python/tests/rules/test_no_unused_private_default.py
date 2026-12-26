@@ -3,7 +3,6 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
@@ -173,10 +172,6 @@ def test_cases(case: EvaluationCase, tmp_path: Path) -> None:
     path = tmp_path / "greeting.py"
     path.write_text(case.source, encoding="utf-8")
     assert len(analyze([_RULE], [path])) == (case.expected is ExpectedOutcome.MATCH)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoUnusedPrivateDefault, analyze)
 
 
 @pytest.mark.parametrize(

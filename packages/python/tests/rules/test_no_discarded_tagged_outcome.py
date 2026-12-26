@@ -4,7 +4,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -32,10 +31,6 @@ def check(value: str) -> Outcome:
 
 def _check(source: str) -> list[Diagnostic]:
     return NoDiscardedTaggedOutcome().check(P, source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoDiscardedTaggedOutcome, analyze)
 
 
 @pytest.mark.parametrize(

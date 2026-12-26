@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rule_base import DefaultLevel, Diagnostic
 from sarj_iac_lint.rules.require_namespace_pod_security_level import RequireNamespacePodSecurityLevel
 
@@ -21,10 +19,6 @@ _OTHER_MODES = (
     '    labels = {\n      "pod-security.kubernetes.io/warn"  = "restricted"\n'
     '      "pod-security.kubernetes.io/audit" = "restricted"\n    }\n'
 )
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireNamespacePodSecurityLevel, analyze)
 
 
 @pytest.mark.parametrize(

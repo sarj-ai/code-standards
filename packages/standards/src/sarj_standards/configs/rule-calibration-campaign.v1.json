@@ -397,8 +397,8 @@
       "family": "iac",
       "ruleId": "no-validation-of-new-log-metric",
       "state": "pending",
-      "evidence": "Google refuses to create or update an alert whose PromQL condition reads a metric without a descriptor, unless disable_metric_validation is true. In 200 days the audit logs of the consumer projects hold six such refusals of Terraform on log-based metrics. On three consumer heads (all Terraform files) the rule reports 11 conditions, all read and all true: 7 read the metric directly and 4 through a local of the file. It is silent on the 51 that set the option.",
-      "outcome": "Introduce at WARNING with a safe fix that adds the option; it changes what Google checks when the alert is written, not when the alert fires. Threshold and absence conditions fail in the same way and have no option, so they stay out. Evaluate error promotion after consumers are clean."
+      "evidence": "Google refuses to create or update an alert whose PromQL condition reads a metric without a descriptor, unless disable_metric_validation is true. In 200 days the audit logs of the consumer projects hold six such refusals of Terraform on log-based metrics. On three consumer heads (all Terraform files) the rule reports 11 conditions, all read and all true: 7 read the metric directly and 4 through a local of the file. It is silent on the 51 that set the option. After those 11 were fixed, a second scan of 787 Terraform files found eight policies that use each.value.query. Following literal entries found two more affected policies, both confirmed. Five needed no warning. One still escapes detection because the query and metric share a name through a local without a resource reference.",
+      "outcome": "Keep WARNING. The existing fix adds the option for direct queries. Leave each.value findings for manual review because a loop can include unrelated metrics that should still be validated. Threshold and absence conditions fail in the same way and have no option, so they stay out. Evaluate error promotion after consumers are clean."
     },
     {
       "task": "rule-audit/iac/optional-resource-reference",
@@ -407,6 +407,14 @@
       "state": "complete",
       "evidence": "Three consumer repositories (763 Terraform files) held 21 try(X[0].attribute, null) reads of a resource whose count is 0 or 1. one() gives the same value for each, but terraform validate checks a resource attribute inside try() and not after a splat, so the advice removed a check. For module outputs it is the reverse. Reproduced on six Terraform versions from 1.14.8 to 1.17.3. The rule reported modules only after that. It was widened on 2026-12-23 to try(var.input.field, null) on object inputs: terraform validate accepts a misspelled field there and after a null check, but not after a splat (1.14.8 and 1.16.7). Three consumer heads held 9 such reads in 8 files, all true; both forms have the same value and type for an unset input, an unset field and a set field. A null sensitive or ephemeral input is different: one() keeps the mark and try() drops it, so inputs declared with either are not reported. A mark that comes only from the caller is not seen. It was widened again to try(var.input[key].field, literal) on maps of objects; three consumer heads held 3 such reads, all true. All reads are fixed since and no finding was suppressed.",
       "outcome": "Promoted to ERROR without autofix, limited to modules and object inputs: the count usually sits in another file, which the per-file fixer does not read."
+    },
+    {
+      "task": "rule-audit/iac/prefer-ephemeral-google-token",
+      "family": "iac",
+      "ruleId": "prefer-ephemeral-google-token",
+      "state": "complete",
+      "evidence": "The native detector found 4 token data sources across 796 Terraform files in three consumers and 49 across 2006 public Terraform files. All 4 consumer declarations and a random sample of 30 of the 53 findings were reviewed. Every sampled declaration reads a token when instantiated. No other rule checks these two data sources for token persistence.",
+      "outcome": "Start at WARNING. Check the provider version and all downstream expressions before moving to an ephemeral block. An automatic replacement could make an ordinary resource argument invalid."
     },
     {
       "task": "rule-audit/iac/prefer-terraform-data",
@@ -4048,9 +4056,9 @@
       "task": "rule-audit/sql/no-empty-string-default-sql",
       "family": "sql",
       "ruleId": "no-empty-string-default-sql",
-      "state": "pending",
-      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 6 live hits, 0 false positives on TEXT/VARCHAR/CHAR DEFAULT '' columns.",
-      "outcome": "Stage SARJ147 at WARNING without autofix."
+      "state": "complete",
+      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 6 live hits, 0 false positives on TEXT/VARCHAR/CHAR DEFAULT '' columns. Rescanned five repositories, 822 SQL files, after the rule learned to read later migrations and ALTER COLUMN SET DEFAULT: 4 live hits, 0 false positives, and none once a later migration drops the 4 defaults.",
+      "outcome": "Promoted SARJ147 to ERROR without autofix: the SQL does not show whether every INSERT names the column."
     },
     {
       "task": "rule-audit/sql/no-file-metadata-outside-files-table",
@@ -5020,9 +5028,9 @@
       "task": "rule-audit/typescript/no-hardcoded-model-render-condition",
       "family": "typescript",
       "ruleId": "no-hardcoded-model-render-condition",
-      "state": "pending",
-      "evidence": "A consumer corpus of 1,976 frontend files produced 2 hits, both true positives, and 0 false positives. Comparisons against a provider name are off by default because a union of provider forms legitimately switches on it. Fixtures cover disabled, hidden and readOnly attributes, && and ternary children, includes() on a literal list and configurable name patterns.",
-      "outcome": "Ship at WARNING with no autofix. The remediation is to read the capability from backend model metadata, so it is manual."
+      "state": "complete",
+      "evidence": "Initial calibration found two true positives in 1,976 frontend files. Replaying a historical form now detects both the primary and fallback model checks, up from one. Four isolated runs on 3,519 current files across five consumers and this repository found no violations. All 56 focused tests pass, including model selection, blank values, capability lookups and provider switches.",
+      "outcome": "Promote no-hardcoded-model-render-condition to error. Include model.model in JSX gates and ignore lists containing only blank strings. The capability to read depends on the control, so there is no automatic fix."
     },
     {
       "task": "rule-audit/typescript/no-imperative-enum-subset-rejection",

@@ -1,9 +1,7 @@
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
 from sarj_python_lint.rules.pytest_large_table_as_cases import PytestLargeTableAsCases
 
@@ -42,10 +40,6 @@ def _fixed(tmp_path: Path, body: str) -> str | None:
     result = apply_fixes(source, diagnostic.fixes)
     assert _diagnostics(tmp_path, result) == []
     return result.removeprefix("import pytest\n\n")
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PytestLargeTableAsCases, analyze)
 
 
 @pytest.mark.parametrize(

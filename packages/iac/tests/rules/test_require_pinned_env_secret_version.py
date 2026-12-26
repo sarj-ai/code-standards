@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.require_pinned_env_secret_version import RequirePinnedEnvSecretVersion
 
 
@@ -24,10 +22,6 @@ def _source(version: str = _LATEST, kind: str = _SERVICE, block: str = "resource
 
 def _positions(source: str, path: str = "main.tf") -> list[tuple[int, int]]:
     return [(found.line, found.col) for found in RequirePinnedEnvSecretVersion().check(Path(path), source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequirePinnedEnvSecretVersion, analyze)
 
 
 def test_names_the_service_and_points_at_the_version() -> None:

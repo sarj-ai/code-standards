@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from functools import cached_property
 import re
 from typing import TYPE_CHECKING, ClassVar, override
 
@@ -18,6 +19,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_names import argument_names as _argument_names
 from sarj_python_lint.rules._constant_annotation import ConstantAnnotations
 from sarj_python_lint.rules._constant_reads import exported_names, is_read
+from sarj_python_lint.rules._constant_uses import ConstantUses
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -137,8 +139,8 @@ class PreferImmutableModuleConstant(Rule):
             "Changing a list or set to an immutable type can affect consumers, serialization, and concrete API methods.",
             "Test, test-support, and generated files are excluded.",
             (
-                "The autofix declares a list or set as `Final` with its type unchanged. A private dictionary that the "
-                "module only reads becomes `Final[Mapping[K, V]]` when literals and enum members of the same file prove "
+                "The autofix declares a list or set as `Final` with its type unchanged. A dictionary that the "
+                "module only reads, and that a Git search shows no other file writes to or passes on, becomes `Final[Mapping[K, V]]` when literals and enum members of the same file prove "
                 "its types and any annotation says the same. Tuple values, other dictionaries, names bound twice, and modules that inspect "
                 "annotations are left for review."
             ),
@@ -255,6 +257,7 @@ class _ConstantFixes:
         self._context = context
         self._exported = exported_names(tree)
         self._annotations: ConstantAnnotations | None = None
+        self._tree = tree
 
     def of(self, statement: ast.stmt, name: str, kind: str) -> tuple[Fix, ...]:
         if not isinstance(statement, ast.Assign | ast.AnnAssign):
@@ -264,13 +267,24 @@ class _ConstantFixes:
         annotations = self._annotations
         if kind != "dict" or self._written(name):
             return annotations.bare_final(statement)
-        if name.startswith("_") and name not in self._exported:
-            return annotations.final_mapping(statement)
-        return ()
+        if name in self._exported or not (fixes := annotations.final_mapping(statement)):
+            return ()
+        settled = not self._uses.may_be_written(name) if name.startswith("_") else self._uses.only_read(name)
+        return fixes if settled else ()
+
+    @cached_property
+    def _uses(self) -> ConstantUses:
+        statements = _module_statements(self._tree.body)
+        bound = [name for statement in statements for name, value in _bindings(statement) if _builds_a_dict(value)]
+        return ConstantUses(self._context, [name for name in bound if _CONSTANT_NAME.fullmatch(name)])
 
     def _written(self, name: str) -> bool:
         parents = self._context.parents
         return any(not is_read(node, parents) for node in self._context.binding_inventory.reads.get(name, ()))
+
+
+def _builds_a_dict(value: ast.expr) -> bool:
+    return _mutable_literal_kind(value, shadowed_builtins=frozenset()) == "dict"
 
 
 def _module_statements(body: Sequence[ast.stmt]) -> Iterator[ast.stmt]:

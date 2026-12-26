@@ -200,6 +200,210 @@ def test_flags_source_path_collection_loop():
     assert len(diagnostics) == 1
 
 
+@pytest.mark.parametrize(
+    "body",
+    [
+        "for path in (Path(__file__).parent / 'recipes').glob('*.toml'):",
+        "for path in ROOT.glob('config.json'):",
+        "for path in sorted((ROOT / 'recipes').glob('build-*.toml')):",
+        "recipes = sorted((ROOT / 'recipes').glob('*.toml'))\nassert recipes\nfor path in recipes:",
+        (
+            "recipes = sorted((ROOT / 'recipes').glob('*.toml'))\n"
+            "release = [p for p in recipes if 'release' in p.read_text()]\nassert release\nfor path in release:"
+        ),
+        "directory = ROOT / 'recipes'\nrecipes = directory.glob('*.toml')\nfor path in recipes:",
+    ],
+)
+def test_flags_one_raw_oracle_per_glob_read(body: str) -> None:
+    source = (
+        "ROOT = Path(__file__).resolve().parents[2]\n"
+        f"def test_upload():\n{textwrap.indent(body, '    ')}\n"
+        "        text = path.read_text(encoding='utf-8')\n"
+        "        assert text.count('upload = true') == 1\n"
+        "        assert 'upload = false' not in text\n"
+    )
+    [finding] = check(source)
+    assert finding.code == "SARJ402"
+    assert check(source.replace("text = path.read_text(encoding='utf-8')", "text = render(path)")) == []
+
+
+def test_skips_unproven_glob_sources(subtests: pytest.Subtests) -> None:
+    for iterable in (
+        "remote.glob('*.toml')",
+        "remote.parent.glob('*.toml')",
+        "(ROOT / '/tmp').glob('*.toml')",
+        "(ROOT / '..').glob('*.toml')",
+        "(ROOT + 'output').glob('*.toml')",
+        "Path(__file__).joinpath('/tmp/file').parent.glob('*.toml')",
+        "sorted(tmp_path.glob('*.toml'))",
+        "Path(tmp_path).glob('*.toml')",
+        "(ROOT / 'fixtures').glob('*.toml')",
+        "ROOT.glob('goldens/*.toml')",
+        "ROOT.glob('/*.toml')",
+        r"ROOT.glob(r'fixtures\*.toml')",
+        "Path('/tmp/downloads').glob('*.toml')",
+        "Path('recipes').glob('*.toml')",
+        "ROOT.glob('**/*.toml')",
+        "ROOT.glob('*.txt')",
+        "ROOT.glob('*.tf.json')",
+        "ROOT.glob('*.json')",
+        "ROOT.glob(pattern)",
+    ):
+        with subtests.test(iterable=iterable):
+            source = (
+                "ROOT = Path(__file__).parents[2]\n"
+                "def test_upload(tmp_path, remote, pattern):\n"
+                f"    for path in {iterable}:\n"
+                "        assert 'upload' in path.read_text()\n"
+            )
+            assert check(source) == []
+
+
+def test_skips_uncertain_glob_bindings(subtests: pytest.Subtests) -> None:
+    for assignment, setup in (
+        ("[tmp_path / p.name for p in paths]", "assert recipes"),
+        ("[tmp_path for p in paths]", "assert recipes"),
+        ("[p for p in fixtures]", "assert recipes"),
+        ("[p for p in paths if False]", "assert recipes"),
+        ("[p for p in paths]", "recipes = sorted(tmp_path.glob('*.yml'))"),
+        ("[p for p in paths]", "recipes[:] = fixtures"),
+        ("[p for p in paths]", "recipes.clear()"),
+        ("[p for p in paths]", "other = recipes\nother.extend(fixtures)"),
+    ):
+        with subtests.test(assignment=assignment, setup=setup):
+            source = (
+                "ROOT = Path(__file__).parents[2]\n"
+                "def test_upload(tmp_path):\n"
+                "    paths = sorted((ROOT / 'recipes').glob('*.yml'))\n"
+                f"    recipes = {assignment}\n"
+                f"{textwrap.indent(setup, '    ')}\n"
+                "    for path in recipes:\n"
+                "        assert 'upload' in path.read_text()\n"
+            )
+            assert check(source) == []
+
+
+def test_glob_requires_stable_api_and_root(subtests: pytest.Subtests) -> None:
+    for prefix, parameter, root in (
+        ("", "Path", "Path(__file__).parent"),
+        ("", "__file__", "Path(__file__).parent"),
+        ("__file__ = sample_file", "", "Path(__file__).parent"),
+        ("from fixtures import *", "", "Path(__file__).parent"),
+        ("ROOT = sample_dir", "", "ROOT"),
+        ("", "sorted", "Path(__file__).parent"),
+        ("sorted = select_fixtures", "", "Path(__file__).parent"),
+        ("ROOT = Path(__file__).parent", "ROOT", "ROOT"),
+        ("ROOT = Path(__file__).parent\nROOT = sample_dir", "", "ROOT"),
+    ):
+        with subtests.test(prefix=prefix, parameter=parameter, root=root):
+            source = (
+                f"{prefix}\ndef test_upload({parameter}):\n"
+                f"    for path in sorted({root}.glob('*.yml')):\n"
+                "        assert 'upload' in path.read_text()\n"
+            )
+            assert check(source) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "paths = sorted(directory.glob('*.toml'))\npaths[:] = samples",
+        "def reset():\n    nonlocal directory\n    directory = tmp_path\nreset()\npaths = directory.glob('*.toml')",
+        (
+            "files = sorted(directory.glob('*.toml'))\npaths = [p for p in files if enabled(p)]\n"
+            "def reset():\n    nonlocal paths\n    paths = samples\nreset()"
+        ),
+    ],
+)
+def test_glob_loses_provenance_on_mutation_or_nonlocal_write(body: str) -> None:
+    assert (
+        check(
+            "def test_export(tmp_path, samples):\n"
+            "    directory = Path(__file__).parent\n"
+            f"{textwrap.indent(body, '    ')}\n"
+            "    for path in paths:\n"
+            "        assert 'upload' in path.read_text()\n"
+        )
+        == []
+    )
+
+
+@pytest.mark.parametrize(
+    ("setup", "expected"),
+    [
+        ("monkeypatch.setattr(sys.modules[__name__], 'OUTPUT', tmp_path)", 0),
+        ("setattr(sys.modules[__name__], 'OUTPUT', tmp_path)", 0),
+        ("monkeypatch.setattr(f'{__name__}.OUTPUT', tmp_path)", 0),
+        ("monkeypatch.setitem(globals(), 'OUTPUT', tmp_path)", 0),
+        ("record(sys.modules[__name__], 'OUTPUT', tmp_path)", 1),
+    ],
+)
+def test_glob_requires_an_unpatched_module_directory(setup: str, expected: int) -> None:
+    findings = check(f"""
+        import sys
+        OUTPUT = Path(__file__).parent / "outputs"
+        def test_export(tmp_path, monkeypatch):
+            {setup}
+            for path in sorted(OUTPUT.glob("*.toml")):
+                assert "upload" in path.read_text()
+    """)
+    assert len(findings) == expected
+
+
+@pytest.mark.parametrize(
+    ("module", "setup"),
+    [
+        ("tests/goldens/test_export.py", ""),
+        ("tests/test_export.py", "monkeypatch.setattr(sys.modules[__name__], '__file__', str(tmp_path / 'app.py'))"),
+    ],
+)
+def test_glob_skips_a_patched_file_and_representation_siblings(module: str, setup: str) -> None:
+    source = f"""
+        import sys
+        def test_export(tmp_path, monkeypatch):
+            {setup}
+            for path in Path(__file__).parent.glob("*.toml"):
+                assert "upload" in path.read_text()
+    """
+    assert check(source, path=module) == []
+
+
+def test_glob_read_leaves_structural_checks_and_post_loop_values_alone() -> None:
+    assert (
+        check("""
+        def test_upload():
+            for path in Path(__file__).parent.glob('*.toml'):
+                assert tomllib.loads(path.read_text())['upload'] is True
+            assert 'upload' in path.read_text()
+
+        def test_replacement():
+            for path in Path(__file__).parent.glob('*.toml'):
+                from fixtures import exported as path
+                assert 'upload' in path.read_text()
+    """)
+        == []
+    )
+
+
+def test_glob_ignores_generated_working_directory_and_unittest_messages() -> None:
+    assert (
+        check("""
+        def test_export(tmp_path, monkeypatch):
+            monkeypatch.chdir(tmp_path)
+            Path('job.toml').write_text('upload = true')
+            for path in Path('.').glob('*.toml'):
+                assert path.read_text() == 'upload = true'
+
+        class ConfigTests(unittest.TestCase):
+            def test_upload(self):
+                for path in Path(__file__).parent.glob('*.toml'):
+                    text = path.read_text()
+                    self.assertEqual(tomllib.loads(text)['upload'], True, text)
+    """)
+        == []
+    )
+
+
 def test_flags_context_managed_read():
     diagnostics = check("""
         def test_policy():

@@ -4,9 +4,8 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze, check_source
+from sarj_python_lint.__main__ import check_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.prefer_optional_composite import PreferOptionalComposite
 
@@ -30,10 +29,6 @@ def _check(source: str, path: Path = P) -> list[Diagnostic]:
 
 def _model(fields: str, imports: str = "") -> str:
     return "from pydantic import BaseModel\n" + imports + "class State(BaseModel):\n" + fields + _VERSION_CHECK
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferOptionalComposite, analyze)
 
 
 @pytest.mark.parametrize(

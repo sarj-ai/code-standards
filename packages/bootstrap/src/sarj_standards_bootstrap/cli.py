@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Final, NoReturn, Self, TypeIs
 
 from sarj_standards_bootstrap.admission import JSON_PARSER, QueueFullError, check_slot
 from sarj_standards_bootstrap.edited_files import EditedFilesCheck, EditedFilesError
+from sarj_standards_bootstrap.out_of_memory import out_of_memory_kills, repeat_note
 
 
 if TYPE_CHECKING:
@@ -35,6 +36,7 @@ _SIGNAL_EXIT_BASE: Final = 128
 _OWN_INTERRUPT_SECONDS: Final = 5
 _INTERRUPT_POLL_SECONDS: Final = 0.5
 _KILLED_EXITS: Final = frozenset({134, 137, 139, 143})
+REPEAT_AFTER_SECONDS: Final = 10
 _TOOLS_ONLY: Final = "--tools-only"
 _STAGED: Final = "--staged"
 _WHOLE_COMMIT_OPTIONS: Final = frozenset({_STAGED, "--fix", "--trust-repository-code"})
@@ -218,8 +220,13 @@ class _SignalRelay:
 
     def attach(self, process: subprocess.Popen[bytes]) -> None:
         self._process = process
-        for number in self._waiting:
+        for number in (*self._waiting, *self.sent):
             self(number, None)
+
+    def pause(self, seconds: float) -> None:
+        end = time.monotonic() + seconds
+        while not self.sent and time.monotonic() < end:
+            time.sleep(min(seconds, _INTERRUPT_POLL_SECONDS))
 
     def wait(self, process: subprocess.Popen[bytes]) -> int:
         while True:
@@ -231,7 +238,9 @@ class _SignalRelay:
                     process.send_signal(signal.SIGINT)
 
 
-def supervise(exact_command: Sequence[str], environment: Mapping[str, str]) -> NoReturn:
+def supervise(
+    exact_command: Sequence[str], environment: Mapping[str, str], *, note_before_repeat: str | None = None
+) -> NoReturn:
     if os.name != "posix":
         execute(exact_command, environment)
     relay = _SignalRelay()
@@ -239,14 +248,46 @@ def supervise(exact_command: Sequence[str], environment: Mapping[str, str]) -> N
         if signal.getsignal(number) is not signal.SIG_IGN:
             signal.signal(number, relay)
     signal.signal(signal.SIGCHLD, signal.SIG_DFL)
+    kills_before = out_of_memory_kills() if note_before_repeat is not None else None
+    status = _run_once(exact_command, environment, relay)
+    if kills_before is not None and _ended_by(status) == signal.SIGKILL and not relay.sent:
+        kills_after = out_of_memory_kills()
+        if kills_after is not None and kills_after > kills_before:
+            sys.stderr.write(
+                "The machine ran out of memory and the check was killed before it finished, so your code is not judged "
+                f"yet. {note_before_repeat}\n"
+            )
+            sys.stderr.flush()
+            relay.pause(REPEAT_AFTER_SECONDS)
+            if relay.sent:
+                _end_by(next(iter(relay.sent)))
+            status = _run_once(exact_command, environment, relay)
+    _exit_like(status, relay)
+
+
+def _run_once(exact_command: Sequence[str], environment: Mapping[str, str], relay: _SignalRelay) -> int:
     process = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed argv; no consumer shell.
         tuple(exact_command), env=environment, close_fds=False, restore_signals=False
     )
     relay.attach(process)
-    status = relay.wait(process)
-    if status >= 0 and status not in _KILLED_EXITS:
+    return relay.wait(process)
+
+
+def _ended_by(status: int) -> int | None:
+    if status < 0:
+        return -status
+    return status - _SIGNAL_EXIT_BASE if status in _KILLED_EXITS else None
+
+
+def _end_by(number: int) -> NoReturn:
+    signal.signal(number, signal.SIG_DFL)
+    os.kill(os.getpid(), number)
+    raise SystemExit(_SIGNAL_EXIT_BASE + number)
+
+
+def _exit_like(status: int, relay: _SignalRelay) -> NoReturn:
+    if (ended_by := _ended_by(status)) is None:
         raise SystemExit(status)
-    ended_by = -status if status < 0 else status - _SIGNAL_EXIT_BASE
     if ended_by not in relay.sent:
         cause = "Often the machine ran out of memory. " if ended_by in {signal.SIGKILL, signal.SIGTERM} else ""
         sys.stderr.write(
@@ -256,9 +297,7 @@ def supervise(exact_command: Sequence[str], environment: Mapping[str, str]) -> N
         raise SystemExit(_SIGNAL_EXIT_BASE + ended_by)
     if status >= 0:
         raise SystemExit(status)
-    signal.signal(ended_by, signal.SIG_DFL)
-    os.kill(os.getpid(), ended_by)
-    raise SystemExit(_SIGNAL_EXIT_BASE + ended_by)
+    _end_by(ended_by)
 
 
 def run(arguments: Sequence[str], *, cwd: Path) -> NoReturn:
@@ -312,7 +351,7 @@ def _run_after_waiting(
     ):
         tool_check.stop()
         edited_files.stop()
-        supervise(exact_command, environment)
+        supervise(exact_command, environment, note_before_repeat=repeat_note(options))
 
 
 def checks_whole_commit(options: Sequence[str]) -> bool:

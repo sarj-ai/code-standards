@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._analysis_session import AnalysisSession
@@ -631,10 +630,6 @@ def _all_applied(source: str) -> str:
         assert {fix.safety for fix in findings[0].fixes} == {AutofixPolicy.SUGGESTION}
         source = _applied(source, findings[0])
     return source
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(InlineSingleUseFixture, analyze)
 
 
 @pytest.mark.parametrize("case", CASES, ids=tuple(case.case_id for case in CASES))

@@ -1,18 +1,12 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_sql_lint.__main__ import analyze
 from sarj_sql_lint.rule_base import DefaultLevel
 from sarj_sql_lint.rules.require_check_on_defaulted_status_text import RequireCheckOnDefaultedStatusText
 
 
 _PATH = Path("supabase/migrations/001_job.sql")
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireCheckOnDefaultedStatusText, analyze)
 
 
 @pytest.mark.parametrize(

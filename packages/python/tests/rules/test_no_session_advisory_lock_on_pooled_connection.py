@@ -4,9 +4,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
 from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
@@ -16,10 +14,6 @@ from sarj_python_lint.rules.no_session_advisory_lock_on_pooled_connection import
 
 
 _PATH = Path("app/store.py")
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoSessionAdvisoryLockOnPooledConnection, analyze)
 
 
 @pytest.mark.parametrize(

@@ -50,6 +50,7 @@
 {"code":"SARJ223","family":"iac","id":"no-unused-module-outputs","source":"packages/iac/src/sarj_iac_lint/rules/no_unused_module_outputs.py","test":"packages/iac/tests/rules/test_no_unused_module_outputs.py"},
 {"code":"SARJ279","family":"iac","id":"no-validation-of-new-log-metric","source":"packages/iac/src/sarj_iac_lint/rules/no_validation_of_new_log_metric.py","test":"packages/iac/tests/rules/test_no_validation_of_new_log_metric.py"},
 {"code":"SARJ262","family":"iac","id":"optional-resource-reference","source":"packages/iac/src/sarj_iac_lint/rules/optional_resource_reference.py","test":"packages/iac/tests/rules/test_optional_resource_reference.py"},
+{"code":"SARJ283","family":"iac","id":"prefer-ephemeral-google-token","source":"packages/iac/src/sarj_iac_lint/rules/prefer_ephemeral_google_token.py","test":"packages/iac/tests/rules/test_prefer_ephemeral_google_token.py"},
 {"code":"SARJ247","family":"iac","id":"prefer-terraform-data","source":"packages/iac/src/sarj_iac_lint/rules/prefer_terraform_data.py","test":"packages/iac/tests/rules/test_prefer_terraform_data.py"},
 {"code":"SARJ246","family":"iac","id":"prefer-write-only-secret","source":"packages/iac/src/sarj_iac_lint/rules/prefer_write_only_secret.py","test":"packages/iac/tests/rules/test_prefer_write_only_secret.py"},
 {"code":"SARJ282","family":"iac","id":"prefer-write-only-sql-password","source":"packages/iac/src/sarj_iac_lint/rules/prefer_write_only_sql_password.py","test":"packages/iac/tests/rules/test_prefer_write_only_sql_password.py"},

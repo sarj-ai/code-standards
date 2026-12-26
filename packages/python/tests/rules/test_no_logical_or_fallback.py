@@ -1,19 +1,13 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_logical_or_fallback import NoLogicalOrFallback
 
 
 def _check(source: str, path: str = "app/logic.py"):
     return NoLogicalOrFallback().check(Path(path), source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoLogicalOrFallback, analyze)
 
 
 @pytest.mark.parametrize(

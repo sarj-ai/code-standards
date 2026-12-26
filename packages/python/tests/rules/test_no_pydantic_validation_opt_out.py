@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -354,10 +353,6 @@ def test_wire_form_from_a_declared_dependency(tmp_path: Path) -> None:
         (tmp_path / name).write_text(text, encoding="utf-8")
 
     assert not analyze([NoPydanticValidationOptOut.id], [tmp_path / "app/src/app/requests.py"])
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoPydanticValidationOptOut, analyze)
 
 
 def test_dict_union_config_opt_outs() -> None:

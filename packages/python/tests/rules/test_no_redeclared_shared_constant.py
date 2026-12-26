@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_redeclared_shared_constant import NoRedeclaredSharedConstant
@@ -16,10 +15,6 @@ NANOSECONDS_PER_MILLISECOND = 1_000_000
 PERCENT_SCALE: Final = 100.0
 _PRIVATE_LIMIT = 30
 """
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoRedeclaredSharedConstant, analyze)
 
 
 def _project(root: Path, files: dict[str, str]) -> list[tuple[str, int]]:

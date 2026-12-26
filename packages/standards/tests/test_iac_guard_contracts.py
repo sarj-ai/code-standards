@@ -12,8 +12,10 @@ from sarj_iac_lint.rule_base import DefaultLevel
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks
 
 from sarj_standards.api import AnalysisMode, Standards
+from sarj_standards.cli.main import main as cli_main
 from sarj_standards.libs.adoption import devops
 from sarj_standards.libs.adoption.manifest import Manifest, as_table, load
+from sarj_standards.libs.diagnostics import baseline
 from sarj_standards.libs.json_boundary import parse_json
 from sarj_standards.libs.linting import repository_process
 from sarj_standards.libs.linting.analysis import analyze as analyze_core
@@ -146,15 +148,41 @@ def _configuration() -> str:
     return '[iac.no-terraform-guard-blocks]\ncontracts = ".sarj-terraform-guards.json"\n'
 
 
-def test_tools_setup_rejects_invalid_guard_provenance_before_installation(
-    guard_adapter: _GuardFixture,
-) -> None:
-    root = guard_adapter.adapter.root
+def _write_guard_manifest(root: Path) -> None:
     (root / ".sarj-standards.toml").write_text(
         Manifest(
             version="9.4.5", configs=(), python_dest=".", typescript_dest=".", terraform_guard_contracts=CONTRACT_PATH
         ).render()
     )
+
+
+def test_baseline_refresh_retires_guard_debt_after_contract_adoption(
+    tmp_path: Path, guard_adapter: _GuardFixture
+) -> None:
+    _write_guard_manifest(tmp_path)
+    selector = "iac:no-terraform-guard-blocks"
+    raw = Standards(tmp_path).analyze(["main.tf"], mode=AnalysisMode.CORPUS, rules=[selector])
+    path = tmp_path / "diagnostic-baseline.json"
+    path.write_text(baseline.render(raw.diagnostics))
+    assert sum(baseline.load(path).values()) == 1
+
+    update = ["--root", str(tmp_path), "baseline", "update", "--rule", selector, "main.tf"]
+    assert cli_main(update) == 0
+    assert not baseline.load(path)
+
+    unchanged = path.read_bytes()
+    assert cli_main(update) == 0
+    assert path.read_bytes() == unchanged
+    guard_adapter.state.original = _ORIGINAL.replace("condition = var.approved", "condition = true")
+    assert cli_main(update) == 2
+    assert path.read_bytes() == unchanged
+
+
+def test_tools_setup_rejects_invalid_guard_provenance_before_installation(
+    guard_adapter: _GuardFixture,
+) -> None:
+    root = guard_adapter.adapter.root
+    _write_guard_manifest(root)
     guard_adapter.state.original = _ORIGINAL.replace("condition = var.approved", "condition = true")
 
     with pytest.raises(ValueError, match="immutable original source"):

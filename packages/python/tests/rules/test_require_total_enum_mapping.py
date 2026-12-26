@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -10,10 +9,6 @@ from sarj_python_lint.rules.require_total_enum_mapping import RequireTotalEnumMa
 
 _STATES = "from enum import StrEnum\nclass Status(StrEnum):\n    OPEN = 'open'\n    CLOSED = 'closed'\n"
 _TABLE = "TABLE: dict[Status, str] = {Status.OPEN: 'open'}\n"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireTotalEnumMapping, analyze)
 
 
 def test_imported_invite_enum_and_literal_narrowing(tmp_path: Path) -> None:

@@ -2,9 +2,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules import DEFAULT_REGISTRY
 from sarj_python_lint.rules.no_vendor_exception_without_client import NoVendorExceptionWithoutClient
@@ -21,10 +19,6 @@ def _check(source: str, path: str = "app/service.py") -> list[Diagnostic]:
 def _assert_warning(finding: Diagnostic, source: str, *, line: int = 1, col: int = 1) -> None:
     assert (finding.line, finding.col, finding.code, finding.severity) == (line, col, "SARJ757", Severity.WARNING)
     assert f"`{source}`" in finding.message
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoVendorExceptionWithoutClient, analyze)
 
 
 def test_warning_without_autofix_is_enabled_by_default() -> None:

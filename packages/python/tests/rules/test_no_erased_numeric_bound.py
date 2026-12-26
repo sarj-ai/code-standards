@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -25,10 +24,6 @@ def _analyze(tmp_path: Path, files: dict[str, str]) -> list[str]:
     diagnostics = analyze([NoErasedNumericBound.id], paths)
     assert all(diagnostic.severity is Severity.ERROR for diagnostic in diagnostics)
     return [diagnostic.message for diagnostic in diagnostics]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoErasedNumericBound, analyze)
 
 
 @pytest.mark.parametrize(

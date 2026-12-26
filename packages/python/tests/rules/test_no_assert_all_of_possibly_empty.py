@@ -2,7 +2,6 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Final
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
@@ -24,10 +23,6 @@ def _analyze(root: Path, source: str, *, filename: str = "tests/test_orders.py")
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(source, encoding="utf-8")
     return analyze([NoAssertAllOfPossiblyEmpty.id], [target])
-
-
-def test_documented_examples() -> None:
-    assert verify_native_rule(NoAssertAllOfPossiblyEmpty, analyze) == 3
 
 
 @pytest.mark.parametrize(

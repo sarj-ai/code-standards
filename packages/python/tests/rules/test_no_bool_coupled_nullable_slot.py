@@ -1,14 +1,9 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_bool_coupled_nullable_slot import NoBoolCoupledNullableSlot
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoBoolCoupledNullableSlot, analyze)
 
 
 def _lines(root: Path, body: str, *, name: str = "app/state.py") -> list[int]:

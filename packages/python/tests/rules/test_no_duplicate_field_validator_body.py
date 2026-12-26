@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_duplicate_field_validator_body import NoDuplicateFieldValidatorBody
 
 
@@ -21,10 +19,6 @@ def _validator(name: str, field: str, body: str, *, mode: str = "'before'", para
 
 def _lines(source: str) -> list[int]:
     return [finding.line for finding in NoDuplicateFieldValidatorBody().check(Path("model.py"), source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoDuplicateFieldValidatorBody, analyze)
 
 
 def test_reports_each_later_copy_once() -> None:

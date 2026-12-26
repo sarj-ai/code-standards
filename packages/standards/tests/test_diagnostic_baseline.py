@@ -381,6 +381,99 @@ def test_baseline_fix_leaves_an_edit_on_the_line_of_another_accepted_error(
     assert _accepted_rules(git_root) == {"no-dynamic-builtins", "numeric-literal-separators"}
 
 
+_RUFF_SOURCE = (
+    "import os\n\n\n"
+    "def limit(enabled: bool, size: int = 1000000) -> int:\n"
+    "    return size if enabled else 2000000\n"
+)
+_RUFF_CONFIG = 'lint.select = ["FBT001", "F401"]\n'
+
+
+def _accept_ruff(
+    root: Path, source: str = _RUFF_SOURCE, rule: str = "numeric-literal-separators", config: str = _RUFF_CONFIG
+) -> list[str]:
+    module = root / "module.py"
+    module.write_text(source, encoding="utf-8")
+    (root / "ruff.toml").write_text(config, encoding="utf-8")
+    initial = api.Standards(root).analyze(
+        [module.name], mode=api.AnalysisMode.RAW, external=True, python_type_check=False
+    )
+    ledger = root / "diagnostic-baseline.json"
+    selected = tuple(item for item in initial.diagnostics if item.source == "ruff" or item.rule_id == rule)
+    ledger.write_text(_policy_baseline(selected), encoding="utf-8")
+    manifest = replace(_manifest(ledger.name), configs=("ruff",))
+    (root / MANIFEST_NAME).write_text(manifest.render(), encoding="utf-8")
+    return ["--root", str(root), "baseline", "fix", "--rule", f"python:{rule}", module.name]
+
+
+def test_baseline_fix_leaves_accepted_ruff_errors_and_fixes_an_independent_line(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    command = _accept_ruff(git_root)
+    assert _accepted_rules(git_root) == {"FBT001", "F401", "numeric-literal-separators"}
+    (git_root / "ruff.toml").write_text("fix = true\nfix-only = true\n" + _RUFF_CONFIG, encoding="utf-8")
+    assert cli_main(command) == 0
+    output = capsys.readouterr()
+    assert "Fixed 1 file(s) and removed 1 accepted diagnostic(s)." in output.out
+    assert "not fixed: module.py: an edit would touch a line with another accepted error" in output.err
+    expected = _RUFF_SOURCE.replace("2000000", "2_000_000")
+    assert (git_root / "module.py").read_text(encoding="utf-8") == expected
+    ledger = git_root / "diagnostic-baseline.json"
+    remaining = ledger.read_bytes()
+    assert cli_main(command) == 0
+    assert (git_root / "module.py").read_text(encoding="utf-8") == expected
+    assert ledger.read_bytes() == remaining
+
+
+@pytest.mark.parametrize(
+    ("source", "code"),
+    [
+        pytest.param(
+            "import re\n\n\n"
+            "def outer(items: list[str]) -> int:\n    return inner(items, enabled=True)\n\n\n"
+            "def inner(items: list[str], enabled: bool) -> int:\n    return len(items) if enabled else 0\n",
+            "FBT001",
+            id="forwarding-to-a-held-parameter",
+        ),
+        pytest.param(
+            "import sys\nimport os\n\n\ndef count(items: list[str]) -> int:\n    return len(items)\n",
+            "I001",
+            id="insertion-before-an-unsorted-block",
+        ),
+    ],
+)
+def test_baseline_fix_keeps_dependent_parameter_edits_together(
+    git_root: Path, source: str, code: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    rule = "prefer-read-only-container-parameter"
+    command = _accept_ruff(git_root, source, rule, f'lint.select = ["{code}"]\n')
+    assert _accepted_rules(git_root) == {code, rule}
+    ledger = git_root / "diagnostic-baseline.json"
+    original = ledger.read_bytes()
+    assert cli_main(command) == 0
+    assert "not fixed: module.py: an edit would touch a line with another accepted error" in capsys.readouterr().err
+    assert (git_root / "module.py").read_text(encoding="utf-8") == source
+    assert ledger.read_bytes() == original
+
+
+def test_baseline_fix_ignores_an_excluded_ruff_error(git_root: Path) -> None:
+    command = _accept_ruff(git_root)
+    manifest = replace(_manifest("diagnostic-baseline.json"), configs=("ruff",), excluded_rules=("ruff:FBT001",))
+    (git_root / MANIFEST_NAME).write_text(manifest.render(), encoding="utf-8")
+    assert cli_main(command) == 0
+    assert (git_root / "module.py").read_text(encoding="utf-8") == _RUFF_SOURCE.replace("000000", "_000_000")
+
+
+def test_baseline_fix_stops_before_writing_when_ruff_fails(git_root: Path) -> None:
+    command = _accept_ruff(git_root)
+    ledger = git_root / "diagnostic-baseline.json"
+    original = ledger.read_bytes()
+    (git_root / "ruff.toml").write_text("unknown-option = true\n", encoding="utf-8")
+    assert cli_main(command) == 2
+    assert (git_root / "module.py").read_text(encoding="utf-8") == _RUFF_SOURCE
+    assert ledger.read_bytes() == original
+
+
 def test_baseline_fix_changes_nothing_when_the_accepted_errors_cannot_be_read(git_root: Path) -> None:
     source = 'def limit(value):\n    return getattr(value, "limit", 3000000)\n'
     module = _accept_python(git_root, source)

@@ -181,10 +181,10 @@ def _projected_roles(expression: str, field: str, local_values: Mapping[str, str
     parts = strip_outer_parentheses(tokens(expression))
     match parts[:1], call_arguments(parts):
         case ("merge",), ((*listed, ".", ".", "."),):
-            outer = _comprehension(_group_body(tuple(listed), "[", "]"))
+            outer = _comprehension(group_body(tuple(listed), "[", "]"))
         case _:
             return frozenset()
-    inner = _comprehension(_group_body(outer.result, "{", "}")) if outer is not None else None
+    inner = _comprehension(group_body(outer.result, "{", "}")) if outer is not None else None
     match outer, inner:
         case _ForExpression((account, roles), collection), _ForExpression(
             (role,), (iterated,), (key, "=", ">", *projection)
@@ -196,7 +196,7 @@ def _projected_roles(expression: str, field: str, local_values: Mapping[str, str
     sources = _literal_tuple_map(collection, local_values)
     if (
         members is None
-        or _group_body(value, "{", "}") is None
+        or group_body(value, "{", "}") is None
         or strip_outer_parentheses(members.get(field, ())) != (role,)
         or sources is None
     ):
@@ -207,7 +207,7 @@ def _projected_roles(expression: str, field: str, local_values: Mapping[str, str
     return frozenset(item for items in sources.values() for item in items)
 
 
-def _group_body(parts: tuple[str, ...] | None, opener: str, closer: str) -> tuple[str, ...] | None:
+def group_body(parts: tuple[str, ...] | None, opener: str, closer: str) -> tuple[str, ...] | None:
     if parts is None or parts[:1] != (opener,) or parts[-1:] != (closer,):
         return None
     depth = 0
@@ -263,7 +263,7 @@ def _literal_tuple_map(parts: tuple[str, ...], local_values: Mapping[str, str]) 
 
 
 def _literal_tuple(parts: tuple[str, ...] | None) -> tuple[str, ...] | None:
-    elements = comma_parts(body) if (body := _group_body(parts, "[", "]")) is not None else None
+    elements = comma_parts(body) if (body := group_body(parts, "[", "]")) is not None else None
     if elements is None:
         return None
     strings = tuple(

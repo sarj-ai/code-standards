@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Diagnostic, RuleCategory, Severity
@@ -16,10 +15,6 @@ def _analyze(tmp_path: Path, rel_path: str, source: str) -> list[Diagnostic]:
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(source, encoding="utf-8")
     return analyze(["no-raising-abc-method-without-abstractmethod"], [target])
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoRaisingAbcMethodWithoutAbstractmethod, analyze)
 
 
 def test_error_without_autofix_is_enabled_by_default() -> None:

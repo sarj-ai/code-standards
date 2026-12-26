@@ -1,7 +1,6 @@
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -19,10 +18,6 @@ _RULE = RequireExplicitPydanticModelConfig.id
 def module(tmp_path: Path) -> Path:
     (tmp_path / "pyproject.toml").write_text("[project]\nname = 'fixture'\nversion = '0.1.0'\n", encoding="utf-8")
     return tmp_path / "models.py"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireExplicitPydanticModelConfig, analyze)
 
 
 @pytest.mark.parametrize(

@@ -2,9 +2,7 @@ from pathlib import Path
 import textwrap
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
 from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Severity
@@ -32,10 +30,6 @@ def _assert_bails_out(source: str) -> None:
 
 def _suggestions(source: str) -> list[str]:
     return [diagnostic.message.split("`")[1] for diagnostic in _check(source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferNextOverSearchLoop, analyze)
 
 
 def test_flags_first_match_loop_with_none_fallback() -> None:

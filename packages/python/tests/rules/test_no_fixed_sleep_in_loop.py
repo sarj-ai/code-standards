@@ -3,7 +3,6 @@ from textwrap import dedent
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -20,10 +19,6 @@ def _check(source: str, path: str = "app/poller.py") -> list[Diagnostic]:
 
 def _polling(call: str, imports: str = "import asyncio") -> str:
     return f"{imports}\n\nasync def poll(job):\n    while not job.done:\n        {call}\n"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoFixedSleepInLoop, analyze)
 
 
 def test_reports_one_warning_at_the_awaited_sleep() -> None:

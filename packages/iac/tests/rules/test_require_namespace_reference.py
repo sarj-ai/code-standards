@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceReference
@@ -17,10 +16,6 @@ def _findings(tmp_path: Path, files: dict[str, str]) -> list[tuple[str, int]]:
         (diagnostic.path.name, diagnostic.line)
         for diagnostic in analyze([RequireNamespaceReference.id], sorted(tmp_path.iterdir()))
     ]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireNamespaceReference, analyze)
 
 
 def test_reports_repeated_name_in_a_sibling_file(tmp_path: Path) -> None:

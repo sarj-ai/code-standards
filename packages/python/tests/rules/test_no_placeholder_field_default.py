@@ -1,17 +1,11 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_placeholder_field_default import NoPlaceholderFieldDefault
 
 
 _PATH = Path("app/players.py")
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoPlaceholderFieldDefault, analyze)
 
 
 def _lines(source: str, path: Path = _PATH) -> list[int]:

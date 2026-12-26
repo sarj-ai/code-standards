@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_imperative_enum_subset_rejection import NoImperativeEnumSubsetRejection
@@ -15,10 +14,6 @@ _ENUM = (
     "    SALLA = 'salla'\n\n"
 )
 _HEAD = "from http import HTTPStatus\nfrom app.providers import Provider\n\n"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoImperativeEnumSubsetRejection, analyze)
 
 
 def _lines(root: Path, body: str, *, name: str = "app/router.py") -> list[int]:

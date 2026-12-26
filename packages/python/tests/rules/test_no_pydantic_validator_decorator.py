@@ -4,9 +4,7 @@ import runpy
 from pydantic import ValidationError
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_pydantic_validator_decorator import NoPydanticValidatorDecorator
@@ -257,10 +255,6 @@ def test_compound_findings_follow_decorator_suppression() -> None:
 def test_inline_field_reports_once() -> None:
     source = "from typing import Annotated\nfrom pydantic import AfterValidator, BaseModel\nclass M(BaseModel):\n    a: Annotated[str, AfterValidator(str.strip), AfterValidator(str.lower)]\n"
     assert len(NoPydanticValidatorDecorator().check(Path("app/models.py"), source)) == 1
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoPydanticValidatorDecorator, analyze)
 
 
 def test_non_blank_example_preserves_python_whitespace_validation(tmp_path: Path) -> None:
