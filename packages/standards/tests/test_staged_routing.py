@@ -1219,9 +1219,7 @@ def test_staged_fix_does_not_format_the_repository_when_no_sources_are_selected(
     original = "unrelated=  (  3 )\n"
     _write(unrelated, original)
     assert cli.main(["--root", str(adopted_git_repo), "fix", "--staged"]) == 0
-    assert (
-        unrelated.read_text(encoding="utf-8") == original
-    )  # sarj-noqa: SARJ402 -- exact untracked byte preservation is the contract.
+    assert unrelated.read_text(encoding="utf-8") == original
 
 
 @pytest.mark.parametrize("command", ["check", "fix"])
@@ -1366,9 +1364,7 @@ def test_staged_fix_refuses_partial_staging_before_modifying_content(adopted_git
     original = "value=  ( 3 )\n"
     _write(source, original)
     assert cli.main(["--root", str(adopted_git_repo), "fix", "--staged"]) == 2
-    assert (
-        source.read_text(encoding="utf-8") == original
-    )  # sarj-noqa: SARJ402 -- exact unstaged byte preservation is the contract.
+    assert source.read_text(encoding="utf-8") == original
     assert (
         subprocess.run(
             ("git", "show", ":source.py"), cwd=adopted_git_repo, check=True, capture_output=True, text=True
@@ -1384,12 +1380,8 @@ def test_staged_fix_handles_option_like_paths_and_converges(adopted_git_repo: Pa
     unrelated.write_text("unrelated= ( 3 )\n", encoding="utf-8")
     subprocess.run(("git", "add", "--", source.name), cwd=adopted_git_repo, check=True)
     assert cli.main(["--root", str(adopted_git_repo), "fix", "--staged"]) == 0
-    assert (
-        source.read_text(encoding="utf-8") == "value: int\n"
-    )  # sarj-noqa: SARJ402 -- exact formatter output and convergence are the contract.
-    assert (
-        unrelated.read_text(encoding="utf-8") == "unrelated= ( 3 )\n"
-    )  # sarj-noqa: SARJ402 -- the unselected file must remain byte-identical.
+    assert source.read_text(encoding="utf-8") == "value: int\n"
+    assert unrelated.read_text(encoding="utf-8") == "unrelated= ( 3 )\n"
     subprocess.run(("git", "add", "--", source.name), cwd=adopted_git_repo, check=True)
     assert cli.main(["--root", str(adopted_git_repo), "fix", "--staged"]) == 0
     assert source.read_text(encoding="utf-8") == "value: int\n"
