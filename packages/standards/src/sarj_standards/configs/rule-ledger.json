@@ -220,6 +220,7 @@
       "no-recording-store",
       "no-redeclared-shared-constant",
       "no-redundant-attribute-unpacking",
+      "no-redundant-hypothesis-fixture-suppression",
       "no-redundant-local-alias",
       "no-redundant-module-alias-exports",
       "no-redundant-sql-alias",
@@ -1347,7 +1348,8 @@
       "SARJ817",
       "SARJ818",
       "SARJ819",
-      "SARJ820"
+      "SARJ820",
+      "SARJ821"
     ],
     "sql": [
       "SARJ101",
