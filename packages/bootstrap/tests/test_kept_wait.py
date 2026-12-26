@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_standards_bootstrap import cli
 from sarj_standards_bootstrap.admission import QueueFullError, check_slot
 from sarj_standards_bootstrap.kept_wait import KEPT_FOR_SECONDS, MAX_KEPT_WAIT_SECONDS, keep_wait, take_wait
 
@@ -152,16 +153,70 @@ def test_a_huge_record_is_capped(tmp_path: Path) -> None:
     assert take_wait(tmp_path, _REQUEST) == MAX_KEPT_WAIT_SECONDS
 
 
-@pytest.mark.parametrize("shift", [-KEPT_FOR_SECONDS - 60, 600], ids=["old", "future"])
-def test_a_record_outside_its_hour_counts_as_no_wait_and_is_removed(tmp_path: Path, shift: int) -> None:
-    assert keep_wait(tmp_path, _REQUEST, 3600)
-    (record,) = _records(tmp_path)
+def _move_record(directory: Path, shift: int) -> Path:
+    (record,) = _records(directory)
     moment = time.time() + shift
     os.utime(record, (moment, moment))
-    assert keep_wait(tmp_path, "/work/two\0--staged", 60)
-    assert record not in _records(tmp_path)
+    return record
+
+
+@pytest.mark.parametrize("shift", [-KEPT_FOR_SECONDS - 60, 600], ids=["old", "future"])
+def test_a_record_outside_its_hour_counts_as_no_wait(tmp_path: Path, shift: int) -> None:
+    assert keep_wait(tmp_path, _REQUEST, 3600)
+    _move_record(tmp_path, shift)
     assert take_wait(tmp_path, _REQUEST) == 0
+
+
+def test_the_next_kept_wait_removes_expired_records(tmp_path: Path) -> None:
+    assert keep_wait(tmp_path, _REQUEST, 3600)
+    expired = _move_record(tmp_path, -KEPT_FOR_SECONDS - 60)
+    assert keep_wait(tmp_path, "/work/two\0--staged", 60)
+    assert expired not in _records(tmp_path)
 
 
 def test_a_record_that_cannot_be_written_is_not_promised(tmp_path: Path) -> None:
     assert not keep_wait(tmp_path / "missing", _REQUEST, 3600)
+
+
+@pytest.fixture
+def full_queue(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Generator[Path]:
+    state = tmp_path / "state"
+    state.mkdir()
+    uvx = tmp_path / "uvx"
+    uvx.write_text("#!/bin/sh\nexit 2\n", encoding="utf-8")
+    uvx.chmod(0o755)
+    for name in ("one", "two"):
+        (tmp_path / name / "src").mkdir(parents=True)
+        (tmp_path / name / ".sarj-standards.toml").write_text('schema = 4\nbundle = "9.8.7"\n', encoding="utf-8")
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+    monkeypatch.setenv("CI", "false")
+    monkeypatch.delenv("SARJ_LOCAL_CHECK_LEASE", raising=False)
+    for name, value in _environment(state, wait_seconds=1.1).items():
+        monkeypatch.setenv(name, value)
+    with _lock(state / "slot-0.lock"):
+        yield tmp_path
+
+
+@pytest.mark.parametrize(
+    ("folder", "arguments", "records"),
+    [
+        pytest.param("one", ("check", "src"), 1, id="same-command"),
+        pytest.param("one", ("check", "other"), 2, id="other-options"),
+        pytest.param("one/src", ("check", "src"), 2, id="other-folder"),
+        pytest.param("two", ("check", "src"), 2, id="other-repository"),
+    ],
+)
+def test_the_launcher_counts_a_wait_only_for_the_same_command_in_the_same_folder(
+    full_queue: Path, monkeypatch: pytest.MonkeyPatch, folder: str, arguments: tuple[str, ...], records: int
+) -> None:
+    monkeypatch.chdir(full_queue / "one")
+    assert cli.main(("check", "src")) == 75
+    monkeypatch.chdir(full_queue / folder)
+    assert cli.main(arguments) == 75
+    assert len(_records(full_queue / "state")) == records
+
+
+def test_the_launcher_tells_repositories_with_an_explicit_root_apart(full_queue: Path) -> None:
+    for name in ("one", "two"):
+        assert cli.main(("--root", str(full_queue / name), "check")) == 75
+    assert len(_records(full_queue / "state")) == 2

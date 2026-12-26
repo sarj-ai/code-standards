@@ -352,7 +352,7 @@ def _run_after_waiting(
         check_slot(
             environment,
             while_waiting=_both(tool_check, edited_files) if checks_whole_commit(options) else tool_check,
-            request="\0".join((str(root), *options)),
+            request="\0".join((str(root), str(Path.cwd()), *options)),
         ),
     ):
         tool_check.stop()
