@@ -4,7 +4,7 @@ import ast
 from collections import Counter
 from dataclasses import dataclass, replace
 from types import MappingProxyType
-from typing import TYPE_CHECKING, ClassVar, NamedTuple, final, override
+from typing import TYPE_CHECKING, ClassVar, NamedTuple, TypeIs, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -17,7 +17,8 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, comprehension_results, walk as walk_ast
-from sarj_python_lint.rules._ast_names import root_name as _root_name, terminal_name
+from sarj_python_lint.rules._ast_names import dotted_parts, root_name as _root_name, terminal_name
+from sarj_python_lint.rules._attribute_writes import attribute_writes
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._pytest import dunder_test_owner as _test_attribute_owner
@@ -58,11 +59,23 @@ _REPRESENTATION_DIRS = frozenset({"fixture", "fixtures", "golden", "goldens", "s
 _MAX_BAG_PROVENANCE_HOPS = 3
 _PYTEST = frozenset({"pytest"})
 _UNITTEST = frozenset({"unittest"})
+_CONTEXTLIB = frozenset({"contextlib"})
+_IO = frozenset({"io"})
+_JSON = frozenset({"json"})
+_MOCK = frozenset({"unittest.mock", "mock"})
+_RE = frozenset({"re"})
+_PYTEST_SETUP_HOOKS = frozenset({"setup_class", "setup_function", "setup_method", "setup_module"})
 
 
 class TestFunction(NamedTuple):
     function: ast.FunctionDef | ast.AsyncFunctionDef
     unittest_style: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _JsonInputs:
+    inputs: frozenset[str]
+    services: frozenset[str]
 
 
 @dataclass(frozen=True, slots=True)
@@ -113,6 +126,33 @@ _TEXT_TRANSFORMS = frozenset(
 )
 _TEXT_ASSERTIONS = frozenset({"count", "endswith", "find", "index", "startswith"})
 _REGEX_ASSERTIONS = frozenset({"findall", "finditer", "fullmatch", "match", "search"})
+_RAW_READ_CALLS = frozenset(
+    {"open", "open_code", "read", "read_bytes", "read_text", "readall", "readinto", "readline", "readlines"}
+)
+_BLOCKED_CONTEXT_MANAGERS = frozenset(
+    {"BufferedReader", "BytesIO", "FileIO", "StringIO", "TextIOWrapper", "open", "open_code"}
+)
+_OVERRIDE_ATTRS = frozenset({"__delattr__", "__dict__", "__setattr__", "delattr", "setattr", "vars"})
+_OVERRIDE_CALLS = frozenset(
+    {
+        "__delitem__",
+        "__setitem__",
+        "chdir",
+        "delattr",
+        "hardlink_to",
+        "link",
+        "setattr",
+        "setitem",
+        "symlink",
+        "symlink_to",
+    }
+)
+_MUTATING_COLLECTION_METHODS = frozenset(
+    {"append", "clear", "extend", "insert", "pop", "popitem", "remove", "reverse", "setdefault", "sort", "update"}
+)
+_JSON_FORBIDDEN_TEST_CALLS = _OVERRIDE_CALLS | _MUTATING_COLLECTION_METHODS
+_JSON_DECODER_SYMBOLS = frozenset({"JSONDecoder", "load", "loads"})
+_JSON_BLOCKED_INPUT_CALLS = _RAW_READ_CALLS | _REGEX_ASSERTIONS | _JSON_DECODER_SYMBOLS | {"raw_decode"}
 _TEMP_PATH_NAMES = frozenset(
     {"tmp_path", "tmp_path_factory", "tmpdir", "tmpdir_factory", "temp_dir", "temporary_directory"}
 )
@@ -158,7 +198,8 @@ class NoRawSourceTextTestOracle(ProjectRule):
             "The rule recognizes source-like suffixes, shell templates ending in .sh.tftpl, and the exact Dockerfile basename; it follows local aliases, context-managed reads, and common normalization.",
             "Top-level pytest loops over Path.glob follow literal source patterns under stable __file__ roots, including builtin sorted and one identity list comprehension. Unanchored paths, wildcard directories, JSON wildcards that may include Terraform, and collections with uncertain uses are skipped.",
             "Direct generator/list-comprehension reads unpacked from stable module-level path tuples are followed; mutable collections, rebinding, filtered comprehensions, and other interprocedural flows remain unreported; a one-hop helper that flattens ast.walk(ast.parse(...)) string constants of a source-like project path or of first-party inspect source is followed, and third-party library source is not.",
-            "Literal shebang startswith checks are representation contracts and remain unreported; other text compatibility sentinels require an exact suppression.",
+            "Literal shebang startswith checks are representation contracts and remain unreported.",
+            "A standalone equality between two argument-free read_text calls may check generated JSON. Using top-level statements in an undecorated pytest test with no prior raw reads, mutations, or scope/autouse-fixture overrides, compare an untouched module path with a fresh literal child of tmp_path immediately after an option-free write_text of json.dumps output from a single-read bare fixture/local or an unmutated runtime call using a fixture or context manager result. Only literal indent and sort_keys options are followed; helpers and external fixture overrides are not resolved.",
             "Files produced beneath recognized temporary-directory fixtures, or beneath an unnamed, never overridden same-module fixture whose every returned or yielded value mentions one, are generated artifacts, not repository source, and remain unreported.",
             "A module-level path constant bound exactly once is followed; a string constant is not, because the directory it is joined to may be temporary, and neither is a path read from a module's __file__.",
             "Paths beneath fixture, golden, and snapshot directories are treated as deliberate representation contracts and remain unreported.",
@@ -234,6 +275,9 @@ class NoRawSourceTextTestOracle(ProjectRule):
         ephemeral_fixtures = ephemeral_fixture_names(tree, imports)
         string_bags = _StringBags(context)
         glob_roots = _module_glob_roots(context, tree, imports) if "glob" in context.source else None
+        json_scopes: set[ast.AST] = set()
+        if module_paths and "write_text" in context.source:
+            json_scopes = _json_scopes(tree, imports)
         assertions = [
             assertion
             for function, unittest_style in top_level_test_functions(tree, imports)
@@ -248,6 +292,8 @@ class NoRawSourceTextTestOracle(ProjectRule):
                 suppression_code=self.code,
                 suppression_lines=source_lines,
                 unittest_style=unittest_style,
+                generated_json=bool(json_scopes) and context.parents[function] in json_scopes,
+                is_method=isinstance(context.parents[function], ast.ClassDef),
             ).analyze(function, string_bags=string_bags)
         ]
         return [
@@ -548,12 +594,16 @@ class FunctionAnalyzer(ast.NodeVisitor):
         module_path_tuples: Mapping[str, int] = _EMPTY_PATH_TUPLES,
         module_paths: frozenset[str],
         module_glob_roots: frozenset[str] | None,
+        generated_json: bool,
+        is_method: bool,
         ephemeral_fixtures: frozenset[str],
         imports: ImportIndex | None = None,
         suppression_code: str | None = None,
         suppression_lines: list[str] | None = None,
         unittest_style: bool = False,
     ) -> None:
+        self._generated_json = generated_json
+        self._is_method = is_method
         self._bag_scope: _BagScope | None = None
         self._bags: set[str] = set()
         self._bag_origins: dict[str, set[int]] = {}
@@ -593,8 +643,14 @@ class FunctionAnalyzer(ast.NodeVisitor):
             self._bag_scope = _BagScope(string_bags, function, self._provenance, string_bags.unit)
         arguments = [*function.args.posonlyargs, *function.args.args, *function.args.kwonlyargs]
         self._ephemeral_paths.update(argument.arg for argument in arguments if argument.arg in self._ephemeral_fixtures)
+        documents: set[ast.Assert] = set()
+        if self._generated_json and "tmp_path" in self._ephemeral_paths and not self._unittest_style:
+            documents = _generated_json_checks(function, self._paths, self._provenance, is_method=self._is_method)
         for statement in function.body:
-            self.visit(statement)
+            if statement in documents:
+                self.generic_visit(statement)
+            else:
+                self.visit(statement)
         return self._assertions
 
     @override
@@ -1280,6 +1336,374 @@ def _literal_directory(value: str) -> bool:
         and not any(char in value for char in "\\:*?[")
         and ".." not in value.split("/")
         and _REPRESENTATION_DIRS.isdisjoint(value.lower().split("/"))
+    )
+
+
+def _json_scopes(tree: ast.Module, imports: ImportIndex) -> set[ast.AST]:
+    if _json_overrides(tree, imports):
+        return set()
+    scopes: set[ast.AST] = {tree}
+    scopes.update(node for node in tree.body if isinstance(node, ast.ClassDef) and not _json_overrides(node, imports))
+    return scopes
+
+
+def _json_overrides(scope: ast.Module | ast.ClassDef, imports: ImportIndex) -> bool:
+    if "tmp_path" in _enclosing_scope_bindings(scope.body):
+        return True
+    pending: list[ast.AST] = list(scope.body)
+    if isinstance(scope, ast.ClassDef):
+        pending.extend(scope.decorator_list)
+    while pending:
+        node = pending.pop()
+        if (
+            _json_override_node(node, imports)
+            or (isinstance(node, ast.Call) and _scope_parametrize_override(node))
+            or _nested_definition_overrides(node, imports)
+        ):
+            return True
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            pending.extend(_eager_scope_children(node))
+    return False
+
+
+def _nested_definition_overrides(node: ast.AST, imports: ImportIndex) -> bool:
+    match node:
+        case ast.FunctionDef() | ast.AsyncFunctionDef():
+            return _function_scope_overrides(node, imports) or _has_eager_overrides(
+                [*node.decorator_list, *_eager_argument_defaults(node.args)], imports
+            )
+        case ast.ClassDef():
+            return _has_eager_overrides(
+                [*node.decorator_list, *node.bases, *(keyword.value for keyword in node.keywords), *node.body],
+                imports,
+            )
+        case _:
+            return False
+
+
+def _has_eager_overrides(roots: Sequence[ast.AST], imports: ImportIndex) -> bool:
+    pending: list[ast.AST] = list(roots)
+    while pending:
+        node = pending.pop()
+        if _json_override_node(node, imports) or _nested_definition_overrides(node, imports):
+            return True
+        if not isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            pending.extend(_eager_scope_children(node))
+    return False
+
+
+def _function_scope_overrides(node: ast.FunctionDef | ast.AsyncFunctionDef, imports: ImportIndex) -> bool:
+    return (
+        node.name == "pytest_generate_tests"
+        or (node.name in _PYTEST_SETUP_HOOKS and _has_json_test_mutation(node, imports))
+        or any(
+            _is_fixture_decorator(decorator, imports)
+            and _autouse_enabled(decorator)
+            and _has_json_test_mutation(node, imports)
+            for decorator in node.decorator_list
+        )
+    )
+
+
+def _json_override_node(node: ast.AST, imports: ImportIndex) -> bool:
+    match node:
+        case ast.Attribute(ctx=(ast.Store() | ast.Del())) | ast.Subscript(ctx=(ast.Store() | ast.Del())):
+            return True
+        case ast.Attribute(attr=name) if name in _OVERRIDE_ATTRS:
+            return True
+        case ast.Name(id=("vars" | "globals"), ctx=ast.Load()):
+            return True
+        case ast.Call() if _json_override_call(node, imports):
+            return True
+        case _:
+            return False
+
+
+def _json_override_call(node: ast.Call, imports: ImportIndex) -> bool:
+    name = terminal_name(node.func)
+    if _is_patch_call(node.func, imports) or name in _OVERRIDE_CALLS:
+        return True
+    if imports.resolves(node.func, sources=_PYTEST, symbol="fixture"):
+        return any(
+            option.arg is None
+            or (
+                option.arg == "name"
+                and (not isinstance(option.value, ast.Constant) or "tmp_path" in _parametrized_names(option.value))
+            )
+            for option in node.keywords
+        )
+    return False
+
+
+def _scope_parametrize_override(node: ast.Call) -> bool:
+    if terminal_name(node.func) != "parametrize":
+        return False
+    return (bool(node.args) and _parametrize_may_target_tmp_path(node.args[0])) or any(
+        option.arg is None or (option.arg == "argnames" and _parametrize_may_target_tmp_path(option.value))
+        for option in node.keywords
+    )
+
+
+def _parametrize_may_target_tmp_path(node: ast.expr) -> bool:
+    match node:
+        case ast.Constant(value=str()):
+            return "tmp_path" in _parametrized_names(node)
+        case ast.List(elts=elts) | ast.Tuple(elts=elts) if all(
+            isinstance(elt, ast.Constant) and isinstance(elt.value, str) for elt in elts
+        ):
+            return "tmp_path" in _parametrized_names(node)
+        case _:
+            return True
+
+
+def _is_fixture_decorator(decorator: ast.expr, imports: ImportIndex) -> bool:
+    target = decorator.func if isinstance(decorator, ast.Call) else decorator
+    return imports.resolves(target, sources=_PYTEST, symbol="fixture")
+
+
+def _autouse_enabled(decorator: ast.expr) -> bool:
+    match decorator:
+        case ast.Call(keywords=keywords):
+            return any(
+                option.arg == "autouse" and not (isinstance(option.value, ast.Constant) and option.value.value is False)
+                for option in keywords
+            )
+        case _:
+            return False
+
+
+def _is_patch_call(func: ast.expr, imports: ImportIndex) -> bool:
+    parts = dotted_parts(func)
+    if parts is not None and "patch" in parts:
+        return True
+    current: ast.expr = func
+    while True:
+        if imports.resolves(current, sources=_MOCK, symbol="patch"):
+            return True
+        match current:
+            case ast.Attribute(value=parent):
+                current = parent
+            case _:
+                return False
+
+
+def _generated_json_checks(
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    paths: AbstractSet[str],
+    api: _ApiProvenance,
+    *,
+    is_method: bool,
+) -> set[ast.Assert]:
+    bindings = Counter(_enclosing_scope_bindings(function.body))
+    if function.decorator_list or _eager_argument_defaults(function.args) or bindings["tmp_path"]:
+        return set()
+    runtime = _json_inputs(function, bindings, api, is_method=is_method)
+    reads = _load_name_counts(function)
+    outputs: set[str] = set()
+    references = set(paths)
+    checks: set[ast.Assert] = set()
+    written: str | None = None
+    for statement in function.body:
+        if (output := _json_output_binding(statement, bindings)) is not None:
+            outputs.add(output)
+            written = None
+            continue
+        if _is_generated_json_assert(statement, written, references):
+            checks.add(statement)
+            written = None
+        elif _has_raw_read_call(statement):
+            break
+        else:
+            candidate = _json_write(statement, api, runtime, reads)
+            written = candidate if candidate in outputs else None
+        used = _expression_names(statement)
+        references.difference_update(used)
+        outputs.difference_update(used)
+    return checks
+
+
+def _load_name_counts(node: ast.AST) -> Counter[str]:
+    return Counter(
+        child.id for child in walk_ast(node) if isinstance(child, ast.Name) and isinstance(child.ctx, ast.Load)
+    )
+
+
+def _json_output_binding(statement: ast.stmt, bindings: Counter[str]) -> str | None:
+    match statement:
+        case (
+            ast.Assign(targets=[ast.Name(id=name)], value=path) | ast.AnnAssign(target=ast.Name(id=name), value=path)
+        ) if bindings[name] == 1 and _json_output_path(path):
+            return name
+        case _:
+            return None
+
+
+def _is_generated_json_assert(
+    statement: ast.stmt, written: str | None, references: AbstractSet[str]
+) -> TypeIs[ast.Assert]:
+    match statement:
+        case ast.Assert(test=ast.Compare(left=left, ops=[ast.Eq()], comparators=[right])):
+            readers = {_text_reader(left), _text_reader(right)} - {None}
+            return written in readers and not references.isdisjoint(readers)
+        case _:
+            return False
+
+
+def _has_raw_read_call(node: ast.AST) -> bool:
+    return any(isinstance(child, ast.Call) and terminal_name(child.func) in _RAW_READ_CALLS for child in walk_ast(node))
+
+
+def _json_inputs(
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    bindings: Counter[str],
+    api: _ApiProvenance,
+    *,
+    is_method: bool,
+) -> _JsonInputs:
+    if _has_json_test_mutation(function, api.imports):
+        return _JsonInputs(frozenset(), frozenset())
+    positional = (*function.args.posonlyargs, *function.args.args)
+    if is_method:
+        positional = positional[1:]
+    parameters = (*positional, *function.args.kwonlyargs)
+    inputs = {arg.arg for arg in parameters if not bindings[arg.arg]} - {"tmp_path"}
+    services: set[str] = set()
+    for node in _own_scope_nodes(function):
+        match node:
+            case ast.withitem(context_expr=context_expr, optional_vars=ast.Name(id=name)) if bindings[
+                name
+            ] == 1 and _json_context_service(context_expr, inputs, api):
+                services.add(name)
+            case (
+                ast.Assign(targets=[ast.Name(id=name)], value=value)
+                | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
+            ) if bindings[name] == 1 and _json_input_call(value, inputs | services, api):
+                inputs.add(name)
+            case _:
+                pass
+    return _JsonInputs(frozenset(inputs), frozenset(services))
+
+
+def _has_json_test_mutation(function: ast.FunctionDef | ast.AsyncFunctionDef, imports: ImportIndex) -> bool:
+    if attribute_writes(function) != set():
+        return True
+    return any(_mutating_or_override_node(node, imports) for node in walk_ast(function))
+
+
+def _mutating_or_override_node(node: ast.AST, imports: ImportIndex) -> bool:
+    match node:
+        case ast.Nonlocal() | ast.Global() | ast.Subscript(ctx=(ast.Store() | ast.Del())):
+            return True
+        case ast.Attribute(attr=name) if name in _OVERRIDE_ATTRS:
+            return True
+        case ast.Name(id=("vars" | "globals"), ctx=ast.Load()):
+            return True
+        case ast.Call() if _is_patch_call(node.func, imports) or terminal_name(node.func) in _JSON_FORBIDDEN_TEST_CALLS:
+            return True
+        case _:
+            return False
+
+
+def _json_context_service(context_expr: ast.expr, inputs: AbstractSet[str], api: _ApiProvenance) -> bool:
+    if not isinstance(context_expr, ast.Call):
+        return False
+    func = context_expr.func
+    name = terminal_name(func)
+    if name == "nullcontext" or api.imports.resolves(func, sources=_CONTEXTLIB, symbol="nullcontext"):
+        match context_expr:
+            case ast.Call(args=[ast.Name(id=arg)], keywords=[]):
+                return arg in inputs
+            case _:
+                return False
+    return (
+        name not in _BLOCKED_CONTEXT_MANAGERS
+        and api.imports.resolved_symbol(func, sources=_IO) not in _BLOCKED_CONTEXT_MANAGERS
+    )
+
+
+def _json_output_path(node: ast.expr | None) -> bool:
+    match node:
+        case ast.BinOp(left=ast.Name(id="tmp_path"), op=ast.Div(), right=ast.Constant(value=str(part))):
+            return _safe_temp_child(part)
+        case _:
+            return False
+
+
+def _safe_temp_child(value: str) -> bool:
+    return (
+        bool(value)
+        and not value.startswith("/")
+        and "\\" not in value
+        and ":" not in value
+        and ".." not in value.split("/")
+    )
+
+
+def _text_reader(node: ast.expr) -> str | None:
+    match node:
+        case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="read_text"), args=[], keywords=[]):
+            return name
+        case _:
+            return None
+
+
+def _json_input_call(value: ast.expr, inputs: AbstractSet[str], api: _ApiProvenance) -> bool:
+    while isinstance(value, ast.Attribute | ast.Await):
+        value = value.value
+    return (
+        isinstance(value, ast.Call)
+        and not inputs.isdisjoint(_expression_names(value))
+        and not any(
+            isinstance(node, ast.Compare | ast.comprehension | ast.Lambda | ast.IfExp | ast.BoolOp)
+            or (isinstance(node, ast.Call) and _json_blocked_input_call(node, api))
+            for node in walk_ast(value)
+        )
+    )
+
+
+def _json_blocked_input_call(node: ast.Call, api: _ApiProvenance) -> bool:
+    return (
+        terminal_name(node.func) in _JSON_BLOCKED_INPUT_CALLS
+        or api.imports.resolved_symbol(node.func, sources=_RE) is not None
+        or api.imports.resolved_symbol(node.func, sources=_JSON) in _JSON_DECODER_SYMBOLS
+        or api.imports.resolved_symbol(node.func, sources=_IO) in _BLOCKED_CONTEXT_MANAGERS
+    )
+
+
+def _json_write(
+    statement: ast.stmt,
+    api: _ApiProvenance,
+    runtime: _JsonInputs,
+    reads: Counter[str],
+) -> str | None:
+    match statement:
+        case ast.Expr(
+            value=ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr="write_text"), args=[value], keywords=[])
+        ):
+            match value:
+                case ast.BinOp(left=serialized, op=ast.Add(), right=ast.Constant(value="\n")):
+                    value = serialized
+                case _:
+                    pass
+            if isinstance(value, ast.Call) and _json_serializer(value, api):
+                data = value.args[0]
+                if _json_input_call(data, runtime.inputs | runtime.services, api) or (
+                    isinstance(data, ast.Name) and data.id in runtime.inputs and reads[data.id] == 1
+                ):
+                    return name
+        case _:
+            pass
+    return None
+
+
+def _json_serializer(value: ast.Call, api: _ApiProvenance) -> bool:
+    return (
+        _api_resolves(value.func, api, sources=frozenset({"json"}), symbol="dumps")
+        and len(value.args) == 1
+        and all(
+            option.arg in {"indent", "sort_keys"} and isinstance(option.value, ast.Constant)
+            for option in value.keywords
+        )
     )
 
 

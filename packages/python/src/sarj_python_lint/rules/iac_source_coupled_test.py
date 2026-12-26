@@ -101,6 +101,8 @@ class IacSourceCoupledTest(Rule):
                 module_path_tuples=module_tuples,
                 module_paths=frozenset(),
                 module_glob_roots=None,
+                generated_json=False,
+                is_method=False,
                 ephemeral_fixtures=ephemeral_fixtures,
                 imports=imports,
                 suppression_code=self.code,
