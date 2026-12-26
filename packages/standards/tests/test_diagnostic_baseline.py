@@ -2170,6 +2170,28 @@ def test_a_failed_line_comparison_without_a_baseline_names_shell_formatting(
     assert "already be accepted" not in unfinished_steps_text(checked)
 
 
+def test_a_baseline_is_not_written_when_the_line_comparison_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    finding = Diagnostic("format", "unformatted", Severity.ERROR, "shfmt", Location("a.sh"), rule_id="format")
+    report = report_from_tools(tmp_path, (ToolReport("shfmt", Completion.COMPLETE, diagnostics=(finding,)),))
+    failed = api._with_failed_comparison(  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- shfmt is not installed everywhere.
+        report, baseline.Budget({}, None), baseline.UnavailableChangedLines("git diff failed"), paths=None, staged=False
+    )
+
+    def analyze_unfinished(
+        _self: api.Standards, _paths: Sequence[str] | None = None, **_options: Unpack[StandardsAnalyzeOptions]
+    ) -> AnalysisReport:
+        return failed
+
+    monkeypatch.setattr(api.Standards, "analyze", analyze_unfinished)  # sarj-noqa: SARJ445 -- supply shfmt's report.
+    output = tmp_path / "new-baseline.json"
+
+    assert cli_main(["--root", str(tmp_path), "baseline", "init", "--output", str(output)]) == 2
+    assert not output.exists()
+    assert "line-comparison-failure: could not read which lines changed" in capsys.readouterr().err
+
+
 @pytest.mark.usefixtures("failing_git_diff")
 def test_a_failed_line_comparison_does_not_stop_a_check_with_only_warnings(git_root: Path) -> None:
     source = git_root / "app.py"
