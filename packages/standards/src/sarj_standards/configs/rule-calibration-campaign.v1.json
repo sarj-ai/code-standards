@@ -543,6 +543,14 @@
       "outcome": "Promote the default to ERROR under the explicitly requested strict policy. Curated durable containers with absent/literal-disabled guards block. Unknown guard or destructive options and ABANDON alternatives remain WARNING. Preserve reasoned exact exceptions; no autofix."
     },
     {
+      "task": "rule-audit/iac/no-secret-value-data-source",
+      "family": "iac",
+      "ruleId": "no-secret-value-data-source",
+      "state": "pending",
+      "evidence": "Terraform keeps every attribute of a data source in state, and google_secret_manager_secret_version fetches secret_data unless fetch_secret_data is false (checked in the schemas of hashicorp/google 7.46.2 and 8.12.0: the attribute exists, and the only ephemeral Secret Manager block is the global one). On three consumer heads (all Terraform files) the rule reports 12 data sources, all read: 10 whose value a resource, provider, module or output uses and 2 whose value nothing reads. It is silent on the 10 data sources that set fetch_secret_data = false beside an ephemeral block or a version reference. Two more consumers report nothing. No existing rule reported any of the 12: SARJ246 looks at resources that write or generate secrets, not at reads.",
+      "outcome": "Introduce at WARNING without autofix: the value's reader has to move to a write-only argument or a provider block, and only a person can rotate what older state versions hold. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/iac/require-uptime-check-create-first",
       "family": "iac",
       "ruleId": "require-uptime-check-create-first",
