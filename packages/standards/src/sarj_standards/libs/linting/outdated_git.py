@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-_REQUIRED_OPTION: Final = "--no-lazy-fetch"
+REQUIRED_OPTION: Final = "--no-lazy-fetch"
 _FIRST_VERSION: Final = "2.45"
 _USAGE_EXIT: Final = 129
 _LIMIT_SECONDS: Final = 5
@@ -27,13 +27,13 @@ class OutdatedGit:
     def explanation(self) -> str:
         if self.only_without_path:
             return (
-                f"{self.executable} runs {self.version} when PATH is not set, and the repository checks start it that "
-                f"way. They need Git {_FIRST_VERSION} or newer ({_REQUIRED_OPTION}), so they cannot finish and a repeat "
+                f"{self.executable} runs {self.version} when it is started without PATH and HOME, as the repository "
+                f"checks start it. They need Git {_FIRST_VERSION} or newer ({REQUIRED_OPTION}), so they cannot finish and a repeat "
                 f"does not help. Make {self.executable} start the newer Git by its full path"
             )
         return (
             f"{self.executable} is {self.version}. The checks need Git {_FIRST_VERSION} or newer "
-            f"({_REQUIRED_OPTION}), so they cannot finish and a repeat does not help. "
+            f"({REQUIRED_OPTION}), so they cannot finish and a repeat does not help. "
             "Install a newer Git, or put one first in PATH"
         )
 
@@ -41,21 +41,19 @@ class OutdatedGit:
 def find_outdated_git(root: Path) -> OutdatedGit | None:
     if (git := shutil.which("git")) is None:
         return None
-    environment = isolated_environment()
-    without_path = {name: value for name, value in environment.items() if name != "PATH"}
-    for candidate in (environment, without_path):
+    for candidate, without_path in (({**isolated_environment(), "LC_ALL": "C"}, False), ({"LC_ALL": "C"}, True)):
         try:
             if _rejects_required_option(git, root, candidate):
                 version = _run(git, root, candidate, "--version").stdout.strip() or "an old Git"
-                return OutdatedGit(git, version, only_without_path=candidate is without_path)
+                return OutdatedGit(git, version, only_without_path=without_path)
         except OSError, UnicodeError, subprocess.SubprocessError:
             continue
     return None
 
 
 def _rejects_required_option(git: str, root: Path, environment: Mapping[str, str]) -> bool:
-    result = _run(git, root, environment, _REQUIRED_OPTION, "--version")
-    return result.returncode == _USAGE_EXIT and f"unknown option: {_REQUIRED_OPTION}" in result.stderr
+    result = _run(git, root, environment, REQUIRED_OPTION, "--version")
+    return result.returncode == _USAGE_EXIT and f"unknown option: {REQUIRED_OPTION}" in result.stderr
 
 
 def _run(git: str, root: Path, environment: Mapping[str, str], *arguments: str) -> subprocess.CompletedProcess[str]:

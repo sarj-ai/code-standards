@@ -54,6 +54,8 @@ from sarj_standards.libs.staged_git import (
     staged_environment,
 )
 
+from .outdated_git import find_outdated_git
+
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -122,7 +124,7 @@ def analyze(root: Path, *, staged: bool) -> ToolReport | None:
     if (staged and not is_git_worktree(root, environment=environment)) or (
         not staged and not has_committed_tree(root, environment=environment)
     ):
-        return None
+        return _unread_repository(root, staged=staged)
     present = _selected_paths_present(root, (_MANIFEST, _ADOPTED, _BASELINE), staged=staged, environment=environment)
     if _MANIFEST not in present and _ADOPTED not in present:
         return None
@@ -152,6 +154,13 @@ def analyze(root: Path, *, staged: bool) -> ToolReport | None:
         issues = (outdated.issue,)
     merged = _findings_of_the_merged_branch(root, environment, report.diagnostics) if staged else frozenset[str]()
     return _tool_report(report, from_merged_branch=merged, issues=issues)
+
+
+def _unread_repository(root: Path, *, staged: bool) -> ToolReport | None:
+    if (outdated := find_outdated_git(root)) is None or not cannot_read_repository(root, staged=staged):
+        return None
+    issue = ExecutionIssue("repo-standards", "outdated-git", outdated.explanation)
+    return ToolReport("repo-standards", Completion.FAILED, issues=(issue,))
 
 
 @dataclass(frozen=True, slots=True)

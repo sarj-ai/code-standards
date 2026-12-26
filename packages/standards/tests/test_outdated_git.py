@@ -10,12 +10,16 @@ import pytest
 from sarj_standards import api
 from sarj_standards.cli.main import main
 from sarj_standards.libs.adoption import manifest as adoption_manifest
+from sarj_standards.libs.diagnostics import Completion, ExecutionIssue, ToolReport
+from sarj_standards.libs.diagnostics.unfinished import unfinished_steps_text
+from sarj_standards.libs.linting.analysis import report_from_tools
 from sarj_standards.libs.linting.outdated_git import find_outdated_git
 
 
 _MISSING_TOOLS_EXIT: Final = 69
 _NOT_FINISHED: Final = 2
 _VERSION: Final = "git version 2.43.0"
+_BLAME: Final = "started without PATH"
 _FINDING: Final = "import os\n"
 _OLD_GIT: Final = f"""\
 for option in "$@"; do
@@ -52,7 +56,9 @@ def _use_old_git(folder: Path, kind: _Kind, monkeypatch: pytest.MonkeyPatch) -> 
 
 
 @pytest.fixture
-def repository(tmp_path: Path) -> Path:
+def repository(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    for name in ("SARJ_STANDARDS_BASE", "GITHUB_BASE_REF", "GITHUB_EVENT_NAME", "GITHUB_EVENT_PATH", "GIT_INDEX_FILE"):
+        monkeypatch.delenv(name, raising=False)
     root = tmp_path / "repository"
     (root / "src/app").mkdir(parents=True)
     disabled = json.dumps([name for name in adoption_manifest.ALL_CAPABILITIES if name != "ruff"])
@@ -95,7 +101,7 @@ def test_the_tool_check_names_an_old_git(
     assert error.startswith("Not checked: your code was not judged.")
     assert str(wrapper) in error
     assert _VERSION in error
-    assert ("when PATH is not set" in error) is (kind == "without PATH")
+    assert ("started without PATH" in error) is (kind == "without PATH")
 
 
 @pytest.mark.parametrize("kind", ["always", "without PATH"])
@@ -167,3 +173,59 @@ def test_a_git_that_does_not_answer_is_not_called_old(
     monkeypatch.setenv("PATH", str(folder), prepend=":")
 
     assert find_outdated_git(repository) is None
+
+
+@pytest.mark.parametrize("kind", ["always", "without PATH"])
+def test_an_adopted_folder_of_a_larger_repository_is_never_green(
+    repository: Path, tmp_path: Path, kind: _Kind, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (repository / ".git").rename(tmp_path / "unused")
+    _git(tmp_path, "init", "--quiet")
+    _git(tmp_path, "add", "repository")
+    _git(tmp_path, "commit", "-m", "test: start")
+    (repository / "src/app/used.py").write_text("VALUE: int = 2\n", encoding="utf-8")
+    _git(tmp_path, "add", "repository")
+    _use_old_git(tmp_path / "bin", kind, monkeypatch)
+
+    assert _check(repository, "--staged") == _NOT_FINISHED
+    assert _check(repository, "--tools-only", "--staged") == _MISSING_TOOLS_EXIT
+
+
+def test_the_index_of_the_commit_decides_whether_standards_are_adopted(
+    repository: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    index = repository / ".git/index-of-the-commit"
+    shutil.copy2(repository / ".git/index", index)
+    monkeypatch.setenv("GIT_INDEX_FILE", str(index))
+    _git(repository, "rm", "--cached", "--quiet", "-r", ".sarj-standards.toml", ".repo-standards")
+    _use_old_git(tmp_path / "bin", "without PATH", monkeypatch)
+
+    assert _check(repository, "--tools-only", "--staged") == 0
+    assert _check(repository, "--tools-only") == _MISSING_TOOLS_EXIT
+
+
+def _unfinished_text(root: Path, source: str) -> str:
+    issue = ExecutionIssue(source, "analysis.configuration", "another reason")
+    return unfinished_steps_text(report_from_tools(root, (ToolReport(source, Completion.FAILED, issues=(issue,)),)))
+
+
+def test_an_old_git_is_not_blamed_for_another_failure(
+    repository: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _use_old_git(tmp_path / "version", "without PATH, version only", monkeypatch)
+    assert _BLAME not in _unfinished_text(repository, "repo-standards")
+    _use_old_git(tmp_path / "bin", "without PATH", monkeypatch)
+    assert _BLAME in _unfinished_text(repository, "repo-standards")
+    assert _BLAME not in _unfinished_text(repository, "sarj-iac-lint")
+
+
+def test_a_translated_old_git_is_named(repository: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    wrapper = _use_old_git(tmp_path / "bin", "always", monkeypatch)
+    english = wrapper.read_text(encoding="utf-8")
+    translated = english.replace(
+        '"unknown option:', '"$([ "$LC_ALL" = C ] && echo unknown option || echo Unbekannte Option):'
+    )
+    wrapper.write_text(translated, encoding="utf-8")
+    monkeypatch.setenv("LC_ALL", "de_DE.UTF-8")
+
+    assert find_outdated_git(repository) is not None
