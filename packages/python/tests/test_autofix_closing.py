@@ -122,10 +122,10 @@ def test_frame_capture_authorities_keep_private_metadata_unchanged(capability: s
 
 @pytest.mark.parametrize(
     "method",
-    ["strip", "lower", "upper", "lstrip", "rstrip", "casefold", "capitalize", "swapcase", "expandtabs", "len"],
+    ["strip", "lower", "upper", "lstrip", "rstrip", "casefold", "capitalize", "swapcase", "expandtabs"],
 )
 def test_exact_primitive_string_operations_can_be_cached(method: str, tmp_path: Path) -> None:
-    call = "len(value)" if method == "len" else f"value.{method}()"
+    call = f"value.{method}()"
     source = (
         "def normalized():\n    def _normalized():\n"
         f"        return [{call} for value in (' a ', '', 'ABC', '\\u0130', '\\t', '\\u2003') if {call}]\n"
@@ -143,22 +143,6 @@ def test_exact_primitive_string_operations_can_be_cached(method: str, tmp_path: 
         assert result.returncode == 0, result.stderr
         outcomes.append(result.stdout)
     assert outcomes[0] == outcomes[1]
-
-
-@pytest.mark.parametrize(
-    "prefix",
-    [
-        "len = custom\n",
-        "from custom import len\n",
-        "import builtins\nbuiltins.len = custom\n",
-    ],
-)
-def test_length_cache_requires_builtin_authority(prefix: str) -> None:
-    source = (
-        prefix
-        + "def outer():\n    def _normalized():\n        return [len(value) for value in (' a ', '') if len(value)]\n    return _normalized()\n"
-    )
-    assert fix_source(Path("app/service.py"), source, rule_ids=[_COMPREHENSION_RULE]) == source
 
 
 @pytest.mark.parametrize(

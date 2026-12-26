@@ -1,6 +1,7 @@
 import ast
 from functools import cached_property
 from io import StringIO
+import re
 import tokenize
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple, final
 from unicodedata import normalize
@@ -50,6 +51,11 @@ _STRING_METHODS: Final[Mapping[str, _Prefix]] = {
 _PATTERN_METHODS: Final = frozenset({"fullmatch", "match", "search"})
 _SCOPE_READERS: Final = frozenset({"dir", "eval", "exec", "f_locals", "locals", "vars"})
 _SHORT_NAME_LENGTH: Final = 2
+_CONSUMING_BUILTINS: Final = frozenset(
+    {"all", "any", "dict", "frozenset", "list", "max", "min", "next", "set", "sorted", "sum", "tuple"}
+)
+_CONSUMING_METHODS: Final = frozenset({"extend", "fromkeys", "join", "update"})
+_CHECKER_DIRECTIVE: Final = re.compile(r"ignore|noqa", re.IGNORECASE)
 
 
 class CallBinding(NamedTuple):
@@ -76,7 +82,12 @@ class ComprehensionFixes:
 
     def _binding(self, node: _Comprehension) -> CallBinding | None:
         function = self._outermost_function(node)
-        if function is None or _reads_scope(function) or _binds_or_suspends(node):
+        if (
+            function is None
+            or self._outlives_its_expression(node)
+            or _reads_scope(function)
+            or _binds_or_suspends(node)
+        ):
             return None
         named = next(((call, stem) for call in _calls(_results(node)) if (stem := self._stem(call, node))), None)
         if named is None:
@@ -90,11 +101,30 @@ class ComprehensionFixes:
             return None
         return CallBinding(first, tuple(repeats), self._fresh_name(stem, function))
 
+    def _outlives_its_expression(self, node: _Comprehension) -> bool:
+        child: ast.AST = node
+        while not isinstance(child, ast.stmt | ast.Lambda) and (parent := self.context.parents.get(child)) is not None:
+            if isinstance(child, ast.GeneratorExp) and not self._consumes(parent, child):
+                return True
+            child = parent
+        return False
+
+    def _consumes(self, parent: ast.AST, generator: ast.GeneratorExp) -> bool:
+        match parent:
+            case ast.For(iter=iterable):
+                return iterable is generator
+            case ast.Call(func=ast.Name(id=name) as callee):
+                return name in _CONSUMING_BUILTINS and self.names.builtin(callee)
+            case ast.Call(func=ast.Attribute(attr=name)):
+                return name in _CONSUMING_METHODS
+            case _:
+                return False
+
     def _outermost_function(self, node: ast.AST) -> _Function | None:
         outermost: _Function | None = None
         child: ast.AST = node
         while (parent := self.context.parents.get(child)) is not None:
-            if isinstance(parent, ast.comprehension) and parent.iter is child:
+            if (isinstance(parent, ast.comprehension) and parent.iter is child) or _in_generic_header(parent, child):
                 return None
             if isinstance(parent, _FUNCTIONS):
                 outermost = parent
@@ -109,8 +139,6 @@ class ComprehensionFixes:
         subject = read.strip("_")
         descriptive = len(subject) > _SHORT_NAME_LENGTH
         match call.func:
-            case ast.Name(id="len") if self._is_builtin_length(call) and _only_calls(node, call):
-                return f"{subject}_length" if descriptive else "length"
             case ast.Attribute(value=ast.Name(id=receiver), attr=method) if (
                 receiver in targets and (prefix := _STRING_METHODS.get(method)) is not None
             ):
@@ -121,14 +149,6 @@ class ComprehensionFixes:
                 return "matched"
             case _:
                 return None
-
-    def _is_builtin_length(self, call: ast.Call) -> bool:
-        provenance = self.context.resource_provenance
-        return (
-            self.context.imports.builtin_is_unshadowed("len")
-            and provenance.binding("len", call) is None
-            and provenance.builtin_namespace_untouched
-        )
 
     def _is_pattern(self, receiver: ast.Name) -> bool:
         match self.names.assigned_value(receiver):
@@ -164,14 +184,16 @@ class ComprehensionFixes:
         if (
             call.end_lineno is None
             or call.end_col_offset is None
-            or (call.lineno != call.end_lineno and self._has_comment(call.lineno, call.end_lineno))
+            or self._has_blocking_comment(call.lineno, call.end_lineno)
             or self._line_after(call)[:1].isidentifier()
         ):
             return True
-        child: ast.expr = call
-        while isinstance(parent := self.context.parents.get(child), ast.expr):
+        child: ast.AST = call
+        while (parent := self.context.parents.get(child)) is not None and not isinstance(parent, ast.stmt):
+            if isinstance(parent, ast.Interpolation):
+                return True
             if isinstance(parent, ast.FormattedValue):
-                remainder = self._line_after(child).lstrip(" \t)")
+                remainder = self._line_after(parent.value).lstrip(" \t)")
                 if not remainder or remainder.startswith("="):
                     return True
             child = parent
@@ -181,8 +203,13 @@ class ComprehensionFixes:
         line = self._lines[(node.end_lineno or node.lineno) - 1].rstrip("\r\n")
         return line.encode("utf-8")[node.end_col_offset :].decode("utf-8")
 
-    def _has_comment(self, start: int, end: int) -> bool:
-        return any(start <= token.start[0] <= end for token in self._tokens if token.type == tokenize.COMMENT)
+    def _has_blocking_comment(self, start: int, end: int) -> bool:
+        return any(
+            token.type == tokenize.COMMENT
+            and start <= token.start[0] <= end
+            and (start != end or _CHECKER_DIRECTIVE.search(token.string) is not None)
+            for token in self._tokens
+        )
 
     def _fresh_name(self, stem: str, function: _Function) -> str:
         others = [
@@ -213,6 +240,14 @@ class ComprehensionFixes:
         return list(tokenize.generate_tokens(StringIO(self.context.source, newline="").readline))
 
 
+def _in_generic_header(owner: ast.AST, child: ast.AST) -> bool:
+    return (
+        isinstance(owner, ast.ClassDef | ast.FunctionDef | ast.AsyncFunctionDef)
+        and bool(owner.type_params)
+        and child not in owner.body
+    )
+
+
 def _names(node: ast.expr) -> list[str]:
     return [name.id for name in walk(node) if isinstance(name, ast.Name)]
 
@@ -220,9 +255,7 @@ def _names(node: ast.expr) -> list[str]:
 def _binds_or_suspends(node: _Comprehension) -> bool:
     expressions = (*node.generators[0].ifs, *_results(node))
     return any(isinstance(part, ast.NamedExpr) for part in _evaluated_here(expressions)) or any(
-        isinstance(part, ast.Await | ast.Yield | ast.YieldFrom | ast.Interpolation)
-        for expression in expressions
-        for part in walk(expression)
+        isinstance(part, ast.Await) for expression in expressions for part in walk(expression)
     )
 
 
@@ -246,15 +279,6 @@ def _evaluated_here(expressions: Sequence[ast.expr]) -> Iterator[ast.AST]:
             continue
         yield node
         stack.extend(reversed(children(node)))
-
-
-def _only_calls(node: _Comprehension, call: ast.Call) -> bool:
-    return all(
-        ast.compare(call, other)
-        for expression in (*node.generators[0].ifs, *_results(node))
-        for other in walk(expression)
-        if isinstance(other, ast.Call)
-    )
 
 
 def _compares_with_itself(node: _Comprehension, call: ast.Call) -> bool:

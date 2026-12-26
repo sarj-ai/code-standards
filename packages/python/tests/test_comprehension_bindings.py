@@ -93,8 +93,6 @@ def test_names_the_binding_after_the_call(subtests: pytest.Subtests) -> None:
         ("part.removesuffix('.py')", "part", "trimmed_part"),
         ("x.strip()", "x", "stripped"),
         ("_part.strip()", "_part", "stripped_part"),
-        ("len(part)", "part", "part_length"),
-        ("len(x)", "x", "length"),
         ("_WORD.fullmatch(part)", "part", "matched"),
         ("_WORD.search(part)", "part", "matched"),
     ):
@@ -130,8 +128,8 @@ def test_leaves_calls_it_cannot_prove_alone(subtests: pytest.Subtests) -> None:
             "matches-compared-by-identity",
             _PATTERN + _function("[_WORD.match(x) for x in xs if _WORD.match(x) != (other and _WORD.match(x))]"),
         ),
-        ("length-beside-another-call", _function("[(len(x), str(other(x))) for x in xs if len(x)]")),
-        ("shadowed-length", _function("[len(x) for x in xs if len(x)]", "def run(xs, len):")),
+        ("length-that-narrows", _function("[(len(x), x[1]) for x in xs if len(x) == 2]")),
+        ("receiver-is-not-the-loop-variable", _function("[other.strip(x) for x in xs if other.strip(x)]")),
     ):
         with subtests.test(case):
             assert _reports(source)
@@ -150,6 +148,23 @@ def test_leaves_places_where_a_binding_would_change_the_program_alone(subtests: 
         ("negated-conjunction", _function("[x.strip() for x in xs if not (x and x.strip())]")),
         ("conjunction-before-or", _function("[x.strip() for x in xs if (x and x.strip()) or x.strip()]")),
         ("chained-comparison", _function("[x.strip() for x in xs if '' < x < x.strip()]")),
+        ("other-condition-first", _function("[x.strip() for x in xs if (x or x.strip()) if x.strip()]")),
+        ("conditional", _function("[x.strip() for x in xs if (x.strip() if x.strip() else other)]")),
+        ("dictionary-order", _function("[x.strip() for x in xs if {x: x.strip(), x.strip(): 1}]")),
+        ("generator-that-escapes", _function("(x.strip() for x in xs if x.strip())")),
+        ("generator-given-away", _function("other(x.strip() for x in xs if x.strip())")),
+        ("generator-given-to-own-list", _function("list(x.strip() for x in xs if x.strip())", "def run(xs, list):")),
+        ("inside-an-escaping-generator", _function("([x.strip() for x in row if x.strip()] for row in xs)")),
+        ("generic-class-header", f"def run(xs):\n    class A[T](key={repeated}):\n        pass\n"),
+        (
+            "type-checker-comment",
+            _function(
+                "[\n        x.strip()  # pyright: ignore[reportAny]\n        for x in xs\n        if x.strip()\n    ]"
+            ),
+        ),
+        ("self-documenting-around", _function(f"f'{{dict(a={repeated})=}}'")),
+        ("template-around", _function(f"t'{{{repeated}}}'")),
+        ("self-documenting-filter", _function("[x.strip() for x in xs if f'{x.strip()=}']")),
         ("bound-already", _function("[(x.strip(), y) for x in xs if (y := x) and x.strip()]")),
         (
             "awaited-result",
@@ -192,3 +207,13 @@ def test_reuses_a_name_that_only_another_function_has() -> None:
     )
     assert "stripped_2 :=" in _fixed("stripped = 1\n" + second)
     assert "stripped_2 :=" in _fixed(second.replace("return", "stripped = 1\n    return stripped,"))
+
+
+def test_leaves_the_same_call_in_a_nested_scope_alone() -> None:
+    source = _function("[(x.strip(), lambda: x.strip()) for x in xs if x.strip()]")
+    assert _fixed(source) == _function("[(stripped, lambda: x.strip()) for x in xs if (stripped := x.strip())]")
+
+
+def test_avoids_a_name_that_a_nested_function_reads() -> None:
+    nested = "    def show(stripped):\n        return stripped\n"
+    assert "stripped_2 :=" in _fixed(f"def run(xs):\n{nested}    return [x.strip() for x in xs if x.strip()]\n")
