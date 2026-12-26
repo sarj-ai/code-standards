@@ -59,6 +59,15 @@ def test_documented_examples() -> None:
             "def read():\n        assert len(found) == 1\n        m = found[0]\n        return m",
             "def read():\n        [m] = found\n        return m",
         ),
+        ("assert len(\n        store\n        .rows\n    ) == 1\n    row = store.rows[0]", "[row] = store.rows"),
+        ("assert len((store\n    .rows)) == 1\n    row = store.rows[0]", "[row] = store.rows"),
+        ("assert len(found) == 2\n    (\n        first,\n        last,\n    ) = found", "(first, last) = found"),
+        ("assert len(found) == 1\n    match = found[\n        0\n    ]", "[match] = found"),
+        (
+            "found: list[dict[str, int]]\n    assert len(found) == 1\n    m = found[0]",
+            "found: list[dict[str, int]]\n    [m] = found",
+        ),
+        ("other = {}\n    assert len(found) == 1\n    m = found[0]", "other = {}\n    [m] = found"),
         ("print('شاي')\n    assert len(found) == 1\n    m = found[0]", "print('شاي')\n    [m] = found"),
     ],
 )
@@ -76,15 +85,20 @@ def test_reports_async_blocks_and_methods(tmp_path: Path) -> None:
     source = """\
 class TestSearch:
     async def test_search(self, store, found):
+        assert len(found) == 1
+        zeroth = found[0]
         async with store:
             assert len(found) == 1
             first = found[0]
         async for _ in store:
             assert len(found) == 1
             second = found[0]
+        async with pytest.raises(ValueError):
+            assert len(found) == 1
+            third = found[0]
 """
 
-    assert [finding.line for finding in _analyze(tmp_path, source)] == [4, 7]
+    assert [(finding.line, finding.col) for finding in _analyze(tmp_path, source)] == [(3, 9), (6, 13), (9, 13)]
 
 
 @pytest.mark.parametrize(
@@ -93,6 +107,7 @@ class TestSearch:
         "assert len(found) == 1  # one title matches\n    match = found[0]",
         "assert len(found) == 1\n    # The best match.\n    match = found[0]",
         "assert len(found) == 1\n    match = found[0]  # the best match",
+        "assert len(found) == 1\n    match = found[\n        0  # the best match\n    ]",
     ],
 )
 def test_keeps_comments(tmp_path: Path, statements: str) -> None:
@@ -109,7 +124,9 @@ def test_keeps_comments(tmp_path: Path, statements: str) -> None:
         "assert len(found) == 1\n    assert found[0].score == 1",
         "assert len(found) == 1\n    score = found[0].score",
         "assert len(found) == 1\n    match = found[-1]",
+        "assert len(found) == 1\n    match = found[1]",
         "assert len(found) == 1\n    match = found[False]",
+        "assert len(store.take().rows) == 1\n    match = store.take().rows[0]",
         "assert len(found) == True\n    match = found[0]",
         "assert len(found) == 1\n    match = store[0]",
         "assert len(found) == 2\n    match = found[0]",
@@ -130,9 +147,25 @@ def test_keeps_comments(tmp_path: Path, statements: str) -> None:
         "found = {0: 'tea'}\n    assert len(found) == 1\n    match = found[0]",
         "found = {key: key for key in store}\n    assert len(found) == 1\n    match = found[0]",
         "found = dict(store)\n    assert len(found) == 1\n    match = found[0]",
+        "found = Counter(store)\n    assert len(found) == 1\n    match = found[0]",
+        "found = collections.defaultdict(int, {0: 7})\n    assert len(found) == 1\n    match = found[0]",
+        "found = dict.fromkeys(store)\n    assert len(found) == 1\n    match = found[0]",
+        "found = {0: 'tea'} | store\n    assert len(found) == 1\n    match = found[0]",
+        "found = store | {0: 'tea'}\n    assert len(found) == 1\n    match = found[0]",
+        "found = other = {0: 'tea'}\n    assert len(found) == 1\n    match = found[0]",
+        "store.rows = {0: 'tea'}\n    assert len(store.rows) == 1\n    match = store.rows[0]",
+        "print(found := {0: 'tea'})\n    assert len(found) == 1\n    match = found[0]",
+        "store.rows = (found := {0: 'tea'})\n    assert len(store.rows) == 1\n    match = store.rows[0]",
+        "found: dict = store.load()\n    assert len(found) == 1\n    match = found[0]",
+        "found: 'dict[int, str]' = store.load()\n    assert len(found) == 1\n    match = found[0]",
+        "found: dict[int, str] | None = store.load()\n    assert len(found) == 1\n    match = found[0]",
+        "found: None | dict[int, str] = store.load()\n    assert len(found) == 1\n    match = found[0]",
         "found: dict[int, str] = store.load()\n    assert len(found) == 1\n    match = found[0]",
         "found: Mapping[int, str] = store.load()\n    assert len(found) == 1\n    match = found[0]",
         "try:\n        assert len(found) == 1\n        match = found[0]\n    finally:\n        store.close()",
+        "try:\n        if store:\n            assert len(found) == 1\n            m = found[0]\n    finally:\n        store.close()",
+        "try:\n        if store:\n            assert len(found) == 1\n            m = found[0]\n    except* ValueError:\n        pass",
+        "with store, pytest.raises(ValueError):\n        assert len(found) == 1\n        match = found[0]",
         "with pytest.raises(ValueError):\n        assert len(found) == 1\n        match = found[0]",
         "with raises(ValueError):\n        assert len(found) == 1\n        match = found[0]",
         "with suppress(Exception):\n        assert len(found) == 1\n        match = found[0]",

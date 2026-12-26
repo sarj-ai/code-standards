@@ -42,6 +42,7 @@ _COUNTED: Final = (
 )
 _NAMED: Final = _HEAD + "    first, second = found\n    assert first.score > second.score\n"
 _READ_IN_PLACE: Final = _HEAD + "    assert len(found) == 1\n    assert found[0].score == 0.5\n"
+_MAPPING_TYPES: Final = ("dict", "Dict", "Mapping", "Counter", "ChainMap")
 
 
 class _Length(NamedTuple):
@@ -84,8 +85,12 @@ class NoLengthAssertBeforeUnpacking(Rule):
             ),
             (
                 "The type of `x` is not resolved. A mapping whose key is `0` would be unpacked into its key, and a "
-                "class with `__getitem__` whose `__iter__` gives other values would change meaning; a name that the "
-                "function binds to a dictionary display is skipped."
+                "class with `__getitem__` whose `__iter__` gives other values would change meaning. An `x` that the "
+                "module builds as a dictionary, `Counter` or `defaultdict`, or annotates as a mapping, is skipped."
+            ),
+            (
+                "A type checker that narrows a union of tuples by the length assertion loses that narrowing. A "
+                "`pytest.raises(...)` that is kept in a variable and entered later is not recognised."
             ),
             "The safe autofix is withheld when a comment is on or between the two statements.",
         ),
@@ -166,9 +171,15 @@ def _unpackings(tree: ast.Module, source: str) -> Iterator[_Unpacking]:
             ):
                 continue
             targets = _unpacked_targets(assignment, length, source)
-            counted = ast.get_source_segment(source, length.counted)
-            if targets is not None and counted is not None:
-                yield _Unpacking(check, assignment, f"{targets} = {counted}")
+            if targets is not None:
+                yield _Unpacking(check, assignment, f"{targets} = {_on_one_line(length.counted, source)}")
+
+
+def _on_one_line(expression: ast.expr, source: str) -> str:
+    written = ast.get_source_segment(source, expression)
+    if written is None or len(written.splitlines()) != 1:
+        return ast.unparse(expression)
+    return written
 
 
 def _asserted_length(check: ast.Assert) -> _Length | None:
@@ -187,7 +198,7 @@ def _asserted_length(check: ast.Assert) -> _Length | None:
 
 
 def _is_mapping(counted: ast.expr, mappings: frozenset[str]) -> bool:
-    return isinstance(counted, ast.Name) and counted.id in mappings
+    return ast.unparse(counted) in mappings
 
 
 def _blocks(node: ast.AST) -> Iterator[list[ast.stmt]]:
@@ -253,7 +264,7 @@ def _unpacked_targets(assignment: ast.Assign, length: _Length, source: str) -> s
             and not any(isinstance(element, ast.Starred) for element in elements)
             and ast.dump(value) == wanted
         ):
-            return ast.get_source_segment(source, target)
+            return _on_one_line(target, source)
         case _:
             return None
 
@@ -262,19 +273,45 @@ def _mapping_names(tree: ast.Module) -> frozenset[str]:
     names: set[str] = set()
     for node in walk_ast(tree):
         match node:
-            case (
-                ast.Assign(targets=[ast.Name(id=name)], value=ast.Dict() | ast.DictComp())
-                | ast.Assign(targets=[ast.Name(id=name)], value=ast.Call(func=ast.Name(id="dict")))
-            ):
-                names.add(name)
-            case (
-                ast.AnnAssign(target=ast.Name(id=name), annotation=annotation)
-                | ast.arg(arg=name, annotation=ast.expr() as annotation)
-            ) if "dict[" in (written := ast.unparse(annotation)) or "Mapping[" in written:
+            case ast.Assign(targets=targets, value=value) if _builds_mapping(value):
+                names.update(map(ast.unparse, targets))
+            case ast.NamedExpr(target=target, value=value) if _builds_mapping(value):
+                names.add(target.id)
+            case ast.AnnAssign(target=target, annotation=annotation) if _is_mapping_type(annotation):
+                names.add(ast.unparse(target))
+            case ast.arg(arg=name, annotation=ast.expr() as annotation) if _is_mapping_type(annotation):
                 names.add(name)
             case _:
                 pass
     return frozenset(names)
+
+
+def _builds_mapping(value: ast.expr) -> bool:
+    match value:
+        case ast.Dict() | ast.DictComp():
+            return True
+        case ast.Call(func=ast.Attribute(value=owner, attr="fromkeys")):
+            return _is_mapping_type(owner)
+        case ast.Call(func=built):
+            return _is_mapping_type(built)
+        case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+            return _builds_mapping(left) or _builds_mapping(right)
+        case ast.NamedExpr(value=named):
+            return _builds_mapping(named)
+        case _:
+            return False
+
+
+def _is_mapping_type(annotation: ast.expr) -> bool:
+    match annotation:
+        case ast.Name(id=name) | ast.Attribute(attr=name) | ast.Constant(value=str(name)):
+            return name.partition("[")[0].endswith(_MAPPING_TYPES)
+        case ast.Subscript(value=generic):
+            return _is_mapping_type(generic)
+        case ast.BinOp(left=left, right=right):
+            return _is_mapping_type(left) or _is_mapping_type(right)
+        case _:
+            return False
 
 
 def _build_fix(check: ast.Assert, assignment: ast.Assign, replacement: str, source: str) -> tuple[Fix, ...]:
