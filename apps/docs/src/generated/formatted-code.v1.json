@@ -4748,6 +4748,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-uniform-bucket-level-access": {
+      "sourceSha256": "a0fb6eaacb7bbe45713136e3739257ca744604392f9fba780e2d47d5b1438e57",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_storage_bucket\" \"assets\" {\n  name            = var.bucket_name\n  location        = var.region\n  project         = var.project_id\n  deletion_policy = \"PREVENT\"\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "implicit-access",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A new bucket leaves the access model implicit"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_storage_bucket\" \"assets\" {\n  name                        = var.bucket_name\n  location                    = var.region\n  project                     = var.project_id\n  deletion_policy             = \"PREVENT\"\n  uniform_bucket_level_access = true\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "uniform-access",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A new bucket uses uniform access"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-uptime-check-create-first": {
       "sourceSha256": "f24ac0b50643259fd9ae8688fa5080f599f0d50dd8f7ef5e57877d2995c3361a",
       "examples": [

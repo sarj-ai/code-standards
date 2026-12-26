@@ -81,6 +81,7 @@ from sarj_iac_lint.rules.require_pinned_env_secret_version import RequirePinnedE
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.require_prevent_destroy import RequirePreventDestroyOnIrreplaceable
 from sarj_iac_lint.rules.require_pubsub_subscription_expiration_policy import RequirePubsubSubscriptionExpirationPolicy
+from sarj_iac_lint.rules.require_uniform_bucket_level_access import RequireUniformBucketLevelAccess
 from sarj_iac_lint.rules.require_uptime_check_create_first import RequireUptimeCheckCreateFirst
 from sarj_iac_lint.rules.service_account_member import ServiceAccountMember
 from sarj_iac_lint.rules.shared_pod_labels import SharedPodLabels
@@ -98,6 +99,7 @@ if TYPE_CHECKING:
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
         RequirePubsubSubscriptionExpirationPolicy.id: RequirePubsubSubscriptionExpirationPolicy,
+        RequireUniformBucketLevelAccess.id: RequireUniformBucketLevelAccess,
         NoTimeoutOnServerlessBackend.id: NoTimeoutOnServerlessBackend,
         NoReplaceOnFile.id: NoReplaceOnFile,
         RequireKubernetesImageDigest.id: RequireKubernetesImageDigest,
