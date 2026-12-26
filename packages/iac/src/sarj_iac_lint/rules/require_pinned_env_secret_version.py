@@ -22,6 +22,11 @@ if TYPE_CHECKING:
 
 _REFERENCE = "secret_key_ref"
 _SERVICES: Final = frozenset({"google_cloud_run_v2_service", "google_cloud_run_v2_worker_pool"})
+_METADATA_LOOKUP = (
+    'data "google_secret_manager_secret_version" "api_key" {\n'
+    "  secret            = google_secret_manager_secret.api_key.secret_id\n"
+    "  fetch_secret_data = false\n}\n\n"
+)
 
 
 def _example(version: str) -> str:
@@ -30,6 +35,8 @@ def _example(version: str) -> str:
         '  name     = "api"\n'
         "  location = var.region\n\n"
         "  template {\n"
+        "    max_instance_request_concurrency = var.concurrency\n"
+        "    timeout                          = var.timeout\n\n"
         "    containers {\n"
         "      image = var.image\n\n"
         "      env {\n"
@@ -56,9 +63,13 @@ class RequirePinnedEnvSecretVersion(Rule):
             "back. Google recommends a fixed version for environment variables."
         ),
         remediation=(
-            "Set version to the version's number, or read it from the resource or data source of the secret version. A new "
-            "secret version then goes out as a new revision, and the previous revision still starts with the old value as long as that version stays enabled: a secret version that Terraform replaces needs deletion_policy ABANDON for that. If the program "
-            "can read the secret from a file each time, a mounted volume may stay on latest."
+            "Set `version` to a number or use the secret version resource's `.version` if Terraform manages it. "
+            "For externally rotated secrets, the `google_secret_manager_secret_version` data source can look up "
+            "the newest version. Set `fetch_secret_data = false` to keep the secret value out of state. "
+            "The lookup needs `secretmanager.versions.get`. Use its `.version` in the service. "
+            "If rollback requires an old version, keep it enabled for the rollback window. For a version Terraform "
+            'would replace, `deletion_policy = "ABANDON"` leaves it unmanaged, so plan its retirement separately. '
+            "A mounted volume can use `latest` if the program rereads the file each time."
         ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
@@ -66,7 +77,8 @@ class RequirePinnedEnvSecretVersion(Rule):
             "Reports a literal latest in secret_key_ref of google_cloud_run_v2_service and google_cloud_run_v2_worker_pool.",
             "Jobs are left out by choice: the same advice holds, but no instance outlives its execution. Secret volumes are not reported, because Cloud Run reads them again.",
             'Only a plain "latest" is reported: a variable, a local, a for_each value, a conditional or a missing version that ends up as latest is not.',
-            "Anyone who rotates the secret must now also change the version here. Check how it is rotated before the change.",
+            "On rotation, update a literal version number explicitly. A metadata lookup can pick up a new number on any subsequent apply, even for an unrelated change.",
+            "The lookup selects the most recently created version, even a disabled or destroyed one. Before deployment, verify that the newest version exists and is enabled.",
         ),
         examples={
             "latest": RuleExample(
@@ -84,6 +96,26 @@ class RequirePinnedEnvSecretVersion(Rule):
                 focus_path="main.tf",
                 expected_count=0,
                 public=True,
+            ),
+            "unused-lookup": RuleExample(
+                title="The service still uses latest even though Terraform looked up the version",
+                outcome=ExampleOutcome.MATCH,
+                files={"main.tf": _METADATA_LOOKUP + _example('"latest"')},
+                focus_path="main.tf",
+                expected_count=1,
+                public=True,
+                scenario="metadata-lookup",
+            ),
+            "metadata-lookup": RuleExample(
+                title="Terraform pins the newest version without reading the secret value",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "main.tf": _METADATA_LOOKUP + _example("data.google_secret_manager_secret_version.api_key.version")
+                },
+                focus_path="main.tf",
+                expected_count=0,
+                public=True,
+                scenario="metadata-lookup",
             ),
         },
     )

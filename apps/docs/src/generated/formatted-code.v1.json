@@ -1925,7 +1925,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-plaintext-secret-env": {
-      "sourceSha256": "c0d0d86740e79eca43c5a048d166cd92da348e83da804dc3d85a2a3adcdafe15",
+      "sourceSha256": "8ee347202e4e620afa30c893efab85dc7ad2f515ac6f91eca90480522289105b",
       "examples": [
         {
           "expectedCount": 1,
@@ -2007,7 +2007,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      env {\n        name = \"API_KEY\"\n        value_source {\n          secret_key_ref {\n            secret  = google_secret_manager_secret.api_key.secret_id\n            version = \"latest\"\n          }\n        }\n      }\n    }\n  }\n}\n"
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      env {\n        name = \"API_KEY\"\n        value_source {\n          secret_key_ref {\n            secret  = google_secret_manager_secret.api_key.secret_id\n            version = \"3\"\n          }\n        }\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2015,14 +2015,14 @@
           "id": "secret-reference",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "An API key is read from Secret Manager"
+          "title": "The container reads a specific version of an API key"
         },
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "main.tf",
-              "source": "locals {\n  secret_environment = {\n    API_KEY = google_secret_manager_secret.api_key.secret_id\n  }\n}\nresource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      dynamic \"env\" {\n        for_each = local.secret_environment\n        content {\n          name = env.key\n          value_source {\n            secret_key_ref {\n              secret  = env.value\n              version = \"latest\"\n            }\n          }\n        }\n      }\n    }\n  }\n}\n"
+              "source": "locals {\n  secret_environment = {\n    API_KEY = {\n      secret  = google_secret_manager_secret.api_key.secret_id\n      version = \"3\"\n    }\n    WEBHOOK_TOKEN = {\n      secret  = google_secret_manager_secret.webhook.secret_id\n      version = \"7\"\n    }\n  }\n}\n\nresource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      dynamic \"env\" {\n        for_each = local.secret_environment\n        content {\n          name = env.key\n          value_source {\n            secret_key_ref {\n              secret  = env.value.secret\n              version = env.value.version\n            }\n          }\n        }\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2030,7 +2030,7 @@
           "id": "secret-references-in-map",
           "outcome": "accept",
           "scenarioId": "env-map",
-          "title": "A map names the secrets that the container reads"
+          "title": "Each secret in the map has its own version number"
         },
         {
           "expectedCount": 0,
@@ -4551,14 +4551,14 @@
       "optionsSchemaSource": null
     },
     "iac:require-pinned-env-secret-version": {
-      "sourceSha256": "7cc0124ef6fb47aa71b51b3c0a0394c111dd543d0a803b8e9bebb20910c6c030",
+      "sourceSha256": "13012664cf1279adbb9a5f6adda33a35a3bfbf5916078ff07abc6bf441fdea76",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    containers {\n      image = var.image\n\n      env {\n        name = \"API_KEY\"\n        value_source {\n          secret_key_ref {\n            secret  = google_secret_manager_secret.api_key.secret_id\n            version = google_secret_manager_secret_version.api_key.version\n          }\n        }\n      }\n    }\n  }\n}\n"
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      env {\n        name = \"API_KEY\"\n        value_source {\n          secret_key_ref {\n            secret  = google_secret_manager_secret.api_key.secret_id\n            version = google_secret_manager_secret_version.api_key.version\n          }\n        }\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4573,7 +4573,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    containers {\n      image = var.image\n\n      env {\n        name = \"API_KEY\"\n        value_source {\n          secret_key_ref {\n            secret  = google_secret_manager_secret.api_key.secret_id\n            version = \"latest\"\n          }\n        }\n      }\n    }\n  }\n}\n"
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      env {\n        name = \"API_KEY\"\n        value_source {\n          secret_key_ref {\n            secret  = google_secret_manager_secret.api_key.secret_id\n            version = \"latest\"\n          }\n        }\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4582,6 +4582,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Instances of one revision can hold different values"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "data \"google_secret_manager_secret_version\" \"api_key\" {\n  secret            = google_secret_manager_secret.api_key.secret_id\n  fetch_secret_data = false\n}\n\nresource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      env {\n        name = \"API_KEY\"\n        value_source {\n          secret_key_ref {\n            secret  = google_secret_manager_secret.api_key.secret_id\n            version = data.google_secret_manager_secret_version.api_key.version\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "metadata-lookup",
+          "outcome": "accept",
+          "scenarioId": "metadata-lookup",
+          "title": "Terraform pins the newest version without reading the secret value"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "data \"google_secret_manager_secret_version\" \"api_key\" {\n  secret            = google_secret_manager_secret.api_key.secret_id\n  fetch_secret_data = false\n}\n\nresource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      env {\n        name = \"API_KEY\"\n        value_source {\n          secret_key_ref {\n            secret  = google_secret_manager_secret.api_key.secret_id\n            version = \"latest\"\n          }\n        }\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "unused-lookup",
+          "outcome": "reject",
+          "scenarioId": "metadata-lookup",
+          "title": "The service still uses latest even though Terraform looked up the version"
         }
       ],
       "optionsSchemaSource": null
