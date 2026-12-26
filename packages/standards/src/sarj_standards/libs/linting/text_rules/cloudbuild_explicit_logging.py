@@ -29,7 +29,7 @@ class CloudBuildExplicitLogging(Rule):
     id = "cloudbuild-explicit-logging"
     documentation = RuleMeta(
         code=_CODE,
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Avoid the Google-owned default Cloud Storage bucket for Cloud Build logs.",
         rationale=(
             "By default Cloud Build writes logs to Cloud Logging and a Google-owned Cloud Storage bucket. "

@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 from sarj_rule_contracts.examples import verify_examples
 
+from sarj_standards.libs.linting import textlint
 from sarj_standards.libs.linting.text_rules.cloudbuild_explicit_logging import CloudBuildExplicitLogging
 from sarj_standards.libs.repository.rule_examples import selected
 from sarj_standards.libs.rules import RuleSelector
@@ -17,6 +18,14 @@ _STEPS = f"steps:\n  - name: {_PINNED}\n    args: [build, .]\n"
 @pytest.fixture
 def rule() -> CloudBuildExplicitLogging:
     return CloudBuildExplicitLogging()
+
+
+def test_default_bucket_blocks_the_build_config(tmp_path: Path) -> None:
+    path = tmp_path / _CLOUDBUILD
+    path.write_text(_STEPS)
+    findings = textlint.check_paths([str(path)], root=tmp_path)
+    assert [finding.code for finding in findings] == ["SARJ337"]
+    assert textlint.REGISTRY[CloudBuildExplicitLogging.id].blocking
 
 
 def test_documented_examples() -> None:
