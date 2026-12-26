@@ -21,6 +21,9 @@ ruleTester().run("prefer-zod-email-field", rule, {
     { name: "refined list elements", code: "import { z } from 'zod'; const S = z.object({ emails: z.array(z.string().regex(/@/u)) });" },
     { name: "no zod import", code: "const S = v.object({ emails: v.array(v.string()) });" },
     { name: "standalone wrapper with validated email or brand", code: "import { z } from 'zod/v4'; const S = z.object({ email: z.optional(z.email()), contactEmail: z.nullable(z.string()).brand<'Email'>(), emails: z.optional(z.set(z.email())) });" },
+    { name: "Zod Mini format, pattern, opaque or spread check", code: "import * as z from 'zod/mini'; const S = z.object({ email: z.string().check(z.trim(), z.email()), contactEmail: z.string().check(z.regex(/@/u)), actorEmail: z.string().check(addressCheck), ownerEmail: z.string().check(...checks), emails: z.array(z.string().check(z.email())).check(z.minLength(1)) });" },
+    { name: "Zod Mini extension with a validated email", code: "import * as z from 'zod/mini'; const S = z.extend(Base, { email: z.email() });" },
+    { name: "extend helper from another library", code: "import * as z from 'zod/mini'; import { extend } from 'lodash'; const S = extend(Base, { email: z.string() });" },
   ],
   invalid: [
     {
@@ -49,5 +52,8 @@ ruleTester().run("prefer-zod-email-field", rule, {
     { name: "standalone wrapper around plain email", code: "import { z } from 'zod/v4'; const S = z.object({ email: z.optional(z.string().trim()), backupEmail: z.nullish(z.string()) });", errors: [{ messageId: "preferZodEmailField" }, { messageId: "preferZodEmailField" }] },
     { name: "set and wrapped email lists", code: "import { z } from 'zod/v4'; const S = z.object({ emails: z.set(z.string()), ccEmails: z.optional(z.array(z.nullable(z.string()))) });", errors: [{ messageId: "preferZodEmailList" }, { messageId: "preferZodEmailList" }] },
     { name: "normalized email string and sized email set", code: "import { z } from 'zod/v4'; const S = z.object({ email: z.string().trim().normalize(), emails: z.set(z.string()).size(2) });", errors: [{ messageId: "preferZodEmailField" }, { messageId: "preferZodEmailList" }] },
+    { name: "Zod Mini length and trim checks", code: "import * as z from 'zod/mini'; const S = z.object({ email: z.string().check(z.trim(), z.minLength(1), z.maxLength(320)), backupEmail: z.nullable(z.string().check(z.toLowerCase())) });", errors: [{ messageId: "preferZodEmailField" }, { messageId: "preferZodEmailField" }] },
+    { name: "Zod Mini email lists", code: "import * as z from 'zod/mini'; const S = z.object({ emails: z.array(z.string().check(z.minLength(1))).check(z.maxLength(50)), ccEmails: z.set(z.string()).check(z.minSize(1)) });", errors: [{ messageId: "preferZodEmailList" }, { messageId: "preferZodEmailList" }] },
+    { name: "Zod Mini extension", code: "import * as z from 'zod/mini'; const S = z.extend(Base, { email: z.string() }); const T = z.safeExtend(Base, { email: z.string() });", errors: [{ messageId: "preferZodEmailField" }, { messageId: "preferZodEmailField" }] },
   ],
 });
