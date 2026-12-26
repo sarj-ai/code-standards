@@ -7,13 +7,13 @@ from typing import TYPE_CHECKING, Final
 import pytest
 
 from sarj_standards.libs.diagnostics import Completion, TrustMode
-from sarj_standards.libs.linting import result_cache
+from sarj_standards.libs.linting import external, oxlint_results, result_cache
 from sarj_standards.libs.linting.external import analyze_external
 from tests.oxlint_project import MODULES, TYPESCRIPT, project
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
     from pathlib import Path
 
     from sarj_standards.libs.diagnostics import ToolReport
@@ -186,8 +186,6 @@ def _monorepo(root: Path, log: Path) -> Path:
     (plugin / "dist").unlink()
     plugin.rmdir()
     plugin.symlink_to(TYPESCRIPT, target_is_directory=True)
-    (root / "web/node_modules/.pnpm").mkdir(exist_ok=True)
-    (root / "web/node_modules/.pnpm/lock.yaml").write_text("lockfileVersion: '9.0'\n", encoding="utf-8")
     (root / "service").mkdir()
     (root / "service/app.py").write_text("value = 1\n", encoding="utf-8")
     return root
@@ -211,8 +209,117 @@ def test_a_typescript_edit_beside_the_project_runs_it_again(repository: Path) ->
     assert _runs(root) == 2
 
 
-def test_another_checkout_with_the_same_files_and_packages_reuses_the_result(repository: Path) -> None:
+def test_another_checkout_never_reuses_the_result(repository: Path) -> None:
     first, second = (_monorepo(repository.parent / name, repository.parent / "runs") for name in ("one", "two"))
 
     assert _check(first, "web/src") == _check(second, "web/src")
-    assert _runs(first) == 1
+    assert _runs(first) == 2
+
+
+def test_an_edit_undone_during_the_run_is_not_stored(repository: Path) -> None:
+    source, kept = repository / "src/a.ts", repository.parent / "kept.txt"
+    kept.write_text(source.read_text(encoding="utf-8"), encoding="utf-8")
+    log = repository.parent / "runs"
+    checker = f"'{MODULES / '.bin/tsgolint'}'"
+    _type_checker(
+        repository, log, f"echo 'export {{}};' > '{source}'; {checker} \"$@\"; cat '{kept}' > '{source}'; exit 0"
+    )
+    _check(repository)
+
+    _check(repository)
+
+    assert _runs(repository) == 2
+
+
+def _extend_an_outside_config(root: Path) -> None:
+    (root.parent / "base.json").write_text('{"compilerOptions":{}}', encoding="utf-8")
+    (root / "tsconfig.json").write_text(
+        '{"extends":"../base.json","compilerOptions":{"module":"nodenext"},"include":["**/*.ts"]}', encoding="utf-8"
+    )
+
+
+def _import_an_outside_module(root: Path) -> None:
+    (root.parent / "outside.ts").write_text("export const o = 1;\n", encoding="utf-8")
+    (root / "src/c.ts").write_text("export { o } from '../../outside.js';\n", encoding="utf-8")
+
+
+def _join_an_outside_workspace(root: Path) -> None:
+    (root.parent / "package.json").write_text('{"workspaces":["repo"]}', encoding="utf-8")
+
+
+def _link_into_a_skipped_folder(root: Path) -> None:
+    (root / ".venv/types").mkdir(parents=True)
+    (root / "src/generated").symlink_to(root / ".venv/types", target_is_directory=True)
+
+
+def _add_a_named_pipe(root: Path) -> None:
+    os.mkfifo(root / ".env")
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        _extend_an_outside_config,
+        _import_an_outside_module,
+        _join_an_outside_workspace,
+        _link_into_a_skipped_folder,
+        _add_a_named_pipe,
+    ],
+)
+def test_an_input_that_cannot_be_compared_prevents_reuse(repository: Path, change: Callable[[Path], None]) -> None:
+    change(repository)
+    _check(repository)
+
+    _check(repository)
+
+    assert _runs(repository) == 2
+
+
+def test_a_package_rewritten_with_its_old_time_runs_oxlint_again(repository: Path) -> None:
+    package = repository / "node_modules/@types-extra/index.d.ts"
+    package.parent.mkdir()
+    package.write_text("export type T = number;\n", encoding="utf-8")
+    old = package.stat()
+    _check(repository)
+    package.write_text("export type T = string;\n", encoding="utf-8")
+    os.utime(package, ns=(old.st_atime_ns, old.st_mtime_ns))
+
+    _check(repository)
+
+    assert _runs(repository) == 2
+
+
+def test_a_parent_folder_config_that_changes_runs_oxlint_again(repository: Path) -> None:
+    config = repository.parent / "tsconfig.json"
+    config.write_text("{}", encoding="utf-8")
+    _check(repository)
+    config.write_text('{"compilerOptions":{"strict":true}}', encoding="utf-8")
+
+    _check(repository)
+
+    assert _runs(repository) == 2
+
+
+def test_comparing_files_does_not_use_up_the_time_limit(repository: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = repository.parent / "several"
+    for name in ("alpha", "beta"):
+        project(root / name, {"src/a.ts": "debugger;\n"})
+    elapsed = [0.0]
+    walk = os.walk
+
+    def slow_walk(top: Path, *, onerror: Callable[[OSError], None]) -> Iterator[tuple[str, list[str], list[str]]]:
+        elapsed[0] += 200.0
+        return walk(top, onerror=onerror)
+
+    monkeypatch.setattr(os, "walk", slow_walk)  # sarj-noqa: SARJ445 -- a disk that needs minutes.
+    for module in (external, oxlint_results):
+        monkeypatch.setattr(module, "monotonic", lambda: elapsed[0])  # sarj-noqa: SARJ445 -- controls the deadline.
+
+    reports = analyze_external([str(root)], root=root, trust=TrustMode.TRUSTED, capabilities=frozenset({"typescript"}))
+
+    assert elapsed[0] >= 800.0
+    assert [
+        (report.completion, [item.rule_id for item in report.diagnostics])
+        for report in reports
+        if report.name == "oxlint"
+    ] == [(Completion.COMPLETE, ["no-debugger"])] * 2

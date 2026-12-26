@@ -3,6 +3,9 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import re
+import stat
+from time import monotonic
 from typing import TYPE_CHECKING, Final
 
 from sarj_standards.libs.diagnostics import Completion
@@ -22,7 +25,7 @@ from .result_cache import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping
+    from collections.abc import Callable, Iterator, Mapping, Sequence
 
     from pydantic import JsonValue
 
@@ -34,14 +37,30 @@ if TYPE_CHECKING:
 
 
 _KEEP: Final = 64
-_LARGEST_HASHED_FILE_BYTES: Final = 8 << 20
+_CODE_SUFFIXES: Final = frozenset({".cjs", ".cts", ".js", ".jsx", ".mjs", ".mts", ".ts", ".tsx"})
+_READ_ABOVE_THE_REPOSITORY: Final = frozenset({*_CODE_SUFFIXES, ".css", ".json", ".jsonc", ".yaml", ".yml"})
+_WORKSPACE_FILES: Final = frozenset(
+    {
+        "components.json",
+        "lerna.json",
+        "nx.json",
+        "package.json",
+        "pnpm-workspace.yaml",
+        "pnpm-workspace.yml",
+        "rush.json",
+        "turbo.json",
+    }
+)
+_IMPORTED_PATH: Final = re.compile(
+    r"""(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*|\bpath\s*=\s*)["'`](?P<path>\.\.?/[^"'`\n]*|/[^"'`\n]*|\.\.)["'`]"""
+)
+_CONFIGURED_PATH: Final = re.compile(r'"(?P<path>(?:\./)*\.\.(?:/[^"\n]*)?|\./[^"\n]*\.\./[^"\n]*|/[^*"\n][^"\n]*)"')
 _PACKAGES: Final = "node_modules"
 _TEMPORARY_FOLDER_VARIABLES: Final = frozenset({"TEMP", "TMP", "TMPDIR"})
 _UNREAD_FOLDERS: Final = frozenset(
     {".git", ".hg", ".mypy_cache", ".pytest_cache", ".ruff_cache", ".uv-cache", ".venv", "__pycache__"}
 )
 _UNREAD_SUFFIXES: Final = frozenset({".md", ".py", ".pyc", ".pyi", ".sh", ".sql", ".tf", ".tfvars"})
-_WRITTEN_BY_EVERY_INSTALL: Final = frozenset({".bin", ".pnpm"})
 _PACKAGE_MANAGER_STATE: Final = frozenset(
     {".cache", ".modules.yaml", ".pnpm-workspace-state-v1.json", ".tmp", ".vite", ".vite-temp", ".vitest-cache"}
 )
@@ -55,24 +74,34 @@ def reused_or_run(
     request: OxlintRequest,
     environment: Mapping[str, str],
     run: Callable[[], ToolReport],
+    exclude_from_limit: Callable[[float], None],
 ) -> ToolReport:
     if (
-        ResultCache.from_environment() is None
+        os.name == "nt"
+        or ResultCache.from_environment() is None
         or _packages_are_new_in_every_run()
         or executor_capabilities(runner).tool_resolution is not ToolResolution.LOCAL
     ):
         return run()
     repository = root.resolve()
     project = command.cwd.resolve()
-    before: list[str] = []
+    before: list[_Snapshot] = []
+
+    def snapshot() -> _Snapshot:
+        started = monotonic()
+        try:
+            return _snapshot(repository, project)
+        finally:
+            exclude_from_limit(monotonic() - started)
 
     def inputs() -> Iterator[str]:
-        before.append(files_digest(repository, project))
-        yield f"files={before[0]}"
+        before.append(snapshot())
+        yield f"repository={repository}"
+        yield f"files={before[0].content}"
         yield f"node={_node_version(runner, command.cwd, environment)}"
         yield f"request={_request_text(request)}"
-        yield f"project={project.relative_to(repository).as_posix()}"
-        yield from (f"argument={item.replace(str(repository), '<root>')}" for item in command.argv)
+        yield f"project={project}"
+        yield from (f"argument={item}" for item in command.argv)
         yield from environment_parts(
             {key: value for key, value in environment.items() if key not in _TEMPORARY_FOLDER_VARIABLES}
         )
@@ -80,11 +109,8 @@ def reused_or_run(
     def encode(report: ToolReport) -> JsonValue:
         if report.completion is not Completion.COMPLETE or report.issues:
             return None
-        payload = encode_result(CachedResult((report,)))
-        if str(repository) in json.dumps(payload, ensure_ascii=False):
-            return None
         try:
-            return payload if files_digest(repository, project) == before[0] else None
+            return encode_result(CachedResult((report,))) if snapshot() == before[0] else None
         except UnknownInputsError:
             return None
 
@@ -118,11 +144,21 @@ def _request_text(request: OxlintRequest) -> str:
     )
 
 
-def files_digest(root: Path, project: Path) -> str:
+@dataclass(frozen=True, slots=True)
+class _Snapshot:
+    content: str
+    changes: str
+
+
+def _snapshot(root: Path, project: Path) -> _Snapshot:
     files = _Files(root, project)
     files.add_repository()
+    return _Snapshot(_digest(files.lines), _digest(files.changes))
+
+
+def _digest(lines: Sequence[str]) -> str:
     digest = sha256()
-    for line in sorted(files.lines):
+    for line in sorted(lines):
         digest.update(line.encode("utf-8", "surrogateescape") + b"\0")
     return digest.hexdigest()
 
@@ -132,14 +168,18 @@ class _Files:
     root: Path
     project: Path
     lines: list[str] = field(default_factory=list)
+    changes: list[str] = field(default_factory=list)
     pending: list[Path] = field(default_factory=list)
     visited: set[Path] = field(default_factory=set)
 
     def add_repository(self) -> None:
+        self._add_files_above()
         self._add_packages_around(self.root)
         for current, directories, names in os.walk(self.root, onerror=_raise):
             folder = Path(current)
             in_project = folder.is_relative_to(self.project)
+            if folder != self.project:
+                self.changes.append(f"{folder}={_status(folder)}")
             for name in tuple(directories):
                 path = folder / name
                 if name in _UNREAD_FOLDERS:
@@ -152,17 +192,55 @@ class _Files:
             for name in names:
                 path = folder / name
                 if (in_project or path.suffix not in _UNREAD_SUFFIXES) and not is_generated_config(path):
-                    self.lines.append(f"{path.relative_to(self.root).as_posix()}={_content(path)}")
+                    self._add_file(path)
         while self.pending:
             self._add_package_folder(self.pending.pop())
 
+    def _add_file(self, path: Path) -> None:
+        if path.exists():
+            self.changes.append(f"{path}={_status(path)}")
+            _require_regular_file(path)
+        self.lines.append(f"{path}={file_identity(path)}")
+        if path.suffix in {*_CODE_SUFFIXES, ".json", ".jsonc"} and path.is_file():
+            self._refuse_paths_outside(path)
+
+    def _refuse_paths_outside(self, source: Path) -> None:
+        text = source.read_text(encoding="utf-8", errors="replace")
+        if source.suffix in _CODE_SUFFIXES:
+            named = _IMPORTED_PATH.finditer(text)
+        elif '"compilerOptions"' in text or '"extends"' in text or '"references"' in text:
+            named = _CONFIGURED_PATH.finditer(text)
+        else:
+            return
+        for match in named:
+            path = match["path"]
+            target = Path(os.path.normpath(source.resolve().parent / path))
+            if not target.is_relative_to(self.root) and (not path.startswith("/") or _is_in_an_existing_folder(target)):
+                msg = f"{source.name} names a file outside the repository"
+                raise UnknownInputsError(msg)
+
+    def _add_files_above(self) -> None:
+        for parent in self.root.parents:
+            for entry in os.scandir(parent):
+                if entry.name in _WORKSPACE_FILES:
+                    msg = f"{entry.path} makes the repository part of a larger workspace"
+                    raise UnknownInputsError(msg)
+                if Path(entry.name).suffix in _READ_ABOVE_THE_REPOSITORY and not entry.name.startswith("."):
+                    self.lines.append(f"{entry.path}={file_identity(Path(entry.path)) if entry.is_file() else 'other'}")
+
     def _add_link(self, link: Path) -> None:
         target = link.resolve()
-        self.lines.append(f"{link.relative_to(self.root).as_posix()}->{self._name(target)}")
+        self.lines.append(f"{link}->{target}")
+        self._refuse_unread_target(link, target)
         if link.name == _PACKAGES or _PACKAGES in target.parts:
             self.pending.append(target)
         elif not target.is_relative_to(self.root):
             msg = f"{link.name} links to a folder outside the repository"
+            raise UnknownInputsError(msg)
+
+    def _refuse_unread_target(self, link: Path, target: Path) -> None:
+        if target.is_relative_to(self.root) and not _UNREAD_FOLDERS.isdisjoint(target.relative_to(self.root).parts):
+            msg = f"{link.name} links into a folder that is not compared"
             raise UnknownInputsError(msg)
 
     def _add_package_folder(self, folder: Path) -> None:
@@ -180,15 +258,16 @@ class _Files:
             elif entry.is_dir():
                 self.pending.append(path)
             else:
-                self.lines.append(f"{self._name(path)}={_package_file(path)}")
+                self.lines.append(f"{path}={_status(path)}")
 
     def _add_package_link(self, link: Path) -> None:
         target = link.resolve()
-        self.lines.append(f"{self._name(link)}->{self._name(target)}")
+        self.lines.append(f"{link}->{target}")
+        self._refuse_unread_target(link, target)
         if target.is_dir() and (_PACKAGES in target.parts or not target.is_relative_to(self.root)):
             self.pending.append(target)
         elif target.is_file():
-            self.lines.append(f"{self._name(target)}={_package_file(target)}")
+            self.lines.append(f"{target}={_status(target)}")
 
     def _add_packages_around(self, folder: Path) -> None:
         for parent in folder.parents:
@@ -198,23 +277,20 @@ class _Files:
             if (parent / _PACKAGES).is_dir():
                 self.pending.append((parent / _PACKAGES).resolve())
 
-    def _name(self, path: Path) -> str:
-        return path.relative_to(self.root).as_posix() if path.is_relative_to(self.root) else path.as_posix()
+
+def _is_in_an_existing_folder(target: Path) -> bool:
+    return target.parent != Path(target.anchor) and target.parent.is_dir()
 
 
-def _package_file(path: Path) -> str:
-    return _content(path) if path.parent.name in _WRITTEN_BY_EVERY_INSTALL else _status(path)
-
-
-def _content(path: Path) -> str:
-    if path.exists() and path.stat().st_size > _LARGEST_HASHED_FILE_BYTES:
-        return _status(path)
-    return file_identity(path)
+def _require_regular_file(path: Path) -> None:
+    if not stat.S_ISREG(path.stat().st_mode) and not path.is_dir():
+        msg = f"{path.name} is not a regular file"
+        raise UnknownInputsError(msg)
 
 
 def _status(path: Path) -> str:
     status = path.stat()
-    return f"{status.st_size}:{status.st_mtime_ns}:{status.st_ino}"
+    return f"{status.st_size}:{status.st_mtime_ns}:{status.st_ctime_ns}:{status.st_ino}"
 
 
 def _raise(error: OSError) -> None:

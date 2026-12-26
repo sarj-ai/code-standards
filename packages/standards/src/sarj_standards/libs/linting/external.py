@@ -905,6 +905,10 @@ class _SharedTimeLimit:
     def capabilities(self) -> ProcessCapabilities:
         return self._runner.capabilities
 
+    def exclude(self, seconds: float) -> None:
+        self._deadline += seconds
+        self._ceiling += seconds
+
     def start_project(self) -> bool:
         now = monotonic()
         self._timeout_seconds = max(0.0, min(self._deadline, self._ceiling) - now)
@@ -949,6 +953,7 @@ def _invoke_oxlint(
             command,
             root=root,
             runner=runner,
+            exclude_from_limit=runner.exclude,
             environment=environment,
             request=request,
             run=partial(oxlint.run_oxlint, command, root=root, runner=runner, environment=environment, request=request),
