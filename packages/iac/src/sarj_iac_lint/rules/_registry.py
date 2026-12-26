@@ -61,6 +61,7 @@ from sarj_iac_lint.rules.prefer_write_only_kubernetes_secret import PreferWriteO
 from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
 from sarj_iac_lint.rules.prefer_write_only_sql_password import PreferWriteOnlySqlPassword
 from sarj_iac_lint.rules.redundant_depends_on import RedundantDependsOn
+from sarj_iac_lint.rules.require_artifact_registry_cleanup_mode import RequireArtifactRegistryCleanupMode
 from sarj_iac_lint.rules.require_bounded_terraform_version import RequireBoundedTerraformVersion
 from sarj_iac_lint.rules.require_closed_string_enum_validation import RequireClosedStringEnumValidation
 from sarj_iac_lint.rules.require_cloud_run_service_settings import RequireCloudRunServiceSettings
@@ -98,6 +99,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        RequireArtifactRegistryCleanupMode.id: RequireArtifactRegistryCleanupMode,
         RequirePubsubSubscriptionExpirationPolicy.id: RequirePubsubSubscriptionExpirationPolicy,
         RequireUniformBucketLevelAccess.id: RequireUniformBucketLevelAccess,
         NoTimeoutOnServerlessBackend.id: NoTimeoutOnServerlessBackend,

@@ -3728,6 +3728,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-artifact-registry-cleanup-mode": {
+      "sourceSha256": "9c092dd8418d0ee760a1cc0d8200c91de4a7e2354629af3486d1be3ade3711ab",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_artifact_registry_repository\" \"images\" {\n  repository_id = \"images\"\n  location      = \"us-central1\"\n  format        = \"DOCKER\"\n\n  cleanup_policies {\n    id     = \"old-untagged\"\n    action = \"DELETE\"\n\n    condition {\n      tag_state  = \"UNTAGGED\"\n      older_than = \"30d\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "implicit-mode",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A deletion policy leaves the cleanup mode implicit"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_artifact_registry_repository\" \"images\" {\n  repository_id = \"images\"\n  location      = \"us-central1\"\n  format        = \"DOCKER\"\n\n  cleanup_policy_dry_run = true\n\n  cleanup_policies {\n    id     = \"old-untagged\"\n    action = \"DELETE\"\n\n    condition {\n      tag_state  = \"UNTAGGED\"\n      older_than = \"30d\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "preview-deletions",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Preview which versions the policy would delete"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-bounded-terraform-version": {
       "sourceSha256": "cee4ba8694b318eb86ac9ae3a7b4dfd10006b18cc44d96fb68db9e049eabacdf",
       "examples": [

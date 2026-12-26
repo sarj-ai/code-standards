@@ -15,6 +15,7 @@ from sarj_iac_lint.rules.no_timeout_on_serverless_backend import NoTimeoutOnServ
 from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
 from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
 from sarj_iac_lint.rules.prefer_write_only_sql_password import PreferWriteOnlySqlPassword
+from sarj_iac_lint.rules.require_artifact_registry_cleanup_mode import RequireArtifactRegistryCleanupMode
 from sarj_iac_lint.rules.require_bounded_terraform_version import RequireBoundedTerraformVersion
 from sarj_iac_lint.rules.require_closed_string_enum_validation import RequireClosedStringEnumValidation
 from sarj_iac_lint.rules.require_kubernetes_image_digest import RequireKubernetesImageDigest
@@ -44,6 +45,7 @@ SESSION_RULES: Final = MappingProxyType(
         NoTimeoutOnServerlessBackend.id: NoTimeoutOnServerlessBackend,
         PreferWriteOnlySecret.id: PreferWriteOnlySecret,
         PreferWriteOnlySqlPassword.id: PreferWriteOnlySqlPassword,
+        RequireArtifactRegistryCleanupMode.id: RequireArtifactRegistryCleanupMode,
         RequireBoundedTerraformVersion.id: RequireBoundedTerraformVersion,
         OptionalResourceReference.id: OptionalResourceReference,
         RequireKubernetesImageDigest.id: RequireKubernetesImageDigest,
