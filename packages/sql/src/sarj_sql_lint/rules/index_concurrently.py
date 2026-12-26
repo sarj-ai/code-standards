@@ -56,8 +56,10 @@ class IndexConcurrently(Rule):
         rationale="Building an index normally blocks writes to an existing PostgreSQL table for the duration of the build.",
         remediation=(
             "Use CREATE INDEX CONCURRENTLY in a nontransactional migration. With dbmate, give every concurrent build "
-            "its own transaction:false section, after a section that drops the same index if it exists: any other "
-            "statement in the section starts an implicit transaction, and an interrupted build leaves an invalid index."
+            "its own transaction:false section, because any other statement there starts an implicit transaction. "
+            "In the section that runs just before it, drop the same index if it exists, because an interrupted build "
+            "leaves an invalid index. Down sections run from last to first, so a rollback build is followed in the "
+            "file by its drop."
         ),
         category=RuleCategory.PERFORMANCE,
         autofix=AutofixPolicy.NONE,
@@ -156,9 +158,10 @@ class IndexConcurrently(Rule):
                     code=self.code,
                     message=(
                         "Give this build its own dbmate `transaction:false` section, with no `SET` timeout or other "
-                        "statement, and use `CREATE INDEX CONCURRENTLY`. In the section before it, run "
-                        "`DROP INDEX CONCURRENTLY IF EXISTS` for the same index, so a retry replaces the invalid index "
-                        "an interrupted build leaves."
+                        "statement, and use `CREATE INDEX CONCURRENTLY`. Run `DROP INDEX CONCURRENTLY IF EXISTS` "
+                        "for the same index in the section that runs just before it, so a retry replaces the invalid "
+                        "index an interrupted build leaves. dbmate rolls back from the last section to the first, so "
+                        "for a `migrate:down` build that drop goes in the next `migrate:down` section of the file."
                         if dbmate_transactional(source, pos) is True
                         else "Use `CREATE INDEX CONCURRENTLY` — a plain CREATE INDEX locks the table against writes for the whole build."
                     ),

@@ -44030,7 +44030,7 @@
       "optionsSchemaSource": null
     },
     "sql:index-concurrently": {
-      "sourceSha256": "cd8f7754f6e12414055c4835d4a1cc9df5c9586adb2f6bfbf764d61ecab97ca7",
+      "sourceSha256": "71904c7a6de44bb9b49c754307cb318e69e9c40fdcd2e0d40c72640451b4deec",
       "examples": [
         {
           "expectedCount": 1,
@@ -44269,7 +44269,7 @@
       "optionsSchemaSource": null
     },
     "sql:mixed-migration-phases": {
-      "sourceSha256": "7560db5c2268242336fe056dcc0a49318be84b6ff8a10ec0330515f60bbf3243",
+      "sourceSha256": "186fe231283020c72fcbf582b21f865a53848f0767dbc32850e8e33002140ce4",
       "examples": [
         {
           "expectedCount": 1,

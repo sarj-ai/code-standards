@@ -472,42 +472,49 @@ def test_idempotent_constraint_drop_adds_no_phase() -> None:
     assert _check(source) == []
 
 
-@pytest.mark.parametrize(
-    ("index_ddl", "contracts"),
-    [
-        pytest.param(
-            "DROP INDEX CONCURRENTLY IF EXISTS account_status_idx; "
-            "CREATE INDEX CONCURRENTLY IF NOT EXISTS account_status_idx ON account (status);",
+def test_only_an_index_that_is_not_rebuilt_is_a_contract_phase(subtests: pytest.Subtests) -> None:
+    for case, index_ddl, contracts in [
+        (
+            "retry-guard",
+            (
+                "DROP INDEX CONCURRENTLY IF EXISTS account_status_idx; "
+                "CREATE INDEX CONCURRENTLY IF NOT EXISTS account_status_idx ON account (status);"
+            ),
             False,
-            id="retry-guard",
         ),
-        pytest.param(
-            'DROP INDEX public."account_status_idx" RESTRICT; '
-            "CREATE UNIQUE INDEX account_status_idx ON account (status);",
+        (
+            "qualified-replacement",
+            (
+                'DROP INDEX public."account_status_idx" RESTRICT; '
+                "CREATE UNIQUE INDEX account_status_idx ON account (status);"
+            ),
             False,
-            id="qualified-replacement",
         ),
-        pytest.param("DROP INDEX account_status_idx;", True, id="never-rebuilt"),
-        pytest.param(
-            "CREATE INDEX account_status_idx ON account (status); DROP INDEX account_status_idx;",
-            True,
-            id="dropped-last",
-        ),
-        pytest.param(
-            "DROP INDEX account_status_idx; CREATE INDEX account_name_idx ON account (name);", True, id="other-name"
-        ),
-        pytest.param(
+        ("never-rebuilt", "DROP INDEX account_status_idx;", True),
+        ("dropped-last", "CREATE INDEX account_status_idx ON account (status); DROP INDEX account_status_idx;", True),
+        ("other-name", "DROP INDEX account_status_idx; CREATE INDEX account_name_idx ON account (name);", True),
+        (
+            "cascade",
             "DROP INDEX account_status_idx CASCADE; CREATE INDEX account_status_idx ON account (status);",
             True,
-            id="cascade",
         ),
-        pytest.param(
+        (
+            "several-targets",
             "DROP INDEX account_status_idx, account_name_idx; CREATE INDEX account_status_idx ON account (status);",
             True,
-            id="several-targets",
         ),
-    ],
-)
-def test_only_an_index_that_is_not_rebuilt_is_a_contract_phase(index_ddl: str, contracts: bool) -> None:
-    findings = _check(f"{REWRITE}\n{index_ddl}\n")
-    assert ["CONTRACT" in finding.message for finding in findings] == [True] * contracts
+        (
+            "rewrite-between",
+            f"DROP INDEX account_status_idx; {REWRITE} CREATE INDEX account_status_idx ON account (status);",
+            True,
+        ),
+        (
+            "other-transaction",
+            "DROP INDEX account_status_idx; COMMIT; CREATE INDEX account_status_idx ON account (status);",
+            True,
+        ),
+        ("dot-inside-quotes", 'DROP INDEX "a.x"; CREATE INDEX "b.x" ON account (status);', True),
+    ]:
+        with subtests.test(case):
+            findings = _check(f"{REWRITE}\n{index_ddl}\n")
+            assert ["CONTRACT" in finding.message for finding in findings] == [True] * contracts

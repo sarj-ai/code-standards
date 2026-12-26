@@ -41,7 +41,7 @@ def test_dbmate_guidance_describes_a_migration_that_the_concurrent_ddl_rule_acce
     source = (
         "-- migrate:up transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS idx;\n"
         "-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS idx;\n"
-        "-- migrate:up transaction:false\nCREATE INDEX CONCURRENTLY IF NOT EXISTS idx ON users(email);\n"
+        "-- migrate:up transaction:false\nCREATE INDEX CONCURRENTLY idx ON users(email);\n"
         "-- migrate:down transaction:false\nDROP INDEX CONCURRENTLY IF EXISTS idx;\n"
     )
     path = Path("migrations/001_index.sql")
@@ -59,6 +59,7 @@ def test_dbmate_transactional_migration_gets_compatible_paired_guidance() -> Non
 
     assert "its own dbmate `transaction:false` section" in finding.message
     assert "DROP INDEX CONCURRENTLY IF EXISTS" in finding.message
+    assert "that drop goes in the next `migrate:down` section of the file" in finding.message
 
 
 @pytest.mark.parametrize(

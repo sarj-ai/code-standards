@@ -25,6 +25,7 @@ from sarj_sql_lint.rule_base import (
     normalize_sql_identifier,
     source_location,
     split_statements,
+    sql_relation_key,
 )
 from sarj_sql_lint.rules._dbmate_backfill import locked_backfill
 from sarj_sql_lint.rules._dbmate_validation import locked_validation
@@ -61,7 +62,7 @@ _CREATED_INDEX = re.compile(
     re.IGNORECASE,
 )
 _DROPPED_INDEX = re.compile(
-    rf"\s*DROP\s+INDEX\s+(?:CONCURRENTLY\s+)?(?:IF\s+EXISTS\s+)?(?P<name>{_IDENT})(?:\s+RESTRICT)?\s*;?\s*",
+    rf"\s*+DROP\s++INDEX\s++(?:CONCURRENTLY\s++)?(?:IF\s++EXISTS\s++)?(?P<name>{_IDENT})(?:\s++RESTRICT)?+\s*+;?+\s*+",
     re.IGNORECASE,
 )
 _SWAP_BOUNDARY = re.compile(r"\s*(?:ABORT|COMMIT|END|ROLLBACK|COPY|DELETE|INSERT|MERGE|UPDATE|WITH)\b", re.IGNORECASE)
@@ -108,7 +109,7 @@ class MixedMigrationPhases(Rule):
             "Only authored production migration forward sections are checked; generated migrations, dumps, tests, fixtures, schemas, and rollback sections are excluded.",
             "Fresh-table seed data, indexes, and constraints are folded into the table's expand phase.",
             "Dropping a CHECK or foreign key that is added back under the same name, with no data statement or transaction end between them, counts only as the addition; the rule does not compare the old and new definitions.",
-            "Dropping one index that a later statement creates under the same name counts only as the creation; the rule does not compare the two definitions.",
+            "Dropping one index that is created again under the same name, with no data statement or transaction end between them, counts only as the creation; the rule compares neither the definitions nor the schemas.",
             "Dollar-quoted procedure and anonymous-block bodies and dynamically executed SQL are intentionally ignored.",
             "The general phase check reports BACKFILL plus CONTRACT or three distinct phases.",
             "In a PostgreSQL dbmate up section, the rule also reports a plain UPDATE immediately after adding an unconstrained column to the same existing table when the UPDATE has no WHERE clause or only checks that an added column IS NULL. Joins, CTEs, other predicates and intervening statements are outside this check.",
@@ -306,7 +307,9 @@ def _rebuilt_indexes(statements: Sequence[str]) -> list[frozenset[str]]:
     pending: frozenset[str] = frozenset()
     rebuilt: list[frozenset[str]] = []
     for statement in reversed(statements):
-        if match := _CREATED_INDEX.match(statement):
+        if _SWAP_BOUNDARY.match(statement):
+            pending = frozenset()
+        elif match := _CREATED_INDEX.match(statement):
             pending |= {_index_name(match)}
         rebuilt.append(pending)
     rebuilt.reverse()
@@ -314,7 +317,7 @@ def _rebuilt_indexes(statements: Sequence[str]) -> list[frozenset[str]]:
 
 
 def _index_name(match: re.Match[str]) -> str:
-    return normalize_sql_identifier(match.group("name")).rpartition(".")[2]
+    return sql_relation_key(match.group("name"))[-1]
 
 
 def _classify(statement: str, fresh_tables: set[str], readded: AbstractSet[_Constraint]) -> _Phase | None:
