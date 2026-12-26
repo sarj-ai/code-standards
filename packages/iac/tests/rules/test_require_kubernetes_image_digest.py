@@ -185,3 +185,98 @@ def test_suppression_comment_silences_finding(tmp_path: Path) -> None:
     target = tmp_path / "main.tf"
     target.write_text(source, encoding="utf-8")
     assert analyze([RequireKubernetesImageDigest.id], [target]) == []
+
+
+def test_checks_module_defaults_at_each_image(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    target = tmp_path / "main.tf"
+    target.write_text(
+        _deployment(_container("local.worker", "init_container"))
+        + _manifest(_CRON_SPEC.replace("IMAGE", '"postgres:${var.tag}"')),
+        encoding="utf-8",
+    )
+    (tmp_path / "locals.tf").write_text('locals { worker = "${var.repo}:${var.tag}" }\n', encoding="utf-8")
+    for tag, expected in (("18", [7, 24]), (f"18{_DIGEST}", [])):
+        with subtests.test(tag=tag):
+            (tmp_path / "variables.tf").write_text(
+                f'variable "repo" {{ default = "example.com/worker" }}\nvariable "tag" {{ default = "{tag}" }}\n',
+                encoding="utf-8",
+            )
+            assert [item.line for item in analyze([RequireKubernetesImageDigest.id], [target])] == expected
+
+
+def test_checks_scalar_aliases_and_defaults(subtests: pytest.Subtests) -> None:
+    declarations = 'variable "app" { default = "app:1" }\nlocals { alias = (var.app) }\n'
+    for image in ("var.app", "local.alias", '"${ local.alias }"', '"mirror/${var.app}"'):
+        with subtests.test(image=image):
+            assert _lines(declarations + _deployment(_container(image))) == [9]
+            assert _lines(declarations + _manifest(_CRON_SPEC.replace("IMAGE", image))) == [14]
+
+
+def test_skips_unknown_or_pinned_template_parts(subtests: pytest.Subtests) -> None:
+    declarations = 'locals { repo = "worker" }\nvariable "tag" { default = "1" }\n'
+    for image in (
+        '"${local.repo}:${var.unknown}"',
+        '"${var.unknown}:${var.tag}"',
+        '"${local.repo}:${lower(var.tag)}"',
+        '"${local.repo}%{ if var.enabled }:1%{ endif }"',
+        '"${local.repo}:${var.tag}' + _DIGEST + '"',
+        '"${local.repo}:1\\u0040sha256:' + "0" * 64 + '"',
+    ):
+        with subtests.test(image=image):
+            assert _lines(declarations + _deployment(_container(image))) == []
+
+
+def test_leaves_ambiguous_or_cyclic_values_unresolved(subtests: pytest.Subtests) -> None:
+    for declarations in (
+        'variable "app" { default = "worker:1" }\nvariable "app" { type = string }\n',
+        'variable "app" { default = null }\n',
+        'variable "app" { default = "" }\n',
+        'locals { worker = "${local.worker}${local.worker}" }\n',
+        "locals { worker = local.worker }\n",
+    ):
+        with subtests.test(declarations=declarations):
+            assert _lines(declarations + _deployment(_container("var.app") + "\n" + _container("local.worker"))) == []
+
+
+def test_skips_resolution_in_modules_with_overrides_without_hiding_literals(tmp_path: Path) -> None:
+    target = tmp_path / "main.tf"
+    target.write_text(
+        'variable "app" { default = "worker:1" }\n'
+        + _deployment(_container("var.app") + "\n" + _container('"db:17"', "init_container")),
+        encoding="utf-8",
+    )
+    (tmp_path / "override.tf").write_text('locals { other = "db:17" }\n', encoding="utf-8")
+    assert [item.line for item in analyze([RequireKubernetesImageDigest.id], [target])] == [12]
+
+
+def test_only_skips_empty_templates_when_the_whole_image_is_empty() -> None:
+    declarations = 'variable "prefix" { default = "" }\nlocals { suffix = "" }\n'
+    assert _lines(declarations + _deployment(_container('"${var.prefix}worker:1"'))) == [9]
+    assert _lines(declarations + _manifest(_CRON_SPEC.replace("IMAGE", '"worker:1${local.suffix}"'))) == [14]
+    assert _lines(declarations + _deployment(_container('"${var.prefix}${local.suffix}"'))) == []
+
+
+def test_dynamic_iterator_only_shadows_its_own_references(subtests: pytest.Subtests) -> None:
+    declarations = 'locals { value = "app:1" }\nvariable "value" { default = "db:1" }\n'
+    for label, iterator, reference in (
+        ("template", "iterator = local", "local.value"),
+        ("template", "iterator = var", '"${var.value}"'),
+        ("local", "", "local.value"),
+        ("var", "", "var.value"),
+    ):
+        with subtests.test(label=label, iterator=iterator):
+            nested = (
+                'resource "kubernetes_job_v1" "task" {\n'
+                "  spec {\n"
+                f'    dynamic "{label}" {{\n'
+                f'      for_each = ["worker:1{_DIGEST}"]\n'
+                f"      {iterator}\n"
+                "      content {\n        spec {\n"
+                f"          {_container(reference)}\n"
+                "        }\n      }\n    }\n  }\n}\n"
+            )
+            other = "var.value" if reference == "local.value" else "local.value"
+            assert _lines(declarations + nested) == []
+            assert _lines(declarations + nested.replace(reference, '"app:1"')) == [12]
+            assert _lines(declarations + nested.replace(reference, other)) == [12]
+            assert _lines(declarations + _deployment(_container(reference))) == [9]

@@ -16,6 +16,7 @@ from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
 from sarj_iac_lint.rules.prefer_write_only_sql_password import PreferWriteOnlySqlPassword
 from sarj_iac_lint.rules.require_bounded_terraform_version import RequireBoundedTerraformVersion
 from sarj_iac_lint.rules.require_closed_string_enum_validation import RequireClosedStringEnumValidation
+from sarj_iac_lint.rules.require_kubernetes_image_digest import RequireKubernetesImageDigest
 from sarj_iac_lint.rules.require_kubernetes_object_reference import RequireKubernetesObjectReference
 from sarj_iac_lint.rules.require_log_metric_reference import RequireLogMetricReference
 from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceReference
@@ -41,6 +42,7 @@ SESSION_RULES: Final = MappingProxyType(
         PreferWriteOnlySqlPassword.id: PreferWriteOnlySqlPassword,
         RequireBoundedTerraformVersion.id: RequireBoundedTerraformVersion,
         OptionalResourceReference.id: OptionalResourceReference,
+        RequireKubernetesImageDigest.id: RequireKubernetesImageDigest,
         RequireKubernetesObjectReference.id: RequireKubernetesObjectReference,
         RequireLogMetricReference.id: RequireLogMetricReference,
         RequireUptimeCheckCreateFirst.id: RequireUptimeCheckCreateFirst,
