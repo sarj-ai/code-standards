@@ -1000,9 +1000,9 @@
       "task": "rule-audit/python/no-asyncio-mark-in-auto-mode",
       "family": "python",
       "ruleId": "no-asyncio-mark-in-auto-mode",
-      "state": "pending",
-      "evidence": "Calibrated on every tracked Python file of three consumer repositories: 512 findings (408, 104 and 0), each a bare mark below a pytest configuration with asyncio_mode = \"auto\" and no conftest.py that reads it. An independent scanner lists the same 512 sites. No false positive. 282 more bare marks stay silent because a conftest.py chooses fixtures by the mark, and two because their configuration is not in auto mode.",
-      "outcome": "Introduce at WARNING with a safe autofix that deletes the decorator line. Evaluate error promotion after consumers are clean."
+      "state": "complete",
+      "evidence": "Calibrated on every tracked Python file of three consumer repositories: 512 findings (408, 104 and 0), each a bare mark below a pytest configuration with asyncio_mode = \"auto\" and no conftest.py that reads it. Hardened against bound mark-reader references, keyword add_marker, append=False on parent collectors, pytestmark inspection, pytest.param(..., marks=...), stacked non-pytest decorators, class keywords/metaclass, uncollected modules/classes (__test__ = False), direct conftest mark invocations and hooks, local pytest_plugins resolution, explicit loop_scope=None, local pytest shadowing, class-scoped pytestmark, re-exported/assigned hooks, pluginmanager registrations, and runtime asyncio_mode overrides. Rescanned four repositories after cleanup: 0, 0, 0, and 0 findings.",
+      "outcome": "Promoted SARJ805 to ERROR with safe autofix that deletes single-line redundant asyncio marks."
     },
     {
       "task": "rule-audit/python/no-bare-mock-call-assertion",
