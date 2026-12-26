@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 QUERY_INTERVAL_SECONDS: Final = 30.0
 SETTLED_SECONDS: Final = 60.0
-_MERGE_QUERY_SECONDS: Final = 10
+_CONFIRM_SECONDS: Final = 10
 _STOP_SECONDS: Final = 2
 _SHOWN_FILES: Final = 10
 _ORDINARY_ENTRY_FIELDS: Final = 9
@@ -26,6 +26,19 @@ _STATUS: Final = (
     "--no-renames",
     "--ignore-submodules=all",
 )
+_CONTENT_CHANGES: Final = (
+    "--literal-pathspecs",
+    "-c",
+    "diff.autoRefreshIndex=false",
+    "diff",
+    "--no-ext-diff",
+    "--no-textconv",
+    "--numstat",
+    "-z",
+    "--no-renames",
+)
+_BINARY: Final = "-"
+_NOT_EDITED: Final = frozenset({".", "A"})
 
 
 class EditedFilesError(Exception):  # sarj-noqa: SARJ542 -- Leaves the queue wait from inside its polling callback.
@@ -111,8 +124,8 @@ class EditedFilesCheck:
         self._query = None
         self._edited_since = {path: self._edited_since.get(path, query.asked_at) for path in edited}
         settled = [path for path, since in self._edited_since.items() if query.asked_at - since >= self._settled]
-        if settled and not self._merging(git):
-            raise EditedFilesError(_message(settled))
+        if settled and not self._merging(git) and (refused := self._refused_by_the_check(git, settled)):
+            raise EditedFilesError(_message(refused))
 
     def _ask(self, git: str, now: float) -> _Query:
         output = tempfile.TemporaryFile()  # ruff: ignore[open-file-without-context-manager] -- a later poll reads it and _Query.stop closes it.
@@ -127,15 +140,23 @@ class EditedFilesCheck:
         return _Query(now, output, process)
 
     def _merging(self, git: str) -> bool:
-        answer = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git argv.
-            (git, "rev-parse", "--git-path", "MERGE_HEAD"),
+        answer = self._answer((git, "rev-parse", "--git-path", "MERGE_HEAD"))
+        return (self._root / os.fsdecode(answer.removesuffix(b"\n"))).exists()
+
+    def _refused_by_the_check(self, git: str, paths: Sequence[str]) -> tuple[str, ...]:
+        rows = self._answer((git, *_CONTENT_CHANGES, "--", *paths)).decode("utf-8", errors="surrogateescape")
+        changes = (row.split("\t", 2) for row in rows.split("\0") if row)
+        return tuple(path for added, _, path in changes if added != _BINARY)
+
+    def _answer(self, command: Sequence[str]) -> bytes:
+        return subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git argv.
+            command,
             cwd=self._root,
             env=self._environment,
             check=True,
             capture_output=True,
-            timeout=_MERGE_QUERY_SECONDS,
-        )
-        return (self._root / os.fsdecode(answer.stdout.removesuffix(b"\n"))).exists()
+            timeout=_CONFIRM_SECONDS,
+        ).stdout
 
 
 def _git_environment(environment: Mapping[str, str]) -> dict[str, str]:
@@ -147,19 +168,24 @@ def _git_environment(environment: Mapping[str, str]) -> dict[str, str]:
 
 def edited_after_staging(status: bytes) -> tuple[str, ...]:
     entries = (
-        entry.split(" ", _ORDINARY_ENTRY_FIELDS - 1) for entry in status.decode("utf-8", errors="replace").split("\0")
+        entry.split(" ", _ORDINARY_ENTRY_FIELDS - 1)
+        for entry in status.decode("utf-8", errors="surrogateescape").split("\0")
     )
     return tuple(
         entry[-1]
         for entry in entries
-        if len(entry) == _ORDINARY_ENTRY_FIELDS and entry[0] == "1" and "." not in entry[1]
+        if len(entry) == _ORDINARY_ENTRY_FIELDS
+        and entry[0] == "1"
+        and entry[1][0] != "."
+        and entry[1][1] not in _NOT_EDITED
     )
 
 
 def _message(paths: Sequence[str]) -> str:
+    shown = ", ".join(paths[:_SHOWN_FILES]).encode("utf-8", errors="replace").decode("utf-8")
     more = f" and {len(paths) - _SHOWN_FILES} more" if len(paths) > _SHOWN_FILES else ""
     return (
         "Not checked: these staged files also have changes that are not staged. The check refuses that, so it stopped "
-        f"waiting for a slot and your code was not judged: {', '.join(paths[:_SHOWN_FILES])}{more}. Stage the versions "
+        f"waiting for a slot and your code was not judged: {shown}{more}. Stage the versions "
         "you want with `git add`, run the same command again, and leave staged files alone until it ends.\n"
     )

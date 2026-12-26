@@ -273,7 +273,9 @@ raise SystemExit(bootstrap.main(tuple(sys.argv[1:])))
 """
 
 
-def test_an_unstaged_edit_ends_the_wait_of_a_commit_hook(tmp_path: Path, environment: dict[str, str]) -> None:
+def _wait_beside_an_unstaged_edit(
+    tmp_path: Path, environment: dict[str, str], *options: str
+) -> subprocess.CompletedProcess[str]:
     without_hook = {name: value for name, value in environment.items() if not name.startswith("GIT_")}
     first, second = tmp_path / "first", tmp_path / "second"
     second.mkdir()
@@ -282,17 +284,27 @@ def test_an_unstaged_edit_ends_the_wait_of_a_commit_hook(tmp_path: Path, environ
     subprocess.run(["git", "init", "-q"], cwd=second, env=without_hook, check=True)
     subprocess.run(["git", "add", "staged.py"], cwd=second, env=without_hook, check=True)
     (second / "staged.py").write_text("two\n", encoding="utf-8")
-    hook = ("check", "--staged", "--fix", "--trust-repository-code")
     with _launch(first, environment):
         _started(first)
         two = subprocess.run(
-            [sys.executable, "-c", _IMPATIENT_LAUNCHER, *hook],
+            [sys.executable, "-c", _IMPATIENT_LAUNCHER, "check", *options],
             cwd=second, env=without_hook, capture_output=True, text=True, check=False, timeout=20,
         )  # fmt: skip
-    assert two.returncode == 2, two.stderr
-    assert "your code was not judged: staged.py." in two.stderr
     assert not (second / "started").exists()
     assert not list((tmp_path / "state").glob("wait-*"))
+    return two
+
+
+def test_an_unstaged_edit_ends_the_wait_of_a_commit_hook(tmp_path: Path, environment: dict[str, str]) -> None:
+    two = _wait_beside_an_unstaged_edit(tmp_path, environment, "--staged", "--fix", "--trust-repository-code")
+    assert two.returncode == 2, two.stderr
+    assert "your code was not judged: staged.py." in two.stderr
+
+
+def test_an_unstaged_edit_never_ends_the_wait_of_a_machine_reader(tmp_path: Path, environment: dict[str, str]) -> None:
+    impatient = {**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "4"}
+    two = _wait_beside_an_unstaged_edit(tmp_path, impatient, "--staged", "--format", "json")
+    assert two.returncode == 75, two.stderr
 
 
 @pytest.mark.parametrize(

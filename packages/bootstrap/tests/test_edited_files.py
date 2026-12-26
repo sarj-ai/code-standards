@@ -112,11 +112,11 @@ def test_changes_the_check_accepts_keep_the_place_in_the_queue(repository: _Repo
     _queue(repository).wait(300)
 
 
-@pytest.mark.parametrize("change", ["added-then-deleted", "file-mode", "binary", "name-with-spaces"])
+@pytest.mark.parametrize("change", ["added-then-deleted", "file-mode", "name-with-spaces"])
 def test_other_kinds_of_edits_end_the_wait_too(repository: _Repository, change: str) -> None:
     name = "a new  file.bin"
     path = repository.root / name
-    path.write_bytes(b"\0one" if change == "binary" else b"one\n")
+    path.write_bytes(b"one\n")
     repository.git("add", name)
     match change:
         case "added-then-deleted":
@@ -124,9 +124,34 @@ def test_other_kinds_of_edits_end_the_wait_too(repository: _Repository, change: 
         case "file-mode":
             path.chmod(0o755)
         case _:
-            path.write_bytes(b"\0two")
+            path.write_bytes(b"two\n")
     with pytest.raises(EditedFilesError, match=r"not judged: a new  file\.bin\."):
         _queue(repository).wait(300)
+
+
+def test_new_line_endings_that_git_ignores_keep_the_place_in_the_queue(repository: _Repository) -> None:
+    repository.write(".gitattributes", "* text=auto\n")
+    (repository.root / "staged.py").write_bytes(b"two\r\n")
+    queue = _queue(repository)
+    queue.wait(300)
+    (repository.root / "staged.py").write_bytes(b"three\r\n")
+    with pytest.raises(EditedFilesError, match=r"staged\.py"):
+        queue.wait(130)
+
+
+def test_a_binary_edit_is_left_to_the_check(repository: _Repository) -> None:
+    (repository.root / "image.bin").write_bytes(b"\0one")
+    repository.git("add", "image.bin")
+    (repository.root / "image.bin").write_bytes(b"\0two")
+    _queue(repository).wait(300)
+
+
+def test_a_moved_files_old_name_can_be_announced_again(repository: _Repository) -> None:
+    repository.git("commit", "-qm", "ours")
+    repository.git("mv", "staged.py", "moved.py")
+    repository.write("staged.py", "new\n")
+    repository.git("add", "-N", "staged.py")
+    _queue(repository).wait(300)
 
 
 def test_a_merge_keeps_waiting_because_the_check_ignores_the_other_branchs_files(repository: _Repository) -> None:
