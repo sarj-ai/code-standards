@@ -5,6 +5,7 @@ import re
 from typing import TYPE_CHECKING
 
 from sarj_rule_contracts import RuleId, TextEdit, apply_edits
+from sarj_rule_contracts.headings import heading_words, is_plain_heading
 from sqlglot import exp
 from sqlglot.errors import SqlglotError
 
@@ -59,12 +60,6 @@ _PRESERVED_COMMENT = re.compile(
 _STRING_CONTINUATION_GAP = re.compile(r"(?=(?P<gap>'[ \t\r\n\f\v]+'))")
 _CONCURRENTLY = re.compile(r"\s+CONCURRENTLY\b", re.IGNORECASE)
 _UNNAMED_INDEX = re.compile(r"\s+ON(?![\w$])", re.IGNORECASE)
-_PLAIN_HEADING = re.compile(r"[-=#*~_.+\s]*(?:[A-Za-z]+[\s&,/-]+){0,2}[A-Za-z]*[-=#*~_.+\s]*")
-_INSTRUCTION = re.compile(
-    r"\b(?:after|always|before|by|caution|danger|do|dont|down|first|important|keep|last|must|never|no|not|note|only|"
-    r"undo|until|up|warning|with|without)\b",
-    re.IGNORECASE,
-)
 _PROCEDURAL_SQL = re.compile(r"\b(?:DO|FUNCTION|PROCEDURE)\b", re.IGNORECASE)
 
 
@@ -256,6 +251,7 @@ def _comment_edits(source: str, diagnostics: Sequence[Diagnostic], *, banners: b
     edits: list[TextEdit] = []
     lines = physical_lines(source, keepends=True)
     standalone = _standalone_comment_lines(source, lines)
+    code_words = heading_words(mask_sql_comments(source)) if banners and diagnostics else None
     offsets = [0]
     for line in lines:
         offsets.append(offsets[-1] + len(line))
@@ -268,7 +264,7 @@ def _comment_edits(source: str, diagnostics: Sequence[Diagnostic], *, banners: b
             first -= 1
         while last in standalone:
             last += 1
-        edits.extend(_comment_group_edits(lines, offsets, first, last, banners=banners))
+        edits.extend(_comment_group_edits(lines, offsets, first, last, code_words=code_words))
     return edits
 
 
@@ -283,7 +279,7 @@ def _standalone_comment_lines(source: str, lines: Sequence[str]) -> set[int]:
 
 
 def _comment_group_edits(
-    lines: Sequence[str], offsets: Sequence[int], first: int, last: int, *, banners: bool
+    lines: Sequence[str], offsets: Sequence[int], first: int, last: int, *, code_words: AbstractSet[str] | None
 ) -> list[TextEdit]:
     bodies = [line.lstrip()[2:].strip() for line in lines[first:last]]
     protected_lines = {
@@ -297,9 +293,9 @@ def _comment_group_edits(
     banner_lines = {
         first + index
         for index, body in enumerate(bodies)
-        if banners
+        if code_words is not None
         and is_decorative_banner(body)
-        and _is_plain_heading(body)
+        and is_plain_heading(body, code_words)
         and not _PRESERVED_COMMENT.search(body)
         and index not in protected_lines
     }
@@ -317,10 +313,6 @@ def _comment_group_edits(
     ]
 
 
-def _is_plain_heading(body: str) -> bool:
-    return _PLAIN_HEADING.fullmatch(body) is not None and _INSTRUCTION.search(body) is None
-
-
 def _disabled_sql_only(payload: str, bodies: Sequence[str]) -> bool:
     statements = split_disabled_statements(payload)
     if (
@@ -328,10 +320,20 @@ def _disabled_sql_only(payload: str, bodies: Sequence[str]) -> bool:
         or not statements
         or not all(is_supported_disabled_statement(statement) for statement in statements)
         or not _parseable(payload)
+        or _selects_columns_from_nothing(payload)
     ):
         return False
     return not (
         any(COMMENT_DIRECTIVE_RE.match(body) or COMMENT_REFERENCE_RE.search(body) for body in bodies)
         or ROLLBACK_CONTEXT_RE.search(payload)
         or _PRESERVED_COMMENT.search("\n".join(bodies))
+    )
+
+
+def _selects_columns_from_nothing(payload: str) -> bool:
+    return any(
+        select.find(exp.Column) is not None and select.find(exp.From) is None
+        for statement in parse_postgres(payload)
+        if statement is not None
+        for select in statement.find_all(exp.Select)
     )

@@ -96,7 +96,7 @@ class NoCommentCruft(Rule):
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Safe fixes remove diagnosed native-HCL line-comment banners of at most three plain words that give no instruction and complete disabled HCL-only runs while preserving executable tokens; mixed rationale, directives, block comments and YAML remain for review.",
+            "Safe fixes remove diagnosed native-HCL line-comment banners of at most three words that only name what the file's code already shows and complete disabled HCL-only runs while preserving executable tokens; mixed rationale, directives, block comments and YAML remain for review.",
             "Commented assignments in tfvars files are allowed because they commonly document optional inputs.",
             "Generated files, testdata, and fixture trees are excluded because comments may be intentional test input.",
             "Tool directives, heredoc bodies, YAML block scalars, and malformed block comments are excluded.",

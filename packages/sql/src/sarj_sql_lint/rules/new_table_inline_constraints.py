@@ -60,7 +60,7 @@ if TYPE_CHECKING:
 _NON_NEWLINE = re.compile(r"[^\r\n]")
 _NON_PRODUCTION = frozenset({"test", "tests", "testing", "__tests__", "fixtures", "vendor", "node_modules"})
 _MAX_RELATION_PARTS = 2
-_DEFAULT_KEY_NAME = re.compile(r"_p?key[0-9]*\"?$", re.IGNORECASE)
+_DEFAULT_KEY_NAME = re.compile(r"_(?:p?key|check|not_null|fkey|excl)[0-9]*\"?$", re.IGNORECASE)
 
 
 class _StatementSpan(NamedTuple):
@@ -554,7 +554,9 @@ def _default_key_name_may_clash(create_tokens: Sequence[Token], alter_tokens: Se
     if altered is None or consume(altered[1][0], 1, "CONSTRAINT"):
         return False
     return any(
-        consume(create_tokens, index, "CONSTRAINT") and _DEFAULT_KEY_NAME.search(name.text) is not None
+        consume(create_tokens, index, "CONSTRAINT")
+        and _DEFAULT_KEY_NAME.search(name.text) is not None
+        and any(consume(create_tokens, index + 2, word) for word in ("FOREIGN", "REFERENCES"))
         for index, name in enumerate(create_tokens[1:])
     )
 

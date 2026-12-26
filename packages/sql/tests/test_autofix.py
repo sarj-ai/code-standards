@@ -22,7 +22,7 @@ if TYPE_CHECKING:
         ("CREATE TABLE users (id INT);\n", "CREATE TABLE IF NOT EXISTS users (id INT);\n"),
         ("DROP INDEX CONCURRENTLY ix;", "DROP INDEX CONCURRENTLY IF EXISTS ix;"),
         ("ALTER TABLE users ADD COLUMN email TEXT;", "ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT;"),
-        ("-- ==== Users ====\r\nSELECT '☃';\r\n", "\r\nSELECT '☃';\r\n"),
+        ("-- ==== Users ====\r\nSELECT '☃' FROM users;\r\n", "\r\nSELECT '☃' FROM users;\r\n"),
         ("-- DROP TABLE legacy;\nSELECT 1;\n", "\nSELECT 1;\n"),
         ("-- CREATE TABLE old (\n-- id INT\n-- );\nSELECT 1;\n", "\n\n\nSELECT 1;\n"),
     ],
@@ -35,9 +35,8 @@ def test_safe_fixes_parse_and_converge(source: str, expected: str) -> None:
     assert fix_source(path, fixed) == fixed
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_uncertain_or_owned_sql_is_preserved(subtests: pytest.Subtests) -> None:
+    for source in [
         "CREATE TABLE users (id INT); -- sarj-noqa: SARJ102\n",
         "CREATE INDEX CONCURRENTLY ix ON users(id);\n",
         "--> statement-breakpoint\nCREATE TABLE users (id INT);\n",
@@ -49,10 +48,9 @@ def test_safe_fixes_parse_and_converge(source: str, expected: str) -> None:
         "-- Reference OPS-812\n-- DROP TABLE users;\nSELECT 1;\n",
         "SELECT $$-- DROP TABLE users;$$;\n",
         "CREATE TABLE users (id INT);\n-- dialect: mysql\n",
-    ],
-)
-def test_uncertain_or_owned_sql_is_preserved(source: str) -> None:
-    assert fix_source(Path("migrations/001.sql"), source) == source
+    ]:
+        with subtests.test(source=source):
+            assert fix_source(Path("migrations/001.sql"), source) == source
 
 
 def test_disabled_rule_does_not_fix() -> None:

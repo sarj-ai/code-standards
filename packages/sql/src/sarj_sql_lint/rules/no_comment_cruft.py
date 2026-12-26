@@ -159,7 +159,7 @@ class NoCommentCruft(Rule):
         autofix=AutofixPolicy.SAFE,
         aliases=("no-comment-cruft", "no-long-migration-narration", "excessive-commentary"),
         limitations=(
-            "Safe fixes remove standalone line-comment banners of at most three plain words that give no instruction and complete supported disabled SQL-only comment runs. Debt, references, directives, rollback guidance, mixed prose and block comments remain for review.",
+            "Safe fixes remove standalone line-comment banners of at most three words that only name what the file's code already shows and complete supported disabled SQL-only comment runs. Debt, references, directives, rollback guidance, mixed prose and block comments remain for review.",
             "Only authored migration files are checked; dumps and generator-owned migrations are excluded.",
             "The scanner distinguishes SQL comments from strings, identifiers, templates, and executable dollar-quoted bodies.",
             "Commented-out SQL is reported only for a conservative complete-statement grammar; ambiguous prose and partial statements are preserved.",

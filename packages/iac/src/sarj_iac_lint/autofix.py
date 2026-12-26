@@ -2,6 +2,7 @@ import re
 from typing import TYPE_CHECKING
 
 from sarj_rule_contracts import RuleId, TextEdit, apply_edits
+from sarj_rule_contracts.headings import heading_words, is_plain_heading
 
 from sarj_iac_lint._hcl import (
     comment_locations,
@@ -28,7 +29,7 @@ _MAX_FIX_PASSES = 4
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Block
@@ -37,12 +38,6 @@ if TYPE_CHECKING:
 
 
 _COMMENT = re.compile(r"\s*(?:#|//)\s?(.*)")
-_PLAIN_HEADING = re.compile(r"[-=#*~_.+\s]*(?:[A-Za-z]+[\s&,/-]+){0,2}[A-Za-z]*[-=#*~_.+\s]*")
-_INSTRUCTION = re.compile(
-    r"\b(?:after|always|before|by|caution|danger|do|dont|down|first|important|keep|last|must|never|no|not|note|only|"
-    r"undo|until|up|warning|with|without)\b",
-    re.IGNORECASE,
-)
 _ASSERTION_ATTRIBUTES = frozenset({"condition", "error_message"})
 GUARD_REMOVAL_RULES = frozenset({"no-redundant-variable-validation", "no-terraform-data-condition"})
 _FIXABLE = frozenset(
@@ -278,8 +273,11 @@ def _comment_edits(
         if restated
         else {}
     )
+    code_words = heading_words("\n".join(line for line in lines if _COMMENT.fullmatch(line.rstrip("\r\n")) is None))
     for diagnostic in diagnostics:
-        candidate = _diagnosed_comment_edit(lines, diagnostic.line, candidates, restated=restated)
+        candidate = _diagnosed_comment_edit(
+            lines, diagnostic.line, candidates, code_words=None if restated else code_words
+        )
         if candidate is None:
             continue
         removed = source[candidate.start : candidate.end]
@@ -293,13 +291,14 @@ def _comment_edits(
 
 
 def _diagnosed_comment_edit(
-    lines: Sequence[str], first: int, candidates: Mapping[int, CommentCandidate], *, restated: bool
+    lines: Sequence[str], first: int, candidates: Mapping[int, CommentCandidate], *, code_words: AbstractSet[str] | None
 ) -> TextEdit | None:
+    restated = code_words is None
     raw = lines[first - 1]
     if (match := _COMMENT.fullmatch(raw.rstrip("\r\n"))) is not None:
         if not restated and not is_decorative_banner(match.group(1).strip()):
             return _disabled_hcl_edit(lines, first)
-        if not restated and not _is_plain_heading(match.group(1)):
+        if code_words is not None and not is_plain_heading(match.group(1), code_words):
             return None
         last = first
         if restated:
@@ -313,10 +312,6 @@ def _diagnosed_comment_edit(
     if last > len(lines) or lines[last - 1].partition("*/")[2].strip():
         return None
     return _line_edit(lines, first, last)
-
-
-def _is_plain_heading(body: str) -> bool:
-    return _PLAIN_HEADING.fullmatch(body) is not None and _INSTRUCTION.search(body) is None
 
 
 def _disabled_hcl_edit(lines: Sequence[str], first: int) -> TextEdit | None:

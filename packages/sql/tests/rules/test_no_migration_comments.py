@@ -419,7 +419,7 @@ def test_decorated_rollback_and_reference_banners_remain_manual(rule_id: RuleId,
 def test_adjacent_plain_banner_fixes_without_erasing_decorated_protected_context(
     rule_id: RuleId, protected: str, protected_first: bool
 ) -> None:
-    ordinary = "-- ==== Temporary divider ===="
+    ordinary = "-- ==== Seed data ===="
     source = (
         protected + "\n" + ordinary + "\nSELECT 1;\n"
         if protected_first

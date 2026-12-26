@@ -91,13 +91,15 @@ def test_statements_around_an_ordinary_comment_are_combined() -> None:
 
 
 def test_a_banner_that_states_a_reason_is_kept(subtests: pytest.Subtests) -> None:
-    statement = "SELECT 1;\n"
+    statement = "SELECT id FROM audit_logs;\n"
     for banner, fixed in [
         ("-- ==== Keep this before the grants below ====\n", "-- ==== Keep this before the grants below ====\n"),
         ("-- ==== Never rename ====\n", "-- ==== Never rename ====\n"),
         ("-- ==== Expires 2027-01-31 ====\n", "-- ==== Expires 2027-01-31 ====\n"),
         ("-- ==== 実行しないでください ====\n", "-- ==== 実行しないでください ====\n"),
         ("-- ---- Down Migration ----\n", "-- ---- Down Migration ----\n"),
+        ("-- ==== Irreversible ====\n", "-- ==== Irreversible ====\n"),
+        ("-- ==== Requires superuser ====\n", "-- ==== Requires superuser ====\n"),
         ("-- ==== Audit log tables ====\n", "\n"),
         ("-- ==========\n", "\n"),
     ]:
@@ -110,6 +112,7 @@ def test_prose_that_starts_like_sql_is_kept(subtests: pytest.Subtests) -> None:
         "-- Delete from users where they never logged in;",
         "-- With t as (the base) select only live rows;",
         "-- Call finance (they own this);",
+        "-- select rows;",
     ]:
         with subtests.test(prose=prose):
             source = f"{prose}\nSELECT 1;\n"
@@ -117,10 +120,25 @@ def test_prose_that_starts_like_sql_is_kept(subtests: pytest.Subtests) -> None:
             assert _fix(source, _CRUFT) == source
 
 
-def test_an_unnamed_key_does_not_meet_a_constraint_with_its_default_name() -> None:
-    source = (
-        "CREATE TABLE seat (a INT, b INT, CONSTRAINT seat_a_key FOREIGN KEY (b) REFERENCES row (id));\n"
-        "ALTER TABLE seat ADD UNIQUE (a);\n"
-    )
+def test_an_unnamed_constraint_does_not_meet_a_foreign_key_with_its_default_name(subtests: pytest.Subtests) -> None:
+    for name, added in [
+        ("seat_a_key", "UNIQUE (a)"),
+        ("seat_a_not_null", "PRIMARY KEY (a)"),
+        ("seat_a_check", "CHECK (a > 0)"),
+    ]:
+        with subtests.test(name=name):
+            source = (
+                f"CREATE TABLE seat (a INT, b INT, CONSTRAINT {name} FOREIGN KEY (b) REFERENCES row (id));\n"
+                f"ALTER TABLE seat ADD {added};\n"
+            )
 
-    assert _fix(source, _KEYS) == source
+            assert _fix(source, _KEYS) == source
+
+
+def test_an_unnamed_constraint_moves_beside_a_named_primary_key(subtests: pytest.Subtests) -> None:
+    columns = "a INT, b INT, CONSTRAINT seat_pkey PRIMARY KEY (a)"
+    for added in ["UNIQUE (b)", "CHECK (b > 0)", "FOREIGN KEY (b) REFERENCES row (id)"]:
+        with subtests.test(added=added):
+            source = f"CREATE TABLE seat ({columns});\nALTER TABLE seat ADD {added};\n"
+
+            assert _fix(source, _KEYS) == f"CREATE TABLE seat ({columns},\n    {added});\n"

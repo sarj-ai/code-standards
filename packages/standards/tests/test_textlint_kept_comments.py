@@ -21,7 +21,11 @@ def test_a_comment_that_explains_a_setting_is_kept(subtests: pytest.Subtests) ->
         ("values.yaml", "# image: keep in step with the chart", "image: app"),
         ("values.yaml", "# low: drops frames under load\n# high: needs a GPU node", "quality: low"),
         ("values.yaml", "# cpu: millicores\n# memory: bytes", "limits: 3"),
+        ("values.yaml", "# timeout: seconds", "timeout: 30"),
+        ("values.yaml", "# cpu: 0.5-2", "cpu: 1"),
+        ("values.yaml", "# owner: team-payments\n# since: 2026-01", "replicas: 3"),
         ("app.toml", "# timeout = 30 # too slow in CI", "timeout = 10"),
+        ("app.toml", '# timeout = "seconds, not ms"', "timeout = 30"),
     ]:
         with subtests.test(comment=comment):
             source = f"{comment}\n{setting}\n"
@@ -33,6 +37,7 @@ def test_a_disabled_setting_is_removed(subtests: pytest.Subtests) -> None:
     for name, comment, setting in [
         ("values.yaml", "# replicas: 5", "replicas: 3"),
         ("values.yaml", "# size: large", "size: small"),
+        ("values.yaml", "# mode: read-only", "mode: read-write"),
         ("values.yaml", "# debug: true\n# port: 8080\n# image: app:v2", "replicas: 3"),
         ("values.yaml", "# name: 'old name'", "name: app"),
         ("app.toml", '# mode = "fast"', 'mode = "safe"'),

@@ -471,7 +471,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-comment-cruft": {
-      "sourceSha256": "74ecfa862ea0dbb57d663a888c1500b88f2f6f280ddbc41789844d60829ddf56",
+      "sourceSha256": "3b11bf08cc6a58f8cf8c27a55e8d6b940495333d2eeab99df7b06f2d755fa375",
       "examples": [
         {
           "expectedCount": 1,
@@ -44816,7 +44816,7 @@
       "optionsSchemaSource": null
     },
     "sql:no-migration-comment-cruft": {
-      "sourceSha256": "eba9e9d9752acd15615a7960b286c13e6742a5cb7b91c7e9538bdcb033511dbb",
+      "sourceSha256": "5561a09dbea2fd63ba81b75d4aaadb8d190fe88f5b879a4fe922be0979bce8a4",
       "examples": [
         {
           "expectedCount": 1,
@@ -46237,7 +46237,7 @@
       "optionsSchemaSource": null
     },
     "text:commented-out-config": {
-      "sourceSha256": "77c8fe50e0315cb4e170bb79b7f4f86dcade31be73f8238db8daa7683b708d4f",
+      "sourceSha256": "65c58a9dc2c95829682116cccc3ff5fad565476b7b305414ba96cac752cc70ec",
       "examples": [
         {
           "expectedCount": 1,
