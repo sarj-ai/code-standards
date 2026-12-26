@@ -54,6 +54,7 @@ from sarj_iac_lint.rules.no_validation_of_new_log_metric import NoValidationOfNe
 from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
 from sarj_iac_lint.rules.prefer_terraform_data import PreferTerraformData
 from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
+from sarj_iac_lint.rules.prefer_write_only_sql_password import PreferWriteOnlySqlPassword
 from sarj_iac_lint.rules.redundant_depends_on import RedundantDependsOn
 from sarj_iac_lint.rules.require_bounded_terraform_version import RequireBoundedTerraformVersion
 from sarj_iac_lint.rules.require_closed_string_enum_validation import RequireClosedStringEnumValidation
@@ -103,6 +104,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoIgnoredDeclaredAttribute.id: NoIgnoredDeclaredAttribute,
         NoLiteralKeyOptionBag.id: NoLiteralKeyOptionBag,
         PreferWriteOnlySecret.id: PreferWriteOnlySecret,
+        PreferWriteOnlySqlPassword.id: PreferWriteOnlySqlPassword,
         RequirePreciseVariableType.id: RequirePreciseVariableType,
         NoStringAbsenceSentinel.id: NoStringAbsenceSentinel,
         NoProjectPrivilegedRoleForServiceAccount.id: NoProjectPrivilegedRoleForServiceAccount,

@@ -537,6 +537,7 @@
       "optional-resource-reference",
       "prefer-terraform-data",
       "prefer-write-only-secret",
+      "prefer-write-only-sql-password",
       "redundant-depends-on",
       "require-bounded-terraform-version",
       "require-closed-string-enum-validation",
@@ -1450,7 +1451,8 @@
       "SARJ278",
       "SARJ279",
       "SARJ280",
-      "SARJ281"
+      "SARJ281",
+      "SARJ282"
     ],
     "text": [
       "SARJ300",

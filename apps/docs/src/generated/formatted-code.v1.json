@@ -3455,6 +3455,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:prefer-write-only-sql-password": {
+      "sourceSha256": "7d0e04f102d0d5774e8381688470fbb9688f9864acaed664cc18fd058705edd0",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_sql_user\" \"app\" {\n  name     = \"app\"\n  instance = var.instance\n  password = var.db_password\n}\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"instance\" { type = string }\n\nvariable \"db_password\" {\n  type      = string\n  sensitive = true\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "sensitive-password",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A sensitive input still reaches state through password"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_sql_user\" \"app\" {\n  name                = \"app\"\n  instance            = var.instance\n  password_wo         = var.db_password\n  password_wo_version = 1\n}\n"
+            },
+            {
+              "path": "variables.tf",
+              "source": "variable \"instance\" { type = string }\n\nvariable \"db_password\" {\n  type      = string\n  sensitive = true\n  ephemeral = true\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "write-only-password",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "An ephemeral input supplies the write-only password"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:redundant-depends-on": {
       "sourceSha256": "f08f4541f52b25e961c2555f28400034236b088bc5195a347b8bdf7a9d47d93c",
       "examples": [
