@@ -17,6 +17,18 @@ ruleTester().run("no-delete-from-object-copy", rule, {
   ],
   invalid: [
     {
+      name: "keeps a copy that is read by an unknown key",
+      code: "function strip(user, key) { const copy = { ...user }; delete copy.password; return copy[key]; }",
+      output: null,
+      errors: [{ messageId: "omit" }],
+    },
+    {
+      name: "keeps a copy of a type parameter",
+      code: "function strip<T extends { password?: string }>(user: T): T { const copy = { ...user }; delete copy.password; return copy; }",
+      output: null,
+      errors: [{ messageId: "omit" }],
+    },
+    {
       name: "autofixes documented public example",
       code: "function sanitize(input: { id?: string; title: string }) { const copy = { ...input }; delete copy.id; return copy; }",
       output: "function sanitize(input: { id?: string; title: string }) { const { id: _id, ...copy } = { ...input }; return copy; }",

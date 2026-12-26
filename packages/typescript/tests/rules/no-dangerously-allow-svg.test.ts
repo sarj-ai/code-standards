@@ -37,6 +37,13 @@ RULE_TESTER.run("no-dangerously-allow-svg", rule, {
     { filename: "next.config.mjs", code: "export default { images: { dangerouslyAllowSVG: enabled } };" },
   ],
   invalid: [
+    {
+      name: "keeps a setting with a stated reason",
+      filename: "next.config.mjs",
+      code: "export default { images: {\n  dangerouslyAllowSVG: true, // logos come from our own CDN\n} };",
+      output: null,
+      errors: [{ messageId: "noDangerouslyAllowSvg" }],
+    },
     { name: "requires explicit recognized policy for a dynamic CSP", filename: "next.config.mjs", code: "export default {images:{dangerouslyAllowSVG:true,contentSecurityPolicy:policy}};", output: "export default {images:{dangerouslyAllowSVG:false,contentSecurityPolicy:policy}};", errors: [{ messageId: "noDangerouslyAllowSvg" }] },
     ...[
       "script-src 'unsafe-inline'; script-src 'none'; sandbox;",

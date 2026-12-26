@@ -42,6 +42,10 @@ const STRING_FORMAT_TARGETS: ReadonlyMap<string, string> = new Map([
   ["duration", "iso.duration"],
 ]);
 
+const FORMAT_OPTIONS: ReadonlySet<string> = new Set([
+  "alg", "hostname", "local", "normalize", "offset", "precision", "protocol",
+]);
+
 const ZOD_V3_MODULE = "zod/v3";
 const OBJECT_FACTORIES: ReadonlySet<string> = new Set(["object", "strictObject", "looseObject"]);
 const NONEMPTY_FACTORIES: ReadonlySet<string> = new Set(["array", "string"]);
@@ -216,7 +220,36 @@ function fixDirectFactoryReplacement(
     const numericBase = source.getText(chain.base);
     return (fixer) => fixer.replaceText(call, `${numericBase}.check(${nativeCall})`);
   }
+  // A format schema reports its own message for a missing value, and is not a `ZodString`.
+  if (!call.arguments.every(isFormatOption) || needsStringSchema(call)) return undefined;
   return (fixer) => fixer.replaceText(call, nativeCall);
+}
+
+function isFormatOption(argument: Node): boolean {
+  const options = unwrapExpression(argument);
+  return options.type === "ObjectExpression" && options.properties.every((property) =>
+    property.type === "Property" && FORMAT_OPTIONS.has(getPropertyName(property) ?? ""));
+}
+
+function needsStringSchema(call: ESTree.CallExpression): boolean {
+  let current: Node = call;
+  let parent = parentOf(current);
+  while (parent !== null && unwrapExpression(parent) === unwrapExpression(current)) {
+    current = parent;
+    parent = parentOf(current);
+  }
+  switch (parent?.type) {
+    case "MemberExpression": {
+      const name = parent.property.type === "Identifier" ? parent.property.name : null;
+      return parent.computed || name === null || STRING_FORMAT_TARGETS.has(name);
+    }
+    case "VariableDeclarator":
+      return parent.id.typeAnnotation != null;
+    case "CallExpression":
+      return parent.callee.type !== "MemberExpression";
+    default:
+      return false;
+  }
 }
 
 function fixObjectModeModifier(

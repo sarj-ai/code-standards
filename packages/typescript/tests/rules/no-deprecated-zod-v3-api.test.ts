@@ -78,6 +78,31 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
   ],
   invalid: [
     {
+      code: 'import { z } from "zod"; const Both = z.string().email().url();',
+      output: null,
+      errors: [{ messageId: "deprecatedFormat" }, { messageId: "deprecatedFormat" }],
+    },
+    {
+      code: "import { z } from \"zod\"; const Email = z.string().email({ error: \"Enter an email address\" });",
+      output: null,
+      errors: [{ messageId: "deprecatedFormat" }],
+    },
+    {
+      code: "import { z } from \"zod\"; const Id: z.ZodString = z.string().uuid();",
+      output: null,
+      errors: [{ messageId: "deprecatedFormat" }],
+    },
+    {
+      code: "import { z } from \"zod\"; register(z.string().email());",
+      output: null,
+      errors: [{ messageId: "deprecatedFormat" }],
+    },
+    {
+      code: "import { z } from \"zod\"; const Items = z.array(z.string().uuid().min(3));",
+      output: "import { z } from \"zod\"; const Items = z.array(z.uuid().min(3));",
+      errors: [{ messageId: "deprecatedFormat" }],
+    },
+    {
       filename: "src/user.ts",
       code: `
         import { z } from "zod";
@@ -107,10 +132,7 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
         import { z } from "zod";
         export const UrlSchema = z.string().url("invalid url");
       `,
-      output: `
-        import { z } from "zod";
-        export const UrlSchema = z.url("invalid url");
-      `,
+      output: null,
       errors: [{ messageId: "deprecatedFormat" }],
     },
     {

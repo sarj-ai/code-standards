@@ -83,6 +83,12 @@ RULE_TESTER.run("require-pascal-case-zod-schema-name", rule, {
   ],
   invalid: [
     {
+      name: "keeps two names that would become one",
+      code: "import { z } from 'zod'; const id = z.string(); const idSchema = z.object({ id });",
+      output: null,
+      errors: [{ messageId: "requirePascalSchema" }, { messageId: "requirePascalSchema" }],
+    },
+    {
       name: "documented example screaming-schema-name-static-member: static member access preserves the outcome",
       filename: "src/user.ts",
       code: "import { z } from 'zod';\nexport const USER_SCHEMA = z[\"object\"]({ id: z[\"string\"]() });",

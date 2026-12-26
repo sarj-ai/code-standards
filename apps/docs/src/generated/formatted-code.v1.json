@@ -18746,7 +18746,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-zod-discriminated-union": {
-      "sourceSha256": "880731ec300773fbdb1c0237cb31985c7019a1c052ae4ae82cb323fdc20c4a80",
+      "sourceSha256": "789d124c7a2ecf54756b8c8ca9b939721d5812a9fc94f5ee856c1d8c74557f47",
       "examples": [
         {
           "expectedCount": 0,
@@ -18771,12 +18771,7 @@
               "source": "import { z } from \"zod\";\nconst CommandSchema = z.union([\n  z.object({ kind: z.literal(\"start\"), id: z.string() }),\n  z.object({ kind: z.literal(\"stop\"), reason: z.string() }),\n]);\n"
             }
           ],
-          "fixedFiles": [
-            {
-              "path": "src/command.ts",
-              "source": "import { z } from \"zod\";\nconst CommandSchema = z.discriminatedUnion(\"kind\", [\n  z.object({ kind: z.literal(\"start\"), id: z.string() }),\n  z.object({ kind: z.literal(\"stop\"), reason: z.string() }),\n]);\n"
-            }
-          ],
+          "fixedFiles": [],
           "focusPath": "src/command.ts",
           "id": "existing-object-discriminator",
           "outcome": "reject",

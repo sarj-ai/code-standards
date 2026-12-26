@@ -51,6 +51,13 @@ const isUseServerDirective = (
   return expr.value === "use server";
 };
 
+/** Whether removing the import would let the lines around it parse as one statement. */
+function joinsNeighbors(statement: Statement, sourceCode: SourceCode): boolean {
+  if (/[\r\n]\s*;$/u.test(sourceCode.getText(statement))) return true;
+  const next = sourceCode.getTokenAfter(statement);
+  return next !== null && /^[([`/+-]/u.test(next.value) && sourceCode.getTokenBefore(statement)?.value !== ";";
+}
+
 /** Move type imports that follow the first body statement above it, in a file without comments. */
 function typeImportsFix(
   body: readonly Statement[],
@@ -63,7 +70,7 @@ function typeImportsFix(
       statement.importKind === "type" && statement.range[0] > firstBody.range[0],
   );
   const first = misplacedTypeImports[0];
-  if (first === undefined) return null;
+  if (first === undefined || misplacedTypeImports.some((statement) => joinsNeighbors(statement, sourceCode))) return null;
   const newline = sourceCode.text.includes("\r\n") ? "\r\n" : "\n";
   return {
     first,

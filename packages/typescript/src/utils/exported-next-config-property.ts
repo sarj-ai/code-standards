@@ -71,7 +71,10 @@ function objectProperty(node: ESTree.ObjectExpression, name: string): ObjectProp
 }
 
 /** Explicit module contracts may require literal true even after an alias is resolved. */
-export function canAutofixNextConfigLiteral(sourceCode: Readonly<SourceCode>): boolean {
+export function canAutofixNextConfigLiteral(sourceCode: Readonly<SourceCode>, property: ObjectPropertyNode): boolean {
+  const { line } = property.loc.end;
+  if (sourceCode.getCommentsBefore(property).length > 0 ||
+    sourceCode.getAllComments().some((comment) => comment.loc.start.line === line)) return false;
   const constrained = (node: Node): boolean => {
     if (node.type === "TSAsExpression") {
       if (!(node.typeAnnotation.type === "TSTypeReference" && node.typeAnnotation.typeName.type === "Identifier" &&

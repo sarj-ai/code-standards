@@ -165,7 +165,8 @@ function buildSafeFix(
   if (
     aliasName === match.copyId.name ||
     hasScopeCollision(declScope, aliasName, reservedByScope) ||
-    hasUnsafeCopyReference(match, source)
+    hasUnsafeCopyReference(match, source) ||
+    isInsideGenericDeclaration(match.previous)
   ) {
     return null;
   }
@@ -247,6 +248,14 @@ function hasScopeCollision(
   return false;
 }
 
+/** `Omit<T, "key">` is not assignable to a type parameter `T`, although the spread copy was. */
+function isInsideGenericDeclaration(node: Node): boolean {
+  for (let current = parentOf(node); current !== null; current = parentOf(current)) {
+    if ("typeParameters" in current && current.typeParameters != null) return true;
+  }
+  return false;
+}
+
 function hasUnsafeCopyReference(match: MatchContext, source: SourceCode): boolean {
   for (const reference of match.binding.references) {
     if (reference.identifier === match.copyId || reference.identifier === match.access.object) continue;
@@ -276,7 +285,8 @@ function accessesDeletedProperty(identifier: Node, propName: string, source: Sou
   const parent = parentOf(expression);
   if (parent === null) return false;
   if (parent.type === "MemberExpression" && parent.object === expression) {
-    return staticPropertyName(parent, source) === propName;
+    const name = staticPropertyName(parent, source);
+    return name === propName || (parent.computed && name === null);
   }
   if (parent.type === "VariableDeclarator" && parent.init === expression && parent.id.type === "ObjectPattern") {
     return patternReadsProperty(parent.id, propName, source);
