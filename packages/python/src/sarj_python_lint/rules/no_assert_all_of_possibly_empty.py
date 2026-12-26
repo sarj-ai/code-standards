@@ -72,7 +72,9 @@ class NoAssertAllOfPossiblyEmpty(Rule):
         ),
         remediation=(
             "Compare the set of values with the one expected value, or write `<=` instead of `==` when an empty "
-            "result is right too. When the values are not hashable, compare the whole list."
+            "result is right too. For identity checks, keep the predicate and compare its results with `{True}`, "
+            "as in `assert {row.active is False for row in rows} == {True}`. When the values are not hashable, "
+            "compare the whole list."
         ),
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.SUGGESTION,
@@ -101,7 +103,8 @@ class NoAssertAllOfPossiblyEmpty(Rule):
                 "after it. It is withheld next to comments, for an expected value that is not a constant, name, "
                 "attribute, `str(...)` or tuple of these, for `is` with anything but a constant or an UPPER_CASE member, for "
                 "values that are visibly lists, dictionaries or sets, and for conditional expressions, lambdas and "
-                "walruses. After it, `is` compares by equality, so `1` passes for `True`."
+                "walruses. An identity check must also parse unchanged in the suggestion. The set comprehension "
+                "checks every element even after a mismatch."
             ),
         ),
         examples={
@@ -412,11 +415,23 @@ def _replacement(claim: _Claim, source: str) -> str | None:
         or any(isinstance(part, ast.IfExp | ast.Lambda | ast.NamedExpr) for part in parts)
     ):
         return None
+    if isinstance(claim.operator, ast.Is):
+        return _identity_replacement(claim.generator)
     value, target, items, *conditions, expected = (on_one_line(part, source) for part in parts)
     if not conditions and value == target and isinstance(clause.target, ast.Name):
         return f"set({items}) == {{{expected}}}"
     kept = "".join(f" if {condition}" for condition in conditions)
     return f"{{{value} for {target} in {items}{kept}}} == {{{expected}}}"
+
+
+def _identity_replacement(generator: ast.GeneratorExp) -> str | None:
+    checks = ast.SetComp(elt=generator.elt, generators=generator.generators)
+    try:
+        rendered = ast.unparse(checks)
+        unchanged = ast.compare(checks, ast.parse(rendered, mode="eval").body)
+    except RecursionError, SyntaxError, ValueError:
+        return None
+    return f"{rendered} == {{True}}" if unchanged else None
 
 
 def _is_comparable(expected: ast.expr, operator: ast.cmpop) -> bool:
