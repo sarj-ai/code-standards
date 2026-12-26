@@ -536,3 +536,6 @@ def _pool_parameter_names(scope: ast.FunctionDef | ast.AsyncFunctionDef, names: 
         for argument in [*scope.args.posonlyargs, *scope.args.args, *scope.args.kwonlyargs]
         if _tail(argument.annotation) in _POOL_TYPES
     )
+
+
+_TIMING_PROBE = ()

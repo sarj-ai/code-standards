@@ -2081,3 +2081,6 @@ def _byte_preservation_operands(operands: Sequence[ast.expr], flow: _TextFlow) -
         ):
             return True
     return False
+
+
+_TIMING_PROBE = ()
