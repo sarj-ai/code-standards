@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 import os
 from pathlib import Path
 import subprocess
@@ -9,12 +9,15 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_standards.libs.adoption import devops, manifest
+from sarj_standards.libs.adoption.doctor import Level
 from sarj_standards.libs.linting import devops_tools
 from sarj_standards.libs.linting.devops_tools import TOOLS, NativeToolError, checked_tool
 from sarj_standards.libs.linting.external import LocalProcessExecutor, ProcessOutput
 
 
 if TYPE_CHECKING:
+    from sarj_standards.libs.adoption.doctor import Finding
     from sarj_standards.libs.linting.process import ProcessRequest
 
 
@@ -36,6 +39,19 @@ class _Terraform:
 
     def run(self, request: ProcessRequest) -> ProcessOutput:
         assert request.argv == (str(self.binary), "version")
+        self.asked.append(request.cwd)
+        if self.hangs:
+            raise subprocess.TimeoutExpired(request.argv, request.timeout_seconds)
+        return ProcessOutput(0, self.answer, "")
+
+
+@dataclass(slots=True)
+class _Tflint:
+    answer: str = f"TFLint version {TOOLS['tflint'].version}\n"
+    hangs: bool = False
+    asked: list[Path] = field(default_factory=list[Path])
+
+    def run(self, request: ProcessRequest) -> ProcessOutput:
         self.asked.append(request.cwd)
         if self.hangs:
             raise subprocess.TimeoutExpired(request.argv, request.timeout_seconds)
@@ -181,3 +197,79 @@ def test_a_damaged_memory_asks_again(tmp_path: Path, pinned: _Terraform, cache_f
     checked_tool("terraform", root=_worktree(tmp_path, "second"))
 
     assert len(pinned.asked) == 2
+
+
+@pytest.fixture
+def pinned_tflint(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> _Tflint:
+    binary = (tmp_path / "installs" / "tflint" / TOOLS["tflint"].version).resolve() / "tflint"
+    _install(binary)
+    fake = _Tflint()
+
+    def run(_executor: LocalProcessExecutor, request: ProcessRequest) -> ProcessOutput:
+        return fake.run(request)
+
+    monkeypatch.setenv("PATH", str(binary.parent))
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- observe version queries across cold and warm calls.
+        LocalProcessExecutor, "run", run
+    )
+    return fake
+
+
+def test_tflint_is_not_asked_again_in_a_new_worktree(tmp_path: Path, pinned_tflint: _Tflint) -> None:
+    checked_tool("tflint", root=_worktree(tmp_path, "first"))
+    pinned_tflint.hangs = True
+
+    checked_tool("tflint", root=_worktree(tmp_path, "second"))
+
+    assert len(pinned_tflint.asked) == 1
+
+
+def test_tflint_is_asked_again_when_the_packaged_version_config_changes(
+    tmp_path: Path, pinned_tflint: _Tflint, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    packaged = tmp_path / "configs"
+    packaged.mkdir()
+    config = packaged / "tflint.version.hcl"
+    monkeypatch.setattr(devops_tools, "CONFIGS_DIR", packaged)  # sarj-noqa: SARJ445 -- stand in for another release.
+    tool = replace(TOOLS["tflint"], version_args=("--version", "--config", str(config)))
+    monkeypatch.setattr(devops_tools, "TOOLS", {"tflint": tool})  # sarj-noqa: SARJ445 -- stand in for another release.
+    for number, text in enumerate(("first", "first", "second")):
+        config.write_text(text, encoding="utf-8")
+        checked_tool("tflint", root=_worktree(tmp_path, str(number)))
+
+    assert len(pinned_tflint.asked) == 2
+
+
+def _tflint_finding(root: Path) -> Finding:
+    source = root / "main.tf"
+    source.write_text('output "example" { value = "public" }\n', encoding="utf-8")
+    adopted = manifest.Manifest(manifest.adopted_version(), (), ".", ".")
+    (root / manifest.MANIFEST_NAME).write_text(adopted.render(), encoding="utf-8")
+    [finding] = [item for item in devops.health_findings(root, (source,)) if item.where == "tflint"]
+    return finding
+
+
+def test_doctor_blocks_on_a_silent_tool_without_calling_it_missing(tmp_path: Path, pinned_tflint: _Tflint) -> None:
+    pinned_tflint.hangs = True
+
+    finding = _tflint_finding(tmp_path)
+
+    assert finding.level is Level.DRIFT
+    assert (
+        finding.detail
+        == "tflint query timed out after 5.0 seconds, so its version is unknown and your code was not judged"
+    )
+    assert finding.remediation is not None
+    assert "repeat the command once" in finding.remediation
+    assert "setup" not in finding.remediation
+
+
+def test_doctor_still_asks_for_setup_when_another_version_answers(tmp_path: Path, pinned_tflint: _Tflint) -> None:
+    pinned_tflint.answer = "TFLint version 0.1.0\n"
+
+    finding = _tflint_finding(tmp_path)
+
+    assert finding.level is Level.DRIFT
+    assert finding.detail.startswith(f"tflint 0.1.0 is installed; exact version {TOOLS['tflint'].version} is required")
+    assert finding.remediation is not None
+    assert "code-standards setup" in finding.remediation
