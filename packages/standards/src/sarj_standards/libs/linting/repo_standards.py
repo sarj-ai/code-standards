@@ -238,6 +238,37 @@ def _tracked_contents(root: Path, paths: Sequence[Path], *, staged: bool) -> dic
     return {path: blob.content for path, blob in zip(paths, selected, strict=True)}
 
 
+def cannot_read_repository(root: Path, *, staged: bool) -> bool:
+    try:
+        environment = staged_environment(root) if staged else isolated_environment()
+        return _is_adopted_for_any_git(root, staged=staged, environment=environment) and is_index_unreadable(root)
+    except OSError, ValueError, subprocess.SubprocessError:
+        return False
+
+
+def is_index_unreadable(root: Path) -> bool:
+    try:
+        git_index_identity(root)
+    except ValueError:
+        return True
+    return False
+
+
+def _is_adopted_for_any_git(root: Path, *, staged: bool, environment: Mapping[str, str]) -> bool:
+    if (git := shutil.which("git")) is None:
+        return False
+    listing = ("ls-files", "--cached") if staged else ("ls-tree", "--name-only", "HEAD")
+    listed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git argv without options that an old Git refuses.
+        (git, *listing, "--", _MANIFEST.as_posix(), _ADOPTED.as_posix()),
+        cwd=root,
+        env=environment,
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    return bool(listed.stdout)
+
+
 def is_staged_scope_outdated(root: Path) -> bool:
     required = (_MANIFEST, _BASELINE)
     try:

@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 _CAUSE_LIMIT: Final = 200
 _LISTED_ISSUES: Final = 3
 _GUARD_RULE: Final = "no-terraform-guard-blocks"
+_GIT_READERS: Final = ("repo-standards", "sarj-iac-lint")
 _UNRESOLVED_IMPORT: Final = "reportMissingImports"
 
 
@@ -45,6 +46,7 @@ def unfinished_steps_text(report: AnalysisReport) -> str:
         f"code-standards: no complete result from {causes}{more}. {findings} "
         "After a timeout or a killed process, repeat the command once; fix any other cause.\n"
         f"{_undownloaded_history_text(report)}"
+        f"{_outdated_git_text(report)}"
     )
 
 
@@ -115,6 +117,21 @@ def _undownloaded_history_text(report: AnalysisReport) -> str:
     if (history := undownloaded_history(report.root, adopted, staged=False)) is None:
         return ""
     return f"code-standards: {history.explanation}\n"
+
+
+def _outdated_git_text(report: AnalysisReport) -> str:
+    if not any(issue.source.startswith(_GIT_READERS) for issue in report.issues):
+        return ""
+    from sarj_standards.libs.linting.outdated_git import find_outdated_git  # ruff: ignore[import-outside-top-level] -- only a failed Git reader asks which Git ran.
+
+    if (outdated := find_outdated_git(report.root)) is None:
+        return ""
+    if outdated.only_without_path:
+        from sarj_standards.libs.linting.repo_standards import is_index_unreadable  # ruff: ignore[import-outside-top-level] -- only a wrapped old Git needs this proof.
+
+        if not is_index_unreadable(report.root):
+            return ""
+    return f"code-standards: {outdated.explanation}.\n"
 
 
 def _cause(issue: ExecutionIssue) -> str:
