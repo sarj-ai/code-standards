@@ -1,8 +1,17 @@
+from pathlib import PurePosixPath
 import re
 from typing import TYPE_CHECKING, Final
 
+from sarj_python_lint.interpreter_argv import UnprovableCommandError, unwrap_command
+
+from .shell_ast import ShellParseError, ShellSyntaxError, parse_shell, shell_nodes
+
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from pydantic import JsonValue
+
     from sarj_standards.libs.diagnostics import Location, SourceDocument
 
 
@@ -53,9 +62,50 @@ def quotes_foreign_program(quote: Location, document: SourceDocument) -> bool:
     source = document.text.encode("utf-8", errors="surrogateescape")
     start = quote.region.start.byte_offset
     before = source[:start]
-    if _FOREIGN_PROGRAM_OPTION_RE.search(before) is not None or _SCRIPT_LINES_RE.search(before) is not None:
+    if _FOREIGN_PROGRAM_OPTION_RE.search(before) is not None or _writes_script(before, document.text):
         return True
     if document.path.suffix != ".tftpl":
         return False
     rendered = _TERRAFORM_INTERPOLATION_RE.sub(b"", source[start : quote.region.end.byte_offset])
     return _SHELL_EXPANSION_RE.search(rendered) is None
+
+
+def _writes_script(before: bytes, source: str) -> bool:
+    script = _SCRIPT_LINES_RE.search(before)
+    if script is None:
+        return False
+    prefix = before[: script.start()].rstrip(b" \t")
+    if not prefix or (prefix.endswith(b"\n") and not prefix.endswith(b"\\\n")):
+        return True
+    try:
+        tree = parse_shell(source)
+    except ShellParseError, ShellSyntaxError:
+        return True
+    for node in shell_nodes(dict(tree)):
+        match node:
+            case {"Hash": {"Offset": int(start)}, "End": {"Offset": int(end)}} if start < script.start() < end:
+                return False
+            case {"Type": "CallExpr", "Args": list() as args} if _search_argument(args, script.start()):
+                return False
+            case _:
+                pass
+    return True
+
+
+def _search_argument(args: Sequence[JsonValue], offset: int) -> bool:
+    words: list[str] = []
+    for arg in args:
+        match arg:
+            case {"Pos": {"Offset": int(start)}, "Parts": [{"Type": "Lit", "Value": str(word)}]} if start <= offset:
+                if start == offset:
+                    break
+                words.append(word)
+            case _:
+                return False
+    else:
+        return False
+    try:
+        command = unwrap_command(words)
+    except UnprovableCommandError:
+        return False
+    return bool(command) and PurePosixPath(command[0]).name in {"grep", "egrep", "fgrep"}
