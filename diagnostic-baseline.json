@@ -19418,13 +19418,6 @@
       "count": 1
     },
     {
-      "fingerprint": "0632d058e02ce2493e195104abc014df53e411e00d9e2d551ee7db6cb5b600a0",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/linting/native_byte_process.py",
-      "count": 1
-    },
-    {
       "fingerprint": "0aa6198cea944cd1d02f9a6352e0ab3b1be6aceffc2cfafbf519934be05ddc36",
       "source": "sarj-python-lint",
       "ruleId": "require-entry-point-lifecycle",
