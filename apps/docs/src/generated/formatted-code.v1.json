@@ -16047,6 +16047,42 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"scope\": {\n      \"description\": \"Check async return statements or every promise-valued call.\",\n      \"enum\": [\"async-return\", \"all-promise-calls\"],\n      \"type\": \"string\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:prefer-await-using": {
+      "sourceSha256": "48e4444c283013c40dd0a8e8f5032548731f397c1bf17b2d385914033eaf1d3e",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/import.ts",
+              "source": "interface Database extends AsyncDisposable {\n  close(): Promise<void>;\n}\n\ndeclare function connect(): Promise<Database>;\ndeclare function importRows(database: Database, path: string): Promise<void>;\n\nexport async function importFile(path: string): Promise<void> {\n  await using database = await connect();\n  await importRows(database, path);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/import.ts",
+          "id": "await-using",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The declaration closes the database and keeps both errors"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/import.ts",
+              "source": "interface Database extends AsyncDisposable {\n  close(): Promise<void>;\n}\n\ndeclare function connect(): Promise<Database>;\ndeclare function importRows(database: Database, path: string): Promise<void>;\n\nexport async function importFile(path: string): Promise<void> {\n  const database = await connect();\n  try {\n    await importRows(database, path);\n  } finally {\n    await database.close();\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/import.ts",
+          "id": "closed-in-finally",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A failed close hides why the import failed"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:prefer-cn-class-composition": {
       "sourceSha256": "61c31297a149fd7f61ec5614171abc5be072ed0004453db0bd3a718be8cba239",
       "examples": [

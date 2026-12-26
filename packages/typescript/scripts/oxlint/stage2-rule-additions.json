@@ -1057,6 +1057,9 @@
     "@sarj/no-async-tail-recursion": {
       "level": "warn"
     },
+    "@sarj/prefer-await-using": {
+      "level": "warn"
+    },
     "@sarj/no-server-data-in-effect": {
       "level": "warn"
     },
