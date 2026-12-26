@@ -1,9 +1,8 @@
 from pathlib import PurePosixPath
 import re
-import shlex
 from typing import TYPE_CHECKING, Final
 
-from sarj_python_lint.interpreter_argv import unwrap_command
+from sarj_python_lint.interpreter_argv import UnprovableCommandError, unwrap_command
 
 from .shell_ast import ShellParseError, ShellSyntaxError, parse_shell, shell_nodes
 
@@ -86,27 +85,27 @@ def _writes_script(before: bytes, source: str) -> bool:
         match node:
             case {"Hash": {"Offset": int(start)}, "End": {"Offset": int(end)}} if start < script.start() < end:
                 return False
-            case {"Type": "CallExpr", "Args": list() as args} if _search_argument(args, before, script.start()):
+            case {"Type": "CallExpr", "Args": list() as args} if _search_argument(args, script.start()):
                 return False
             case _:
                 pass
     return True
 
 
-def _search_argument(args: Sequence[JsonValue], before: bytes, offset: int) -> bool:
+def _search_argument(args: Sequence[JsonValue], offset: int) -> bool:
     words: list[str] = []
     for arg in args:
         match arg:
-            case {"Pos": {"Offset": int(start)}, "End": {"Offset": int(end)}} if start <= offset:
+            case {"Pos": {"Offset": int(start)}, "Parts": [{"Type": "Lit", "Value": str(word)}]} if start <= offset:
                 if start == offset:
                     break
-                words.append(before[start:end].decode("utf-8", errors="surrogateescape"))
+                words.append(word)
             case _:
                 return False
     else:
         return False
     try:
-        command = unwrap_command(shlex.split(" ".join(words)))
-    except ValueError:
+        command = unwrap_command(words)
+    except UnprovableCommandError:
         return False
     return bool(command) and PurePosixPath(command[0]).name in {"grep", "egrep", "fgrep"}

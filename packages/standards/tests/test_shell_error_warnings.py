@@ -276,6 +276,11 @@ def test_single_quoted_command_on_the_line_after_an_option_is_reported(tmp_path:
         pytest.param("nice -n 5 printf '%s\\n' '#!/bin/sh' 'echo $1' >tick", False, id="nice-printf"),
         pytest.param("/bin/fgrep printf '%s' '#!/bin/sh' '$HOME/tick'", True, id="fgrep-argument"),
         pytest.param("env LC_ALL=\"C\" printf '%s\\n' '#!/bin/sh' 'echo $1' >tick", False, id="env-printf"),
+        pytest.param(
+            "env TOOL=$(which grep 2>/dev/null) printf '%s\\n' '#!/bin/sh' 'echo $1' >tick",
+            False,
+            id="grep-in-env-value",
+        ),
         pytest.param("my-printf '%s\\n' '#!/bin/sh' '$HOME/tick'", True, id="longer-command-name"),
     ],
 )
