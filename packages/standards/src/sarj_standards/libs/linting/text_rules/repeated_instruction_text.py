@@ -7,6 +7,7 @@ import re
 from typing import TYPE_CHECKING, final, override
 
 from sarj_standards.libs.linting.text_rule_base import Finding, Rule, RuleMeta
+from sarj_standards.libs.linting.text_rules._markdown_prose import LIST_ITEM, ProseLine, is_history, prose_blocks
 from sarj_standards.libs.rules import DefaultLevel, ExpectedOutcome, Language, RuleCategory, RuleExample
 
 
@@ -16,14 +17,10 @@ if TYPE_CHECKING:
 
 _MIN_WORDS = 10
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9`\"'(\[])")
-_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
-_LIST_ITEM = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
 _MARKUP = re.compile(r"[`*_#>\[\]()|~]")
 _SPACES = re.compile(r"\s+")
 _SUFFIXES = frozenset({".md", ".mdx", ".prompt"})
-_HISTORY_NAME = re.compile(r"^(?:changelog|history|news|releases?)\b", re.IGNORECASE)
 _BRANCH = re.compile(r"^\s*\{%-?\s*(?:else|elif|endif)\b")
-_INDENTED = re.compile(r"^(?: {4,}|\t)")
 _PROMPT_SUFFIXES = frozenset({".txt", ".j2", ".jinja", ".jinja2"})
 _EXAMPLE_PATH = "AGENTS.md"
 _RULE_TEXT = "Always run the focused test suite for the changed package before asking anyone for a review."
@@ -118,7 +115,7 @@ def _branches(path: Path, source: str) -> list[str]:
 def _is_prompt(path: Path) -> bool:
     suffix = path.suffix.casefold()
     parts = {part.casefold() for part in path.parts}
-    if _HISTORY_NAME.match(path.name) or not parts.isdisjoint({"changelog", "changelogs"}):
+    if is_history(path):
         return False
     return suffix in _SUFFIXES or (suffix in _PROMPT_SUFFIXES and not parts.isdisjoint({"prompt", "prompts"}))
 
@@ -141,78 +138,26 @@ def _repeats(source: str) -> list[tuple[_Unit, int]]:
 
 def _units(source: str) -> list[_Unit]:
     units: list[_Unit] = []
-    for _, block in _prose_blocks(source):
-        text = " ".join(_LIST_ITEM.sub("", line, count=1) for _, line in block)
+    for block in prose_blocks(source):
+        if block[0].is_heading:
+            continue
+        text = " ".join(LIST_ITEM.sub("", line.text, count=1) for line in block)
         key = _normalize(text)
         if len(key.split()) >= _MIN_WORDS:
-            units.append(_Unit(block[0][0], block[-1][0], key, "paragraph"))
+            units.append(_Unit(block[0].number, block[-1].number, key, "paragraph"))
         units.extend(_sentence_units(block))
     return units
-
-
-def _prose_blocks(source: str) -> list[tuple[int, list[tuple[int, str]]]]:
-    blocks: list[tuple[int, list[tuple[int, str]]]] = []
-    current: list[tuple[int, str]] = []
-    fence: str | None = None
-    comment = False
-    indented = False
-    previous_blank = True
-    lines = source.splitlines()
-    start = 1 if lines[:1] == ["---"] and "---" in lines[1:] else 0
-    if start:
-        start = lines.index("---", 1) + 1
-    for number, line in enumerate(lines[start:], start=start + 1):
-        stripped = line.strip()
-        if fence is not None:
-            fence = None if stripped.startswith(fence) else fence
-            continue
-        indented = (
-            bool(stripped)
-            and _LIST_ITEM.match(line) is None
-            and _INDENTED.match(line) is not None
-            and (previous_blank or indented)
-        )
-        previous_blank = not stripped
-        if indented:
-            current = _flush(blocks, current)
-            continue
-        if (opening := _FENCE.match(line)) is not None:
-            fence = opening.group(1)
-            current = _flush(blocks, current)
-            continue
-        comment = _comment_state(stripped, inside=comment)
-        skipped = comment or stripped.startswith(("<!--", "|", "#", "---", "***", "<", ">")) or not stripped
-        if skipped:
-            current = _flush(blocks, current)
-            continue
-        if _LIST_ITEM.match(line):
-            current = _flush(blocks, current)
-        current.append((number, stripped))
-    _flush(blocks, current)
-    return blocks
-
-
-def _flush(blocks: list[tuple[int, list[tuple[int, str]]]], current: list[tuple[int, str]]) -> list[tuple[int, str]]:
-    if current:
-        blocks.append((current[0][0], current))
-    return []
-
-
-def _comment_state(stripped: str, *, inside: bool) -> bool:
-    if inside:
-        return "-->" not in stripped
-    return stripped.startswith("<!--") and "-->" not in stripped
 
 
 def _normalize(text: str) -> str:
     return _SPACES.sub(" ", _MARKUP.sub(" ", text)).strip().casefold().rstrip(".!?:;, ")
 
 
-def _sentence_units(block: Sequence[tuple[int, str]]) -> list[_Unit]:
+def _sentence_units(block: Sequence[ProseLine]) -> list[_Unit]:
     units: list[_Unit] = []
-    for number, line in block:
-        for sentence in _SENTENCE_END.split(_LIST_ITEM.sub("", line, count=1)):
+    for line in block:
+        for sentence in _SENTENCE_END.split(LIST_ITEM.sub("", line.text, count=1)):
             key = _normalize(sentence)
             if len(key.split()) >= _MIN_WORDS:
-                units.append(_Unit(number, number, key, "sentence"))
+                units.append(_Unit(line.number, line.number, key, "sentence"))
     return units

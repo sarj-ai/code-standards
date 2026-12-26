@@ -47904,6 +47904,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:no-pull-request-voice-in-docs": {
+      "sourceSha256": "b8d4b8c195b613f4c8b6e69a27076c53a46fac1760c37f52eeab1e9eb21a2755",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "docs/usage-reports.md",
+              "source": "# Usage reports\n\nThe jobs export no metrics.\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "docs/usage-reports.md",
+          "id": "current-behavior",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The document states the current behavior"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "docs/usage-reports.md",
+              "source": "# Usage reports\n\nMetrics are out of scope for this PR.\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "docs/usage-reports.md",
+          "id": "pull-request-voice",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The document describes its own pull request"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:no-shell-comments": {
       "sourceSha256": "f0bf52c5ad15b47b2b914822bb5326dc754317539603ea7d8dbb76998967953e",
       "examples": [

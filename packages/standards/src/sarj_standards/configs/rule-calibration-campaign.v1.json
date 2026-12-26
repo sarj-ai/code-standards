@@ -4371,6 +4371,14 @@
       "outcome": "Keep SARJ320 at warning for hiding attributes on a pattern that names the secrets baseline. Remediation is manual."
     },
     {
+      "task": "rule-audit/text/no-pull-request-voice-in-docs",
+      "family": "text",
+      "ruleId": "no-pull-request-voice-in-docs",
+      "state": "pending",
+      "evidence": "Run over 356 Markdown files of four private repositories and about 45,000 of 53 public ones; every finding was read: 9 of 9 private and 19 of 19 public ones are right. The lists of paths and phrases were narrowed on the same files, so this is not an unseen sample. No existing rule reports a maintained document that speaks as its pull request.",
+      "outcome": "Introduce at WARNING without autofix: only a person knows what holds after the merge. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/text/no-shell-comments",
       "family": "text",
       "ruleId": "no-shell-comments",
