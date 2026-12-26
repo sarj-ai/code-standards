@@ -28640,7 +28640,7 @@
       "optionsSchemaSource": null
     },
     "python:no-injected-dependency-close": {
-      "sourceSha256": "33d566e61d4f0974b2ed3d1f71e4a72aab4fc1c2e63e3501c7e5c6cbdfaabf06",
+      "sourceSha256": "9d24c7e7d6aa6834edac5b32cbae208ecff45248e4a6e15a4755977626c704be",
       "examples": [
         {
           "expectedCount": 1,

@@ -24,6 +24,13 @@ _STACK = (
     + "            cleanup.push_async_callback(self._openai_client.close)\n"
     + "            cleanup.push_async_callback(self._omni_client.close)\n"
 )
+_WRAPPER = (
+    "class Validating(llm.LLM[Never]):\n"
+    "    def __init__(self, inner: llm.LLM[Never]) -> None:\n"
+    "        self._inner = inner\n\n"
+    "    async def aclose(self) -> None:\n"
+    "        await self._inner.aclose()\n"
+)
 _DIRECT = _INIT + "    async def aclose(self) -> None:\n        await self._openai_client.close()\n"
 
 
@@ -139,6 +146,29 @@ def test_injected_closes_error(tmp_path: Path, source: str) -> None:
 )
 def test_owned_or_unproven_resources_pass(tmp_path: Path, source: str) -> None:
     assert _findings(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        (_WRAPPER, []),
+        (_WRAPPER.replace("(llm.LLM[Never])", "(Labelled, llm.LLM[str])"), []),
+        (_WRAPPER.replace("(llm.LLM[Never])", "(stt.STT)"), [6]),
+        (_WRAPPER.replace("inner: llm.LLM[Never]", "inner"), [6]),
+        (_WRAPPER.replace("inner: llm.LLM[Never]", "inner: llm.LLM[Never] | None"), [6]),
+        (
+            _WRAPPER.replace("(self, inner: llm.LLM[Never])", "(self, inner: llm.LLM[Never], http: AsyncClient)")
+            .replace("= inner\n", "= inner\n        self._http = http\n")
+            .replace("._inner.aclose()\n", "._inner.aclose()\n        await self._http.aclose()\n"),
+            [8],
+        ),
+    ],
+    ids=["same-interface", "second-base", "other-interface", "unannotated", "optional", "other-dependency"],
+)
+def test_only_a_wrapper_of_its_own_interface_may_forward_close(
+    tmp_path: Path, source: str, expected: list[int]
+) -> None:
+    assert [line for _code, line, _severity in _findings(tmp_path, source)] == expected
 
 
 @pytest.mark.parametrize("name", ["test_synthesizer.py", "conftest.py"])
