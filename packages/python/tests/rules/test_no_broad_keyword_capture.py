@@ -784,3 +784,66 @@ def test_flags_broad_kwargs_through_long_alias_chain() -> None:
     )
     source = f"{aliases}\ndef forward(**kwargs: Alias0):\n    return kwargs\n"
     assert len(_check(source)) == 1
+
+
+def _local(body: str, setup: str = "original = getattr(harness, name)") -> str:
+    lines = "".join(f"    {line}\n" for line in (setup, *body.splitlines()))
+    return f"from typing import Any\ndef test_it(harness, name):\n{lines}"
+
+
+_FORWARD = "def seen(*args: Any, **kwargs: Any):\n    return original(*args, **kwargs)"
+
+
+def test_accepts_local_callables_that_fail_on_a_wrong_call(subtests: pytest.Subtests) -> None:
+    for name, body in {
+        "fails-the-test": "def no(*_args: object, **_kwargs: object):\n    raise AssertionError",
+        "fails-the-test-with-a-message": (
+            "async def no(**_kwargs: object):\n    trace.append(1)\n    message = 'x'\n    raise AssertionError(message)"
+        ),
+        "forwards": _FORWARD,
+        "forwards-after-a-signal": (
+            "async def seen(*args: Any, **kwargs: Any):\n    started.set()\n    return await original(*args, **kwargs)"
+        ),
+        "changes-the-answer": "async def seen(**kwargs: Any):\n    return change(await original(**kwargs))",
+    }.items():
+        with subtests.test(name):
+            assert not _check(_local(body))
+
+
+def test_reports_local_callables_that_can_hide_a_wrong_call(subtests: pytest.Subtests) -> None:
+    for name, source in {
+        "module-function": "def no(**_kwargs: object):\n    raise AssertionError\n",
+        "method": _local("class Fake:\n    def send(self, **_kwargs: object):\n        raise AssertionError"),
+        "interface": _local("def no(**_kwargs: object):\n    raise NotImplementedError"),
+        "handled-failure": _local("def no(**_kwargs: object):\n    raise TimeoutError"),
+        "answers-some-calls": _local(
+            "def some(**_kwargs: object):\n    if ready:\n        return 1\n    raise AssertionError"
+        ),
+        "answers-with-a-stream": _local("def no(**_kwargs: object):\n    yield 1\n    raise AssertionError"),
+        "reads-a-keyword": _local("def no(**kwargs: object):\n    raise AssertionError(kwargs['id'])"),
+        "decorated": _local("@staticmethod\ndef no(**_kwargs: object):\n    raise AssertionError"),
+        "shadowed-error": "class AssertionError(Exception): ...\n"
+        + _local("def no(**_kwargs: object):\n    raise AssertionError"),
+        "named-method": _local("def seen(**kwargs: Any):\n    return harness.send(**kwargs)"),
+        "named-target": _local(_FORWARD, "original = harness.send"),
+        "constant-name": _local(_FORWARD, "original = getattr(harness, 'send')"),
+        "module-constant-name": _local(_FORWARD, "original = getattr(harness, NAME)"),
+        "renamed-parameter": _local(_FORWARD, "name = 'send'; original = getattr(harness, name)"),
+        "default-target": _local(_FORWARD, "original = getattr(harness, name, None)"),
+        "rebound": _local(f"original = harness.send\n{_FORWARD}"),
+        "shadowed-getattr": "def getattr(owner, name): ...\n" + _local(_FORWARD),
+        "conditional": _local(
+            "def seen(**kwargs: Any):\n    if ready:\n        return None\n    return original(**kwargs)"
+        ),
+        "short-circuit": _local("def seen(**kwargs: Any):\n    return cached or original(**kwargs)"),
+        "handles-the-type-error": _local(
+            "def seen(**kwargs: Any):\n    try:\n        return original(**kwargs)\n    except TypeError:\n        return None"
+        ),
+        "deferred": _local("def seen(**kwargs: Any):\n    return lambda: original(**kwargs)"),
+        "drops-positional-arguments": _local("def seen(*args: Any, **kwargs: Any):\n    return original(**kwargs)"),
+        "adds-a-keyword": _local("def seen(**kwargs: Any):\n    return original(retries=2, **kwargs)"),
+        "named-parameter": _local("def seen(first, **kwargs: Any):\n    return original(**kwargs)"),
+        "changes-the-keywords": _local("def seen(**kwargs: Any):\n    kwargs.pop('x')\n    return original(**kwargs)"),
+    }.items():
+        with subtests.test(name):
+            assert len(_check(source)) == 1
