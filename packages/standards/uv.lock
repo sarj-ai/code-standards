@@ -912,7 +912,7 @@ dev = [
 
 [[package]]
 name = "sarj-python-lint"
-version = "1.727.0"
+version = "1.728.0"
 source = { editable = "../python" }
 dependencies = [
     { name = "packaging" },
