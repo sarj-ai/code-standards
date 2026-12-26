@@ -22,6 +22,17 @@ export async function tagged() { await api.touch(); expire("items"); }
 export async function updated() { await api.touch(); updateTag("items"); }
 export async function profiled() { await api.touch(); expire("items", "max"); }
 export async function early(value: string) { try { await api.save(value); } catch { return { error: "invalid" }; } revalidatePath("/items"); return { data: undefined }; }
+export async function statusAction(value: string) { try { await api.save(value); revalidatePath("/items"); return { status: "saved" }; } catch { return { message: "no", status: "refused" }; } }
+export async function multiError(value: string) { if (!value) return { status: "empty" }; try { await api.save(value); revalidatePath("/items"); return { status: "saved" }; } catch { return { status: "refused" }; } }
+export async function okAction(value: string) { try { await api.save(value); revalidatePath("/items"); return { ok: true }; } catch { return { error: "bad", ok: false }; } }
+export async function conditionalReturn(apply: boolean) { try { if (apply) revalidatePath("/items"); return { status: "done" }; } catch { return { status: "refused" }; } }
+export async function tryRethrow(value: string) { try { await api.save(value); revalidatePath("/items"); } catch (error) { throw error; } }
+function revalidateItems() { revalidatePath("/items"); }
+export async function viaHelper(value: string) { try { await api.save(value); } catch { return { error: "bad" }; } revalidateItems(); return { data: undefined }; }
+function refusedResult(error: string) { return { error, status: "refused" }; }
+export async function viaRefusedHelper(value: string) { if (!value) return refusedResult("empty"); try { await api.save(value); revalidatePath("/items"); return { status: "updated" }; } catch { revalidatePath("/items"); return { status: "uncertain" }; } }
+export async function duplicateKeyReturn(flag: boolean, dynamicOk: boolean) { if (!flag) return { ok: false, ok: dynamicOk }; revalidatePath("/items"); return { ok: true }; }
+export async function protoReturn(flag: boolean) { if (!flag) return { __proto__: { status: "saved" }, error: "bad" }; revalidatePath("/items"); return { status: "saved" }; }
 export async function conditional(value: string) { if (value) { revalidatePath("/items"); } }
 export async function inTry() { try { revalidatePath("/items"); } catch {} }
 export async function deferred() { after(() => revalidatePath("/items")); }
@@ -41,13 +52,27 @@ writeFileSync(join(root, "reexport", "index.ts"), `export { remove } from "../ac
 const filename = join(root, "component.tsx");
 const component = (imports: string, body: string, router = "const router = useRouter();") =>
   `"use client";\nimport { useRouter } from "next/navigation";\n${imports}\nexport function Item() { ${router} const run = async () => { ${body} }; return run; }\n`;
-const actions = 'import { remove, removeWithDetail, create, tagged, updated, renamed, profiled, early, conditional, inTry, deferred, none, shadowed, sync } from "./actions";';
+const actions = 'import { remove, removeWithDetail, create, tagged, updated, renamed, profiled, early, statusAction, multiError, okAction, conditionalReturn, tryRethrow, viaHelper, viaRefusedHelper, duplicateKeyReturn, protoReturn, conditional, inTry, deferred, none, shadowed, sync } from "./actions";';
 const errors = [{ messageId: "noRouterRefreshAfterRevalidatingAction" as const }];
+const guardedErrors = [{ messageId: "noRouterRefreshAfterGuardedRevalidation" as const }];
 
 ruleTester().run("no-router-refresh-after-revalidating-action", rule, {
   valid: [
     ...[
-      ["refresh after an early return", 'const result = await early("x"); if ("error" in result) return; router.refresh();'],
+      ["refresh before error guard on guarded action", 'const result = await early("x"); router.refresh(); if ("error" in result) return;'],
+      ["refresh inside error branch of guarded action", 'const result = await early("x"); if ("error" in result) { router.refresh(); return; }'],
+      ["refresh inside refused branch of status action", 'const result = await statusAction("x"); if (result.status === "refused") { router.refresh(); return; }'],
+      ["refresh after conditional revalidation inside try", 'const result = await conditionalReturn(false); if (result.status === "refused") return; router.refresh();'],
+      ["refresh when one unvalidated return remains unguarded", 'const result = await multiError("x"); if (result.status === "refused") return; router.refresh();'],
+      ["refresh when result binding was reassigned", 'let result = await early("x"); result = fallback; if ("error" in result) return; router.refresh();'],
+      ["refresh when result was bound via compound assignment", 'let result: any; result += await statusAction("x"); if (result.status === "refused") return; router.refresh();'],
+      ["refresh when result property was mutated before guard", 'const result = await statusAction("x"); result.status = "saved"; if (result.status === "refused") return; router.refresh();'],
+      ["refresh inside prototype property in-guard", 'const result = await early("x"); if ("toString" in result) { router.refresh(); }'],
+      ["refresh after action returning duplicate literal key", 'const result = await duplicateKeyReturn(false, true); if (result.ok) { router.refresh(); }'],
+      ["refresh after action returning object with __proto__", 'const result = await protoReturn(false); if (result.status === "saved") { router.refresh(); }'],
+      ["refresh after guarded action with async finally callback", 'const result = await early("x").finally(async () => { await done(); }); if ("error" in result) return; router.refresh();'],
+      ["refresh after guarded action with returning finally callback", 'const result = await early("x").finally(() => done()); if ("error" in result) return; router.refresh();'],
+      ["refresh after guarded action with intervening await", 'const result = await early("x"); if ("error" in result) return; await invalidate(); router.refresh();'],
       ["conditional revalidation", 'await conditional("x"); router.refresh();'],
       ["revalidation inside try", "await inTry(); router.refresh();"],
       ["revalidation in a callback", "await deferred(); router.refresh();"],
@@ -100,7 +125,23 @@ ruleTester().run("no-router-refresh-after-revalidating-action", rule, {
       ["one-argument revalidateTag", "await tagged(); router.refresh();"],
       ["updateTag", "await updated(); router.refresh();"],
       ["export specifier", "await renamed(); router.refresh();"],
+      ["try block whose catch rethrows", 'await tryRethrow("x"); router.refresh();'],
     ].map(([name, body]) => ({ name, filename, code: component(actions, body ?? ""), errors })),
+    ...[
+      ["refresh after guarding out error key", 'const result = await early("x"); if ("error" in result) return; router.refresh();'],
+      ["refresh inside negated error-key branch", 'const result = await early("x"); if (!("error" in result)) { toast(); router.refresh(); }'],
+      ["refresh after guarding out refused status", 'const result = await statusAction("x"); if (result.status === "refused") return; router.refresh();'],
+      ["refresh inside saved status branch", 'const result = await statusAction("x"); if (result.status === "saved") { router.refresh(); }'],
+      ["refresh after guarding out all error statuses", 'const result = await multiError("x"); if (result.status === "empty" || result.status === "refused") return; router.refresh();'],
+      ["refresh after guarding out ok: false", 'const result = await okAction("x"); if (!result.ok) return; router.refresh();'],
+      ["refresh inside ok: true branch", 'const result = await okAction("x"); if (result.ok) { toast(); router.refresh(); }'],
+      ["refresh after local revalidation helper and error guard", 'const result = await viaHelper("x"); if ("error" in result) return; router.refresh();'],
+      ["refresh after try-assigned guarded action", 'let result; try { result = await statusAction("x"); } catch { return; } if (result.status === "refused") return; router.refresh();'],
+      ["refresh after try block that guards error internally", 'try { const result = await early("x"); if ("error" in result) return; } catch { return; } router.refresh();'],
+      ["refresh after void sync finally on guarded action", 'const result = await early("x").finally(() => { setBusy(false); }); if ("error" in result) return; router.refresh();'],
+      ["refresh inside uncertain branch of action with refused helper", 'const result = await viaRefusedHelper("x"); if (result.status === "uncertain") { router.refresh(); return; }'],
+      ["refresh after guarding out refused helper return", 'const result = await viaRefusedHelper("x"); if (result.status === "refused") return; router.refresh();'],
+    ].map(([name, body]) => ({ name, filename, code: component(actions, body ?? ""), errors: guardedErrors })),
     {
       name: "inside startTransition",
       filename,
