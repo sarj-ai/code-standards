@@ -530,6 +530,60 @@ def test_doctest_schema_and_framework_consumers_are_exempt(source: str) -> None:
     assert _check(source) == []
 
 
+_TOOL_METHOD = '''from livekit.agents.llm import function_tool
+
+class Transfer:
+    def tools(self):
+        {build}
+
+    async def decline(self, reason: str) -> None:
+        """The person declines to take the call."""
+        self.outcome = reason
+'''
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        "return [function_tool(self.decline)]",
+        "decline = function_tool(self.decline, name='decline_transfer', flags=0)",
+        "return function_tool(self.decline, raw_schema=None)",
+    ],
+)
+def test_method_built_into_a_livekit_tool_keeps_its_docstring(build: str) -> None:
+    assert _check(_TOOL_METHOD.format(build=build)) == []
+
+
+@pytest.mark.parametrize(
+    "build",
+    [
+        "return [function_tool(self.decline, raw_schema=SCHEMA)]",
+        "return [function_tool(self.accept)]",
+        "return [function_tool(self.task.decline)]",
+        "return [function_tool(task.decline)]",
+        "return [register(self.decline)]",
+        "return lambda self: function_tool(self.decline)",
+        "return self.decline",
+    ],
+)
+def test_method_no_livekit_tool_reads_is_reported(build: str) -> None:
+    assert [finding.code for finding in _check(_TOOL_METHOD.format(build=build))] == ["SARJ420"]
+
+
+def test_method_with_two_declarations_is_not_followed_into_a_tool() -> None:
+    source = _TOOL_METHOD.format(build="return [function_tool(self.decline)]") + "\n    decline = traced(decline)\n"
+
+    assert [finding.code for finding in _check(source)] == ["SARJ420"]
+
+
+def test_static_method_has_no_receiver_to_follow_into_a_tool() -> None:
+    source = _TOOL_METHOD.format(build="return [function_tool(self.decline)]").replace(
+        "    def tools(self):", "    @staticmethod\n    def tools(self):"
+    )
+
+    assert [finding.code for finding in _check(source)] == ["SARJ420"]
+
+
 def test_livekit_raw_schema_does_not_exempt_an_unused_docstring() -> None:
     source = '''from livekit.agents.llm import function_tool
 

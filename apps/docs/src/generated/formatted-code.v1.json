@@ -34243,7 +34243,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unnecessary-docstring": {
-      "sourceSha256": "410a0d18772511170d02bd8eb9429b315c785dbaabc39e10484f740133f04374",
+      "sourceSha256": "d09c9135a507c17bd0f5b57663b732578a82a729ad6e3a644426e440a5fce8c8",
       "examples": [
         {
           "expectedCount": 0,
@@ -34289,6 +34289,36 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Human-only module, class, and function prose"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/transfer.py",
+              "source": "from livekit.agents.llm import function_tool\n\nfrom app.schemas import SCHEMA\n\n\nclass Transfer:\n    def tools(self):\n        return [function_tool(self.decline)]\n\n    async def decline(self, reason: str) -> None:\n        \"\"\"The person declines to take the call.\"\"\"\n        self.outcome = reason\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/transfer.py",
+          "id": "livekit-tool-built-from-method",
+          "outcome": "accept",
+          "scenarioId": "livekit-method",
+          "title": "LiveKit reads the docstring of a method that becomes a tool"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/transfer.py",
+              "source": "from livekit.agents.llm import function_tool\n\nfrom app.schemas import SCHEMA\n\n\nclass Transfer:\n    def tools(self):\n        return [function_tool(self.decline, raw_schema=SCHEMA)]\n\n    async def decline(self, reason: str) -> None:\n        \"\"\"The person declines to take the call.\"\"\"\n        self.outcome = reason\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/transfer.py",
+          "id": "livekit-tool-with-raw-schema",
+          "outcome": "reject",
+          "scenarioId": "livekit-method",
+          "title": "A raw schema replaces the docstring, so nothing reads it"
         },
         {
           "expectedCount": 1,
