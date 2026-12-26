@@ -772,9 +772,14 @@ function literalExecutionBranch(node: Node): Node | null {
 /** `true && x` runs `x`, `false || x` runs `x`; the other forms stop at the literal. */
 function literalLogicalBranch(node: ESTree.LogicalExpression): Node | null {
   if (node.left.type !== "Literal" || typeof node.left.value !== "boolean") return null;
-  if (node.operator === "&&") return node.left.value ? node.right : node.left;
-  if (node.operator === "||") return node.left.value ? node.left : node.right;
-  return node.left;
+  switch (node.operator) {
+    case "&&":
+      return node.left.value ? node.right : node.left;
+    case "||":
+      return node.left.value ? node.left : node.right;
+    case "??":
+      return node.left;
+  }
 }
 
 /** Only unconditional exits and selected literal branches stop the operation. */

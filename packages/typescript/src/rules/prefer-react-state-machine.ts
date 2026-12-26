@@ -428,22 +428,23 @@ function findSplitAwait(awaits: readonly number[], earliestWriteEnd: number): nu
 
 function classifyWritePolarity(kind: SlotKind, arg: ESTree.Expression): WritePolarity {
   const unwrapped = unwrapExpression(arg);
-  if (kind === "boolean") {
-    if (unwrapped.type === "Literal" && typeof unwrapped.value === "boolean") {
-      return unwrapped.value ? "active" : "inactive";
-    }
-    return isBooleanToggle(unwrapped) ? "toggle" : "other";
+  switch (kind) {
+    case "boolean":
+      if (unwrapped.type === "Literal" && typeof unwrapped.value === "boolean") {
+        return unwrapped.value ? "active" : "inactive";
+      }
+      return isBooleanToggle(unwrapped) ? "toggle" : "other";
+    case "status":
+      return staticString(unwrapped) !== null ? "active" : "other";
+    case "nullable":
+      if (
+        (unwrapped.type === "Literal" && unwrapped.value === null) ||
+        (unwrapped.type === "Identifier" && unwrapped.name === "undefined")
+      ) {
+        return "inactive";
+      }
+      return "active";
   }
-  if (kind === "status") {
-    return staticString(unwrapped) !== null ? "active" : "other";
-  }
-  if (
-    (unwrapped.type === "Literal" && unwrapped.value === null) ||
-    (unwrapped.type === "Identifier" && unwrapped.name === "undefined")
-  ) {
-    return "inactive";
-  }
-  return "active";
 }
 
 function isBooleanToggle(updater: Node): boolean {

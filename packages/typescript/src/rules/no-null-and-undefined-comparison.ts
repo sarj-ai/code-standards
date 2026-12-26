@@ -299,9 +299,14 @@ function mentionsHtmlAllCollection(typeNode: Node | null | undefined): boolean {
 }
 
 function typeNameMentionsHtmlAllCollection(name: ESTree.TSTypeName): boolean {
-  if (name.type === "Identifier") return name.name === "HTMLAllCollection";
-  if (name.type === "TSQualifiedName") return name.right.name === "HTMLAllCollection";
-  return false;
+  switch (name.type) {
+    case "Identifier":
+      return name.name === "HTMLAllCollection";
+    case "TSQualifiedName":
+      return name.right.name === "HTMLAllCollection";
+    case "ThisExpression":
+      return false;
+  }
 }
 
 function typeQueryMentionsDocumentAll(exprName: ESTree.TSTypeQuery["exprName"]): boolean {

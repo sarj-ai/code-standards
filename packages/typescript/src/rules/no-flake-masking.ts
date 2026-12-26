@@ -110,11 +110,17 @@ function nextRetryCount(
   source: Readonly<SourceCode>,
   previous: RetryCount | undefined,
 ): RetryCount {
-  if (property.kind === "set") return previous === "get" || previous === "unknown" ? previous : "set";
-  if (property.kind === "get") return "get";
-  const value = resolvedStaticValue(property.value, source);
-  return value === null || (value.value !== null && value.value !== undefined && value.value !== 0 && value.value !== false)
-    ? "enabled" : "disabled";
+  switch (property.kind) {
+    case "set":
+      return previous === "get" || previous === "unknown" ? previous : "set";
+    case "get":
+      return "get";
+    case "init": {
+      const value = resolvedStaticValue(property.value, source);
+      return value === null || (value.value !== null && value.value !== undefined && value.value !== 0 && value.value !== false)
+        ? "enabled" : "disabled";
+    }
+  }
 }
 
 function prototypeEnablesRetry(node: Node, source: Readonly<SourceCode>, depth: number): boolean {

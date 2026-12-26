@@ -351,11 +351,17 @@ function classifyScalarReference(
   const alias = aliasDepth < MAX_ALIAS_DEPTH ? localScalarAlias(node, context.sourceCode) : undefined;
   const scalar = alias === undefined ? undefined : scalarSchema(alias, context, aliasDepth + 1);
   if (scalar !== undefined) {
-    if (scalar.kind === "non-scalar") return scalar;
-    if (scalar.kind === "pending-transform") {
-      return { kind: "pending-transform", node: root, branded: branded || scalar.branded };
+    switch (scalar.kind) {
+      case "non-scalar":
+        return scalar;
+      case "pending-transform":
+        return { kind: "pending-transform", node: root, branded: branded || scalar.branded };
+      case "branded":
+      case "raw":
+        return branded ? { kind: "branded", carrier: scalar.carrier } : scalar;
+      default:
+        return assertNever(scalar);
     }
-    return branded ? { kind: "branded", carrier: scalar.carrier } : scalar;
   }
   if (schemaRole(node.name) === undefined) return undefined;
   const local = stableConstInitializer(context.sourceCode, node);
