@@ -40,6 +40,20 @@ def module_file(path: Path, module: str) -> Path | None:
             return None
 
 
+def is_only_module(path: Path, module: str, found: Path) -> bool:
+    parts = module.split(".")
+    root = next((parent for parent in path.absolute().parents if (parent / ".git").exists()), None)
+    package = found.absolute().parents[len(parts) - (found.name != "__init__.py")] / parts[0]
+    if root is None or (git := shutil.which("git")) is None or package in path.absolute().parents:
+        return True
+    try:
+        patterns = [f":(glob)**/{'/'.join(parts)}{ending}" for ending in (".py", "/__init__.py")]
+        names = _git(git, root, ("ls-files", "-z", "--", *patterns), pathspecs="--no-literal-pathspecs")
+    except OSError, subprocess.SubprocessError:
+        return False
+    return all((root / name).resolve() == found.resolve() for name in names)
+
+
 def files_with_any_word(path: Path, words: Sequence[str]) -> frozenset[Path] | None:
     if not words or not all(map(_WORD.match, words)) or (git := shutil.which("git")) is None:
         return None

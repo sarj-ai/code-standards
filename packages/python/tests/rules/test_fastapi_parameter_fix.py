@@ -326,3 +326,43 @@ def test_never_overrides_a_marker_behind_an_alias(tmp_path: Path, subtests: pyte
             source = source.replace("import Unknown", "import Own")
             with subtests.test(alias, name=name):
                 assert fix_source(tmp_path / "app/api.py", source, rule_ids=[_RULE]) == source
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "more", "written"),
+    [
+        pytest.param("", "", {}, "Annotated[User, Body()]", id="plain"),
+        pytest.param("def authed(c): ...\n\n\n@authed\n", "", {}, "User", id="decorated"),
+        pytest.param("", "\n\nglobals()['User'] = wrap(User)\n", {}, "User", id="rebound"),
+        pytest.param("", "", {"libs/src/shared/auth.py": "User = object\n"}, "User", id="two files of that name"),
+    ],
+)
+def test_leaves_a_model_that_may_be_another_object(
+    tmp_path: Path, before: str, after: str, more: dict[str, str], written: str
+) -> None:
+    model = f"from pydantic import BaseModel\n\n\n{before}class User(BaseModel):\n    name: str\n{after}"
+    head = "from fastapi import APIRouter, Body\nfrom typing import Annotated\n\nfrom shared.auth import User\n\n"
+    api = (
+        head + "router = APIRouter()\n\n\n@router.post('/users', status_code=200)\nasync def handle(user: User): ...\n"
+    )
+    for name, text in {"app/shared/auth.py": model, "app/api.py": api, **more}.items():
+        (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
+    assert fix_source(tmp_path / "app/api.py", api, rule_ids=[_RULE]) == api.replace("user: User", f"user: {written}")
+
+
+def test_every_route_must_take_a_body(subtests: pytest.Subtests) -> None:
+    model = "class Row(BaseModel):\n    name: str\n\n\n"
+    for case, routes, name, fixable in (
+        ("two posts", ('post("/a"', 'put("/b"'), "row", True),
+        ("get and post", ('post("/a"', 'get("/b"'), "row", False),
+        ("named in one path", ('post("/a"', 'post("/b/{row}"'), "row", False),
+    ):
+        head = _IMPORTS.replace("from fastapi", "from pydantic import BaseModel\nfrom fastapi", 1) + "\n\n" + model
+        source = head + "".join(f"@router.{route}, status_code=200)\n" for route in routes)
+        source += f"async def handle({name}: Row): ...\n"
+        with subtests.test(case):
+            expected = source.replace("row: Row", "row: Annotated[Row, Body()]") if fixable else source
+            assert _fixed(source) == expected

@@ -8,6 +8,8 @@ from sarj_python_lint.rules._inline_proofs import replaces_attribute
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._declared_types import ClassSite, KnownType
 
@@ -78,9 +80,21 @@ class PlainRecords:
         call = value.value if isinstance(value, ast.Await) else value
         if isinstance(call, ast.Call) and isinstance(call.func, ast.Attribute) and not self.has_fixed_method(call.func):
             return False
+        self._types.start_reading()
         known = self._types.of(value)
         self._visited.clear()
         return known is not None and self._covers(known)
+
+    def stays_the_same(self, value: ast.expr, before: Sequence[ast.expr]) -> bool:
+        lookups = [node for node in before if isinstance(node, ast.Attribute)]
+        self._types.start_reading()
+        for node in (*walk(value), *(node.value for node in lookups)):
+            if isinstance(node, ast.Call | ast.Await | ast.Name):
+                self._types.of(node)
+        files = self._types.files_read
+        return not any(
+            word in context.source for word in ("__getattribute__", "ctypes", "weakref") for context in files
+        ) and not any(replaces_attribute(node.attr, context) for node in lookups for context in files[1:])
 
     def may_be_reassigned(self, node: ast.Attribute) -> bool:
         return self._types.may_be_reassigned(node)
@@ -118,7 +132,7 @@ class PlainRecords:
         if known.head not in self._visited:
             self._visited[known.head] = True
             self._visited[known.head] = self._record(site) and not any(
-                _may_be_replaced(site.node, context) for context in (site.context, self._context)
+                _may_be_replaced(site.node, context) for context in self._types.files_read
             )
         return self._visited[known.head]
 
@@ -149,6 +163,11 @@ class PlainRecords:
 
     def _keeps_data(self, item: ast.stmt, site: ClassSite) -> bool:
         match item:
+            case (
+                ast.Assign(targets=[ast.Name(id="model_config")], value=ast.expr() as config)
+                | ast.AnnAssign(target=ast.Name(id="model_config"), value=ast.expr() as config)
+            ):
+                return self._forbids_extras(config, site)
             case ast.AnnAssign(annotation=ast.Subscript(value=ast.Name(id="ClassVar"))) | ast.Pass():
                 return True
             case ast.AnnAssign(annotation=annotation):
@@ -156,13 +175,26 @@ class PlainRecords:
                 return known is not None and self._covers(known)
             case ast.Expr(value=ast.Constant()):
                 return True
-            case ast.Assign(targets=[ast.Name(id="model_config")], value=config):
-                return not any(isinstance(node, ast.Constant) and node.value == "allow" for node in walk(config))
             case ast.FunctionDef(name=name, decorator_list=decorators):
                 return (
                     name not in _HOOKS
                     and all(self._origin_or_name(decorator, site) in _METHOD_DECORATORS for decorator in decorators)
                     and not any(map(_may_store, walk(item)))
+                )
+            case _:
+                return False
+
+    def _forbids_extras(self, config: ast.expr, site: ClassSite) -> bool:
+        context = site.context
+        if isinstance(config, ast.Name):
+            if (alias := self._types.alias_value(config, context)) is None:
+                return False
+            config, context = alias.value, alias.context
+        match config:
+            case ast.Call(func=callee, args=[], keywords=keywords):
+                extras = [item.value for item in keywords if item.arg in {None, "extra"}]
+                return self._types.origin(callee, context) == "pydantic.ConfigDict" and all(
+                    isinstance(item, ast.Constant) and item.value in {"forbid", "ignore"} for item in extras
                 )
             case _:
                 return False
@@ -173,9 +205,19 @@ class PlainRecords:
 
 
 def _may_be_replaced(record: ast.ClassDef, context: PythonFileContext) -> bool:
-    return "__del__" in context.source or any(
-        node is not record and record.name in {node.name, *map(terminal_name, node.bases)}
-        for node in context.nodes(ast.ClassDef)
+    return (
+        "__del__" in context.source
+        or any(
+            node is not record and record.name in {node.name, *map(terminal_name, node.bases)}
+            for node in context.nodes(ast.ClassDef)
+        )
+        or any(
+            isinstance(node.ctx, ast.Store)
+            and isinstance(node.value, ast.Name)
+            and node.value.id not in {"cls", "self"}
+            for node in context.nodes(ast.Attribute)
+        )
+        or any(terminal_name(call.func) in {"__setattr__", "setattr"} for call in context.nodes(ast.Call))
     )
 
 

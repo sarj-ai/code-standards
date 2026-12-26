@@ -29,6 +29,7 @@ _SCALARS: Final = frozenset({"str", "int", "float", "bool", "bytes"})
 _BUILTINS: Final = frozenset(dir(builtins))
 _ANNOTATED: Final = frozenset({"typing.Annotated", "typing_extensions.Annotated"})
 _BODY_METHODS: Final = frozenset({"delete", "patch", "post", "put"})
+_FINAL: Final = frozenset({"typing.final", "typing_extensions.final"})
 _VALIDATORS: Final = frozenset({"pydantic.AfterValidator", "pydantic.BeforeValidator"})
 _MAX_MODEL_BASES: Final = 6
 _CONTAINERS: Final = frozenset({"list", "dict", "set", "tuple"})
@@ -150,8 +151,8 @@ class ParameterFixes:
         return "Body" if is_body else None
 
     def _is_checked_scalar(self, annotation: ast.expr) -> bool:
-        types = DeclaredTypes(self._context)
-        if not isinstance(annotation, ast.Name) or (alias := types.alias_value(annotation)) is None:
+        types = DeclaredTypes(self._context, refuses_rebinding=True)
+        if not isinstance(annotation, ast.Name) or (alias := types.alias_value(annotation, self._context)) is None:
             return False
         match alias:
             case Alias(
@@ -168,13 +169,15 @@ class ParameterFixes:
         )
 
     def _is_model(self, annotation: ast.expr) -> bool:
-        types = DeclaredTypes(self._context)
+        types = DeclaredTypes(self._context, refuses_rebinding=True)
         base = annotation
         context = self._context
         for _ in range(_MAX_MODEL_BASES):
             if (site := types.bare_class(base, context)) is None:
                 return base is not annotation and types.origin(base, context) == "pydantic.BaseModel"
-            if len(site.node.bases) != 1:
+            if len(site.node.bases) != 1 or any(
+                types.origin(item, site.context) not in _FINAL for item in site.node.decorator_list
+            ):
                 return False
             base, context = site.node.bases[0], site.context
         return False

@@ -7,7 +7,7 @@ import re
 from typing import TYPE_CHECKING, Final, NamedTuple, final
 
 from sarj_python_lint._file_context import PythonFileContext
-from sarj_python_lint._repository_words import module_file
+from sarj_python_lint._repository_words import is_only_module, module_file
 from sarj_python_lint.rules._ast_names import unqualified_name
 from sarj_python_lint.rules._inline_proofs import replaces_attribute
 from sarj_python_lint.rules._namespace_access import names_can_be_rebound
@@ -117,6 +117,7 @@ _PLAIN_BASES: Final = frozenset(
 )
 _FINAL: Final = frozenset({"typing.final", "typing_extensions.final"})
 _TRUTHFUL: Final = _FINAL | {"abc.abstractmethod", "typing.override", "typing_extensions.override"}
+_PLAIN_LOOKUPS: Final = frozenset({"abstractmethod", "classmethod", "final", "override", "staticmethod"})
 _PATHS: Final = frozenset({"pathlib.Path", "pathlib.PurePath", "pathlib.PurePosixPath"})
 _PATH_TO_PATH: Final = frozenset(
     {"absolute", "expanduser", "joinpath", "relative_to", "resolve", "with_name", "with_stem", "with_suffix"}
@@ -199,19 +200,30 @@ def _union(members: Iterable[KnownType]) -> KnownType:
 
 @final
 class DeclaredTypes:
-    def __init__(self, context: PythonFileContext) -> None:
+    def __init__(self, context: PythonFileContext, *, refuses_rebinding: bool = False) -> None:
         self._context = context
+        self._refuses_rebinding = refuses_rebinding
         self._classes: dict[str, ClassSite] = {}
         self._new_types: dict[str, KnownType] = {}
         self._active: set[ast.AST] = set()
         self._files: dict[str, Path | None] = {}
         self._modules: dict[Path, PythonFileContext] = {}
+        self._certain: dict[tuple[Path, str, Path], bool] = {}
+        self._read: set[Path] = set()
 
     def of(self, node: ast.expr) -> KnownType | None:
         context = self._context
-        if context.dynamic_namespace and names_can_be_rebound(context.nodes(ast.AST), context.imports, context.parents):
+        if _rebinds_names(context):
             return None
         return self._value(node, context)
+
+    def start_reading(self) -> None:
+        self._read.clear()
+
+    @property
+    def files_read(self) -> tuple[PythonFileContext, ...]:
+        others = (self._modules[path] for path in sorted(self._read) if path != self._context.path.absolute())
+        return self._context, *others
 
     def class_of(self, known: KnownType) -> ClassSite | None:
         return self._classes.get(known.head)
@@ -222,14 +234,14 @@ class DeclaredTypes:
     def base_of(self, known: KnownType) -> KnownType | None:
         return self._new_types.get(known.head)
 
-    def alias_value(self, node: ast.Name) -> Alias | None:
-        match self._settled_name(node.id, node, self._context):
+    def alias_value(self, node: ast.Name, context: PythonFileContext) -> Alias | None:
+        match self._settled_name(node.id, node, context):
             case _Name(context=owner, nodes=[ast.Name() as target]):
                 pass
             case _:
                 return None
         match owner.parents.get(target):
-            case ast.Assign(targets=[_], value=value):
+            case ast.Assign(targets=[_], value=value) | ast.AnnAssign(value=ast.expr() as value):
                 return Alias(owner, value)
             case _:
                 return None
@@ -277,16 +289,23 @@ class DeclaredTypes:
 
     def _class_member_may_change(self, site: ClassSite, name: str) -> bool:
         for _ in range(_MAX_HOPS):
-            if not _is_settled_member(site.node, name, site.context, absent=True):
+            if (
+                not _is_settled_member(site.node, name, site.context, absent=True)
+                or any(not isinstance(base, ast.Name) for base in site.node.bases)
+                or site.node.keywords
+            ):
                 return True
-            above = [self._class_named(base, site.context) for base in site.node.bases if isinstance(base, ast.Name)]
-            known = [base for base in above if base is not None]
+            known = self._known_bases(site)
             if not known or name in site.context.binding_inventory.bindings.get(site.node, {}):
                 return False
             if len(known) > 1:
                 return True
             site = known[0]
         return True
+
+    def _known_bases(self, site: ClassSite) -> Sequence[ClassSite]:
+        above = (self._class_named(base, site.context) for base in site.node.bases if isinstance(base, ast.Name))
+        return [base for base in above if base is not None]
 
     def _module_file(self, module: str) -> PythonFileContext | None:
         context = self._context
@@ -807,7 +826,9 @@ class DeclaredTypes:
                     return found
             if (following := self._imported(alias, owner)) is None:
                 return found
-            found = self._found(alias.name, following.tree, following) if following.tree is not None else None
+            if following.tree is None or (self._refuses_rebinding and _rebinds_names(following)):
+                return None
+            found = self._found(alias.name, following.tree, following)
         return None
 
     def _imported(self, alias: ast.alias, context: PythonFileContext) -> PythonFileContext | None:
@@ -820,8 +841,16 @@ class DeclaredTypes:
         )
         if path is None and session.project is None and session.source_inputs is None and not statement.level:
             path = self._elsewhere(statement.module or "", context.path)
+        elif path is not None and not statement.level and not self._is_certain(context.path, statement.module, path):
+            return None
         module = None if path is None else session.local_source.read_module(path)
         return None if module is None else self._module(module.path, module.source)
+
+    def _is_certain(self, path: Path, module: str | None, found: Path) -> bool:
+        key = (path.parent, module or "", found)
+        if key not in self._certain:
+            self._certain[key] = is_only_module(path, module or "", found)
+        return self._certain[key]
 
     def _elsewhere(self, module: str, path: Path) -> Path | None:
         if module not in self._files:
@@ -831,6 +860,7 @@ class DeclaredTypes:
     def _module(self, path: Path, source: str) -> PythonFileContext:
         if path not in self._modules:
             self._modules[path] = PythonFileContext(path, source, self._context.session)
+        self._read.add(path)
         return self._modules[path]
 
     def _found(self, name: str, at: ast.AST, context: PythonFileContext) -> _Name | None:
@@ -888,10 +918,16 @@ def _is_settled_member(scope: ast.AST, name: str, context: PythonFileContext, *,
     match inventory.bindings.get(scope, {}).get(name, ()):
         case []:
             return absent
-        case [ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() | ast.alias()]:
+        case [ast.FunctionDef(decorator_list=items) | ast.AsyncFunctionDef(decorator_list=items)]:
+            return isinstance(scope, ast.Module) or all(unqualified_name(item) in _PLAIN_LOOKUPS for item in items)
+        case [ast.ClassDef() | ast.alias()]:
             return True
         case _:
             return False
+
+
+def _rebinds_names(context: PythonFileContext) -> bool:
+    return context.dynamic_namespace and names_can_be_rebound(context.nodes(ast.AST), context.imports, context.parents)
 
 
 def _literals(parts: Sequence[ast.expr]) -> KnownType | None:

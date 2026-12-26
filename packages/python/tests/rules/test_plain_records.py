@@ -216,3 +216,99 @@ def test_keeps_a_lookup_that_another_file_may_reassign(tmp_path: Path, subtests:
         _checkout(tmp_path, {"acme/state.py": state + more, "acme/run.py": source})
         with subtests.test(callee, more=more):
             assert fix_source(tmp_path / "acme/run.py", source, rule_ids=[_RULE]) == (fixed if fixable else source)
+
+
+def _is_record_inlined(root: Path, record: str, more: str, caller: str) -> bool:
+    head = "import enum\nimport typing\nfrom dataclasses import dataclass\nfrom typing import ClassVar, NewType\n\n"
+    head += "from pydantic import BaseModel, ConfigDict\n\n"
+    rows = f"{head}\n{record}\n\n\ndef make() -> R:\n    return R()\n{more}"
+    source = f"from acme.rows import R, make, use\n{caller}\n\ndef run(other):\n    value = make()\n    return use(value, other)\n"
+    _checkout(root, {"acme/rows.py": rows, "acme/run.py": source})
+    fixed = source.replace("    value = make()\n", "").replace("use(value", "use(make()")
+    result = fix_source(root / "acme/run.py", source, rule_ids=[_RULE])
+    assert result in {source, fixed}
+    return result == fixed
+
+
+def test_reads_every_part_of_a_record(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    plain = "class R(BaseModel):\n    a: int"
+    config = "class R(BaseModel):\n    model_config{0} = {1}\n    a: int"
+    shared = "SHARED = ConfigDict(extra='{0}')\n\n\n" + config.format("", "SHARED")
+    for case, record, more, caller, fixable in (
+        ("plain", plain, "", "", True),
+        ("closed", config.format("", "ConfigDict(extra='forbid')"), "", "", True),
+        ("closed by a constant", shared.format("forbid"), "", "", True),
+        ("open", config.format("", "ConfigDict(extra='allow')"), "", "", False),
+        ("open and declared", config.format(": ClassVar[ConfigDict]", "ConfigDict(extra='allow')"), "", "", False),
+        ("open by a constant", shared.format("allow"), "", "", False),
+        ("class keyword", "class R(BaseModel, extra='allow'):\n    a: int", "", "", False),
+        ("decorator", "def wrap(c): ...\n\n\n@wrap\nclass R(BaseModel):\n    a: int", "", "", False),
+        ("two bases", "class B:\n    pass\n\n\nclass R(BaseModel, B):\n    a: int", "", "", False),
+        ("parent", "class B(BaseModel):\n    c: Handle\n\n\nclass R(B):\n    a: int", "", "", False),
+        ("enum", "class R(enum.Enum):\n    A = 1", "", "", True),
+        ("enum with a hook", "class R(enum.Enum):\n    A = 1\n\n    def __del__(self): ...", "", "", False),
+        ("new type", "R = NewType('R', Handle)", "", "", False),
+        (
+            "hidden write",
+            f"{plain}\n\n    def b(self):\n        object.__setattr__(self, 'c', open('x'))",
+            "",
+            "",
+            False,
+        ),
+        ("write in the maker", plain, "\n\ndef more(row):\n    row.file = open('x')\n", "", False),
+        ("weak reference", plain, "\n\nimport weakref\n", "", False),
+        ("extended by the caller", plain, "", "\n\nclass S(R):\n    file: Handle\n", False),
+    ):
+        with subtests.test(case):
+            assert _is_record_inlined(tmp_path, record, more, caller) is fixable
+
+
+def test_keeps_a_record_that_the_file_of_the_maker_extends(tmp_path: Path) -> None:
+    source = "from acme.make import make, use\n\n\ndef run(other):\n    value = make()\n    return use(value, other)\n"
+    make = "from acme.row import Row\n\n{0}\n\ndef make() -> Row: ...\n"
+    row = "from pydantic import BaseModel\n\n\nclass Row(BaseModel):\n    a: int\n"
+    for extended, fixable in (("", True), ("\nclass Open(Row):\n    file: Handle\n", False)):
+        _checkout(tmp_path, {"acme/row.py": row, "acme/make.py": make.format(extended), "acme/run.py": source})
+        assert (fix_source(tmp_path / "acme/run.py", source, rule_ids=[_RULE]) != source) is fixable
+
+
+def test_keeps_a_lookup_that_the_called_file_or_a_base_changes(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    load = "def load() -> str:\n    {0}\n    return 'x'\n"
+    base = "class Base:\n    {0}\n\n\nclass Other:\n    pass\n"
+    hook = "def hook(self, value): ..."
+    static = f"@staticmethod\n    {hook}"
+    for case, member, bases, body, write, callee, fixable in (
+        ("own method", "pass", "", hook, "pass", "client.hook", True),
+        ("method set by the call", "pass", "", hook, "client.hook = print", "client.hook", False),
+        ("method set by name", "pass", "", hook, "setattr(client, 'hook', print)", "client.hook", False),
+        (
+            "intercepted",
+            "pass",
+            "",
+            f"{hook}\n\n    def __getattribute__(self, name): ...",
+            "pass",
+            "client.hook",
+            False,
+        ),
+        ("static method", "pass", "", static, "pass", "Client.hook", True),
+        ("inherited", static, "(Base)", "pass", "pass", "Client.hook", True),
+        ("inherited value", "hook = None", "(Base)", "pass", "pass", "Client.hook", False),
+        ("two bases", static, "(Base, Other)", "pass", "pass", "Client.hook", False),
+        ("base behind a module", static, "(base.Base)", "pass", "pass", "Client.hook", False),
+        ("computed", "pass", "", f"@classproperty\n    {hook}", "pass", "Client.hook", False),
+        ("metaclass", "pass", "(metaclass=Meta)", static, "pass", "Client.hook", False),
+    ):
+        source = "from acme.client import Client\nfrom acme.load import load\n\n\n"
+        source += f"def run(client: Client):\n    value = load()\n    return {callee}(value)\n"
+        client = f"import acme.base as base\nfrom acme.base import Base, Other\n\n\nclass Client{bases}:\n    {body}\n"
+        _checkout(
+            tmp_path,
+            {
+                "acme/base.py": base.format(member),
+                "acme/client.py": client,
+                "acme/load.py": load.format(write),
+                "acme/run.py": source,
+            },
+        )
+        with subtests.test(case):
+            assert (fix_source(tmp_path / "acme/run.py", source, rule_ids=[_RULE]) != source) is fixable

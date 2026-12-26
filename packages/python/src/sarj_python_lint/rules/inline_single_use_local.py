@@ -483,7 +483,7 @@ def _prefix_unaffected(context: PythonFileContext, finding: _Finding, records: P
     return (
         all(_keeps_meaning(node, context, finding, records) for node in before)
         and _plain_data(context, records, finding.assignment.value)
-        and not any(module in context.source for module in ("ctypes", "weakref"))
+        and records.stays_the_same(finding.assignment.value, before)
     )
 
 
