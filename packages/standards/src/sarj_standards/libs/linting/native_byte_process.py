@@ -25,6 +25,8 @@ type JsonValue = bool | int | float | str | list[JsonValue] | dict[str, JsonValu
 type JsonObject = dict[str, JsonValue]
 
 
+__run_by__ = "packages/standards/src/sarj_standards/libs/linting/native_byte_bridge.py"
+
 _PACKAGES: Final[Mapping[str, tuple[str, str]]] = {
     "oxfmt": ("oxfmt", "oxfmt"),
 }
