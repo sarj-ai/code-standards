@@ -21581,7 +21581,7 @@
       "optionsSchemaSource": null
     },
     "python:fastapi-class-router-contract": {
-      "sourceSha256": "0216429238445a6d2d22187cfa8be9911344ac1ce2777219c7b624e8b1716b89",
+      "sourceSha256": "30942cfff6434145dc109eb1db649b00696e7b0d3c863084efd9157798ed9423",
       "examples": [
         {
           "expectedCount": 0,

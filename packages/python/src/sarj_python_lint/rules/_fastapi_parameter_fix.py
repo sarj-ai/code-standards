@@ -93,6 +93,9 @@ class ParameterFixes:
             ),
         )
 
+    def is_runtime_name(self, node: ast.expr) -> bool:
+        return isinstance(node, ast.Name) and not self._inventory.wildcard and self._runtime_type(node)
+
     @property
     def _inventory(self) -> BindingInventory:
         return self._context.binding_inventory
