@@ -1,24 +1,50 @@
 /** @fileoverview require-branded-id-schema — preserve identifier roles at Zod parse boundaries. */
 
+import type { IntersectionType, Type } from "tsrs/sync";
+
 import { defineRule, type Context, type ESTree, type Identifier, type Node, type ObjectPropertyNode, type SourceCode } from "../types.js";
 import { parentOf, unwrapExpression } from "../utils/ast.js";
+import { type NativeTypes, nativeTypes, type TsNode } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { importSpecifierName } from "../utils/import-specifier-name.js";
 import { isGeneratedFile } from "../utils/paths.js";
-import { stableConstInitializer } from "../utils/stable-value-binding.js";
-import { getPropertyName } from "../utils/static-string.js";
+import { stableConstInitializer, stableValueBinding } from "../utils/stable-value-binding.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { type TsrsRequest, tsrsServices } from "../utils/tsrs-services.js";
 import { identifierRole } from "./_nominal-id-roles.js";
-import { zodExtensionShape, zodFactory, zodObjectShape, zodSchemaChain } from "./_zod-schema.js";
+import { type RelativeModule, relativeModule, relativeModulePath } from "./_relative-module.js";
+import { zodExtensionShape, zodFactory, zodObjectFields, zodObjectShape } from "./_zod-schema.js";
+import {
+  cachedUnionMembers,
+  ensureUnions,
+  ensureZodContracts,
+  getTypesAtLocations,
+  zodTypeCache,
+} from "./_zod-tsrs-cache.js";
 
 const NAME = "require-branded-id-schema";
 const DESCRIPTION = "Brand Zod identifier schemas so validated identifiers retain their domain.";
 const SCHEMA_SUFFIX = "Schema";
-const NULLISH_WRAPPERS: ReadonlySet<string> = new Set(["nullable", "nullish", "optional"]);
+const PLURAL_ID_NAME = /(?:Ids|_ids)$/u;
+const MAX_ALIAS_DEPTH = 8;
 const NUMBER_FACTORIES: ReadonlySet<string> = new Set([
   "number", "coerce.number", "int", "int32", "uint32", "int64", "uint64",
 ]);
 const STRING_FACTORIES: ReadonlySet<string> = new Set([
   "string", "coerce.string", "uuid", "guid", "uuidv4", "uuidv6", "uuidv7",
   "nanoid", "cuid", "cuid2", "ulid", "xid", "ksuid",
+]);
+const NON_SCALAR_FACTORIES: ReadonlySet<string> = new Set([
+  "object", "strictObject", "looseObject",
+  "bigint", "coerce.bigint",
+  "boolean", "coerce.boolean", "stringbool",
+  "date", "coerce.date", "instanceof",
+  "array", "tuple", "record", "looseRecord", "partialRecord", "map", "set",
+  "enum", "nativeEnum", "literal", "templateLiteral", "discriminatedUnion",
+  "file", "symbol", "null", "undefined", "void", "never", "nan",
+]);
+const RAW_ZOD_WRAPPER_TYPES: ReadonlySet<string> = new Set([
+  "ZodOptional", "ZodNullable", "ZodDefault", "ZodReadonly", "ZodCatch", "ZodNonOptional", "ZodPrefault",
 ]);
 const WRAPPER_FACTORIES: ReadonlySet<string> = new Set([
   "_default", "catch", "default", "nonoptional", "nullable", "nullish", "optional", "prefault", "readonly",
@@ -30,11 +56,24 @@ const SCALAR_METHODS: ReadonlySet<string> = new Set([
   "int", "gt", "gte", "lt", "lte", "positive", "nonnegative", "negative",
   "nonpositive", "multipleOf", "step", "finite", "safe",
   "optional", "nonoptional", "nullable", "nullish", "default", "prefault", "catch", "readonly",
-  "refine", "superRefine", "check", "describe", "meta",
+  "refine", "superRefine", "check", "describe", "meta", "overwrite",
+]);
+const STRING_TRANSFORM_METHODS: ReadonlySet<string> = new Set([
+  "trim", "trimStart", "trimEnd", "toLowerCase", "toUpperCase",
+  "toLocaleLowerCase", "toLocaleUpperCase", "normalize",
+]);
+const RAW_ZOD_SCALAR_TYPES: ReadonlySet<string> = new Set([
+  "ZodString", "ZodUUID", "ZodGUID", "ZodNumber", "ZodInt",
 ]);
 
 type Carrier = "string" | "number";
-type ScalarSchema = Carrier | "branded";
+type BrandedCarrier = Carrier | "unknown" | "non-scalar";
+
+type SchemaClassification =
+  | { readonly kind: "raw"; readonly carrier: Carrier }
+  | { readonly kind: "branded"; readonly carrier: BrandedCarrier }
+  | { readonly kind: "non-scalar" }
+  | { readonly kind: "pending-transform"; readonly node: Node; readonly branded: boolean };
 
 interface RawField {
   readonly carrier: Carrier;
@@ -42,61 +81,585 @@ interface RawField {
   readonly role: string;
 }
 
-function schemaRole(name: string): string | undefined {
-  return name.endsWith(SCHEMA_SUFFIX) ? identifierRole(name.slice(0, -SCHEMA_SUFFIX.length)) : undefined;
+interface BrandedField {
+  readonly carrier: BrandedCarrier;
+  readonly node: Node;
+  readonly role: string;
 }
 
-function scalarSchema(input: Node, source: SourceCode, followAlias = true): ScalarSchema | undefined {
+type ShapeField =
+  | { readonly kind: "raw"; readonly field: RawField }
+  | { readonly kind: "branded"; readonly field: BrandedField }
+  | { readonly kind: "pending-transform"; readonly key: Node; readonly node: Node; readonly role: string; readonly branded: boolean };
+
+interface PendingDeclarator {
+  readonly id: Identifier;
+  readonly init: Node;
+}
+
+function schemaRole(name: string): string | undefined {
+  if (!name.endsWith(SCHEMA_SUFFIX)) return undefined;
+  const stem = name.slice(0, -SCHEMA_SUFFIX.length);
+  return PLURAL_ID_NAME.test(stem) ? undefined : identifierRole(stem);
+}
+
+function scalarSchema(input: Node, context: Context, aliasDepth = 0): SchemaClassification | undefined {
+  const source = context.sourceCode;
   let node = unwrapExpression(input);
   let branded = false;
   while (node.type === "CallExpression" && !node.optional) {
     const callee = unwrapExpression(node.callee);
     const factory = zodFactory(callee, source);
     if (factory !== null) {
-      const scalar = classifyScalarFactory(factory, branded);
+      const scalar = classifyScalarFactory(node, factory, branded);
       if (scalar !== undefined) return scalar;
       const unwrapped = unwrapWrapperArgument(node, factory);
       if (unwrapped === undefined) return undefined;
       node = unwrapped;
       continue;
     }
-    if (callee.type !== "MemberExpression" || callee.optional) return undefined;
-    const method = getPropertyName(callee);
-    if (method === "brand") branded = true;
-    else if (method === null || !SCALAR_METHODS.has(method)) return undefined;
-    node = unwrapExpression(callee.object);
+    const step = stepScalarMethodCall(node, callee, input, context, branded, aliasDepth);
+    if (step.kind === "done") return step.classification;
+    branded = step.branded;
+    node = step.receiver;
   }
   return node.type === "Identifier"
-    ? classifyScalarReference(node, source, { branded, followAlias })
+    ? classifyScalarReference(node, context, { branded, aliasDepth, root: input })
+    : undefined;
+}
+
+function stepScalarMethodCall(
+  call: ESTree.CallExpression,
+  callee: Node,
+  root: Node,
+  context: Context,
+  branded: boolean,
+  aliasDepth: number,
+): { readonly kind: "done"; readonly classification: SchemaClassification | undefined } | { readonly kind: "continue"; readonly receiver: Node; readonly branded: boolean } {
+  if (callee.type !== "MemberExpression" || callee.optional) return { kind: "done", classification: undefined };
+  const method = getPropertyName(callee);
+  switch (method) {
+    case "brand":
+      return { kind: "continue", receiver: unwrapExpression(callee.object), branded: true };
+    case "array":
+      return { kind: "done", classification: { kind: "non-scalar" } };
+    case "pipe":
+      return { kind: "done", classification: classifyPipe(call, root, context, branded, aliasDepth) };
+    case "transform":
+      return { kind: "done", classification: classifyTransform(call, callee.object, root, context, branded, aliasDepth) };
+    default:
+      if (method === null || !SCALAR_METHODS.has(method)) return { kind: "done", classification: undefined };
+      return { kind: "continue", receiver: unwrapExpression(callee.object), branded };
+  }
+}
+
+function classifyPipe(
+  call: ESTree.CallExpression,
+  root: Node,
+  context: Context,
+  branded: boolean,
+  aliasDepth: number,
+): SchemaClassification | undefined {
+  const [target] = call.arguments;
+  if (target === undefined || target.type === "SpreadElement") return undefined;
+  const piped = scalarSchema(target, context, aliasDepth);
+  if (piped === undefined || piped.kind === "branded") return undefined;
+  if (piped.kind === "non-scalar") return piped;
+  if (piped.kind === "pending-transform") {
+    return { kind: "pending-transform", node: root, branded: branded || piped.branded };
+  }
+  return branded ? { kind: "branded", carrier: piped.carrier } : piped;
+}
+
+function classifyTransform(
+  call: ESTree.CallExpression,
+  receiver: Node,
+  root: Node,
+  context: Context,
+  branded: boolean,
+  aliasDepth: number,
+): SchemaClassification | undefined {
+  const base = scalarSchema(receiver, context, aliasDepth);
+  if (base === undefined) return undefined;
+  if (
+    base.kind !== "pending-transform" &&
+    base.kind !== "non-scalar" &&
+    base.carrier === "string" &&
+    isStringMethodTransform(call)
+  ) {
+    return branded ? { kind: "branded", carrier: "string" } : { kind: "raw", carrier: "string" };
+  }
+  const projected = projectedObjectFieldCarrier(call, receiver, context, aliasDepth);
+  if (projected !== undefined) {
+    return branded ? { kind: "branded", carrier: projected } : { kind: "raw", carrier: projected };
+  }
+  if (isNonScalarTransform(call)) return { kind: "non-scalar" };
+  return { kind: "pending-transform", node: root, branded };
+}
+
+function projectedObjectFieldCarrier(
+  call: ESTree.CallExpression,
+  receiver: Node,
+  context: Context,
+  aliasDepth: number,
+): Carrier | undefined {
+  const unwrapped = unwrapExpression(receiver);
+  if (unwrapped.type !== "CallExpression") return undefined;
+  const shape = zodObjectShape(unwrapped, context.sourceCode);
+  if (shape === null) return undefined;
+  const [callback] = call.arguments;
+  if (
+    callback === undefined ||
+    (callback.type !== "ArrowFunctionExpression" && callback.type !== "FunctionExpression") ||
+    callback.async ||
+    callback.generator ||
+    callback.body === null
+  ) {
+    return undefined;
+  }
+  const [param] = callback.params;
+  if (param?.type !== "Identifier") return undefined;
+  const expr = transformReturnExpression(callback.body);
+  if (
+    expr?.type !== "MemberExpression" ||
+    expr.optional ||
+    expr.object.type !== "Identifier" ||
+    expr.object.name !== param.name
+  ) {
+    return undefined;
+  }
+  const propName = getPropertyName(expr);
+  if (propName === null) return undefined;
+  for (const { name, property } of zodObjectFields(shape)) {
+    if (name === propName) {
+      const field = scalarSchema(property.value, context, aliasDepth);
+      return field?.kind === "raw" ? field.carrier : undefined;
+    }
+  }
+  return undefined;
+}
+
+function isNonScalarTransform(call: ESTree.CallExpression): boolean {
+  const [callback] = call.arguments;
+  if (
+    callback === undefined ||
+    (callback.type !== "ArrowFunctionExpression" && callback.type !== "FunctionExpression") ||
+    callback.async ||
+    callback.generator ||
+    callback.body === null
+  ) {
+    return false;
+  }
+  if (callback.body.type !== "BlockStatement") {
+    return isNonScalarExpression(callback.body);
+  }
+  const returns = collectReturnExpressions(callback.body.body);
+  return returns.length > 0 && returns.every((expr) => expr !== null && isNonScalarExpression(expr));
+}
+
+function isNonScalarExpression(expr: Node): boolean {
+  if (expr.type === "ObjectExpression" || expr.type === "ArrayExpression" || expr.type === "NewExpression") {
+    return true;
+  }
+  return expr.type === "Literal" && typeof expr.value !== "string" && typeof expr.value !== "number";
+}
+
+function collectReturnExpressions(statements: readonly Node[]): readonly (Node | null)[] {
+  const results: (Node | null)[] = [];
+  const stack: Node[] = [...statements];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === undefined) continue;
+    if (current.type === "ReturnStatement") {
+      results.push(current.argument);
+      continue;
+    }
+    pushNestedStatements(current, stack);
+  }
+  return results;
+}
+
+function pushNestedStatements(node: Node, stack: Node[]): void {
+  switch (node.type) {
+    case "BlockStatement":
+      stack.push(...node.body);
+      break;
+    case "IfStatement":
+      stack.push(node.consequent);
+      if (node.alternate !== null) stack.push(node.alternate);
+      break;
+    case "TryStatement":
+      stack.push(node.block);
+      if (node.handler !== null) stack.push(node.handler.body);
+      if (node.finalizer !== null) stack.push(node.finalizer);
+      break;
+    case "SwitchStatement":
+      for (const switchCase of node.cases) stack.push(...switchCase.consequent);
+      break;
+    case "ForStatement":
+    case "ForInStatement":
+    case "ForOfStatement":
+    case "WhileStatement":
+    case "DoWhileStatement":
+    case "LabeledStatement":
+      stack.push(node.body);
+      break;
+    default:
+      break;
+  }
+}
+
+function isStringMethodTransform(call: ESTree.CallExpression): boolean {
+  const [callback] = call.arguments;
+  if (
+    callback === undefined ||
+    (callback.type !== "ArrowFunctionExpression" && callback.type !== "FunctionExpression") ||
+    callback.async ||
+    callback.generator ||
+    callback.body === null
+  ) {
+    return false;
+  }
+  const [param] = callback.params;
+  if (param?.type !== "Identifier") return false;
+  let expr = transformReturnExpression(callback.body);
+  if (expr === undefined) return false;
+  let calls = 0;
+  while (expr.type === "CallExpression" && !expr.optional) {
+    if (expr.callee.type !== "MemberExpression" || expr.callee.optional) return false;
+    const method = getPropertyName(expr.callee);
+    if (method === null || !STRING_TRANSFORM_METHODS.has(method)) return false;
+    calls += 1;
+    expr = expr.callee.object;
+  }
+  return calls > 0 && expr.type === "Identifier" && expr.name === param.name;
+}
+
+function transformReturnExpression(body: ESTree.BlockStatement | ESTree.Expression): Node | undefined {
+  if (body.type !== "BlockStatement") return body;
+  const [statement, extra] = body.body;
+  return extra === undefined && statement?.type === "ReturnStatement" && statement.argument !== null
+    ? statement.argument
     : undefined;
 }
 
 function classifyScalarReference(
   node: Identifier,
-  source: SourceCode,
-  { branded, followAlias }: { readonly branded: boolean; readonly followAlias: boolean },
-): ScalarSchema | undefined {
-  const alias = followAlias ? inferredNullishSchema(node, source) : undefined;
-  const scalar = alias === undefined ? undefined : scalarSchema(alias, source, false);
-  if (scalar !== undefined) return branded ? "branded" : scalar;
-  return schemaRole(node.name) !== undefined ? "branded" : undefined;
+  context: Context,
+  { branded, aliasDepth, root }: { readonly branded: boolean; readonly aliasDepth: number; readonly root: Node },
+): SchemaClassification | undefined {
+  const alias = aliasDepth < MAX_ALIAS_DEPTH ? localScalarAlias(node, context.sourceCode) : undefined;
+  const scalar = alias === undefined ? undefined : scalarSchema(alias, context, aliasDepth + 1);
+  if (scalar !== undefined) {
+    if (scalar.kind === "non-scalar") return scalar;
+    if (scalar.kind === "pending-transform") {
+      return { kind: "pending-transform", node: root, branded: branded || scalar.branded };
+    }
+    return branded ? { kind: "branded", carrier: scalar.carrier } : scalar;
+  }
+  if (schemaRole(node.name) === undefined) return undefined;
+  const local = stableConstInitializer(context.sourceCode, node);
+  if (local !== null) {
+    const rawAnnotated = rawAnnotatedLocalSchema(local, context, aliasDepth, branded);
+    if (rawAnnotated !== undefined) return rawAnnotated;
+    const carrier = localBrandedSchemaCarrier(local.value, context, aliasDepth + 1);
+    return carrier === "non-scalar" ? { kind: "non-scalar" } : { kind: "branded", carrier };
+  }
+  const carrier = importedBrandedCarrier(node, context);
+  return carrier === "non-scalar" ? { kind: "non-scalar" } : { kind: "branded", carrier };
 }
 
-function inferredNullishSchema(node: Identifier, source: SourceCode): Node | undefined {
-  const alias = stableConstInitializer(source, node);
-  if (alias === null || alias.declaration.id.type !== "Identifier" || alias.declaration.id.typeAnnotation != null) {
+function rawAnnotatedLocalSchema(
+  local: NonNullable<ReturnType<typeof stableConstInitializer>>,
+  context: Context,
+  aliasDepth: number,
+  branded: boolean,
+): SchemaClassification | undefined {
+  if (
+    aliasDepth >= MAX_ALIAS_DEPTH ||
+    local.declaration.id.type !== "Identifier" ||
+    local.declaration.id.typeAnnotation == null ||
+    !isRawZodWrapperType(local.declaration.id.typeAnnotation.typeAnnotation)
+  ) {
     return undefined;
   }
-  const chain = zodSchemaChain(alias.value, source);
-  if (chain === null) return undefined;
-  return NULLISH_WRAPPERS.has(chain.factory) || chain.methods.some(({ name }) => NULLISH_WRAPPERS.has(name))
-    ? alias.value
-    : undefined;
+  const inner = scalarSchema(local.value, context, aliasDepth + 1);
+  if (inner?.kind !== "raw") return undefined;
+  return branded ? { kind: "branded", carrier: inner.carrier } : inner;
 }
 
-function classifyScalarFactory(factory: string, branded: boolean): ScalarSchema | undefined {
-  if (NUMBER_FACTORIES.has(factory)) return branded ? "branded" : "number";
-  if (STRING_FACTORIES.has(factory)) return branded ? "branded" : "string";
+function isRawZodWrapperType(node: Node, depth = 0): boolean {
+  if (depth > MAX_ALIAS_DEPTH || node.type !== "TSTypeReference") return false;
+  const name = node.typeName.type === "TSQualifiedName" ? node.typeName.right : node.typeName;
+  if (name.type !== "Identifier") return false;
+  const params = node.typeArguments?.params ?? [];
+  if (RAW_ZOD_SCALAR_TYPES.has(name.name) && params.length === 0) return true;
+  const [inner] = params;
+  return RAW_ZOD_WRAPPER_TYPES.has(name.name) && params.length === 1 && inner !== undefined && isRawZodWrapperType(inner, depth + 1);
+}
+
+function localBrandedSchemaCarrier(input: Node, context: Context, depth: number): BrandedCarrier {
+  if (depth > MAX_ALIAS_DEPTH) return "unknown";
+  const source = context.sourceCode;
+  let node = unwrapExpression(input);
+  while (node.type === "CallExpression" && !node.optional) {
+    const callee = unwrapExpression(node.callee);
+    const factory = zodFactory(callee, source);
+    if (factory !== null) {
+      const factoryCarrier = classifyFactoryCallCarrier(node, factory, (member) => localBrandedSchemaCarrier(member, context, depth + 1));
+      if (factoryCarrier !== undefined) return factoryCarrier;
+      const unwrapped = unwrapWrapperArgument(node, factory);
+      if (unwrapped === undefined) return "unknown";
+      node = unwrapped;
+      continue;
+    }
+    const next = stepLocalMethodCall(node, callee, context, depth);
+    if (next.kind === "done") return next.carrier;
+    node = next.receiver;
+  }
+  if (node.type !== "Identifier") return "unknown";
+  const alias = stableConstInitializer(source, node);
+  return alias !== null
+    ? localBrandedSchemaCarrier(alias.value, context, depth + 1)
+    : importedBrandedCarrier(node, context);
+}
+
+function stepLocalMethodCall(
+  call: ESTree.CallExpression,
+  callee: Node,
+  context: Context,
+  depth: number,
+): { readonly kind: "done"; readonly carrier: BrandedCarrier } | { readonly kind: "continue"; readonly receiver: Node } {
+  if (callee.type !== "MemberExpression" || callee.optional) return { kind: "done", carrier: "unknown" };
+  const method = getPropertyName(callee);
+  if (method === "array") return { kind: "done", carrier: "non-scalar" };
+  if (method === "pipe") {
+    const [target] = call.arguments;
+    const carrier = target === undefined || target.type === "SpreadElement"
+      ? "unknown"
+      : localBrandedSchemaCarrier(target, context, depth + 1);
+    return { kind: "done", carrier };
+  }
+  if (method === "transform") {
+    if (isStringMethodTransform(call) && localBrandedSchemaCarrier(callee.object, context, depth + 1) === "string") {
+      return { kind: "done", carrier: "string" };
+    }
+    return { kind: "done", carrier: isNonScalarTransform(call) ? "non-scalar" : "unknown" };
+  }
+  if (method !== "brand" && (method === null || !SCALAR_METHODS.has(method))) {
+    return { kind: "done", carrier: "unknown" };
+  }
+  return { kind: "continue", receiver: unwrapExpression(callee.object) };
+}
+
+function importedBrandedCarrier(node: Identifier, context: Context): BrandedCarrier {
+  const variable = findVariable(context.sourceCode.getScope(node), node.name);
+  const definition = variable?.defs[0]?.node;
+  if (
+    variable?.defs.length !== 1 ||
+    definition?.type !== "ImportSpecifier" ||
+    definition.importKind === "type" ||
+    !stableValueBinding(variable)
+  ) {
+    return "unknown";
+  }
+  const declaration = parentOf(definition);
+  if (declaration?.type !== "ImportDeclaration" || declaration.importKind === "type") return "unknown";
+  const target = relativeModulePath(context.filename, declaration.source.value);
+  if (target === null) return "unknown";
+  return exportedScalarCarrier(target, importSpecifierName(definition), 0) ?? "unknown";
+}
+
+function exportedScalarCarrier(path: string, name: string, depth: number): BrandedCarrier | undefined {
+  if (depth > MAX_ALIAS_DEPTH) return undefined;
+  const module = relativeModule(path);
+  const local = module?.exports.get(name);
+  if (module == null || local === undefined) return undefined;
+  return typeof local === "string"
+    ? moduleBindingCarrier(module, local, depth + 1)
+    : exportedScalarCarrier(local.path, local.imported, depth + 1);
+}
+
+function moduleBindingCarrier(module: RelativeModule, name: string, depth: number): BrandedCarrier | undefined {
+  if (depth > MAX_ALIAS_DEPTH) return undefined;
+  const init = module.constants.get(name);
+  if (init !== undefined) return moduleExpressionCarrier(init, module, depth);
+  const imported = module.imports.get(name);
+  return imported === undefined ? undefined : exportedScalarCarrier(imported.path, imported.imported, depth + 1);
+}
+
+function moduleExpressionCarrier(input: Node, module: RelativeModule, depth: number): BrandedCarrier | undefined {
+  let node = unwrapExpression(input);
+  while (node.type === "CallExpression" && !node.optional) {
+    const callee = unwrapExpression(node.callee);
+    const factory = moduleZodFactory(callee, module);
+    if (factory !== null) {
+      const factoryCarrier = classifyFactoryCallCarrier(
+        node,
+        factory,
+        (member) => moduleExpressionCarrier(member, module, depth + 1) ?? "unknown",
+      );
+      if (factoryCarrier !== undefined) return factoryCarrier;
+      const unwrapped = unwrapWrapperArgument(node, factory);
+      if (unwrapped === undefined) return undefined;
+      node = unwrapped;
+      continue;
+    }
+    const next = stepModuleMethodCall(node, callee, module, depth);
+    if (next.kind === "done") return next.carrier;
+    node = next.receiver;
+  }
+  return node.type === "Identifier" ? moduleBindingCarrier(module, node.name, depth + 1) : undefined;
+}
+
+function classifyFactoryCallCarrier(
+  call: ESTree.CallExpression,
+  factory: string,
+  memberCarrier: (member: Node) => BrandedCarrier,
+): BrandedCarrier | undefined {
+  if (NUMBER_FACTORIES.has(factory)) return "number";
+  if (STRING_FACTORIES.has(factory)) return "string";
+  if (NON_SCALAR_FACTORIES.has(factory)) return "non-scalar";
+  if (factory === "custom") return customSchemaTypeCarrier(call);
+  if (factory === "union" || factory === "xor") return unionSchemaCarrier(call, memberCarrier);
+  return undefined;
+}
+
+function customSchemaTypeCarrier(call: ESTree.CallExpression): BrandedCarrier | undefined {
+  const typeArg = call.typeArguments?.params[0];
+  if (typeArg === undefined) return undefined;
+  switch (typeArg.type) {
+    case "TSTypeLiteral":
+    case "TSTupleType":
+    case "TSArrayType":
+    case "TSBigIntKeyword":
+    case "TSBooleanKeyword":
+    case "TSObjectKeyword":
+    case "TSSymbolKeyword":
+    case "TSNullKeyword":
+    case "TSUndefinedKeyword":
+    case "TSVoidKeyword":
+    case "TSNeverKeyword":
+    case "TSFunctionType":
+    case "TSConstructorType":
+      return "non-scalar";
+    default:
+      return undefined;
+  }
+}
+
+function unionSchemaCarrier(
+  call: ESTree.CallExpression,
+  memberCarrier: (member: Node) => BrandedCarrier,
+): BrandedCarrier {
+  const [list] = call.arguments;
+  if (list?.type !== "ArrayExpression" || list.elements.length === 0) return "unknown";
+  const carriers: BrandedCarrier[] = [];
+  for (const element of list.elements) {
+    if (element === null || element.type === "SpreadElement") return "unknown";
+    carriers.push(memberCarrier(element));
+  }
+  return combineBrandedCarriers(carriers);
+}
+
+function combineBrandedCarriers(carriers: readonly BrandedCarrier[]): BrandedCarrier {
+  if (carriers.length === 0) return "unknown";
+  let hasString = false;
+  let hasNumber = false;
+  for (const carrier of carriers) {
+    switch (carrier) {
+      case "unknown":
+        return "unknown";
+      case "string":
+        hasString = true;
+        break;
+      case "number":
+        hasNumber = true;
+        break;
+      case "non-scalar":
+        break;
+      default:
+        assertNever(carrier);
+    }
+  }
+  if (hasString && hasNumber) return "unknown";
+  if (hasString) return "string";
+  return hasNumber ? "number" : "non-scalar";
+}
+
+function stepModuleMethodCall(
+  call: ESTree.CallExpression,
+  callee: Node,
+  module: RelativeModule,
+  depth: number,
+): { readonly kind: "done"; readonly carrier: BrandedCarrier | undefined } | { readonly kind: "continue"; readonly receiver: Node } {
+  if (callee.type !== "MemberExpression" || callee.optional) return { kind: "done", carrier: undefined };
+  const method = getPropertyName(callee);
+  if (method === "array") return { kind: "done", carrier: "non-scalar" };
+  if (method === "pipe") {
+    const [target] = call.arguments;
+    const carrier = target === undefined || target.type === "SpreadElement"
+      ? undefined
+      : moduleExpressionCarrier(target, module, depth);
+    return { kind: "done", carrier };
+  }
+  if (method === "transform") {
+    if (isStringMethodTransform(call) && moduleExpressionCarrier(callee.object, module, depth) === "string") {
+      return { kind: "done", carrier: "string" };
+    }
+    return { kind: "done", carrier: isNonScalarTransform(call) ? "non-scalar" : undefined };
+  }
+  if (method !== "brand" && (method === null || !SCALAR_METHODS.has(method))) {
+    return { kind: "done", carrier: undefined };
+  }
+  return { kind: "continue", receiver: unwrapExpression(callee.object) };
+}
+
+function moduleZodFactory(callee: Node, module: RelativeModule): string | null {
+  const value = unwrapExpression(callee);
+  if (value.type !== "MemberExpression" || value.optional) return null;
+  const method = getPropertyName(value);
+  if (method === null) return null;
+  const receiver = unwrapExpression(value.object);
+  if (receiver.type === "Identifier" && module.zodNames.has(receiver.name)) return method;
+  if (receiver.type === "MemberExpression" && !receiver.optional) {
+    const root = unwrapExpression(receiver.object);
+    const namespace = getPropertyName(receiver);
+    if (root.type === "Identifier" && module.zodNames.has(root.name) && namespace === "coerce") {
+      return `coerce.${method}`;
+    }
+  }
+  return null;
+}
+
+function localScalarAlias(node: Identifier, source: SourceCode): Node | undefined {
+  const alias = stableConstInitializer(source, node);
+  if (
+    alias === null ||
+    alias.declaration.id.type !== "Identifier" ||
+    (alias.declaration.id.typeAnnotation != null && !isRawZodScalarType(alias.declaration.id.typeAnnotation.typeAnnotation))
+  ) {
+    return undefined;
+  }
+  return alias.value;
+}
+
+function isRawZodScalarType(node: Node): boolean {
+  if (node.type !== "TSTypeReference" || (node.typeArguments?.params.length ?? 0) > 0) return false;
+  const name = node.typeName.type === "TSQualifiedName" ? node.typeName.right : node.typeName;
+  return name.type === "Identifier" && RAW_ZOD_SCALAR_TYPES.has(name.name);
+}
+
+function classifyScalarFactory(call: ESTree.CallExpression, factory: string, branded: boolean): SchemaClassification | undefined {
+  if (NUMBER_FACTORIES.has(factory)) {
+    return branded ? { kind: "branded", carrier: "number" } : { kind: "raw", carrier: "number" };
+  }
+  if (STRING_FACTORIES.has(factory)) {
+    return branded ? { kind: "branded", carrier: "string" } : { kind: "raw", carrier: "string" };
+  }
+  if (NON_SCALAR_FACTORIES.has(factory) || (factory === "custom" && customSchemaTypeCarrier(call) === "non-scalar")) {
+    return { kind: "non-scalar" };
+  }
   return undefined;
 }
 
@@ -125,35 +688,310 @@ function checkAlias(node: ESTree.TSTypeAliasDeclaration, context: Context): void
   }
 }
 
-function checkShape(shape: ESTree.ObjectExpression, context: Context): void {
-  const raw: RawField[] = [];
-  const branded = new Set<string>();
-  for (const [name, property] of directFields(shape)) {
-    const role = identifierRole(name);
-    if (role === undefined) continue;
-    const { key, value } = property;
-    const schema = scalarSchema(value, context.sourceCode);
-    if (schema === "branded") {
-      branded.add(role);
-    } else if (schema !== undefined) {
-      raw.push({ key, role, carrier: schema });
-    }
-  }
+type ShapeMessageId = "mixedBrandedIds" | "interchangeableIdSchemas";
 
-  const mixed = raw.find(({ role }) => branded.size > 1 || (branded.size === 1 && !branded.has(role)));
+interface ShapeFinding {
+  readonly node: Node;
+  readonly messageId: ShapeMessageId;
+}
+
+function evaluateShape(
+  raw: readonly RawField[],
+  branded: readonly BrandedField[],
+): ShapeFinding | undefined {
+  const mixed = raw.find(({ role, carrier }) =>
+    branded.some((field) => field.role !== role && (field.carrier === "unknown" || field.carrier === carrier)),
+  );
   if (mixed !== undefined) {
-    context.report({ node: mixed.key, messageId: "mixedBrandedIds" });
-    return;
+    return { node: mixed.key, messageId: "mixedBrandedIds" };
   }
   const firstRoles = new Map<Carrier, string>();
   for (const { key, role, carrier } of raw) {
     const previous = firstRoles.get(carrier);
     if (previous !== undefined && previous !== role) {
-      context.report({ node: key, messageId: "interchangeableIdSchemas" });
-      return;
+      return { node: key, messageId: "interchangeableIdSchemas" };
     }
     firstRoles.set(carrier, role);
   }
+  return undefined;
+}
+
+function collectShapeFields(shape: ESTree.ObjectExpression, context: Context): readonly ShapeField[] {
+  const fields: ShapeField[] = [];
+  for (const [name, property] of directFields(shape)) {
+    const role = identifierRole(name);
+    if (role === undefined || PLURAL_ID_NAME.test(name)) continue;
+    const { key, value } = property;
+    const schema = scalarSchema(value, context);
+    if (schema === undefined) continue;
+    switch (schema.kind) {
+      case "branded":
+        if (schema.carrier !== "non-scalar") {
+          fields.push({ kind: "branded", field: { role, carrier: schema.carrier, node: value } });
+        }
+        break;
+      case "raw":
+        fields.push({ kind: "raw", field: { key, role, carrier: schema.carrier } });
+        break;
+      case "non-scalar":
+        break;
+      case "pending-transform":
+        fields.push({ kind: "pending-transform", key, role, node: schema.node, branded: schema.branded });
+        break;
+      default:
+        assertNever(schema);
+    }
+  }
+  return fields;
+}
+
+function assertNever(value: never): never {
+  throw new Error(`Unexpected classification: ${String(value)}`);
+}
+
+function shapeNeedsTypeResolution(fields: readonly ShapeField[]): boolean {
+  let hasPendingTransform = false;
+  const raw: RawField[] = [];
+  const unknownBranded: BrandedField[] = [];
+  for (const entry of fields) {
+    switch (entry.kind) {
+      case "pending-transform":
+        hasPendingTransform = true;
+        break;
+      case "raw":
+        raw.push(entry.field);
+        break;
+      case "branded":
+        if (entry.field.carrier === "unknown") unknownBranded.push(entry.field);
+        break;
+      default:
+        assertNever(entry);
+    }
+  }
+  if (hasPendingTransform && fields.length >= 2) return true;
+  return raw.some((rawField) => unknownBranded.some((brandedField) => brandedField.role !== rawField.role));
+}
+
+interface ResolvedCarriers {
+  readonly brandedCarriers: ReadonlyMap<Node, BrandedCarrier>;
+  readonly transformCarriers: ReadonlyMap<Node, Carrier | undefined>;
+}
+
+function resolveWithTypes(
+  native: NativeTypes,
+  pendingShapes: readonly (readonly ShapeField[])[],
+  pendingDeclarators: readonly PendingDeclarator[],
+): ResolvedCarriers {
+  const { brandedNodes, transformNodes } = collectPendingNodes(pendingShapes, pendingDeclarators);
+  const located = locateAstNodes(native, [...brandedNodes, ...transformNodes]);
+  if (located.length === 0) {
+    return { brandedCarriers: new Map(), transformCarriers: new Map() };
+  }
+
+  const cache = zodTypeCache(native.file);
+  const nodeOutputs = resolveSchemaOutputs(native, cache, located);
+  const flags = native.sync.TypeFlags;
+  const intersectionParts = resolveBrandedIntersections(native, cache, brandedNodes, nodeOutputs, flags);
+
+  const brandedCarriers = new Map<Node, BrandedCarrier>();
+  for (const node of brandedNodes) {
+    brandedCarriers.set(node, classifyBrandedOutput(nodeOutputs.get(node), cache, intersectionParts, flags));
+  }
+  const transformCarriers = new Map<Node, Carrier | undefined>();
+  for (const node of transformNodes) {
+    transformCarriers.set(node, classifyPlainOutput(nodeOutputs.get(node), cache, flags));
+  }
+  return { brandedCarriers, transformCarriers };
+}
+
+function collectPendingNodes(
+  pendingShapes: readonly (readonly ShapeField[])[],
+  pendingDeclarators: readonly PendingDeclarator[],
+): { readonly brandedNodes: readonly Node[]; readonly transformNodes: readonly Node[] } {
+  const brandedNodes: Node[] = [];
+  const transformNodes: Node[] = pendingDeclarators.map((declarator) => declarator.init);
+  for (const fields of pendingShapes) {
+    for (const entry of fields) {
+      if (entry.kind === "branded" && entry.field.carrier === "unknown") {
+        brandedNodes.push(entry.field.node);
+      } else if (entry.kind === "pending-transform") {
+        (entry.branded ? brandedNodes : transformNodes).push(entry.node);
+      }
+    }
+  }
+  return { brandedNodes, transformNodes };
+}
+
+function locateAstNodes(native: NativeTypes, nodes: readonly Node[]): readonly { readonly node: Node; readonly tsNode: TsNode }[] {
+  const located: { readonly node: Node; readonly tsNode: TsNode }[] = [];
+  for (const node of nodes) {
+    const tsNode = native.outerNode(node);
+    if (tsNode !== undefined) located.push({ node, tsNode });
+  }
+  return located;
+}
+
+function resolveSchemaOutputs(
+  native: NativeTypes,
+  cache: ReturnType<typeof zodTypeCache>,
+  located: readonly { readonly node: Node; readonly tsNode: TsNode }[],
+): ReadonlyMap<Node, Type> {
+  const schemaTypes = getTypesAtLocations(native, cache, located.map((item) => item.tsNode));
+  const contractEntries: { readonly schema: Type; readonly location: TsNode }[] = [];
+  const nodeSchemas = new Map<Node, Type>();
+  located.forEach(({ node, tsNode }, index) => {
+    const schema = schemaTypes[index];
+    if (schema !== undefined) {
+      nodeSchemas.set(node, schema);
+      contractEntries.push({ schema, location: tsNode });
+    }
+  });
+  ensureZodContracts(native, cache, contractEntries);
+
+  const outputs: Type[] = [];
+  const nodeOutputs = new Map<Node, Type>();
+  for (const [node, schema] of nodeSchemas) {
+    const output = cache.zodContracts.get(schema.id)?.output;
+    if (output !== undefined) {
+      nodeOutputs.set(node, output);
+      outputs.push(output);
+    }
+  }
+  ensureUnions(native, cache, outputs);
+  return nodeOutputs;
+}
+
+function resolveBrandedIntersections(
+  native: NativeTypes,
+  cache: ReturnType<typeof zodTypeCache>,
+  brandedNodes: readonly Node[],
+  nodeOutputs: ReadonlyMap<Node, Type>,
+  flags: NativeTypes["sync"]["TypeFlags"],
+): ReadonlyMap<number, readonly Type[]> {
+  const nullishFlags = flags.Null | flags.Undefined | flags.Void;
+  const opaqueFlags = flags.Any | flags.Unknown | flags.Never;
+  const intersections: IntersectionType[] = [];
+  const seen = new Set<number>();
+  for (const node of brandedNodes) {
+    const output = nodeOutputs.get(node);
+    if (output === undefined || (output.flags & opaqueFlags) !== 0) continue;
+    for (const member of cachedUnionMembers(cache, output)) {
+      if ((member.flags & nullishFlags) === 0 && member.isIntersectionType() && !seen.has(member.id)) {
+        seen.add(member.id);
+        intersections.push(member);
+      }
+    }
+  }
+  const parts = new Map<number, readonly Type[]>();
+  if (intersections.length === 0) return parts;
+  const resolved = native.file.batch(
+    intersections.map((type) => type.getTypes.gen() as TsrsRequest<readonly Type[] | undefined>),
+  );
+  intersections.forEach((type, index) => {
+    parts.set(type.id, resolved[index] ?? []);
+  });
+  return parts;
+}
+
+function opaqueTypeFlags(flags: NativeTypes["sync"]["TypeFlags"]): number {
+  return flags.Any | flags.Unknown | flags.Never | flags.TypeParameter |
+    flags.IndexedAccess | flags.Conditional | flags.Substitution;
+}
+
+function classifyBrandedOutput(
+  output: Type | undefined,
+  cache: ReturnType<typeof zodTypeCache>,
+  intersectionParts: ReadonlyMap<number, readonly Type[]>,
+  flags: NativeTypes["sync"]["TypeFlags"],
+): BrandedCarrier {
+  const nullishFlags = flags.Null | flags.Undefined | flags.Void;
+  const opaqueFlags = opaqueTypeFlags(flags);
+  if (output === undefined || (output.flags & opaqueFlags) !== 0) return "unknown";
+  const members = cachedUnionMembers(cache, output).filter((member) => (member.flags & nullishFlags) === 0);
+  if (members.length === 0) return "unknown";
+
+  return combineBrandedCarriers(
+    members.map((member) => classifyBrandedMember(member, intersectionParts, flags)),
+  );
+}
+
+function classifyBrandedMember(
+  member: Type,
+  intersectionParts: ReadonlyMap<number, readonly Type[]>,
+  flags: NativeTypes["sync"]["TypeFlags"],
+): BrandedCarrier {
+  const opaqueFlags = opaqueTypeFlags(flags);
+  if ((member.flags & opaqueFlags) !== 0) return "unknown";
+  if ((member.flags & flags.String) !== 0) return "string";
+  if ((member.flags & flags.Number) !== 0) return "number";
+  if (!member.isIntersectionType()) return "non-scalar";
+  const parts = intersectionParts.get(member.id) ?? [];
+  if (parts.length === 0 || parts.some((part) => (part.flags & opaqueFlags) !== 0)) return "unknown";
+  const hasString = parts.some((part) => (part.flags & flags.StringLike) !== 0);
+  const hasNumber = parts.some((part) => (part.flags & flags.NumberLike) !== 0);
+  if (hasString && !hasNumber) return "string";
+  if (hasNumber && !hasString) return "number";
+  return !hasString && !hasNumber ? "non-scalar" : "unknown";
+}
+
+function classifyPlainOutput(
+  output: Type | undefined,
+  cache: ReturnType<typeof zodTypeCache>,
+  flags: NativeTypes["sync"]["TypeFlags"],
+): Carrier | undefined {
+  const nullishFlags = flags.Null | flags.Undefined | flags.Void;
+  const opaqueFlags = flags.Any | flags.Unknown | flags.Never;
+  if (output === undefined || (output.flags & opaqueFlags) !== 0) return undefined;
+  const members = cachedUnionMembers(cache, output).filter((member) => (member.flags & nullishFlags) === 0);
+  if (members.length === 0) return undefined;
+  if (members.every((member) => (member.flags & flags.String) !== 0)) return "string";
+  if (members.every((member) => (member.flags & flags.Number) !== 0)) return "number";
+  return undefined;
+}
+
+function evaluatePendingShape(
+  fields: readonly ShapeField[],
+  resolved: ResolvedCarriers | null,
+): ShapeFinding | undefined {
+  const raw: RawField[] = [];
+  const branded: BrandedField[] = [];
+  for (const entry of fields) {
+    switch (entry.kind) {
+      case "raw":
+        raw.push(entry.field);
+        break;
+      case "branded": {
+        const carrier = entry.field.carrier === "unknown"
+          ? (resolved?.brandedCarriers.get(entry.field.node) ?? "unknown")
+          : entry.field.carrier;
+        if (carrier !== "non-scalar") branded.push({ ...entry.field, carrier });
+        break;
+      }
+      case "pending-transform":
+        applyPendingTransform(entry, resolved, raw, branded);
+        break;
+      default:
+        assertNever(entry);
+    }
+  }
+  return evaluateShape(raw, branded);
+}
+
+function applyPendingTransform(
+  entry: Extract<ShapeField, { readonly kind: "pending-transform" }>,
+  resolved: ResolvedCarriers | null,
+  raw: RawField[],
+  branded: BrandedField[],
+): void {
+  if (entry.branded) {
+    const carrier = resolved?.brandedCarriers.get(entry.node);
+    if (carrier === "string" || carrier === "number") {
+      branded.push({ role: entry.role, carrier, node: entry.node });
+    }
+    return;
+  }
+  const carrier = resolved?.transformCarriers.get(entry.node);
+  if (carrier !== undefined) raw.push({ key: entry.key, role: entry.role, carrier });
 }
 
 /** A spread or unknown computed key can replace fields declared before it. */
@@ -185,16 +1023,23 @@ export default defineRule({
     },
   },
   createOnce(context) {
+    let pendingShapes: (readonly ShapeField[])[] = [];
+    let pendingDeclarators: PendingDeclarator[] = [];
+
     return {
       before() {
+        pendingShapes = [];
+        pendingDeclarators = [];
         if (isGeneratedFile({ filename: context.filename, cwd: context.cwd }, context.sourceCode.text)) return false;
         return undefined;
       },
       VariableDeclarator(node: ESTree.VariableDeclarator) {
         if (node.id.type !== "Identifier" || node.init === null || schemaRole(node.id.name) === undefined || !moduleConst(node)) return;
-        const schema = scalarSchema(node.init, context.sourceCode);
-        if (schema === "string" || schema === "number") {
+        const schema = scalarSchema(node.init, context);
+        if (schema?.kind === "raw") {
           context.report({ node: node.id, messageId: "unbrandedIdSchema" });
+        } else if (schema?.kind === "pending-transform" && !schema.branded) {
+          pendingDeclarators.push({ id: node.id, init: node.init });
         }
       },
       TSTypeAliasDeclaration(node: ESTree.TSTypeAliasDeclaration) {
@@ -202,7 +1047,39 @@ export default defineRule({
       },
       CallExpression(node: ESTree.CallExpression) {
         const shape = zodObjectShape(node, context.sourceCode) ?? zodExtensionShape(node);
-        if (shape !== null) checkShape(shape, context);
+        if (shape === null) return;
+        const fields = collectShapeFields(shape, context);
+        if (fields.length === 0) return;
+        if (shapeNeedsTypeResolution(fields)) {
+          pendingShapes.push(fields);
+          return;
+        }
+        const raw: RawField[] = [];
+        const branded: BrandedField[] = [];
+        for (const entry of fields) {
+          if (entry.kind === "raw") raw.push(entry.field);
+          else if (entry.kind === "branded") branded.push(entry.field);
+        }
+        const finding = evaluateShape(raw, branded);
+        if (finding !== undefined) context.report(finding);
+      },
+      "Program:exit"() {
+        if (pendingShapes.length === 0 && pendingDeclarators.length === 0) return;
+        const shapes = pendingShapes;
+        const declarators = pendingDeclarators;
+        pendingShapes = [];
+        pendingDeclarators = [];
+        const tsrs = tsrsServices(context);
+        const resolved = tsrs?.run((file) => resolveWithTypes(nativeTypes(file), shapes, declarators)) ?? null;
+        for (const declarator of declarators) {
+          if (resolved?.transformCarriers.get(declarator.init) !== undefined) {
+            context.report({ node: declarator.id, messageId: "unbrandedIdSchema" });
+          }
+        }
+        for (const fields of shapes) {
+          const finding = evaluatePendingShape(fields, resolved);
+          if (finding !== undefined) context.report(finding);
+        }
       },
     };
   },
