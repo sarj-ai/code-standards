@@ -1203,6 +1203,14 @@
       "outcome": "Keep the explicit organization policy; application rewrites must preserve transaction atomicity and database-enforced integrity. Approved database-owned invariants use exact reasoned exceptions."
     },
     {
+      "task": "rule-audit/python/no-default-only-field",
+      "family": "python",
+      "ruleId": "no-default-only-field",
+      "state": "pending",
+      "evidence": "Checked 7,043 Python files from three consumer snapshots. Reviewed all 16 findings (0, 4 and 12) in four files. Each call supplied only a literal default. Applying the suggestions in memory preserved compilation and left no second finding. Ordinary automatic fixing made no changes. Indirect settings subclasses and fields with custom scalar types stay silent. A synthetic class that reads an earlier field's default breaks after unwrapping, so a regression test protects that case.",
+      "outcome": "Introduce at WARNING with a suggested edit. Keep the decision with the reader because custom tools can inspect field declarations."
+    },
+    {
       "task": "rule-audit/python/no-defaulted-environment-setting",
       "family": "python",
       "ruleId": "no-defaulted-environment-setting",

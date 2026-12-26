@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("no-default-only-field"),
+        module="sarj_python_lint.rules.no_default_only_field",
+        class_name="NoDefaultOnlyField",
+        code="SARJ820",
+        description="Assign simple Pydantic defaults directly.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-asyncio-mark-in-auto-mode"),
         module="sarj_python_lint.rules.no_asyncio_mark_in_auto_mode",
         class_name="NoAsyncioMarkInAutoMode",
