@@ -696,6 +696,7 @@
       "no-redundant-cn-wrapper",
       "no-redundant-consumer-union",
       "no-redundant-local-alias",
+      "no-redundant-mock-clear-hook",
       "no-redundant-optional-array-default",
       "no-redundant-or-conflicting-tailwind",
       "no-renamed-default-import",

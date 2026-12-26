@@ -11831,6 +11831,55 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-redundant-mock-clear-hook": {
+      "sourceSha256": "301eae7212fad254fdb03ad35620db9ccdc847201542ef6fd463813d39f721b0",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true, \"devDependencies\": { \"vitest\": \"^5.1.2\" } }\n"
+            },
+            {
+              "path": "save.test.ts",
+              "source": "import { beforeEach, expect, it, vi } from \"vitest\";\n\nconst save = vi.fn();\n\nbeforeEach(() => {\n  save.mockResolvedValue(\"saved\");\n});\n\nit(\"saves once\", async () => {\n  await expect(save(\"draft\")).resolves.toBe(\"saved\");\n  expect(save).toHaveBeenCalledExactlyOnceWith(\"draft\");\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "save.test.ts",
+          "id": "accepts-setup-only",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The hook sets the state a test starts from"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{ \"private\": true, \"devDependencies\": { \"vitest\": \"^5.1.2\" } }\n"
+            },
+            {
+              "path": "save.test.ts",
+              "source": "import { beforeEach, expect, it, vi } from \"vitest\";\n\nconst save = vi.fn();\n\nbeforeEach(() => {\n  vi.clearAllMocks();\n});\n\nit(\"saves once\", () => {\n  save(\"draft\");\n  expect(save).toHaveBeenCalledExactlyOnceWith(\"draft\");\n});\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "save.test.ts",
+              "source": "import { expect, it, vi } from \"vitest\";\n\nconst save = vi.fn();\n\nit(\"saves once\", () => {\n  save(\"draft\");\n  expect(save).toHaveBeenCalledExactlyOnceWith(\"draft\");\n});\n"
+            }
+          ],
+          "focusPath": "save.test.ts",
+          "id": "rejects-second-clear",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The hook clears what Vitest has already cleared"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-redundant-optional-array-default": {
       "sourceSha256": "6b939b1e1f43ff6c7323c7d72de772c64a707f28f8b43330ff9f4bb837df7333",
       "examples": [
