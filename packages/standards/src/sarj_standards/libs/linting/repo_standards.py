@@ -66,7 +66,9 @@ _ADOPTED = Path(".sarj-standards.toml")
 _BASELINE = Path(".repo-standards/baseline.json")
 _NEXT_BASELINE = Path(repository_baseline.NEXT_PATH)
 REPAIR_COMMAND: Final = "code-standards baseline repository"
-_REPAIR_STEPS: Final = f"Run `{REPAIR_COMMAND}`, then `git add {_BASELINE.parent.as_posix()}`"
+_REPAIR_STEPS: Final = (
+    f"Stage your change, run `{REPAIR_COMMAND}` in the repository root, then `git add {_BASELINE.parent.as_posix()}`"
+)
 _SCOPE_CHANGE: Final = (
     f"{_MANIFEST.as_posix()} declares other documentation, JavaScript, image or Terraform test entries "
     "than this baseline was recorded with"
@@ -159,6 +161,7 @@ def _outdated_baseline(request: RepositoryAnalysisRequest, *, include_warnings: 
         comparison = repository_baseline.compare(recorded, current)
         if comparison is None or not comparison.outdated:
             return None
+        before = _findings_before(request) if comparison.resolved else {}
         ratchet = classify_baseline(
             current, parse_baseline_bytes(comparison.repaired), include_warnings=include_warnings
         )
@@ -167,29 +170,49 @@ def _outdated_baseline(request: RepositoryAnalysisRequest, *, include_warnings: 
     issue = ExecutionIssue(
         "repo-standards",
         "outdated-repository-baseline",
-        f"{_BASELINE.as_posix()} is out of date: {_outdated_reasons(request, comparison)}. "
-        f"{_REPAIR_STEPS} and repeat this command",
+        _outdated_message(comparison, before, _undecided(comparison.resolved, before)),
         exit_code=2,
     )
     return _OutdatedBaseline(replace(current, ratchet=ratchet), issue)
 
 
-def _outdated_reasons(request: RepositoryAnalysisRequest, comparison: repository_baseline.Comparison) -> str:
-    reasons = [_SCOPE_CHANGE] if comparison.scope_changed else []
-    if comparison.resolved:
-        before = (
-            analyze_repository(replace(request, selection=UnratchetedAnalysis(), staged=False)).diagnostics
-            if request.staged
-            else ()
+def _outdated_message(
+    comparison: repository_baseline.Comparison, before: Mapping[str, RepositoryDiagnostic], undecided: frozenset[str]
+) -> str:
+    resolved = [item for item in comparison.resolved if item not in undecided]
+    parts = [f"{_BASELINE.as_posix()} is out of date"]
+    if comparison.scope_changed:
+        parts.append(_SCOPE_CHANGE)
+    if resolved:
+        parts.append(f"{len(resolved)} accepted finding(s) no longer occur: {_listed_findings(resolved, before)}")
+    if comparison.scope_changed or resolved:
+        parts.append(f"{_REPAIR_STEPS} and repeat this command")
+    if undecided:
+        parts.append(
+            f"{_listed_findings(sorted(undecided), before)} depends on the base branch, so this commit cannot show "
+            "whether it is resolved; delete its row by hand only if the whole pull request no longer has it"
         )
-        known = {item.fingerprint: f"{item.rule_id} in {item.path}" for item in before if item.path}
-        listed = [known.get(fingerprint, fingerprint) for fingerprint in comparison.resolved[:_LISTED_FINDINGS]]
-        more = len(comparison.resolved) - len(listed)
-        reasons.append(
-            f"{len(comparison.resolved)} accepted finding(s) no longer occur: {', '.join(listed)}"
-            f"{f' and {more} more' if more else ''}"
-        )
-    return "; ".join(reasons)
+    return ". ".join(parts)
+
+
+def _listed_findings(fingerprints: Sequence[str], before: Mapping[str, RepositoryDiagnostic]) -> str:
+    names = [
+        f"{before[item].rule_id} in {before[item].path} ({item})" if item in before else item
+        for item in fingerprints[:_LISTED_FINDINGS]
+    ]
+    more = len(fingerprints) - len(names)
+    return ", ".join(names) + (f" and {more} more" if more else "")
+
+
+def _findings_before(request: RepositoryAnalysisRequest) -> dict[str, RepositoryDiagnostic]:
+    if not request.staged:
+        return {}
+    committed = analyze_repository(replace(request, selection=UnratchetedAnalysis(), staged=False))
+    return {item.fingerprint: item for item in committed.diagnostics}
+
+
+def _undecided(resolved: Sequence[str], before: Mapping[str, RepositoryDiagnostic]) -> frozenset[str]:
+    return frozenset(item for item in resolved if item in before and str(before[item].rule_id) in _COMPARISON_RULES)
 
 
 def _tracked_contents(root: Path, paths: Sequence[Path], *, staged: bool) -> dict[Path, bytes]:
@@ -221,30 +244,75 @@ def is_staged_scope_outdated(root: Path) -> bool:
 
 
 def repair_staged_baseline(root: Path) -> tuple[Path, ...]:
-    tracked = (_MANIFEST, _BASELINE, _NEXT_BASELINE)
-    present = _selected_paths_present(root, tracked, staged=True, environment=staged_environment(root))
-    if not {_MANIFEST, _BASELINE} <= present:
-        message = f"{_MANIFEST.as_posix()} and {_BASELINE.as_posix()} must both be tracked by Git"
-        raise ValueError(message)
-    contents = _tracked_contents(root, [path for path in tracked if path in present], staged=True)
-    if unstaged := [path.as_posix() for path, staged in contents.items() if (root / path).read_bytes() != staged]:
-        message = f"{', '.join(unstaged)} has changes that are not staged; stage or restore them first"
-        raise ValueError(message)
-    current = analyze_repository(RepositoryAnalysisRequest(root=root, staged=True, as_of=datetime.now(UTC).date()))
+    unstaged = _unstaged_names(root)
+    contents = _staged_repair_inputs(root, unstaged)
+    request = RepositoryAnalysisRequest(root=root, staged=True, as_of=datetime.now(UTC).date())
+    current = analyze_repository(request)
     if current.execution_issues:
         raise ValueError("; ".join(issue.message for issue in current.execution_issues))
-    if (comparison := repository_baseline.compare(contents[_BASELINE], current)) is None:
-        message = "the baseline belongs to another repository or policy version; `code-standards update` migrates it"
-        raise ValueError(message)
+    comparison = _repairable_comparison(request, contents[_BASELINE], current)
     repaired = {_BASELINE: comparison.repaired}
-    if (reviewed := contents.get(_NEXT_BASELINE)) is not None and (
-        parse_baseline_bytes(reviewed).scope_digest == parse_baseline_bytes(contents[_BASELINE]).scope_digest
-    ):
-        repaired[_NEXT_BASELINE] = repository_baseline.with_scope(reviewed, current.scope_digest)
+    if (upcoming := _rescoped_next_baseline(contents, current.scope_digest)) is not None:
+        repaired[_NEXT_BASELINE] = upcoming
     changed = tuple(path for path, content in repaired.items() if content != contents[path])
+    if not changed and unstaged:
+        message = (
+            "nothing to repair for the staged files, but other files have unstaged changes; stage your change first"
+        )
+        raise ValueError(message)
+    if not changed and comparison.outdated:
+        message = f"nothing was changed: the rows left in {_BASELINE.as_posix()} depend on the base branch"
+        raise ValueError(message)
     for path in changed:
         (root / path).write_bytes(repaired[path])
     return changed
+
+
+def _unstaged_names(root: Path) -> frozenset[str]:
+    listed = _git(root, staged_environment(root), "diff", "--name-only", "--no-ext-diff", "--relative", "-z")
+    listed.check_returncode()
+    return frozenset(os.fsdecode(name) for name in listed.stdout.split(b"\0") if name)
+
+
+def _staged_repair_inputs(root: Path, unstaged: frozenset[str]) -> dict[Path, bytes]:
+    tracked = (_MANIFEST, _BASELINE, _NEXT_BASELINE)
+    present = _selected_paths_present(root, tracked, staged=True, environment=staged_environment(root))
+    if not {_MANIFEST, _BASELINE} <= present:
+        message = (
+            f"{_MANIFEST.as_posix()} and {_BASELINE.as_posix()} must both be tracked by Git; "
+            "run this in the repository root"
+        )
+        raise ValueError(message)
+    if edited := sorted(unstaged & {path.as_posix() for path in present}):
+        message = f"{', '.join(edited)} has changes that are not staged; stage or restore them first"
+        raise ValueError(message)
+    return _tracked_contents(root, [path for path in tracked if path in present], staged=True)
+
+
+def _repairable_comparison(
+    request: RepositoryAnalysisRequest, recorded: bytes, current: RepositoryAnalysisReport
+) -> repository_baseline.Comparison:
+    comparison = repository_baseline.compare(recorded, current)
+    if comparison is not None and comparison.resolved:
+        undecided = _undecided(comparison.resolved, _findings_before(request))
+        comparison = repository_baseline.compare(recorded, current, undecided=undecided)
+    if comparison is None:
+        message = "the baseline belongs to another repository or policy version; `code-standards update` migrates it"
+        raise ValueError(message)
+    return comparison
+
+
+def _rescoped_next_baseline(contents: Mapping[Path, bytes], digest: str) -> bytes | None:
+    if (reviewed := contents.get(_NEXT_BASELINE)) is None:
+        return None
+    try:
+        upcoming = parse_baseline_bytes(reviewed)
+    except (TypeError, ValueError) as exc:
+        message = f"{_NEXT_BASELINE.as_posix()}: {exc}"
+        raise ValueError(message) from exc
+    if upcoming.scope_digest != parse_baseline_bytes(contents[_BASELINE]).scope_digest:
+        return None
+    return repository_baseline.with_scope(reviewed, digest)
 
 
 @dataclass(frozen=True, slots=True)

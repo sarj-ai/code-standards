@@ -137,7 +137,7 @@ class Comparison:
         return self.scope_changed or bool(self.resolved)
 
 
-def compare(recorded: bytes, current: AnalysisReport) -> Comparison | None:
+def compare(recorded: bytes, current: AnalysisReport, *, undecided: Collection[str] = frozenset()) -> Comparison | None:
     baseline = parse_baseline_bytes(recorded)
     if (
         current.completion != "complete"
@@ -151,7 +151,7 @@ def compare(recorded: bytes, current: AnalysisReport) -> Comparison | None:
     return Comparison(
         scope_changed=baseline.scope_digest != current.scope_digest,
         resolved=tuple(sorted(resolved)),
-        repaired=with_scope(_without_fingerprints(recorded, resolved), current.scope_digest),
+        repaired=with_scope(_without_fingerprints(recorded, resolved - frozenset(undecided)), current.scope_digest),
     )
 
 

@@ -245,3 +245,60 @@ def test_an_up_to_date_baseline_stays_as_it_is(repository: Path, capsys: pytest.
 
     assert "up to date" in capsys.readouterr().out
     assert (repository / _BASELINE).read_bytes() == recorded
+
+
+def test_the_repair_asks_to_stage_a_fix_that_only_commit_all_would_include(
+    repository: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    recorded = (repository / _BASELINE).read_bytes()
+    (repository / _ACCEPTED).unlink()
+    capsys.readouterr()
+
+    assert _repair(repository) == 2
+
+    assert "stage your change first" in capsys.readouterr().err
+    assert (repository / _BASELINE).read_bytes() == recorded
+    _git(repository, "add", "--all")
+    assert _repair(repository) == 0
+    assert len(_fingerprints(repository)) == 1
+
+
+def test_a_deleted_baseline_file_is_named_as_an_unstaged_change(
+    repository: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (repository / _BASELINE).unlink()
+    capsys.readouterr()
+
+    assert _repair(repository) == 2
+
+    assert f"{_BASELINE} has changes that are not staged" in capsys.readouterr().err
+
+
+def test_a_row_that_depends_on_the_base_branch_is_kept(repository: Path) -> None:
+    rule = "repository/artifacts/migration-consolidation"
+    manifest = _manifest("vendor/tool-1.cjs").replace(f'["{_RULE}"]', f'["{_RULE}", "{rule}"]')
+    _write(repository, _MANIFEST, manifest)
+    _write(repository, "db/migrations/0001_a.sql", "SELECT 1;\n")
+    _git(repository, "add", ".")
+    _git(repository, "commit", "-m", "test: start migrations")
+    for name in ("0002_b", "0003_c"):
+        _write(repository, f"db/migrations/{name}.sql", "SELECT 1;\n")
+    _git(repository, "add", ".")
+    found = analyze_repository(RepositoryAnalysisRequest(root=repository, staged=True))
+    assert rule in {str(item.rule_id) for item in found.diagnostics}
+    accepted = json.dumps(baseline_dict(baseline_from_report(found, include_warnings=True)), indent=2) + "\n"
+    _write(repository, _BASELINE, accepted)
+    _git(repository, "add", ".")
+    _git(repository, "commit", "-m", "test: accept migrations")
+    kept = _fingerprints(repository)
+    _write(repository, "note.txt", "later\n")
+    _git(repository, "add", ".")
+
+    report = _check(repository)
+
+    assert report.exit_code == 2
+    assert [issue.kind for issue in report.issues] == [_OUTDATED]
+    assert "depends on the base branch" in report.issues[0].message
+    assert "baseline repository`" not in report.issues[0].message
+    assert _repair(repository) == 2
+    assert _fingerprints(repository) == kept
