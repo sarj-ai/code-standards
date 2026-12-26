@@ -104,6 +104,8 @@ def test_credits_a_commit_author_who_did_not_open_the_pull_request() -> None:
         pytest.param("```sh\n# unclosed", id="unclosed-fence"),
         pytest.param("Strip `<!--` markers.\n\nThis stays.", id="comment-marker-in-code"),
         pytest.param("```\nReason.\n\nCo-authored-by: Example <e@example.invalid>\n```", id="trailer-in-fence"),
+        pytest.param("Fixes #12 by checking for a null name first.", id="ticket-in-a-sentence"),
+        pytest.param("Fixes UTF-8 decoding of names.", id="number-that-is-no-ticket"),
         pytest.param("The parser\nfixes: the null name.", id="trailer-word-in-a-sentence"),
         pytest.param("Tests: the answer and its header,\neach refusal.", id="prose-that-looks-like-a-trailer"),
     ],
@@ -137,6 +139,24 @@ def test_breaking_change_in_an_earlier_commit_survives() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        pytest.param(
+            f"Text.\n\n{{}}\n\n🤖 Generated with [Claude Code](https://claude.com)\n\n{_CLAUDE}", id="generated-line"
+        ),
+        pytest.param(f"{{}}\n\nMore detail.\n\n\n{_CLAUDE}", id="prose-after-it"),
+        pytest.param(f"Text.\n{{}}\n{_CLAUDE}", id="no-blank-line"),
+    ],
+)
+def test_a_footer_survives_wherever_it_stands(text: str) -> None:
+    footer = "BREAKING CHANGE: /v1 is gone\nRefs: ABC-1"
+    expected = f"Reason.\n\n{footer}\n{_CLAUDE}\n"
+
+    assert _message("Reason.", (text.format(footer),)) == expected
+    assert _message("Reason.\n\n## Checklist\n- [x] read\n\n" + text.format(footer)) == expected
+
+
 def test_one_paragraph_over_the_limit_is_cut_between_words() -> None:
     message = _message("word " * 1_000)
 
@@ -144,7 +164,7 @@ def test_one_paragraph_over_the_limit_is_cut_between_words() -> None:
 
 
 def test_hostile_text_takes_linear_time() -> None:
-    body = "Reason.\n" + "![" * 30_000 + "\n# a" + " " * 30_000 + "b"
+    body = "Reason.\n" + "![" * 30_000 + "\n# a" + " " * 30_000 + "b\n" + "<!--" * 15_000
     started = time.process_time()
 
     _message(body)

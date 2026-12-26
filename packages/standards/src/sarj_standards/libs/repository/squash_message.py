@@ -14,7 +14,7 @@ _SHORTENED: Final = "(Shortened: the pull request has the rest.)"
 
 _CODE_OR_COMMENT = re.compile(
     r"(?P<fence>^ {0,3}(?P<mark>`{3,}|~{3,})(?P<language>[^\n`]*)\n.*?(?:^ {0,3}(?P=mark)[`~]*[ \t]*$|\Z))"
-    r"|(?P<inline>`[^`\n]+`)|<!--.*?-->",
+    r"|(?P<inline>`[^`\n]+`)|<!--(?:(?!<!--|-->).)*-->",
     re.MULTILINE | re.DOTALL,
 )
 _BOT_FOOTER = re.compile(r"^<!-- codesmith:footer -->.*?(?:^<!-- /codesmith:footer -->|\Z)", re.MULTILINE | re.DOTALL)
@@ -25,8 +25,8 @@ _GENERATED = re.compile(r"^(?:🤖 )?Generated with \[?Claude Code\b.*$", re.MUL
 _EMPTY_ANSWER = re.compile(r"[-*\s]*(?:none|n/?a|not applicable)[.*\s]*", re.IGNORECASE)
 _TRAILER = re.compile(
     r"(?:[A-Za-z]+(?:-[A-Za-z]+)*-(?:by|id|session)|BREAKING[ -]CHANGE): \S"
-    r"|(?:Refs|Closes|Fixes|Resolves|Linear|Ticket)(?:: \S| (?:#|[A-Z]+-)\d)",
-    re.IGNORECASE,
+    r"|(?:Refs|Closes|Fixes|Resolves|Linear|Ticket)(?:: \S| (?:#|[A-Z]+-)\d+[.\s]*$)",
+    re.IGNORECASE | re.MULTILINE,
 )
 _CO_AUTHOR = re.compile(r"co-authored-by: .*<(?P<email>[^>]+)>", re.IGNORECASE)
 _LEAD_TITLES: Final = frozenset({"what & why", "what and why", "summary", "what", "change"})
@@ -64,15 +64,23 @@ class PullRequestText(_GitHubRecord):
 
 
 def squash_message(pull_request: PullRequestText) -> str:
-    body = _BOT_FOOTER.sub("", pull_request.body.replace("\r\n", "\n"))
-    body = _GENERATED.sub("", _CODE_OR_COMMENT.sub(_without_comment, body)).strip()
-    footer = _footer(body)
-    prose = "\n\n".join(_sections(body.removesuffix(footer)))
+    body = _clean(pull_request.body)
+    prose = "\n\n".join(_sections(body.removesuffix(_footer(body))))
     if not prose:
         return ""
-    trailers = "\n".join(_unique_trailers((*_commit_trailers(pull_request), *_trailers(footer))))
+    trailers = "\n".join(
+        trailer
+        for trailer in _unique_trailers((*_commit_trailers(pull_request), *_trailers(body)))
+        if trailer not in prose
+    )
     kept = _whole_paragraphs(prose, max(MAXIMUM_MESSAGE_BYTES - len(trailers.encode()), _MINIMUM_PROSE_BYTES))
     return "\n\n".join(part for part in (kept, trailers) if part) + "\n"
+
+
+def _clean(text: str) -> str:
+    text = _BOT_FOOTER.sub("", text.replace("\r\n", "\n"))
+    text = _GENERATED.sub("", _CODE_OR_COMMENT.sub(_without_comment, text))
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
 
 
 def _without_comment(match: re.Match[str]) -> str:
@@ -90,17 +98,19 @@ def _footer(text: str) -> str:
     return "\n\n".join(paragraphs[start:])
 
 
-def _trailers(footer: str) -> Iterator[str]:
+def _trailers(text: str) -> Iterator[str]:
     trailer = ""
-    for line in footer.split("\n"):
-        if _TRAILER.match(line):
-            if trailer:
-                yield trailer
-            trailer = line.rstrip()
-        elif line.strip():
-            trailer += f"\n{line.rstrip()}"
-    if trailer:
-        yield trailer
+    for line in (*_CODE_OR_COMMENT.sub(_without_fence, text).split("\n"), ""):
+        starts = _TRAILER.match(line) is not None
+        if trailer and (starts or not line.strip()):
+            yield trailer
+            trailer = ""
+        if starts or trailer:
+            trailer = f"{trailer}\n{line.rstrip()}".strip()
+
+
+def _without_fence(match: re.Match[str]) -> str:
+    return "" if match["fence"] is not None else match.group()
 
 
 def _sections(body: str) -> Iterator[str]:
@@ -131,7 +141,7 @@ def _section(title: str, content: str) -> str:
 
 def _commit_trailers(pull_request: PullRequestText) -> Iterator[str]:
     for commit in pull_request.commits:
-        yield from _trailers(_footer(commit.message_body.replace("\r\n", "\n").strip()))
+        yield from _trailers(_clean(commit.message_body))
         for author in commit.authors:
             opened_it = bool(author.login) and author.login == pull_request.author.login
             if author.name and author.email and not opened_it and not author.name.endswith("[bot]"):
@@ -153,7 +163,8 @@ def _whole_paragraphs(prose: str, maximum_bytes: int) -> str:
     for paragraph in prose.split("\n\n"):
         longer = f"{kept}\n\n{paragraph}" if kept else paragraph
         if len(longer.encode()) > maximum_bytes:
-            kept = kept or longer.encode()[:maximum_bytes].decode(errors="ignore").rpartition(" ")[0]
+            cut = longer.encode()[:maximum_bytes].decode(errors="ignore")
+            kept = kept or cut.rpartition(" ")[0] or cut
             return f"{kept}\n\n{_SHORTENED}"
         kept = longer
     return kept
