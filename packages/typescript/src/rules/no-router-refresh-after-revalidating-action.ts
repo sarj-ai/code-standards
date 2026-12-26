@@ -319,24 +319,20 @@ function isVoidSyncFinallyCall(call: ESTree.CallExpression): boolean {
   return fn.body?.type === "BlockStatement" && !contains(fn.body, (node) => node.type === "ReturnStatement");
 }
 
+/** Guards can prove the original result shape only while the object cannot escape or be modified. */
 function isNeverMutatedAfterInit(variable: TsVariable, initId: Identifier): boolean {
-  if (stableValueBinding(variable)) {
-    return variable.references.every(({ identifier }) => {
-      const member = parentOf(outerExpression(identifier));
-      return !(member?.type === "MemberExpression" && member.object === outerExpression(identifier) && isWrittenOrDeleted(member));
-    });
-  }
-  // Allow `let result; try { result = await action(); } catch { return; }` when `result` has only that single write.
-  let writes = 0;
-  for (const ref of variable.references) {
-    if (ref.isWrite()) {
-      if (ref.identifier !== initId) return false;
-      writes++;
-    }
-    const member = parentOf(outerExpression(ref.identifier));
-    if (member?.type === "MemberExpression" && member.object === outerExpression(ref.identifier) && isWrittenOrDeleted(member)) return false;
-  }
-  return writes === 1;
+  // Accept both declarations and a single assignment inside a try block.
+  return variable.references.every((ref) => {
+    if (ref.isWrite()) return ref.identifier === initId;
+    const result = outerExpression(ref.identifier);
+    const use = parentOf(result);
+    if (use?.type === "BinaryExpression") return use.operator === "in" && use.right === result;
+    if (use?.type !== "MemberExpression" || use.object !== result || isWrittenOrDeleted(use)) return false;
+    // A method such as valueOf() can expose the object itself.
+    const member = outerExpression(use);
+    const parent = parentOf(member);
+    return parent?.type !== "CallExpression" || parent.callee !== member;
+  });
 }
 
 /** A destructuring default or computed key may await after the action's result is available. */
@@ -424,7 +420,9 @@ function binaryGuardRulesOutShape(
   if (expr.operator === "in") {
     const key = staticStringLiteral(expr.left);
     if (key === null || !isResultRef(sourceCode, resultVar, expr.right)) return false;
-    return negated ? shape.keys.has(key) : !shape.keys.has(key) && !(key in Object.prototype);
+    // Flight drops undefined properties. A dynamic value cannot prove the key survived the round trip.
+    if (negated) return shape.boolProps.has(key) || shape.stringProps.has(key);
+    return !shape.keys.has(key) && !(key in Object.prototype);
   }
   if (expr.operator !== "===" && expr.operator !== "!==") return false;
   const eq = expr.operator === "===" ? !negated : negated;
@@ -573,7 +571,8 @@ function analyzeBranchStatement(
   ctx: ActionAnalysisContext,
 ): BlockSummary | "invalid" | null {
   if (statement.type === "TryStatement") {
-    if (statement.finalizer !== null || statement.handler === null) return "invalid";
+    // Let the enclosing block check for early returns without inferring anything from a finally clause.
+    if (statement.finalizer !== null || statement.handler === null) return null;
     const tryRes = analyzeBlock(statement.block.body, revalidated, ctx);
     const catchRes = tryRes === null ? null : analyzeBlock(statement.handler.body.body, revalidated, ctx);
     return tryRes === null || catchRes === null ? "invalid" : mergeBranchSummaries(tryRes, catchRes);
@@ -595,11 +594,8 @@ function mergeBranchSummaries(first: BlockSummary, second: BlockSummary): BlockS
   if (first.terminates && second.terminates) {
     return { revalidated: first.revalidated && second.revalidated, terminates: true, sawRevalidatedReturn };
   }
-  const revalidated = !first.terminates && second.terminates
-    ? first.revalidated
-    : first.terminates && !second.terminates
-      ? second.revalidated
-      : first.revalidated && second.revalidated;
+  // Only paths that reach the next statement need to have revalidated.
+  const revalidated = (first.terminates || first.revalidated) && (second.terminates || second.revalidated);
   return { revalidated, terminates: false, sawRevalidatedReturn };
 }
 
@@ -652,11 +648,7 @@ function classifyObjectLiteral(expr: ESTree.ObjectExpression): UnvalidatedObject
   const stringProps = new Map<string, string>();
   for (const prop of expr.properties) {
     if (prop.type !== "Property" || prop.computed || prop.kind !== "init") return null;
-    const key = prop.key.type === "Identifier"
-      ? prop.key.name
-      : prop.key.type === "Literal" && typeof prop.key.value === "string"
-        ? prop.key.value
-        : null;
+    const key = prop.key.type === "Identifier" ? prop.key.name : staticStringLiteral(prop.key);
     if (key === null || key === "__proto__" || keys.has(key)) return null;
     keys.add(key);
     const val = unwrapExpression(prop.value);

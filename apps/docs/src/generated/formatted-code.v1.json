@@ -12813,7 +12813,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-router-refresh-after-revalidating-action": {
-      "sourceSha256": "4f94cc7083d7fdc390406b93fbd6cc9ce4ecba0edffe78f0cd7d81076314732f",
+      "sourceSha256": "95cf5c11eda2d219dfa9ffb94e87f0b412010014e210e78aa5ef44779dd1654a",
       "examples": [
         {
           "expectedCount": 0,
