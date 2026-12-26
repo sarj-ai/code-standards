@@ -32,6 +32,7 @@ const PLAIN_STRING_CHECK_FACTORIES: ReadonlySet<string> = new Set([
 const PLAIN_LIST_CHECK_FACTORIES: ReadonlySet<string> = new Set([
   ...LENGTH_CHECK_FACTORIES, "maxSize", "minSize", "size",
 ]);
+const CHECK_METHODS: ReadonlySet<string> = new Set(["check", "with"]);
 const EXTENSION_FACTORIES: ReadonlySet<string> = new Set(["extend", "safeExtend"]);
 const LIST_FACTORIES: ReadonlySet<string> = new Set(["array", "set"]);
 
@@ -42,7 +43,7 @@ function emailFieldKind(name: string): EmailFieldKind | null {
   return EMAIL_LIST_FIELD.test(name) ? "list" : null;
 }
 
-/** Whether a `.check(...)` call, the only way to add checks in Zod Mini, passes only checks named in `allowed`. */
+/** Whether a `.check(...)` or `.with(...)` call, which is how Zod Mini adds checks, passes only checks named in `allowed`. */
 function hasOnlyPlainChecks(
   call: ESTree.CallExpression, allowed: ReadonlySet<string>, source: Readonly<SourceCode>,
 ): boolean {
@@ -54,7 +55,7 @@ function hasOnlyPlainChecks(
 }
 
 function plainStringMethods(methods: readonly ZodMethod[], source: Readonly<SourceCode>): boolean {
-  return methods.every(({ name, call }) => name === "check"
+  return methods.every(({ name, call }) => CHECK_METHODS.has(name)
     ? hasOnlyPlainChecks(call, PLAIN_STRING_CHECK_FACTORIES, source)
     : name !== "brand" && PLAIN_STRING_CHECKS.has(name));
 }
@@ -79,7 +80,7 @@ function isPlainStringList(value: Node, source: Readonly<SourceCode>): boolean {
 }
 
 function plainListMethods(methods: readonly ZodMethod[], source: Readonly<SourceCode>): boolean {
-  return methods.every(({ name, call }) => name === "check"
+  return methods.every(({ name, call }) => CHECK_METHODS.has(name)
     ? hasOnlyPlainChecks(call, PLAIN_LIST_CHECK_FACTORIES, source)
     : name !== "brand" && PLAIN_ARRAY_CHECKS.has(name));
 }
