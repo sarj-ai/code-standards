@@ -38,6 +38,13 @@ RULE_TESTER.run("no-dangerously-allow-svg", rule, {
   ],
   invalid: [
     {
+      name: "keeps a setting whose reason follows the opening brace",
+      filename: "next.config.mjs",
+      code: "export default { images: { // logos come from our own CDN\n  dangerouslyAllowSVG: true,\n} };",
+      output: null,
+      errors: [{ messageId: "noDangerouslyAllowSvg" }],
+    },
+    {
       name: "keeps a setting whose group states a reason",
       filename: "next.config.mjs",
       code: "export default {\n  // logos come from our own CDN\n  images: { dangerouslyAllowSVG: true },\n};",

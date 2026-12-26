@@ -66,8 +66,14 @@ const COMPARISON_RE = /^(?:[!=]==?|[<>]=?|in|instanceof)$/u;
 const BOOLEAN_NAME_RE = /^(?:are|can|did|has|is|should|was|will)[A-Z]/u;
 const NUMERIC_UTILITY_RE = /^([a-z][a-z-]*-)(?:\d|\[|px$|auto$|full$)/u;
 const COLOR_ROOT_RE = /^(text-|bg-)[a-z]/u;
+const BARE_UTILITY_RE = /^(?:border|blur|outline|ring|shadow)$/u;
 /** A later `p-4` also replaces an earlier `px-2`. */
-const NARROW_SPACING_RE = /^-?([pm])[xytrblse]-/u;
+const WIDER_GROUPS: readonly (readonly [RegExp, string])[] = [
+  [/^-?p[xytrblse]-/u, "padding"],
+  [/^-?m[xytrblse]-/u, "margin"],
+  [/^[hw]-/u, "size"],
+  [/^-?(?:top|right|bottom|left|start|end|inset-[xy])-/u, "inset"],
+];
 const MERGING_CALLEES: ReadonlySet<string> = new Set(["cn", "cx", "twMerge"]);
 
 function isBoolean(node: Node, sourceCode: Readonly<SourceCode>): boolean {
@@ -79,8 +85,6 @@ function isBoolean(node: Node, sourceCode: Readonly<SourceCode>): boolean {
       return value.operator === "!";
     case "LogicalExpression":
       return isBoolean(value.left, sourceCode) && isBoolean(value.right, sourceCode);
-    case "MemberExpression":
-      return !value.computed && value.property.type === "Identifier" && BOOLEAN_NAME_RE.test(value.property.name);
     case "Identifier":
       return declaredBoolean(value, sourceCode) ?? BOOLEAN_NAME_RE.test(value.name);
     default:
@@ -96,7 +100,9 @@ function declaredBoolean(identifier: Node & { type: "Identifier" }, sourceCode: 
   const annotation = "typeAnnotation" in name ? name.typeAnnotation : null;
   if (annotation != null) return annotation.typeAnnotation.type === "TSBooleanKeyword";
   if (definition?.node.type === "VariableDeclarator" && isBooleanState(definition.node, name)) return true;
-  const property = parentOf(name);
+  const target = parentOf(name);
+  const hasDefault = target?.type === "AssignmentPattern" && target.left === name;
+  const property = hasDefault ? parentOf(target) : target;
   const pattern = property === null ? null : parentOf(property);
   if (property?.type !== "Property" || property.computed || property.key.type !== "Identifier" || pattern?.type !== "ObjectPattern") {
     return null;
@@ -105,7 +111,7 @@ function declaredBoolean(identifier: Node & { type: "Identifier" }, sourceCode: 
   const member = typeMembers(pattern.typeAnnotation?.typeAnnotation, sourceCode)?.find((candidate) =>
     candidate.type === "TSPropertySignature" && candidate.key.type === "Identifier" && candidate.key.name === key.name);
   if (member?.type !== "TSPropertySignature") return null;
-  return !member.optional && member.typeAnnotation?.typeAnnotation.type === "TSBooleanKeyword";
+  return (hasDefault || !member.optional) && member.typeAnnotation?.typeAnnotation.type === "TSBooleanKeyword";
 }
 
 /** `const [open, setOpen] = useState(false)` */
@@ -145,8 +151,8 @@ function mayMergeClasses(callee: string, argument: Node): boolean {
     const groups = mergeGroups(token).map((group) => `${variant}|${group}`);
     if (groups.some((group) => seen.has(group))) return true;
     for (const group of groups) seen.add(group);
-    const side = NARROW_SPACING_RE.exec(tailwindBase(token));
-    if (side !== null) seen.add(`${variant}|${side[1] === "p" ? "padding" : "margin"}`);
+    const wider = WIDER_GROUPS.find(([narrow]) => narrow.test(tailwindBase(token)))?.[1];
+    if (wider !== undefined) seen.add(`${variant}|${wider}`);
   }
   return false;
 }
@@ -154,8 +160,8 @@ function mayMergeClasses(callee: string, argument: Node): boolean {
 function mergeGroups(token: string): readonly string[] {
   const known = conflictGroupsFor(token);
   const base = tailwindBase(token).replace(/^-/u, "");
-  const root = COLOR_ROOT_RE.exec(base)?.[1] ?? NUMERIC_UTILITY_RE.exec(base)?.[1];
-  return [...known, base, ...(root === undefined || known.length > 0 ? [] : [root])];
+  const root = BARE_UTILITY_RE.test(base) ? `${base}-` : COLOR_ROOT_RE.exec(base)?.[1] ?? NUMERIC_UTILITY_RE.exec(base)?.[1];
+  return [...known, `class ${base}`, ...(root === undefined || known.length > 0 ? [] : [root])];
 }
 
 function booleanLiteralValue(node: Node): boolean | null {

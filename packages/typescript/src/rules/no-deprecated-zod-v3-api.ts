@@ -237,7 +237,9 @@ function isFormatOption(argument: Node): boolean {
     property.type === "Property" && FORMAT_OPTIONS.has(getPropertyName(property) ?? ""));
 }
 
-function needsStringSchema(schema: Node, source: SourceCode): boolean {
+function needsStringSchema(schema: Node, source: SourceCode, seen: Set<Node> = new Set()): boolean {
+  if (seen.has(schema)) return false;
+  seen.add(schema);
   let current: Node = schema;
   let parent = parentOf(current);
   while (parent !== null && unwrapExpression(parent) === unwrapExpression(current)) {
@@ -251,14 +253,14 @@ function needsStringSchema(schema: Node, source: SourceCode): boolean {
       if (parent.computed || name === null || STRING_FORMAT_TARGETS.has(name)) return true;
       const next = parentOf(parent);
       return next?.type === "CallExpression" && next.callee === parent && STRING_SCHEMA_METHODS.has(name) &&
-        needsStringSchema(next, source);
+        needsStringSchema(next, source, seen);
     }
     case "VariableDeclarator":
       if (parent.id.type !== "Identifier" || parent.id.typeAnnotation != null) return true;
       return findVariable(source.getScope(parent), parent.id.name)?.references.some((reference) => {
         const use = parentOf(reference.identifier);
         return reference.init !== true && (use?.type === "MemberExpression" || use?.type === "CallExpression") &&
-          needsStringSchema(reference.identifier, source);
+          needsStringSchema(reference.identifier, source, seen);
       }) ?? false;
     case "ReturnStatement":
       return true;

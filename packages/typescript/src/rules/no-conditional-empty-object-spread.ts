@@ -24,16 +24,20 @@ function isEmptyObject(node: Node): boolean {
 const CONSTANT_NAME_RE = /^[A-Z][A-Z0-9_]*$/u;
 
 /** TypeScript gives `false && {}` the type `false`, which an object cannot spread. */
-function hasFixedValue(test: Node, sourceCode: Readonly<SourceCode>): boolean {
+function hasFixedValue(test: Node, sourceCode: Readonly<SourceCode>, seen: Set<Node> = new Set()): boolean {
   const value = unwrapExpression(test);
+  if (seen.has(value)) return false;
+  seen.add(value);
   if (value.type === "Literal") return true;
-  if (value.type === "UnaryExpression" && value.operator === "!") return hasFixedValue(value.argument, sourceCode);
-  if (value.type === "LogicalExpression") return hasFixedValue(value.left, sourceCode) || hasFixedValue(value.right, sourceCode);
+  if (value.type === "UnaryExpression" && value.operator === "!") return hasFixedValue(value.argument, sourceCode, seen);
+  if (value.type === "LogicalExpression") {
+    return hasFixedValue(value.left, sourceCode, seen) || (value.operator !== "??" && hasFixedValue(value.right, sourceCode, seen));
+  }
   if (value.type !== "Identifier") return false;
   const definition = findVariable(sourceCode.getScope(value), value.name)?.defs[0]?.node;
   if (definition?.type === "ImportSpecifier") return CONSTANT_NAME_RE.test(value.name);
-  return definition?.type === "VariableDeclarator" && definition.init !== null && definition.range[1] <= value.range[0] &&
-    definition.id.type === "Identifier" && hasFixedValue(definition.init, sourceCode);
+  return definition?.type === "VariableDeclarator" && definition.init !== null &&
+    definition.id.type === "Identifier" && hasFixedValue(definition.init, sourceCode, seen);
 }
 
 export default defineRule({

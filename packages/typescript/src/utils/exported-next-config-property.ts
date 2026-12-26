@@ -93,8 +93,9 @@ export function canAutofixNextConfigLiteral(sourceCode: Readonly<SourceCode>, pr
 /** Whether a comment above the property, or above an object that holds it, may explain it. */
 function hasCommentAbove(property: Node, sourceCode: Readonly<SourceCode>): boolean {
   for (let node: Node | null = property; node !== null && node.type !== "Program"; node = parentOf(node)) {
-    const lineAbove = sourceCode.getTokenBefore(node)?.loc.end.line;
-    if (sourceCode.getCommentsBefore(node).some((comment) => comment.loc.start.line !== lineAbove)) return true;
+    const before = sourceCode.getTokenBefore(node);
+    const settingAbove = before?.value === "," ? before.loc.end.line : null;
+    if (sourceCode.getCommentsBefore(node).some((comment) => comment.loc.start.line !== settingAbove)) return true;
   }
   return false;
 }
