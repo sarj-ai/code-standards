@@ -256,7 +256,7 @@ def test_a_filter_can_drop_every_element(tmp_path: Path) -> None:
     assert finding.line == 3
 
 
-def test_reads_methods_and_nested_functions(tmp_path: Path) -> None:
+def test_reads_methods_but_no_helpers(tmp_path: Path) -> None:
     source = """\
 class TestOrders:
     async def test_orders(self, rows):
@@ -274,7 +274,7 @@ def _check(rows):
     assert all(row.a == 1 for row in rows)
 """
 
-    assert [finding.line for finding in _analyze(tmp_path, source)] == [4, 7]
+    assert [finding.line for finding in _analyze(tmp_path, source)] == [4]
 
 
 @pytest.mark.parametrize("filename", ["app/orders.py", "tests/helpers.py"])

@@ -22824,7 +22824,7 @@
       "optionsSchemaSource": null
     },
     "python:no-assert-all-of-possibly-empty": {
-      "sourceSha256": "8bb7005a5e3323791e10a86a7622e810c559a5ea940132a41bd1b809157d7047",
+      "sourceSha256": "99960c76c3663e32657cd32f805d1a7d8c5560c41080efd69463a99cf81fdd78",
       "examples": [
         {
           "expectedCount": 1,

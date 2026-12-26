@@ -91,7 +91,7 @@ class NoAssertAllOfPossiblyEmpty(Rule):
             ),
             (
                 "Elements that a fixture or a helper always provides are not recognised; the set comparison is still "
-                "the stronger check there. Assertions in helpers and fixtures, and in tests or classes with a "
+                "the stronger check there. Assertions in helpers, nested functions and fixtures, and in tests or classes with a "
                 "`parametrize` or `given` decorator, are not read, because an empty result can be right for some of the "
                 "inputs. An alias of such a decorator is not recognised."
             ),
@@ -197,7 +197,7 @@ def _test_functions(node: ast.AST) -> Iterator[_Function]:
 
 
 def _claims(function: _Function) -> Iterator[_Claim]:
-    for node in walk_ast(function):
+    for node in _own_nodes(function):
         match node:
             case ast.Assert(
                 test=ast.Call(
@@ -342,15 +342,20 @@ def _read_expressions(function: _Function) -> Iterator[str]:
                 pass
 
 
-def _appended_names(node: ast.AST) -> Iterator[str]:
+def _own_nodes(node: ast.AST) -> Iterator[ast.AST]:
     for child in children(node):
-        match child:
-            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() | ast.Lambda():
-                pass
+        if not isinstance(child, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef | ast.Lambda):
+            yield child
+            yield from _own_nodes(child)
+
+
+def _appended_names(function: _Function) -> Iterator[str]:
+    for node in _own_nodes(function):
+        match node:
             case ast.Call(func=ast.Attribute(value=ast.Name() as owner, attr="append")):
                 yield ast.dump(owner)
             case _:
-                yield from _appended_names(child)
+                pass
 
 
 def _parts(*conditions: ast.expr) -> Iterator[str]:

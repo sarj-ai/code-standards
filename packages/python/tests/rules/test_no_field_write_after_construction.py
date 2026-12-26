@@ -79,7 +79,7 @@ def _check(project: Path, body: str, name: str = "app/use.py") -> list[str]:
 def test_documented_examples() -> None:
     def analyze_examples(rule_ids: list[str], paths: list[Path]) -> list[Diagnostic]:
         findings = analyze(rule_ids, paths)
-        assert {finding.severity for finding in findings} == {Severity.ERROR}
+        assert all(finding.severity is Severity.ERROR for finding in findings)
         return findings
 
     verify_native_rule(NoFieldWriteAfterConstruction, analyze_examples)
