@@ -102,6 +102,9 @@ class NoDatabaseFunctions(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
+        normalized = source.lower()
+        if "function" not in normalized and "procedure" not in normalized and "routine" not in normalized:
+            return []
         source = sql_before_copy_input(source)
         if is_dump_file(source, path) or not is_postgres_source(path, source):
             return []
