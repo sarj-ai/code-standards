@@ -309,6 +309,7 @@ def test_a_replaced_default_does_not_hide_a_written_value(tmp_path: Path) -> Non
         ("001_job.sql", "-- migrate:up\nDROP TABLE job;\n-- migrate:down"),
         ("001_job.sql", "-- +goose Down"),
         ("001_job.down.sql", ""),
+        ("down/001_job.sql", ""),
     ],
 )
 def test_skips_a_rollback_that_restores_a_default(name: str, marker: str) -> None:

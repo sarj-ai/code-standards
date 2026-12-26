@@ -4048,9 +4048,9 @@
       "task": "rule-audit/sql/no-empty-string-default-sql",
       "family": "sql",
       "ruleId": "no-empty-string-default-sql",
-      "state": "pending",
-      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 6 live hits, 0 false positives on TEXT/VARCHAR/CHAR DEFAULT '' columns.",
-      "outcome": "Stage SARJ147 at WARNING without autofix."
+      "state": "complete",
+      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 6 live hits, 0 false positives on TEXT/VARCHAR/CHAR DEFAULT '' columns. Rescanned five repositories, 822 SQL files, after the rule learned to read later migrations and ALTER COLUMN SET DEFAULT: 4 live hits, 0 false positives, and none once a later migration drops the 4 defaults.",
+      "outcome": "Promoted SARJ147 to ERROR without autofix: the SQL does not show whether every INSERT names the column."
     },
     {
       "task": "rule-audit/sql/no-file-metadata-outside-files-table",
