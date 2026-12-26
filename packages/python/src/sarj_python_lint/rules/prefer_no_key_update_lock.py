@@ -53,7 +53,6 @@ _REPEATED_OR_DEFERRED: Final = (
     ast.ClassDef,
 )
 _RESULT_READS: Final = frozenset({"description", "fetchall", "fetchmany", "fetchone", "rowcount", "statusmessage"})
-_LOCKED_AND_UPDATED: Final = 2
 _IDENTITY_COLUMNS: Final = frozenset({"id", "uuid"})
 _PATH: Final = "app/job_store.py"
 _STORE: Final = '''\
@@ -69,7 +68,7 @@ class JobStore:
             await conn.execute(
                 """
                 WITH due AS (
-                    SELECT id FROM job WHERE claimed_at IS NULL ORDER BY id LIMIT 1 {lock} SKIP LOCKED
+                    SELECT id FROM job WHERE claimed_at IS NULL ORDER BY id LIMIT 1 {lock}
                 )
                 {write}
                 """
@@ -89,8 +88,7 @@ class PreferNoKeyUpdateLock(Rule):
         rationale=(
             "`FOR UPDATE` is the lock for deleting a row or changing its key. It conflicts with the `FOR KEY SHARE` "
             "lock that PostgreSQL takes on the parent row for every insert into a table that references it, so those "
-            "inserts wait until the transaction ends, and `SKIP LOCKED` passes over a row while such an insert is "
-            "open. An UPDATE of other columns takes `FOR NO KEY UPDATE` by itself. Locking with the same strength "
+            "inserts wait until the transaction ends. An UPDATE of other columns takes `FOR NO KEY UPDATE` by itself. Locking with the same strength "
             "still excludes every other writer and every other `FOR UPDATE`, `FOR NO KEY UPDATE` or `FOR SHARE`."
         ),
         remediation=(
@@ -114,10 +112,8 @@ class PreferNoKeyUpdateLock(Rule):
                 "pool object that hands out a connection its caller already holds is not recognized."
             ),
             (
-                "With `SKIP LOCKED` or `NOWAIT` the lock also decides whether a row with an uncommitted referencing "
-                "row is taken. Such a statement is reported only when it reads nothing but the locked table, once, "
-                "compares no two columns of different names, calls no function the parser does not know in a WHERE or JOIN, and holds no "
-                "composed part."
+                "`SKIP LOCKED` and `NOWAIT` stay silent: there the lock also decides whether a row with an uncommitted "
+                "referencing row is taken, and the statement may depend on that."
             ),
             (
                 "Unique indexes are not known. Assigning `id`, `uuid`, a composed column or a column that a WHERE or "
@@ -126,8 +122,8 @@ class PreferNoKeyUpdateLock(Rule):
             ),
             (
                 "The edit is a suggestion, because the schema and explicit `FOR KEY SHARE` locks elsewhere are not "
-                "known. It is offered when the statement has one lock clause, written with only spaces or line breaks "
-                "between its words."
+                "known. It is withheld when the string has the words `FOR UPDATE` more than once, also in a comment, or "
+                "writes them with an escape or across two literals."
             ),
         ),
         examples={
@@ -221,8 +217,12 @@ def _opening_names(items: Sequence[ast.withitem], handles: frozenset[str]) -> fr
         id(name)
         for item in items
         if _opens_a_handle(item, handles) or _is_transaction(item.context_expr)
-        for name in _names(item)
+        for name in (item.optional_vars, _receiver(item.context_expr))
     )
+
+
+def _receiver(node: ast.expr) -> ast.expr | None:
+    return node.func.value if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) else None
 
 
 def _continues(node: ast.AST, handles: frozenset[str], known: frozenset[int], context: PythonFileContext) -> bool:
@@ -274,7 +274,10 @@ def _kept_result(call: ast.Call, context: PythonFileContext) -> tuple[ast.Name, 
 
 
 def _own_connection(call: ast.Call, items: Sequence[ast.withitem]) -> frozenset[str]:
-    opened = {item.optional_vars.id: item.context_expr for item in items if isinstance(item.optional_vars, ast.Name)}
+    bound = [(item.optional_vars.id, item.context_expr) for item in items if isinstance(item.optional_vars, ast.Name)]
+    opened = dict(bound)
+    if len(opened) != len(bound):
+        return frozenset()
     handles: set[str] = set()
     name = root_name(call.func)
     while name is not None and name not in handles:
@@ -335,11 +338,10 @@ def _overlocked(statement: exp.Expr) -> tuple[str, ...]:
     locks = [lock for lock in statement.find_all(exp.Lock) if lock.args.get("update") and not lock.args.get("key")]
     relations = [relation for lock in locks for relation in _locked_relations(lock)]
     locked = dict.fromkeys(relation for relation in relations if relation is not None)
-    may_skip = any(lock.args.get("wait") is not None for lock in locks) and _reads_more_than_the_locked_rows(statement)
     if (
         not locked
         or None in relations
-        or may_skip
+        or any(lock.args.get("wait") is not None for lock in locks)
         or not locked.keys() <= _written_relations(statement, exp.Update)
         or locked.keys() & _written_relations(statement, exp.Delete)
     ):
@@ -406,45 +408,10 @@ def _assigned_columns(statement: exp.Expr) -> frozenset[str]:
 
     targets = [
         sql_child(assignment, "this")
-        for update in statement.find_all(exp.Update)
+        for update in statement.find_all(exp.Update, exp.OnConflict)
         for assignment in sql_children(update, "expressions")
     ]
     return frozenset(name.name for target in targets if target is not None for name in target.find_all(exp.Identifier))
-
-
-def _reads_more_than_the_locked_rows(statement: exp.Expr) -> bool:
-    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
-
-    ctes = _cte_names(statement)
-    tables = [
-        table for table in statement.find_all(exp.Table) if table.name not in ctes and table.arg_key != "expressions"
-    ]
-    return (
-        len(tables) != _LOCKED_AND_UPDATED
-        or any(where.find(exp.Anonymous) is not None for where in statement.find_all(exp.Where, exp.Join))
-        or any(_HOLE_MARK in name.name for name in statement.find_all(exp.Identifier, exp.Literal))
-        or any(_relates_columns(comparison) for comparison in statement.find_all(exp.Predicate))
-    )
-
-
-def _relates_columns(comparison: exp.Expr) -> bool:
-    sides = (sql_child(comparison, "this"), sql_child(comparison, "query") or sql_child(comparison, "expression"))
-    names = {name.lower() for side in sides if (name := _column_name(side)) is not None}
-    return len(names) > 1
-
-
-def _column_name(side: exp.Expr | None) -> str | None:
-    from sqlglot import exp  # ruff: ignore[import-outside-top-level] -- only parsed queries need expression types.
-
-    while isinstance(side, exp.Paren | exp.Any | exp.Subquery | exp.Cast):
-        side = sql_child(side, "this")
-    match side:
-        case exp.Column():
-            return side.name
-        case exp.Select():
-            return next((column.alias_or_name for column in sql_children(side, "expressions")), None)
-        case _:
-            return None
 
 
 def _suggestion(node: ast.expr, source: str) -> tuple[Fix, ...]:

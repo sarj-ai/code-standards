@@ -53,17 +53,12 @@ def test_documented_examples() -> None:
 
 
 _REPORTED = {
+    "lower case": _CLAIM.format(lock="for update"),
+    "named table": _CLAIM.format(lock="FOR UPDATE OF job"),
     "claim": _CLAIM.format(lock="FOR UPDATE"),
-    "lower case skip locked": _CLAIM.format(lock="for update skip locked"),
-    "named table nowait": _CLAIM.format(lock="FOR UPDATE OF job NOWAIT"),
     "public schema": _CLAIM.replace("FROM job", "FROM public.job").format(lock="FOR UPDATE"),
-    "lower case nowait": _CLAIM.format(lock="for update nowait"),
     "scalar subquery": (
         "UPDATE job SET claimed_at = NOW() WHERE id = (SELECT id FROM job ORDER BY id LIMIT 1 FOR UPDATE)"
-    ),
-    "skips and assigns an unknown function": (
-        "WITH due AS (SELECT id FROM job FOR UPDATE SKIP LOCKED) "
-        "UPDATE job SET note = app_note() FROM due WHERE job.id = due.id"
     ),
     "derived table": (
         "UPDATE job AS j SET state = 'x' FROM (SELECT id FROM job FOR UPDATE) AS old WHERE j.id = old.id "
@@ -91,6 +86,12 @@ _REPORTED = {
 }
 
 _KEPT = {
+    "skips locked rows": _CLAIM.format(lock="FOR UPDATE SKIP LOCKED"),
+    "does not wait": _CLAIM.format(lock="FOR UPDATE OF job NOWAIT"),
+    "upsert assigns id": (
+        "WITH due AS (SELECT id FROM job FOR UPDATE), added AS (INSERT INTO job (code) VALUES ('x') "
+        "ON CONFLICT (code) DO UPDATE SET id = 5) UPDATE job SET state = 'x' FROM due WHERE job.id = due.id"
+    ),
     "no key update": _CLAIM.format(lock="FOR NO KEY UPDATE"),
     "share": _CLAIM.format(lock="FOR SHARE"),
     "key share": _CLAIM.format(lock="FOR KEY SHARE"),
@@ -129,38 +130,6 @@ _KEPT = {
     ),
     "assigns upper case id": (
         "WITH due AS (SELECT batch_id FROM job FOR UPDATE) UPDATE job SET ID = 3 FROM due WHERE job.state = %s"
-    ),
-    "skips and looks at referencing rows": (
-        "WITH due AS (SELECT id FROM job WHERE (SELECT max(id) FROM call WHERE call.job_id = job.id) IS NULL "
-        "FOR UPDATE SKIP LOCKED) UPDATE job SET state = 'x' FROM due WHERE job.id = due.id"
-    ),
-    "does not wait and looks at referencing rows": (
-        "WITH due AS (SELECT id FROM job WHERE NOT EXISTS (SELECT 1 FROM call WHERE call.job_id = job.id) "
-        "FOR UPDATE NOWAIT) UPDATE job SET state = 'x' FROM due WHERE job.id = due.id"
-    ),
-    "skips and changes referencing rows": (
-        "WITH due AS (SELECT id FROM job FOR UPDATE SKIP LOCKED), stopped AS (UPDATE call SET state = 'x' FROM due "
-        "WHERE call.job_id = due.id) UPDATE job SET state = 'x' FROM due WHERE job.id = due.id"
-    ),
-    "skips and looks at rows of the same table": (
-        "WITH due AS (SELECT j.id FROM job AS j WHERE NOT EXISTS (SELECT 1 FROM job AS c WHERE c.parent_id = j.id) "
-        "FOR UPDATE SKIP LOCKED) UPDATE job SET state = 'x' FROM due WHERE job.id = due.id"
-    ),
-    "skips with a composed predicate": (
-        "WITH due AS (SELECT id FROM job WHERE {idle} FOR UPDATE SKIP LOCKED) "
-        "UPDATE job SET state = 'x' FROM due WHERE job.id = due.id"
-    ),
-    "skips and changes child rows of the same table": (
-        "WITH due AS (SELECT id FROM job FOR UPDATE SKIP LOCKED) "
-        "UPDATE job SET state = 'x' FROM due WHERE job.id = due.id OR job.parent_id = due.id"
-    ),
-    "skips and changes child rows found by a subquery": (
-        "WITH due AS (SELECT id FROM job FOR UPDATE SKIP LOCKED) "
-        "UPDATE job SET state = 'x' WHERE parent_id IN (SELECT id FROM due)"
-    ),
-    "skips and calls an unknown function": (
-        "WITH due AS (SELECT id FROM job WHERE NOT has_calls(id) FOR UPDATE SKIP LOCKED) "
-        "UPDATE job SET state = 'x' FROM due WHERE job.id = due.id"
     ),
     "two statements": (
         "WITH due AS (SELECT id FROM job FOR UPDATE) UPDATE job SET state = 'x' FROM due WHERE job.id = due.id; "
@@ -260,6 +229,12 @@ _LATER_STATEMENT = {
         f"async with pool.connection() as conn:\n    other = conn\n    await conn.execute({_QUERY})\n"
         "    await other.execute('SELECT 1')"
     ),
+    "connection of a helper": (
+        f"async with pool.connection() as conn, self.locks(conn).transaction():\n    await conn.execute({_QUERY})"
+    ),
+    "name bound twice": (
+        f"async with pool.connection() as conn, self.locked(conn) as conn:\n    await conn.execute({_QUERY})"
+    ),
     "second cursor": (
         "async with pool.connection() as conn, conn.cursor() as a:\n    async with conn.cursor() as b:\n"
         f"        await a.execute({_QUERY})\n        await b.execute('SELECT 1')"
@@ -335,7 +310,7 @@ def test_ignores_tests_generated_files_and_suppressed_lines() -> None:
 
 @pytest.mark.parametrize("gap", [" ", "\n            "])
 def test_suggests_the_weaker_lock_in_place(gap: str) -> None:
-    source = _source("/* المهمة */ " + _CLAIM.format(lock=f"FOR{gap}UPDATE SKIP LOCKED"))
+    source = _source("/* المهمة */ " + _CLAIM.format(lock=f"FOR{gap}UPDATE"))
     fixed = _suggested(source)
     assert fixed is not None
     assert fixed == source.replace(f"FOR{gap}UPDATE", f"FOR{gap}NO KEY UPDATE")
