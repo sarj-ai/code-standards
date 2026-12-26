@@ -28097,7 +28097,7 @@
       "optionsSchemaSource": null
     },
     "python:no-imperative-enum-subset-rejection": {
-      "sourceSha256": "991717db1e3338dbad20b42f39d647b117bb5a29e87dbde1e8c3ca6c29b43a02",
+      "sourceSha256": "90d68c701228bdc9594ff42c228735ec7156c9c496e3121ebe8ec48a08777818",
       "examples": [
         {
           "expectedCount": 1,
@@ -30203,7 +30203,7 @@
       "optionsSchemaSource": null
     },
     "python:no-optional-status-enum-field": {
-      "sourceSha256": "ea998e032b49a4e0e921d79c7dad42a522425d64962c252a4eee4c88036cefc4",
+      "sourceSha256": "19039ae10d7d36ffc5fbf0acfdb45917e238f9fae742f36bb4e03eb5a152ed1b",
       "examples": [
         {
           "expectedCount": 0,
