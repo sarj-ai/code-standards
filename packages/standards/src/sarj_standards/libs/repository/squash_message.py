@@ -68,13 +68,11 @@ def squash_message(pull_request: PullRequestText) -> str:
     prose = "\n\n".join(_sections(body.removesuffix(_footer(body))))
     if not prose:
         return ""
-    trailers = "\n".join(
-        trailer
-        for trailer in _unique_trailers((*_commit_trailers(pull_request), *_trailers(body)))
-        if trailer not in prose
-    )
-    kept = _whole_paragraphs(prose, max(MAXIMUM_MESSAGE_BYTES - len(trailers.encode()), _MINIMUM_PROSE_BYTES))
-    return "\n\n".join(part for part in (kept, trailers) if part) + "\n"
+    trailers = tuple(_unique_trailers((*_commit_trailers(pull_request), *_trailers(body))))
+    room = MAXIMUM_MESSAGE_BYTES - len("\n".join(trailers).encode())
+    kept = _whole_paragraphs(prose, max(room, _MINIMUM_PROSE_BYTES))
+    missing = "\n".join(trailer for trailer in trailers if f"\n{trailer}\n" not in f"\n{kept}\n")
+    return "\n\n".join(part for part in (kept, missing) if part) + "\n"
 
 
 def _clean(text: str) -> str:

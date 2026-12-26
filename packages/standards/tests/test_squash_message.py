@@ -157,6 +157,20 @@ def test_a_footer_survives_wherever_it_stands(text: str) -> None:
     assert _message("Reason.\n\n## Checklist\n- [x] read\n\n" + text.format(footer)) == expected
 
 
+def test_a_footer_in_the_part_that_is_cut_survives() -> None:
+    paragraphs = "\n\n".join(["word " * 180] * 5)
+
+    message = _message(f"{paragraphs}\n\nBREAKING CHANGE: /v1 is gone\n\nLast line.")
+
+    assert message.endswith("(Shortened: the pull request has the rest.)\n\nBREAKING CHANGE: /v1 is gone\n")
+
+
+def test_a_ticket_is_not_mistaken_for_a_longer_one() -> None:
+    assert _message("Reason.\n\n## Links\nCloses #12\n\n## Risk\nLow", ("Text.\n\nCloses #1",)) == (
+        "Reason.\n\nLinks:\nCloses #12\n\nRisk:\nLow\n\nCloses #1\n"
+    )
+
+
 def test_one_paragraph_over_the_limit_is_cut_between_words() -> None:
     message = _message("word " * 1_000)
 
