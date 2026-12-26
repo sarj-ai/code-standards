@@ -3246,6 +3246,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-validation-of-new-log-metric": {
+      "sourceSha256": "68cfdccb60b92f062fbfcd897c05457e0bbc3d715f067f63a23756bf4c018a6c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_logging_metric\" \"failed_logins\" {\n  name   = \"failed_logins\"\n  filter = \"jsonPayload.event=\\\"login_failed\\\"\"\n}\n\nresource \"google_monitoring_alert_policy\" \"failed_logins\" {\n  display_name = \"Many failed logins\"\n  combiner     = \"OR\"\n  conditions {\n    display_name = \"Over 50 in 5 minutes\"\n    condition_prometheus_query_language {\n      query                     = \"sum(sum_over_time({\\\"logging.googleapis.com/user/${google_logging_metric.failed_logins.name}\\\"}[5m])) > 50\"\n      disable_metric_validation = true\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "unvalidated-new-metric",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The alert can be created together with its metric"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_logging_metric\" \"failed_logins\" {\n  name   = \"failed_logins\"\n  filter = \"jsonPayload.event=\\\"login_failed\\\"\"\n}\n\nresource \"google_monitoring_alert_policy\" \"failed_logins\" {\n  display_name = \"Many failed logins\"\n  combiner     = \"OR\"\n  conditions {\n    display_name = \"Over 50 in 5 minutes\"\n    condition_prometheus_query_language {\n      query = \"sum(sum_over_time({\\\"logging.googleapis.com/user/${google_logging_metric.failed_logins.name}\\\"}[5m])) > 50\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_logging_metric\" \"failed_logins\" {\n  name   = \"failed_logins\"\n  filter = \"jsonPayload.event=\\\"login_failed\\\"\"\n}\n\nresource \"google_monitoring_alert_policy\" \"failed_logins\" {\n  display_name = \"Many failed logins\"\n  combiner     = \"OR\"\n  conditions {\n    display_name = \"Over 50 in 5 minutes\"\n    condition_prometheus_query_language {\n      query                     = \"sum(sum_over_time({\\\"logging.googleapis.com/user/${google_logging_metric.failed_logins.name}\\\"}[5m])) > 50\"\n      disable_metric_validation = true\n    }\n  }\n}\n"
+            }
+          ],
+          "focusPath": "main.tf",
+          "id": "validated-new-metric",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The first apply fails, because the new metric doesn't exist yet"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:optional-resource-reference": {
       "sourceSha256": "c201cb48c63b15a0875c3e5d01c0038a1fe332347db6e4b34f6b157770afbddc",
       "examples": [
@@ -21643,7 +21684,7 @@
       "optionsSchemaSource": null
     },
     "python:fastapi-class-router-contract": {
-      "sourceSha256": "0216429238445a6d2d22187cfa8be9911344ac1ce2777219c7b624e8b1716b89",
+      "sourceSha256": "da56ee68026ee236646e41f6e055befe3cc260e7253195914ea86d530b7015a3",
       "examples": [
         {
           "expectedCount": 0,
@@ -21676,6 +21717,21 @@
           "title": "A class builds and returns its router"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/routes.py",
+              "source": "from fastapi import APIRouter\nfrom pydantic import BaseModel\n\n\nclass Item(BaseModel):\n    name: str\n\n\nclass ItemRouter:\n    def build(self) -> APIRouter:\n        router = APIRouter()\n\n        @router.get(\"/item\", response_model=Item, status_code=200)\n        def item() -> Item:\n            return Item(name=\"first\")\n\n        return router\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "declared-response-model",
+          "outcome": "accept",
+          "scenarioId": "response-model",
+          "title": "A route declares the response model it returns"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -21689,6 +21745,26 @@
           "outcome": "reject",
           "scenarioId": "application-composition",
           "title": "An application declares an HTTP handler directly"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/routes.py",
+              "source": "from fastapi import APIRouter\nfrom pydantic import BaseModel\n\n\nclass Item(BaseModel):\n    name: str\n\n\nclass ItemRouter:\n    def build(self) -> APIRouter:\n        router = APIRouter()\n\n        @router.get(\"/item\", status_code=200)\n        def item() -> Item:\n            return Item(name=\"first\")\n\n        return router\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "app/routes.py",
+              "source": "from fastapi import APIRouter\nfrom pydantic import BaseModel\n\n\nclass Item(BaseModel):\n    name: str\n\n\nclass ItemRouter:\n    def build(self) -> APIRouter:\n        router = APIRouter()\n\n        @router.get(\"/item\", response_model=Item, status_code=200)\n        def item() -> Item:\n            return Item(name=\"first\")\n\n        return router\n"
+            }
+          ],
+          "focusPath": "app/routes.py",
+          "id": "missing-response-model",
+          "outcome": "reject",
+          "scenarioId": "response-model",
+          "title": "A route leaves its response model to inference"
         },
         {
           "expectedCount": 1,
@@ -23227,7 +23303,7 @@
       "optionsSchemaSource": null
     },
     "python:no-broad-keyword-capture": {
-      "sourceSha256": "78ace9888a8396774c57b5199a87ad6882d31de38344346cc048b2ef40867489",
+      "sourceSha256": "141c5cf6a43128d1c75c3c586f6e7a57d89c42f42aa0e75664162d215e99b6c8",
       "examples": [
         {
           "expectedCount": 1,
@@ -23273,6 +23349,36 @@
           "outcome": "accept",
           "scenarioId": "dynamic-boundary",
           "title": "Document why template fields require an open object-valued interface"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_order.py",
+              "source": "def test_no_order_is_sent(bank):\n    def forbidden(**_kwargs: object) -> None:\n        raise AssertionError\n\n    bank.send = forbidden\n    assert bank.preview()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_order.py",
+          "id": "local-double-that-rejects-every-call",
+          "outcome": "accept",
+          "scenarioId": "rejecting-double",
+          "title": "A double that fails the test on any call hides no wrong keyword"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_order.py",
+              "source": "def test_outage_is_reported(bank):\n    def unavailable(**_kwargs: object) -> None:\n        raise TimeoutError\n\n    bank.send = unavailable\n    assert bank.order() is None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_order.py",
+          "id": "local-double-that-simulates-an-outage",
+          "outcome": "reject",
+          "scenarioId": "rejecting-double",
+          "title": "An outage the caller handles hides a wrong keyword"
         },
         {
           "expectedCount": 1,
@@ -30108,7 +30214,7 @@
       "optionsSchemaSource": null
     },
     "python:no-quadratic-lookup-in-loop": {
-      "sourceSha256": "d625b1e4e8142d5f67cdffa8dd82ec4bef81a0c5f7661407f7c6f7d13d725a6d",
+      "sourceSha256": "13e769623d854fa378391851a2a206ae2de26c9073e3806ad6bffd53dc20ede3",
       "examples": [
         {
           "expectedCount": 1,
@@ -33288,8 +33394,23 @@
       "optionsSchemaSource": null
     },
     "python:no-unused-private-default": {
-      "sourceSha256": "1b35a507537e4f7841e59a7fcf73765cb9508e9a8c481fd871296b65850231dc",
+      "sourceSha256": "dbe81cfd6d9dedfd2af2a7c45b83f0912c735d7b2d6d942ceb3e74f148f7b4d6",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/reminders.py",
+              "source": "class Reminders:\n    def first(self, name: str, language: str) -> str:\n        return self._reminder(name, language)\n\n    def _reminder(self, name: str, language: str = \"en\") -> str:\n        return f\"{name} ({language})\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reminders.py",
+          "id": "every-call-of-the-method-passes-it",
+          "outcome": "reject",
+          "scenarioId": "method",
+          "title": "Every call of the method passes the language"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -33309,6 +33430,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Both calls pass the language"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/reminders.py",
+              "source": "class Reminders:\n    def first(self, name: str, language: str) -> str:\n        return self._reminder(name, language)\n\n    def _reminder(self, name: str, language: str) -> str:\n        return f\"{name} ({language})\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reminders.py",
+          "id": "method-without-a-default",
+          "outcome": "accept",
+          "scenarioId": "method",
+          "title": "The method requires the language"
         },
         {
           "expectedCount": 1,
@@ -37307,6 +37443,42 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "next() states the search and its fallback together"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:prefer-no-key-update-lock": {
+      "sourceSha256": "b166a47d24e93480a322f1d0b8a52c3ea656ecbbfa4382ed8d115948c6a234e0",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/job_store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nclass JobStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def claim(self) -> None:\n        async with self._pool.connection() as conn:\n            await conn.execute(\n                \"\"\"\n                WITH due AS (\n                    SELECT id FROM job WHERE claimed_at IS NULL ORDER BY id LIMIT 1 FOR NO KEY UPDATE\n                )\n                UPDATE job SET claimed_at = NOW() FROM due WHERE job.id = due.id\n                \"\"\"\n            )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/job_store.py",
+          "id": "claim-with-no-key-update",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The lock has the strength of the update"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/job_store.py",
+              "source": "from psycopg_pool import AsyncConnectionPool\n\n\nclass JobStore:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def claim(self) -> None:\n        async with self._pool.connection() as conn:\n            await conn.execute(\n                \"\"\"\n                WITH due AS (\n                    SELECT id FROM job WHERE claimed_at IS NULL ORDER BY id LIMIT 1 FOR UPDATE\n                )\n                UPDATE job SET claimed_at = NOW() FROM due WHERE job.id = due.id\n                \"\"\"\n            )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/job_store.py",
+          "id": "claim-with-update",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A claim locks rows it only updates"
         }
       ],
       "optionsSchemaSource": null

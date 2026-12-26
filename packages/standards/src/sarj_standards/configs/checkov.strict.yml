@@ -3,6 +3,7 @@ framework:
   - terraform
   - kubernetes
 check:
+  - CKV_GCP_114
   - CKV_GCP_41
   - CKV_GCP_95
   - CKV_GCP_97

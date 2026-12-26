@@ -332,6 +332,7 @@
       "prefer-named-state-transition",
       "prefer-native-string-check",
       "prefer-next-over-search-loop",
+      "prefer-no-key-update-lock",
       "prefer-nominal-id-types",
       "prefer-nominal-index-key",
       "prefer-nominal-mapping-keys",
@@ -532,6 +533,7 @@
       "no-unused-module-default",
       "no-unused-module-inputs",
       "no-unused-module-outputs",
+      "no-validation-of-new-log-metric",
       "optional-resource-reference",
       "prefer-terraform-data",
       "prefer-write-only-secret",
@@ -1319,6 +1321,7 @@
       "SARJ813",
       "SARJ814",
       "SARJ815",
+      "SARJ816",
       "SARJ817"
     ],
     "sql": [
@@ -1440,7 +1443,8 @@
       "SARJ275",
       "SARJ276",
       "SARJ277",
-      "SARJ278"
+      "SARJ278",
+      "SARJ279"
     ],
     "text": [
       "SARJ300",

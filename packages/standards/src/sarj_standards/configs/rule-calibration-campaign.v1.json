@@ -393,6 +393,14 @@
       "outcome": "Retain SARJ223 at ERROR only for explicitly reviewed closed-world internal_modules boundaries. Reuse complete HEAD/index consumer facts, including indexing, splats, whole-module objects and reexports; retain exact external contracts. Root, public, remote-state, script and unavailable external consumers remain unknown unless trustworthy evidence closes the boundary. Unknown is neither unused nor proved live. Provide no output-deletion autofix based on repository-local absence; broader fleet calibration remains pending."
     },
     {
+      "task": "rule-audit/iac/no-validation-of-new-log-metric",
+      "family": "iac",
+      "ruleId": "no-validation-of-new-log-metric",
+      "state": "pending",
+      "evidence": "Google refuses to create or update an alert whose PromQL condition reads a metric without a descriptor, unless disable_metric_validation is true. In 200 days the audit logs of the consumer projects hold six such refusals of Terraform on log-based metrics. On three consumer heads (all Terraform files) the rule reports 11 conditions, all read and all true: 7 read the metric directly and 4 through a local of the file. It is silent on the 51 that set the option.",
+      "outcome": "Introduce at WARNING with a safe fix that adds the option; it changes what Google checks when the alert is written, not when the alert fires. Threshold and absence conditions fail in the same way and have no option, so they stay out. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/iac/optional-resource-reference",
       "family": "iac",
       "ruleId": "optional-resource-reference",
@@ -2518,7 +2526,7 @@
       "family": "python",
       "ruleId": "no-unused-private-default",
       "state": "pending",
-      "evidence": "Run on every tracked Python file of three consumer repositories: 97 findings (68, 23 and 6). For each one, every direct call in the file passes the parameter and no other Python file imports, reads, patches or names the function. After the defaults were deleted, a separate reviewer matched every call in the three repositories and found none that leaves the argument out. Follow-up 2026-12-25: the rule also reports a parameter that no call passes, outside tests and for plain default values. On the same three repositories that adds 9 findings (5, 2 and 2); all were read and none has a caller, a test or a patch that sets the parameter. A parameter that sets a sleep stays silent, because no-fixed-sleep-in-loop asks for it.",
+      "evidence": "Run on every tracked Python file of three consumer repositories: 97 findings (68, 23 and 6). For each one, every direct call in the file passes the parameter and no other Python file imports, reads, patches or names the function. After the defaults were deleted, a separate reviewer matched every call in the three repositories and found none that leaves the argument out. Follow-up 2026-12-25: the rule also reports a parameter that no call passes, outside tests and for plain default values. On the same three repositories that adds 9 findings (5, 2 and 2); all were read and none has a caller, a test or a patch that sets the parameter. A parameter that sets a sleep stays silent, because no-fixed-sleep-in-loop asks for it. Follow-up 2026-12-26: the rule also reads private methods, in a check of the whole project. On the same three repositories that adds 34 findings (16, 17 and 1); all were read. One was wrong, a constant default that a sibling in use shares, and that shape is now silent.",
       "outcome": "Introduce at WARNING with a suggested edit. Evaluate error promotion after consumers and this repository are clean."
     },
     {
@@ -3034,6 +3042,14 @@
       "state": "complete",
       "evidence": "Warning calibration on a 2026-11 application corpus: three source findings, all true positives; about 13 loops have the exact shape and the remainder are skipped for the 120-column cap, comments or boolean pairs owned by ruff SIM110/SIM111.",
       "outcome": "Warn on a synchronous first-match for/if/return loop followed by a side-effect-free default return and suggest next over a generator expression. Async loops, yield, walrus, awaited conditions, constant results and non-name targets are excluded. No autofix."
+    },
+    {
+      "task": "rule-audit/python/prefer-no-key-update-lock",
+      "family": "python",
+      "ruleId": "prefer-no-key-update-lock",
+      "state": "pending",
+      "evidence": "Run on every Python file of three consumer repositories (7,046 files): 7 findings (5, 1 and 1), all read against the schema built from the migrations and all correct: each is the only statement on its own connection, and it updates the rows it locks without changing a key that a foreign key references. One clears a column of a unique index that no foreign key references, where the UPDATE raises the lock itself. On PostgreSQL 18 an upsert of a row hit a one-second lock timeout while another transaction held an uncommitted insert referencing that row, and returned in 3.5 ms with FOR NO KEY UPDATE. Two independent reviews led to exclusions: statements that share a connection with other work, SKIP LOCKED or NOWAIT statements, queries built from parts, and key columns in any letter case.",
+      "outcome": "Introduce at WARNING with a suggested edit. Evaluate error promotion after consumers are clean."
     },
     {
       "task": "rule-audit/python/prefer-nominal-id-types",

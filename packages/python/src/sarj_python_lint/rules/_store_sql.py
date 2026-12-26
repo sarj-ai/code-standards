@@ -22,6 +22,7 @@ _HOLE = "__sarj_store_sql_hole__"
 _FORMAT_HOLE = re.compile(r"(?<!\{)\{(?:[A-Za-z_]\w*|\d*)\}(?!\})")
 _MAX_RECOVERY_DEPTH = 8
 _MAX_APPEND_VARIANTS = 16
+_POSTGRES_DRIVERS = frozenset({"asyncpg", "psycopg", "psycopg2", "psycopg_pool"})
 
 
 @dataclass(frozen=True)
@@ -63,6 +64,26 @@ class _AppendDefinition:
 class _LiteralAppend:
     text: str
     conditional: bool
+
+
+def imports_postgres_driver(context: PythonFileContext) -> bool:
+    for node in context.nodes(ast.Import, ast.ImportFrom):
+        if isinstance(node, ast.Import):
+            modules = [alias.name for alias in node.names]
+        else:
+            modules = [node.module] if node.module is not None and node.level == 0 else []
+        if any(module.split(".", 1)[0] in _POSTGRES_DRIVERS for module in modules):
+            return True
+    return False
+
+
+def string_expressions(context: PythonFileContext) -> Iterator[ast.expr]:
+    for node in context.nodes(ast.Constant, ast.JoinedStr, ast.TemplateStr):
+        if isinstance(node, ast.Constant) and (
+            not isinstance(node.value, str) or isinstance(context.parents.get(node), ast.JoinedStr | ast.TemplateStr)
+        ):
+            continue
+        yield node
 
 
 def store_queries(context: PythonFileContext) -> Iterator[StoreQuery]:

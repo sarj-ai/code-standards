@@ -53,7 +53,7 @@ from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping, Sequence, Set as AbstractSet
+    from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint.rule_base import Diagnostic, Rule
@@ -1848,6 +1848,7 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ034": _parameter_fix,
     "SARJ039": _native_fix,
     "SARJ094": _native_fix,
+    "SARJ451": _native_fix,
     "SARJ096": _native_fix,
     "SARJ076": _comprehension_fix,
     "SARJ460": _regex_fix,
@@ -1921,13 +1922,18 @@ class _PassRules:
 
 
 def fix_source(path: Path, source: str, *, rule_ids: Sequence[str] | None = None) -> str:
+    return fix_source_around(path, source, rules=rule_ids)
+
+
+def fix_source_around(
+    path: Path, source: str, *, rules: Sequence[str] | None = None, held: Collection[int] = ()
+) -> str:
     from sarj_python_lint.__main__ import check_context  # ruff: ignore[import-outside-top-level] -- the CLI imports this entry point lazily.
 
-    selected = list(REGISTRY) if rule_ids is None else list(rule_ids)
-    rules = _select_fix_rules(source, selected)
+    fixable = _select_fix_rules(source, list(REGISTRY) if rules is None else rules)
     if path.suffix.lower() not in {".py", ".pyi"}:
         return source
-    selected_codes = frozenset(rule.code for rule in rules)
+    selected_codes = frozenset(rule.code for rule in fixable)
     judge_rules: tuple[Rule, ...] | None = None
     seen: set[bytes] = set()
     applied_codes: set[str] = set()
@@ -1936,11 +1942,13 @@ def fix_source(path: Path, source: str, *, rule_ids: Sequence[str] | None = None
     while (fingerprint := sha256(current.encode("utf-8")).digest()) not in seen:
         seen.add(fingerprint)
         context = PythonFileContext(path, current)
-        pass_rules = _pass_rules(current, rules, selected_codes, judge_rules)
+        pass_rules = _pass_rules(current, fixable, selected_codes, judge_rules)
         judge_rules = pass_rules.judge_rules
         candidates = _candidate_edits(
             context, _filter_diagnostics(check_context(pass_rules.active, context), selected_codes)
         )
+        if held:
+            candidates = [item for item in candidates if not _touches_held(current, item.edits, held)]
         if not candidates:
             return current
         selected_pass = _coherent_edits(candidates)
@@ -1951,6 +1959,7 @@ def fix_source(path: Path, source: str, *, rule_ids: Sequence[str] | None = None
             raise _convergence_error(path, reason="pass budget exhausted", passes=passes, codes=applied_codes)
         passes += 1
         applied_codes.update(selected_pass.codes)
+        held = _shifted(current, selected_pass.edits, held)
         current = updated
     raise _convergence_error(path, reason="source cycle", passes=passes, codes=applied_codes)
 
@@ -2050,6 +2059,33 @@ def _coherent_edits(candidates: Sequence[_FixCandidate]) -> _FixPass:
             if additions:
                 codes.append(candidate.code)
     return _FixPass(tuple(accepted), tuple(dict.fromkeys(codes)))
+
+
+def _touches_held(source: str, edits: Iterable[TextEdit], held: Collection[int]) -> bool:
+    for edit in edits:
+        first = source.count("\n", 0, edit.start) + 1
+        if (
+            edit.start == edit.end
+            and edit.replacement.endswith("\n")
+            and source[max(edit.start - 1, 0) : edit.start] in {"", "\n"}
+        ):
+            touched = first - 1 in held and first in held
+        else:
+            last = first + source[edit.start : edit.end].removesuffix("\n").count("\n")
+            touched = any(line in held for line in range(first, last + 1))
+        if touched:
+            return True
+    return False
+
+
+def _shifted(source: str, edits: Sequence[TextEdit], held: Collection[int]) -> Collection[int]:
+    if not held:
+        return held
+    growth = [
+        (source.count("\n", 0, edit.end) + 1, edit.replacement.count("\n") - source.count("\n", edit.start, edit.end))
+        for edit in edits
+    ]
+    return frozenset(line + sum(lines for end, lines in growth if end <= line) for line in held)
 
 
 def _overlap(first: TextEdit, second: TextEdit) -> bool:

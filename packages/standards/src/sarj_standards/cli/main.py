@@ -3272,7 +3272,7 @@ def _fix_diagnostic_baseline(root: Path, files: Sequence[str], rule: str) -> int
         return 2
     print(f"Fixed {result.files} file(s) and removed {result.removed} accepted diagnostic(s).")
     _report_refused_modules(root, result.refused_modules)
-    _report_refused_files(root, result.refused_files)
+    _report_refused_files(root, (*result.refused_files, *result.held_files))
     _report_kept_declarations(root, result.kept_declarations)
     return 1 if result.refused_modules or result.refused_files else 0
 

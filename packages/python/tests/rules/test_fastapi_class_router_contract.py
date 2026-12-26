@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rules.fastapi_class_router_contract import FastapiClassRouterContract
 
 
@@ -619,3 +620,101 @@ def test_direct_app_routes_keep_secondary_import_paths(binding: str) -> None:
     source = f"{binding}\n@app.get('/items', response_model=ItemsResponse)\ndef items() -> ItemsResponse: ...\n"
     [finding] = _check(source)
     assert "include_router" in finding.message
+
+
+def _model_route(returned: str, *, declared: str, header: str) -> str:
+    return _item_router(
+        f'"/items", status_code=200{declared}', header=f"from fastapi import APIRouter\n{header}"
+    ).replace("-> ItemsResponse", f"-> {returned}")
+
+
+def test_accepts_a_return_union_that_names_the_response_model(subtests: pytest.Subtests) -> None:
+    for returned, declared, header in [
+        ("ItemsResponse | JSONResponse", "ItemsResponse", "from fastapi.responses import JSONResponse"),
+        ("JSONResponse | Item | Page", "Page | Item", "from fastapi.responses import JSONResponse"),
+        ("Item | None", "Optional[Item]", "from typing import Optional"),
+        ("Union[Item, Page]", "Item | Page", "from typing import Union"),
+        ("Answer", "Answer", "Answer = Item | Page"),
+        ('Union["Item", Page]', "Union[Item, Page]", "from typing import Union"),
+        ("Both | None", "Item | Page | None", "Both = Item | Page"),
+        ("Loop | Item", "Item | Loop", "Loop = Loop | Item"),
+        (
+            "Item | Page",
+            'Annotated[Item | Page, Field(discriminator="kind")]',
+            "from typing import Annotated\nfrom pydantic import Field",
+        ),
+    ]:
+        with subtests.test(returned=returned, declared=declared):
+            assert _check(_model_route(returned, declared=f", response_model={declared}", header=header)) == []
+
+
+@pytest.mark.parametrize(
+    ("returned", "declared", "header", "message"),
+    [
+        ("Item | Page", "Item | Report", "", "must match"),
+        ("Item | None", "Item", "", "must match"),
+        ("JSONResponse", "Item", "from fastapi.responses import JSONResponse", "must match"),
+        (
+            "Item | JSONResponse",
+            "Item",
+            "from app.wire import JSONResponse as JSONResponse\nJSONResponse = Item",
+            "must",
+        ),
+        ("list[Item] | None", "list[Item] | None", "", "named object envelope"),
+    ],
+)
+def test_rejects_a_return_union_that_differs_from_the_response_model(
+    returned: str, declared: str, header: str, message: str
+) -> None:
+    [finding] = _check(_model_route(returned, declared=f", response_model={declared}", header=header))
+    assert message in finding.message
+
+
+_LOCAL_MODEL = "from pydantic import BaseModel\nclass ItemsResponse(BaseModel):\n    items: list[int]"
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        _LOCAL_MODEL,
+        "import pydantic\nclass ItemsResponse(pydantic.BaseModel): ...",
+        "from pydantic import RootModel\nclass ItemsResponse(RootModel[list[int]]): ...",
+        "from pydantic import BaseModel\nclass Base(BaseModel): ...\nclass ItemsResponse(Base): ...",
+        "from app.models import ItemsResponse",
+    ],
+)
+def test_safe_fix_declares_the_inferred_model(tmp_path: Path, header: str) -> None:
+    models = "from app.base import Base\nclass ItemsResponse(Base): ...\n"
+    for name, text in (("base", "from pydantic import BaseModel as Base\n"), ("models", models), ("__init__", "")):
+        (tmp_path / "app" / f"{name}.py").parent.mkdir(exist_ok=True)
+        (tmp_path / "app" / f"{name}.py").write_text(text, encoding="utf-8")
+    path = tmp_path / "app" / "routes.py"
+    source = _item_router(header=f"from fastapi import APIRouter\n{header}")
+
+    fixed = fix_source(path, source, rule_ids=[FastapiClassRouterContract.id])
+
+    assert fixed == source.replace("status_code=200", "response_model=ItemsResponse, status_code=200")
+    assert FastapiClassRouterContract().check(path, fixed) == []
+    assert fix_source(path, fixed, rule_ids=[FastapiClassRouterContract.id]) == fixed
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        "from app.missing import ItemsResponse",
+        "class ItemsResponse: ...",
+        "from fastapi import Response\nclass ItemsResponse(Response): ...",
+        "from typing import TYPE_CHECKING\nif TYPE_CHECKING:\n    from app.models import ItemsResponse",
+        f"{_LOCAL_MODEL}\nItemsResponse = build()",
+    ],
+)
+def test_safe_fix_leaves_an_unproven_model(header: str) -> None:
+    source = _item_router(header=f"from fastapi import APIRouter\n{header}")
+    assert fix_source(Path("app/routes.py"), source, rule_ids=[FastapiClassRouterContract.id]) == source
+
+
+def test_safe_fix_leaves_a_handler_that_another_decorator_can_replace() -> None:
+    source = _item_router(header=f"from fastapi import APIRouter\n{_LOCAL_MODEL}").replace(
+        "        def items()", "        @wrap\n        def items()"
+    )
+    assert fix_source(Path("app/routes.py"), source, rule_ids=[FastapiClassRouterContract.id]) == source

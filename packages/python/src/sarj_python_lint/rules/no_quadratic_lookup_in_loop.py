@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Final, final, override
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
     Diagnostic,
+    DiagnosticSeverity,
     ExampleOutcome,
     Rule,
     RuleCategory,
@@ -14,6 +15,7 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import children, walk
+from sarj_python_lint.rules._own_item_search import own_item_searches
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 from sarj_python_lint.rules._runtime_names import RuntimeNames
 
@@ -30,6 +32,7 @@ type _Loop = ast.For | ast.AsyncFor | ast.While
 _SMALL_ITERATION: Final = 8
 _SEQUENCE_BUILDERS: Final = frozenset({"list", "sorted", "tuple"})
 _CONTAINER_BUILDERS: Final = _SEQUENCE_BUILDERS | {"frozenset", "set"}
+_ITEM_SEARCH: Final = re.compile(r"\.(?:count|index)\(")
 _REBUILT_TEST: Final = re.compile(r"\bin[\s(]+(?:frozenset|list|set|sorted|tuple)\(")
 _GROWTH_METHODS: Final = frozenset({"append", "extend", "insert"})
 _SCAN_METHODS: Final = frozenset({"count", "index"})
@@ -74,6 +77,17 @@ def drain(items: list[str]) -> list[str]:
     while queue:
         out.append(queue.popleft())
     return out
+"""
+_OWN_COUNT_EXAMPLE = """\
+def duplicates(names: tuple[str, ...]) -> set[str]:
+    return {name for name in names if names.count(name) > 1}
+"""
+_OWN_COUNT_GOOD_EXAMPLE = """\
+from collections import Counter
+
+
+def duplicates(names: tuple[str, ...]) -> set[str]:
+    return {name for name, count in Counter(names).items() if count > 1}
 """
 _REMOVE_EXAMPLE = """\
 def without(items: list[str], drop: list[str]) -> list[str]:
@@ -121,6 +135,15 @@ class NoQuadraticLookupInLoop(Rule):
                 "list literal grown with `append`/`extend`/`insert`/`+=`. For O(n) list operations (`.pop(0)`, "
                 "`del items[0]`, `.remove()`, `.index()`, `.count()`), un-rebound parameters explicitly annotated "
                 "`list` or `list[...]` are also checked."
+            ),
+            (
+                "A loop that searches the sequence it iterates for the current item, `names.count(name)` or "
+                "`names.index(name)` in a loop over `names`, needs no such proof and is a warning. The sequence may be "
+                "any plain name or attribute, directly or inside `enumerate()`, `reversed()`, `sorted()`, `set()`, "
+                "`frozenset()`, `list()` or `tuple()`. The loop is not reported when it rebinds the item or changes "
+                "the sequence, when the sequence is a small literal, or when the search is discarded, awaited or runs once: "
+                "in a branch that leaves the loop, an assert message or `next(<generator>)`. "
+                "The type is not resolved, so a class whose `index()` is a dict lookup is reported too."
             ),
             (
                 "Loops and comprehensions whose every iteration source is a literal display or `range()` of at most "
@@ -175,6 +198,22 @@ class NoQuadraticLookupInLoop(Rule):
                 focus_path="app/duplicates.py",
                 expected_count=1,
                 scenario="count",
+            ),
+            "count-of-the-current-item": RuleExample(
+                title="A loop counts each of its own items in the sequence it iterates",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/duplicates.py": _OWN_COUNT_EXAMPLE},
+                focus_path="app/duplicates.py",
+                expected_count=1,
+                scenario="own-item",
+            ),
+            "counter-of-every-item": RuleExample(
+                title="A Counter counts every item in one pass",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/duplicates.py": _OWN_COUNT_GOOD_EXAMPLE},
+                focus_path="app/duplicates.py",
+                expected_count=0,
+                scenario="own-item",
             ),
             "small-literal-iteration": RuleExample(
                 title="Iterating a two-item literal scans the list at most twice",
@@ -234,19 +273,27 @@ class NoQuadraticLookupInLoop(Rule):
         names = RuntimeNames(context)
         constants = _small_module_constants(tree)
         rebuilds = _REBUILT_TEST.search(context.source) is not None
-        return [
-            Diagnostic(
-                context.path,
-                node.lineno,
-                node.col_offset + 1,
-                self.code,
-                message,
-                severity=Severity.ERROR,
-            )
-            for function in walk(tree)
-            if isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef))
-            for node, message in _FunctionScan(function, names, constants, rebuilds=rebuilds).findings()
-        ]
+        searches = _ITEM_SEARCH.search(context.source) is not None
+        findings: list[Diagnostic] = []
+        for function in walk(tree):
+            if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                continue
+            errors = dict(_FunctionScan(function, names, constants, rebuilds=rebuilds).findings())
+            findings.extend(self._finding(context, node, message, Severity.ERROR) for node, message in errors.items())
+            if searches:
+                findings.extend(
+                    self._finding(context, node, message, Severity.WARNING)
+                    for node, message in own_item_searches(
+                        function, names, lambda iterable: _small_iterable(iterable, constants)
+                    )
+                    if node not in errors
+                )
+        return findings
+
+    def _finding(
+        self, context: PythonFileContext, node: ast.expr, message: str, severity: DiagnosticSeverity
+    ) -> Diagnostic:
+        return Diagnostic(context.path, node.lineno, node.col_offset + 1, self.code, message, severity=severity)
 
 
 @final
