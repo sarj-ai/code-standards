@@ -63,7 +63,7 @@ _ESCAPED: Final = re.compile(
     r"\\u(?:\{(?P<braced>[0-9a-fA-F]{1,6})\}|(?P<plain>[0-9a-fA-F]{4}))|\\x(?P<short>[0-9a-fA-F]{2})|\\/"
 )
 _SEPARATE_PARTS: Final = re.compile(r"""["'`]\s*,\s*["'`]""")
-_CLIMBING_PATH: Final = re.compile(r"""[^\s"'`()<>,;]*\.\.[^\s"'`()<>,;]*""")
+_CLIMBING_PATH: Final = re.compile(r"""(?<![^\s"'`()<>,;])[^\s"'`()<>,;]*\.\.[^\s"'`()<>,;]*""")
 _IMPORTED_PATH: Final = re.compile(
     r"""(?:\bfrom\b|\bimport\b|\brequire\b|\bpath=|\btypes=)[^"'`;]{0,200}["'`](?P<path>[./][^"'`\n]*)["'`]"""
 )

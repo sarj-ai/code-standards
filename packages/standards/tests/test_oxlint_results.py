@@ -3,6 +3,7 @@ from __future__ import annotations
 from dataclasses import replace
 import os
 import shutil
+from time import monotonic
 from typing import TYPE_CHECKING, Final
 
 import pytest
@@ -353,6 +354,16 @@ def test_a_package_swapped_only_during_the_run_prevents_storing(repository: Path
     _check(repository)
 
     assert _runs(repository) == 2
+
+
+def test_a_long_unbroken_text_is_compared_in_seconds(repository: Path) -> None:
+    (repository / "src/logo.ts").write_text(f"export const logo = '{'QUJD' * 50_000}';\n", encoding="utf-8")
+    started = monotonic()
+
+    first = _check(repository)
+
+    assert (_check(repository), _runs(repository)) == (first, 1)
+    assert monotonic() - started < 20
 
 
 def test_comparing_files_does_not_use_up_the_time_limit(repository: Path, monkeypatch: pytest.MonkeyPatch) -> None:
