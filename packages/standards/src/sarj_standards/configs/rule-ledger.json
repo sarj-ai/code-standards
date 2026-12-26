@@ -532,6 +532,7 @@
       "no-unused-module-default",
       "no-unused-module-inputs",
       "no-unused-module-outputs",
+      "no-validation-of-new-log-metric",
       "optional-resource-reference",
       "prefer-terraform-data",
       "prefer-write-only-secret",
@@ -696,6 +697,7 @@
       "no-redundant-cn-wrapper",
       "no-redundant-consumer-union",
       "no-redundant-local-alias",
+      "no-redundant-mock-clear-hook",
       "no-redundant-optional-array-default",
       "no-redundant-or-conflicting-tailwind",
       "no-renamed-default-import",
@@ -1442,6 +1444,7 @@
       "SARJ276",
       "SARJ277",
       "SARJ278",
+      "SARJ279",
       "SARJ280"
     ],
     "text": [

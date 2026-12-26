@@ -393,6 +393,14 @@
       "outcome": "Retain SARJ223 at ERROR only for explicitly reviewed closed-world internal_modules boundaries. Reuse complete HEAD/index consumer facts, including indexing, splats, whole-module objects and reexports; retain exact external contracts. Root, public, remote-state, script and unavailable external consumers remain unknown unless trustworthy evidence closes the boundary. Unknown is neither unused nor proved live. Provide no output-deletion autofix based on repository-local absence; broader fleet calibration remains pending."
     },
     {
+      "task": "rule-audit/iac/no-validation-of-new-log-metric",
+      "family": "iac",
+      "ruleId": "no-validation-of-new-log-metric",
+      "state": "pending",
+      "evidence": "Google refuses to create or update an alert whose PromQL condition reads a metric without a descriptor, unless disable_metric_validation is true. In 200 days the audit logs of the consumer projects hold six such refusals of Terraform on log-based metrics. On three consumer heads (all Terraform files) the rule reports 11 conditions, all read and all true: 7 read the metric directly and 4 through a local of the file. It is silent on the 51 that set the option.",
+      "outcome": "Introduce at WARNING with a safe fix that adds the option; it changes what Google checks when the alert is written, not when the alert fires. Threshold and absence conditions fail in the same way and have no option, so they stay out. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/iac/optional-resource-reference",
       "family": "iac",
       "ruleId": "optional-resource-reference",
@@ -2518,7 +2526,7 @@
       "family": "python",
       "ruleId": "no-unused-private-default",
       "state": "pending",
-      "evidence": "Run on every tracked Python file of three consumer repositories: 97 findings (68, 23 and 6). For each one, every direct call in the file passes the parameter and no other Python file imports, reads, patches or names the function. After the defaults were deleted, a separate reviewer matched every call in the three repositories and found none that leaves the argument out. Follow-up 2026-12-25: the rule also reports a parameter that no call passes, outside tests and for plain default values. On the same three repositories that adds 9 findings (5, 2 and 2); all were read and none has a caller, a test or a patch that sets the parameter. A parameter that sets a sleep stays silent, because no-fixed-sleep-in-loop asks for it.",
+      "evidence": "Run on every tracked Python file of three consumer repositories: 97 findings (68, 23 and 6). For each one, every direct call in the file passes the parameter and no other Python file imports, reads, patches or names the function. After the defaults were deleted, a separate reviewer matched every call in the three repositories and found none that leaves the argument out. Follow-up 2026-12-25: the rule also reports a parameter that no call passes, outside tests and for plain default values. On the same three repositories that adds 9 findings (5, 2 and 2); all were read and none has a caller, a test or a patch that sets the parameter. A parameter that sets a sleep stays silent, because no-fixed-sleep-in-loop asks for it. Follow-up 2026-12-26: the rule also reads private methods, in a check of the whole project. On the same three repositories that adds 34 findings (16, 17 and 1); all were read. One was wrong, a constant default that a sibling in use shares, and that shape is now silent.",
       "outcome": "Introduce at WARNING with a suggested edit. Evaluate error promotion after consumers and this repository are clean."
     },
     {
@@ -4364,9 +4372,9 @@
       "task": "rule-audit/text/require-download-checksum",
       "family": "text",
       "ruleId": "require-download-checksum",
-      "state": "pending",
+      "state": "complete",
       "evidence": "Read over 939 shell scripts, Dockerfiles, Makefiles and GitHub Actions files of this repository and six consumers. 57 calls download a program or an archive; 46 of them sit in a file that compares a checksum, which shows the practice is already the normal one. The rule reports the other 11, all read: seven release files or packages saved and installed or run as they arrive, three install scripts piped into a shell and one source archive piped into tar. None is wrong. Two known misses are packages in a script that checks a different file. No existing rule asks for a checksum.",
-      "outcome": "Introduce at WARNING without autofix: only a person can choose the version and vouch for its checksum. Evaluate error promotion after consumers are clean."
+      "outcome": "Enforced at ERROR, without autofix: only a person can choose the version and vouch for its checksum. Before the promotion the rule ran again over 1,014 files of this repository and eleven others: nine findings in six adopters, all read and none wrong. Requests that fetch nothing (HEAD, uploads, output to /dev/null, listing an archive) are left out in more spellings since then; a response piped into a program always counts. Two are fixed alongside the promotion; the other seven need a checksum or a reviewed baseline row when their repository adopts the release."
     },
     {
       "task": "rule-audit/text/slack-event-text-in-mrkdwn",
@@ -5481,6 +5489,14 @@
       "state": "pending",
       "evidence": "Executable examples and focused controls are maintained in packages/typescript/tests/rules/no-redundant-local-alias.test.ts. Pinned multi-repository field precision/recall and comparative performance calibration remain pending; focused passing tests do not establish those results. 2026-11-15 separate severity review: see packages/standards/benchmarks/warning-severity-review-20261115.json. Recognition and autofix boundaries are preserved; native corpus findings match after severity normalization. Field-calibration completion is not claimed.",
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce the existing finite native props contract, stable single-use alias convention or explicit limit/version field-domain policy. Preserve partial type-information abstentions, valid sentinels and existing safe-fix boundaries. Broader field calibration retains its existing state."
+    },
+    {
+      "task": "rule-audit/typescript/no-redundant-mock-clear-hook",
+      "family": "typescript",
+      "ruleId": "no-redundant-mock-clear-hook",
+      "state": "complete",
+      "evidence": "Vitest 5.0 made clearMocks the default, and the installed 5.x runner clears every mock in onBeforeTryTask, ahead of the beforeEach hooks. Two consumer web apps on Vitest 5 have 252 findings; 30 read at random were all redundant, and a review of every removal found no lost check. Clears inside a test, after a call in the same hook, or in teardown whose other calls are not known to leave mocks alone stay silent.",
+      "outcome": "Shipped as a warning with a safe autofix that removes the call, an emptied hook and the Vitest imports only they used; a second run over both apps reports nothing. The rule stays silent below Vitest 5 and when the version is unknown. The fix is withheld next to comments, for a hook without braces around it and where lines without semicolons would join. Hooks in setup files that call a mock, and clearMocks set to false, are documented limits."
     },
     {
       "task": "rule-audit/typescript/no-redundant-optional-array-default",

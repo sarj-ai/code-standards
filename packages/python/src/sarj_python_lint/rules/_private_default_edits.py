@@ -55,13 +55,17 @@ def _names_used_in_file(path: Path, names: frozenset[str]) -> frozenset[str]:
     return names_reached(tree, names)
 
 
-def names_reached(tree: ast.Module | None, names: frozenset[str]) -> frozenset[str]:
+def names_reached(
+    tree: ast.Module | None, names: frozenset[str], *, attributes_are_known: bool = False
+) -> frozenset[str]:
     if tree is None:
         return names
     reached: set[str] = set()
     for node in nodes(tree, ast.alias, ast.Attribute, ast.Constant):
         match node:
-            case ast.alias(name=name) | ast.Attribute(attr=name):
+            case ast.alias(name=name):
+                reached.add(name)
+            case ast.Attribute(attr=name) if not attributes_are_known:
                 reached.add(name)
             case ast.Constant(value=str(text)):
                 reached.update(_WORD.findall(text))
