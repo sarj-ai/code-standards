@@ -981,7 +981,7 @@ def _after_second_run(first: ToolReport, second: ToolReport) -> ToolReport:
         return second
     return replace(
         second,
-        diagnostics=second.diagnostics or first.diagnostics,
+        diagnostics=tuple(dict.fromkeys((*first.diagnostics, *second.diagnostics))),
         issues=(*first.issues, *(issue for issue in second.issues if issue not in first.issues)),
     )
 

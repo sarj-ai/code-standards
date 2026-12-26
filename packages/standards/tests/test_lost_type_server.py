@@ -9,7 +9,7 @@ import pytest
 from sarj_standards.libs.adoption.configs import OXLINT_SUPPRESSIONS
 from sarj_standards.libs.diagnostics import Completion, TrustMode
 from sarj_standards.libs.linting import oxlint
-from sarj_standards.libs.linting.external import analyze_external
+from sarj_standards.libs.linting.external import LocalProcessExecutor, analyze_external
 from sarj_standards.libs.linting.process import ProcessOutput
 from tests.oxlint_project import MODULES, project
 
@@ -18,6 +18,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from sarj_standards.libs.diagnostics import ToolReport
+    from sarj_standards.libs.linting.process import ProcessRequest
 
 
 pytestmark = pytest.mark.skipif(os.name == "nt", reason="needs SIGKILL and a shell script")
@@ -84,6 +85,15 @@ def _killed_on_first_run(root: Path) -> str:
     return f'[ "$(wc -l < \'{root / "runs"}\')" -gt 1 ] || kill -9 $$\nexec REAL "$@"'
 
 
+def _lost_after(*messages: str) -> ProcessOutput:
+    failure = f"{oxlint.TSRS_FAILURE}, type-aware rules take their untyped path for the rest of the run: x"
+    records = [
+        {"message": message, "code": "eslint(no-debugger)", "severity": "error", "filename": "src/a.ts"}
+        for message in messages
+    ]
+    return ProcessOutput(1, json.dumps({"diagnostics": records, "number_of_files": 1}), failure)
+
+
 def _found(report: ToolReport) -> set[tuple[str, str]]:
     return {(item.rule_id or item.code, item.location.path) for item in report.diagnostics}
 
@@ -126,6 +136,21 @@ def test_a_type_server_killed_twice_leaves_the_check_unfinished_without_blaming_
 
     assert (report.completion, _found(report), _runs(root)) == (Completion.FAILED, {("no-debugger", "src/c.ts")}, 2)
     assert {issue.kind for issue in report.issues} == {"type-server-lost"}
+
+
+def test_findings_of_both_unfinished_runs_are_kept_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    root = project(tmp_path / "repo", {"src/a.ts": "export const a = 1;\n"}, config=_CONFIG)
+    outputs = iter((_lost_after("typed", "shared"), _lost_after("shared", "late")))
+
+    def run(_executor: LocalProcessExecutor, _request: ProcessRequest) -> ProcessOutput:
+        return next(outputs)
+
+    monkeypatch.setattr(LocalProcessExecutor, "run", run)  # sarj-noqa: SARJ445 -- each run must fail at its own point.
+
+    report = _oxlint_report(root)
+
+    assert report.completion is Completion.FAILED
+    assert [item.message for item in report.diagnostics] == ["typed", "shared", "late"]
 
 
 @pytest.mark.parametrize(
