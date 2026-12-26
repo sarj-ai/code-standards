@@ -84,6 +84,10 @@ export function privateMemberFixPlan(
       unsafe = true;
       return;
     }
+    if (node.type === "Property" && parentOf(node)?.type === "ObjectPattern" && node.key.type === "Identifier" && node.key.name === name) {
+      unsafe = true;
+      return;
+    }
     if (node.type !== "MemberExpression") return;
     const property = node.property as Node;
     const propertyName = property.type === "Identifier" || property.type === "PrivateIdentifier"

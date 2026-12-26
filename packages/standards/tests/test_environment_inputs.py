@@ -58,8 +58,7 @@ def test_complete_source_snapshot_ignores_unstaged_declaration_and_assignment_by
         rule_selection=RuleSelection.from_values((_TFVARS_RULE,)),
     )
     assert report.completion is Completion.COMPLETE
-    assert len(report.diagnostics) == 1
-    finding = report.diagnostics[0]
+    [finding] = report.diagnostics
     assert "`retired`" in finding.message
     assert "unstaged" not in finding.message
     assert finding.severity.value == "warning"
@@ -122,7 +121,7 @@ def test_environment_defaults_are_read_from_every_staged_environment(tmp_path: P
     report = analyze([], root=tmp_path, staged=True, use_guard_contracts=False, rule_selection=selection)
     assert not report.issues
     assert [(item.location.path, item.severity.value) for item in report.diagnostics] == [
-        ("root/variables.tf", "warning")
+        ("root/variables.tf", "error")
     ]
 
 

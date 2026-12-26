@@ -36,6 +36,29 @@
     },
     {
       "commands": [],
+      "name": "squash-message",
+      "options": [
+        {
+          "choices": [],
+          "kind": "option",
+          "metavar": null,
+          "names": [
+            "-h",
+            "--help"
+          ],
+          "repeatable": false,
+          "required": false,
+          "summary": "Show this message and exit."
+        }
+      ],
+      "path": [
+        "squash-message"
+      ],
+      "summary": "turn `gh pr view N --json author,body,commits` on stdin into the text for `gh pr merge N --squash --body-file`",
+      "usage": "code-standards squash-message [-h]"
+    },
+    {
+      "commands": [],
       "name": "doctor",
       "options": [
         {
@@ -3555,6 +3578,6 @@
   },
   "program": "code-standards",
   "schemaVersion": 1,
-  "summary": "Adopt, check, fix, diagnose, and update sarj-ai standards (v9.922.0).",
-  "version": "9.922.0"
+  "summary": "Adopt, check, fix, diagnose, and update sarj-ai standards (v9.931.0).",
+  "version": "9.931.0"
 }

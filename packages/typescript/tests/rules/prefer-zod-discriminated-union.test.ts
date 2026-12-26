@@ -22,44 +22,44 @@ ruleTester().run("prefer-zod-discriminated-union", rule, {
   invalid: [
     {
       code: "import { z } from 'zod'; z.union([z.object({ tag: z.literal(1) }), z.object({ tag: z.literal(2) })]);",
-      output: 'import { z } from \'zod\'; z.discriminatedUnion("tag", [z.object({ tag: z.literal(1) }), z.object({ tag: z.literal(2) })]);',
-      errors: [error],
+      output: null,
+      errors: [{ ...error, suggestions: [{ messageId: "reuseTag", output: 'import { z } from \'zod\'; z.discriminatedUnion("tag", [z.object({ tag: z.literal(1) }), z.object({ tag: z.literal(2) })]);' }] }],
     },
     {
       code: "import { z as schema } from 'zod/v4'; const First = schema.strictObject({ success: schema.literal(true) }); const Second = schema.object({ success: schema.literal(false) }); schema.union([First, Second]);",
-      output: 'import { z as schema } from \'zod/v4\'; const First = schema.strictObject({ success: schema.literal(true) }); const Second = schema.object({ success: schema.literal(false) }); schema.discriminatedUnion("success", [First, Second]);',
-      errors: [error],
+      output: null,
+      errors: [{ ...error, suggestions: [{ messageId: "reuseTag", output: 'import { z as schema } from \'zod/v4\'; const First = schema.strictObject({ success: schema.literal(true) }); const Second = schema.object({ success: schema.literal(false) }); schema.discriminatedUnion("success", [First, Second]);' }] }],
     },
     {
       filename: join(root, "union.ts"),
       code: "import { z } from 'zod'; import { FixedSchema } from './values.js'; z.union([FixedSchema, z.object({ source: z.literal('variable') })]);",
-      output: 'import { z } from \'zod\'; import { FixedSchema } from \'./values.js\'; z.discriminatedUnion("source", [FixedSchema, z.object({ source: z.literal(\'variable\') })]);',
-      errors: [error],
+      output: null,
+      errors: [{ ...error, suggestions: [{ messageId: "reuseTag", output: 'import { z } from \'zod\'; import { FixedSchema } from \'./values.js\'; z.discriminatedUnion("source", [FixedSchema, z.object({ source: z.literal(\'variable\') })]);' }] }],
     },
     {
       code: "import { z } from 'zod'; const Fixed = z.object({ source: z.literal('fixed') }).refine(Boolean); z.union([Fixed.transform((value) => value), z.object({ source: z.enum(['global', 'scenario']) })]);",
-      output: 'import { z } from \'zod\'; const Fixed = z.object({ source: z.literal(\'fixed\') }).refine(Boolean); z.discriminatedUnion("source", [Fixed.transform((value) => value), z.object({ source: z.enum([\'global\', \'scenario\']) })]);',
-      errors: [error],
+      output: null,
+      errors: [{ ...error, suggestions: [{ messageId: "reuseTag", output: 'import { z } from \'zod\'; const Fixed = z.object({ source: z.literal(\'fixed\') }).refine(Boolean); z.discriminatedUnion("source", [Fixed.transform((value) => value), z.object({ source: z.enum([\'global\', \'scenario\']) })]);' }] }],
     },
     {
       code: "import { z } from 'zod'; z.union([z.object({ kind: z.literal('a'), version: z.literal(1) }), z.object({ kind: z.literal('b'), version: z.literal(2) })]);",
       output: null,
-      errors: [error],
+      errors: [{ ...error, suggestions: [] }],
     },
     {
       code: "import { z } from 'zod'; const U: z.ZodUnion<readonly [z.ZodType, z.ZodType]> = z.union([z.object({ kind: z.literal('a') }), z.object({ kind: z.literal('b') })]);",
       output: null,
-      errors: [error],
+      errors: [{ ...error, suggestions: [] }],
     },
     {
       code: "import { z } from 'zod'; const Base = z.strictObject({ id: z.uuid() }); const A = Base.extend({ kind: z.literal('a').describe('A') }).readonly(); const B = Base.safeExtend({ kind: z.literal('b') }).readonly(); z.union([A, B]);",
-      output: 'import { z } from \'zod\'; const Base = z.strictObject({ id: z.uuid() }); const A = Base.extend({ kind: z.literal(\'a\').describe(\'A\') }).readonly(); const B = Base.safeExtend({ kind: z.literal(\'b\') }).readonly(); z.discriminatedUnion("kind", [A, B]);',
-      errors: [error],
+      output: null,
+      errors: [{ ...error, suggestions: [{ messageId: "reuseTag", output: 'import { z } from \'zod\'; const Base = z.strictObject({ id: z.uuid() }); const A = Base.extend({ kind: z.literal(\'a\').describe(\'A\') }).readonly(); const B = Base.safeExtend({ kind: z.literal(\'b\') }).readonly(); z.discriminatedUnion("kind", [A, B]);' }] }],
     },
     {
       code: "import { literal, object, strictObject, union } from 'zod/v4'; const A = strictObject({ kind: literal('a') }).loose(); const B = object({ kind: literal('b') }); union([A, B]);",
       output: null,
-      errors: [error],
+      errors: [{ ...error, suggestions: [] }],
     },
   ],
 });

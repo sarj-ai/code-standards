@@ -86,7 +86,9 @@
       "task": "rule-audit/iac/no-coupled-bool-payload-variables",
       "family": "iac",
       "ruleId": "no-coupled-bool-payload-variables",
-      "state": "pending"
+      "state": "pending",
+      "evidence": "On five consumer heads (834 Terraform files) SARJ255 reports 15 booleans and every read was checked. One listed payload was wrong: an external address read only while the self-hosted stack is off is an alternative source, and is now left out. At least five booleans gate a payload whose empty value is valid: three load balancer flags with an optional security policy, one flag whose empty bucket names select derived names, and one service flag with optional extra environment variables and instance limits. Following a ternary condition through local aliases added no finding, so that is not implemented.",
+      "outcome": "Retain WARNING without autofix: a file does not prove that an empty payload is invalid while the boolean is on, and the rewrite changes the module interface and every caller's values."
     },
     {
       "task": "rule-audit/iac/no-dead-environment-input",
@@ -303,6 +305,14 @@
       "outcome": "Introduce SARJ240 at WARNING without autofix as a preventive check. Keep broader field calibration pending, since no live defect exists in the sampled sources."
     },
     {
+      "task": "rule-audit/iac/no-secret-value-data-source",
+      "family": "iac",
+      "ruleId": "no-secret-value-data-source",
+      "state": "pending",
+      "evidence": "Terraform keeps every attribute of a data source in state, and google_secret_manager_secret_version fetches secret_data unless fetch_secret_data is false (checked in the schemas of hashicorp/google 7.46.2 and 8.12.0: the attribute exists, and the only ephemeral Secret Manager block is the global one). On three consumer heads (all Terraform files) the rule reports 12 data sources, all read: 10 whose value a resource, provider, module or output uses and 2 whose value nothing reads. It is silent on the 10 data sources that set fetch_secret_data = false beside an ephemeral block or a version reference. Two more consumers report nothing. No existing rule reported any of the 12: SARJ246 looks at resources that write or generate secrets, not at reads.",
+      "outcome": "Introduce at WARNING without autofix: the value's reader has to move to a write-only argument or a provider block, and only a person can rotate what older state versions hold. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/iac/no-silent-prefix-removal",
       "family": "iac",
       "ruleId": "no-silent-prefix-removal",
@@ -346,9 +356,9 @@
       "task": "rule-audit/iac/no-unreachable-environment-default",
       "family": "iac",
       "ruleId": "no-unreachable-environment-default",
-      "state": "pending",
+      "state": "complete",
       "evidence": "Seeded from root inputs whose default is an empty text, null or a foreign address although every environment sets its own value; an environment that forgets the input is then planned with it, for example with an automatically assigned load balancer address. On three consumer heads (816 Terraform and tfvars files) SARJ274 reports 25 inputs in 4 roots; each was read and no environment uses the default. Labeled near misses: switches, a default that equals one environment's value, one value everywhere, an environment without the input, null with nullable = false, override files, auto-loaded, generated or deeply nested files, example inputs, folders that a module block or a test uses, set order and environments without a tfvars file.",
-      "outcome": "Introduce at WARNING without autofix: a local run without a tfvars file may rely on the default."
+      "outcome": "Promoted to ERROR without autofix after the consumer findings were fixed: the three consumer heads (810 Terraform and tfvars files) report none. A local run that needs the default takes a reasoned suppression."
     },
     {
       "task": "rule-audit/iac/no-unrestricted-global-internal-load-balancer",
@@ -381,6 +391,14 @@
       "state": "pending",
       "evidence": "Reuses the published Terraform consumer analyzer without changing its semantic source. Native controls cover complete HEAD/index snapshots, unchanged callers, multiple roots, nested/dynamic references, preconditions, root and exact external contracts, malformed evidence, required diagnostics and initial Git commits. Immutable isolated evaluation of 308 private Terraform files inventories 169 exports: 30 standalone/root contracts, 138 Terraform-reachable exports and one documented uncertain external contract. No proven-unused export remains after that precise contract is recorded. Three fresh-process rounds with three warm calls each compare the existing function and diagnostic wrapper: median cold 1.505/1.438 seconds, warm 1.394/1.466 seconds, and 51,524 KiB peak for both. Parser/wrapper timings do not include snapshot acquisition; isolated complete CLI evaluation takes 3.075 seconds. Private source, identities and consumer citations remain local.",
       "outcome": "Retain SARJ223 at ERROR only for explicitly reviewed closed-world internal_modules boundaries. Reuse complete HEAD/index consumer facts, including indexing, splats, whole-module objects and reexports; retain exact external contracts. Root, public, remote-state, script and unavailable external consumers remain unknown unless trustworthy evidence closes the boundary. Unknown is neither unused nor proved live. Provide no output-deletion autofix based on repository-local absence; broader fleet calibration remains pending."
+    },
+    {
+      "task": "rule-audit/iac/no-validation-of-new-log-metric",
+      "family": "iac",
+      "ruleId": "no-validation-of-new-log-metric",
+      "state": "pending",
+      "evidence": "Google refuses to create or update an alert whose PromQL condition reads a metric without a descriptor, unless disable_metric_validation is true. In 200 days the audit logs of the consumer projects hold six such refusals of Terraform on log-based metrics. On three consumer heads (all Terraform files) the rule reports 11 conditions, all read and all true: 7 read the metric directly and 4 through a local of the file. It is silent on the 51 that set the option.",
+      "outcome": "Introduce at WARNING with a safe fix that adds the option; it changes what Google checks when the alert is written, not when the alert fires. Threshold and absence conditions fail in the same way and have no option, so they stay out. Evaluate error promotion after consumers are clean."
     },
     {
       "task": "rule-audit/iac/optional-resource-reference",
@@ -523,6 +541,14 @@
       "state": "complete",
       "evidence": "Seeded from four consumer pull requests where a Kubernetes object repeated the namespace local and could be created before its namespace. On one consumer head SARJ257 reports 12 objects, every one with no reference or depends_on path to the namespace resource (7 are the objects the source review named); 22 objects that repeat the name but reach the namespace through another resource are suppressed. 0 findings on the Terraform in three public corpora (52 files) that declare no namespace resources. Later widened to namespaces that a Helm release creates: 13 more objects in four modules on three consumer heads, each read and correct. Promotion check on 2026-12-24: a consumer revision from 2026-12-20 has 82 findings in 16 files, and all 82 objects now read a reference; the current heads of four consumers (783 Terraform files) have 0, 6, 0 and 0. Independent blind labels agreed on 48 of 48 sites: 41 reported, 7 near misses. An autofix was tried and dropped: a file does not show which declaration of the namespace counts, and a reference to a release can make it wait for an object that waits for it.",
       "outcome": "Promoted to ERROR without autofix."
+    },
+    {
+      "task": "rule-audit/iac/require-pinned-env-secret-version",
+      "family": "iac",
+      "ruleId": "require-pinned-env-secret-version",
+      "state": "pending",
+      "evidence": "Cloud Run resolves a secret for an environment variable when an instance starts, and its documentation recommends a fixed version there instead of latest. Over 915 Terraform files of this repository and eight consumers, 33 secret references sit in the environment of a Cloud Run service: 19 in five consumers say latest and 14 do not. At least one of those 14 is a variable whose default is latest, which the rule does not follow. All 19 were read and all are true. One consumer with five references names every version. Secret volumes, which Cloud Run reads again, and jobs, which end with their execution, stay silent. No existing rule reported any of the 19: SARJ214 asks for a secret reference and SARJ230 looks at how a secret version is written.",
+      "outcome": "Introduce at WARNING without autofix: the number of the live version is not in the source, and whoever rotates the secret has to change the version from then on. Evaluate error promotion after consumers are clean."
     },
     {
       "task": "rule-audit/iac/require-precise-variable-type",
@@ -891,6 +917,14 @@
       "outcome": "Introduce at ERROR without autofix. The repository owner reviewed the severity and chose error under exact error-first admission, because each finding is a measured cost and a cause of flaky checks. A case that needs its own import-time state takes a suppression naming that state."
     },
     {
+      "task": "rule-audit/python/no-assert-all-of-possibly-empty",
+      "family": "python",
+      "ruleId": "no-assert-all-of-possibly-empty",
+      "state": "pending",
+      "evidence": "Run on every Python test file of three consumer repositories (branches of 2026-12-26) and this repository: 33 findings (20, 8 and 5) and 18 here, now rewritten. The author read all 51 and a separate reviewer the 33: none wrong. Three wider versions were rejected. The first read helpers, fixtures and parametrized tests; running the rewritten tests showed 3 parametrized ones in which an empty result is right for one case. The second did not see that names computed from the collection were asserted, which the reviewer found in 3 places. The third read functions nested in a test; 7 rewritten ones here were helpers that also run for sources without findings, and their tests failed. Conditions other than equality (`!=`, `in`, `isinstance`, truthiness) are not reported, because the set of values says nothing shorter there.",
+      "outcome": "Introduce at WARNING with a suggested edit: the values may not be hashable, and a test that never checked anything fails after it. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/no-async-client-in-constructor",
       "family": "python",
       "ruleId": "no-async-client-in-constructor",
@@ -918,9 +952,9 @@
       "task": "rule-audit/python/no-bare-mock-call-assertion",
       "family": "python",
       "ruleId": "no-bare-mock-call-assertion",
-      "state": "pending",
-      "evidence": "Run on every Python file of three consumer repositories (7,013 files) and this repository (1,961 files): 17 findings (8, 5 and 4; 0 here), all read by the author and by an independent reviewer: each is an argument-free assert_called_once or assert_awaited_once statement on a mock whose arguments the same test never reads. None wrong. A first version also reported a hand-written counter class with an assert_awaited_once method; a module that implements such a method is now skipped. Six of the 17 mocked callees take no arguments, so there the gain is only that assert_*_with() fails on an unexpected argument. Reads of mock_calls on a parent mock, statements under pytest.raises and mocks with an assert_*_with call or a call_args, await_args or mock_calls read in the same test stay silent. In a trial rewrite of four sites, run against six deliberate faults in the code under test, the argument assertions caught every fault the bare ones caught and two more (a wrong argument each, both on callees with arguments).",
-      "outcome": "Introduce at WARNING without an autofix: the expected arguments are not derivable. Evaluate error promotion after consumers are clean."
+      "state": "complete",
+      "evidence": "Run on every Python file of three consumer repositories (7,013 files) and this repository (1,961 files): 17 findings (8, 5 and 4; 0 here), all read by the author and by an independent reviewer: each is an argument-free assert_called_once or assert_awaited_once statement on a mock whose arguments the same test never reads. None wrong. A first version also reported a hand-written counter class with an assert_awaited_once method; a module that implements such a method is now skipped. Six of the 17 mocked callees take no arguments, so there the gain is only that assert_*_with() fails on an unexpected argument. Reads of mock_calls on a parent mock, statements under pytest.raises and mocks with an assert_*_with call or a call_args, await_args or mock_calls read in the same test stay silent. In a trial rewrite of four sites, run against six deliberate faults in the code under test, the argument assertions caught every fault the bare ones caught and two more (a wrong argument each, both on callees with arguments). Rescanned later on 2026-12-25: the same 17 findings, none new. The first repository then rewrote its 8 with the expected arguments; against six deliberate faults in the code under test (a wrong enum member, a dropped keyword, a wrong language code) the bare assertions caught none and the argument assertions all six. The second repository has since rewritten its 5. The 4 left are in the third, on untyped mocks: its type checker rejects the assertion through an untyped attribute, so the mock needs a typed name first (tried on the 4: it type-checks at 3).",
+      "outcome": "Promoted SARJ811 to ERROR without an autofix: the expected arguments are not derivable, and the rewrite needs empty parentheses when the callee takes no arguments and a typed name when the mock is untyped."
     },
     {
       "task": "rule-audit/python/no-bare-test-phase-comments",
@@ -1660,6 +1694,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/python/no-length-assert-before-unpacking",
+      "family": "python",
+      "ruleId": "no-length-assert-before-unpacking",
+      "state": "pending",
+      "evidence": "Run on every Python test file of three consumer repositories (branches of 2026-12-25) and this repository: 88 findings (49, 35 and 4) and 17 here, now rewritten. All 105 read; none wrong. A first version also read helper modules and reported one whose assertions another module tests with pytest.raises(AssertionError); only test_*.py modules are read now. Each finding asserts a literal length and in the next statement unpacks the same plain expression into that many names, or reads its only element by index 0 into a name. Unpacking raises ValueError for every size the assertion rejects. The type is not resolved: a mapping keyed by 0 that the rule does not recognise would be unpacked into its key, and none occurs in these repositories. Reads without a name (`assert found[0].score == 1`, about 470 sites) are not reported, because the rewrite needs a new name.",
+      "outcome": "Introduce at WARNING with a safe autofix, withheld next to comments. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/no-literal-flag-argument",
       "family": "python",
       "ruleId": "no-literal-flag-argument",
@@ -1843,9 +1885,9 @@
       "task": "rule-audit/python/no-nonempty-only-assertion",
       "family": "python",
       "ruleId": "no-nonempty-only-assertion",
-      "state": "pending",
-      "evidence": "Run on every Python test file of three consumer repositories and this repository: 8 findings (2, 6 and 0; 0 here), all read by the author and by an independent reviewer: each asserts only that a length is positive (`len(x) > 0` or `len(x) >= 1`) and the test never reads the value again. A first version also reported `x != []` and counted a read anywhere in the test: 29 findings (12, 7 and 0; 10 here). Comparisons with an empty literal were dropped, because most were presence checks on filtered log lines or the second half of a reported / not reported pair. Parametrized tests were dropped, because three shared lower bounds here cover cases with one and with two findings. Assertions in test doubles are not reported (4 argument checks in fakes), a guard in front of a later read stays silent (3 sites), and so does a value that an earlier assertion found empty (1 site, a list of keepalive times whose size depends on timing; the reviewer judged that finding wrong).",
-      "outcome": "Introduce at WARNING without an autofix: the expected contents are not derivable. Evaluate error promotion after consumers are clean."
+      "state": "complete",
+      "evidence": "Run on every Python test file of three consumer repositories and this repository: 8 findings (2, 6 and 0; 0 here), all read by the author and by an independent reviewer: each asserts only that a length is positive (`len(x) > 0` or `len(x) >= 1`) and the test never reads the value again. A first version also reported `x != []` and counted a read anywhere in the test: 29 findings (12, 7 and 0; 10 here). Comparisons with an empty literal were dropped, because most were presence checks on filtered log lines or the second half of a reported / not reported pair. Parametrized tests were dropped, because three shared lower bounds here cover cases with one and with two findings. Assertions in test doubles are not reported (4 argument checks in fakes), a guard in front of a later read stays silent (3 sites), and so does a value that an earlier assertion found empty (1 site, a list of keepalive times whose size depends on timing; the reviewer judged that finding wrong). Rescanned later on 2026-12-25: no new finding. All 8 are rewritten since; against deliberate faults in the code under test the rewritten assertions of the 7 that this rule's authors changed caught every fault the old ones caught and more.",
+      "outcome": "Promoted SARJ813 to ERROR without an autofix: the expected contents are not derivable. A size that depends on timing keeps its lower bound next to an assertion about the elements."
     },
     {
       "task": "rule-audit/python/no-nonlocal-statement",
@@ -2374,6 +2416,14 @@
       "outcome": "Promote the default to ERROR under the explicitly requested strict policy. Require a scoped patch or declared callback seam for source-resolved methods in tests; preserve intentional interception with an exact exception. Preserve reasoned exact exceptions; no autofix."
     },
     {
+      "task": "rule-audit/python/no-trailing-bare-return",
+      "family": "python",
+      "ruleId": "no-trailing-bare-return",
+      "state": "pending",
+      "evidence": "Run on every Python file of three consumer repositories (7,040 files) and this repository (1,990 files): 12 findings (0, 10 and 2; 0 here), all read: each is a bare return that ends the last try body, except handler or with block of a function that returns no value, with only handlers or nothing after it. None wrong. Every finding has a safe fix; applied to all 12, a second run reports nothing, and each fix deletes one line. Compiled before and after, the four files give the same instructions and constants in 11 of 12 places; the twelfth, a return in an async with block, differs only in how the block's exit is laid out. An independent scanner that looks one block deep lists 8 of the 12 and nothing else; the other 4 are in functions it skips by name or two blocks deep.",
+      "outcome": "Introduce at WARNING with a safe autofix. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/no-trailing-numeric-unit-assignment-comment",
       "family": "python",
       "ruleId": "no-trailing-numeric-unit-assignment-comment",
@@ -2484,7 +2534,7 @@
       "family": "python",
       "ruleId": "no-unused-private-default",
       "state": "pending",
-      "evidence": "Run on every tracked Python file of three consumer repositories: 97 findings (68, 23 and 6). For each one, every direct call in the file passes the parameter and no other Python file imports, reads, patches or names the function. After the defaults were deleted, a separate reviewer matched every call in the three repositories and found none that leaves the argument out.",
+      "evidence": "Run on every tracked Python file of three consumer repositories: 97 findings (68, 23 and 6). For each one, every direct call in the file passes the parameter and no other Python file imports, reads, patches or names the function. After the defaults were deleted, a separate reviewer matched every call in the three repositories and found none that leaves the argument out. Follow-up 2026-12-25: the rule also reports a parameter that no call passes, outside tests and for plain default values. On the same three repositories that adds 9 findings (5, 2 and 2); all were read and none has a caller, a test or a patch that sets the parameter. A parameter that sets a sleep stays silent, because no-fixed-sleep-in-loop asks for it. Follow-up 2026-12-26: the rule also reads private methods, in a check of the whole project. On the same three repositories that adds 34 findings (16, 17 and 1); all were read. One was wrong, a constant default that a sibling in use shares, and that shape is now silent.",
       "outcome": "Introduce at WARNING with a suggested edit. Evaluate error promotion after consumers and this repository are clean."
     },
     {
@@ -3000,6 +3050,14 @@
       "state": "complete",
       "evidence": "Warning calibration on a 2026-11 application corpus: three source findings, all true positives; about 13 loops have the exact shape and the remainder are skipped for the 120-column cap, comments or boolean pairs owned by ruff SIM110/SIM111.",
       "outcome": "Warn on a synchronous first-match for/if/return loop followed by a side-effect-free default return and suggest next over a generator expression. Async loops, yield, walrus, awaited conditions, constant results and non-name targets are excluded. No autofix."
+    },
+    {
+      "task": "rule-audit/python/prefer-no-key-update-lock",
+      "family": "python",
+      "ruleId": "prefer-no-key-update-lock",
+      "state": "pending",
+      "evidence": "Run on every Python file of three consumer repositories (7,046 files): 7 findings (5, 1 and 1), all read against the schema built from the migrations and all correct: each is the only statement on its own connection, and it updates the rows it locks without changing a key that a foreign key references. One clears a column of a unique index that no foreign key references, where the UPDATE raises the lock itself. On PostgreSQL 18 an upsert of a row hit a one-second lock timeout while another transaction held an uncommitted insert referencing that row, and returned in 3.5 ms with FOR NO KEY UPDATE. Two independent reviews led to exclusions: statements that share a connection with other work, SKIP LOCKED or NOWAIT statements, queries built from parts, and key columns in any letter case.",
+      "outcome": "Introduce at WARNING with a suggested edit. Evaluate error promotion after consumers are clean."
     },
     {
       "task": "rule-audit/python/prefer-nominal-id-types",
@@ -4319,6 +4377,14 @@
       "outcome": "Keep SARJ323 at warning for exact repeated paragraphs and sentences of at least ten words. Remediation is manual."
     },
     {
+      "task": "rule-audit/text/require-download-checksum",
+      "family": "text",
+      "ruleId": "require-download-checksum",
+      "state": "complete",
+      "evidence": "Read over 939 shell scripts, Dockerfiles, Makefiles and GitHub Actions files of this repository and six consumers. 57 calls download a program or an archive; 46 of them sit in a file that compares a checksum, which shows the practice is already the normal one. The rule reports the other 11, all read: seven release files or packages saved and installed or run as they arrive, three install scripts piped into a shell and one source archive piped into tar. None is wrong. Two known misses are packages in a script that checks a different file. No existing rule asks for a checksum.",
+      "outcome": "Enforced at ERROR, without autofix: only a person can choose the version and vouch for its checksum. Before the promotion the rule ran again over 1,014 files of this repository and eleven others: nine findings in six adopters, all read and none wrong. Requests that fetch nothing (HEAD, uploads, output to /dev/null, listing an archive) are left out in more spellings since then; a response piped into a program always counts. Two are fixed alongside the promotion; the other seven need a checksum or a reviewed baseline row when their repository adopts the release."
+    },
+    {
       "task": "rule-audit/text/slack-event-text-in-mrkdwn",
       "family": "text",
       "ruleId": "slack-event-text-in-mrkdwn",
@@ -4841,6 +4907,14 @@
       "outcome": "Describe selected failure-bearing operations and configurable threshold; preserve cohesive recovery boundaries during manual review. Preserve existing severity; no promotion or new autofix."
     },
     {
+      "task": "rule-audit/typescript/no-filler-toast",
+      "family": "typescript",
+      "ruleId": "no-filler-toast",
+      "state": "pending",
+      "evidence": "Three consumer web apps, about 1,750 component files: 45 findings, all read and all true. 23 toast titles were a bare status with the fact in the description, 22 success messages said successfully after a verb such as updated or deleted. Not reported and read as near misses: 2 tooltips where the adverb limits a count, and a message kept in a property named message. The rule does not run on test files, whose copies of these texts change with the source.",
+      "outcome": "Introduce at WARNING with editor suggestions and no autofix, because tests assert these texts. Promotion to error follows in a separate change once the consumers are clean. Project toast wrappers, titles from variables and languages other than English remain known false negatives."
+    },
+    {
       "task": "rule-audit/typescript/no-first-party-module-mock",
       "family": "typescript",
       "ruleId": "no-first-party-module-mock",
@@ -5332,6 +5406,14 @@
       "outcome": "Promoted no-quadratic-lookup-in-loop from warning to error."
     },
     {
+      "task": "rule-audit/typescript/no-query-error-before-data",
+      "family": "typescript",
+      "ruleId": "no-query-error-before-data",
+      "state": "complete",
+      "evidence": "TanStack Query 5 keeps `data` and sets `isError` when a background refetch fails, and names that state `isRefetchError`. One consumer web app has 17 early exits on a bare `isError` before the data is read. Three also hide the content on every fetch through an exit on `isFetching` and are exempt. Three more are missed: two take a parameter with a hand-written type and one picks between two results. The other 11 are reported: six can replace loaded content after one failed refetch and now test `isLoadingError`, and five gate a save or say what is missing, need fresh data and now say so by naming both error states. An earlier draft that did not trace the result to a hook also matched awaited responses and plain props; both are tests now. Four other consumer repositories and this repository have 0 findings. 2026-12-26: JSX conditionals are followed too. One consumer web app has 3 such branches, all true: an estimate, a store choice and a table disappear after one failed refetch. The other consumers and this repository have 0.",
+      "outcome": "Promoted from warning to error, without autofix: every finding was a true early exit, no false positive was found, tests that fail only the first load cannot see the fault, and a warning does not fail a check. The consumer fixed its sites, so a later scan has 0 findings in five consumer repositories and this repository. What a failed refresh should show belongs to the feature. Parameters with a hand-written type, negated conditions and a `switch` on `status` remain known false negatives."
+    },
+    {
       "task": "rule-audit/typescript/no-raw-env",
       "family": "typescript",
       "ruleId": "no-raw-env",
@@ -5415,6 +5497,14 @@
       "state": "pending",
       "evidence": "Executable examples and focused controls are maintained in packages/typescript/tests/rules/no-redundant-local-alias.test.ts. Pinned multi-repository field precision/recall and comparative performance calibration remain pending; focused passing tests do not establish those results. 2026-11-15 separate severity review: see packages/standards/benchmarks/warning-severity-review-20261115.json. Recognition and autofix boundaries are preserved; native corpus findings match after severity normalization. Field-calibration completion is not claimed.",
       "outcome": "Promote to ERROR under the reviewed source policy. Enforce the existing finite native props contract, stable single-use alias convention or explicit limit/version field-domain policy. Preserve partial type-information abstentions, valid sentinels and existing safe-fix boundaries. Broader field calibration retains its existing state."
+    },
+    {
+      "task": "rule-audit/typescript/no-redundant-mock-clear-hook",
+      "family": "typescript",
+      "ruleId": "no-redundant-mock-clear-hook",
+      "state": "complete",
+      "evidence": "Vitest 5.0 made clearMocks the default, and the installed 5.x runner clears every mock in onBeforeTryTask, ahead of the beforeEach hooks. Two consumer web apps on Vitest 5 have 252 findings; 30 read at random were all redundant, and a review of every removal found no lost check. Clears inside a test, after a call in the same hook, or in teardown whose other calls are not known to leave mocks alone stay silent.",
+      "outcome": "Shipped as a warning with a safe autofix that removes the call, an emptied hook and the Vitest imports only they used; a second run over both apps reports nothing. The rule stays silent below Vitest 5 and when the version is unknown. The fix is withheld next to comments, for a hook without braces around it and where lines without semicolons would join. Hooks in setup files that call a mock, and clearMocks set to false, are documented limits."
     },
     {
       "task": "rule-audit/typescript/no-redundant-optional-array-default",

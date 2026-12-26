@@ -181,7 +181,7 @@ def test_python_dogfood_accepts_generated_files_and_only_baselined_findings(
 
 
 @pytest.mark.parametrize(("copies", "findings"), [(1, []), (2, [_finding(5)])])
-def test_python_dogfood_lints_past_a_stale_baseline_digest_and_still_fails(
+def test_python_dogfood_leaves_the_digest_to_the_stamp_and_fails_only_for_a_finding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, *, copies: int, findings: list[str]
 ) -> None:
     source = _baselined_repository(tmp_path)
@@ -194,9 +194,8 @@ def test_python_dogfood_lints_past_a_stale_baseline_digest_and_still_fails(
 
     result = _dogfood(tmp_path, monkeypatch, _SOURCE)
 
-    assert result.returncode == 2
+    assert (result.returncode, result.stderr) == (len(findings), "")
     assert result.stdout.splitlines()[:-1] == [*findings, _ACCEPTED]
-    assert result.stderr.endswith(f"set provenance.catalogDigest to {digest}\n")
 
 
 @pytest.mark.parametrize(("changed", "expected"), [(False, _ACCEPTED), (True, _finding(2))])

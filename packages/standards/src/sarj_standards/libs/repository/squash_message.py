@@ -1,0 +1,168 @@
+from collections.abc import Iterator
+import re
+from typing import Final, NewType
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+_CLOUD_BUILD_VALUE_BYTES: Final = 4_000
+_SUBJECT_BYTES: Final = 500
+MAXIMUM_MESSAGE_BYTES: Final = _CLOUD_BUILD_VALUE_BYTES - _SUBJECT_BYTES
+
+_MINIMUM_PROSE_BYTES: Final = 1_000
+_SHORTENED: Final = "(Shortened: the pull request has the rest.)"
+
+_CODE_OR_COMMENT = re.compile(
+    r"(?P<fence>^ {0,3}(?P<mark>`{3,}|~{3,})(?P<language>[^\n`]*)\n.*?(?:^ {0,3}(?P=mark)[`~]*[ \t]*$|\Z))"
+    r"|(?P<inline>`[^`\n]+`)|<!--(?:(?!<!--|-->).)*-->",
+    re.MULTILINE | re.DOTALL,
+)
+_BOT_FOOTER = re.compile(r"^<!-- codesmith:footer -->.*?(?:^<!-- /codesmith:footer -->|\Z)", re.MULTILINE | re.DOTALL)
+_FENCE_LINE = re.compile(r"[ \t]*(?:```[^`]*|~~~.*)$")
+_HEADING = re.compile(r"#{1,6}[ \t]+(?P<title>\S.*)$")
+_IMAGE = re.compile(r"!\[[^\]\n]{0,300}\]\([^)\n]{0,1000}\)|<img\b[^>\n]{0,1000}>")
+_GENERATED = re.compile(r"^(?:🤖 )?Generated with \[?Claude Code\b.*$", re.MULTILINE)
+_EMPTY_ANSWER = re.compile(r"[-*\s]*(?:none|n/?a|not applicable)[.*\s]*", re.IGNORECASE)
+_TRAILER = re.compile(
+    r"(?:[A-Za-z]+(?:-[A-Za-z]+)*-(?:by|id|session)|BREAKING[ -]CHANGE): \S"
+    r"|(?:Refs|Closes|Fixes|Resolves|Linear|Ticket)(?:: \S| (?:#|[A-Z]+-)\d+[.\s]*$)",
+    re.IGNORECASE | re.MULTILINE,
+)
+_CO_AUTHOR = re.compile(r"co-authored-by: .*<(?P<email>[^>]+)>", re.IGNORECASE)
+_LEAD_TITLES: Final = frozenset({"what & why", "what and why", "summary", "what", "change"})
+_REVIEW_ONLY_TITLES: Final = frozenset(
+    {"scope accounting", "design and visual evidence", "screenshots", "diagram", "checklist"}
+)
+
+
+_GitEmail = NewType("_GitEmail", str)
+
+
+class _GitHubRecord(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+
+class _PullRequestAuthor(_GitHubRecord):
+    login: str
+
+
+class _CommitAuthor(_GitHubRecord):
+    login: str | None = None
+    name: str
+    email: _GitEmail
+
+
+class _Commit(_GitHubRecord):
+    message_body: str = Field(alias="messageBody")
+    authors: tuple[_CommitAuthor, ...]
+
+
+class PullRequestText(_GitHubRecord):
+    author: _PullRequestAuthor
+    body: str
+    commits: tuple[_Commit, ...]
+
+
+def squash_message(pull_request: PullRequestText) -> str:
+    body = _clean(pull_request.body)
+    prose = "\n\n".join(_sections(body.removesuffix(_footer(body))))
+    if not prose:
+        return ""
+    trailers = tuple(_unique_trailers((*_commit_trailers(pull_request), *_trailers(body))))
+    room = MAXIMUM_MESSAGE_BYTES - len("\n".join(trailers).encode())
+    kept = _whole_paragraphs(prose, max(room, _MINIMUM_PROSE_BYTES))
+    missing = "\n".join(trailer for trailer in trailers if f"\n{trailer}\n" not in f"\n{kept}\n")
+    return "\n\n".join(part for part in (kept, missing) if part) + "\n"
+
+
+def _clean(text: str) -> str:
+    text = _BOT_FOOTER.sub("", text.replace("\r\n", "\n"))
+    text = _GENERATED.sub("", _CODE_OR_COMMENT.sub(_without_comment, text))
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def _without_comment(match: re.Match[str]) -> str:
+    if match["inline"] is not None:
+        return match["inline"]
+    fence = match["fence"]
+    return "" if fence is None or match["language"].strip() == "mermaid" else fence
+
+
+def _footer(text: str) -> str:
+    paragraphs = text.split("\n\n")
+    start = len(paragraphs)
+    while start and _TRAILER.match(paragraphs[start - 1]) and "```" not in paragraphs[start - 1]:
+        start -= 1
+    return "\n\n".join(paragraphs[start:])
+
+
+def _trailers(text: str) -> Iterator[str]:
+    trailer = ""
+    for line in (*_CODE_OR_COMMENT.sub(_without_fence, text).split("\n"), ""):
+        starts = _TRAILER.match(line) is not None
+        if trailer and (starts or not line.strip()):
+            yield trailer
+            trailer = ""
+        if starts or trailer:
+            trailer = f"{trailer}\n{line.rstrip()}".strip()
+
+
+def _without_fence(match: re.Match[str]) -> str:
+    return "" if match["fence"] is not None else match.group()
+
+
+def _sections(body: str) -> Iterator[str]:
+    title = ""
+    lines: list[str] = []
+    in_fence = False
+    for line in body.split("\n"):
+        if _FENCE_LINE.match(line):
+            in_fence = not in_fence
+        heading = None if in_fence else _HEADING.match(line)
+        if heading is None:
+            lines.append(line)
+            continue
+        if rendered := _section(title, "\n".join(lines)):
+            yield rendered
+        title, lines = heading["title"].strip("#*_: \t"), []
+    if rendered := _section(title, "\n".join(lines)):
+        yield rendered
+
+
+def _section(title: str, content: str) -> str:
+    text = re.sub(r"\n{3,}", "\n\n", _IMAGE.sub("", content)).strip().removesuffix("\n---").strip("\n")
+    name = title.casefold()
+    if not text or text == "---" or _EMPTY_ANSWER.fullmatch(text) or name in _REVIEW_ONLY_TITLES:
+        return ""
+    return text if not title or name in _LEAD_TITLES else f"{title}:\n{text}"
+
+
+def _commit_trailers(pull_request: PullRequestText) -> Iterator[str]:
+    for commit in pull_request.commits:
+        yield from _trailers(_clean(commit.message_body))
+        for author in commit.authors:
+            opened_it = bool(author.login) and author.login == pull_request.author.login
+            if author.name and author.email and not opened_it and not author.name.endswith("[bot]"):
+                yield f"Co-authored-by: {author.name} <{author.email}>"
+
+
+def _unique_trailers(trailers: tuple[str, ...]) -> Iterator[str]:
+    seen: set[str] = set()
+    for trailer in trailers:
+        co_author = _CO_AUTHOR.match(trailer)
+        key = (co_author["email"] if co_author else trailer).casefold()
+        if key not in seen:
+            seen.add(key)
+            yield trailer
+
+
+def _whole_paragraphs(prose: str, maximum_bytes: int) -> str:
+    kept = ""
+    for paragraph in prose.split("\n\n"):
+        longer = f"{kept}\n\n{paragraph}" if kept else paragraph
+        if len(longer.encode()) > maximum_bytes:
+            cut = longer.encode()[:maximum_bytes].decode(errors="ignore")
+            kept = kept or cut.rpartition(" ")[0] or cut
+            return f"{kept}\n\n{_SHORTENED}"
+        kept = longer
+    return kept

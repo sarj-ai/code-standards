@@ -3,13 +3,24 @@ framework:
   - terraform
   - kubernetes
 check:
+  - CKV_GCP_114
   - CKV_GCP_41
   - CKV_GCP_95
   - CKV_GCP_97
   - CKV_K8S_10
   - CKV_K8S_12
   - CKV_K8S_13
+  - CKV_K8S_16
+  - CKV_K8S_17
+  - CKV_K8S_18
+  - CKV_K8S_20
+  - CKV_K8S_27
+  - CKV_K8S_30
+  - CKV_K8S_31
+  - CKV_K8S_37
+  - CKV_K8S_39
   - CKV_K8S_43
+  - CKV_K8S_49
 download-external-modules: false
 skip-download: true
 output: json

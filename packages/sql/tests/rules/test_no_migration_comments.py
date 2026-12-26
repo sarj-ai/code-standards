@@ -181,10 +181,10 @@ def test_empty_comment_fix_preserves_adjacent_directive_and_suppression() -> Non
     "comments",
     [
         ["-- ========"],
-        ["  -- ==== Old ====", "  -- ==== Unused ===="],
+        ["  -- ==== Data ====", "  -- ==== Setup ===="],
         ["-- DROP TABLE legacy;"],
         ["-- CREATE TABLE old (", "-- id INT", "-- );"],
-        ["-- ==== Old ====", "-- DROP TABLE legacy;"],
+        ["-- ==== Data ====", "-- DROP TABLE legacy;"],
     ],
 )
 def test_selected_comment_fix_reuses_proven_profiles_and_preserves_physical_lines(
@@ -215,7 +215,7 @@ def test_comment_fix_preserves_eof_without_adding_a_newline(source: str) -> None
 @pytest.mark.parametrize(
     "source",
     [
-        "-- ==== Old ====\n-- DROP TABLE legacy;\nSELECT 1;\n",
+        "-- ==== Data ====\n-- DROP TABLE legacy;\nSELECT 1;\n",
         (
             "-- CREATE TABLE a (id INT);\n-- CREATE TABLE b (id INT);\n"
             "-- CREATE TABLE c (id INT);\n-- CREATE TABLE d (id INT);\nSELECT 1;\n"
@@ -419,7 +419,7 @@ def test_decorated_rollback_and_reference_banners_remain_manual(rule_id: RuleId,
 def test_adjacent_plain_banner_fixes_without_erasing_decorated_protected_context(
     rule_id: RuleId, protected: str, protected_first: bool
 ) -> None:
-    ordinary = "-- ==== Temporary divider ===="
+    ordinary = "-- ==== Seed data ===="
     source = (
         protected + "\n" + ordinary + "\nSELECT 1;\n"
         if protected_first

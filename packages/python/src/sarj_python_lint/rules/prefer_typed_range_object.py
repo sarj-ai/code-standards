@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 from dataclasses import dataclass
+from functools import cache
 from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
@@ -14,13 +15,16 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
+from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._ast_names import root_name, terminal_name
+from sarj_python_lint.rules._exception_classes import BUILTIN_EXCEPTION_NAMES
+from sarj_python_lint.rules._namespace_access import dynamic_file_namespace
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping, Sequence, Set as AbstractSet
+    from collections.abc import Callable, Iterator, Mapping, Sequence, Set as AbstractSet
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -44,6 +48,9 @@ _HTTP_ROUTE_METHODS: Final = frozenset({"get", "post", "put", "patch", "delete",
 _MODEL_BASES: Final = frozenset({"BaseModel", "BaseSettings"})
 _ORDER_OPS: Final = (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
 _CONSTRUCTOR_NAMES: Final = frozenset({"__init__", "__new__", "__post_init__"})
+_BUILTIN_MODULE: Final = frozenset({"builtins"})
+_BUILTIN_EXCEPTION_NAMES: Final = BUILTIN_EXCEPTION_NAMES | {"EnvironmentError", "IOError"}
+_ATTRIBUTE_WRITERS: Final = frozenset({"setattr", "delattr", "__setattr__", "__delattr__"})
 _DISCRIMINATOR_NAMES: Final = frozenset({"kind", "type", "inclusive", "closed", "label"})
 _MIN_PREFIX: Final = "min_"
 _MAX_PREFIX: Final = "max_"
@@ -133,7 +140,7 @@ class PreferTypedRangeObject(Rule):
                 "(`start_at`/`end_at`, `starts_at`/`ends_at`, `start_date`/`end_date`, `from_date`/`to_date`, "
                 "`date_from`/`date_to`, `start_time`/`end_time`, `valid_from`/`valid_to`, `since`/`until`, "
                 "`min_<stem>`/`max_<stem>`, or temporal `start`/`end`) with matching non-cyclic temporal or numeric "
-                "annotations and matching optionality."
+                "annotations (including quoted annotations) and matching optionality."
             ),
             (
                 "Exempts classes that already declare a cross-field ordering invariant in `__post_init__` or a "
@@ -141,6 +148,7 @@ class PreferTypedRangeObject(Rule):
                 "wall-clock `time` pairs, asymmetric optional pairs such as an in-flight `(start_at, end_at | None)`, "
                 "and FastAPI HTTP route handlers whose flat query parameters are fixed by an external HTTP wire contract."
             ),
+            "Exempts exception constructors that may need to describe invalid bounds.",
             "Tests, test-support modules, and generated files are excluded.",
         ),
         examples={
@@ -173,6 +181,11 @@ class PreferTypedRangeObject(Rule):
             or is_test_support_path(context.path)
         ):
             return []
+
+        @cache
+        def namespace_is_read_only() -> bool:
+            return _builtin_namespace_is_read_only(context)
+
         diagnostics: list[Diagnostic] = []
         range_classes: set[ast.ClassDef] = set()
         for cls in context.nodes(ast.ClassDef):
@@ -182,7 +195,7 @@ class PreferTypedRangeObject(Rule):
                     range_classes.add(cls)
                 diagnostics.extend(result.diagnostics)
         for fn in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
-            diagnostics.extend(_check_function(fn, context, self.code, range_classes))
+            diagnostics.extend(_check_function(fn, context, self.code, range_classes, namespace_is_read_only))
         return sorted(diagnostics, key=lambda item: (item.line, item.col))
 
 
@@ -222,12 +235,18 @@ def _check_function(
     context: PythonFileContext,
     code: str,
     range_classes: set[ast.ClassDef],
+    namespace_is_read_only: Callable[[], bool],
 ) -> list[Diagnostic]:
     if _is_http_route_handler(fn):
         return []
     owner = context.parents.get(fn)
     pairs = list(_find_pairs(_extract_function_params(fn)))
-    if not pairs:
+    if not pairs or (
+        fn.name in {"__init__", "__new__"}
+        and isinstance(owner, ast.ClassDef)
+        and _inherits_builtin_exception(owner, context)
+        and namespace_is_read_only()
+    ):
         return []
     diagnostics: list[Diagnostic] = []
     for pair in pairs:
@@ -241,6 +260,86 @@ def _check_function(
         )
         diagnostics.append(Diagnostic(context.path, fn.lineno, fn.col_offset + 1, code, message, Severity.ERROR))
     return diagnostics
+
+
+def _inherits_builtin_exception(owner: ast.ClassDef, context: PythonFileContext) -> bool:
+    tree = context.tree
+    if not owner.bases or context.parents.get(owner) is not tree or context.has_wildcard_import:
+        return False
+    inventory = context.binding_inventory
+    bindings = inventory.bindings.get(tree, {})
+    cls = owner
+    while len(cls.bases) == 1 and not cls.decorator_list and not cls.keywords:
+        [base] = cls.bases
+        name = root_name(base)
+        if name is None or name in inventory.external_bindings or name in inventory.mutated:
+            return False
+        match bindings.get(name, ()):
+            case [ast.ClassDef() as parent] if (
+                isinstance(base, ast.Name) and parent.lineno < cls.lineno and context.parents.get(parent) is tree
+            ):
+                cls = parent
+            case [] if isinstance(base, ast.Name):
+                return name in _BUILTIN_EXCEPTION_NAMES
+            case [ast.alias() as alias] if alias.lineno < cls.lineno:
+                builtin = context.imports.resolved_symbol(base, sources=_BUILTIN_MODULE)
+                return builtin is not None and builtin in _BUILTIN_EXCEPTION_NAMES
+            case _:
+                return False
+    return False
+
+
+def _builtin_namespace_is_read_only(context: PythonFileContext) -> bool:
+    inventory = context.binding_inventory
+    nodes = (
+        node
+        for node in context.nodes(ast.Import, ast.ImportFrom, ast.Name, ast.Attribute)
+        if not isinstance(node, ast.Attribute) or inventory.scope(node) is context.tree
+    )
+    return (
+        not dynamic_file_namespace(nodes, context.imports, context.parents)
+        and not _writes_exception_name(context)
+        and _builtin_imports_are_read_only(context)
+    )
+
+
+def _builtin_imports_are_read_only(context: PythonFileContext) -> bool:
+    modules = {
+        alias.asname or alias.name
+        for alias in context.nodes(ast.alias)
+        if alias.name == "builtins" and isinstance(context.parents.get(alias), ast.Import)
+    }
+    if any(
+        node.module == "builtins" and any(alias.name.startswith("_") for alias in node.names)
+        for node in context.nodes(ast.ImportFrom)
+    ):
+        return False
+    return all(
+        isinstance(member := context.parents.get(read), ast.Attribute)
+        and isinstance(member.ctx, ast.Load)
+        and not member.attr.startswith("_")
+        for module in modules
+        for read in context.binding_inventory.reads.get(module, ())
+    )
+
+
+def _writes_exception_name(context: PythonFileContext) -> bool:
+    if any(
+        isinstance(node.ctx, ast.Store | ast.Del) and node.attr in _BUILTIN_EXCEPTION_NAMES
+        for node in context.nodes(ast.Attribute)
+    ):
+        return True
+    return any(
+        (
+            terminal_name(call.func) in _ATTRIBUTE_WRITERS
+            or context.imports.resolved_symbol(call.func, sources=_BUILTIN_MODULE) in _ATTRIBUTE_WRITERS
+        )
+        and any(
+            isinstance(arg, ast.Constant) and isinstance(arg.value, str) and arg.value in _BUILTIN_EXCEPTION_NAMES
+            for arg in call.args[:2]
+        )
+        for call in context.nodes(ast.Call)
+    )
 
 
 def _is_exempt_range_constructor(
@@ -295,7 +394,7 @@ def _extract_function_params(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> dict
     for arg in (*fn.args.posonlyargs, *fn.args.args, *fn.args.kwonlyargs):
         if arg.arg in {"self", "cls"}:
             continue
-        info = _type_info(arg.annotation) if arg.annotation is not None else _TypeInfo(None, is_optional=False)
+        info = _type_info(arg.annotation)
         params[arg.arg] = _FieldInfo(arg.arg, info.base_type, info.is_optional, arg.lineno, arg.col_offset + 1)
     return params
 
@@ -421,56 +520,49 @@ def _bound_ref_name(node: ast.expr) -> str | None:
 
 
 def _is_classvar_or_final(annotation: ast.expr) -> bool:
-    if isinstance(annotation, ast.Subscript):
-        return terminal_name(annotation.value) in {"ClassVar", "Final"}
-    return terminal_name(annotation) in {"ClassVar", "Final"}
+    marker = annotation.value if isinstance(annotation, ast.Subscript) else annotation
+    return terminal_name(marker) in {"ClassVar", "Final"}
 
 
-def _type_info(annotation: ast.expr) -> _TypeInfo:
-    match annotation:
-        case ast.BinOp(op=ast.BitOr()):
-            union_parts = _split_union_parts(annotation)
-            if len(union_parts.non_none) != 1:
-                return _TypeInfo(None, union_parts.has_none)
-            inner = _type_info(union_parts.non_none[0])
-            return _TypeInfo(inner.base_type, union_parts.has_none or inner.is_optional)
-        case ast.Subscript():
-            return _subscript_type_info(annotation)
-        case _:
-            return _TypeInfo(terminal_name(annotation), is_optional=False)
+def _parse_bound_annotation(annotation: ast.expr) -> ast.expr | None:
+    try:
+        return AnnotationSemantics.parse(annotation)
+    except RecursionError:
+        return None
 
 
-def _subscript_type_info(annotation: ast.Subscript) -> _TypeInfo:
-    match terminal_name(annotation.value):
-        case "Optional":
-            inner = _type_info(annotation.slice)
-            return _TypeInfo(inner.base_type, is_optional=True)
-        case "Annotated":
-            inner = (
-                annotation.slice.elts[0]
-                if isinstance(annotation.slice, ast.Tuple) and annotation.slice.elts
-                else annotation.slice
-            )
-            return _type_info(inner)
-        case "Union" if isinstance(annotation.slice, ast.Tuple):
-            has_none = any(isinstance(elt, ast.Constant) and elt.value is None for elt in annotation.slice.elts)
-            non_none = [
-                elt for elt in annotation.slice.elts if not (isinstance(elt, ast.Constant) and elt.value is None)
-            ]
-            if len(non_none) != 1:
-                return _TypeInfo(None, is_optional=has_none)
-            inner = _type_info(non_none[0])
-            return _TypeInfo(inner.base_type, is_optional=has_none or inner.is_optional)
-        case _:
-            return _TypeInfo(None, is_optional=False)
+def _type_info(annotation: ast.expr | None) -> _TypeInfo:
+    current: ast.expr | None = annotation
+    is_optional = False
+    while current is not None:
+        match _parse_bound_annotation(current):
+            case ast.Subscript(value=wrapper, slice=element) if terminal_name(wrapper) == "Optional":
+                is_optional = True
+                current = element
+                continue
+            case ast.Subscript(value=wrapper, slice=element) if terminal_name(wrapper) == "Annotated":
+                current = element.elts[0] if isinstance(element, ast.Tuple) and element.elts else element
+                continue
+            case ast.BinOp(op=ast.BitOr()) as union:
+                parts = _split_union_parts((union,))
+            case ast.Subscript(value=wrapper, slice=ast.Tuple(elts=members)) if terminal_name(wrapper) == "Union":
+                parts = _split_union_parts(members)
+            case ast.Name() | ast.Attribute() as leaf:
+                return _TypeInfo(terminal_name(leaf), is_optional)
+            case _:
+                break
+        is_optional |= parts.has_none
+        current = parts.non_none[0] if len(parts.non_none) == 1 else None
+    return _TypeInfo(None, is_optional)
 
 
-def _split_union_parts(node: ast.BinOp) -> _UnionParts:
+def _split_union_parts(nodes: Sequence[ast.expr]) -> _UnionParts:
     parts: list[ast.expr] = []
     has_none = False
-    stack: list[ast.expr] = [node]
+    stack = list(reversed(nodes))
     while stack:
-        current = stack.pop()
+        item = stack.pop()
+        current = _parse_bound_annotation(item) or item
         match current:
             case ast.BinOp(op=ast.BitOr(), left=left, right=right):
                 stack.extend((right, left))

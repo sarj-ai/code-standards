@@ -39,6 +39,7 @@ from sarj_iac_lint.rules.no_replace_on_file import NoReplaceOnFile
 from sarj_iac_lint.rules.no_reserved_serverless_env_name import NoReservedServerlessEnvName
 from sarj_iac_lint.rules.no_restated_comment import NoRestatedComment
 from sarj_iac_lint.rules.no_retest_on_long_promql_lookback import NoRetestOnLongPromqlLookback
+from sarj_iac_lint.rules.no_secret_value_data_source import NoSecretValueDataSource
 from sarj_iac_lint.rules.no_silent_prefix_removal import NoSilentPrefixRemoval
 from sarj_iac_lint.rules.no_string_absence_sentinel import NoStringAbsenceSentinel
 from sarj_iac_lint.rules.no_terraform_comments import NoTerraformComments
@@ -49,6 +50,7 @@ from sarj_iac_lint.rules.no_unrestricted_global_internal_load_balancer import No
 from sarj_iac_lint.rules.no_unused_module_default import NoUnusedModuleDefault
 from sarj_iac_lint.rules.no_unused_module_inputs import NoUnusedModuleInputs
 from sarj_iac_lint.rules.no_unused_module_outputs import NoUnusedModuleOutputs
+from sarj_iac_lint.rules.no_validation_of_new_log_metric import NoValidationOfNewLogMetric
 from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
 from sarj_iac_lint.rules.prefer_terraform_data import PreferTerraformData
 from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
@@ -67,6 +69,7 @@ from sarj_iac_lint.rules.require_load_balancing_scheme import RequireLoadBalanci
 from sarj_iac_lint.rules.require_log_metric_reference import RequireLogMetricReference
 from sarj_iac_lint.rules.require_namespace_pod_security_level import RequireNamespacePodSecurityLevel
 from sarj_iac_lint.rules.require_namespace_reference import RequireNamespaceReference
+from sarj_iac_lint.rules.require_pinned_env_secret_version import RequirePinnedEnvSecretVersion
 from sarj_iac_lint.rules.require_precise_variable_type import RequirePreciseVariableType
 from sarj_iac_lint.rules.require_prevent_destroy import RequirePreventDestroyOnIrreplaceable
 from sarj_iac_lint.rules.require_uptime_check_create_first import RequireUptimeCheckCreateFirst
@@ -155,6 +158,9 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoSilentPrefixRemoval.id: NoSilentPrefixRemoval,
         NoDeprecatedKubernetesResourceName.id: NoDeprecatedKubernetesResourceName,
         RequireUptimeCheckCreateFirst.id: RequireUptimeCheckCreateFirst,
+        NoSecretValueDataSource.id: NoSecretValueDataSource,
+        NoValidationOfNewLogMetric.id: NoValidationOfNewLogMetric,
+        RequirePinnedEnvSecretVersion.id: RequirePinnedEnvSecretVersion,
         NoIgnoredRenderedFile.id: NoIgnoredRenderedFile,
         NoCloudArmorCaptureGroup.id: NoCloudArmorCaptureGroup,
         WorkloadIdentityDisplayNameLength.id: WorkloadIdentityDisplayNameLength,

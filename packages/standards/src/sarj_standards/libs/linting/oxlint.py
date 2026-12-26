@@ -4,11 +4,9 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
-import json
 import os
 from pathlib import Path
 import re
-import tempfile
 import tomllib
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
@@ -37,6 +35,7 @@ from sarj_standards.libs.diagnostics import (
 )
 from sarj_standards.libs.filesystem import is_link_like
 
+from .oxlint_overlay import generated_config
 from .process import ProcessRequest
 
 
@@ -165,7 +164,6 @@ _MINIFIED_RE: Final = re.compile(r"\.min\.[cm]?js\Z")
 _PROJECT_SKIP_DIRS: Final = frozenset({".git", ".venv", "build", "dist", "node_modules", "target", "vendor"})
 _SKILL_ARTIFACT_ROOTS: Final = frozenset({".agents", ".claude"})
 _LOCK_NAMES: Final = tuple(name for name, _client in packagemanager.LOCKFILES)
-_SELECTED_CONFIG: Final = Path(__file__).parents[2] / "configs" / "oxlint-selected-config.mts"
 _CODE_RE: Final = re.compile(r"(?P<namespace>[^()]+)\((?P<rule>[^()]+)\)")
 _TYPE_CHECK_RE: Final = re.compile(r"TS[0-9]+")
 _TYPE_CHECK_CODE: Final = re.compile(r"typescript\((TS[1-9]\d*|tsconfig-error)\)")
@@ -173,11 +171,17 @@ _TSCONFIG_NOTE: Final = "Oxlint type-checks no file of this project until its ts
 _JSON_START_RE: Final = re.compile(r"^\{", re.MULTILINE)
 _CONFIGURATION_FAILURES: Final = ("Failed to parse oxlint configuration file.", "Failed to build configuration.")
 _MISSING_TSGOLINT: Final = "Failed to find tsgolint executable"
+_TYPE_CHECKER_FAILURE_RE: Final = re.compile(r"Error running (?:tsgolint|type-aware linter): .*")
+_KILLED_BELOW_NODE_RE: Final = re.compile(r"^ +signal: 'SIGKILL',$", re.MULTILINE)
+_KILLED: Final = "killed"
+_TYPE_SERVER_LOST: Final = "type-server-lost"
 _PLUGIN_CRASH: Final = "Error running JS plugin."
 _STALE_SUPPRESSIONS: Final = "There are suppressions that do not occur anymore."
 _NEW_SUPPRESSIONS: Final = "There are new violations not covered by the suppressions file."
 _MISSING_FILE_LIMIT: Final = 5
 TSRS_FAILURE: Final = "@sarj: tsrs request failed"
+_TSRS_LOST: Final = f"{TSRS_FAILURE}, "
+_NEEDS_EVERY_TYPED_RULE: Final = frozenset({UNUSED_DIRECTIVE, UNUSED_SUPPRESSION})
 UNUSED_DIRECTIVE_RE: Final = re.compile(
     r"Unused (?P<tool>eslint|oxlint)-(?P<kind>disable|enable) directive \("
     r"(?:no problems were reported(?: from (?P<disabled>.+))?"
@@ -436,25 +440,13 @@ def selected_config(command: Command, request: OxlintRequest, *, discover_ignore
         "jsPlugins": _js_plugins(argv),
         "aliases": dict(PLUGIN_ALIASES),
     }
-    with tempfile.NamedTemporaryFile(
-        "w",
-        encoding="utf-8",
-        prefix=".sarj-oxlint-",
-        suffix=".mts",
-        dir=command.cwd if config is None else config.parent,
-    ) as overlay:
-        export = "{ ...config, ignorePatterns: [] }" if discover_ignored else "config"
-        overlay.write(
-            f"import {{ createSelectedConfig }} from {json.dumps(_SELECTED_CONFIG.as_uri())};\n"
-            f"const config = await createSelectedConfig({json.dumps(payload)});\n"
-            f"export default {export};\n"
-        )
-        overlay.flush()
+    directory = command.cwd if config is None else config.parent
+    with generated_config(directory, payload, discover_ignored=discover_ignored) as overlay:
         if config is None:
             index = _executable_index(argv) + 1
-            argv[index:index] = ["-c", overlay.name]
+            argv[index:index] = ["-c", str(overlay)]
         else:
-            argv[argv.index("-c") + 1] = overlay.name
+            argv[argv.index("-c") + 1] = str(overlay)
         yield replace(command, argv=tuple(argv), prepare=None)
 
 
@@ -612,7 +604,17 @@ def coverage_issue(output: ProcessOutput, *, root: Path, cwd: Path, selected: fr
     )
 
 
+def lost_a_process(report: ToolReport) -> bool:
+    return any(issue.kind in {_KILLED, _TYPE_SERVER_LOST} for issue in report.issues)
+
+
 def read_oxlint(output: ProcessOutput, *, root: Path, cwd: Path, selected: bool) -> OxlintResult:
+    if (process := _killed_process(output)) is not None:
+        message = (
+            f"{process} was killed by SIGKILL before it finished, so these files were not judged; "
+            "often the machine ran out of memory"
+        )
+        return OxlintResult((), (ExecutionIssue("oxlint", _KILLED, message, output.returncode),))
     if output.returncode not in {0, 1}:
         message = _redact(output.stderr.strip() or output.stdout.strip() or f"oxlint exited {output.returncode}", root)
         return OxlintResult((), (ExecutionIssue("oxlint", "tool-failure", message, output.returncode),))
@@ -630,7 +632,21 @@ def read_oxlint(output: ProcessOutput, *, root: Path, cwd: Path, selected: bool)
         elif outcome is not None:
             issues.append(outcome)
     issues.extend(_run_issues(output, report, root))
+    if (tsrs_issue := _tsrs_issue(output, root)) is not None:
+        issues.append(tsrs_issue)
+        diagnostics = [item for item in diagnostics if item.rule_id not in _NEEDS_EVERY_TYPED_RULE]
     return OxlintResult(tuple(diagnostics), tuple(issues), report.number_of_files)
+
+
+def _killed_process(output: ProcessOutput) -> str | None:
+    if output.returncode in {-9, 137}:
+        return "Oxlint"
+    failure = _TYPE_CHECKER_FAILURE_RE.search(output.stdout)
+    if output.returncode != 1 or failure is None or _JSON_START_RE.search(output.stdout) is not None:
+        return None
+    if "SIGKILL" in failure[0] or _KILLED_BELOW_NODE_RE.search(output.stderr) is not None:
+        return "Oxlint's type checker (tsgolint)"
+    return None
 
 
 def _run_issues(output: ProcessOutput, report: _Report, root: Path) -> list[ExecutionIssue]:
@@ -638,10 +654,16 @@ def _run_issues(output: ProcessOutput, report: _Report, root: Path) -> list[Exec
     if output.returncode == 1 and not report.diagnostics and report.number_of_files > 0:
         message = _redact(output.stderr.strip() or "oxlint exited 1 but reported no diagnostics", root)
         issues.append(ExecutionIssue("oxlint", "protocol-mismatch", message, output.returncode))
-    tsrs_failure = next((line for line in output.stderr.splitlines() if line.startswith(TSRS_FAILURE)), None)
-    if tsrs_failure is not None:
-        issues.append(ExecutionIssue("oxlint", "tool-failure", _redact(tsrs_failure, root), output.returncode))
     return issues
+
+
+def _tsrs_issue(output: ProcessOutput, root: Path) -> ExecutionIssue | None:
+    failures = [line for line in output.stderr.splitlines() if line.startswith(TSRS_FAILURE)]
+    if not failures:
+        return None
+    lost = next((line for line in failures if line.startswith(_TSRS_LOST)), None)
+    kind = "tool-failure" if lost is None else _TYPE_SERVER_LOST
+    return ExecutionIssue("oxlint", kind, _redact(lost or failures[0], root), output.returncode)
 
 
 def read_suppressions(cwd: Path) -> dict[str, dict[str, int]]:

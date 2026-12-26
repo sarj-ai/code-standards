@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from sarj_standards_bootstrap import admission
+from sarj_standards_bootstrap import admission, cli
 from sarj_standards_bootstrap.admission import check_slot
 
 
@@ -262,6 +262,64 @@ def test_any_other_answer_keeps_the_check_in_the_queue(
             _, stderr = two.communicate(timeout=10)
     assert two.returncode == 7
     assert "No such option" not in stderr
+
+
+_IMPATIENT_LAUNCHER = """\
+import functools, sys
+import sarj_standards_bootstrap as bootstrap
+from sarj_standards_bootstrap import cli
+cli.EditedFilesCheck = functools.partial(cli.EditedFilesCheck, interval=0.2, settled=0.5)
+raise SystemExit(bootstrap.main(tuple(sys.argv[1:])))
+"""
+
+
+def _wait_beside_an_unstaged_edit(
+    tmp_path: Path, environment: dict[str, str], *options: str
+) -> subprocess.CompletedProcess[str]:
+    without_hook = {name: value for name, value in environment.items() if not name.startswith("GIT_")}
+    first, second = tmp_path / "first", tmp_path / "second"
+    second.mkdir()
+    (second / ".sarj-standards.toml").write_text('schema = 4\nbundle = "9.8.7"\n', encoding="utf-8")
+    (second / "staged.py").write_text("one\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=second, env=without_hook, check=True)
+    subprocess.run(["git", "add", "staged.py"], cwd=second, env=without_hook, check=True)
+    (second / "staged.py").write_text("two\n", encoding="utf-8")
+    with _launch(first, environment):
+        _started(first)
+        two = subprocess.run(
+            [sys.executable, "-c", _IMPATIENT_LAUNCHER, "check", *options],
+            cwd=second, env=without_hook, capture_output=True, text=True, check=False, timeout=20,
+        )  # fmt: skip
+    assert not (second / "started").exists()
+    assert not list((tmp_path / "state").glob("wait-*"))
+    return two
+
+
+def test_an_unstaged_edit_ends_the_wait_of_a_commit_hook(tmp_path: Path, environment: dict[str, str]) -> None:
+    two = _wait_beside_an_unstaged_edit(tmp_path, environment, "--staged", "--fix", "--trust-repository-code")
+    assert two.returncode == 2, two.stderr
+    assert "your code was not judged: staged.py." in two.stderr
+
+
+def test_an_unstaged_edit_never_ends_the_wait_of_a_machine_reader(tmp_path: Path, environment: dict[str, str]) -> None:
+    impatient = {**environment, "SARJ_LOCAL_CHECK_WAIT_SECONDS": "4"}
+    two = _wait_beside_an_unstaged_edit(tmp_path, impatient, "--staged", "--format", "json")
+    assert two.returncode == 75, two.stderr
+
+
+@pytest.mark.parametrize(
+    ("options", "whole_commit"),
+    [
+        pytest.param(("--staged",), True, id="staged"),
+        pytest.param(("--staged", "--fix", "--trust-repository-code"), True, id="commit-hook"),
+        pytest.param(("--staged", "--format", "json"), False, id="machine-output"),
+        pytest.param(("--staged", "other.py"), False, id="named-file"),
+        pytest.param(("--fix",), False, id="whole-tree"),
+        pytest.param((), False, id="no-option"),
+    ],
+)
+def test_only_a_text_check_of_the_whole_commit_looks_for_edits(options: tuple[str, ...], *, whole_commit: bool) -> None:
+    assert cli.checks_whole_commit(options) is whole_commit
 
 
 def test_a_slow_tool_check_never_delays_a_free_slot(tmp_path: Path, environment: dict[str, str]) -> None:
@@ -1133,7 +1191,7 @@ sys.excepthook = report
 
 
 def _read_until_closed(terminal: int, *, deadline: float) -> bytes:
-    output = b""
+    output = bytearray()
     while select.select([terminal], [], [], max(0, deadline - time.monotonic()))[0]:
         try:
             part = os.read(terminal, 4096)
@@ -1142,7 +1200,7 @@ def _read_until_closed(terminal: int, *, deadline: float) -> bytes:
         if not part:
             break
         output += part
-    return output
+    return bytes(output)
 
 
 def test_an_interrupt_in_a_terminal_reaches_the_check(tmp_path: Path, environment: dict[str, str]) -> None:

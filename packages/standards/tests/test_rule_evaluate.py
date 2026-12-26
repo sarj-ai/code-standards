@@ -94,8 +94,7 @@ def test_corpus_evaluation_runs_only_the_selected_rule(tmp_path: Path, capsys: p
     assert status == 1
     raw_diagnostics = payload["diagnostics"]
     assert isinstance(raw_diagnostics, list)
-    assert len(raw_diagnostics) == 1
-    diagnostic = raw_diagnostics[0]
+    [diagnostic] = raw_diagnostics
     assert isinstance(diagnostic, dict)
     assert diagnostic["ruleId"] == "no-string-concat-in-loop"
 

@@ -46,6 +46,7 @@ _OPENERS: Final = MappingProxyType({"(": ")", "[": "]", "{": "}"})
 _MIN_BRACKETED_LEN = 2
 _VAR_REF_RE = re.compile(r"(?<![\w.-])var\.([A-Za-z_][\w-]*)")
 _LOCAL_REF_RE = re.compile(r"(?<![\w.-])local\.([A-Za-z_][\w-]*)")
+_REFERENCE_RE = re.compile(r"[A-Za-z_][\w-]*\.[A-Za-z_]")
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +123,10 @@ class NoCoupledBoolPayloadVariables(Rule):
                 "module (excluding guard-only terraform_data blocks that only hold lifecycle preconditions or "
                 "postconditions) are exempted. Cross-module variable coupling, fixtures, generated files, and tfvars "
                 "values are not inspected."
+            ),
+            (
+                "A payload read only while the boolean is off, where the other ternary branch reads a value of its own "
+                "(var.hosted ? module.app.url : var.external_url), is an alternative source and is not reported."
             ),
         ),
         examples={
@@ -638,12 +643,34 @@ def _record_ternaries(
             continue
         then_refs = _refs_in_tokens(ternary.then_branch, ctx.optional_payloads, ctx.plain_payload_local_names)
         else_refs = _refs_in_tokens(ternary.else_branch, ctx.optional_payloads, ctx.plain_payload_local_names)
-        if diff_vars := then_refs.vars ^ else_refs.vars:
+        alternatives = _replaced_sources(ternary, ctx.bool_vars, then_refs, else_refs)
+        if diff_vars := (then_refs.vars ^ else_refs.vars) - alternatives.vars:
             for bool_name in cond_bools:
                 ternary_coupled[bool_name].update(diff_vars)
-        if diff_locals := then_refs.locals ^ else_refs.locals:
+        if diff_locals := (then_refs.locals ^ else_refs.locals) - alternatives.locals:
             for local_name in diff_locals:
                 local_ternary_gates.setdefault(local_name, set()).update(cond_bools)
+
+
+def _replaced_sources(
+    ternary: TernaryParts, bool_vars: frozenset[str], then_refs: _RefSet, else_refs: _RefSet
+) -> _RefSet:
+    condition = strip_outer_parentheses(ternary.condition)
+    negated = condition[:1] == ("!",)
+    flag = strip_outer_parentheses(condition[1:] if negated else condition)
+    if len(flag) != 1 or flag[0].removeprefix("var.") not in bool_vars:
+        return _EMPTY_REFS
+    enabled, disabled, disabled_refs = (
+        (ternary.else_branch, ternary.then_branch, then_refs)
+        if negated
+        else (ternary.then_branch, ternary.else_branch, else_refs)
+    )
+    return disabled_refs if _references(enabled) - _references(disabled) else _EMPTY_REFS
+
+
+def _references(parts: tuple[str, ...]) -> frozenset[str]:
+    embedded = (inner for lexeme in parts for expr in template_expressions(lexeme) for inner in safe_tokens(expr))
+    return frozenset(lexeme for lexeme in (*parts, *embedded) if _REFERENCE_RE.match(lexeme))
 
 
 def _iter_ternaries(parts: tuple[str, ...]) -> Iterator[TernaryParts]:

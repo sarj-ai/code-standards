@@ -124,12 +124,25 @@ def test_function_boundaries_exclude_non_temporal_and_fixed_contracts(source: st
     assert PreferSemanticTemporalTypes().check(Path("app/client.py"), source) == []
 
 
+def test_unit_conversions_amounts_and_offsets_are_accepted() -> None:
+    source = """\
+import datetime as dt
+from datetime import timedelta
+
+def duration_ms(value: timedelta) -> int: ...
+def duration_seconds(value: dt.timedelta | None) -> int | None: ...
+def stream_sent_seconds() -> float: ...
+def flush(received_minutes: int, timestamp_ms: int) -> None: ...
+"""
+    assert PreferSemanticTemporalTypes().check(Path("app/clock.py"), source) == []
+
+
 def test_native_record_fields_use_numeric_temporal_types() -> None:
     source = """\
 import typing as t
 from typing_extensions import TypedDict as Record
 
-class Timings(Record, total=False):
+class LoggedTimings(Record, total=False):
     delay_seconds: t.NotRequired[int]
     queued_at: str
 
@@ -138,15 +151,15 @@ class Measurement(t.NamedTuple):
     started_at: float
 """
     findings = PreferSemanticTemporalTypes().check(Path("app/models.py"), source)
-    assert [finding.line for finding in findings] == [5, 9]
+    assert [finding.line for finding in findings] == [9]
 
 
 @pytest.mark.parametrize(
     "source",
     [
-        "from another import TypedDict\nclass Timings(TypedDict):\n    duration_ms: float\n",
+        "from another import NamedTuple\nclass Timings(NamedTuple):\n    duration_ms: float\n",
         "from typing import NamedTuple\nNamedTuple = object\nclass Timings(NamedTuple):\n    duration_ms: float\n",
-        "import typing as t\nt.TypedDict = object\nclass Timings(t.TypedDict):\n    duration_ms: float\n",
+        "import typing as t\nt.NamedTuple = object\nclass Timings(t.NamedTuple):\n    duration_ms: float\n",
     ],
 )
 def test_record_fields_require_proven_native_bases(source: str) -> None:
@@ -349,3 +362,34 @@ def build() -> type:
         (8, Severity.WARNING),
         (14, Severity.ERROR),
     ]
+
+
+@pytest.mark.parametrize(
+    ("annotation", "reported"),
+    [
+        ("NonNegativeInt", True),
+        ("pydantic.PositiveFloat | None", True),
+        ("Annotated[FiniteFloat, Field(gt=0)] | None", True),
+        ("Optional[NonNegativeInt]", True),
+        ("Sequence[NonNegativeInt]", False),
+        ("PositiveInt", False),
+    ],
+)
+def test_pydantic_numbers_are_reported_as_warnings(annotation: str, reported: bool) -> None:
+    source = f"""\
+from collections.abc import Sequence
+from typing import Annotated, Optional
+
+import pydantic
+from pydantic import BaseModel, Field, FiniteFloat, NonNegativeInt
+
+from another import PositiveInt
+
+class Policy(BaseModel):
+    timeout_ms: {annotation}
+
+def wait(timeout_ms: {annotation}) -> None: ...
+"""
+    findings = PreferSemanticTemporalTypes().check(Path("app/models.py"), source)
+    expected = [(10, Severity.WARNING), (12, Severity.WARNING)] if reported else []
+    assert sorted((finding.line, finding.severity) for finding in findings) == expected

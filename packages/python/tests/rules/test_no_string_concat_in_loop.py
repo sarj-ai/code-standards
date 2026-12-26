@@ -1,8 +1,10 @@
+import ast
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_string_concat_in_loop import NoStringConcatInLoop
 
 
@@ -367,7 +369,7 @@ def render(parts):
     assert _count(src) == 1
 
 
-@pytest.mark.parametrize("annotation", ["bytes", "object", "Any"])
+@pytest.mark.parametrize("annotation", ["object", "Any"])
 def test_allows_non_string_annotated_parameter_with_unknown_fragment(annotation: str) -> None:
     src = f"""
 def render(seed: {annotation}, parts):
@@ -552,7 +554,6 @@ _NON_STRING_AUGASSIGN = [
     pytest.param("total += len(x)", id="len-call-rhs"),
     pytest.param("total += x * 2", id="binop-mult-rhs"),
     pytest.param("acc += [x]", id="list-literal-rhs"),
-    pytest.param('buf += b"x"', id="bytes-literal-rhs"),
     pytest.param("acc += (x,)", id="tuple-rhs"),
     pytest.param("total += 1.5", id="float-literal"),
 ]
@@ -634,17 +635,6 @@ def f(chunks):
     for c in chunks:
         out += list(c)
     return out
-"""
-    assert _check(src) == []
-
-
-def test_bytes_accumulation_is_clean():
-    src = """
-def f(frames):
-    buf = b""
-    for frame in frames:
-        buf += frame.data
-    return buf
 """
     assert _check(src) == []
 
@@ -853,17 +843,6 @@ def f(items):
     return s
 """
     assert _count(src) == 1
-
-
-def test_allows_bytes_encode_call_in_loop():
-    src = """
-def f(items):
-    buf = b""
-    for x in items:
-        buf += f"{x}".encode()
-    return buf
-"""
-    assert _check(src) == []
 
 
 def test_allows_numeric_modulo_augassign_in_loop():
@@ -1165,3 +1144,287 @@ _NATIVE_LEXICAL_GROWTH_CASES = (
 @pytest.mark.parametrize(("source", "expected"), _NATIVE_LEXICAL_GROWTH_CASES)
 def test_native_loop_lexical_boundaries_and_fstring_growth(source: str, expected: int) -> None:
     assert _count(source) == expected
+
+
+def _loop(start: str, body: str, *, header: str = "for item in items:", after: str = "return kept") -> str:
+    lines = "\n".join(f"        {line}" for line in body.splitlines())
+    return f"async def collect(items, stream, sink, limit):\n    {start}\n    {header}\n{lines}\n    {after}\n"
+
+
+@pytest.mark.parametrize(
+    ("start", "growth", "advice"),
+    [
+        pytest.param('kept = b""', "kept += item", "join(parts)", id="bytes-in-place"),
+        pytest.param('kept = b""', "kept = kept + item + b'!'", "join(parts)", id="bytes-chained-add"),
+        pytest.param("kept: bytes = await sink.head()", "kept += item", "join(parts)", id="bytes-annotation"),
+        pytest.param("kept = bytes()", "kept += item", "join(parts)", id="bytes-call"),
+        pytest.param('kept = b""', "kept += b'!'", "join(parts)", id="bytes-constant"),
+        pytest.param("other = kept = b''", "kept += item", "join(parts)", id="bytes-chained-start"),
+        pytest.param("kept = []", "kept = [*kept, item]", "`append`", id="list-spread"),
+        pytest.param("kept = []", "kept = kept + [item]", "`append`", id="list-add"),
+        pytest.param("kept: list[str] = []", "kept = [*kept, *item]", "`append`", id="list-annotated"),
+        pytest.param("kept = list[str](sink)", "kept = [*kept, item]", "`append`", id="list-copy"),
+        pytest.param("kept = [x for x in sink]", "kept = [*kept, item]", "`append`", id="list-comprehension"),
+        pytest.param("kept = ()", "kept = (*kept, item)", "`tuple()`", id="tuple-spread"),
+        pytest.param("kept = ()", "kept += (item,)", "`tuple()`", id="tuple-in-place"),
+        pytest.param("kept: tuple[str, ...] = sink.head()", "kept += item", "`tuple()`", id="tuple-annotation"),
+        pytest.param("kept = {}", "kept = {**kept, item: 1}", "`update`", id="dict-spread"),
+        pytest.param("kept = {}", "kept = {**kept, **item}", "`update`", id="dict-merge"),
+        pytest.param("kept = {}", "kept = kept | {item: 1}", "`update`", id="dict-union"),
+        pytest.param("kept = {}", "kept = kept | item", "`update`", id="dict-union-name"),
+        pytest.param("kept = {x: 1 for x in sink}", "kept = {**kept, item: 1}", "`update`", id="dict-comprehension"),
+    ],
+)
+def test_warns_about_a_copied_accumulator(start: str, growth: str, advice: str) -> None:
+    [finding] = _check(_loop(start, growth))
+    assert (finding.line, finding.col, finding.severity) == (4, 9, Severity.WARNING)
+    assert advice in finding.message
+    assert not finding.fixes
+
+
+def test_string_growth_keeps_its_severity_and_message() -> None:
+    [finding] = _check(_loop('kept = ""', "kept += item"))
+    assert finding.severity is Severity.ERROR
+    assert finding.message == (
+        "Repeated immutable-string growth in a loop can become quadratic — collect fragments and join once, "
+        "or use `io.StringIO`."
+    )
+
+
+@pytest.mark.parametrize(
+    ("parameters", "growth"),
+    [
+        pytest.param("items, audio: bytes", "audio += item", id="bytes-parameter"),
+        pytest.param("items, audio: tuple[int, ...]", "audio += item", id="tuple-parameter"),
+    ],
+)
+def test_parameters_can_prove_the_accumulator(parameters: str, growth: str) -> None:
+    source = f"def collect({parameters}):\n    for item in items:\n        {growth}\n    return audio\n"
+    assert _count(source) == 1
+
+
+def test_variadic_annotation_is_not_the_accumulator_type() -> None:
+    source = "def collect(items, *audio: bytes):\n    for item in items:\n        audio += (item,)\n    return audio\n"
+    assert _count(source) == 0
+
+
+_NOT_PROVEN_COPIES = {
+    "unknown-start": ("kept = sink.head()", "kept += item"),
+    "bytearray": ("kept = bytearray()", "kept += item"),
+    "tuple-added-to-list": ("kept = []", "kept += (item, item)"),
+    "list-in-place": ("kept = []", "kept += [item]"),
+    "dict-in-place": ("kept = {}", "kept |= {item: 1}"),
+    "number": ("kept = 0", "kept += item"),
+    "other-operator": ("kept = ()", "kept *= 2"),
+    "copy-without-growth": ("kept = []", "kept = [*kept]"),
+    "prepended": ("kept = []", "kept = [item, *kept]"),
+    "another-list": ("kept = []", "kept = [*sink, item]"),
+    "bounded-window": ("kept = []", "kept = [*kept, item][-3:]"),
+    "same-key": ("kept = {}", "kept = {**kept, 'page': item}"),
+    "invariant-key": ("kept = {}", "kept = {**kept, limit: item}"),
+    "older-value-wins": ("kept = {}", "kept = {item: 1, **kept}"),
+    "borrowed-list": ("kept: list[str] = sink.items", "kept = [*kept, item]"),
+    "second-reference": ("sink.kept = kept = []", "kept = [*kept, item]"),
+    "kept-before-the-loop": ("kept = []\n    sink.kept = kept", "kept = [*kept, item]"),
+    "rebound-before-the-loop": ("kept = []\n    kept = sink.items", "kept = [*kept, item]"),
+    "old-list-inside-new-list": ("kept = []", "kept = [*kept, sink.wrap(kept)]"),
+    "unpacked": ("kept, other = sink", "kept += item"),
+    "shadowed-builtin": ("list = sink.items\n    kept = list()", "kept = [*kept, item]"),
+    "attribute": ("sink.kept = b''", "sink.kept += item"),
+    "subscript": ("sink['kept'] = b''", "sink['kept'] += item"),
+}
+
+
+def test_allows_growth_that_is_not_a_proven_copy(subtests: pytest.Subtests) -> None:
+    for name, (start, growth) in _NOT_PROVEN_COPIES.items():
+        with subtests.test(name):
+            assert _count(_loop(start, growth)) == 0
+
+
+_OTHER_USES = {
+    "bytes-length": ('kept = b""', "kept += item", "if len(kept) > limit: raise ValueError", 1),
+    "bytes-truth": ('kept = b""', "kept += item", "if kept and item: sink.ready()", 1),
+    "bytes-returned": ('kept = b""', "kept += item", "if limit: return kept", 1),
+    "bytes-raised": ('kept = b""', "kept += item", "if limit: raise ValueError(kept)", 1),
+    "before-break": ('kept = b""', "kept += item", "if limit:\n    sink.write(kept)\n    break", 1),
+    "before-return": ('kept = b""', "kept += item", "if limit:\n    sink.write(kept)\n    return", 1),
+    "inner-break": ('kept = b""', "kept += item", "for x in sink:\n    sink.write(kept)\n    break", 0),
+    "bytes-membership": ('kept = b""', "kept += item", "if item in kept: continue", 0),
+    "bytes-probe": ('kept = b""', "kept += item", "if kept[-1] == 10: sink.ready()", 0),
+    "bytes-consumed": ('kept = b""', "kept += item", "*lines, kept = kept.split(b'x')", 0),
+    "bytes-flushed": ('kept = b""', "kept += item", "if len(kept) > limit: kept = b''", 0),
+    "value-of-or": ('kept = b""', "kept += item", "value = kept or item", 0),
+    "bytes-yielded": ('kept = b""', "kept += item", "yield kept", 0),
+    "value-of-if": ('kept = b""', "kept += item", "sink.last = kept if limit else None", 0),
+    "parsed-again-after-continue": (
+        'kept = b""',
+        "kept += item",
+        "try:\n    if sink.parse(kept): return\nexcept ValueError:\n    continue\nreturn",
+        0,
+    ),
+    "tuple-membership": ("kept = ()", "kept += (item,)", "if item in kept: continue", 1),
+    "tuple-element": ("kept = ()", "kept += (item,)", "last = kept[-1]", 1),
+    "tuple-slice": ("kept = ()", "kept += (item,)", "last = kept[1:]", 0),
+    "tuple-comparison": ("kept = ()", "kept += (item,)", "if kept == limit: continue", 0),
+    "tuple-key": ("kept = ()", "kept += (item,)", "node = sink.get(kept)", 0),
+    "tuple-subscript-key": ("kept = ()", "kept += (item,)", "node = sink[kept]", 0),
+    "tuple-iterated": ("kept = ()", "kept += (item,)", "for x in kept: sink.add(x)", 0),
+    "list-element": ("kept = []", "kept = [*kept, item]", "last = kept[-1]", 1),
+    "list-as-key": ("kept = []", "kept = [*kept, item]", "sink[kept] = 1", 0),
+    "list-item-written": ("kept = []", "kept = [*kept, item]", "kept[0] = 1", 0),
+    "list-item-deleted": ("kept = []", "kept = [*kept, item]", "del kept[0]", 0),
+    "list-comparison": ("kept = []", "kept = [*kept, item]", "if kept == limit: continue", 0),
+    "list-index": ("kept = []", "kept = [*kept, item]", "where = kept.index(item)", 0),
+    "list-other-method": ("kept = []", "kept = [*kept, item]", "other = kept.copy()", 0),
+    "list-iterated": ("kept = []", "kept = [*kept, item]", "for x in kept: sink.add(x)", 0),
+    "list-comprehension": ("kept = []", "kept = [*kept, item]", "other = [x for x in kept]", 0),
+    "list-lazy": ("kept = []", "kept = [*kept, item]", "sink.lazy = (x for x in kept)", 0),
+    "list-passed": ("kept = []", "kept = [*kept, item]", "await sink.save(done=kept)", 0),
+    "list-stored": ("kept = []", "kept = [*kept, item]", "sink.done = {'kept': kept}", 0),
+    "list-captured": ("kept = []", "kept = [*kept, item]", "sink.later(lambda: len(kept))", 0),
+    "list-yielded": ("kept = []", "kept = [*kept, item]", "yield kept", 0),
+    "list-also-extended": ("kept = []", "kept = [*kept, item]", "kept += [item]", 1),
+    "dict-get": ("kept = {}", "kept = {**kept, item: 1}", "if kept.get(item): continue", 0),
+    "dict-view": ("kept = {}", "kept = {**kept, item: 1}", "sink.view = kept.items()", 0),
+    "dict-also-updated": ("kept = {}", "kept = {**kept, item: 1}", "kept |= {item: 2}", 1),
+    "dict-passed": ("kept = {}", "kept = {**kept, item: 1}", "sink.send(kept)", 0),
+}
+
+
+def test_other_uses_in_the_loop_decide(subtests: pytest.Subtests) -> None:
+    for name, (start, growth, use, expected) in _OTHER_USES.items():
+        with subtests.test(name):
+            source = _loop(start, f"{growth}\n{use}", after="sink.close(kept)")
+            ast.parse(source)
+            assert _count(source) == expected
+
+
+_LOOP_HEADERS = {
+    "async-for": ("async for item in stream:", 1),
+    "while-read": ("while item := sink.read():", 1),
+    "until-length": ("while len(kept) < limit:", 1),
+    "short-header": ("while len(kept) < 4:", 0),
+    "until-first": ("while not kept:", 0),
+    "until-first-and": ("while not kept and limit:", 0),
+    "until-terminator": ("while not kept.endswith(b'x'):", 0),
+    "literal-items": ("for item in (1, 2, 3):", 0),
+    "literal-with-unpacking": ("for item in (1, *items):", 1),
+    "short-range": ("for item in range(3):", 0),
+    "long-range": ("for item in range(1000):", 1),
+    "variable-range": ("for item in range(limit):", 1),
+    "over-itself": ("for item in kept:", 0),
+}
+
+
+def test_loop_header_decides_whether_copies_repeat(subtests: pytest.Subtests) -> None:
+    for name, (header, expected) in _LOOP_HEADERS.items():
+        with subtests.test(name):
+            assert _count(_loop('kept = b""', "kept += b'x'", header=header)) == expected
+
+
+_CONTROL_FLOW = {
+    "conditional": ("if item: kept = [*kept, item]", 1),
+    "only-the-first": ("if not kept: kept = [*kept, item]", 0),
+    "only-the-first-else": ("if kept: continue\nelse: kept = [*kept, item]", 0),
+    "ordinary-else": ("if limit: continue\nelse: kept = [*kept, item]", 1),
+    "constant-added-once": ("if 'meta' not in kept: kept = [*kept, 'meta']", 0),
+    "unique-items": ("if item not in kept: kept = [*kept, item]", 1),
+    "short-list": ("if len(kept) < 3: kept = [*kept, item]", 0),
+    "short-list-or-error": ("if len(kept) > 3: raise ValueError\nkept = [*kept, item]", 0),
+    "short-list-warning": ("if len(kept) > 3: sink.warn()\nkept = [*kept, item]", 1),
+    "at-least-one": ("if len(kept) < 1: raise ValueError\nkept = [*kept, item]", 1),
+    "only-long-lists": ("if len(kept) > 1: kept = [*kept, item]", 1),
+    "variable-limit": ("if len(kept) > limit: raise ValueError\nkept = [*kept, item]", 1),
+    "then-break": ("if item:\n    kept = [*kept, item]\n    break", 0),
+    "then-return": ("if item:\n    kept = [*kept, item]\n    return kept", 0),
+    "continue-before-break": ("if item:\n    kept = [*kept, item]\n    continue\nbreak", 1),
+    "maybe-continue-before-break": ("kept = [*kept, item]\nif item: continue\nbreak", 1),
+    "continue-of-another-loop": ("kept = [*kept, item]\nfor x in sink:\n    if x: continue\nbreak", 0),
+    "continue-in-inner-else": (
+        "kept = [*kept, item]\nfor x in sink:\n    pass\nelse:\n    if item: continue\nbreak",
+        1,
+    ),
+    "reset": ("kept = []\nkept = [*kept, item]", 0),
+    "shared-after-both": ("kept = [*kept, item]\nfor x in item:\n    kept = [*kept, x]\nsink.add(kept)", 0),
+    "conditional-reset": ("if item: kept = []\nkept = [*kept, item]", 0),
+    "inner-loop": ("for x in item:\n    kept = [*kept, x]", 1),
+    "shared-by-outer-loop": ("for x in item:\n    kept = [*kept, x]\nsink.add(kept)", 0),
+    "reset-by-outer-loop": ("kept = []\nfor x in item:\n    kept = [*kept, x]\nsink.add(kept)", 1),
+    "one-per-outer-item": ("for x in item:\n    kept = [*kept, x]\n    break", 1),
+    "else-in-outer-loop": ("for x in item:\n    pass\nelse:\n    kept = [*kept, item]", 1),
+    "iterates-over-old-copy": ("for x in kept:\n    kept = [*kept, x]", 0),
+    "try": ("try:\n    kept = [*kept, item]\nexcept ValueError:\n    continue", 1),
+    "nested-function": ("def add():\n    nonlocal kept\n    kept = [*kept, item]", 0),
+}
+
+
+def test_control_flow_decides_whether_copies_repeat(subtests: pytest.Subtests) -> None:
+    for name, (body, expected) in _CONTROL_FLOW.items():
+        with subtests.test(name):
+            source = _loop("kept = []", body)
+            ast.parse(source)
+            assert _count(source) == expected
+
+
+def test_reports_the_first_copy_of_each_accumulator() -> None:
+    source = _loop("kept = []\n    seen = ()", "kept = [*kept, item]\nseen += (item,)\nkept = [*kept, item]")
+    assert [finding.line for finding in _check(source)] == [5, 6]
+
+
+def test_function_that_rebinds_the_accumulator_keeps_it_silent() -> None:
+    reset = "def reset():\n        nonlocal kept\n        kept = b''"
+    assert _count(_loop(f"kept = b''\n    {reset}", "kept += item\nreset()")) == 0
+    assert _count(_loop("kept = b''\n    reset = sink.reset", "kept += item\nreset()")) == 1
+
+
+def test_keyword_arguments_under_another_name_are_not_a_new_dict() -> None:
+    source = (
+        "def collect(items, **extra):\n    kept = extra\n    for item in items:\n        kept = {**kept, item: 1}\n"
+    )
+    assert _count(source) == 0
+
+
+def test_dict_keys_from_the_accumulator_itself_are_new() -> None:
+    assert _count(_loop("kept = {}", "kept = {**kept, len(kept): 1}")) == 1
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        pytest.param("kept = b''\n    sink.write(kept)", id="shared-bytes"),
+        pytest.param("kept = b''\n    sink.write(kept)\n    kept = b''", id="shared-older-bytes"),
+    ],
+)
+def test_sharing_immutable_bytes_before_the_loop_is_harmless(start: str) -> None:
+    assert _count(_loop(start, "kept += item")) == 1
+
+
+def test_sharing_an_older_list_before_the_loop_is_harmless() -> None:
+    assert _count(_loop("kept = []\n    sink.add(kept)\n    kept = []", "kept = [*kept, item]")) == 1
+
+
+def test_copy_in_loop_else_clause_runs_once() -> None:
+    assert _count(_loop("kept = []", "pass", after="else:\n        kept = [*kept, 1]\n    return kept")) == 0
+
+
+@pytest.mark.parametrize(
+    "helper",
+    [
+        pytest.param("def current(): return kept", id="function"),
+        pytest.param("current = lambda: kept", id="lambda"),
+    ],
+)
+def test_earlier_closure_can_keep_the_old_list(helper: str) -> None:
+    body = "kept = [*kept, item]\nsink.add(current())"
+    assert _count(_loop(f"{helper}\n    kept = []", body)) == 0
+    assert _count(_loop("current = sink.current\n    kept = []", body)) == 1
+
+
+def test_growth_before_and_uses_after_the_loop_are_ignored() -> None:
+    after = "sink.add(kept)\n    kept = tuple(kept)\n    return lambda: kept"
+    assert _count(_loop("kept = []\n    kept = [*kept, 1]\n    kept += [2]", "kept = [*kept, item]", after=after)) == 1
+
+
+def test_module_and_class_level_loops_are_out_of_scope() -> None:
+    assert _count("kept = []\nfor item in items:\n    kept = [*kept, item]\n") == 0
+    assert _count("class Kept:\n    kept = []\n    for item in items:\n        kept = [*kept, item]\n") == 0

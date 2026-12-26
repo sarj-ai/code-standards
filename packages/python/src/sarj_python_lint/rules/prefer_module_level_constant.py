@@ -110,9 +110,9 @@ _LOOP_REGEX = (
 )
 _HOISTED_REGEX = (
     "import re\n\n\n"
-    '_DIGEST_PATTERN = re.compile(r"[0-9a-f]{64}")\n\n\n'
+    '_SHA256_PATTERN = re.compile(r"[0-9a-f]{64}")\n\n\n'
     "def are_digests(digests):\n"
-    "    return all(_DIGEST_PATTERN.fullmatch(digest) for digest in digests)\n"
+    "    return all(_SHA256_PATTERN.fullmatch(digest) for digest in digests)\n"
 )
 
 

@@ -68,6 +68,7 @@ import noExcessJsxProps from "./rules/no-excess-jsx-props.js";
 import noExcessiveCognitiveComplexity from "./rules/no-excessive-cognitive-complexity.js";
 import noExplicitTypePredicate from "./rules/no-explicit-type-predicate.js";
 import noFatTryBlocks from "./rules/no-fat-try-blocks.js";
+import noFillerToast from "./rules/no-filler-toast.js";
 import noFirstPartyModuleMock from "./rules/no-first-party-module-mock.js";
 import noFlakeMasking from "./rules/no-flake-masking.js";
 import noFormGetValuesInRender from "./rules/no-form-get-values-in-render.js";
@@ -130,6 +131,7 @@ import noPlaceholderAnalyticsId from "./rules/no-placeholder-analytics-id.js";
 import noPositionalTupleReturn from "./rules/no-positional-tuple-return.js";
 import noProductionBrowserSourceMaps from "./rules/no-production-browser-source-maps.js";
 import noQuadraticLookupInLoop from "./rules/no-quadratic-lookup-in-loop.js";
+import noQueryErrorBeforeData from "./rules/no-query-error-before-data.js";
 import noRawEnv from "./rules/no-raw-env.js";
 import noRawFetchOutsideClients from "./rules/no-raw-fetch-outside-clients.js";
 import noRawHistorySearchManipulation from "./rules/no-raw-history-search-manipulation.js";
@@ -141,6 +143,7 @@ import noReduceAccumulatorCopy from "./rules/no-reduce-accumulator-copy.js";
 import noRedundantCnWrapper from "./rules/no-redundant-cn-wrapper.js";
 import noRedundantConsumerUnion from "./rules/no-redundant-consumer-union.js";
 import noRedundantLocalAlias from "./rules/no-redundant-local-alias.js";
+import noRedundantMockClearHook from "./rules/no-redundant-mock-clear-hook.js";
 import noRedundantOptionalArrayDefault from "./rules/no-redundant-optional-array-default.js";
 import noRedundantOrConflictingTailwind from "./rules/no-redundant-or-conflicting-tailwind.js";
 import noRenamedDefaultImport from "./rules/no-renamed-default-import.js";
@@ -380,6 +383,7 @@ const RULES = {
   "no-excessive-cognitive-complexity": noExcessiveCognitiveComplexity,
   "no-explicit-type-predicate": noExplicitTypePredicate,
   "no-fat-try-blocks": noFatTryBlocks,
+  "no-filler-toast": noFillerToast,
   "no-first-party-module-mock": noFirstPartyModuleMock,
   "no-flake-masking": noFlakeMasking,
   "no-form-get-values-in-render": noFormGetValuesInRender,
@@ -442,6 +446,7 @@ const RULES = {
   "no-positional-tuple-return": noPositionalTupleReturn,
   "no-production-browser-source-maps": noProductionBrowserSourceMaps,
   "no-quadratic-lookup-in-loop": noQuadraticLookupInLoop,
+  "no-query-error-before-data": noQueryErrorBeforeData,
   "no-raw-env": noRawEnv,
   "no-raw-fetch-outside-clients": noRawFetchOutsideClients,
   "no-raw-history-search-manipulation": noRawHistorySearchManipulation,
@@ -453,6 +458,7 @@ const RULES = {
   "no-redundant-cn-wrapper": noRedundantCnWrapper,
   "no-redundant-consumer-union": noRedundantConsumerUnion,
   "no-redundant-local-alias": noRedundantLocalAlias,
+  "no-redundant-mock-clear-hook": noRedundantMockClearHook,
   "no-redundant-optional-array-default": noRedundantOptionalArrayDefault,
   "no-redundant-or-conflicting-tailwind": noRedundantOrConflictingTailwind,
   "no-renamed-default-import": noRenamedDefaultImport,

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 import sys
 import tomllib
@@ -8,6 +9,7 @@ from typing import TYPE_CHECKING, Protocol
 
 import pytest
 
+from sarj_standards.libs.diagnostics.baseline import catalog_digest
 from sarj_standards.libs.release.process import run_process
 
 
@@ -28,6 +30,8 @@ class ReleaseStamp(Protocol):
     def stamp_versions(self, root: Path, *, published: Callable[[Path, str], bool]) -> dict[str, Stamp]: ...
 
     def next_version(self, current: str, tags: frozenset[str], target: str) -> str: ...
+
+    def stamp_provenance(self, root: Path) -> None: ...
 
 
 _POLICY = """bundle = "2.0.0"
@@ -171,6 +175,23 @@ def test_published_untagged_version_with_later_changes_is_stamped(stamp: Release
     assert _stamped(stamp, repository, published=_sql_published) == {
         "sql": "1.0.0 -> 1.1.0",
         "standards": "2.0.0 -> 2.1.0",
+    }
+
+
+def test_the_stamp_writes_the_digest_that_no_pull_request_edits(stamp: ReleaseStamp, repository: Path) -> None:
+    configs = repository / "packages/standards/src/sarj_standards/configs"
+    _write(configs, "ruff.toml", 'select = ["ALL"]\n')
+    _write(
+        repository,
+        "diagnostic-baseline.json",
+        f'{{\n    "bundleVersion": "1.9.0",\n    "catalogDigest": "{"e" * 64}"\n}}\n',
+    )
+
+    stamp.stamp_provenance(repository)
+
+    assert json.loads((repository / "diagnostic-baseline.json").read_text(encoding="utf-8")) == {
+        "bundleVersion": "2.0.0",
+        "catalogDigest": catalog_digest(configs),
     }
 
 

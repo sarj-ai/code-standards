@@ -64,6 +64,7 @@ import { NO_EXCESS_JSX_PROPS_DOCUMENTATION } from "./no-excess-jsx-props.js";
 import { NO_EXCESSIVE_COGNITIVE_COMPLEXITY_DOCUMENTATION } from "./no-excessive-cognitive-complexity.js";
 import { NO_EXPLICIT_TYPE_PREDICATE_DOCUMENTATION } from "./no-explicit-type-predicate.js";
 import { NO_FAT_TRY_BLOCKS_DOCUMENTATION } from "./no-fat-try-blocks.js";
+import { NO_FILLER_TOAST_DOCUMENTATION } from "./no-filler-toast.js";
 import { NO_FIRST_PARTY_MODULE_MOCK_DOCUMENTATION } from "./no-first-party-module-mock.js";
 import { NO_FLAKE_MASKING_DOCUMENTATION } from "./no-flake-masking.js";
 import { NO_FORM_GET_VALUES_IN_RENDER_DOCUMENTATION } from "./no-form-get-values-in-render.js";
@@ -126,6 +127,7 @@ import { NO_PLACEHOLDER_ANALYTICS_ID_DOCUMENTATION } from "./no-placeholder-anal
 import { NO_POSITIONAL_TUPLE_RETURN_DOCUMENTATION } from "./no-positional-tuple-return.js";
 import { NO_PRODUCTION_BROWSER_SOURCE_MAPS_DOCUMENTATION } from "./no-production-browser-source-maps.js";
 import { NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION } from "./no-quadratic-lookup-in-loop.js";
+import { NO_QUERY_ERROR_BEFORE_DATA_DOCUMENTATION } from "./no-query-error-before-data.js";
 import { NO_RAW_ENV_DOCUMENTATION } from "./no-raw-env.js";
 import { NO_RAW_FETCH_OUTSIDE_CLIENTS_DOCUMENTATION } from "./no-raw-fetch-outside-clients.js";
 import { NO_RAW_HISTORY_SEARCH_MANIPULATION_DOCUMENTATION } from "./no-raw-history-search-manipulation.js";
@@ -137,6 +139,7 @@ import { NO_REDUCE_ACCUMULATOR_COPY_DOCUMENTATION } from "./no-reduce-accumulato
 import { NO_REDUNDANT_CN_WRAPPER_DOCUMENTATION } from "./no-redundant-cn-wrapper.js";
 import { NO_REDUNDANT_CONSUMER_UNION_DOCUMENTATION } from "./no-redundant-consumer-union.js";
 import { NO_REDUNDANT_LOCAL_ALIAS_DOCUMENTATION } from "./no-redundant-local-alias.js";
+import { NO_REDUNDANT_MOCK_CLEAR_HOOK_DOCUMENTATION } from "./no-redundant-mock-clear-hook.js";
 import { NO_REDUNDANT_OPTIONAL_ARRAY_DEFAULT_DOCUMENTATION } from "./no-redundant-optional-array-default.js";
 import { NO_REDUNDANT_OR_CONFLICTING_TAILWIND_DOCUMENTATION } from "./no-redundant-or-conflicting-tailwind.js";
 import { NO_RENAMED_DEFAULT_IMPORT_DOCUMENTATION } from "./no-renamed-default-import.js";
@@ -376,6 +379,7 @@ export const RULE_DOCUMENTATION = {
   "no-excessive-cognitive-complexity": NO_EXCESSIVE_COGNITIVE_COMPLEXITY_DOCUMENTATION,
   "no-explicit-type-predicate": NO_EXPLICIT_TYPE_PREDICATE_DOCUMENTATION,
   "no-fat-try-blocks": NO_FAT_TRY_BLOCKS_DOCUMENTATION,
+  "no-filler-toast": NO_FILLER_TOAST_DOCUMENTATION,
   "no-first-party-module-mock": NO_FIRST_PARTY_MODULE_MOCK_DOCUMENTATION,
   "no-flake-masking": NO_FLAKE_MASKING_DOCUMENTATION,
   "no-form-get-values-in-render": NO_FORM_GET_VALUES_IN_RENDER_DOCUMENTATION,
@@ -438,6 +442,7 @@ export const RULE_DOCUMENTATION = {
   "no-positional-tuple-return": NO_POSITIONAL_TUPLE_RETURN_DOCUMENTATION,
   "no-production-browser-source-maps": NO_PRODUCTION_BROWSER_SOURCE_MAPS_DOCUMENTATION,
   "no-quadratic-lookup-in-loop": NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION,
+  "no-query-error-before-data": NO_QUERY_ERROR_BEFORE_DATA_DOCUMENTATION,
   "no-raw-env": NO_RAW_ENV_DOCUMENTATION,
   "no-raw-fetch-outside-clients": NO_RAW_FETCH_OUTSIDE_CLIENTS_DOCUMENTATION,
   "no-raw-history-search-manipulation": NO_RAW_HISTORY_SEARCH_MANIPULATION_DOCUMENTATION,
@@ -449,6 +454,7 @@ export const RULE_DOCUMENTATION = {
   "no-redundant-cn-wrapper": NO_REDUNDANT_CN_WRAPPER_DOCUMENTATION,
   "no-redundant-consumer-union": NO_REDUNDANT_CONSUMER_UNION_DOCUMENTATION,
   "no-redundant-local-alias": NO_REDUNDANT_LOCAL_ALIAS_DOCUMENTATION,
+  "no-redundant-mock-clear-hook": NO_REDUNDANT_MOCK_CLEAR_HOOK_DOCUMENTATION,
   "no-redundant-optional-array-default": NO_REDUNDANT_OPTIONAL_ARRAY_DEFAULT_DOCUMENTATION,
   "no-redundant-or-conflicting-tailwind": NO_REDUNDANT_OR_CONFLICTING_TAILWIND_DOCUMENTATION,
   "no-renamed-default-import": NO_RENAMED_DEFAULT_IMPORT_DOCUMENTATION,

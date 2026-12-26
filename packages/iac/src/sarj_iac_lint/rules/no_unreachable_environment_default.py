@@ -28,7 +28,7 @@ class NoUnreachableEnvironmentDefault(Rule):
     id = "no-unreachable-environment-default"
     code = "SARJ274"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Find root input defaults that no environment uses.",
         rationale=(
             "When every environment sets its own value, the default is only used by an environment that forgot the "
@@ -89,7 +89,7 @@ class NoUnreachableEnvironmentDefault(Rule):
                 col=1,
                 code=cls.code,
                 message=f"Every tfvars environment in Git sets its own {item.name!r}, so only one that forgets it gets the default; delete the default to make the input required",
-                severity=DefaultLevel.WARNING,
+                severity=DefaultLevel.ERROR,
             )
             for item in unreachable_defaults(root, sources)
             if not is_suppressed(

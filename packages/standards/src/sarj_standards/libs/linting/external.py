@@ -8,7 +8,7 @@ from datetime import timedelta
 from enum import StrEnum
 from functools import cache, partial
 import io
-from itertools import batched, groupby, takewhile
+from itertools import batched, chain, groupby, takewhile
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -59,7 +59,7 @@ from sarj_standards.libs.staged_git import staged_environment
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 from sarj_standards.libs.yaml_boundary import parse_yaml
 
-from . import mobile_tools, oxlint, security_tools, stylelint
+from . import mobile_tools, oxlint, oxlint_overlay, oxlint_results, security_tools, stylelint
 from .cpu_wait import CpuWaitClock
 from .execution_plan import RuffProjectPlan, ShellCheckFamilyPlan
 from .process import (
@@ -823,7 +823,7 @@ def _typescript_reports(
     if not enabled:
         return []
     try:
-        commands, unowned = oxlint.select_oxlint_commands(root, files, label="analysis")
+        commands, unowned = _oxlint_commands(root, files, trust)
     except (OSError, TypeError, ValueError) as exc:
         message = redact_message(f"{type(exc).__name__}: {exc}", root)
         return [
@@ -845,31 +845,54 @@ def _typescript_reports(
             ToolReport("oxlint", Completion.FAILED, issues=(ExecutionIssue("oxlint", "project-limit", message),))
         )
         commands = ()
-    limited = _SharedTimeLimit(runner)
-    environment = {**_analysis_environment(), "NODE_OPTIONS": _node_options()}
-    for command in commands:
-        with _SUPPRESSIONS_LOCK:
-            report = _invoke_oxlint(
-                command,
-                root=root,
-                runner=limited,
-                local_tools=local_tools,
-                trust=trust,
-                request=request,
-                environment=environment,
-            )
-        if pass_on_unpruned_suppressions:
-            report = replace(
-                report,
-                diagnostics=tuple(item for item in report.diagnostics if item.rule_id != oxlint.UNUSED_SUPPRESSION),
-            )
-        reports.append(report)
+    invoke = partial(
+        _invoke_oxlint,
+        root=root,
+        runner=_SharedTimeLimit(runner),
+        local_tools=local_tools,
+        trust=trust,
+        request=request,
+        environment={**_analysis_environment(), "NODE_OPTIONS": _node_options()},
+    )
+    finished = _run_lost_projects_again(commands, invoke)
+    reports.extend(map(_without_unpruned_suppressions, finished) if pass_on_unpruned_suppressions else finished)
     if request.rules is None:
         from . import oxfmt  # ruff: ignore[import-outside-top-level] -- oxfmt imports this module's process helpers.
 
         projects = tuple(oxlint.config_directory(command) for command in commands)
         reports.extend(oxfmt.reports(inputs, projects, root=root, runner=runner, trust=trust))
     return reports
+
+
+def _run_lost_projects_again(
+    commands: Sequence[Command], invoke: Callable[[Command], ToolReport]
+) -> tuple[ToolReport, ...]:
+    def run(command: Command) -> ToolReport:
+        with _SUPPRESSIONS_LOCK:
+            return invoke(command)
+
+    first = tuple(map(run, commands))
+    return tuple(
+        _after_second_run(report, run(command)) if oxlint.lost_a_process(report) else report
+        for command, report in zip(commands, first, strict=True)
+    )
+
+
+def _without_unpruned_suppressions(report: ToolReport) -> ToolReport:
+    return replace(
+        report, diagnostics=tuple(item for item in report.diagnostics if item.rule_id != oxlint.UNUSED_SUPPRESSION)
+    )
+
+
+def _oxlint_commands(root: Path, files: Sequence[str], trust: TrustMode) -> oxlint.OxlintSelection:
+    selection = oxlint.select_oxlint_commands(root, files, label="analysis")
+    if trust is not TrustMode.TRUSTED:
+        return selection
+    oxlint_overlay.remove_configs_of_killed_checks(map(oxlint.config_directory, selection.commands), root=root)
+    selected = chain.from_iterable(map(oxlint.command_files, selection.commands))
+    if any(map(oxlint_overlay.is_generated_config, selected)):
+        return oxlint.select_oxlint_commands(root, files, label="analysis")
+    return selection
 
 
 class _SharedTimeLimit:
@@ -883,6 +906,10 @@ class _SharedTimeLimit:
     @property
     def capabilities(self) -> ProcessCapabilities:
         return self._runner.capabilities
+
+    def exclude(self, seconds: float) -> None:
+        self._deadline += seconds
+        self._ceiling += seconds
 
     def start_project(self) -> bool:
         now = monotonic()
@@ -924,12 +951,14 @@ def _invoke_oxlint(
             command = Command(
                 command.label, _local_node_binary_argv("oxlint", command.argv, command.cwd, root), command.cwd
             )
-        report = oxlint.run_oxlint(
+        report = oxlint_results.reused_or_run(
             command,
             root=root,
             runner=runner,
+            exclude_from_limit=runner.exclude,
             environment=environment,
             request=request,
+            run=partial(oxlint.run_oxlint, command, root=root, runner=runner, environment=environment, request=request),
         )
     except subprocess.TimeoutExpired as exc:
         message = (
@@ -946,6 +975,16 @@ def _invoke_oxlint(
         invocation_id=invocation,
         duration_ms=round((monotonic() - started) * _MILLISECONDS_PER_SECOND),
         file_count=report.file_count or file_count,
+    )
+
+
+def _after_second_run(first: ToolReport, second: ToolReport) -> ToolReport:
+    if second.completion is Completion.COMPLETE:
+        return second
+    return replace(
+        second,
+        diagnostics=tuple(dict.fromkeys((*first.diagnostics, *second.diagnostics))),
+        issues=(*first.issues, *(issue for issue in second.issues if issue not in first.issues)),
     )
 
 
@@ -1307,7 +1346,7 @@ def _mobile_command(name: Literal["detekt", "ktlint"], *, managed: bool) -> tupl
 
 
 def _mobsfscan_argv(rules: Path, *, config: Path | None, managed: bool = False) -> tuple[str, ...]:
-    argv = (
+    argv = [
         *(mobile_tools.semgrep_command() if managed else ("semgrep",)),
         "scan",
         "--metrics=off",
@@ -1320,7 +1359,7 @@ def _mobsfscan_argv(rules: Path, *, config: Path | None, managed: bool = False) 
         "--json",
         "--config",
         str(rules),
-    )
+    ]
     if config is None:
         return (*argv, "--severity", "WARNING", "--severity", "ERROR")
     raw = parse_yaml(_read_mobile_config(config))
@@ -1334,7 +1373,7 @@ def _mobsfscan_argv(rules: Path, *, config: Path | None, managed: bool = False) 
         msg = "mobsfscan severity-filter must contain both WARNING and ERROR"
         raise ValueError(msg)
     for severity in severities:
-        argv = (*argv, "--severity", severity)
+        argv.extend(("--severity", severity))
     if _mobsfscan_string_list(settings.get("ignore-rules", []), "ignore-rules"):
         msg = "mobsfscan ignore-rules must remain empty; use reviewed manifest exclusions"
         raise ValueError(msg)
@@ -1347,11 +1386,11 @@ def _mobsfscan_argv(rules: Path, *, config: Path | None, managed: bool = False) 
         if candidate.is_absolute() or ".." in candidate.parts:
             msg = f"mobsfscan exclusion must be repository-relative: {path!r}"
             raise ValueError(msg)
-        argv = (*argv, "--exclude", path)
+        argv.extend(("--exclude", path))
     if _table(settings.get("severity-overrides", {}), "severity-overrides"):
         msg = "mobsfscan severity-overrides are not supported by the managed Semgrep adapter"
         raise ValueError(msg)
-    return argv
+    return tuple(argv)
 
 
 def _mobsfscan_string_list(value: object, label: str) -> tuple[str, ...]:
@@ -1399,7 +1438,6 @@ def _invoke_text_tool(
     parser: ProtocolParser,
     finding_codes: frozenset[int],
     file_count: int,
-    fatal_codes: frozenset[int] = frozenset(),
     empty_payload: str = "",
     report_stream: Literal["stdout", "stderr"] = "stdout",
 ) -> ToolReport:
@@ -1409,7 +1447,7 @@ def _invoke_text_tool(
         if report_stream == "stderr":
             request = replace(request, max_stderr_bytes=request.max_stdout_bytes)
         output = runner.run(request)
-        if output.returncode in fatal_codes or output.returncode not in {0, *finding_codes}:
+        if output.returncode not in {0, *finding_codes}:
             message = redact_message(output.stderr.strip() or f"{name} exited {output.returncode}", root)
             issue = ExecutionIssue(name, "tool-failure", message, output.returncode)
             return ToolReport(name, Completion.FAILED, issues=(issue,))

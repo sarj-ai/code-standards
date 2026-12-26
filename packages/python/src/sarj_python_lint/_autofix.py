@@ -10,7 +10,6 @@ from itertools import pairwise
 import re
 import tokenize
 from typing import TYPE_CHECKING, Final, Literal, NamedTuple
-from unicodedata import normalize
 
 from sarj_rule_contracts import TextEdit, apply_edits
 from sarj_rule_contracts.files import fix_file
@@ -18,6 +17,7 @@ from sarj_rule_contracts.files import fix_file
 from sarj_python_lint._autofix_aliases import AliasFixes
 from sarj_python_lint._autofix_annotations import AnnotationFixes
 from sarj_python_lint._autofix_comments import CommentFixes
+from sarj_python_lint._autofix_comprehensions import ComprehensionFixes
 from sarj_python_lint._autofix_declared_contracts import DeclaredContractFixes
 from sarj_python_lint._autofix_declared_tests import fixes as declared_test_fixes
 from sarj_python_lint._autofix_discards import DiscardFixes
@@ -42,7 +42,7 @@ from sarj_python_lint.rules import (
 )
 from sarj_python_lint.rules._annotation_semantics import bit_or_members
 from sarj_python_lint.rules._ast_index import object_list, walk
-from sarj_python_lint.rules._ast_names import root_name
+from sarj_python_lint.rules._ast_names import dotted_name, root_name
 from sarj_python_lint.rules._closed_helpers import dynamic_namespace
 from sarj_python_lint.rules._comments import has_legal_notice
 from sarj_python_lint.rules._declared_contracts import DeclaredContracts
@@ -53,7 +53,7 @@ from sarj_python_lint.rules._resource_provenance import ResourceProvenance
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Mapping, Sequence, Set as AbstractSet
+    from collections.abc import Callable, Collection, Iterable, Iterator, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_python_lint.rule_base import Diagnostic, Rule
@@ -91,21 +91,23 @@ _GUARD_LINE_LENGTH = 100
 _GUARD_MAX_BOOLEAN_TERMS = 5
 _CONSTANT_TRUE_DEPTH_LIMIT = 32
 _INERT_DEFAULT_NODE_LIMIT: Final = 128
+_LOADING_NODES: Final = (
+    ast.Name,
+    ast.Attribute,
+    ast.Subscript,
+    ast.Constant,
+    ast.Tuple,
+    ast.List,
+    ast.Starred,
+    ast.BinOp,
+    ast.UnaryOp,
+    ast.expr_context,
+    ast.operator,
+    ast.unaryop,
+)
 _MAX_FIX_PASSES: Final = 256
 _TRIPLE_QUOTE_LENGTH: Final = 3
 _REPEATED_TEST: Final = re.compile(r"\b(?:autouse|pytestmark|pytest_generate_tests)\b")
-_PURE_STRING_TRANSFORMS: Final[Mapping[str, str]] = {
-    "strip": "stripped_value",
-    "lower": "lowered_value",
-    "upper": "uppered_value",
-    "lstrip": "left_stripped_value",
-    "rstrip": "right_stripped_value",
-    "casefold": "casefolded_value",
-    "capitalize": "capitalized_value",
-    "title": "titled_value",
-    "swapcase": "swapped_case_value",
-    "expandtabs": "expanded_value",
-}
 _BUILTIN_CLASSES: Final = frozenset(
     {"str", "bytes", "bytearray", "int", "float", "complex", "bool", "dict", "list", "set", "tuple", "frozenset"}
 )
@@ -138,6 +140,7 @@ class _Source:
             else {}
         )
         self.comment_lines = sorted(self.comments)
+        self.moved_comments = False
         self.export_locations = frozenset(
             (diagnostic.line, diagnostic.col) for diagnostic in diagnostics if diagnostic.code == "SARJ098"
         )
@@ -160,6 +163,10 @@ class _Source:
     @cached_property
     def commentary(self) -> CommentFixes:
         return CommentFixes(self.context, test_comment_locations=self.test_comment_locations)
+
+    @cached_property
+    def comprehensions(self) -> ComprehensionFixes:
+        return ComprehensionFixes(self.context)
 
     @cached_property
     def declared_contracts(self) -> DeclaredContractFixes:
@@ -247,78 +254,12 @@ def _comment_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
 
 
 def _comprehension_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
-    for node in source.context.nodes(ast.ListComp):
-        generator = _literal_string_generator(node, diagnostic)
-        if generator is None or not isinstance(generator.target, ast.Name):
-            continue
-        call = generator.ifs[0]
-        if not isinstance(call, ast.Call) or ast.dump(node.elt) != ast.dump(call):
-            continue
-        stem = _cache_binding_name(call, generator.target, source)
-        if stem is None or not _closed_comprehension_return(node, source):
-            continue
-        name = _fresh_comprehension_name(stem, source.text)
-        return [source.replace(node.elt, name), source.replace(call, f"({name} := {source.segment(call)})")]
-    return []
-
-
-def _cache_binding_name(call: ast.Call, target: ast.Name, source: _Source) -> str | None:
-    if call.keywords:
-        return None
-    match call:
-        case ast.Call(func=ast.Attribute(value=ast.Name(id=name), attr=method), args=[]):
-            return _PURE_STRING_TRANSFORMS.get(method) if name == target.id else None
-        case ast.Call(func=ast.Name(id="len"), args=[ast.Name(id=name)]) if name == target.id:
-            if (
-                source.context.imports.builtin_is_unshadowed("len")
-                and source.parameters.provenance.binding("len", call) is None
-                and source.parameters.provenance.builtin_namespace_untouched
-            ):
-                return "value_length"
-        case _:
-            return None
-    return None
-
-
-def _literal_string_generator(node: ast.ListComp, diagnostic: Diagnostic) -> ast.comprehension | None:
-    if len(node.generators) != 1:
-        return None
-    generator = node.generators[0]
-    if generator.is_async or len(generator.ifs) != 1 or not _at(generator.ifs[0], diagnostic):
-        return None
-    if not isinstance(generator.iter, (ast.List, ast.Tuple)):
-        return None
-    return (
-        generator
-        if all(isinstance(value, ast.Constant) and isinstance(value.value, str) for value in generator.iter.elts)
-        else None
-    )
-
-
-def _closed_comprehension_return(node: ast.ListComp, source: _Source) -> bool:
-    statement = source.context.parents.get(node)
-    owner = source.context.parents.get(statement) if statement is not None else None
-    if not isinstance(statement, ast.Return) or not isinstance(owner, ast.FunctionDef):
-        return False
-    return (
-        owner.body == [statement]
-        and bool(source.parameters.closed_calls(owner))
-        and not source.comments_between(node.lineno, _last_line(node))
-    )
-
-
-def _fresh_comprehension_name(stem: str, text: str) -> str:
-    occupied = {
-        normalize("NFKC", token.string)
-        for token in tokenize.generate_tokens(StringIO(text, newline="").readline)
-        if token.type == tokenize.NAME
-    }
-    name = stem
-    suffix = 2
-    while name in occupied:
-        name = f"{stem}_{suffix}"
-        suffix += 1
-    return name
+    if (binding := source.comprehensions.binding(diagnostic)) is None:
+        return []
+    return [
+        source.replace(binding.first, f"({binding.name} := {source.segment(binding.first)})"),
+        *(source.replace(repeat, binding.name) for repeat in binding.repeats),
+    ]
 
 
 def _literal_loop_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
@@ -1465,8 +1406,8 @@ def _inert_definition(node: ast.FunctionDef | ast.AsyncFunctionDef, *, postponed
     if node.decorator_list or node.type_params:
         return False
     return not (
-        any(not _inert_default(value) for value in args.defaults)
-        or any(value is not None and not _inert_default(value) for value in args.kw_defaults)
+        any(not _movable_default(value) for value in args.defaults)
+        or any(value is not None and not _movable_default(value) for value in args.kw_defaults)
         or (
             not postponed_annotations
             and (
@@ -1479,6 +1420,10 @@ def _inert_definition(node: ast.FunctionDef | ast.AsyncFunctionDef, *, postponed
             )
         )
     )
+
+
+def _movable_default(value: ast.expr) -> bool:
+    return dotted_name(value) is not None or _inert_default(value)
 
 
 def _inert_default(value: ast.expr) -> bool:
@@ -1517,11 +1462,15 @@ def _inert_default(value: ast.expr) -> bool:
 
 
 def _inert_annotation(annotation: ast.expr | None) -> bool:
-    return annotation is None or (
-        isinstance(annotation, ast.Constant) and (annotation.value is None or isinstance(annotation.value, str))
-    )
+    return annotation is None or all(isinstance(node, _LOADING_NODES) for node in ast.walk(annotation))
 
 
+_STEPDOWN_POSITION = re.compile(
+    r"\b(?:above|below|underneath|beneath|preceding|previous|prior|following|earlier|later|further\s+(?:up|down))\b|"
+    r"\bnext\s+(?:\w+\s+)?(?:one|method|function|helper|definition)s?\b|"
+    r"\b(?:one|method|function|helper|definition)s?\s+(?:before|after)\b",
+    re.IGNORECASE,
+)
 _STEPDOWN_DIRECTIVE = re.compile(
     r"\b(?:noqa|pragma|pyright|mypy|pylint|flake8|nosec|nosemgrep|typechecker|coverage|isort|ruff|black|yapf|autopep8|"
     r"fmt|lint|coding|region|endregion|type-ignore|type-check|shellcheck)\b|^[-!@]|^[\w-]+\s*[:=]",
@@ -1534,24 +1483,88 @@ def _stepdown_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
     if tree is None:
         return []
     postponed_annotations = _postponed_module_annotations(tree) or bool(source.context.nodes(ast.TemplateStr))
-    for index, helper in enumerate(tree.body):
-        if (
-            not isinstance(helper, ast.FunctionDef | ast.AsyncFunctionDef)
-            or not _at(helper, diagnostic)
-            or not _inert_definition(helper, postponed_annotations=postponed_annotations)
-        ):
-            continue
-        caller = _inert_stepdown_caller(helper, tree.body[index + 1 :], postponed_annotations=postponed_annotations)
-        if caller is None or (span := source.full_statement(helper)) is None:
-            continue
-        edits = _stepdown_move(source, helper, caller, span)
-        comments = _stepdown_comments(helper, caller, source)
-        if not comments or (
-            _stepdown_stationary_move(source, helper, tree.body[index + 1 : tree.body.index(caller) + 1], comments)
-            and source.rewrite_checks.preserves_checks(edits, diagnostic.code)
-        ):
-            return edits
+    for scope in (tree, *source.context.nodes(ast.ClassDef)):
+        for index, helper in enumerate(scope.body):
+            if isinstance(helper, ast.FunctionDef | ast.AsyncFunctionDef) and _at(helper, diagnostic):
+                return _stepdown_edits(
+                    source, scope, index, helper, code=diagnostic.code, postponed_annotations=postponed_annotations
+                )
     return []
+
+
+def _stepdown_edits(
+    source: _Source,
+    scope: ast.Module | ast.ClassDef,
+    index: int,
+    helper: ast.FunctionDef | ast.AsyncFunctionDef,
+    *,
+    code: str,
+    postponed_annotations: bool,
+) -> list[TextEdit]:
+    in_class = isinstance(scope, ast.ClassDef)
+    later = scope.body[index + 1 :]
+    if not _inert_definition(helper, postponed_annotations=postponed_annotations):
+        return []
+    caller = _inert_stepdown_caller(helper, later, postponed_annotations=postponed_annotations, in_class=in_class)
+    if caller is None or (span := source.full_statement(helper)) is None:
+        return []
+    crossed = [
+        node for node in later[: later.index(caller) + 1] if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
+    ]
+    comments = _stepdown_comments(helper, caller, source)
+    notes = [*(ast.get_docstring(node) or "" for node in (helper, *crossed)), *(comment.string for comment in comments)]
+    if any(_STEPDOWN_POSITION.search(note) for note in notes) or _names_any(notes, (helper, *crossed)):
+        return []
+    edits = (
+        ([] if _order_shapes_class(scope, helper, crossed) else _stepdown_method_move(source, helper, caller, span))
+        if isinstance(scope, ast.ClassDef)
+        else _stepdown_move(source, helper, caller, span)
+    )
+    if not edits or not comments:
+        return edits
+    if (
+        source.moved_comments
+        or not _stepdown_stationary_move(source, helper, crossed, comments, in_class=in_class)
+        or not source.rewrite_checks.preserves_checks(edits, code)
+    ):
+        return []
+    source.moved_comments = True
+    return edits
+
+
+def _names_any(notes: Sequence[str], definitions: Sequence[ast.FunctionDef | ast.AsyncFunctionDef]) -> bool:
+    calls = re.compile(rf"\b(?:{'|'.join(re.escape(node.name) for node in definitions)})(?:\(|`)")
+    return any(calls.search(note) for note in notes)
+
+
+def _order_shapes_class(scope: ast.ClassDef, helper: ast.stmt, crossed: Sequence[ast.stmt]) -> bool:
+    stored = _stored_attributes(helper)
+    return bool(scope.keywords) or any(not stored.isdisjoint(_stored_attributes(node)) for node in crossed)
+
+
+def _stored_attributes(node: ast.AST) -> frozenset[str]:
+    return frozenset(
+        child.attr for child in ast.walk(node) if isinstance(child, ast.Attribute) and isinstance(child.ctx, ast.Store)
+    )
+
+
+def _stepdown_method_move(
+    source: _Source,
+    helper: ast.FunctionDef | ast.AsyncFunctionDef,
+    caller: ast.FunctionDef | ast.AsyncFunctionDef,
+    span: _Span,
+) -> list[TextEdit]:
+    if source.rewrite_checks.observes_namespace or source.full_statement(caller) is None:
+        return []
+    newline = "\r\n" if source.lines[helper.lineno - 1].endswith("\r\n") else "\n"
+    caller_end = _last_line(caller)
+    after_caller = source.starts[caller_end]
+    caller_ending = "" if source.lines[caller_end - 1].endswith("\n") else newline
+    moved = source.text[span.start : span.end]
+    return [
+        TextEdit(span.start, source.starts[_stepdown_blank_end(source.lines, _last_line(helper))], ""),
+        TextEdit(after_caller, after_caller, caller_ending + newline + moved),
+    ]
 
 
 def _stepdown_move(
@@ -1604,12 +1617,17 @@ def _postponed_module_annotations(tree: ast.Module) -> bool:
 
 
 def _inert_stepdown_caller(
-    helper: ast.FunctionDef | ast.AsyncFunctionDef, later: Sequence[ast.stmt], *, postponed_annotations: bool
+    helper: ast.FunctionDef | ast.AsyncFunctionDef,
+    later: Sequence[ast.stmt],
+    *,
+    postponed_annotations: bool,
+    in_class: bool,
 ) -> ast.FunctionDef | ast.AsyncFunctionDef | None:
     callers = [
         node
         for node in later
-        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and _calls_function(node, helper.name)
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+        and (_reads_attribute(node, helper.name) if in_class else _calls_function(node, helper.name))
     ]
     if len(callers) != 1 or not _inert_definition(callers[0], postponed_annotations=postponed_annotations):
         return None
@@ -1628,6 +1646,10 @@ def _calls_function(node: ast.AST, name: str) -> bool:
         isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == name
         for call in ast.walk(node)
     )
+
+
+def _reads_attribute(node: ast.AST, name: str) -> bool:
+    return any(isinstance(read, ast.Attribute) and read.attr == name for read in ast.walk(node))
 
 
 def _stepdown_comments(
@@ -1649,16 +1671,20 @@ def _stepdown_stationary_move(
     helper: ast.FunctionDef | ast.AsyncFunctionDef,
     stationary: Sequence[ast.stmt],
     comments: Sequence[tokenize.TokenInfo],
+    *,
+    in_class: bool,
 ) -> bool:
     definitions = [node for node in stationary if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)]
     if source.rewrite_checks.observes_namespace or not all(
-        _stationary_suite_comment(comment, definitions, source) for comment in comments
+        _stationary_suite_comment(comment, [helper, *definitions], source) for comment in comments
     ):
         return False
     crossed_names = {node.name for node in definitions}
-    return not any(isinstance(node, ast.Name) and node.id in crossed_names for node in ast.walk(helper)) and not any(
-        _stationary_depends_on_helper(node, helper.name) for node in definitions
-    )
+    return not any(
+        (isinstance(node, ast.Name) and node.id in crossed_names)
+        or (in_class and isinstance(node, ast.Attribute) and node.attr in crossed_names)
+        for node in ast.walk(helper)
+    ) and not any(_stationary_depends_on_helper(node, helper.name) for node in definitions)
 
 
 def _stationary_suite_comment(
@@ -1748,6 +1774,7 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ034": _parameter_fix,
     "SARJ039": _native_fix,
     "SARJ094": _native_fix,
+    "SARJ451": _native_fix,
     "SARJ096": _native_fix,
     "SARJ076": _comprehension_fix,
     "SARJ460": _regex_fix,
@@ -1791,11 +1818,14 @@ _BUILDERS: Final[dict[str, Callable[[_Source, Diagnostic], list[TextEdit]]]] = {
     "SARJ802": _native_fix,
     "SARJ807": _native_fix,
     "SARJ805": _native_fix,
+    "SARJ815": _native_fix,
+    "SARJ817": _native_fix,
     "SARJ808": _native_fix,
     "SARJ809": _native_fix,
     "SARJ804": _native_fix,
     "SARJ810": _native_fix,
     "SARJ812": _native_fix,
+    "SARJ814": _native_fix,
 }
 
 
@@ -1818,13 +1848,18 @@ class _PassRules:
 
 
 def fix_source(path: Path, source: str, *, rule_ids: Sequence[str] | None = None) -> str:
+    return fix_source_around(path, source, rules=rule_ids)
+
+
+def fix_source_around(
+    path: Path, source: str, *, rules: Sequence[str] | None = None, held: Collection[int] = ()
+) -> str:
     from sarj_python_lint.__main__ import check_context  # ruff: ignore[import-outside-top-level] -- the CLI imports this entry point lazily.
 
-    selected = list(REGISTRY) if rule_ids is None else list(rule_ids)
-    rules = _select_fix_rules(source, selected)
+    fixable = _select_fix_rules(source, list(REGISTRY) if rules is None else rules)
     if path.suffix.lower() not in {".py", ".pyi"}:
         return source
-    selected_codes = frozenset(rule.code for rule in rules)
+    selected_codes = frozenset(rule.code for rule in fixable)
     judge_rules: tuple[Rule, ...] | None = None
     seen: set[bytes] = set()
     applied_codes: set[str] = set()
@@ -1833,11 +1868,13 @@ def fix_source(path: Path, source: str, *, rule_ids: Sequence[str] | None = None
     while (fingerprint := sha256(current.encode("utf-8")).digest()) not in seen:
         seen.add(fingerprint)
         context = PythonFileContext(path, current)
-        pass_rules = _pass_rules(current, rules, selected_codes, judge_rules)
+        pass_rules = _pass_rules(current, fixable, selected_codes, judge_rules)
         judge_rules = pass_rules.judge_rules
         candidates = _candidate_edits(
             context, _filter_diagnostics(check_context(pass_rules.active, context), selected_codes)
         )
+        if held:
+            candidates = [item for item in candidates if not _touches_held(current, item.edits, held)]
         if not candidates:
             return current
         selected_pass = _coherent_edits(candidates)
@@ -1848,6 +1885,7 @@ def fix_source(path: Path, source: str, *, rule_ids: Sequence[str] | None = None
             raise _convergence_error(path, reason="pass budget exhausted", passes=passes, codes=applied_codes)
         passes += 1
         applied_codes.update(selected_pass.codes)
+        held = _shifted(current, selected_pass.edits, held)
         current = updated
     raise _convergence_error(path, reason="source cycle", passes=passes, codes=applied_codes)
 
@@ -1947,6 +1985,33 @@ def _coherent_edits(candidates: Sequence[_FixCandidate]) -> _FixPass:
             if additions:
                 codes.append(candidate.code)
     return _FixPass(tuple(accepted), tuple(dict.fromkeys(codes)))
+
+
+def _touches_held(source: str, edits: Iterable[TextEdit], held: Collection[int]) -> bool:
+    for edit in edits:
+        first = source.count("\n", 0, edit.start) + 1
+        if (
+            edit.start == edit.end
+            and edit.replacement.endswith("\n")
+            and source[max(edit.start - 1, 0) : edit.start] in {"", "\n"}
+        ):
+            touched = first - 1 in held and first in held
+        else:
+            last = first + source[edit.start : edit.end].removesuffix("\n").count("\n")
+            touched = any(line in held for line in range(first, last + 1))
+        if touched:
+            return True
+    return False
+
+
+def _shifted(source: str, edits: Sequence[TextEdit], held: Collection[int]) -> Collection[int]:
+    if not held:
+        return held
+    growth = [
+        (source.count("\n", 0, edit.end) + 1, edit.replacement.count("\n") - source.count("\n", edit.start, edit.end))
+        for edit in edits
+    ]
+    return frozenset(line + sum(lines for end, lines in growth if end <= line) for line in held)
 
 
 def _overlap(first: TextEdit, second: TextEdit) -> bool:

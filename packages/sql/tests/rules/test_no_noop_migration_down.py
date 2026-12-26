@@ -115,3 +115,55 @@ def test_noop_down_is_judged_against_its_own_up_section(rule: NoNoopMigrationDow
 
 def test_noop_down_without_a_preceding_up_section_is_reported(rule: NoNoopMigrationDown) -> None:
     assert len(rule.check(MIGRATION, "-- migrate:down\nSELECT 1;\n-- migrate:up\nSELECT 1;")) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "DO $rollback$ BEGIN /* outer /* inner */ */ NULL; END; $rollback$;",
+        "DO $$BEGIN NULL; END$$; SELECT 1;",
+        "DO $$BEGIN NULL; END$$; -- trailing comment",
+        "DO $$BEGIN NULL; END; -- final body comment $$;",
+        "DO $$BEGIN NULL; END$$LANGUAGE plpgsql;",
+        "DO $a\u0301$ BEGIN NULL; END $a\u0301$;",
+    ],
+)
+def test_checks_complete_dollar_quoted_do_blocks(body: str, rule: NoNoopMigrationDown) -> None:
+    [finding] = rule.check(MIGRATION, f"{UP}-- migrate:down\n{body}")
+    assert finding.line == 3
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "DO BEGIN NULL; END;",
+        "DO LANGUAGE plpgsql $$ BEGIN NULL; END $$ LANGUAGE plpgsql;",
+        "DO $rollback$ BEGIN NULL; END $ROLLBACK$;",
+        "DO $$ BEGIN NULL; END /* unclosed $$;",
+        "DO $$BEGINEND$$;",
+        "DO\u00a0$$BEGIN NULL; END;$$;",
+        "DO $$BEGIN\u00a0NULL; END;$$;",
+        "DO $$BEGIN NULL; END;$$\u00a0;",
+        "DO $$BEGIN NULL; END;$$LANGUAGE plpg\u017fql;",
+        "DO $$BEGIN NULL; END;$$; SELECT 1,;",
+        "DO $$BEGIN NULL; END;$$; /* unclosed",
+    ],
+)
+def test_leaves_invalid_do_blocks_unreported(body: str, rule: NoNoopMigrationDown) -> None:
+    assert rule.check(MIGRATION, f"{UP}-- migrate:down\n{body}") == []
+
+
+def test_first_exact_dollar_tag_ends_the_body_even_inside_a_body_comment(rule: NoNoopMigrationDown) -> None:
+    source = UP + "-- migrate:down\nDO $$BEGIN NULL; END -- $$; DROP TABLE work; /*\n$$ -- */\n"
+    assert rule.check(MIGRATION, source) == []
+
+
+@pytest.mark.parametrize("body", ["DO $$BEGIN NULL; END;$$; /*/* */", "DO $$BEGIN NULL; END; /*/* */$$"])
+def test_requires_closed_nested_block_comments(body: str, rule: NoNoopMigrationDown) -> None:
+    assert rule.check(MIGRATION, f"{UP}-- migrate:down\n{body}") == []
+
+
+def test_long_comment_between_body_and_terminator_keeps_noop_mixed_section(rule: NoNoopMigrationDown) -> None:
+    comment = "explanation " * 100
+    source = f"{UP}-- migrate:down\nDO $$BEGIN NULL; END$$ /* {comment} */; SELECT 1;\n"
+    assert len(rule.check(MIGRATION, source)) == 1

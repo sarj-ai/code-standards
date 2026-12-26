@@ -14,6 +14,8 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import unqualified_name as flat_name
+from sarj_python_lint.rules._fastapi import module_alias
+from sarj_python_lint.rules._fastapi_response_fix import response_model_fix
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -35,6 +37,27 @@ _TOP_LEVEL_COLLECTIONS = frozenset(
 _SCALARS = frozenset({"bool", "bytes", "float", "int", "str"})
 
 
+_MODEL_ROUTE = """\
+from fastapi import APIRouter
+from pydantic import BaseModel
+
+
+class Item(BaseModel):
+    name: str
+
+
+class ItemRouter:
+    def build(self) -> APIRouter:
+        router = APIRouter()
+
+        @router.get("/item", {arguments}status_code=200)
+        def item() -> Item:
+            return Item(name="first")
+
+        return router
+"""
+
+
 @final
 class FastapiClassRouterContract(Rule):
     id = "fastapi-class-router-contract"
@@ -48,14 +71,17 @@ class FastapiClassRouterContract(Rule):
         remediation=(
             "Inject dependencies through `*Router.__init__`, create and return a local `APIRouter` from `build()`, and declare "
             "`response_model=NamedResponse` with a matching named return annotation. Compose the application with "
-            "`FastAPI.include_router(...)` instead of declaring HTTP handlers directly on it."
+            "`FastAPI.include_router(...)` instead of declaring HTTP handlers directly on it. When deployed clients already "
+            "read a top-level array, name it with a `RootModel` subclass, which keeps the JSON unchanged."
         ),
         category=RuleCategory.ARCHITECTURE,
-        autofix=AutofixPolicy.NONE,
+        autofix=AutofixPolicy.SAFE,
         limitations=(
             "Tests, generated code, and hidden routes are excluded. FastAPI application construction and include_router composition are allowed.",
             "Response-model checks exclude literal or import-proven 204/205/304 statuses and proven non-JSON response classes, including raw Response.",
             "Unpacked metadata or an explicit unresolved status cannot prove a JSON response; receiver ownership remains checked while response-model inference abstains.",
+            "Raw FastAPI responses in a return union, such as `Item | JSONResponse`, are left out of the response-model comparison.",
+            "The safe fix adds `response_model` only to a decorator with keyword arguments, when every decorator is a route and the return annotation names a Pydantic model that is bound at import time and found in the same checkout.",
             "Response classes require unshadowed native import provenance; direct provider writes/escapes, custom classes, and unresolved defaults disable JSON-model inference.",
         ),
         examples={
@@ -91,6 +117,25 @@ class FastapiClassRouterContract(Rule):
                 public=True,
                 scenario="application-composition",
             ),
+            "missing-response-model": RuleExample(
+                title="A route leaves its response model to inference",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/routes.py": _MODEL_ROUTE.format(arguments="")},
+                fixed_files={"app/routes.py": _MODEL_ROUTE.format(arguments="response_model=Item, ")},
+                focus_path="app/routes.py",
+                expected_count=1,
+                public=True,
+                scenario="response-model",
+            ),
+            "declared-response-model": RuleExample(
+                title="A route declares the response model it returns",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/routes.py": _MODEL_ROUTE.format(arguments="response_model=Item, ")},
+                focus_path="app/routes.py",
+                expected_count=0,
+                public=True,
+                scenario="response-model",
+            ),
             "class-router": RuleExample(
                 title="A class builds and returns its router",
                 outcome=ExampleOutcome.NO_MATCH,
@@ -122,7 +167,10 @@ class FastapiClassRouterContract(Rule):
             for route in routes:
                 problem = _response_problem(function, route, index)
                 if problem is not None:
-                    findings.append(Diagnostic(path, function.lineno, function.col_offset + 1, self.code, problem))
+                    fixes = response_model_fix(context, function, route)
+                    findings.append(
+                        Diagnostic(path, function.lineno, function.col_offset + 1, self.code, problem, fixes=fixes)
+                    )
         return sorted(findings, key=lambda finding: (finding.line, finding.col, finding.message))
 
 
@@ -207,13 +255,47 @@ def _response_problem(
     annotation = index.resolve_annotation(function.returns)
     if annotation is None:
         return "JSON operation requires a named response return annotation matching response_model"
-    if _is_collection_or_scalar(annotation):
+    returned = [member for member in _union_members(annotation, index) if not index.is_response(member)]
+    if any(map(_is_collection_or_scalar, returned)):
         return (
             "successful JSON responses must use a named object envelope, not a top-level collection, mapping, or scalar"
         )
-    if flat_name(annotation) != flat_name(response_model):
+    declared = index.resolve_annotation(response_model)
+    if declared is None or {*map(_type_key, returned)} != {*map(_type_key, _union_members(declared, index))}:
         return "response_model must match the named response return annotation"
     return None
+
+
+def _union_members(annotation: ast.expr, index: FastapiIndex) -> list[ast.expr]:
+    members: list[ast.expr] = []
+    pending = [annotation]
+    expanded: set[str] = set()
+    while pending:
+        node = pending.pop()
+        resolved = index.resolve_annotation(node) or node
+        if isinstance(resolved, ast.Name) and (alias := module_alias(index.tree, resolved.id)) is not None:
+            if resolved.id not in expanded:
+                expanded.add(resolved.id)
+                pending.append(alias)
+            continue
+        if (annotated := index.annotated_parts(resolved)) is not None:
+            pending.append(annotated.value)
+            continue
+        match resolved:
+            case ast.BinOp(left=left, op=ast.BitOr(), right=right):
+                pending.extend((right, left))
+            case ast.Subscript(value=value, slice=ast.Tuple(elts=items)) if flat_name(value) == "Union":
+                pending.extend(reversed(items))
+            case ast.Subscript(value=value, slice=item) if flat_name(value) == "Optional":
+                members.append(ast.Constant(None))
+                pending.append(item)
+            case member:
+                members.append(member)
+    return members
+
+
+def _type_key(annotation: ast.expr) -> str:
+    return flat_name(annotation) or ast.dump(annotation)
 
 
 def _is_collection_or_scalar(annotation: ast.expr) -> bool:

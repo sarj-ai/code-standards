@@ -97,24 +97,6 @@ def test_keyword_migration_preserves_unproven_signature_contracts(source: str) -
     assert fix_source(Path("app/service.py"), source, rule_ids=[_KEYWORD_RULE]) == source
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        "def normalized():\n    return [value.strip() for value in (' a ', '') if value.strip()]\n",
-        "def outer(values):\n    def _normalized():\n        return [value.strip() for value in values if value.strip()]\n    return _normalized()\n",
-        "def outer():\n    def _normalized():\n        return [value.strip() for value in (' a ', '') if value.strip()]\n    return _normalized\n",
-        "def outer():\n    def _normalized():\n        return [value.strip('a') for value in (' a ', '') if value.strip('a')]\n    return _normalized()\n",
-        "def outer():\n    def _normalized():\n        return [value.strip() for value in (' a ', '') if value.strip() and value]\n    return _normalized()\n",
-        "def outer():\n    def _normalized():\n        return [value.strip() for value in (' a ', '') if value.strip()]  # retain explanation\n    return _normalized()\n",
-        "def outer():\n    def _normalized():\n        marker = 1\n        return [value.strip() for value in (' a ', '') if value.strip()]\n    return _normalized()\n",
-        "def outer[T]():\n    def _normalized():\n        return [value.strip() for value in (' a ', '') if value.strip()]\n    return _normalized()\n",
-        "from inspect import stack as frames\ndef outer():\n    def _normalized():\n        return [value.strip() for value in (' a ', '') if value.strip()]\n    frames()\n    return _normalized()\n",
-    ],
-)
-def test_comprehension_cache_preserves_unproven_domains_and_scopes(source: str) -> None:
-    assert fix_source(Path("app/service.py"), source, rule_ids=[_COMPREHENSION_RULE]) == source
-
-
 def test_comprehension_cache_uses_a_fresh_normalized_identifier() -> None:
     source = "ｓｔｒｉｐｐｅｄ_value = 1\nstripped_value_2 = 2\ndef outer():\n    def _normalized():\n        return [value.strip() for value in [' a ', ''] if value.strip()]\n    return _normalized()\n"
     fixed = fix_source(Path("app/service.py"), source, rule_ids=[_COMPREHENSION_RULE])
@@ -127,26 +109,23 @@ def test_comprehension_cache_uses_a_fresh_normalized_identifier() -> None:
     "capability",
     ["setprofile", "settrace", "setprofile_all_threads", "settrace_all_threads", "monitoring", "register_callback"],
 )
-@pytest.mark.parametrize("rule_id", [_KEYWORD_RULE, _COMPREHENSION_RULE])
-def test_frame_capture_authorities_keep_private_metadata_unchanged(capability: str, rule_id: RuleId) -> None:
+def test_frame_capture_authorities_keep_private_metadata_unchanged(capability: str) -> None:
     source = (
         f"from sys import {capability} as capture_frames\n"
         "def outer():\n"
         "    def _move(source_id: str, target_id: str):\n"
         "        return source_id, target_id\n"
-        "    def _normalized():\n"
-        "        return [value.strip() for value in [' a ', ''] if value.strip()]\n"
-        "    return _move('a', 'b'), _normalized()\n"
+        "    return _move('a', 'b')\n"
     )
-    assert fix_source(Path("app/service.py"), source, rule_ids=[rule_id]) == source
+    assert fix_source(Path("app/service.py"), source, rule_ids=[_KEYWORD_RULE]) == source
 
 
 @pytest.mark.parametrize(
     "method",
-    ["strip", "lower", "upper", "lstrip", "rstrip", "casefold", "capitalize", "title", "swapcase", "expandtabs", "len"],
+    ["strip", "lower", "upper", "lstrip", "rstrip", "casefold", "capitalize", "swapcase", "expandtabs"],
 )
 def test_exact_primitive_string_operations_can_be_cached(method: str, tmp_path: Path) -> None:
-    call = "len(value)" if method == "len" else f"value.{method}()"
+    call = f"value.{method}()"
     source = (
         "def normalized():\n    def _normalized():\n"
         f"        return [{call} for value in (' a ', '', 'ABC', '\\u0130', '\\t', '\\u2003') if {call}]\n"
@@ -164,22 +143,6 @@ def test_exact_primitive_string_operations_can_be_cached(method: str, tmp_path: 
         assert result.returncode == 0, result.stderr
         outcomes.append(result.stdout)
     assert outcomes[0] == outcomes[1]
-
-
-@pytest.mark.parametrize(
-    "prefix",
-    [
-        "len = custom\n",
-        "from custom import len\n",
-        "import builtins\nbuiltins.len = custom\n",
-    ],
-)
-def test_length_cache_requires_builtin_authority(prefix: str) -> None:
-    source = (
-        prefix
-        + "def outer():\n    def _normalized():\n        return [len(value) for value in (' a ', '') if len(value)]\n    return _normalized()\n"
-    )
-    assert fix_source(Path("app/service.py"), source, rule_ids=[_COMPREHENSION_RULE]) == source
 
 
 @pytest.mark.parametrize(

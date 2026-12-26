@@ -2,6 +2,7 @@ import re
 from typing import TYPE_CHECKING
 
 from sarj_rule_contracts import RuleId, TextEdit, apply_edits
+from sarj_rule_contracts.headings import heading_words, is_plain_heading
 
 from sarj_iac_lint._hcl import (
     comment_locations,
@@ -20,6 +21,7 @@ from sarj_iac_lint.rules.no_cloud_armor_capture_group import cloud_armor_capture
 from sarj_iac_lint.rules.no_comment_cruft import is_comment_directive, is_decorative_banner
 from sarj_iac_lint.rules.no_escaped_json import escaped_json_edits
 from sarj_iac_lint.rules.no_restated_comment import comment_candidates, has_generated_header
+from sarj_iac_lint.rules.no_validation_of_new_log_metric import log_metric_validation_edits
 from sarj_iac_lint.rules.redundant_depends_on import depends_on_edits
 from sarj_iac_lint.rules.service_account_member import service_account_member_edits
 
@@ -28,7 +30,7 @@ _MAX_FIX_PASSES = 4
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping, Sequence, Set as AbstractSet
     from pathlib import Path
 
     from sarj_iac_lint._hcl import Block
@@ -53,6 +55,7 @@ _FIXABLE = frozenset(
         "service-account-member",
         "no-escaped-json",
         "no-cloud-armor-capture-group",
+        "no-validation-of-new-log-metric",
     }
 )
 _PRESERVED_COMMENT = re.compile(
@@ -109,6 +112,8 @@ def _fix_once(path: Path, source: str, *, rule_ids: Sequence[str] | None = None)
                 edits.extend(escaped_json_edits(source, diagnostics))
             case "no-cloud-armor-capture-group":
                 edits.extend(cloud_armor_capture_group_edits(path, source, diagnostics))
+            case "no-validation-of-new-log-metric":
+                edits.extend(log_metric_validation_edits(source, diagnostics))
             case _:
                 comment_edits.extend(
                     _comment_edits(source, lines, diagnostics, restated=rule_id == "no-restated-comment")
@@ -272,8 +277,11 @@ def _comment_edits(
         if restated
         else {}
     )
+    code_words = heading_words("\n".join(line for line in lines if _COMMENT.fullmatch(line.rstrip("\r\n")) is None))
     for diagnostic in diagnostics:
-        candidate = _diagnosed_comment_edit(lines, diagnostic.line, candidates, restated=restated)
+        candidate = _diagnosed_comment_edit(
+            lines, diagnostic.line, candidates, code_words=None if restated else code_words
+        )
         if candidate is None:
             continue
         removed = source[candidate.start : candidate.end]
@@ -287,12 +295,15 @@ def _comment_edits(
 
 
 def _diagnosed_comment_edit(
-    lines: Sequence[str], first: int, candidates: Mapping[int, CommentCandidate], *, restated: bool
+    lines: Sequence[str], first: int, candidates: Mapping[int, CommentCandidate], *, code_words: AbstractSet[str] | None
 ) -> TextEdit | None:
+    restated = code_words is None
     raw = lines[first - 1]
     if (match := _COMMENT.fullmatch(raw.rstrip("\r\n"))) is not None:
         if not restated and not is_decorative_banner(match.group(1).strip()):
             return _disabled_hcl_edit(lines, first)
+        if code_words is not None and not is_plain_heading(match.group(1), code_words):
+            return None
         last = first
         if restated:
             if (proven := candidates.get(first)) is None:

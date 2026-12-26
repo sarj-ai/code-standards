@@ -22,8 +22,11 @@ if TYPE_CHECKING:
 SecurityTool = Literal["zizmor", "checkov"]
 VERSIONS: Final[Mapping[SecurityTool, str]] = MappingProxyType({"zizmor": "1.33.1", "checkov": "3.4.16"})
 TOOLS: Final[tuple[SecurityTool, ...]] = ("zizmor", "checkov")
-TERRAFORM_CHECKS: Final = ("CKV_GCP_41", "CKV_GCP_95", "CKV_GCP_97")
-KUBERNETES_CHECKS: Final = ("CKV_K8S_10", "CKV_K8S_12", "CKV_K8S_13", "CKV_K8S_43")
+TERRAFORM_CHECKS: Final = ("CKV_GCP_114", "CKV_GCP_41", "CKV_GCP_95", "CKV_GCP_97")
+CHECKOV_ERROR_CHECKS: Final = frozenset({"CKV_K8S_16", "CKV_K8S_17", "CKV_K8S_18", "CKV_K8S_27", "CKV_K8S_39"})
+_POD_HARDENING_CHECKS: Final = frozenset({"CKV_K8S_20", "CKV_K8S_30", "CKV_K8S_31", "CKV_K8S_37"})
+_COMPLETE_POD_CHECKS: Final = _POD_HARDENING_CHECKS | {"CKV_K8S_10", "CKV_K8S_12", "CKV_K8S_13", "CKV_K8S_43"}
+KUBERNETES_CHECKS: Final = tuple(sorted(CHECKOV_ERROR_CHECKS | _COMPLETE_POD_CHECKS | {"CKV_K8S_49"}))
 CHECKOV_CHECKS: Final = frozenset((*TERRAFORM_CHECKS, *KUBERNETES_CHECKS))
 ZIZMOR_RULES: Final = frozenset(
     {
@@ -351,6 +354,10 @@ def parse_checkov(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
             if finding.file_line_range[1] < finding.file_line_range[0]:
                 msg = "Checkov returned a reversed line range"
                 raise ValueError(msg)
+            if report.check_type == "kubernetes" and _is_merge_patch_or_cloud_run(
+                finding.check_id, path, finding.resource
+            ):
+                continue
             diagnostics.append(
                 _diagnostic(
                     "checkov",
@@ -363,6 +370,7 @@ def parse_checkov(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
                     deferred_digest=report.check_type == "kubernetes"
                     and finding.check_id == "CKV_K8S_43"
                     and _has_image_placeholder(path, finding.resource),
+                    error=finding.check_id in CHECKOV_ERROR_CHECKS,
                 )
             )
     return tuple(diagnostics)
@@ -467,18 +475,32 @@ def _yaml_documents(
 
 
 def _has_image_placeholder(path: Path, resource: str) -> bool:
-    for document in _kubernetes_resources(_yaml_documents(_source(path))):
-        metadata = document.get("metadata")
-        if not is_object_mapping(metadata):
-            continue
-        identity = f"{document.get('kind')}.{metadata.get('namespace', 'default')}.{metadata.get('name')}"
-        if resource != identity:
-            continue
+    for document in _named_resources(path, resource):
         values = _container_images(document)
         return bool(values) and all(
             isinstance(image, str) and ("@" in image or _PLACEHOLDER.search(image) is not None) for image in values
         )
     return False
+
+
+def _is_merge_patch_or_cloud_run(check: str, path: Path, resource: str) -> bool:
+    if check not in _COMPLETE_POD_CHECKS:
+        return False
+    documents = tuple(_named_resources(path, resource))
+    return bool(documents) and all(
+        all(image is None for image in _container_images(document))
+        or (check in _POD_HARDENING_CHECKS and str(document.get("apiVersion")).startswith("run.googleapis.com/"))
+        for document in documents
+    )
+
+
+def _named_resources(path: Path, resource: str) -> Iterable[dict[object, object]]:
+    for document in _kubernetes_resources(_yaml_documents(_source(path))):
+        metadata = document.get("metadata")
+        if not is_object_mapping(metadata):
+            continue
+        if resource == f"{document.get('kind')}.{metadata.get('namespace', 'default')}.{metadata.get('name')}":
+            yield document
 
 
 def _kubernetes_resources(

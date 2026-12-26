@@ -21,6 +21,7 @@ from sarj_standards.cli.main import main as cli_main
 from sarj_standards.libs.adoption.manifest import (
     ALL_CAPABILITIES,
     MANIFEST_NAME,
+    ExclusionOverride,
     Manifest,
     as_table,
     load as load_manifest,
@@ -31,6 +32,7 @@ from sarj_standards.libs.diagnostics import (
     Conclusion,
     CoverageNotice,
     Diagnostic,
+    ExecutionIssue,
     Location,
     Position,
     Region,
@@ -322,6 +324,147 @@ def test_baseline_fix_leaves_only_the_file_whose_fix_creates_an_unaccepted_findi
     }
     assert len(kept) == 2
     assert baseline.load(git_root / "diagnostic-baseline.json") == kept
+
+
+_WALRUS_BEFORE_GUARD = (
+    "async def show(store, value):\n"
+    "    if value is None:\n"
+    "        return None\n"
+    "    row = await store.get(value)\n"
+    "    if row is None:\n"
+    "        return None\n"
+    "    return row.name\n"
+    "\n\n"
+    "def pick(first, second):\n"
+    "    if first is None:\n"
+    "        return None\n"
+    "    if second is None:\n"
+    "        return None\n"
+    "    return first.name + second.name\n"
+)
+
+
+def _accept_python(root: Path, source: str) -> Path:
+    (root / "batch").mkdir()
+    module = root / "batch/module.py"
+    module.write_text(source, encoding="utf-8")
+    _accept_batch(root)
+    return module
+
+
+def _accept_batch(root: Path) -> None:
+    initial = api.Standards(root).analyze(["batch"], mode=api.AnalysisMode.RAW)
+    ledger = root / "diagnostic-baseline.json"
+    ledger.write_text(_policy_baseline(initial.diagnostics), encoding="utf-8")
+    (root / MANIFEST_NAME).write_text(_manifest(ledger.name).render(), encoding="utf-8")
+
+
+def _accepted_rules(root: Path) -> set[str]:
+    rows = baseline.matching_rows(root / "diagnostic-baseline.json", selectors=frozenset(), paths=frozenset())
+    return {row.rule_id for row in rows}
+
+
+def test_baseline_fix_leaves_an_edit_on_the_line_of_another_accepted_error(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    held = '    return getattr(value, "limit", 3000000)\n'
+    module = _accept_python(git_root, f"def limit(value):\n    wait(1000000)\n{held}")
+    command = ["--root", str(git_root), "baseline", "fix", "--rule", "python:numeric-literal-separators", "batch"]
+
+    assert cli_main(command) == 0
+
+    output = capsys.readouterr()
+    assert "Fixed 1 file(s) and removed 1 accepted diagnostic(s)." in output.out
+    assert "not fixed: batch/module.py: an edit would touch a line with another accepted error" in output.err
+    assert module.read_text(encoding="utf-8") == f"def limit(value):\n    wait(1_000_000)\n{held}"
+    assert _accepted_rules(git_root) == {"no-dynamic-builtins", "numeric-literal-separators"}
+
+
+def test_baseline_fix_changes_nothing_when_the_accepted_errors_cannot_be_read(git_root: Path) -> None:
+    source = 'def limit(value):\n    return getattr(value, "limit", 3000000)\n'
+    module = _accept_python(git_root, source)
+    failed = ToolReport(
+        "sarj-python-lint",
+        Completion.FAILED,
+        issues=(ExecutionIssue("sarj-python-lint", "killed", "the linter stopped"),),
+    )
+    standards = api.Standards(git_root)
+    reports = iter([report_from_tools(git_root, (failed,))])
+
+    def analyze_after_a_failure(paths: Sequence[str], rules: tuple[str, ...] | None) -> AnalysisReport:
+        return next(reports, None) or standards.analyze(paths, mode=api.AnalysisMode.CORPUS, rules=rules)
+
+    with pytest.raises(ValueError, match="the linter stopped"):
+        autofix.fix_baselined(
+            git_root,
+            [str(module)],
+            selector="python:numeric-literal-separators",
+            source="sarj-python-lint",
+            analyze=analyze_after_a_failure,
+        )
+
+    assert module.read_text(encoding="utf-8") == source
+
+
+def test_baseline_fix_ignores_errors_of_a_rule_the_repository_turned_off(git_root: Path) -> None:
+    module = _accept_python(git_root, 'def limit(value):\n    return getattr(value, "limit", 3000000)\n')
+    manifest = replace(
+        _manifest("diagnostic-baseline.json"),
+        exclusion_overrides=(ExclusionOverride(("batch/**",), ("python:no-dynamic-builtins",), "Reads plugins."),),
+    )
+    (git_root / MANIFEST_NAME).write_text(manifest.render(), encoding="utf-8")
+    rule = "python:numeric-literal-separators"
+
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", rule, "batch"]) == 0
+
+    assert module.read_text(encoding="utf-8") == 'def limit(value):\n    return getattr(value, "limit", 3_000_000)\n'
+
+
+def test_baseline_fix_refuses_a_file_whose_fix_adds_an_error_of_another_accepted_rule(
+    git_root: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    source = _WALRUS_BEFORE_GUARD
+    module = _accept_python(git_root, source)
+    rule = "python:prefer-walrus-awaited-none-guard"
+
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", rule, "batch"]) == 1
+
+    assert "not fixed: batch/module.py: the fix would leave a new finding" in capsys.readouterr().err
+    assert module.read_text(encoding="utf-8") == source
+
+
+def test_baseline_fix_goes_on_after_a_fix_makes_two_modules_alike(git_root: Path) -> None:
+    head = "from dataclasses import dataclass\n\n\n@dataclass(frozen=True, slots=True)\n"
+    fields = "    name: str\n    size: int\n\n    def show(self, value: int) -> None:\n"
+    direct = "        print(str(value))\n"
+    local = "        stored = str(value)\n        print(stored)\n"
+    sources = {
+        "alpha": f"{head}class Row:\n{fields}{local}",
+        "beta": f"{head}class Row:\n{fields}{direct}\n\n{_SINGLE}",
+        "gamma": f"{head}class Cell:\n{fields}{direct}",
+        "kappa": f"{head}class Cell:\n{fields}{direct}\n\n{_SINGLE}",
+    }
+    (git_root / "batch").mkdir()
+    (git_root / "batch/__init__.py").touch()
+    for name, source in sources.items():
+        (git_root / f"batch/{name}.py").write_text(source, encoding="utf-8")
+    _accept_batch(git_root)
+    assert "no-duplicate-record-class" in _accepted_rules(git_root)
+
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", _LOCAL, "batch"]) == 0
+
+    assert "inline-single-use-local" not in _accepted_rules(git_root)
+
+
+def test_baseline_fix_keeps_an_accepted_error_whose_message_names_moved_lines(git_root: Path) -> None:
+    branches = "".join(f"    if value == {index}:\n        value += 1\n" for index in range(21))
+    module = _accept_python(git_root, f"{_SINGLE}\n\ndef score(value):\n{branches}")
+
+    assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", _LOCAL, "batch"]) == 0
+
+    assert module.read_text(encoding="utf-8").startswith("def show(value):\n    print(str(value))\n")
+    assert "no-excessive-cognitive-complexity" in (rules := _accepted_rules(git_root))
+    assert "inline-single-use-local" not in rules
 
 
 def test_baseline_fix_keeps_accepted_rows_when_a_skipped_file_changes_during_the_run(git_root: Path) -> None:
@@ -630,8 +773,7 @@ def test_promotions_preserve_published_warning_debt_without_accepting_new_findin
     standards = api.Standards(git_root)
     raw = standards.analyze([filename], mode=api.AnalysisMode.RAW, rules=[selector])
     assert raw.exit_code == 1
-    assert len(raw.diagnostics) == 1
-    finding = raw.diagnostics[0]
+    [finding] = raw.diagnostics
     assert finding.fingerprint == published_fingerprint
     assert finding.severity is Severity.ERROR
     baseline_path = git_root / "diagnostic-baseline.json"
@@ -899,7 +1041,6 @@ def test_a_stale_baseline_digest_fails_without_hiding_a_finding(tmp_path: Path, 
     assert "baseline update --budget diagnostic-baseline.json --output diagnostic-baseline.json`" in issue.message
     assert "Fix the findings above too." in unfinished_steps_text(report)
     assert "policy digest does not match" in issue.message
-    assert issue.message.endswith(f"set provenance.catalogDigest to {baseline.bundled_catalog_digest()}")
 
 
 def test_a_stale_baseline_digest_fails_even_when_the_code_is_clean(tmp_path: Path) -> None:
@@ -909,6 +1050,31 @@ def test_a_stale_baseline_digest_fails_even_when_the_code_is_clean(tmp_path: Pat
 
     assert not report.diagnostics
     assert (report.exit_code, [issue.kind for issue in report.issues]) == (2, ["stale-baseline-digest"])
+
+
+@pytest.mark.parametrize("external", [False, True])
+def test_code_standards_itself_leaves_the_digest_to_the_release_stamp(tmp_path: Path, *, external: bool) -> None:
+    selected = _planted_beside_an_accepted_finding(tmp_path, digest="e" * 64)
+    own_source = tmp_path / "packages/standards/src/sarj_standards"
+    own_source.parent.mkdir(parents=True)
+    own_source.symlink_to(Path(baseline.__file__).parents[2], target_is_directory=True)
+
+    report = api.Standards(tmp_path).analyze(selected, external=external)
+
+    assert "stale-baseline-digest" not in {issue.kind for issue in report.issues}
+    assert {item.location.path for item in report.diagnostics if item.source == "sarj-python-lint"} == {"planted.py"}
+    assert report.exit_code != 0
+
+
+def test_standards_installed_inside_a_repository_still_checks_its_digest(tmp_path: Path) -> None:
+    accepted, _planted = _planted_beside_an_accepted_finding(tmp_path, digest="e" * 64)
+    installed = tmp_path / ".venv/lib/python3.14/site-packages/sarj_standards"
+    installed.parent.mkdir(parents=True)
+    installed.symlink_to(Path(baseline.__file__).parents[2], target_is_directory=True)
+
+    report = api.Standards(tmp_path).analyze([accepted])
+
+    assert [issue.kind for issue in report.issues] == ["stale-baseline-digest"]
 
 
 def test_the_advised_command_repairs_the_digest_without_accepting_a_new_finding(

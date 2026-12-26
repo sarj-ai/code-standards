@@ -259,6 +259,55 @@ def test_later_projects_fail_once_the_aggregate_deadline_passes(
     assert oxlint_reports[1].issues[0].kind == "aggregate-timeout"
 
 
+_KILLED_TYPE_CHECKER: Final = ProcessOutput(
+    1, 'Error running type-aware linter: "exit status: signal: 9 (SIGKILL)"\n', ""
+)
+
+
+@pytest.mark.parametrize(
+    ("first_run_seconds", "second_run", "issues"),
+    [
+        (100.0, "completes", []),
+        (264.0, "times out", ["killed", "tool-failure"]),
+        (290.0, "never starts", ["killed", "aggregate-timeout"]),
+    ],
+)
+def test_a_killed_project_runs_again_only_in_the_time_that_other_projects_leave(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, *, first_run_seconds: float, second_run: str, issues: list[str]
+) -> None:
+    for name in ("alpha", "beta"):
+        _typescript_project(tmp_path / name)
+    (tmp_path / "package.json").write_text('{"name":"workspace"}\n', encoding="utf-8")
+    state = _CallbackState()
+    monkeypatch.setattr(external, "monotonic", lambda: state.elapsed)  # sarj-noqa: SARJ445 -- controls the deadline.
+    runs: list[tuple[str, float]] = []
+
+    def respond(request: ProcessRequest) -> ProcessOutput:
+        if _tool(request) == "oxfmt":
+            return ProcessOutput(0, "", "")
+        runs.append((request.cwd.name, request.timeout_seconds))
+        if request.cwd.name == "beta":
+            state.elapsed += 20.0
+            return _oxlint_output(request, _DEBUGGER)
+        if len(runs) == 1:
+            state.elapsed = first_run_seconds
+            return _KILLED_TYPE_CHECKER
+        if second_run == "times out":
+            raise subprocess.TimeoutExpired(request.argv, request.timeout_seconds)
+        return _oxlint_output(request, _DEBUGGER)
+
+    reports = analyze_external(
+        [str(tmp_path)], root=tmp_path, trust=TrustMode.TRUSTED, runner=_Executor(respond), capabilities=_CAPABILITIES
+    )
+
+    alpha, beta = (report for report in reports if report.name == "oxlint")
+    left = 300.0 - first_run_seconds - 20.0
+    assert runs == [("alpha", 300.0), ("beta", 300.0 - first_run_seconds), *([("alpha", left)] if left > 0 else [])]
+    assert [issue.kind for issue in alpha.issues] == issues
+    assert alpha.completion is (Completion.FAILED if issues else Completion.COMPLETE)
+    assert (beta.completion, [item.rule_id for item in beta.diagnostics]) == (Completion.COMPLETE, ["no-debugger"])
+
+
 def test_a_stopped_oxlint_names_its_seconds_and_not_its_files(tmp_path: Path) -> None:
     web = _typescript_project(tmp_path / "web")
     for number in range(200):
@@ -408,7 +457,7 @@ def test_oxfmt_project_analysis_reports_unformatted_files_with_the_real_binary(t
     formatted = next(report for report in reports if report.name == "oxfmt")
     assert formatted.completion is Completion.COMPLETE
     assert [(item.location.path, item.severity) for item in formatted.diagnostics] == [("src/a.ts", Severity.ERROR)]
-    assert all(report.completion is Completion.COMPLETE for report in reports), [report.issues for report in reports]
+    assert {report.completion for report in reports} == {Completion.COMPLETE}, [report.issues for report in reports]
 
 
 @pytest.mark.parametrize("formatted", [True, False], ids=("formatted", "formatter-debt"))

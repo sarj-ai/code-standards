@@ -20,10 +20,39 @@ from sarj_standards.libs.linting import duplicate_code, security_tools, stylelin
 from sarj_standards.libs.linting.devops_tools import TOOLS
 from sarj_standards.libs.linting.sqlfluff_protocol import SQLFLUFF_VERSION
 from sarj_standards.libs.repository.rule_maintenance import SyncResult
+from sarj_standards.libs.typed_containers import is_object_list
 
 
 __run_by__ = "Makefile"
 
+_CHECKOV_POLICIES: Final[Mapping[str, tuple[str, str]]] = MappingProxyType(
+    {
+        "CKV_GCP_114": (
+            "Enforce public access prevention on Cloud Storage buckets",
+            "gcp/GoogleStoragePublicAccessPrevention",
+        ),
+        "CKV_GCP_41": (
+            "Avoid project-level Service Account User and Token Creator grants",
+            "gcp/GoogleRoleServiceAccountUser",
+        ),
+        "CKV_GCP_95": ("Enable Redis authentication", "gcp/MemorystoreForRedisAuthEnabled"),
+        "CKV_GCP_97": ("Encrypt Redis connections in transit", "gcp/MemorystoreForRedisInTransitEncryption"),
+        "CKV_K8S_10": ("Declare container CPU requests", "k8s/CPURequests"),
+        "CKV_K8S_12": ("Declare container memory requests", "k8s/MemoryRequests"),
+        "CKV_K8S_13": ("Declare container memory limits", "k8s/MemoryLimits"),
+        "CKV_K8S_16": ("Do not run privileged containers", "k8s/PrivilegedContainers"),
+        "CKV_K8S_17": ("Do not share the host's process namespace", "k8s/ShareHostPID"),
+        "CKV_K8S_18": ("Do not share the host's IPC namespace", "k8s/ShareHostIPC"),
+        "CKV_K8S_20": ("Set allowPrivilegeEscalation to false on containers", "k8s/AllowPrivilegeEscalation"),
+        "CKV_K8S_27": ("Do not mount the Docker socket", "k8s/DockerSocketVolume"),
+        "CKV_K8S_30": ("Give containers a security context", "k8s/ContainerSecurityContext"),
+        "CKV_K8S_31": ("Use the RuntimeDefault seccomp profile", "k8s/Seccomp"),
+        "CKV_K8S_37": ("Drop all Linux capabilities", "k8s/MinimizeCapabilities"),
+        "CKV_K8S_39": ("Do not add the SYS_ADMIN capability", "k8s/AllowedCapabilitiesSysAdmin"),
+        "CKV_K8S_43": ("Pin deployed container images by digest", "k8s/ImageDigest"),
+        "CKV_K8S_49": ("Name the API groups, resources and verbs of a Role instead of a wildcard", "k8s/WildcardRoles"),
+    }
+)
 _DESTINATION: Final = Path("apps/docs/src/generated/third-party-rules.v1.json")
 _NODE_PROJECTION: Final = Path("packages/typescript/scripts/project-oxlint-rules.ts")
 _REACT_DOCTOR_PROJECTION: Final = Path("apps/docs/scripts/project-react-doctor-rules.ts")
@@ -300,8 +329,23 @@ def _required_tool(name: str) -> str:
 
 
 def render(root: Path, *, typescript_build: TypeScriptBuild = "required") -> str:
-    payload = build(root, typescript_build=typescript_build).model_dump(mode="json", by_alias=True)
-    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n"
+    return render_catalog(build(root, typescript_build=typescript_build).model_dump(mode="json", by_alias=True))
+
+
+def render_catalog(catalog: Mapping[str, object]) -> str:
+    fields = ",\n".join(f"{_compact(name)}:{_one_entry_per_line(catalog[name])}" for name in sorted(catalog))
+    return f"{{{fields}}}\n"
+
+
+def _one_entry_per_line(value: object) -> str:
+    if not is_object_list(value):
+        return _compact(value)
+    entries = ",\n".join(map(_compact, value))
+    return f"[\n{entries}\n]"
+
+
+def _compact(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
 def sync(root: Path, *, check: bool, typescript_build: TypeScriptBuild = "required") -> SyncResult:
@@ -519,23 +563,12 @@ def _security_projections() -> _ToolProjection:
             projection_scope="provider-only",
         ),
     )
-    policies = {
-        "CKV_GCP_41": (
-            "Avoid project-level Service Account User and Token Creator grants",
-            "gcp/GoogleRoleServiceAccountUser",
-        ),
-        "CKV_GCP_95": ("Enable Redis authentication", "gcp/MemorystoreForRedisAuthEnabled"),
-        "CKV_GCP_97": ("Encrypt Redis connections in transit", "gcp/MemorystoreForRedisInTransitEncryption"),
-        "CKV_K8S_10": ("Declare container CPU requests", "k8s/CPURequests"),
-        "CKV_K8S_12": ("Declare container memory requests", "k8s/MemoryRequests"),
-        "CKV_K8S_13": ("Declare container memory limits", "k8s/MemoryLimits"),
-        "CKV_K8S_43": ("Pin deployed container images by digest", "k8s/ImageDigest"),
-    }
     rules: list[_Rule] = []
     for code in sorted(security_tools.CHECKOV_CHECKS):
-        summary, source = policies[code]
+        summary, source = _CHECKOV_POLICIES[code]
         framework = "kubernetes" if code.startswith("CKV_K8S_") else "terraform"
-        context = _Context(id=ContextId(framework), label=framework.title(), level="warning")
+        level = "error" if code in security_tools.CHECKOV_ERROR_CHECKS else "warning"
+        context = _Context(id=ContextId(framework), label=framework.title(), level=level)
         rules.append(
             _Rule(
                 key=f"checkov:{code}",
