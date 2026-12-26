@@ -10922,7 +10922,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-query-error-before-data": {
-      "sourceSha256": "fa2c1d2a65fd3cb5ec1073307215da2d53387cda1ddf6a5b7db8584713bef20f",
+      "sourceSha256": "1950ebde0af9961698b072d513dbfa6231c77fcb30010c7085d50b844c6ae7b8",
       "examples": [
         {
           "expectedCount": 0,
@@ -10940,6 +10940,21 @@
           "title": "Only a failed first load replaces the content"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "call-notes.tsx",
+              "source": "import { useQuery } from \"@tanstack/react-query\";\n\nexport function CallNotes({\n  options,\n}: {\n  options: { queryKey: string[]; queryFn: () => Promise<string[]> };\n}) {\n  const query = useQuery(options);\n  const notes = query.data ?? [];\n  return (\n    <section>\n      {query.isPending ? (\n        <p>Loading…</p>\n      ) : query.isLoadingError ? (\n        <p role=\"alert\">The notes did not load.</p>\n      ) : (\n        <ul>\n          {notes.map((note) => (\n            <li key={note}>{note}</li>\n          ))}\n        </ul>\n      )}\n    </section>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call-notes.tsx",
+          "id": "accepts-loading-error-branch",
+          "outcome": "accept",
+          "scenarioId": "conditional",
+          "title": "A conditional shows the error only when nothing loaded"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -10953,6 +10968,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "One failed refetch replaces the loaded notes"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "call-notes.tsx",
+              "source": "import { useQuery } from \"@tanstack/react-query\";\n\nexport function CallNotes({\n  options,\n}: {\n  options: { queryKey: string[]; queryFn: () => Promise<string[]> };\n}) {\n  const query = useQuery(options);\n  const notes = query.data ?? [];\n  return (\n    <section>\n      {query.isPending ? (\n        <p>Loading…</p>\n      ) : query.isError ? (\n        <p role=\"alert\">The notes did not load.</p>\n      ) : (\n        <ul>\n          {notes.map((note) => (\n            <li key={note}>{note}</li>\n          ))}\n        </ul>\n      )}\n    </section>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call-notes.tsx",
+          "id": "rejects-error-branch-before-data",
+          "outcome": "reject",
+          "scenarioId": "conditional",
+          "title": "A conditional swaps the loaded notes for the error"
         }
       ],
       "optionsSchemaSource": null

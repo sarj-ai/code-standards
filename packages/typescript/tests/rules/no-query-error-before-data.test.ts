@@ -38,6 +38,15 @@ ruleTester().run("no-query-error-before-data", rule, {
     { name: "a mutation beside a query in one parameter", filename, code: `import type { UseMutationResult, UseQueryResult } from "@tanstack/react-query";\nexport function Saved({ notes, save }: { notes: UseQueryResult<string>; save: UseMutationResult<string> }) { if (save.isError) return <p>Failed</p>; return <p>{notes.data}{save.data}</p>; }` },
     { name: "combined suspense queries", filename, code: inNotes("const { data, isError } = useSuspenseQueries(options); if (isError) return <p>Failed</p>; return <p>{data.length}</p>;") },
     { name: "combined queries", filename, code: inNotes("const { data, isError } = useQueries(options); if (isError) return <p>Failed</p>; return <p>{data.length}</p>;") },
+    { name: "a branch on isLoadingError", filename, code: inNotes("const notes = useQuery(options); return notes.isPending ? <p>Loading</p> : notes.isLoadingError ? <p>Failed</p> : <ul>{notes.data.length}</ul>;") },
+    { name: "data branched on before the error", filename, code: inNotes("const notes = useQuery(options); return notes.data ? <ul>{notes.data.length}</ul> : notes.isError ? <p>Failed</p> : <p>Loading</p>;") },
+    { name: "a note beside the content", filename, code: inNotes("const notes = useQuery(options); return <div>{notes.isError ? <p>Could not refresh</p> : null}<ul>{notes.data?.length}</ul></div>;") },
+    { name: "a branch that picks a value", filename, code: inNotes("const user = useQuery(options); const role = user.isError ? undefined : user.data; return <p>{role}</p>;") },
+    { name: "a branch after one on fetching", filename, code: inNotes("const notes = useQuery(options); return notes.isPending || notes.isFetching ? <p>Loading</p> : shown ? <p>Hidden</p> : notes.isError ? <p>Failed</p> : <ul>{notes.data.length}</ul>;") },
+    { name: "a branch below an exit on fetching", filename, code: inNotes("const { data, isError, isFetching } = useQuery(options); if (isFetching) return <p>Checking</p>; return isError ? <p>Failed</p> : <p>{data?.length}</p>;") },
+    { name: "a branch whose other side needs no data", filename, code: inNotes("const notes = useQuery(options); return <div><p>{notes.data?.length}</p>{notes.isError ? <p>Failed</p> : <p>{shown}</p>}</div>;") },
+    { name: "a branch beside a handler that reads data", filename, code: inNotes("const notes = useQuery(options); const copy = () => { shown(notes.data); }; return notes.isError ? <p>Failed</p> : <button onClick={copy}>Copy</button>;") },
+    { name: "a mutation branch", filename, code: inNotes("const save = useMutation(options); return save.isError ? <p>Failed</p> : <p>{save.data?.id}</p>;") },
     { name: "a test file", filename: "src/components/call-notes.test.tsx", code: inNotes(`const notes = useQuery(options); if (notes.isError) return <p>Failed</p>; ${LOADED}`) },
   ],
   invalid: [
@@ -53,6 +62,11 @@ ruleTester().run("no-query-error-before-data", rule, {
     { name: "a fetching test that needs more", filename, code: inNotes(`const notes = useQuery(options); if (notes.isFetching && shown) return <p>Checking</p>; if (notes.isError) return <p>Failed</p>; ${LOADED}`), errors },
     { name: "an error thrown to a boundary", filename, code: inNotes(`const notes = useQuery(options); if (notes.isError) throw notes.error; ${LOADED}`), errors },
     { name: "data read in a later callback", filename, code: inNotes("const notes = useQuery(options); if (notes.isError) return <p>Failed</p>; return <button onClick={() => shown(notes.data)}>Copy</button>;"), errors },
+    { name: "a branch on isError before data", filename, code: inNotes("const notes = useQuery(options); return notes.isPending ? <p>Loading</p> : notes.isError ? <p>Failed</p> : <ul>{notes.data.length}</ul>;"), errors: [{ messageId: "noQueryErrorBeforeData", line: 3, column: 78 }] },
+    { name: "a branch inside an element", filename, code: inNotes("const { data, isError } = useQuery(options); return <section>{isError ? (<p>Failed</p>) : data === undefined ? <p>Loading</p> : <ul>{data.length}</ul>}</section>;"), errors },
+    { name: "a branch before a constant made from data", filename, code: inNotes("const notes = useQuery(options); const list = notes.data ?? []; const newest = list.find(shown); return notes.isError ? <p>Failed</p> : <ul>{newest?.id}</ul>;"), errors },
+    { name: "a branch after one on another result's fetching", filename, code: inNotes("const notes = useQuery(options); const calls = useQuery(shown); return calls.isFetching ? <p>Loading</p> : notes.isError ? <p>Failed</p> : <ul>{notes.data?.length}</ul>;"), errors },
+    { name: "a branch inside the fetching side", filename, code: inNotes("const notes = useQuery(options); return notes.isFetching ? (notes.isError ? <p>Failed</p> : <ul>{notes.data?.length}</ul>) : null;"), errors },
   ],
 });
 
