@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from collections import Counter
 from collections.abc import Mapping
 from dataclasses import dataclass
 import re
@@ -26,7 +27,7 @@ from sarj_python_lint.rules._suppression_comments import comment_lines
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Iterator, Sequence
     from pathlib import Path
 
     from sarj_python_lint._file_context import PythonFileContext
@@ -54,6 +55,20 @@ _LIVEKIT_TOOL_DECORATORS = frozenset(
         "livekit.agents.llm.function_tool",
     }
 )
+_LIVEKIT_METHOD = '''\
+from livekit.agents.llm import function_tool
+
+from app.schemas import SCHEMA
+
+
+class Transfer:
+    def tools(self):
+        return [function_tool(self.decline{argument})]
+
+    async def decline(self, reason: str) -> None:
+        """The person declines to take the call."""
+        self.outcome = reason
+'''
 _OPENAI_TOOL_DECORATORS = frozenset({"agents.function_tool"})
 _PYDANTIC_DOC_DECORATORS = frozenset({"pydantic.computed_field"})
 _FASTAPI_CONSTRUCTORS = frozenset({"fastapi.APIRouter", "fastapi.FastAPI"})
@@ -92,6 +107,9 @@ _SUPPRESSION_RE = re.compile(
 )
 
 
+type _Method = ast.FunctionDef | ast.AsyncFunctionDef
+
+
 class _ModuleEnvironment(NamedTuple):
     imports: Mapping[str, str]
     shadowed: frozenset[str]
@@ -126,6 +144,10 @@ class NoUnnecessaryDocstring(ProjectRule):
                 "__doc__/help/getdoc consumers, canonical metadata-copy decorators, and local sarj-noqa suppressions are excluded."
             ),
             "Ordinary class prose is checked even when it is the entire body or dataclass retains it as incidental metadata. Replace an otherwise empty class body with pass; explicit documentation consumers and schema descriptions remain protected.",
+            (
+                "LiveKit builds a tool's text for the model from the docstring, also for `function_tool(self.method)`. "
+                "A method declared once in the same class is followed there; nested functions and inherited methods are not."
+            ),
             (
                 "The rule is intentionally default-deny: public API documentation without mechanically visible "
                 "consumption needs an auditable SARJ420 suppression."
@@ -220,6 +242,24 @@ class NoUnnecessaryDocstring(ProjectRule):
                 },
                 focus_path="app/tools.py",
                 expected_count=0,
+                public=True,
+            ),
+            "livekit-tool-built-from-method": RuleExample(
+                scenario="livekit-method",
+                title="LiveKit reads the docstring of a method that becomes a tool",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={"app/transfer.py": _LIVEKIT_METHOD.format(argument="")},
+                focus_path="app/transfer.py",
+                expected_count=0,
+                public=True,
+            ),
+            "livekit-tool-with-raw-schema": RuleExample(
+                scenario="livekit-method",
+                title="A raw schema replaces the docstring, so nothing reads it",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/transfer.py": _LIVEKIT_METHOD.format(argument=", raw_schema=SCHEMA")},
+                focus_path="app/transfer.py",
+                expected_count=1,
                 public=True,
             ),
             "wraps-without-doc-copy": RuleExample(
@@ -498,7 +538,57 @@ def _explicit_docstring_consumers(
     copied_owner_ids.update(
         id(owner) for owner in _metadata_wrapped_owners(tree, metadata_owners, node_index=node_index)
     )
+    copied_owner_ids.update(id(method) for method in _methods_built_into_tools(tree, imports, node_index=node_index))
     return _ExplicitDocstringConsumers(names=frozenset(consumed), copied_owner_ids=frozenset(copied_owner_ids))
+
+
+def _methods_built_into_tools(
+    tree: ast.Module, imports: Mapping[str, str], *, node_index: NodeIndex | None
+) -> Iterator[_Method]:
+    for owner in walk_ast(tree, index=node_index):
+        if isinstance(owner, ast.ClassDef):
+            declared = _methods_declared_once(owner)
+            read = {name for method in declared.values() for name in _methods_read_by_livekit(method, imports)}
+            yield from (method for name, method in declared.items() if name in read)
+
+
+def _methods_declared_once(owner: ast.ClassDef) -> dict[str, _Method]:
+    occurrences = Counter(name for statement in owner.body for name in scope_bound_names([statement]))
+    return {
+        node.name: node
+        for node in owner.body
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and occurrences[node.name] == 1
+    }
+
+
+def _methods_read_by_livekit(method: _Method, imports: Mapping[str, str]) -> Iterator[str]:
+    receiver = next((argument.arg for argument in (*method.args.posonlyargs, *method.args.args)), None)
+    if receiver is None or any(_dotted_name(decorator) == "staticmethod" for decorator in method.decorator_list):
+        return
+    for call in _calls_in_own_scope(method):
+        if _resolve_imported_name(call.func, imports) not in _LIVEKIT_TOOL_DECORATORS or not _livekit_uses_docstring(
+            call
+        ):
+            continue
+        match call.args:
+            case [ast.Attribute(value=ast.Name(id=name), attr=attribute), *_] if name == receiver:
+                yield attribute
+            case _:
+                pass
+
+
+def _calls_in_own_scope(method: _Method) -> Iterator[ast.Call]:
+    pending: list[ast.AST] = list(method.body)
+    while pending:
+        node = pending.pop()
+        match node:
+            case ast.FunctionDef() | ast.AsyncFunctionDef() | ast.ClassDef() | ast.Lambda():
+                continue
+            case ast.Call():
+                yield node
+            case _:
+                pass
+        pending.extend(child_nodes(node))
 
 
 def _metadata_wrapped_owners(
