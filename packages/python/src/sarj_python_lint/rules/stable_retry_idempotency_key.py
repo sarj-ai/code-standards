@@ -456,7 +456,7 @@ class _PolicyResolver:
         context: PythonFileContext,
         *,
         local_policies: frozenset[str] | None = None,
-        depth: int = 0,
+        depth: int,
     ) -> bool:
         if depth >= _MAX_DEPTH:
             return False

@@ -33358,8 +33358,23 @@
       "optionsSchemaSource": null
     },
     "python:no-unused-private-default": {
-      "sourceSha256": "1b35a507537e4f7841e59a7fcf73765cb9508e9a8c481fd871296b65850231dc",
+      "sourceSha256": "dbe81cfd6d9dedfd2af2a7c45b83f0912c735d7b2d6d942ceb3e74f148f7b4d6",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/reminders.py",
+              "source": "class Reminders:\n    def first(self, name: str, language: str) -> str:\n        return self._reminder(name, language)\n\n    def _reminder(self, name: str, language: str = \"en\") -> str:\n        return f\"{name} ({language})\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reminders.py",
+          "id": "every-call-of-the-method-passes-it",
+          "outcome": "reject",
+          "scenarioId": "method",
+          "title": "Every call of the method passes the language"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -33379,6 +33394,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Both calls pass the language"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/reminders.py",
+              "source": "class Reminders:\n    def first(self, name: str, language: str) -> str:\n        return self._reminder(name, language)\n\n    def _reminder(self, name: str, language: str) -> str:\n        return f\"{name} ({language})\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/reminders.py",
+          "id": "method-without-a-default",
+          "outcome": "accept",
+          "scenarioId": "method",
+          "title": "The method requires the language"
         },
         {
           "expectedCount": 1,
