@@ -12574,7 +12574,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-redundant-mock-clear-hook": {
-      "sourceSha256": "58d0dbf4615ed1e81a43b98c6f1bc925756873d508a66ca4d4f0002951d20a50",
+      "sourceSha256": "826e4a0c57233736b13166d7278c85e6e28e244ff83bb4f88a0a682e0dfb4c94",
       "examples": [
         {
           "expectedCount": 0,

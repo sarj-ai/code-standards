@@ -13,7 +13,7 @@ const ANSWER_BY_DIRECTORY = new Map<string, boolean>();
 const FILES = new Map<string, SettingsFile>();
 const CONFIG_FILE = /^(?:vite|vitest)(?!.*\.(?:test|spec)\.)(?:\.[\w-]+)*\.[cm]?[jt]s$/u;
 const MANIFEST = "package.json";
-const COMMENT_LINE = /^[ \t]*(?:\/\/|\/?\*(?!.*\*\/[ \t]*\S)).*$/gmu;
+const COMMENT_LINE = /^(?!.*\*\/[ \t]*\S)[ \t]*(?:\/\/|\/?\*).*$/gmu;
 const ALIASES = /\balias["']?\s*:\s*(?:\{[^}]*\}|\[[^\]]*\])/gu;
 /** Every value but a plain `true` counts, also a shorthand or a computed one. */
 const CHANGES_CLEAR_MOCKS = /\bclearMocks\b(?!["']?\s*[:=]\s*true[ \t]*(?:[,;}\r\n/]|$))/u;
