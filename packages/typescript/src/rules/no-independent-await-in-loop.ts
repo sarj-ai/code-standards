@@ -208,15 +208,16 @@ function isWorkOfItem(node: Awaiting, { heads }: Walk, source: SourceCode): bool
 }
 
 /** Whether the turn starts what it waits for. A promise that comes with the item already runs. */
-function startsWork(value: Node, loop: Loop, source: SourceCode, seen: ReadonlySet<TsVariable> = new Set()): boolean {
+function startsWork(value: Node, loop: Loop, source: SourceCode, seen = new Set<TsVariable>()): boolean {
   const node = unwrapExpression(value);
   if (node.type === "MemberExpression") return startsWork(node.object, loop, source, seen);
   if (node.type !== "Identifier") return node.type !== "ThisExpression";
   const variable = variableOf(node, source);
   if (variable === null || seen.has(variable)) return false;
+  seen.add(variable);
   return variable.references.some(({ identifier, writeExpr }) => writeExpr != null &&
     identifier.range[0] >= loop.body.range[0] && identifier.range[1] <= loop.body.range[1] &&
-    startsWork(writeExpr, loop, source, new Set([...seen, variable])));
+    startsWork(writeExpr, loop, source, seen));
 }
 
 /** `await step()` and `await step.run()`: the items are the steps of a sequence. */
@@ -240,21 +241,22 @@ function usesTransaction(operand: Node, loop: Loop, source: SourceCode): boolean
     receiver !== null && usesTransaction(receiver, loop, source);
 }
 
-function isTransaction(node: Node, loop: Loop, source: SourceCode): boolean {
+function isTransaction(node: Node, loop: Loop, source: SourceCode, seen = new Set<TsVariable>()): boolean {
   const value = unwrapExpression(node);
   if (value.type === "MemberExpression") {
     const { object, property } = value;
     if (property.type !== "Identifier" && property.type !== "PrivateIdentifier") return false;
-    return TRANSACTION_NAME.test(property.name) || isTransaction(object, loop, source) ||
+    return TRANSACTION_NAME.test(property.name) || isTransaction(object, loop, source, seen) ||
       object.type === "ThisExpression" && TRANSACTION_TYPE.test(fieldTypeOf(property, source));
   }
   const variable = variableOf(value, source);
   const definition = variable?.defs[0];
-  if (variable === null || definition === undefined || definition.name.range[0] >= loop.range[0] && definition.name.range[1] <= loop.range[1]) return false;
+  if (variable === null || definition === undefined || seen.has(variable) || definition.name.range[0] >= loop.range[0] && definition.name.range[1] <= loop.range[1]) return false;
+  seen.add(variable);
   if (TRANSACTION_NAME.test(variable.name) || TRANSACTION_TYPE.test(typeOfVariable(definition.name, source)) ||
     variable.references.some(({ identifier }) => identifier.range[0] < loop.range[0] && beginsTransaction(identifier)) ||
     definition.node.type === "VariableDeclarator" && definition.node.init?.type === "NewExpression" &&
-      definition.node.init.arguments.some((argument) => isTransaction(argument, loop, source))) return true;
+      definition.node.init.arguments.some((argument) => isTransaction(argument, loop, source, seen))) return true;
   const callback = definition.type === "Parameter" ? parentOf(definition.node) : null;
   return callback?.type === "CallExpression" && opensTransaction(callback);
 }

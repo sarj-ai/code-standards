@@ -69,6 +69,7 @@ function lint(config: string, fix: boolean): Finding[] {
   return output.diagnostics.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 }
 try {
+  // eslint-disable-next-line @sarj/no-independent-await-in-loop -- Every run lints and fixes the same fixture file, so two runs at once would overwrite each other.
   for (const [label, ids, options] of [
     ["managed94", managed, {}],
     ["extras-defaults", extras, {}],
@@ -84,7 +85,6 @@ try {
     const results = [];
     for (const kind of ["original", "bundled"]) {
       const config = join(root, `${kind}.json`);
-      // eslint-disable-next-line @sarj/no-independent-await-in-loop -- Every run lints and fixes the same fixture file, so two runs at once would overwrite each other.
       await writeFile(
         config,
         JSON.stringify({
