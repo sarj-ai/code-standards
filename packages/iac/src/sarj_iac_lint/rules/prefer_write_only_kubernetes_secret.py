@@ -11,7 +11,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
-from sarj_iac_lint.terraform import is_terraform, terraform_blocks
+from sarj_iac_lint.terraform import terraform_blocks
 
 
 if TYPE_CHECKING:
@@ -42,13 +42,15 @@ class PreferWriteOnlyKubernetesSecret(Rule):
             "values live in a secret manager, External Secrets can also create the Secret. The provider leaves the old data "
             "in state after the switch, so write new values with it. Terraform writes data_wo only when the revision "
             "changes, and pods read a changed environment variable only after a restart, so derive the revision and the "
-            "pod annotation from the secret's version."
+            "pod annotation from the secret's version. If a Secret uses both data_wo and binary_data_wo, change both revisions "
+            "together: the provider replaces all values and writes only the argument whose revision changed."
         ),
         category=RuleCategory.SECURITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Reports data and binary_data of kubernetes_secret and kubernetes_secret_v1 resources in .tf and .tf.json files, whatever the values are. null and an empty object are accepted.",
             "Not reported: a Secret written as kubernetes_manifest, kubernetes_secret_v1_data, Secrets in Helm values, and data sources that read a Secret.",
+            "Functions are not evaluated, so tomap({}) is reported. A Secret that holds only public values, such as a CA certificate, is reported too: a config map fits it better.",
             "A value that another resource already keeps in state, such as a Redis AUTH string, stays there after the switch.",
         ),
         examples={
@@ -84,8 +86,6 @@ class PreferWriteOnlyKubernetesSecret(Rule):
 
     @override
     def check(self, path: Path, source: str) -> list[Diagnostic]:
-        if not is_terraform(path):
-            return []
         try:
             top = terraform_blocks(path, source)
         except ValueError:

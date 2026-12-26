@@ -77,6 +77,7 @@ def test_accepts_secrets_without_stored_values(kubernetes_secret_rule: Rule, sub
         _secret("data = { TOKEN = var.token }", "kubernetes_config_map_v1"),
         _secret("data = { TOKEN = var.token }").replace("resource", "data"),
         _secret("data = { TOKEN = var.token"),
+        'resource "kubernetes_secret_v1" { data = { TOKEN = var.token } }',
         f"locals {{\n  example = <<EOT\n{_secret('data = { TOKEN = var.token }')}EOT\n}}\n",
     ]:
         with subtests.test(source=source):
