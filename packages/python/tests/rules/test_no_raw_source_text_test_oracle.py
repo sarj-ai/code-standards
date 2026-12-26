@@ -1061,18 +1061,22 @@ def test_flags_module_path_constant(module: str) -> None:
     assert len(check(source)) == 1
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        "SCRIPT = Path('deploy.sh')\nSCRIPT = runtime_path()\ndef test_deploy():\n    assert 'x' in SCRIPT.read_text()\n",
-        "SCRIPT = Path('deploy.sh')\ndef test_deploy(SCRIPT):\n    assert 'x' in SCRIPT.read_text()\n",
-        "SCRIPT = Path('deploy.sh')\ndef move():\n    global SCRIPT\n    SCRIPT = runtime_path()\ndef test_deploy():\n    assert 'x' in SCRIPT.read_text()\n",
-        "SCRIPT = Path('fixtures/deploy.sh')\ndef test_deploy():\n    assert 'x' in SCRIPT.read_text()\n",
-        "MANIFEST = 'pyproject.toml'\ndef test_retire(checkout):\n    assert (checkout / MANIFEST).read_text() == 'x'\n",
-    ],
+_UNCERTAIN_MODULE_PATHS = (
+    "SCRIPT = Path('deploy.sh')\nSCRIPT = runtime_path()\ndef test_deploy():\n    assert 'x' in SCRIPT.read_text()\n",
+    "SCRIPT = Path('deploy.sh')\ndef test_deploy(SCRIPT):\n    assert 'x' in SCRIPT.read_text()\n",
+    "SCRIPT = Path('deploy.sh')\ndef move():\n    global SCRIPT\n    SCRIPT = runtime_path()\ndef test_deploy():\n    assert 'x' in SCRIPT.read_text()\n",
+    "SCRIPT = Path('fixtures/deploy.sh')\ndef test_deploy():\n    assert 'x' in SCRIPT.read_text()\n",
+    "import yaml\nSCRIPT = Path(yaml.__file__)\ndef test_deploy():\n    assert 'x' in SCRIPT.read_text()\n",
+    "NAME = 'a' + '.sh'\ndef test_deploy(checkout):\n    assert 'x' in (checkout / NAME).read_text()\n",
+    "NAME = f'{VERSION}.sh'\ndef test_deploy(checkout):\n    assert 'x' in (checkout / NAME).read_text()\n",
+    "MANIFEST = 'pyproject.toml'\ndef test_retire(checkout):\n    assert (checkout / MANIFEST).read_text() == 'x'\n",
 )
-def test_allows_uncertain_module_path_constant(source: str) -> None:
-    assert check(source) == []
+
+
+def test_allows_uncertain_module_path_constant(subtests: pytest.Subtests) -> None:
+    for source in _UNCERTAIN_MODULE_PATHS:
+        with subtests.test(source=source):
+            assert check(source) == []
 
 
 @pytest.mark.parametrize(
@@ -1091,6 +1095,23 @@ def test_allows_uncertain_module_path_constant(source: str) -> None:
             "@pytest.fixture\ndef cache(tmp_path):\n    if LOCAL:\n        return REPOSITORY\n    return tmp_path\n",
             1,
         ),
+        ("@pytest.fixture\ndef cache(tmp_path):\n    root: Path = tmp_path / 'repo'\n    return root\n", 0),
+        *(
+            (f"@pytest.fixture\ndef cache(tmp_path):\n    root = tmp_path\n    {rebinding}\n    return root\n", 1)
+            for rebinding in (
+                "root: Path = Path('repo')",
+                "root, count = Path('repo'), 1",
+                "for root in [Path('repo')]: pass",
+                "if LOCAL: root = Path('repo')",
+            )
+        ),
+        ("@pytest.fixture\ndef cache(tmp_path):\n    print(tmp_path := Path('repo'))\n    return tmp_path\n", 1),
+        ("@pytest.fixture\ndef cache(tmp_path):\n    return tmp_path if CI else Path('repo')\n", 1),
+        (
+            "@pytest.fixture\ndef cache(tmp_path):\n    return tmp_path\n@pytest.fixture\ndef cache():\n    return Path('repo')\n",
+            1,
+        ),
+        ("@pytest.fixture\ndef cache(tmp_path):\n    return tmp_path\n@mark.parametrize('cache', [Path('repo')])\n", 1),
         ("@pytest.fixture(name='other')\ndef cache(tmp_path):\n    return tmp_path\n", 1),
         ("def cache(tmp_path):\n    return tmp_path\n", 1),
     ],

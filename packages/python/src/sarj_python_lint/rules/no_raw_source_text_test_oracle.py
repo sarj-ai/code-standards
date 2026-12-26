@@ -158,8 +158,8 @@ class NoRawSourceTextTestOracle(ProjectRule):
             "The rule recognizes source-like suffixes, shell templates ending in .sh.tftpl, and the exact Dockerfile basename; it follows local aliases, context-managed reads, and common normalization.",
             "Direct generator/list-comprehension reads unpacked from stable module-level path tuples are followed; mutable collections, rebinding, filtered comprehensions, and other interprocedural flows remain unreported; a one-hop helper that flattens ast.walk(ast.parse(...)) string constants of a source-like project path or of first-party inspect source is followed, and third-party library source is not.",
             "Literal shebang startswith checks are representation contracts and remain unreported; other text compatibility sentinels require an exact suppression.",
-            "Files produced beneath recognized temporary-directory fixtures, or beneath an unnamed same-module fixture whose every returned or yielded value derives from one, are generated artifacts, not repository source, and remain unreported.",
-            "A module-level path constant bound exactly once is followed; a bare string constant is not, because the directory it is joined to may be temporary.",
+            "Files produced beneath recognized temporary-directory fixtures, or beneath an unnamed, never overridden same-module fixture whose every returned or yielded value mentions one, are generated artifacts, not repository source, and remain unreported.",
+            "A module-level path constant bound exactly once is followed; a string constant is not, because the directory it is joined to may be temporary, and neither is a path read from a module's __file__.",
             "Paths beneath fixture, golden, and snapshot directories are treated as deliberate representation contracts and remain unreported.",
             "When raw representation is genuinely the contract (for example a golden or compatibility sentinel), use an exact line suppression with the reason.",
             "Lambda bodies and unconsumed generators are separate scopes. Proven builtin all/any consumption follows generator and comprehension bindings; pattern captures clear prior source provenance. Empty literal iterations and literal false filters are not treated as source oracles.",
@@ -981,7 +981,7 @@ def module_source_paths(
             case (
                 ast.Assign(targets=[ast.Name(id=name)], value=value)
                 | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
-            ) if not isinstance(value, ast.Constant) and _source_path_expression(value, paths, sources, api):
+            ) if _is_path_valued(value) and _source_path_expression(value, paths, sources, api):
                 paths.add(name)
             case _:
                 pass
@@ -995,14 +995,34 @@ def ephemeral_fixture_names(tree: ast.Module, imports: ImportIndex) -> frozenset
         if isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef)
         and any(_is_unnamed_fixture(decorator, imports) for decorator in statement.decorator_list)
     ]
+    stable = _stable_module_names(tree, {fixture.name for fixture in fixtures}) - _overridden_fixture_names(tree)
     ephemeral = _TEMP_PATH_NAMES
     while found := {
         fixture.name
         for fixture in fixtures
-        if fixture.name not in ephemeral and _provides_ephemeral_path(fixture, ephemeral)
+        if fixture.name in stable - ephemeral and _provides_ephemeral_path(fixture, ephemeral)
     }:
         ephemeral |= found
     return ephemeral
+
+
+def _overridden_fixture_names(tree: ast.Module) -> frozenset[str]:
+    names: set[str] = set()
+    for node in walk_ast(tree):
+        match node:
+            case ast.ClassDef(body=body):
+                names.update(_enclosing_scope_bindings(body))
+            case ast.Call(func=ast.Attribute(attr="parametrize"), args=[parameters, *_]):
+                names.update(_parametrized_names(parameters))
+            case _:
+                pass
+    return frozenset(names)
+
+
+def _parametrized_names(parameters: ast.expr) -> Iterator[str]:
+    for child in walk_ast(parameters):
+        if isinstance(child, ast.Constant) and isinstance(child.value, str):
+            yield from (name.strip() for name in child.value.split(","))
 
 
 def _is_unnamed_fixture(decorator: ast.expr, imports: ImportIndex) -> bool:
@@ -1016,23 +1036,46 @@ def _is_unnamed_fixture(decorator: ast.expr, imports: ImportIndex) -> bool:
 def _provides_ephemeral_path(
     fixture: ast.FunctionDef | ast.AsyncFunctionDef, ephemeral_fixtures: AbstractSet[str]
 ) -> bool:
+    bindings = Counter(_enclosing_scope_bindings(fixture.body))
     arguments = [*fixture.args.posonlyargs, *fixture.args.args, *fixture.args.kwonlyargs]
-    names = {argument.arg for argument in arguments if argument.arg in ephemeral_fixtures}
-    if not names:
+    requested = {argument.arg for argument in arguments} & ephemeral_fixtures - bindings.keys()
+    if not requested:
         return False
-    provided: list[ast.expr | None] = []
+    names = _with_ephemeral_locals(fixture, requested, bindings)
+    provided = [node.value for node in _own_scope_nodes(fixture) if isinstance(node, ast.Return | ast.Yield)]
+    return bool(provided) and all(value is not None and _always_ephemeral(value, names) for value in provided)
+
+
+def _with_ephemeral_locals(
+    fixture: ast.FunctionDef | ast.AsyncFunctionDef, requested: AbstractSet[str], bindings: Mapping[str, int]
+) -> set[str]:
+    assigned: dict[str, list[ast.expr]] = {}
     for node in _own_scope_nodes(fixture):
         match node:
-            case ast.Assign(targets=[ast.Name(id=name)], value=value):
-                if _ephemeral_path_expression(value, names):
-                    names.add(name)
-                else:
-                    names.discard(name)
-            case ast.Return(value=value) | ast.Yield(value=value):
-                provided.append(value)
+            case (
+                ast.Assign(targets=[ast.Name(id=name)], value=value)
+                | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
+            ):
+                assigned.setdefault(name, []).append(value)
             case _:
                 pass
-    return bool(provided) and all(value is not None and _ephemeral_path_expression(value, names) for value in provided)
+    candidates = {name: values for name, values in assigned.items() if bindings[name] == len(values)}
+    names = set(requested)
+    while found := {
+        name
+        for name, values in candidates.items()
+        if name not in names and all(_always_ephemeral(value, names) for value in values)
+    }:
+        names |= found
+    return names
+
+
+def _always_ephemeral(node: ast.expr, names: AbstractSet[str]) -> bool:
+    match node:
+        case ast.IfExp(body=body, orelse=orelse):
+            return _always_ephemeral(body, names) and _always_ephemeral(orelse, names)
+        case _:
+            return _ephemeral_path_expression(node, names)
 
 
 def _own_scope_nodes(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.AST]:
@@ -1043,6 +1086,14 @@ def _own_scope_nodes(function: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterat
             continue
         yield current
         pending.extend(reversed(list(child_nodes(current))))
+
+
+def _is_path_valued(node: ast.expr) -> bool:
+    match node:
+        case ast.Constant() | ast.JoinedStr() | ast.BinOp(op=ast.Add()):
+            return False
+        case _:
+            return not any(isinstance(child, ast.Attribute) and child.attr == "__file__" for child in walk_ast(node))
 
 
 def _stable_module_names(tree: ast.Module, names: AbstractSet[str]) -> frozenset[str]:

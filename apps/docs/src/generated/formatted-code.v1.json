@@ -21967,7 +21967,7 @@
       "optionsSchemaSource": null
     },
     "python:iac-source-coupled-test": {
-      "sourceSha256": "047edd5c9befaa7fc53b2c2430c64ba39c564d8315757f959b0b38a6f8e5d451",
+      "sourceSha256": "23bf3af4d93d93745cd6664ec3e9aefce1ca1c189324991c106559566756846e",
       "examples": [
         {
           "expectedCount": 0,
@@ -30449,7 +30449,7 @@
       "optionsSchemaSource": null
     },
     "python:no-raw-source-text-test-oracle": {
-      "sourceSha256": "770391f73dc2551df2c44063ffa3011f9950dd2412d7b7049c5d3bd891cd6d60",
+      "sourceSha256": "18941500841db77ea84d373fccd967077fe1181350c896e8c4a29863403ff604",
       "examples": [
         {
           "expectedCount": 0,

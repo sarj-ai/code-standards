@@ -47,7 +47,7 @@ class IacSourceCoupledTest(Rule):
         category=RuleCategory.TESTING,
         limitations=(
             "The rule follows local aliases, path collections, context-managed reads, common normalization, and direct comprehension reads unpacked from stable module-level path tuples; interprocedural flows remain unreported.",
-            "Files produced beneath recognized temporary-directory fixtures are generated outputs and remain unreported.",
+            "Files produced beneath recognized temporary-directory fixtures, or beneath an unnamed, never overridden same-module fixture that only returns such paths, are generated outputs and remain unreported.",
             "The Python detector currently owns Terraform and HCL suffixes; YAML remains with the general source-coupled rule.",
             "Fixture, golden, and snapshot paths are treated as deliberate representation contracts; other packaging, formatter, and compatibility contracts require an exact suppression.",
             "Lambda bodies and unconsumed generators are not inferred. Comprehension targets and match captures cannot inherit stale outer source provenance; proven builtin all/any line-content checks remain in scope.",
