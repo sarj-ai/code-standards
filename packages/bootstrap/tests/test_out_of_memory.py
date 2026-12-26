@@ -242,3 +242,52 @@ def test_an_unreadable_counter_gives_no_number(tmp_path: Path, monkeypatch: pyte
     )
 
     assert out_of_memory_kills() is None
+
+
+_LEAVES_A_PROCESS: Final = "sleep 60 >/dev/null 2>&1 & echo $! > left\n"
+
+
+def _is_running(process_id: Path) -> bool:
+    try:
+        os.kill(int(process_id.read_text(encoding="utf-8")), 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux hands orphans to the launcher")
+def test_the_second_run_starts_without_what_the_killed_run_left(launcher: _Launcher) -> None:
+    second = 'if [ "$run" -gt 1 ]; then kill -0 "$(cat left)" 2>/dev/null && exit 1; exit 0; fi\n'
+
+    finished = launcher.finish(f"{second}{_LEAVES_A_PROCESS}{_KILLED_FOR_MEMORY}")
+
+    assert (finished.status, finished.runs) == (0, 2)
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux hands orphans to the launcher")
+@pytest.mark.parametrize(
+    "end", [_KILLED_BY_SOMEBODY, "kill -TERM $$\n", "exit 137\n"], ids=["killed", "terminated", "killed below uvx"]
+)
+def test_nothing_outlives_a_killed_check(launcher: _Launcher, end: str) -> None:
+    finished = launcher.finish(
+        f"(sleep 60 & echo $! > nested; wait) >/dev/null 2>&1 &\n{_LEAVES_A_PROCESS}sleep 0.3\n{end}"
+    )
+
+    assert (finished.status > 128, finished.runs) == (True, 1)
+    assert not [name for name in ("left", "nested") if _is_running(launcher.root / name)]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="only Linux hands orphans to the launcher")
+def test_a_leftover_that_is_tidying_up_may_finish(launcher: _Launcher) -> None:
+    launcher.finish(f"(sleep 0.5; touch tidied) >/dev/null 2>&1 &\n{_KILLED_BY_SOMEBODY}")
+
+    assert (launcher.root / "tidied").exists()
+
+
+@pytest.mark.parametrize("answer", [0, 1])
+def test_a_finished_check_keeps_its_background_processes(launcher: _Launcher, answer: int) -> None:
+    finished = launcher.finish(f"{_LEAVES_A_PROCESS}exit {answer}\n")
+
+    left = int((launcher.root / "left").read_text(encoding="utf-8"))
+    os.kill(left, signal.SIGKILL)
+    assert (finished.status, finished.runs) == (answer, 1)
