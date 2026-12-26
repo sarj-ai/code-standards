@@ -7,6 +7,9 @@ import { afterAll, expect, it } from "vitest";
 import rule from "../../src/rules/require-explicit-contract-implementation.js";
 import { FIXTURES, ruleTester, typed } from "./_tester.js";
 
+const EXAMPLE_ROOT = mkdtempSync(join(tmpdir(), "require-explicit-contract-implementation-"));
+afterAll(() => rmSync(EXAMPLE_ROOT, { recursive: true, force: true }));
+
 it("a structural fake actually fails the nominal runtime guard", () => {
   abstract class Publisher {
     abstract publish(): void;
@@ -210,8 +213,6 @@ interface Example {
   readonly expectedCount: number;
   readonly fixed?: string;
 }
-const EXAMPLE_ROOT = mkdtempSync(join(tmpdir(), "require-explicit-contract-implementation-"));
-afterAll(() => rmSync(EXAMPLE_ROOT, { recursive: true, force: true }));
 function exampleCase(example: Example) {
   const root = join(EXAMPLE_ROOT, example.id);
   for (const file of example.files) {

@@ -115,11 +115,11 @@ describe("every rule module is a claim", () => {
 
   it.each(MODULE_NAMES)("%s hand-writes no repo link", (name) => {
     const exampleUrl = `${REPO_BLOB}/packages/typescript/tests/rules/${name}.test.ts`;
-    for (const [text] of moduleSource(name).matchAll(/https?:\/\/[^\s]+/gu)) {
-      const url = new URL(text);
-      if (url.hostname === "github.com" && url.pathname.startsWith("/sarj-ai/code-standards/")) {
-        expect(url.href).toBe(exampleUrl);
-      }
+    const repoUrls = [...moduleSource(name).matchAll(/https?:\/\/[^\s]+/gu)]
+      .map(([text]) => new URL(text))
+      .filter((url) => url.hostname === "github.com" && url.pathname.startsWith("/sarj-ai/code-standards/"));
+    for (const url of repoUrls) {
+      expect(url.href).toBe(exampleUrl);
     }
   });
 

@@ -277,8 +277,7 @@
       "level": "error"
     },
     "vitest/no-conditional-expect": {
-      "level": "warn",
-      "findings": "Platform 163, portal 3, ai 3, automations 5"
+      "level": "error"
     },
     "playwright/no-wait-for-timeout": {
       "level": "warn"
@@ -1860,10 +1859,10 @@
       "level": "error"
     },
     "vitest/prefer-called-exactly-once-with": {
-      "level": "warn"
+      "level": "error"
     },
     "vitest/prefer-called-with": {
-      "level": "warn"
+      "level": "error"
     },
     "vitest/prefer-each": {
       "level": "error"
@@ -1875,10 +1874,10 @@
       "level": "error"
     },
     "vitest/prefer-hooks-in-order": {
-      "level": "warn"
+      "level": "error"
     },
     "vitest/prefer-hooks-on-top": {
-      "level": "warn"
+      "level": "error"
     },
     "vitest/prefer-importing-vitest-globals": {
       "level": "error"
