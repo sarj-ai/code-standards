@@ -28969,7 +28969,7 @@
       "optionsSchemaSource": null
     },
     "python:no-length-assert-before-unpacking": {
-      "sourceSha256": "67761c2becc8c69746ec15bb9e5a57df443cc87d0b22c950d529c29862cc3695",
+      "sourceSha256": "e528c48fec5d95f492a158312a292bfd6820ed2191eb2bea0d27a0d5534f296f",
       "examples": [
         {
           "expectedCount": 0,
@@ -39993,7 +39993,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-read-only-container-parameter": {
-      "sourceSha256": "e0c56e8cbb3cb50631670011fc57281b8b501594aba46264a58c623a6decfc54",
+      "sourceSha256": "ce4c39f4078918d6309aa8872b5edc1cb5d5ef5e250b730ce208974018547fb2",
       "examples": [
         {
           "expectedCount": 0,

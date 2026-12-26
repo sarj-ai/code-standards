@@ -16,6 +16,7 @@ from sarj_python_lint.rule_base import (
     TextEdit,
 )
 from sarj_python_lint.rules._ast_index import children, walk as walk_ast
+from sarj_python_lint.rules._awaited_failures import awaited_blocks, is_inside
 from sarj_python_lint.rules._comments import comment_line_numbers
 from sarj_python_lint.rules._one_line import on_one_line
 
@@ -115,7 +116,13 @@ class NoLengthAssertBeforeUnpacking(Rule):
                 "A type checker that narrows a union of tuples by the length assertion loses that narrowing. A "
                 "`pytest.raises(...)` that is kept in a variable and entered later is not recognised."
             ),
-            "The safe autofix is withheld when a comment is on or between the two statements.",
+            (
+                "The safe autofix is withheld when a comment is on or between the two statements, and where code outside "
+                "the module may wait for the `AssertionError`: in a function that is passed on (also through a lambda "
+                "or another such function) or has a decorator other than pytest's, and in "
+                "`for attempt in eventually(): with attempt:`. Keep the assertion there if the caller retries on "
+                "`AssertionError`."
+            ),
         ),
         examples={
             "single-element": RuleExample(
@@ -172,6 +179,7 @@ class NoLengthAssertBeforeUnpacking(Rule):
         if not found and not repeated:
             return []
         comments = comment_line_numbers(context.source)
+        awaited = awaited_blocks(context)
         diagnostics = [
             Diagnostic(
                 path=context.path,
@@ -185,6 +193,7 @@ class NoLengthAssertBeforeUnpacking(Rule):
                     if assignment.end_lineno is None
                     or assignment.end_col_offset is None
                     or not comments.isdisjoint(range(check.lineno, assignment.end_lineno + 1))
+                    or is_inside(check, awaited, context)
                     else _build_fix(check, assignment, replacement, context.source)
                 ),
             )

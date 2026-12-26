@@ -296,3 +296,99 @@ def test_constructor_that_a_model_or_a_dataclass_describes_is_left(tmp_path: Pat
             (tmp_path / case).mkdir()
             source = f"{_IMPORT}{head}{constructor}"
             assert _INIT_FIXED not in _fix(_checkout(tmp_path / case, store=source), source)
+
+
+_COLLECTION = "from collections.abc import Collection\n\n\n"
+_WANTED = f"{_COLLECTION}def wanted(ids: set[str] | None = None) -> int:\n    return len(ids) if ids else 0\n"
+_FIXED = "ids: Collection[str]"
+
+
+def _fix_deps(root: Path, source: str, **files: str) -> str:
+    for name, text in {"deps": source, **files}.items():
+        (root / f"{name}.py").write_text(text, encoding="utf-8")
+    subprocess.run(["git", "init", "-q", str(root)], check=True)
+    subprocess.run(["git", "-C", str(root), "add", "."], check=True)
+    fixed = fix_source(root / "deps.py", source, rule_ids=[_RULE])
+    assert fix_source(root / "deps.py", fixed, rule_ids=[_RULE]) == fixed
+    return fixed
+
+
+def test_keeps_the_set_of_a_function_that_another_file_passes_on(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    uses = {
+        "dependency": "from deps import wanted\n\nWANTED = Depends(wanted)\n",
+        "annotated": "from deps import wanted\n\ntype Wanted = Annotated[int, Depends(wanted)]\n",
+        "quoted": "from deps import wanted\n\ndef read(count: 'Annotated[int, Depends(wanted)]') -> int: ...\n",
+        "module": "import deps\n\nWANTED = Depends(deps.wanted)\n",
+        "renamed": "from deps import wanted as wanted_ids\n\nWANTED = Depends(wanted_ids)\n",
+        "by_name": "import deps\n\nWANTED = Depends(getattr(deps, 'wanted'))\n",
+        "route": "from deps import wanted\n\nrouter.get('/')(wanted)\n",
+        "wildcard": "from deps import *\n\nWANTED = Depends(wanted)\n",
+        "computed": "import deps\n\ndeps.wanted()\nWANTED = Depends(getattr(deps, NAME))\n",
+        "broken": "wanted(\n",
+    }
+    for case, text in uses.items():
+        with subtests.test(case):
+            root = tmp_path / case
+            root.mkdir()
+            assert _fix_deps(root, _WANTED, app=text) == _WANTED
+
+
+def test_uses_a_collection_when_the_function_is_only_called(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    uses = {
+        "nothing": "",
+        "called": "from deps import wanted\n\nprint(wanted({'a'}))\n",
+        "module": "import deps\n\nprint(deps.wanted({'a'}))\n",
+        "exported": "from deps import wanted\n\n__all__ = ['wanted']\n",
+        "sentence": "MESSAGE = 'The wanted ids are unknown.'\n",
+    }
+    for case, text in uses.items():
+        with subtests.test(case):
+            root = tmp_path / case
+            root.mkdir()
+            assert _FIXED in _fix_deps(root, _WANTED, app=text)
+
+
+def test_constructor_follows_the_uses_of_its_class(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    head = f"from typing import final\n{_COLLECTION}"
+    init = "    def __init__(self, ids: set[str] | None = None) -> None:\n        self.count = len(ids) if ids else 0\n"
+    called = "    def __call__(self, ids: set[str] | None = None) -> int:\n        return len(ids) if ids else 0\n"
+    method = "    def count(self, ids: set[str] | None = None) -> int:\n        return len(ids) if ids else 0\n"
+    cases = {
+        "private_injected": (f"{head}class _Wanted:\n{init}\n\nWANTED = Depends(_Wanted)\n", "", False),
+        "private_built": (f"{head}class _Wanted:\n{init}\n\nWANTED = _Wanted()\n", "", True),
+        "final_injected": (
+            f"{head}@final\nclass Wanted:\n{init}",
+            "from deps import Wanted\n\nWANTED = Depends(Wanted)\n",
+            False,
+        ),
+        "final_built": (f"{head}@final\nclass Wanted:\n{init}", "from deps import Wanted\n\nWANTED = Wanted()\n", True),
+        "instance": (f"{head}@final\nclass Wanted:\n{called}", "", False),
+        "method_injected": (
+            f"{head}@final\nclass Wanted:\n{method}",
+            "from deps import Wanted\n\nWANTED = Depends(Wanted().count)\n",
+            False,
+        ),
+        "method_called": (
+            f"{head}@final\nclass Wanted:\n{method}",
+            "from deps import Wanted\n\nWANTED = Wanted().count()\n",
+            True,
+        ),
+    }
+    for case, (source, text, is_fixed) in cases.items():
+        with subtests.test(case):
+            root = tmp_path / case
+            root.mkdir()
+            fixed = _fix_deps(root, source, app=text)
+            assert (_FIXED in fixed) is is_fixed
+            assert is_fixed or fixed == source
+
+
+def test_private_function_and_other_containers_need_no_search(tmp_path: Path) -> None:
+    source = (
+        "from collections.abc import Collection, Sequence\n\n\n"
+        "def _wanted(ids: set[str]) -> int:\n    return len(ids)\n\n\n"
+        "def counted(ids: list[str]) -> int:\n    return len(ids)\n"
+    )
+    fixed = fix_source(tmp_path / "deps.py", source, rule_ids=[_RULE])
+    assert _FIXED in fixed
+    assert "ids: Sequence[str]" in fixed

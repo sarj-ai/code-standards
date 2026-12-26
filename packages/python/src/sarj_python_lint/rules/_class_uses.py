@@ -68,6 +68,7 @@ class ClassUses:
         self._context = context
         self._methods = methods
         self._trees: dict[str, Sequence[ast.Module] | None] = {}
+        self._named: dict[str, bool] = {}
         self._types = DeclaredTypes(context)
 
     def only_calls(self, owner: ast.ClassDef, method: str) -> bool:
@@ -83,6 +84,13 @@ class ClassUses:
             self._trees[owner.name] = _parsed([text for text in sources if owner.name in text])
         trees = self._trees[owner.name]
         return trees is not None and not any(_escapes(other, owner.name) for other in (tree, *trees))
+
+    def is_never_a_value(self, name: str) -> bool:
+        if name not in self._named:
+            sources = () if name.startswith("_") else sources_naming([name], self._context)
+            trees = None if sources is None else _parsed([self._context.source, *sources])
+            self._named[name] = trees is not None and not any(_is_passed_on(tree, name) for tree in trees)
+        return self._named[name]
 
     def inherits_plainly(self, owner: ast.ClassDef) -> bool:
         return self._has_known_bases(owner, self._context, 0)
@@ -178,6 +186,16 @@ def _escapes(tree: ast.Module, owner: str) -> bool:
                 for node in nodes(tree, ast.Name, ast.Attribute, ast.Call)
             )
         )
+    )
+
+
+def _is_passed_on(tree: ast.Module, name: str) -> bool:
+    parents = parent_map(tree)
+    mentions = [node for node in nodes(tree, ast.Name, ast.Attribute, ast.alias) if _mentions(node, name)]
+    return (
+        any(not _is_harmless(node, parents) for node in mentions)
+        or any(_quotes(node, name, parents) for node in nodes(tree, ast.Constant))
+        or (mentions != [] and any(map(_reads_a_namespace, nodes(tree, ast.Name, ast.Attribute, ast.Call))))
     )
 
 
