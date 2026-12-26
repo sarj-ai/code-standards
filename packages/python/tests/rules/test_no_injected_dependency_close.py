@@ -155,6 +155,7 @@ def test_owned_or_unproven_resources_pass(tmp_path: Path, source: str) -> None:
         (_WRAPPER.replace("(llm.LLM[Never])", "(Labelled, llm.LLM[str])"), []),
         (_WRAPPER.replace("(llm.LLM[Never])", "(stt.STT)"), [6]),
         (_WRAPPER.replace("inner: llm.LLM[Never]", "inner"), [6]),
+        (_WRAPPER.replace("inner: llm.LLM[Never]", "inner: llm.LLM[Never] | None"), [6]),
         (
             _WRAPPER.replace("(self, inner: llm.LLM[Never])", "(self, inner: llm.LLM[Never], http: AsyncClient)")
             .replace("= inner\n", "= inner\n        self._http = http\n")
@@ -162,7 +163,7 @@ def test_owned_or_unproven_resources_pass(tmp_path: Path, source: str) -> None:
             [8],
         ),
     ],
-    ids=["same-interface", "second-base", "other-interface", "unannotated", "other-dependency"],
+    ids=["same-interface", "second-base", "other-interface", "unannotated", "optional", "other-dependency"],
 )
 def test_only_a_wrapper_of_its_own_interface_may_forward_close(
     tmp_path: Path, source: str, expected: list[int]
