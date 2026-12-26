@@ -22775,7 +22775,7 @@
       "optionsSchemaSource": null
     },
     "python:inline-single-use-local": {
-      "sourceSha256": "fb13759a710adbf1fe33ff0d94901078579cdb00b3530afee9cd754b0430f964",
+      "sourceSha256": "819d2e66037c9aed7cde1d2d41f7e60929d64d75ae84379ffa7022b89430cb5d",
       "examples": [
         {
           "expectedCount": 0,

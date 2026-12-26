@@ -213,7 +213,7 @@ class DeclaredTypes:
 
     def of(self, node: ast.expr) -> KnownType | None:
         context = self._context
-        if _rebinds_names(context):
+        if rebinds_names(context):
             return None
         return self._value(node, context)
 
@@ -287,7 +287,7 @@ class DeclaredTypes:
         module = self._module_file(alias.name)
         return module is not None and (
             module.tree is None
-            or _rebinds_names(module)
+            or rebinds_names(module)
             or not _is_settled_member(module.tree, node.attr, module, absent=False)
         )
 
@@ -565,7 +565,7 @@ class DeclaredTypes:
                 return None
             case _:
                 pass
-        if written := [target for target in site.context.nodes(ast.Attribute) if _writes_own(target, name, site)]:
+        if written := own_writes(name, site):
             is_declared = any(isinstance(site.context.parents.get(target), ast.AnnAssign) for target in written)
             return self._agreed(written, site.context) if is_declared or self._is_final(site) else None
         match site.node.bases:
@@ -837,7 +837,7 @@ class DeclaredTypes:
             if (following := self._imported(alias, owner)) is None:
                 return found
             if following.tree is None or (
-                self._refuses_rebinding and ("__getattr__" in following.source or _rebinds_names(following))
+                self._refuses_rebinding and ("__getattr__" in following.source or rebinds_names(following))
             ):
                 return None
             found = self._found(alias.name, following.tree, following)
@@ -938,7 +938,7 @@ def _is_settled_member(scope: ast.AST, name: str, context: PythonFileContext, *,
             return False
 
 
-def _rebinds_names(context: PythonFileContext) -> bool:
+def rebinds_names(context: PythonFileContext) -> bool:
     return context.dynamic_namespace and names_can_be_rebound(context.nodes(ast.AST), context.imports, context.parents)
 
 
@@ -981,6 +981,10 @@ def _is_enum_member(site: ClassSite, name: str) -> bool:
             for item in site.node.body
         )
     )
+
+
+def own_writes(name: str, site: ClassSite) -> list[ast.Attribute]:
+    return [target for target in site.context.nodes(ast.Attribute) if _writes_own(target, name, site)]
 
 
 def _writes_own(target: ast.Attribute, name: str, site: ClassSite) -> bool:
