@@ -852,7 +852,7 @@ def _typescript_reports(
         request=request,
         environment={**_analysis_environment(), "NODE_OPTIONS": _node_options()},
     )
-    finished = _run_killed_projects_again(commands, invoke)
+    finished = _run_lost_projects_again(commands, invoke)
     reports.extend(map(_without_unpruned_suppressions, finished) if pass_on_unpruned_suppressions else finished)
     if request.rules is None:
         from . import oxfmt  # ruff: ignore[import-outside-top-level] -- oxfmt imports this module's process helpers.
@@ -862,7 +862,7 @@ def _typescript_reports(
     return reports
 
 
-def _run_killed_projects_again(
+def _run_lost_projects_again(
     commands: Sequence[Command], invoke: Callable[[Command], ToolReport]
 ) -> tuple[ToolReport, ...]:
     def run(command: Command) -> ToolReport:
@@ -871,7 +871,7 @@ def _run_killed_projects_again(
 
     first = tuple(map(run, commands))
     return tuple(
-        _after_second_run(report, run(command)) if oxlint.was_killed(report) else report
+        _after_second_run(report, run(command)) if oxlint.lost_a_process(report) else report
         for command, report in zip(commands, first, strict=True)
     )
 
@@ -976,13 +976,13 @@ def _invoke_oxlint(
     )
 
 
-def _after_second_run(killed: ToolReport, second: ToolReport) -> ToolReport:
+def _after_second_run(first: ToolReport, second: ToolReport) -> ToolReport:
     if second.completion is Completion.COMPLETE:
         return second
     return replace(
         second,
-        diagnostics=second.diagnostics or killed.diagnostics,
-        issues=(*killed.issues, *(issue for issue in second.issues if issue not in killed.issues)),
+        diagnostics=tuple(dict.fromkeys((*first.diagnostics, *second.diagnostics))),
+        issues=(*first.issues, *(issue for issue in second.issues if issue not in first.issues)),
     )
 
 
