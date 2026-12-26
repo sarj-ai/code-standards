@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._ast_index import has_own_yield, walk as walk_ast
 from sarj_python_lint.rules._paths import is_generated, is_test_path, is_test_support_path
 from sarj_python_lint.rules._runtime_names import RuntimeNames
+from sarj_python_lint.rules._suite_flow import previous_statements
 
 
 if TYPE_CHECKING:
@@ -227,14 +228,15 @@ def _has_signature_contract(context: PythonFileContext, function: _Function) -> 
         for decorator in function.decorator_list
     ):
         return True
-    inventory = context.binding_inventory
-    bindings = inventory.bindings.get(inventory.scope(function), {}).get(function.name, ())
-    return any(
-        names.imported_qualified(decorator) in {"typing.overload", "typing_extensions.overload"}
-        for binding in bindings
-        if isinstance(binding, ast.FunctionDef | ast.AsyncFunctionDef) and binding.lineno <= function.lineno
-        for decorator in binding.decorator_list
-    )
+    if "overload" not in context.symbol_source:
+        return False
+    for sibling in reversed(previous_statements(function, context.parents[function])):
+        if isinstance(sibling, ast.FunctionDef | ast.AsyncFunctionDef) and sibling.name == function.name:
+            return any(
+                names.imported_qualified(decorator) in {"typing.overload", "typing_extensions.overload"}
+                for decorator in sibling.decorator_list
+            )
+    return False
 
 
 def _decorator_name(decorator: ast.expr) -> str | None:

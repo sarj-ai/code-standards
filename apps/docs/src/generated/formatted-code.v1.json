@@ -29381,7 +29381,7 @@
       "optionsSchemaSource": null
     },
     "python:no-none-passthrough-parameter": {
-      "sourceSha256": "d32ed81dd505e6319167aabba0e33042c9f1fa637f06127b8fd8dbff4d5d13f6",
+      "sourceSha256": "cfaa984d5b81b3fc743e2a38abef82c0e4fa9d9692dbd488077acd0cbdd3264b",
       "examples": [
         {
           "expectedCount": 1,

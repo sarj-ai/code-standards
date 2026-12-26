@@ -84,9 +84,8 @@ def test_only_direct_standalone_awaits_raise_severity(caller: str, guard: str, s
     assert diagnostic.severity is severity
 
 
-@pytest.mark.parametrize(
-    "prefix",
-    [
+def test_skips_prior_work_and_rebinding(subtests: pytest.Subtests) -> None:
+    for prefix in (
         "history.append(value)",
         "prior = record(value)",
         "history.last = None",
@@ -95,16 +94,15 @@ def test_only_direct_standalone_awaits_raise_severity(caller: str, guard: str, s
         "value: int | None = 0",
         "value, prior = prior, value",
         "global seen\n    seen = True",
-    ],
-)
-def test_skips_prior_work_and_rebinding(prefix: str) -> None:
-    source = (
-        "def save(value: int | None, prior: int, history: History) -> None:\n"
-        f"    {prefix}\n"
-        "    if value is None:\n        return\n"
-        "    history.add(value)\n"
-    )
-    assert NoNonePassthroughParameter().check(Path("app/helpers.py"), source) == []
+    ):
+        with subtests.test(prefix=prefix):
+            source = (
+                "def save(value: int | None, prior: int, history: History) -> None:\n"
+                f"    {prefix}\n"
+                "    if value is None:\n        return\n"
+                "    history.add(value)\n"
+            )
+            assert NoNonePassthroughParameter().check(Path("app/helpers.py"), source) == []
 
 
 @pytest.mark.parametrize(
@@ -164,3 +162,21 @@ def test_overloads_apply_only_in_the_same_scope(imports: str, decorator: str, co
     diagnostics = NoNonePassthroughParameter().check(Path("app/helpers.py"), source)
     assert len(diagnostics) == count
     assert diagnostics[-1].line == 12
+
+
+def test_alternate_branch_does_not_implement_the_overloads() -> None:
+    source = (
+        "import sys\nfrom typing import overload\n"
+        "if sys.platform == 'darwin':\n"
+        "    @overload\n    def send(x: int) -> int: ...\n"
+        "    @overload\n    def send(x: None) -> None: ...\n"
+        "    def send(x: int | None) -> int | None:\n"
+        "        if x is None:\n            return None\n"
+        "        return abs(x)\n"
+        "else:\n"
+        "    def send(x: int | None) -> None:\n"
+        "        if x is None:\n            return\n"
+        "        record(x)\n"
+    )
+    [diagnostic] = NoNonePassthroughParameter().check(Path("app/helpers.py"), source)
+    assert diagnostic.line == 14
