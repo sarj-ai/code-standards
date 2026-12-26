@@ -214,6 +214,19 @@ def test_signed_scalar_axes_keep_one_explicit_contract() -> None:
         (
             (
                 "from itertools import product\nimport pytest\n"
+                '@pytest.mark.parametrize("mode", [1, 2])\n'
+                '@pytest.mark.parametrize("kind", [1, 2])\n'
+                "def test_quotes(kind, mode):\n    assert kind and mode\n"
+            ),
+            (
+                "from itertools import product\nimport pytest\n"
+                '@pytest.mark.parametrize(("kind", "mode"), list(product([1, 2], [1, 2])))\n'
+                "def test_quotes(kind, mode):\n    assert kind and mode\n"
+            ),
+        ),
+        (
+            (
+                "from itertools import product\nimport pytest\n"
                 "class TestSuite:\n"
                 "    @pytest.mark.parametrize('mode', ['a', 'b'])\n"
                 "    @pytest.mark.parametrize('kind', [1, 2])\n"
@@ -271,6 +284,7 @@ def test_signed_scalar_axes_keep_one_explicit_contract() -> None:
         "aliased-itertools",
         "three-axes-innermost-first",
         "aliased-pytest-and-hash-literal",
+        "keeps-double-quotes",
         "indented-async-method-and-mark",
         "multiline-decorators",
         "crlf-line-endings",

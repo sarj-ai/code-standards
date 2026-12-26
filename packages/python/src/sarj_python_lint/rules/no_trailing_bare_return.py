@@ -16,10 +16,11 @@ from sarj_python_lint.rule_base import (
     TextEdit,
 )
 from sarj_python_lint.rules._ast_index import children
+from sarj_python_lint.rules._trailing_return_folds import closing_blocks, folds_without_return
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Sequence
+    from collections.abc import Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
 
@@ -85,6 +86,12 @@ class NoTrailingBareReturn(Rule):
                 "Safe autofix deletes the line of the `return` and the blank lines directly above it. A `return` "
                 "that only another deleted `return` kept from being the last statement is reported on the next run."
             ),
+            (
+                "The fix is withheld where Ruff could then ask to fold or simplify what is left: a lone `pass`, an `if` "
+                "or `with` that is alone in another one, an `if` alone in an `else`, one simple statement in a `try` "
+                "whose handler only passes, a lone assignment in both arms of an `if`, a lone minimum, maximum, "
+                "removal after an `in` test or cut-off prefix or suffix, and an `if` and `elif` that become equal."
+            ),
         ),
         examples={
             "return-that-ends-the-last-block": RuleExample(
@@ -116,8 +123,8 @@ class NoTrailingBareReturn(Rule):
         for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
             if _returns_a_value(function):
                 continue
-            for block in _closing_blocks(function.body):
-                if (found := _deletable_return(block, context)) is None:
+            for closing in closing_blocks(function.body, context.source_lines):
+                if (found := _deletable_return(closing.body, context)) is None:
                     continue
                 trailing = found.statement
                 if context.suppressions.is_suppressed(trailing.lineno, self.code):
@@ -136,7 +143,7 @@ class NoTrailingBareReturn(Rule):
                         self.code,
                         _MESSAGE,
                         severity=Severity.WARNING,
-                        fixes=(fix,),
+                        fixes=() if folds_without_return(closing, context.source_lines) else (fix,),
                     )
                 )
         return sorted(findings, key=lambda finding: (finding.line, finding.col))
@@ -157,21 +164,6 @@ def _returns_a_value(function: _Function) -> bool:
         if not isinstance(node, _OTHER_SCOPES):
             pending += children(node)
     return False
-
-
-def _closing_blocks(block: Sequence[ast.stmt]) -> Iterator[Sequence[ast.stmt]]:
-    match block:
-        case [*_, ast.If(body=body, orelse=orelse)]:
-            inner = [body, orelse]
-        case [*_, ast.With(body=body) | ast.AsyncWith(body=body)]:
-            inner = [body]
-        case [*_, ast.Try(body=body, handlers=handlers, orelse=orelse)]:
-            inner = [orelse or body, *(handler.body for handler in handlers)]
-        case _:
-            return
-    for nested in inner:
-        yield nested
-        yield from _closing_blocks(nested)
 
 
 def _deletable_return(block: Sequence[ast.stmt], context: PythonFileContext) -> _Deletion | None:

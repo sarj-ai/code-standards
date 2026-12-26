@@ -1,3 +1,4 @@
+from textwrap import dedent, indent
 from typing import TYPE_CHECKING, Final
 
 import pytest
@@ -234,3 +235,72 @@ def test_reports_every_closing_block(tmp_path: Path) -> None:
 )
 def test_keeps_other_returns(tmp_path: Path, source: str) -> None:
     assert _analyze(tmp_path, source) == []
+
+
+def _function(body: str) -> str:
+    return f"async def notify(user, outbox, lock):\n{indent(dedent(body), '    ')}"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("if user:\n    pass\n    return\n", id="lone-pass"),
+        pytest.param("if user:\n    outbox.clear()\nelse:\n    ...\n    return\n", id="lone-ellipsis"),
+        pytest.param("if user:\n    if lock:\n        outbox.clear()\n    return\n", id="if-in-if"),
+        pytest.param(
+            "if user:\n    outbox.sort()\nelse:\n    if lock:\n        outbox.clear()\n    return\n", id="if-in-else"
+        ),
+        pytest.param("with user:\n    with lock:\n        outbox.clear()\n    return\n", id="with-in-with"),
+        pytest.param(
+            "async with user:\n    async with lock:\n        outbox.clear()\n    return\n",
+            id="async-with-in-async-with",
+        ),
+        pytest.param("try:\n    outbox.clear()\n    return\nexcept KeyError:\n    pass\n", id="one-line-try"),
+        pytest.param("try:\n    outbox.clear()\nexcept KeyError:\n    pass\n    return\n", id="handler-that-passes"),
+        pytest.param("if user:\n    lock = 1\n    return\nelse:\n    lock = 2\n", id="assignment-in-both-arms"),
+        pytest.param("if outbox.size < user:\n    outbox.size = user\n    return\n", id="maximum"),
+        pytest.param("if user in outbox:\n    del outbox[user]\n    return\n", id="guarded-delete"),
+        pytest.param("if user in outbox:\n    outbox.remove(user)\n    return\n", id="guarded-remove"),
+        pytest.param(
+            "if user:\n    outbox.clear()\n    return\nelif lock:\n    outbox.clear()\n", id="arms-become-equal"
+        ),
+        pytest.param(
+            "if user:\n    with lock:\n        outbox.clear()\n        return\n"
+            "elif lock:\n    with lock:\n        outbox.clear()\n",
+            id="nested-arms-become-equal",
+        ),
+        pytest.param(
+            "if user:\n    outbox.append(\n        'a',\n        user,\n    )\n    return\n"
+            'elif lock:\n    outbox.append("a", user)\n',
+            id="arms-equal-in-another-layout",
+        ),
+        pytest.param("if user.startswith('v'):\n    user = user[1:]\n    return\n", id="prefix"),
+    ],
+)
+def test_withholds_a_fix_that_ruff_would_report(tmp_path: Path, body: str) -> None:
+    assert [finding.fixes for finding in _analyze(tmp_path, _function(body))] == [()]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param("try:\n    if user:\n        outbox.clear()\n    return\nexcept KeyError:\n    pass\n", id="block-in-a-try"),
+        pytest.param("if user:\n    if lock:\n        outbox.clear()\n    else:\n        outbox.sort()\n    return\n", id="inner-else"),
+        pytest.param("if user:\n    if lock:\n        outbox.clear()\n    return\nelse:\n    outbox.sort()\n", id="outer-else"),
+        pytest.param("with user:\n    async with lock:\n        outbox.clear()\n    return\n", id="with-of-the-other-kind"),
+        pytest.param("try:\n    outbox.clear()\n    return\nexcept KeyError:\n    pass\nfinally:\n    outbox.sort()\n", id="try-with-finally"),
+        pytest.param("if user:\n    lock = 1\n    return\nelse:\n    user = 2\n", id="other-names"),
+        pytest.param("if outbox.size < user:\n    outbox.size = lock\n    return\n", id="other-value"),
+        pytest.param("if user:\n    del outbox[user]\n    return\n", id="unguarded-delete"),
+        pytest.param("if user:\n    outbox.clear()\n    return\nelif lock:\n    outbox.sort()\n", id="arms-stay-different"),
+    ],
+)  # fmt: skip
+def test_fixes_what_stays_apart(tmp_path: Path, body: str) -> None:
+    [finding] = _analyze(tmp_path, _function(body))
+    assert apply_fixes(_function(body), finding.fixes) == _function(body.replace("    return\n", ""))
+
+
+def test_reads_very_long_expressions(tmp_path: Path) -> None:
+    total = " + ".join(["user"] * 900)
+    body = f"if user < lock:\n    lock = {total}\n    return\nelif lock:\n    outbox.append({total})\n    return\n"
+    assert len(_analyze(tmp_path, _function(body))) == 2

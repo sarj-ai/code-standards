@@ -18,7 +18,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._abc_import_edit import missing_contextlib_import
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._ast_names import argument_names, terminal_name
 from sarj_python_lint.rules._binding_inventory import binding_names
 from sarj_python_lint.rules._class_match_edits import lines_inside_strings
 from sarj_python_lint.rules._comments import comment_line_numbers
@@ -26,6 +26,7 @@ from sarj_python_lint.rules._httpx_clients import ASYNC_CLIENTS, SYNC_CLIENTS
 from sarj_python_lint.rules._imports import ambiguous_import_names
 from sarj_python_lint.rules._runtime_names import RuntimeNames
 from sarj_python_lint.rules._statement_blocks import statement_blocks
+from sarj_python_lint.rules._suite_flow import following_statements
 
 
 if TYPE_CHECKING:
@@ -59,11 +60,14 @@ _CLOSES_ITSELF: Final = (
 )
 _CLOSED_GENERATORS: Final = frozenset({"asynccontextmanager", "fixture"})
 _CONTEXTLIB: Final = "contextlib"
+_CONTEXT_MANAGERS: Final = frozenset({"asynccontextmanager", "contextmanager"})
 _NAME_READERS: Final = frozenset({"eval", "exec", "locals", "vars"})
 _ASSIGN: Final = re.compile(rb"[ \t]*=[ \t]*")
 _ASSIGN_END: Final = re.compile(rb"[ \t]*(?P<comment>#[^\r\n]*)?")
 _TRY: Final = re.compile(rb"[ \t]*try[ \t]*:")
 _FINALLY: Final = re.compile(rb"[ \t]*finally[ \t]*:")
+_TOOL_COMMENT: Final = re.compile(rb"#.*\b(?:noqa|type:|pyright:|mypy:|pylint:|ruff:|fmt:|nosec|pragma:)")
+_WITHS: Final = (ast.With, ast.AsyncWith)
 _PATH: Final = "app/speech.py"
 _BY_HAND: Final = (
     "from collections.abc import AsyncGenerator\n\n\n"
@@ -145,6 +149,13 @@ class PreferContextlibClosing(Rule):
                 "`LiveKitAPI`, sockets, ZIP and tar files), where the message names that `with`. It is also withheld "
                 "for an annotated assignment, for a comment that would lose its place, for two such joins "
                 "at once, and when the import cannot be added safely."
+            ),
+            (
+                "The fix is withheld as well where Ruff could then report the new code: the name is a parameter, is "
+                "not read in the block and bound elsewhere in the function or in an inner scope; the block ends "
+                "in an assignment to a name that is returned right after it, or without the value that the function "
+                "returns elsewhere; a context manager goes on after its `yield`; or an `except` block raises without `from`. A comment for a tool, such as "
+                "`noqa`, on a line that the fix rewrites also prevents it."
             ),
         ),
         examples={
@@ -294,7 +305,7 @@ class _Opening(NamedTuple):
 
 
 def _build_fix(closed: _Closed, context: PythonFileContext) -> tuple[Fix, ...]:
-    if closed.own is not None or _waits_for_the_inner_fix(closed, context):
+    if closed.own is not None or _waits_for_the_inner_fix(closed, context) or _leaves_a_ruff_finding(closed, context):
         return ()
     helper = _helper(closed, context)
     ending = _ending_edit(closed.guarded, context)
@@ -340,6 +351,184 @@ def _waits_for_the_inner_fix(closed: _Closed, context: PythonFileContext) -> boo
             return False
 
 
+def _leaves_a_ruff_finding(closed: _Closed, context: PythonFileContext) -> bool:
+    scope = context.binding_inventory.scope(closed.assignment)
+    if _moves_a_tool_comment(closed, context):
+        return True
+    if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef):
+        return False
+    if closed.name in argument_names(scope.args) or _returns_the_last_value(closed, context):
+        return True
+    return (
+        _ends_without_a_value(closed, scope, context)
+        or _continues_after_a_yield(closed, scope, context)
+        or _raises_while_handling(closed, scope, context)
+        or _hides_another_binding(closed, scope, context)
+    )
+
+
+def _hides_another_binding(
+    closed: _Closed, scope: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
+) -> bool:
+    inventory = context.binding_inventory
+    is_read_inside = any(
+        isinstance(node, ast.Name) and node.id == closed.name and inventory.scope(node) is scope
+        for statement in closed.guarded.body
+        for node in walk_ast(statement)
+    )
+    return not is_read_inside and (
+        _is_bound_elsewhere(closed, scope, context) or _is_bound_in_an_inner_scope(closed, scope, context)
+    )
+
+
+def _moves_a_tool_comment(closed: _Closed, context: PythonFileContext) -> bool:
+    lines = [*range(closed.assignment.lineno, closed.guarded.lineno + 1)]
+    outer, inner = context.parents.get(closed.guarded), closed.guarded.body[0]
+    if isinstance(outer, _WITHS) and len(outer.body) == _ASSIGNMENT_AND_TRY:
+        lines += range(outer.lineno, closed.assignment.lineno)
+    if isinstance(inner, _WITHS) and len(closed.guarded.body) == 1:
+        lines += range(inner.lineno, inner.body[0].lineno)
+    return any(_TOOL_COMMENT.search(_line(line, context)) for line in lines)
+
+
+def _returns_the_last_value(closed: _Closed, context: PythonFileContext) -> bool:
+    match _innermost_body(closed.guarded)[-1], _next_statement(closed.guarded, context):
+        case ast.Assign(targets=[ast.Name(id=last)]), ast.Return(value=ast.Name(id=returned)):
+            return last == returned
+        case _:
+            return False
+
+
+def _innermost_body(guarded: ast.Try) -> Sequence[ast.stmt]:
+    body = guarded.body
+    while len(body) == 1 and isinstance(body[0], _WITHS):
+        body = body[0].body
+    return body
+
+
+def _next_statement(statement: ast.stmt, context: PythonFileContext) -> ast.stmt | None:
+    parent = context.parents.get(statement)
+    while parent is not None:
+        if following := following_statements(statement, parent):
+            return following[0]
+        if not isinstance(parent, _WITHS):
+            return None
+        statement, parent = parent, context.parents.get(parent)
+    return None
+
+
+def _ends_without_a_value(
+    closed: _Closed, scope: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
+) -> bool:
+    return (
+        _reaches_its_end(closed.guarded.body)
+        and _ends_the_function(closed.guarded, scope, context)
+        and any(
+            isinstance(node, ast.Return) and node.value is not None and context.binding_inventory.scope(node) is scope
+            for node in walk_ast(scope)
+        )
+    )
+
+
+def _ends_the_function(statement: ast.stmt, scope: ast.AST, context: PythonFileContext) -> bool:
+    node: ast.AST = statement
+    while (parent := context.parents.get(node)) is not None:
+        if isinstance(node, ast.stmt) and following_statements(node, parent):
+            return False
+        if parent is scope:
+            return True
+        match parent:
+            case ast.Try(handlers=[_, *_]) | ast.TryStar() | ast.ExceptHandler():
+                return False
+            case ast.For(orelse=orelse) | ast.AsyncFor(orelse=orelse) | ast.While(orelse=orelse) if node not in orelse:
+                return False
+            case _:
+                node = parent
+    return False
+
+
+def _reaches_its_end(body: Sequence[ast.stmt]) -> bool:
+    last = body[-1]
+    while isinstance(last, ast.If) and last.orelse:
+        if _reaches_its_end(last.body):
+            return True
+        last = last.orelse[-1]
+    match last:
+        case (
+            ast.Return()
+            | ast.Raise()
+            | ast.Try(handlers=[_, *_])
+            | ast.TryStar()
+            | ast.While(test=ast.Constant(value=True))
+        ):
+            return False
+        case ast.With(body=inner) | ast.AsyncWith(body=inner) | ast.Try(body=inner):
+            return _reaches_its_end(inner)
+        case ast.Match(cases=cases):
+            return any(_reaches_its_end(case.body) for case in cases)
+        case _:
+            return True
+
+
+def _continues_after_a_yield(
+    closed: _Closed, scope: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
+) -> bool:
+    if not any(_decorator_name(decorator) in _CONTEXT_MANAGERS for decorator in scope.decorator_list):
+        return False
+    match _innermost_body(closed.guarded):
+        case [*before, ast.Expr(value=ast.Yield())] if not _yields(before):
+            return not _ends_the_function(closed.guarded, scope, context)
+        case _:
+            return _yields(closed.guarded.body)
+
+
+def _raises_while_handling(
+    closed: _Closed, scope: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
+) -> bool:
+    node: ast.AST | None = closed.guarded
+    while node is not None and node is not scope and not isinstance(node, ast.ExceptHandler):
+        node = context.parents.get(node)
+    return isinstance(node, ast.ExceptHandler) and any(
+        isinstance(raised, ast.Raise) and raised.exc is not None and raised.cause is None
+        for raised in walk_ast(closed.guarded)
+    )
+
+
+def _yields(statements: Sequence[ast.stmt]) -> bool:
+    return any(isinstance(node, ast.Yield) for statement in statements for node in walk_ast(statement))
+
+
+def _is_bound_elsewhere(
+    closed: _Closed, scope: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
+) -> bool:
+    return any(
+        isinstance(node, ast.Name)
+        and node.id == closed.name
+        and isinstance(node.ctx, ast.Store)
+        and context.parents.get(node) is not closed.assignment
+        and not isinstance(context.parents.get(node), ast.AugAssign)
+        for node in walk_ast(scope)
+    )
+
+
+def _is_bound_in_an_inner_scope(
+    closed: _Closed, scope: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext
+) -> bool:
+    for node in walk_ast(scope):
+        match node:
+            case ast.arguments() if node is not scope.args:
+                names = argument_names(node)
+            case ast.comprehension(target=target):
+                names = {name for part in walk_ast(target) for name in binding_names(part)}
+            case ast.Name(ctx=ast.Store()) if context.binding_inventory.scope(node) is not scope:
+                names = {node.id}
+            case _:
+                continue
+        if closed.name in names:
+            return True
+    return False
+
+
 def _adds_one_item(fix: Fix, context: PythonFileContext) -> bool:
     if context.tree is None:
         return False
@@ -365,7 +554,13 @@ def _joined_to_outer(
     width = closed.guarded.body[0].col_offset - closed.guarded.col_offset
     body = _dedented(range(first, _end_line(closed.guarded.body[-1]) + 1), width, context)
     last = outer.items[-1].optional_vars or outer.items[-1].context_expr
-    if body is None or opening.comment or not opening.alone:
+    comments = comment_line_numbers(context.source)
+    if (
+        body is None
+        or opening.comment
+        or not opening.alone
+        or not comments.isdisjoint(range(_end_line(last) + 1, closed.assignment.lineno))
+    ):
         return None
     line, column = _end_line(last), (last.end_col_offset or 0) + 1
     return (
@@ -429,7 +624,8 @@ def _opening(closed: _Closed, helper: str, context: PythonFileContext) -> _Openi
     if comment is not None and not alone:
         return None
     text = _text(assignment, equals.end(), context)
-    if (closed.value.lineno, closed.value.col_offset) == (assignment.lineno, equals.end()):
+    starts_here = (closed.value.lineno, closed.value.col_offset) == (assignment.lineno, equals.end())
+    if starts_here and not isinstance(closed.value, ast.GeneratorExp):
         text = f"({text})"
     elif not text.startswith("("):
         return None
