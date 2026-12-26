@@ -33552,7 +33552,7 @@
       "optionsSchemaSource": null
     },
     "python:no-unobserved-task-exception": {
-      "sourceSha256": "676ab934e4ecab98bb06dd40844d94f6f9fbc04e3ac0ecfbd73f000d202356a6",
+      "sourceSha256": "4062038bb6345511e9ea2cdcd51c16996c0c9a34c81a1b4083faae68bb4861da",
       "examples": [
         {
           "expectedCount": 1,
@@ -33604,7 +33604,7 @@
           "files": [
             {
               "path": "app/calls.py",
-              "source": "import asyncio\n\n\nasync def finish(call_id: str) -> None:\n    saving = asyncio.create_task(_save(call_id))\n    try:\n        await asyncio.shield(saving)\n    except asyncio.CancelledError:\n        await saving\n        raise\n\n\nasync def _save(call_id: str) -> None:\n    await asyncio.sleep(1)\n"
+              "source": "import asyncio\nfrom contextlib import suppress\n\n\nasync def finish(call_id: str) -> None:\n    saving = asyncio.create_task(_save(call_id))\n    try:\n        await asyncio.shield(saving)\n    except asyncio.CancelledError:\n        while not saving.done():\n            with suppress(asyncio.CancelledError):\n                await asyncio.wait({saving})\n        raise\n\n\nasync def _save(call_id: str) -> None:\n    await asyncio.sleep(1)\n"
             }
           ],
           "fixedFiles": [],

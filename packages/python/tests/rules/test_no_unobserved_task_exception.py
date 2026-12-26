@@ -602,10 +602,22 @@ SHIELD_CASES = (
         ExpectedOutcome.MATCH,
     ),
     EvaluationCase(
-        "inside-wait-for",
+        "coroutine-handling-its-own-failures",
         Language.PYTHON,
-        _SHIELD.replace("asyncio.shield(self._save())", "asyncio.wait_for(asyncio.shield(self._save()), 1)"),
+        _SHIELD.replace(
+            "_save(self) -> None:\n        await asyncio.sleep(1)\n",
+            "_save(self) -> None:\n        try:\n            await send()\n"
+            "        except Exception:\n            log()\n",
+        ),
         ExpectedOutcome.MATCH,
+    ),
+    *(
+        EvaluationCase(case_id, Language.PYTHON, _SHIELD.replace("await asyncio.shield(self._save())", statement))
+        for case_id, statement in {
+            "stored-shield": "self.saving = asyncio.shield(self._save())",
+            "returned-shield": "return asyncio.shield(self._save())",
+            "shield-passed-on": "await asyncio.wait_for(asyncio.shield(self._save()), 1)",
+        }.items()
     ),
     EvaluationCase(
         "temporal-activity",
@@ -678,8 +690,9 @@ def test_reports_the_creating_call() -> None:
         (_OWNED, '"Task exception was never retrieved"'),
         (_EXECUTOR, '"Future exception was never retrieved"'),
         (_THREADSAFE, "run_coroutine_threadsafe"),
+        (_SHIELD, "asyncio.wait({task})"),
     ],
-    ids=["task", "executor", "threadsafe"],
+    ids=["task", "executor", "threadsafe", "shield"],
 )
 def test_message_names_how_the_failure_is_lost(source: str, expected: str) -> None:
     [finding] = NoUnobservedTaskException().check(Path("app/tasks.py"), source)
