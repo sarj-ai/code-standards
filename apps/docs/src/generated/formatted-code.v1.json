@@ -11140,7 +11140,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-query-error-before-data": {
-      "sourceSha256": "1950ebde0af9961698b072d513dbfa6231c77fcb30010c7085d50b844c6ae7b8",
+      "sourceSha256": "ef686e149111c0b794e346d00d5ce86c2fabbaf2ad3b56c9bc2dada29669f1e0",
       "examples": [
         {
           "expectedCount": 0,
@@ -11171,6 +11171,36 @@
           "outcome": "accept",
           "scenarioId": "conditional",
           "title": "A conditional shows the error only when nothing loaded"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "call-notes.tsx",
+              "source": "import { useQuery } from \"@tanstack/react-query\";\n\ndeclare function isTemporaryError(error: unknown): boolean;\ndeclare function readWithStickyRefusal<T>(read: () => Promise<T>): Promise<T>;\n\nexport function CallNotes({\n  options,\n}: {\n  options: { queryKey: string[]; queryFn: () => Promise<string[]> };\n}) {\n  const notes = useQuery({\n    ...options,\n    queryFn: () => readWithStickyRefusal(options.queryFn),\n  });\n  if (notes.isPending) return <p>Loading…</p>;\n  if (notes.data === undefined || (notes.isError && !isTemporaryError(notes.error))) {\n    return <p role=\"alert\">The notes did not load.</p>;\n  }\n  return (\n    <ul>\n      {notes.isRefetchError ? (\n        <li role=\"status\">The notes could not be refreshed.</li>\n      ) : null}\n      {notes.data.map((note) => (\n        <li key={note}>{note}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call-notes.tsx",
+          "id": "accepts-refusal-hiding-error",
+          "outcome": "accept",
+          "scenarioId": "refusal",
+          "title": "A refusal hides cached notes across outages while a temporary failure keeps them"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "call-notes.tsx",
+              "source": "import { useQuery } from \"@tanstack/react-query\";\n\nexport function CallNotes({\n  options,\n}: {\n  options: { queryKey: string[]; queryFn: () => Promise<string[]> };\n}) {\n  const notes = useQuery(options);\n  if (notes.isPending) return <p>Loading…</p>;\n  if (notes.isError) return <p role=\"alert\">The notes did not load.</p>;\n  return (\n    <ul>\n      {notes.data.map((note) => (\n        <li key={note}>{note}</li>\n      ))}\n    </ul>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "call-notes.tsx",
+          "id": "rejects-bare-error-on-refusal-view",
+          "outcome": "reject",
+          "scenarioId": "refusal",
+          "title": "A bare isError check hides loaded notes even on a temporary failure"
         },
         {
           "expectedCount": 1,

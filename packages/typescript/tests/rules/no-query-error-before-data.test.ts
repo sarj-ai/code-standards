@@ -18,6 +18,9 @@ ruleTester().run("no-query-error-before-data", rule, {
   valid: [
     { name: "an exit on isLoadingError", filename, code: inNotes(`const notes = useQuery(options); if (notes.isLoadingError) return <p>Failed</p>; ${LOADED}`) },
     { name: "an error that needs missing data", filename, code: inNotes(`const notes = useQuery(options); if (notes.isError && notes.data === undefined) return <p>Failed</p>; ${LOADED}`) },
+    { name: "an exit on a non-temporary error", filename, code: inNotes(`const notes = useQuery(options); if (notes.isError && !shown(notes.error)) return <p>Failed</p>; ${LOADED}`) },
+    { name: "an exit combining missing data and a non-temporary error", filename, code: inNotes(`const notes = useQuery(options); if (notes.data === undefined || (notes.isError && !shown(notes.error))) return <p>Failed</p>; return <ul>{notes.data.map((note) => <li key={note}>{note}</li>)}</ul>;`) },
+    { name: "a branch on a non-temporary error", filename, code: inNotes("const notes = useQuery(options); return notes.isPending ? <p>Loading</p> : notes.isError && !shown(notes.error) ? <p>Failed</p> : <ul>{notes.data?.length}</ul>;") },
     { name: "data shown before the error", filename, code: inNotes("const notes = useQuery(options); if (notes.data) return <ul>{notes.data.length}</ul>; if (notes.isError) return <p>Failed</p>; return <p>Loading</p>;") },
     { name: "an error inside the missing-data branch", filename, code: inNotes("const notes = useQuery(options); if (notes.data === undefined) { if (notes.isError) return <p>Failed</p>; return <p>Loading</p>; } return <ul>{notes.data.length}</ul>;") },
     { name: "an error view that never reads data", filename, code: inNotes("const notes = useQuery(options); if (notes.isError) return <p>Failed</p>; return <p>{shown}</p>;") },

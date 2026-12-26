@@ -8,7 +8,7 @@ export const NO_QUERY_ERROR_BEFORE_DATA_DOCUMENTATION = {
   rationale:
     "When a query that already has data fails a refetch (on window focus, after an invalidation, on an interval), TanStack Query keeps `data` and sets `isError`; it names that state `isRefetchError`. A component that shows its error view on `isError` before it reads `data`, by an early return or a JSX conditional, then replaces an open record, a list or a half-filled form with an error because one background request failed. Tests that only fail the first load never see it.",
   remediation:
-    "Test `isLoadingError`, which is true only when there is an error and no data to show, or test `isError` together with `data === undefined` or with the kind of error when a refused read must hide the content. When old data would mislead, for example a list that gates a save or says what is missing, say so with `isLoadingError || isRefetchError`. Report a failed refetch beside the content. There is no autofix because what a failed refresh should show belongs to the feature.",
+    "Test `isLoadingError`, which is true only when there is an error and no data to show, or test `isError` together with `data === undefined` or with the kind of error when a refused read must hide the content. Keep cached content only on recognized temporary failures, and keep a refusal hidden across a following temporary outage until a fresh read succeeds. When old data would mislead, for example a list that gates a save or says what is missing, say so with `isLoadingError || isRefetchError`. Report a failed refetch beside the content. There is no autofix because what a failed refresh should show belongs to the feature.",
   category: "correctness",
   limitations: [
     "Only files that import from a `@tanstack/*-query` package are inspected, so a component that receives the result as a prop from another file and imports nothing from the package is missed.",
@@ -113,6 +113,58 @@ export function CallNotes({ options }: { options: { queryKey: string[]; queryFn:
       )}
     </section>
   );
+}
+`,
+      }],
+      focusPath: "call-notes.tsx",
+      expectedCount: 1,
+      public: true,
+    },
+    {
+      id: "accepts-refusal-hiding-error",
+      scenarioId: "refusal",
+      title: "A refusal hides cached notes across outages while a temporary failure keeps them",
+      outcome: "no-match",
+      files: [{
+        path: "call-notes.tsx",
+        source: `import { useQuery } from "@tanstack/react-query";
+
+declare function isTemporaryError(error: unknown): boolean;
+declare function readWithStickyRefusal<T>(read: () => Promise<T>): Promise<T>;
+
+export function CallNotes({ options }: { options: { queryKey: string[]; queryFn: () => Promise<string[]> } }) {
+  const notes = useQuery({ ...options, queryFn: () => readWithStickyRefusal(options.queryFn) });
+  if (notes.isPending) return <p>Loading…</p>;
+  if (notes.data === undefined || (notes.isError && !isTemporaryError(notes.error))) {
+    return <p role="alert">The notes did not load.</p>;
+  }
+  return (
+    <ul>
+      {notes.isRefetchError ? <li role="status">The notes could not be refreshed.</li> : null}
+      {notes.data.map((note) => <li key={note}>{note}</li>)}
+    </ul>
+  );
+}
+`,
+      }],
+      focusPath: "call-notes.tsx",
+      expectedCount: 0,
+      public: true,
+    },
+    {
+      id: "rejects-bare-error-on-refusal-view",
+      scenarioId: "refusal",
+      title: "A bare isError check hides loaded notes even on a temporary failure",
+      outcome: "match",
+      files: [{
+        path: "call-notes.tsx",
+        source: `import { useQuery } from "@tanstack/react-query";
+
+export function CallNotes({ options }: { options: { queryKey: string[]; queryFn: () => Promise<string[]> } }) {
+  const notes = useQuery(options);
+  if (notes.isPending) return <p>Loading…</p>;
+  if (notes.isError) return <p role="alert">The notes did not load.</p>;
+  return <ul>{notes.data.map((note) => <li key={note}>{note}</li>)}</ul>;
 }
 `,
       }],
