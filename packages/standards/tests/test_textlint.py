@@ -1613,6 +1613,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "iac-source-coupled-test",
         "large-shell-program",
         "no-collapsed-secrets-baseline",
+        "no-pull-request-voice-in-docs",
         "no-tsconfig-strictness-relaxation",
         "no-unsafe-command-argument-interpolation",
         "no-wildcard-secret-read-permission",
