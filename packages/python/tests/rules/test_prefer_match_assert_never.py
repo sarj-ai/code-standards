@@ -1125,3 +1125,116 @@ class Binary(StrEnum):
 {body}
 """
     assert _check(source) == []
+
+
+@pytest.mark.parametrize("fallback", ["9", "default"])
+def test_return_guards_name_the_missing_member_at_the_terminal_return(fallback: str) -> None:
+    source = f"""{_ENUM_PREAMBLE}
+def delay(status: Status, default: int) -> int:
+    if status is Status.OPEN:
+        return 1
+    if status is Status.CLOSED:
+        return 3
+    return {fallback}
+"""
+    [finding] = _check(source)
+
+    assert finding.severity.value == "error"
+    assert finding.line == len(source.splitlines())
+    assert finding.message == "Enum dispatch routes `Status.FAILED` through the catch-all. Add an explicit arm for it."
+
+
+def test_return_guards_accept_docstrings_and_resolve_imported_enums(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname = "dispatch"\nversion = "1.0.0"\n', encoding="utf-8")
+    (tmp_path / "states.py").write_text(_ENUM_PREAMBLE + '    CANCELLED = "cancelled"\n', encoding="utf-8")
+    path = tmp_path / "dispatch.py"
+    path.write_text(
+        '''from states import Status
+
+async def delay(*, status: Status) -> int | None:
+    """How long to wait."""
+    if Status.OPEN == status:
+        return 1
+    if status == Status.CLOSED:
+        return 3
+    return None
+''',
+        encoding="utf-8",
+    )
+
+    [finding] = analyze([PreferMatchAssertNever.id], [path], jobs=1)
+
+    assert "`Status.CANCELLED`, `Status.FAILED`" in finding.message
+    assert "Group them" in finding.message
+
+
+_RETURN_GUARDS = "if status is Status.OPEN: return 1\nif status is Status.CLOSED: return 3\n"
+
+
+def test_allows_unproven_or_exhaustive_return_guards(subtests: pytest.Subtests) -> None:
+    for signature, body in [
+        ("status: Status", "if status is Status.OPEN: return 1\nreturn 3"),
+        ("status: Status", _RETURN_GUARDS + "if status is Status.FAILED: return 9\nreturn 0"),
+        ("status: Status", _RETURN_GUARDS + "if status is Status.OPEN: return 9\nreturn 0"),
+        ("status: Status", _RETURN_GUARDS + "return status"),
+        ("status: Status", _RETURN_GUARDS + "return status.value"),
+        ("status: Status", _RETURN_GUARDS + "return delays[status]"),
+        ("status: Status", _RETURN_GUARDS + "return failed_delay(status)"),
+        ("status: Status", _RETURN_GUARDS + "return reject(status)"),
+        ("status: Status", _RETURN_GUARDS + "raise ValueError(status)"),
+        ("status: Status", _RETURN_GUARDS + "return"),
+        ("status: Status", "log(status)\n" + _RETURN_GUARDS + "return 9"),
+        ("status: Status", "if status is Status.OPEN: log(status)\nif status is Status.CLOSED: return 3\nreturn 9"),
+        (
+            "status: Status",
+            "if status is Status.OPEN: return True\nif status is Status.CLOSED: return True\nreturn False",
+        ),
+        ("status: Status", "if status is Status.OPEN: return 1\nif status is Other.CLOSED: return 3\nreturn 9"),
+        ("status: Status, s: Status", "if status is Status.OPEN: return 1\nif s is Status.CLOSED: return 3\nreturn 9"),
+        ("status: Other", _RETURN_GUARDS + "return 9"),
+        ("status: Optional[Status]", _RETURN_GUARDS + "return 9"),
+        ("status: MaybeStatus", _RETURN_GUARDS + "return 9"),
+        ("status: Status | None", _RETURN_GUARDS + "return 9"),
+        ("status", _RETURN_GUARDS + "return 9"),
+        ("*status: Status", _RETURN_GUARDS + "return 9"),
+    ]:
+        source = f"""{_ENUM_PREAMBLE}
+from typing import Literal, Never, Optional
+
+type MaybeStatus = Optional[Status]
+
+def failed_delay(status: Literal[Status.FAILED]) -> int:
+    return 10
+
+def reject(status: Status) -> Never:
+    raise ValueError(status)
+
+class Other(StrEnum):
+    CLOSED = "closed"
+
+def delay({signature}):
+{indent(body, "    ")}
+"""
+        with subtests.test(signature=signature, body=body):
+            assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    "declaration",
+    [
+        "class Router:\n    type State = Maybe\n    def route(status: State):",
+        "def build():\n    type State = Maybe\n    def route(status: State):",
+        "def route[State: Maybe](status: State):",
+    ],
+)
+def test_return_guards_skip_shadowed_enum_aliases(declaration: str) -> None:
+    source = f"""{_ENUM_PREAMBLE}
+from typing import Literal
+
+type State = Status
+type Maybe = Literal[Status.OPEN, Status.CLOSED] | None
+
+{declaration}
+{indent(_RETURN_GUARDS + "return 9", "        ")}
+"""
+    assert _check(source) == []

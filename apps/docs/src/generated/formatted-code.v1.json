@@ -36438,7 +36438,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-match-assert-never": {
-      "sourceSha256": "56f46d4f1a92022e4c562d525791939e0d54808b7e80a5217991f1565e94e641",
+      "sourceSha256": "f93809c148952c3d59e3bfe56411a6496328cadb4e207c959e18b072ebdc9b15",
       "examples": [
         {
           "expectedCount": 1,
