@@ -24,6 +24,8 @@ const KEYWORD_RE = /^(\s*)(\S+)/u;
 const RULE_DELIMITER_RE = /[\s,]+/u;
 const RULE_WORD_RE = /[^\s,]+/gu;
 const LIST_TAIL_RE = /^\s*(?:-{2,}[\s\S]*)?$/u;
+const RULE_ID_RE = /^@?\w[\w@/-]*$/u;
+const REASON_RE = /\s-{2,}\s([\s\S]*)$/u;
 const UNSAFE_LINE_SEP_RE = /\r(?!\n)|[\u2028\u2029]/u;
 const PRECEDING_OXLINT_NEXT_LINE_RE = /\boxlint-disable-next-line\b/iu;
 
@@ -89,6 +91,7 @@ function computeCommentFixes(
 
   const fixes = new Map<Comment, FixFn>();
   const removedAreaIndices = new Set<number>();
+  const removedComments = new Set<Comment>();
 
   for (const [comment, group] of byComment) {
     const directive = directiveByComment.get(comment);
@@ -103,10 +106,16 @@ function computeCommentFixes(
     }
     if (removableRuleIndices.size === 0) continue;
 
-    const fix = buildCommentFix(sourceCode, comment, directive, removableRuleIndices);
+    const keptReasons = new Set(
+      [...directiveByComment.keys()]
+        .filter((other) => other.range[0] < comment.range[0] && !removedComments.has(other))
+        .map(directiveReason),
+    );
+    const fix = buildCommentFix(sourceCode, comment, directive, removableRuleIndices, keptReasons);
     if (fix === null) continue;
 
     fixes.set(comment, fix);
+    if (removesWholeComment(directive, removableRuleIndices)) removedComments.add(comment);
     for (const areaIndex of removableAreas) removedAreaIndices.add(areaIndex);
   }
 
@@ -187,15 +196,27 @@ function buildCommentFix(
   comment: Comment,
   directive: DisableDirective,
   removableRuleIndices: ReadonlySet<number>,
+  keptReasons: ReadonlySet<string>,
 ): FixFn | null {
   const ruleIds = directive.value === "" ? null : directive.value.split(RULE_DELIMITER_RE);
-  const removeWholeComment =
-    ruleIds === null
-      ? removableRuleIndices.has(0)
-      : ruleIds.every((_, index) => removableRuleIndices.has(index));
-
-  if (removeWholeComment) return fullCommentRemovalFix(sourceCode, comment);
+  // `no-console - prints` has no valid reason, and without its rule it would disable every rule.
+  if (ruleIds?.some((ruleId) => ruleId !== "" && !RULE_ID_RE.test(ruleId)) === true) return null;
+  if (removesWholeComment(directive, removableRuleIndices)) {
+    const reason = directiveReason(comment);
+    return reason === "" || keptReasons.has(reason) ? fullCommentRemovalFix(sourceCode, comment) : null;
+  }
   return ruleIds === null ? null : subsetRuleRemovalFix(comment, directive, ruleIds, removableRuleIndices);
+}
+
+function removesWholeComment(directive: DisableDirective, removableRuleIndices: ReadonlySet<number>): boolean {
+  return directive.value === ""
+    ? removableRuleIndices.has(0)
+    : directive.value.split(RULE_DELIMITER_RE).every((_, index) => removableRuleIndices.has(index));
+}
+
+/** What a directive says after `--`, with its whitespace collapsed. */
+function directiveReason(comment: Comment): string {
+  return (REASON_RE.exec(comment.value)?.[1] ?? "").replaceAll(/\s+/gu, " ").trim();
 }
 
 function fullCommentRemovalFix(sourceCode: SourceCode, comment: Comment): FixFn | null {

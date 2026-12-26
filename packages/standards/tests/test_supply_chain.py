@@ -171,11 +171,9 @@ def test_private_reference_scanner_uses_its_trusted_projects_uv_pin() -> None:
     trusted = _named_step(steps, "Check out trusted scanner")
     install = _named_step(steps, "Install trusted scanner")
     candidate = _named_step(steps, "Check out candidate as data")
-    uv_steps = [
+    [uv_step] = [
         step for step in steps if isinstance(uses := step.get("uses"), str) and uses.startswith("astral-sh/setup-uv@")
     ]
-    assert len(uv_steps) == 1
-    uv_step = uv_steps[0]
     assert uv_step["with"] == {"version-file": "trusted/packages/standards/uv.toml"}
     assert trusted["with"] == {
         "ref": "${{ github.event.pull_request.base.sha || github.sha }}",

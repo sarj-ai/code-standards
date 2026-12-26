@@ -58,8 +58,7 @@ def test_complete_source_snapshot_ignores_unstaged_declaration_and_assignment_by
         rule_selection=RuleSelection.from_values((_TFVARS_RULE,)),
     )
     assert report.completion is Completion.COMPLETE
-    assert len(report.diagnostics) == 1
-    finding = report.diagnostics[0]
+    [finding] = report.diagnostics
     assert "`retired`" in finding.message
     assert "unstaged" not in finding.message
     assert finding.severity.value == "warning"

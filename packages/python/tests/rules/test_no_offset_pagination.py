@@ -49,9 +49,8 @@ def test_concatenated_full_query_is_detected_once() -> None:
     assert len(_check(source)) == 1
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
+def test_avoids_nonpagination_and_fixed_ordinal_shapes(subtests: pytest.Subtests) -> None:
+    for source in [
         'q = "SELECT id FROM call ORDER BY id LIMIT 10 OFFSET 0"\n',
         'q = "SELECT id FROM call ORDER BY id LIMIT 1 OFFSET 1"\n',
         'q = "SELECT id FROM call ORDER BY id LIMIT 50 OFFSET 1000"\n',
@@ -64,10 +63,9 @@ def test_concatenated_full_query_is_detected_once() -> None:
         'q = "SELECT id FROM call -- LIMIT %s OFFSET %s"\n',
         'q = "SELECT id FROM call /* OFFSET %s */"\n',
         'q = "SELECT item FROM UNNEST(items) WITH OFFSET AS item_offset"\n',
-    ],
-)
-def test_avoids_nonpagination_and_fixed_ordinal_shapes(source: str) -> None:
-    assert _check(source) == []
+    ]:
+        with subtests.test(source=source):
+            assert _check(source) == []
 
 
 def test_sql_bearing_function_docstring_is_ignored() -> None:
@@ -115,9 +113,7 @@ def test_multiple_queries_are_sorted_by_location() -> None:
 
 
 def test_diagnostic_metadata() -> None:
-    diagnostics = _check('q = "SELECT id FROM call LIMIT %s OFFSET %s"\n')
-    assert len(diagnostics) == 1
-    diagnostic = diagnostics[0]
+    [diagnostic] = _check('q = "SELECT id FROM call LIMIT %s OFFSET %s"\n')
     assert diagnostic.code == "SARJ025"
     assert diagnostic.path == Path("call_store.py")
     assert "stable unique keyset cursor" in diagnostic.message
@@ -189,43 +185,31 @@ def test_flags_a_loop_that_replays_earlier_pages(header: str) -> None:
     assert (diagnostic.line, diagnostic.severity) == (2, Severity.ERROR)
 
 
-@pytest.mark.parametrize(
-    "source",
-    [
-        _page_loop("for _ in range(page):", "await cursor.execute(QUERY)", "rows.extend(await cursor.fetchall())"),
-        _page_loop("for _ in range(page):", "await cursor.execute(QUERY)", "rows += await cursor.fetchall()"),
-        _page_loop("for _ in range(page):", *_READ_PAGE, "yield rows"),
-        _page_loop("for number in range(page):", "await cursor.execute(QUERY, (number,))"),
-        _page_loop("for _ in range(attempts):", *_READ_PAGE),
-        _page_loop("for _ in range(page_size):", *_READ_PAGE),
-        _page_loop("for _ in range(per_page):", *_READ_PAGE),
-        _page_loop("for _ in range(max_page):", *_READ_PAGE),
-        _page_loop("for _ in range(page):", *_READ_PAGE, "everything = everything + rows"),
-        _page_loop("for _ in range(page):", *_READ_PAGE, "everything = [*everything, *rows]"),
-        _page_loop("for _ in range(page):", *_READ_PAGE, "await sink(rows)"),
-        _page_loop("for _ in range(page):", *_READ_PAGE, "pages[last] = rows"),
-        _page_loop("for _ in range(page):", "await cursor.execute(DELETE_BATCH)"),
-        _page_loop("for _ in range(page):", "rows = build(rows)"),
-    ],
-    ids=[
-        "extend",
-        "augmented",
-        "yield",
-        "uses-number",
-        "retry",
-        "page-size",
-        "per-page",
-        "max-page",
-        "concatenated",
-        "unpacked",
-        "passed-on",
-        "stored",
-        "no-rows",
-        "no-query",
-    ],
-)
-def test_allows_loops_that_do_not_replay_pages(source: str) -> None:
-    assert _check(source) == []
+def test_allows_loops_that_do_not_replay_pages(subtests: pytest.Subtests) -> None:
+    for case, source in [
+        (
+            "extend",
+            _page_loop("for _ in range(page):", "await cursor.execute(QUERY)", "rows.extend(await cursor.fetchall())"),
+        ),
+        (
+            "augmented",
+            _page_loop("for _ in range(page):", "await cursor.execute(QUERY)", "rows += await cursor.fetchall()"),
+        ),
+        ("yield", _page_loop("for _ in range(page):", *_READ_PAGE, "yield rows")),
+        ("uses-number", _page_loop("for number in range(page):", "await cursor.execute(QUERY, (number,))")),
+        ("retry", _page_loop("for _ in range(attempts):", *_READ_PAGE)),
+        ("page-size", _page_loop("for _ in range(page_size):", *_READ_PAGE)),
+        ("per-page", _page_loop("for _ in range(per_page):", *_READ_PAGE)),
+        ("max-page", _page_loop("for _ in range(max_page):", *_READ_PAGE)),
+        ("concatenated", _page_loop("for _ in range(page):", *_READ_PAGE, "everything = everything + rows")),
+        ("unpacked", _page_loop("for _ in range(page):", *_READ_PAGE, "everything = [*everything, *rows]")),
+        ("passed-on", _page_loop("for _ in range(page):", *_READ_PAGE, "await sink(rows)")),
+        ("stored", _page_loop("for _ in range(page):", *_READ_PAGE, "pages[last] = rows")),
+        ("no-rows", _page_loop("for _ in range(page):", "await cursor.execute(DELETE_BATCH)")),
+        ("no-query", _page_loop("for _ in range(page):", "rows = build(rows)")),
+    ]:
+        with subtests.test(case):
+            assert _check(source) == []
 
 
 def test_page_loops_outside_stores_are_not_reported() -> None:

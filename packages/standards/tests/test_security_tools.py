@@ -128,9 +128,7 @@ def test_pinned_commands_are_isolated_and_checks_are_offline() -> None:
 
 def test_checkov_normalizes_upstream_id_without_source_snippets(tmp_path: Path) -> None:
     path = _write(tmp_path / "main.tf", 'resource "google_project_iam_member" "app" {}\n')
-    findings = security_tools.parse_checkov(json.dumps(_checkov(path)), root=tmp_path)
-    assert len(findings) == 1
-    item = findings[0]
+    [item] = security_tools.parse_checkov(json.dumps(_checkov(path)), root=tmp_path)
     assert (item.code, item.rule_id, item.source, item.severity, item.location.path) == (
         "CKV_GCP_41",
         "CKV_GCP_41",

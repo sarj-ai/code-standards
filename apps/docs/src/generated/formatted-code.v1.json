@@ -614,7 +614,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-coupled-bool-payload-variables": {
-      "sourceSha256": "95808e02b8151d56f0e50237ed9bd7b91b720fa09fb2920d02ff7971b6db3685",
+      "sourceSha256": "aca409e9885a353bdedf2f8dcf973bdc1f98ddc46f78ab5a1949d66d5cfe59b1",
       "examples": [
         {
           "expectedCount": 1,
@@ -2458,6 +2458,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A seven-day forecast keeps a one-hour retest window"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:no-secret-value-data-source": {
+      "sourceSha256": "81a53408541ae04ee5d47e362ec695d8515d646f4d0cb78eeeeeb3f431f7afb0",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "data \"google_secret_manager_secret_version\" \"db\" {\n  secret            = \"db-password\"\n  fetch_secret_data = false\n}\n\nephemeral \"google_secret_manager_secret_version\" \"db\" {\n  secret  = data.google_secret_manager_secret_version.db.secret\n  version = data.google_secret_manager_secret_version.db.version\n}\n\nresource \"google_sql_user\" \"api\" {\n  name                = \"api\"\n  instance            = var.instance\n  password_wo         = ephemeral.google_secret_manager_secret_version.db.secret_data\n  password_wo_version = data.google_secret_manager_secret_version.db.version\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "ephemeral-value",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "State holds the version number, not the password"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "data \"google_secret_manager_secret_version\" \"db\" {\n  secret = \"db-password\"\n}\n\nresource \"google_sql_user\" \"api\" {\n  name     = \"api\"\n  instance = var.instance\n  password = data.google_secret_manager_secret_version.db.secret_data\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "stored-value",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The data source saves the password in state"
         }
       ],
       "optionsSchemaSource": null
@@ -10773,7 +10809,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-query-error-before-data": {
-      "sourceSha256": "10c36066c51a87dcff32bb1420d14266775a09329431a7cb1bb0acbec126f1f5",
+      "sourceSha256": "fa2c1d2a65fd3cb5ec1073307215da2d53387cda1ddf6a5b7db8584713bef20f",
       "examples": [
         {
           "expectedCount": 0,
@@ -27852,6 +27888,47 @@
           "outcome": "accept",
           "scenarioId": "environment-record",
           "title": "A named model validates the environment at the boundary"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-length-assert-before-unpacking": {
+      "sourceSha256": "0440d7342ac8af57b6d478bc64619f5e40faf3db8f31caef6c128dcc2cd5caa6",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_search.py",
+              "source": "from app.search import search\n\n\ndef test_search_scores_the_match() -> None:\n    found = search(\"tea\", titles=[\"Green tea\", \"Coffee\"])\n    assert len(found) == 1\n    assert found[0].score == 0.5\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_search.py",
+          "id": "read-in-place",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The element gets no name"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_search.py",
+              "source": "from app.search import search\n\n\ndef test_search_scores_the_match() -> None:\n    found = search(\"tea\", titles=[\"Green tea\", \"Coffee\"])\n    assert len(found) == 1\n    match = found[0]\n    assert match.score == 0.5\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "tests/test_search.py",
+              "source": "from app.search import search\n\n\ndef test_search_scores_the_match() -> None:\n    found = search(\"tea\", titles=[\"Green tea\", \"Coffee\"])\n    [match] = found\n    assert match.score == 0.5\n"
+            }
+          ],
+          "focusPath": "tests/test_search.py",
+          "id": "single-element",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The only element is read by index"
         }
       ],
       "optionsSchemaSource": null

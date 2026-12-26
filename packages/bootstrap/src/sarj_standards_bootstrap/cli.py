@@ -15,10 +15,11 @@ import tomllib
 from typing import TYPE_CHECKING, Final, NoReturn, Self, TypeIs
 
 from sarj_standards_bootstrap.admission import JSON_PARSER, QueueFullError, check_slot
+from sarj_standards_bootstrap.edited_files import EditedFilesCheck, EditedFilesError
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
 
 MANIFEST_NAME: Final = ".sarj-standards.toml"
@@ -29,11 +30,14 @@ _PYTHON_DOWNLOADS: Final = "https://raw.githubusercontent.com/astral-sh/uv/5fa93
 _VERSION: Final = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
 _QUEUE_FULL_EXIT: Final = 75
 _MISSING_TOOLS_EXIT: Final = 69
+_REFUSED_INPUT_EXIT: Final = 2
 _SIGNAL_EXIT_BASE: Final = 128
 _OWN_INTERRUPT_SECONDS: Final = 5
 _INTERRUPT_POLL_SECONDS: Final = 0.5
 _KILLED_EXITS: Final = frozenset({134, 137, 139, 143})
 _TOOLS_ONLY: Final = "--tools-only"
+_STAGED: Final = "--staged"
+_WHOLE_COMMIT_OPTIONS: Final = frozenset({_STAGED, "--fix", "--trust-repository-code"})
 _TOOL_CHECK_STOP_SECONDS: Final = 2
 _CACHE_SCHEMA: Final = 1
 _READY_STAMP: Final = ".sarj-ready.json"
@@ -282,18 +286,45 @@ def run(arguments: Sequence[str], *, cwd: Path) -> NoReturn:
     launch = exact_command[: len(exact_command) - len(parsed.forwarded)]
     try:
         if queued:
-            with (
-                _ToolCheck((*launch, "check", _TOOLS_ONLY, *parsed.forwarded[1:]), environment.copy()) as tool_check,
-                check_slot(environment, while_waiting=tool_check),
-            ):
-                tool_check.stop()
-                supervise(exact_command, environment)
+            _run_after_waiting(root, launch, exact_command, parsed.forwarded[1:], environment)
         execute(exact_command, environment)
-    except QueueFullError, MissingToolsError:
+    except QueueFullError, MissingToolsError, EditedFilesError:
         raise
     except (OSError, ValueError) as exc:
         message = f"could not execute Standards {selected_bundle}: {exc}"
         raise BootstrapError(message) from exc
+
+
+def _run_after_waiting(
+    root: Path,
+    launch: Sequence[str],
+    exact_command: Sequence[str],
+    options: Sequence[str],
+    environment: dict[str, str],
+) -> NoReturn:
+    with (
+        _ToolCheck((*launch, "check", _TOOLS_ONLY, *options), environment.copy()) as tool_check,
+        EditedFilesCheck(root, environment) as edited_files,
+        check_slot(
+            environment,
+            while_waiting=_both(tool_check, edited_files) if checks_whole_commit(options) else tool_check,
+        ),
+    ):
+        tool_check.stop()
+        edited_files.stop()
+        supervise(exact_command, environment)
+
+
+def checks_whole_commit(options: Sequence[str]) -> bool:
+    return _STAGED in options and _WHOLE_COMMIT_OPTIONS.issuperset(options)
+
+
+def _both(first: Callable[[], None], second: Callable[[], None]) -> Callable[[], None]:
+    def poll() -> None:
+        first()
+        second()
+
+    return poll
 
 
 class _ToolCheck:
@@ -593,5 +624,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     except MissingToolsError as exc:
         sys.stderr.write(str(exc))
         return _MISSING_TOOLS_EXIT
+    except EditedFilesError as exc:
+        sys.stderr.write(str(exc))
+        return _REFUSED_INPUT_EXIT
     except KeyboardInterrupt:
         return 130
