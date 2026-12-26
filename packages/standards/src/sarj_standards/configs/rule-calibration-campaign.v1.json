@@ -481,6 +481,14 @@
       "outcome": "Stage SARJ243 at warning with a safe fix; 100% agreement-confirmed precision in every consumer supports a separate error promotion."
     },
     {
+      "task": "rule-audit/iac/require-artifact-registry-cleanup-mode",
+      "family": "iac",
+      "ruleId": "require-artifact-registry-cleanup-mode",
+      "state": "pending",
+      "evidence": "Eight of 16 Artifact Registry declarations in ten repositories specify DELETE without a dry-run setting. In 100 standalone public Terraform files, 36 of 112 declarations do the same. An independent HCL parse and review of 30 randomly sampled findings confirmed all 30. Tests cover explicit modes, KEEP policies, Terraform JSON, overrides and suppression.",
+      "outcome": "Warn once per repository with a direct literal DELETE action and no explicit cleanup mode. Choosing preview or enforcement requires review of existing retention, so there is no autofix."
+    },
+    {
       "task": "rule-audit/iac/require-bounded-terraform-version",
       "family": "iac",
       "ruleId": "require-bounded-terraform-version",

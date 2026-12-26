@@ -548,6 +548,7 @@
       "prefer-write-only-secret",
       "prefer-write-only-sql-password",
       "redundant-depends-on",
+      "require-artifact-registry-cleanup-mode",
       "require-bounded-terraform-version",
       "require-closed-string-enum-validation",
       "require-cloud-run-service-settings",
@@ -1486,7 +1487,8 @@
       "SARJ287",
       "SARJ288",
       "SARJ289",
-      "SARJ290"
+      "SARJ290",
+      "SARJ291"
     ],
     "text": [
       "SARJ300",
