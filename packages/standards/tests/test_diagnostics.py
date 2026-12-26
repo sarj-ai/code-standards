@@ -1086,6 +1086,7 @@ def test_sarif_omits_region_when_analyzer_only_knows_a_path(tmp_path: Path) -> N
     physical = table_field(location, "physicalLocation")
 
     assert "region" not in physical
+    assert result["level"] == "note"
     assert run["columnKind"] == "utf16CodeUnits"
     assert str(tmp_path) not in to_sarif(report)
 
