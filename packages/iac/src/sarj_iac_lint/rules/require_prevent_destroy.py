@@ -95,7 +95,10 @@ class RequirePreventDestroyOnIrreplaceable(Rule):
         limitations=(
             "Only the curated resource types and documented Google provider guards are recognized.",
             "Provider controls are version-sensitive; unsupported or dynamic guard expressions do not prove safety.",
-            "Dynamic guards, ABANDON retention policies, and unresolved destructive options retain WARNING; missing or literal-disabled protection enforces the explicit protect-or-explain policy.",
+            (
+                "Dynamic guards and ABANDON retention policies retain WARNING; missing or literal-disabled protection "
+                "enforces the explicit protect-or-explain policy."
+            ),
             (
                 "Terraform lifecycle.prevent_destroy is plan-time protection and does not survive removal of the "
                 "resource block."
@@ -218,13 +221,7 @@ class RequirePreventDestroyOnIrreplaceable(Rule):
 def _unresolved_protection(block: Block) -> bool:
     resource_type = block.labels[0]
     attributes = ("deletion_protection",) if resource_type in _GOOGLE_DELETION_PROTECTION_TYPES else ()
-    if unresolved_deletion_guard(block, attributes, policy=resource_type in _GOOGLE_DELETION_POLICY_TYPES):
-        return True
-    return any(
-        attribute is not None and literal_token(attribute.value) not in {"true", "false"}
-        for name in _DESTRUCTIVE_ATTRIBUTES.get(resource_type, ())
-        if (attribute := block.attribute(name)) is not None
-    )
+    return unresolved_deletion_guard(block, attributes, policy=resource_type in _GOOGLE_DELETION_POLICY_TYPES)
 
 
 def _violation(block: Block) -> str | None:

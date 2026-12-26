@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_iac_lint.rule_base import DefaultLevel
 from sarj_iac_lint.rules.require_deletion_protection import PROTECTED_TYPES
 from sarj_iac_lint.rules.require_prevent_destroy import (
     IRREPLACEABLE_TYPES,
@@ -404,3 +405,112 @@ def test_an_uppercase_force_destroy_false_still_does_not_exempt():
 def test_encoded_prevent_policy_preserves_provider_guard(value: str) -> None:
     source = f'resource "google_storage_bucket" "records" {{\n  deletion_policy = {value}\n}}'
     assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("resource_type", "attr"),
+    [
+        ("google_storage_bucket", "force_destroy"),
+        ("aws_s3_bucket", "force_destroy"),
+        ("aws_ecr_repository", "force_delete"),
+    ],
+)
+def test_unresolved_destructive_option_without_guard_remains_error(resource_type: str, attr: str) -> None:
+    src = f"""
+resource "{resource_type}" "records" {{
+  name   = "records"
+  {attr} = var.{attr}
+}}
+"""
+    [diag] = _check(src)
+    assert diag.severity is DefaultLevel.ERROR
+
+
+def test_unresolved_force_destroy_with_prevent_destroy_false_remains_error() -> None:
+    src = """
+resource "google_storage_bucket" "records" {
+  name          = var.bucket_name
+  location      = var.region
+  force_destroy = var.force_destroy
+
+  lifecycle {
+    prevent_destroy = false
+  }
+}
+"""
+    [diag] = _check(src)
+    assert diag.severity is DefaultLevel.ERROR
+
+
+@pytest.mark.parametrize(
+    "guard_snippet",
+    [
+        "deletion_policy = var.policy",
+        'deletion_policy = "ABANDON"',
+        "lifecycle {\n    prevent_destroy = var.protect\n  }",
+    ],
+)
+def test_unresolved_deletion_guard_with_dynamic_force_destroy_is_warning(guard_snippet: str) -> None:
+    src = f"""
+resource "google_storage_bucket" "records" {{
+  name          = var.bucket_name
+  force_destroy = var.force_destroy
+  {guard_snippet}
+}}
+"""
+    [diag] = _check(src)
+    assert diag.severity is DefaultLevel.WARNING
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        """
+resource "google_storage_bucket" "records" {
+  name            = var.bucket_name
+  location        = var.region
+  force_destroy   = true
+  deletion_policy = null
+}
+""",
+        """
+resource "google_storage_bucket" "records" {
+  name            = var.bucket_name
+  location        = var.region
+  force_destroy   = true
+  deletion_policy = ""
+}
+""",
+        """
+resource "google_secret_manager_secret" "api_key" {
+  secret_id           = "api-key"
+  deletion_protection = null
+}
+""",
+        """
+resource "google_secret_manager_secret" "api_key" {
+  secret_id           = "api-key"
+  deletion_protection = "false"
+}
+""",
+        """
+resource "google_storage_bucket" "records" {
+  name = var.bucket_name
+  lifecycle {
+    prevent_destroy = null
+  }
+}
+""",
+        """
+resource "google_storage_bucket" "records" {
+  name = var.bucket_name
+  lifecycle {
+    prevent_destroy = "false"
+  }
+}
+""",
+    ],
+)
+def test_literal_null_and_quoted_false_guards_remain_error(source: str) -> None:
+    [diag] = _check(source)
+    assert diag.severity is DefaultLevel.ERROR
