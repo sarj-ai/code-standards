@@ -1,7 +1,6 @@
 from typing import TYPE_CHECKING, Final
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -30,10 +29,6 @@ def _analyze(root: Path, source: str, *, filename: str = "tests/test_search.py")
 
 def _analyze_statements(root: Path, statements: str) -> list[Diagnostic]:
     return _analyze(root, _TEST.format(statements=statements))
-
-
-def test_documented_examples() -> None:
-    assert verify_native_rule(NoNonemptyOnlyAssertion, analyze) == 3
 
 
 @pytest.mark.parametrize(

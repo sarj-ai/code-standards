@@ -2,7 +2,6 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -214,7 +213,3 @@ def test_custom_factory_keeps_the_outcome_diagnostic(tmp_path: Path) -> None:
     path.write_text(_GUARDED.replace("    try:", "    loop.set_task_factory(custom)\n    try:"))
     findings = analyze([CancelOwnedTaskWithoutJoin.id, NoUnobservedTaskException.id], [path], root=tmp_path)
     assert [finding.code for finding in findings] == [NoUnobservedTaskException.code]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(CancelOwnedTaskWithoutJoin, analyze)

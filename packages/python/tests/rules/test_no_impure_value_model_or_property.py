@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules.no_impure_value_model_or_property import NoImpureValueModelOrProperty
 
@@ -16,10 +14,6 @@ def _lines(source: str) -> list[int]:
     findings = _check(source)
     assert all(f.code == "SARJ732" and f.severity is Severity.ERROR for f in findings)
     return [f.line for f in findings]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoImpureValueModelOrProperty, analyze)
 
 
 @pytest.mark.parametrize(

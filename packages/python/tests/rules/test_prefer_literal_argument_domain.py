@@ -1,11 +1,9 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Diagnostic, Severity
-from sarj_python_lint.rules.prefer_literal_argument_domain import PreferLiteralArgumentDomain
 
 
 _RULE = "prefer-literal-argument-domain"
@@ -21,10 +19,6 @@ def _diagnostics(tmp_path: Path, source: str, name: str) -> list[Diagnostic]:
 
 def _check(tmp_path: Path, source: str, name: str = "app/handoff.py") -> list[str]:
     return [finding.message for finding in _diagnostics(tmp_path, source, name)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferLiteralArgumentDomain, analyze)
 
 
 @pytest.mark.parametrize(

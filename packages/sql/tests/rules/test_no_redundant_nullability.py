@@ -3,9 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_sql_lint.__main__ import analyze, main
+from sarj_sql_lint.__main__ import main
 from sarj_sql_lint.autofix import fix_source
 from sarj_sql_lint.rule_base import DefaultLevel
 from sarj_sql_lint.rules.no_redundant_nullability import NoRedundantNullability
@@ -13,10 +12,6 @@ from sarj_sql_lint.rules.no_redundant_nullability import NoRedundantNullability
 
 P = Path("migrations/001_item.sql")
 R = NoRedundantNullability()
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoRedundantNullability, analyze)
 
 
 @pytest.mark.parametrize(

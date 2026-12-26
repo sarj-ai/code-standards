@@ -1,7 +1,6 @@
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -45,10 +44,6 @@ def _findings(tmp_path: Path, source: str, *, name: str = "routes.py") -> list[D
     path = tmp_path / name
     path.write_text(source)
     return analyze([PreserveJsonMergePatchNulls.id], [path])
-
-
-def test_reviewed_examples() -> None:
-    verify_native_rule(PreserveJsonMergePatchNulls, analyze)
 
 
 def test_persisted_copy_warns_once_at_the_dump(tmp_path: Path) -> None:

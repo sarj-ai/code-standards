@@ -5,6 +5,7 @@ import warnings
 
 import pytest
 from sarj_rule_contracts import relative_path
+from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rule_base import DefaultLevel, ExampleOutcome, Rule, RuleExample
@@ -28,6 +29,7 @@ MODULE_GRAPH_RULES = frozenset(
         "no-unused-module-outputs",
     }
 )
+RULES_WITH_A_PROJECT_FIX = MODULE_GRAPH_RULES | {"canonical-terraform-declarations", "no-dead-environment-input"}
 
 
 @pytest.mark.parametrize("rule_id", sorted(REGISTRY))
@@ -109,3 +111,8 @@ def test_rule_examples_report_the_documented_level(rule_id: RuleId, tmp_path: Pa
             (tmp_path / name / path).write_text(source)
         severities.update(finding.severity for finding in analyze([rule_id], [tmp_path / name / example.focus_path]))
     assert severities == {spec.default_level}
+
+
+@pytest.mark.parametrize("rule_id", sorted(set(REGISTRY) - RULES_WITH_A_PROJECT_FIX))
+def test_documented_examples(rule_id: RuleId) -> None:
+    verify_native_rule(REGISTRY[rule_id], analyze)

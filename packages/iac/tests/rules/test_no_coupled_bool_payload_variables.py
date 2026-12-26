@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rule_base import DefaultLevel
@@ -37,10 +36,6 @@ _DB_ENV_APP = _dynamic_env_app("var.db_enabled ? local.db_env : {}", name="env.k
 _TLS_VARS = _bool_vars("tls_enabled", "tls_ca_pem")
 _DB_VARS = _bool_vars("db_enabled", "sql_conn")
 _FLAG_PAYLOAD_VARS = _bool_vars("flag", "payload")
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoCoupledBoolPayloadVariables, analyze)
 
 
 @pytest.mark.parametrize(

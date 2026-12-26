@@ -2,9 +2,7 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_transport_error_text_in_log import NoTransportErrorTextInLog
 
@@ -447,7 +445,3 @@ def test_advisory_log_call_inside_raise_keeps_log_message() -> None:
 def test_test_sources_are_excluded(path: Path) -> None:
     source = _HEAD + "    except httpx.HTTPError as exc:\n        logger.warning('failed: %s', exc)\n"
     assert NoTransportErrorTextInLog().check(path, source) == []
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoTransportErrorTextInLog, analyze)

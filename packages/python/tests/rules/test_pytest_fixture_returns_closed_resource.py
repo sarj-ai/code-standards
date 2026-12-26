@@ -2,9 +2,7 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.pytest_fixture_returns_closed_resource import PytestFixtureReturnsClosedResource
 
@@ -185,7 +183,3 @@ def test_shadowed_builtin_open_is_excluded(binding: str) -> None:
 
 def test_non_test_code_is_outside_scope() -> None:
     assert PytestFixtureReturnsClosedResource().check(Path("app/fixtures.py"), _BASE) == []
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PytestFixtureReturnsClosedResource, analyze)

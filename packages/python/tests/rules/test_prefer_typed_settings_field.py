@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pydantic
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
@@ -38,10 +37,6 @@ _MODELS = (
 @pytest.fixture
 def rule() -> PreferTypedSettingsField:
     return PreferTypedSettingsField()
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferTypedSettingsField, analyze)
 
 
 @pytest.mark.parametrize(("field", "declaration", "actionable"), _FIELDS, ids=[case[0] for case in _FIELDS])

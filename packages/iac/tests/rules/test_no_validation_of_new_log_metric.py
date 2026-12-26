@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.autofix import fix_source
 from sarj_iac_lint.rules.no_validation_of_new_log_metric import NoValidationOfNewLogMetric
 
@@ -28,10 +26,6 @@ def _count(source: str, path: str = "main.tf") -> int:
 
 def _fix(source: str) -> str:
     return fix_source(Path("main.tf"), source, rule_ids=[NoValidationOfNewLogMetric.id])
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoValidationOfNewLogMetric, analyze)
 
 
 def test_reports_a_condition_that_still_validates_its_metric(subtests: pytest.Subtests) -> None:

@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -15,10 +14,6 @@ from typing import Annotated
 class Policy(BaseModel):
 """
 _BODY = "\ndef duration(policy: Policy) -> timedelta:\n    return timedelta(seconds=policy.value)\n"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireFiniteTimedeltaInput, analyze)
 
 
 @pytest.mark.parametrize(

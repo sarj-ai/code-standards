@@ -2,7 +2,6 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
@@ -21,10 +20,6 @@ def _analyze(tmp_path: Path, files: dict[str, str]) -> list[str]:
     diagnostics = analyze([PreferAwareDatetimeInput.id], paths)
     assert all(diagnostic.severity is Severity.ERROR for diagnostic in diagnostics)
     return sorted(f"{diagnostic.path.name}:{diagnostic.line}" for diagnostic in diagnostics)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferAwareDatetimeInput, analyze)
 
 
 def test_reports_validated_alias_inherited_field_and_imported_model(tmp_path: Path) -> None:

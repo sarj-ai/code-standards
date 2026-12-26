@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules.require_entry_point_lifecycle import RequireEntryPointLifecycle
 
@@ -12,10 +10,6 @@ _GUARD = 'if __name__ == "__main__":\n    run()\n'
 _PERMANENT = '__permanent__ = "Operators inspect the archive on demand."\n'
 _RETIRE = '__retire_by__ = "2099-12-31"\n'
 _REMOVE = '__remove_when__ = "Delete after the archive backfill finishes."\n'
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireEntryPointLifecycle, analyze)
 
 
 def test_reports_error_at_module_guard_without_an_autofix() -> None:

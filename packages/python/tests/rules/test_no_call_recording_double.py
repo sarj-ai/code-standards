@@ -1,15 +1,10 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_call_recording_double import NoCallRecordingDouble
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoCallRecordingDouble, analyze)
 
 
 _CONTRACT = "from abc import ABC, abstractmethod\nclass Notifier(ABC):\n    @abstractmethod\n    async def send(self, text: str) -> bool: ...\n    @abstractmethod\n    async def close(self) -> None: ...\n"

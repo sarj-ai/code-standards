@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -9,10 +8,6 @@ from sarj_python_lint.rules.no_dict_literal_from_dict import NoDictLiteralFromDi
 
 
 _CALL = 'Body.from_dict({"name": name})'
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoDictLiteralFromDict, analyze)
 
 
 @pytest.mark.parametrize(

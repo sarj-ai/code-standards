@@ -1,16 +1,11 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rule_base import DefaultLevel
 from sarj_iac_lint.rules.no_terraform_guard_blocks import NoTerraformGuardBlocks
 from sarj_iac_lint.rules.require_closed_string_enum_validation import RequireClosedStringEnumValidation
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireClosedStringEnumValidation, analyze)
 
 
 @pytest.mark.parametrize(

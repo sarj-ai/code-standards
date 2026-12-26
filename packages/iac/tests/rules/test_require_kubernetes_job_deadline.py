@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rule_base import DefaultLevel, Diagnostic
 from sarj_iac_lint.rules.require_kubernetes_job_deadline import RequireKubernetesJobDeadline
 
@@ -25,10 +23,6 @@ def _cron_job(outer: str, inner: str, kind: str = "kubernetes_cron_job_v1") -> s
 
 def _manifest(body: str, extra: str = "") -> str:
     return f'resource "kubernetes_manifest" "run" {{\n  manifest = {{ apiVersion = "batch/v1", {body} }}\n}}\n{extra}'
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireKubernetesJobDeadline, analyze)
 
 
 @pytest.mark.parametrize(

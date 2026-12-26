@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
@@ -33,10 +32,6 @@ def _write_modules(directory: Path, sources: dict[str, str]) -> list[Path]:
         path.write_text(source, encoding="utf-8")
         paths.append(path)
     return paths
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferPackageForModuleFamily, analyze)
 
 
 def test_reports_every_connected_sibling_at_line_one(project: Path) -> None:

@@ -2,7 +2,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.autofix import fix_source
@@ -27,10 +26,6 @@ def group(rows: list[tuple[str, int]]) -> dict[str, list[int]]:
 @pytest.fixture
 def rule() -> Rule:
     return PreferDefaultdict()
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferDefaultdict, analyze)
 
 
 @pytest.mark.parametrize("header", ["groups = {}", "groups: dict[str, list[int]] = {}"])

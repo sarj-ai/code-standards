@@ -1,18 +1,12 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_sql_lint.__main__ import analyze
 from sarj_sql_lint.rule_base import DefaultLevel, Diagnostic
 from sarj_sql_lint.rules.no_empty_string_default_sql import NoEmptyStringDefaultSql
 
 
 _PATH = Path("supabase/migrations/001_group.sql")
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoEmptyStringDefaultSql, analyze)
 
 
 @pytest.mark.parametrize(

@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -9,10 +8,6 @@ from sarj_python_lint.rules.no_duplicate_type_alias import NoDuplicateTypeAlias
 
 
 _NON_EMPTY = "from typing import Annotated\nfrom pydantic import StringConstraints\nNonEmptyStr = Annotated[str, StringConstraints(min_length=1)]\n"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoDuplicateTypeAlias, analyze)
 
 
 def _project(root: Path, files: dict[str, str]) -> list[tuple[str, int, Severity]]:

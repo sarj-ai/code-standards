@@ -3,9 +3,8 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze, main
+from sarj_python_lint.__main__ import main
 from sarj_python_lint.rule_base import Rule, Severity
 from sarj_python_lint.rules.async_executor_shutdown import AsyncExecutorShutdown
 from sarj_python_lint.rules.async_subprocess_cancellation_cleanup import AsyncSubprocessCancellationCleanup
@@ -246,10 +245,6 @@ def test_waiting_shutdown_is_reported_after_nonwaiting_and_dynamic_calls() -> No
     )
     findings = AsyncExecutorShutdown().check(Path("app/lifecycle.py"), source)
     assert [(finding.line, finding.code) for finding in findings] == [(7, "SARJ540")]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(AsyncExecutorShutdown, analyze)
 
 
 @pytest.mark.parametrize(

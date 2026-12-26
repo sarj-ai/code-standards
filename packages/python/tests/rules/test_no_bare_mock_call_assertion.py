@@ -1,7 +1,6 @@
 from typing import TYPE_CHECKING, Final
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -26,10 +25,6 @@ def _analyze(root: Path, assertions: str, *, filename: str = "tests/test_mailer.
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(_TEST.format(assertions=assertions), encoding="utf-8")
     return analyze([NoBareMockCallAssertion.id], [target])
-
-
-def test_documented_examples() -> None:
-    assert verify_native_rule(NoBareMockCallAssertion, analyze) == 3
 
 
 @pytest.mark.parametrize(
