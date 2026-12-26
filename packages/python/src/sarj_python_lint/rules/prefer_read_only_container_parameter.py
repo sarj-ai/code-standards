@@ -21,7 +21,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._abc_import_edit import missing_abc_import
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._class_uses import ClassUses
+from sarj_python_lint.rules._class_uses import ClassUses, has_plain_bases
 from sarj_python_lint.rules._namespace_access import names_can_be_rebound
 from sarj_python_lint.rules._nullable_outcome import nullable_annotation
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -181,6 +181,7 @@ _PLAIN_CALLERS: Final = frozenset(
         ("threading.Thread", "target"),
     }
 )
+_PLAIN_CALLER_NAMES: Final = frozenset(name.rpartition(".")[2] for name, _ in _PLAIN_CALLERS)
 _FINAL_DECORATORS: Final = frozenset({"typing.final", "typing_extensions.final"})
 _ABC_MODULES: Final = frozenset({"collections.abc", "typing"})
 _BUILTIN_CONTAINERS: Final = frozenset({"list", "dict", "set"})
@@ -344,9 +345,10 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                 "module is not seen), except to `asyncio.to_thread`, `threading.Thread(target=...)` and "
                 "`object_pairs_hook` of `json`: module-level functions, functions nested directly in a function, "
                 "`@staticmethod` methods, private methods, or methods on `@final`, private, or non-subclassed "
-                "classes. When one file is fixed, Git is searched for the class name, and a public class is left alone when a "
-                "file subclasses or renames it, or passes the method on; an alias made in another way is not seen, and "
-                "the type checker then reports the override. The fixer bails out when replacing an imported container would leave an unused "
+                "classes. When one file is fixed, Git is searched once for the public classes and their methods. A public "
+                "class is changed only when it has no decorator and no base class but `ABC`, `Protocol`, `Generic` or `object`, when "
+                "every file that names it only calls it, annotates with it or checks a type, and when no file uses the "
+                "method as a value. An object whose methods another file reads by a computed name is not seen. The fixer bails out when replacing an imported container would leave an unused "
                 "import, when the container is forwarded to a parameter that this run leaves mutable, when a class in the module overrides the method, when a view of the "
                 "mapping is reversed, when a type argument "
                 "is a bare `dict` or `list`, when `__annotations__`, `get_type_hints`, `get_annotations`, or `inspect.signature` is "
@@ -1024,7 +1026,7 @@ class _AutofixPlanner:
         self._comments: tuple[tokenize.TokenInfo, ...] | None = None
         self._lines: tuple[str, ...] | None = None
         self._lazy = False
-        self._uses = ClassUses(context)
+        self._uses = ClassUses(context, [target.function for target in targets])
 
     def fixes(self) -> Mapping[_FindingTarget, tuple[Fix, ...]]:
         tree = self._tree
@@ -1097,12 +1099,16 @@ class _AutofixPlanner:
         self, target: _FindingTarget, tree: ast.Module, *, has_future: bool
     ) -> tuple[TextEdit, ...] | None:
         name = target.candidate.kind.value
-        has_future = has_future or (self._lazy and _is_private_name(target.function.name))
+        has_future = has_future or (self._lazy and self._stays_private(target.function))
         if _abc_available(name, target.function, self._context, self._names, tree, has_future=has_future):
             return ()
         owner = _top_level_statement(target.function, self._context, tree)
         edit = None if owner is None else missing_abc_import(name, self._context, before_line=owner.lineno)
         return None if edit is None else (edit,)
+
+    def _stays_private(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+        owner = self._context.parents.get(function)
+        return _is_private_name(function.name) and (not isinstance(owner, ast.ClassDef) or has_plain_bases(owner))
 
     def _has_head_comment(self, head: ast.expr) -> bool:
         if head.end_lineno is None or head.end_col_offset is None or head.end_lineno == head.lineno:
@@ -1240,7 +1246,25 @@ def _handed_to_a_plain_caller(read: ast.expr, context: PythonFileContext) -> boo
             slot = _FIRST_ARGUMENT
         case _:
             return False
-    return isinstance(call, ast.Call) and (context.imports.resolved_qualified_name(call.func), slot) in _PLAIN_CALLERS
+    if not isinstance(call, ast.Call):
+        return False
+    name = context.imports.resolved_qualified_name(call.func)
+    return (name, slot) in _PLAIN_CALLERS and _is_the_module_import(call.func, context)
+
+
+def _is_the_module_import(function: ast.expr, context: PythonFileContext) -> bool:
+    root = function.value if isinstance(function, ast.Attribute) else function
+    if not isinstance(root, ast.Name):
+        return False
+    binding = context.resource_provenance.binding(root.id, root)
+    return (
+        isinstance(binding, ast.alias)
+        and context.parents.get(context.parents[binding]) is context.tree
+        and not any(
+            node.attr in _PLAIN_CALLER_NAMES and not isinstance(node.ctx, ast.Load)
+            for node in context.nodes(ast.Attribute)
+        )
+    )
 
 
 def _passed_as_attribute(name: str, context: PythonFileContext) -> bool:

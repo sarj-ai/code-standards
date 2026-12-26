@@ -42,7 +42,7 @@ def test_public_class_is_fixed_when_other_files_only_use_it(tmp_path: Path, subt
     uses = {
         "nothing": "",
         "calls": "from store import Store\n\n\ndef run(store: Store) -> int:\n    return store.count(['a'])\n",
-        "container": "from store import Store\n\n\nclass Stores(dict[str, Store]):\n    pass\n",
+        "field": "from store import Store\n\n\nclass App:\n    store: Store | None = None\n",
         "check": "from store import Store\n\n\ndef known(value: object) -> bool:\n    return isinstance(value, Store)\n",
         "same_name": "from store import Store as Store\n",
         "built": "from store import Store\n\nSTORE = Store([])\n",
@@ -70,6 +70,17 @@ def test_public_class_is_left_when_another_file_can_depend_on_the_parameter(
         "type_alias": "from store import Store\n\ntype Base = Store\n",
         "method_as_a_value": "from store import Store\n\n\ndef tools(store: Store) -> list[object]:\n    return [store.count]\n",
         "unreadable": "class Store(\n",
+        "base_argument": "from store import Store\n\n\nclass Stores(dict[str, Store]):\n    pass\n",
+        "passed_on": "from store import Store\n\nregister(Store)\n",
+        "listed": "from store import Store\n\nPROVIDERS = [Store]\n",
+        "returned": "from store import Store\n\n\ndef provider() -> type[object]:\n    return Store\n",
+        "dependency_in_annotation": "from store import Store\n\n\ndef read(store: Annotated[Store, Depends()]) -> None: ...\n",
+        "dependency_as_default": "from store import Store\n\n\ndef read(store: Store = Depends()) -> None: ...\n",
+        "names_from_vars": "from store import Store\n\nTOOLS = [name for name in vars(Store())]\n",
+        "computed_name": "from store import Store\n\n\ndef tool(name: str) -> object:\n    return getattr(Store([]), name)\n",
+        "method_named_in_text": "TOOLS = ['count']\n",
+        "method_of_an_instance": "from app import STORE\n\nTOOL = tool(STORE.count)\n",
+        "method_replaced": "from app import STORE\n\nSTORE.count = fake\n",
     }
     for case, text in uses.items():
         with subtests.test(case):
@@ -78,11 +89,31 @@ def test_public_class_is_left_when_another_file_can_depend_on_the_parameter(
             assert _COUNT_FIXED not in _fix(_checkout(root, other=text), _STORE)
 
 
-def test_constructor_is_left_when_the_class_is_passed_on(tmp_path: Path) -> None:
-    path = _checkout(tmp_path, other="from store import Store\n\nSTORE = Depends(Store)\n")
-    fixed = _fix(path, _STORE)
-    assert _INIT_FIXED not in fixed
-    assert _COUNT_FIXED in fixed
+def test_class_that_a_framework_can_read_is_left(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    for case, source in {
+        "decorated": _STORE.replace("class Store:", "@inject\nclass Store:"),
+        "foreign_base": _STORE.replace("class Store:", "class Store(BaseTool):"),
+        "metaclass": _STORE.replace("class Store:", "class Store(metaclass=Registry):"),
+        "special_method": _STORE.replace("def count", "def __call__").replace("def __init__", "def __new__"),
+        "passed_on_here": f"{_STORE}\n\nSTORE = Depends(Store)\n",
+    }.items():
+        with subtests.test(case):
+            root = tmp_path / case
+            root.mkdir()
+            path = _checkout(root, other="")
+            path.write_text(source, encoding="utf-8")
+            assert _fix(path, source) == source
+
+
+def test_type_checking_import_does_not_serve_a_method_that_a_base_class_may_read(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text(
+        '[project]\nname = "app"\nversion = "1"\nrequires-python = ">=3.14"\n', encoding="utf-8"
+    )
+    source = (
+        f"from typing import TYPE_CHECKING\n\nfrom tools import BaseTool\n\nif TYPE_CHECKING:\n    {_IMPORT}\n\n"
+        "class Search(BaseTool):\n    def _run(self, words: list[str]) -> int:\n        return len(words)\n"
+    )
+    assert _fix(tmp_path / "app.py", source) == source
 
 
 def test_expressions_that_cannot_rebind_a_name_do_not_stop_the_fixer(tmp_path: Path, subtests: pytest.Subtests) -> None:
@@ -110,6 +141,11 @@ def test_expressions_that_can_rebind_a_name_stop_the_fixer(tmp_path: Path, subte
         "sys._getframe()",
         "run(vars)",
         "count.__globals__",
+        "vars(sys.modules['__main__'])",
+        "vars(Tools)",
+        "vars(type(count))",
+        "importlib.__dict__",
+        "importlib.import_module(name=__name__)",
     ]:
         with subtests.test(expression):
             source = f"{_IMPORT}import importlib\nimport sys\n\n\ndef other() -> object:\n    return {expression}\n\n\n{_COUNT}"
@@ -161,3 +197,13 @@ def test_functions_handed_to_a_standard_library_caller_are_fixed(tmp_path: Path,
         with subtests.test(use):
             source = f"import asyncio\n{_IMPORT}import json\nimport threading\n\n\n{_COUNT}\n\ndef use() -> object:\n    return {use}\n"
             assert _fix(tmp_path / "app.py", source) == (source.replace(_COUNT, _COUNTED) if is_fixed else source)
+
+
+def test_a_local_name_of_a_standard_library_caller_is_not_trusted(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    for body in [
+        "def use() -> object:\n    from toolkit import Thread\n\n    return Thread(target=count)\n",
+        "threading.Thread = Tool\n\n\ndef use() -> object:\n    return threading.Thread(target=count)\n",
+    ]:
+        with subtests.test(body):
+            source = f"{_IMPORT}import threading\nfrom threading import Thread\n\n\n{_COUNT}\n\n{body}"
+            assert _fix(tmp_path / "app.py", source) == source
