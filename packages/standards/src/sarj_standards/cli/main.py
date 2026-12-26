@@ -3409,7 +3409,7 @@ def _baseline_analysis_reports(args: _Args, root: Path, selected: list[str] | No
                 selected,
                 external=True,
                 trust=trust,
-                mode=AnalysisMode.CORPUS,
+                mode=AnalysisMode.BASELINE,
                 rules=scoped_rules,
                 include_react_doctor=False,
                 pass_on_unpruned_suppressions=args.baseline_cmd == "update" and bool(args.baseline_rules),
