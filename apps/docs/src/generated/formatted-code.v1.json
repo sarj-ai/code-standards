@@ -3246,6 +3246,47 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-validation-of-new-log-metric": {
+      "sourceSha256": "68cfdccb60b92f062fbfcd897c05457e0bbc3d715f067f63a23756bf4c018a6c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_logging_metric\" \"failed_logins\" {\n  name   = \"failed_logins\"\n  filter = \"jsonPayload.event=\\\"login_failed\\\"\"\n}\n\nresource \"google_monitoring_alert_policy\" \"failed_logins\" {\n  display_name = \"Many failed logins\"\n  combiner     = \"OR\"\n  conditions {\n    display_name = \"Over 50 in 5 minutes\"\n    condition_prometheus_query_language {\n      query                     = \"sum(sum_over_time({\\\"logging.googleapis.com/user/${google_logging_metric.failed_logins.name}\\\"}[5m])) > 50\"\n      disable_metric_validation = true\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "unvalidated-new-metric",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The alert can be created together with its metric"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_logging_metric\" \"failed_logins\" {\n  name   = \"failed_logins\"\n  filter = \"jsonPayload.event=\\\"login_failed\\\"\"\n}\n\nresource \"google_monitoring_alert_policy\" \"failed_logins\" {\n  display_name = \"Many failed logins\"\n  combiner     = \"OR\"\n  conditions {\n    display_name = \"Over 50 in 5 minutes\"\n    condition_prometheus_query_language {\n      query = \"sum(sum_over_time({\\\"logging.googleapis.com/user/${google_logging_metric.failed_logins.name}\\\"}[5m])) > 50\"\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_logging_metric\" \"failed_logins\" {\n  name   = \"failed_logins\"\n  filter = \"jsonPayload.event=\\\"login_failed\\\"\"\n}\n\nresource \"google_monitoring_alert_policy\" \"failed_logins\" {\n  display_name = \"Many failed logins\"\n  combiner     = \"OR\"\n  conditions {\n    display_name = \"Over 50 in 5 minutes\"\n    condition_prometheus_query_language {\n      query                     = \"sum(sum_over_time({\\\"logging.googleapis.com/user/${google_logging_metric.failed_logins.name}\\\"}[5m])) > 50\"\n      disable_metric_validation = true\n    }\n  }\n}\n"
+            }
+          ],
+          "focusPath": "main.tf",
+          "id": "validated-new-metric",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The first apply fails, because the new metric doesn't exist yet"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:optional-resource-reference": {
       "sourceSha256": "c201cb48c63b15a0875c3e5d01c0038a1fe332347db6e4b34f6b157770afbddc",
       "examples": [

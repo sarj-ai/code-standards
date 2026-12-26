@@ -531,6 +531,7 @@
       "no-unused-module-default",
       "no-unused-module-inputs",
       "no-unused-module-outputs",
+      "no-validation-of-new-log-metric",
       "optional-resource-reference",
       "prefer-terraform-data",
       "prefer-write-only-secret",
@@ -1437,7 +1438,8 @@
       "SARJ275",
       "SARJ276",
       "SARJ277",
-      "SARJ278"
+      "SARJ278",
+      "SARJ279"
     ],
     "text": [
       "SARJ300",
