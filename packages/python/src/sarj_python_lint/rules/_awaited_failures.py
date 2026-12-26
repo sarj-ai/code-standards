@@ -2,7 +2,8 @@ import ast
 from collections import defaultdict
 from typing import TYPE_CHECKING, Final
 
-from sarj_python_lint.rules._ast_names import root_name
+from sarj_python_lint.rules._ast_index import walk
+from sarj_python_lint.rules._ast_names import expression_root, root_name
 
 
 if TYPE_CHECKING:
@@ -32,10 +33,19 @@ def awaited_blocks(context: PythonFileContext) -> frozenset[ast.AST]:
 
 
 def _attempts(context: PythonFileContext) -> Iterator[ast.With | ast.AsyncWith]:
-    names = {node.target.id for node in context.nodes(ast.For, ast.AsyncFor) if isinstance(node.target, ast.Name)}
-    for block in context.nodes(ast.With, ast.AsyncWith):
-        if any(isinstance(item.context_expr, ast.Name) and item.context_expr.id in names for item in block.items):
-            yield block
+    for loop in context.nodes(ast.For, ast.AsyncFor):
+        names = {node.id for node in walk(loop.target) if isinstance(node, ast.Name)}
+        for block in walk(loop):
+            if isinstance(block, ast.With | ast.AsyncWith) and any(
+                _manager_root(item.context_expr) in names for item in block.items
+            ):
+                yield block
+
+
+def _manager_root(manager: ast.expr) -> str | None:
+    while isinstance(manager, ast.Call):
+        manager = manager.func
+    return expression_root(manager)
 
 
 def _reads_by_name(context: PythonFileContext) -> Mapping[str, Sequence[ast.expr]]:
@@ -52,11 +62,17 @@ def _is_passed_on(
     awaited: AbstractSet[ast.AST],
     context: PythonFileContext,
 ) -> bool:
-    return any(not _is_a_pytest_mark(decorator) for decorator in function.decorator_list) or any(
-        not isinstance(call := context.parents.get(read), ast.Call)
-        or call.func is not read
-        or is_inside(read, awaited, context)
-        for read in reads.get(function.name, ())
+    owner = context.parents.get(function)
+    decorators = [*function.decorator_list, *(owner.decorator_list if isinstance(owner, ast.ClassDef) else ())]
+    return (
+        function.name == "__call__"
+        or not all(map(_is_a_pytest_mark, decorators))
+        or any(
+            not isinstance(call := context.parents.get(read), ast.Call)
+            or call.func is not read
+            or is_inside(read, awaited, context)
+            for read in reads.get(function.name, ())
+        )
     )
 
 

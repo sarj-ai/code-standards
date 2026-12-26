@@ -325,6 +325,8 @@ def test_keeps_the_set_of_a_function_that_another_file_passes_on(tmp_path: Path,
         "wildcard": "from deps import *\n\nWANTED = Depends(wanted)\n",
         "computed": "import deps\n\ndeps.wanted()\nWANTED = Depends(getattr(deps, NAME))\n",
         "broken": "wanted(\n",
+        "cast": "from deps import wanted\n\nWANTED = Depends(cast(Callable, wanted))\n",
+        "path": "WANTED = import_from_string('deps:wanted')\n",
     }
     for case, text in uses.items():
         with subtests.test(case):
@@ -383,12 +385,22 @@ def test_constructor_follows_the_uses_of_its_class(tmp_path: Path, subtests: pyt
             assert is_fixed or fixed == source
 
 
-def test_private_function_and_other_containers_need_no_search(tmp_path: Path) -> None:
-    source = (
-        "from collections.abc import Collection, Sequence\n\n\n"
-        "def _wanted(ids: set[str]) -> int:\n    return len(ids)\n\n\n"
-        "def counted(ids: list[str]) -> int:\n    return len(ids)\n"
-    )
-    fixed = fix_source(tmp_path / "deps.py", source, rule_ids=[_RULE])
-    assert _FIXED in fixed
-    assert "ids: Sequence[str]" in fixed
+def test_private_names_count_when_another_file_takes_them(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    source = _WANTED.replace("wanted", "_wanted")
+    uses = {
+        "imported": ("from deps import _wanted\n\nWANTED = Depends(_wanted)\n", False),
+        "module": ("import deps\n\nWANTED = Depends(deps._wanted)\n", False),
+        "called": ("from deps import _wanted\n\nprint(_wanted({'a'}))\n", True),
+        "own_name": ("def _wanted() -> int: ...\n\n\nWANTED = Depends(_wanted)\n", True),
+        "own_method": ("class Other:\n    def run(self) -> None:\n        start(self._wanted)\n", True),
+    }
+    for case, (text, is_fixed) in uses.items():
+        with subtests.test(case):
+            root = tmp_path / case
+            root.mkdir()
+            assert (_FIXED in _fix_deps(root, source, app=text)) is is_fixed
+
+
+def test_other_containers_need_no_search(tmp_path: Path) -> None:
+    source = f"{_IMPORT}\n\ndef counted(ids: list[str]) -> int:\n    return len(ids)\n"
+    assert "ids: Sequence[str]" in fix_source(tmp_path / "deps.py", source, rule_ids=[_RULE])

@@ -64,7 +64,8 @@ _MOST_CLASS_FILES: Final = 80
 
 @final
 class ClassUses:
-    def __init__(self, context: PythonFileContext, methods: Sequence[ast.AST]) -> None:
+    def __init__(self, context: PythonFileContext, methods: Sequence[ast.AST], values: Sequence[str]) -> None:
+        self._values = sorted(set(values))
         self._context = context
         self._methods = methods
         self._trees: dict[str, Sequence[ast.Module] | None] = {}
@@ -86,11 +87,19 @@ class ClassUses:
         return trees is not None and not any(_escapes(other, owner.name) for other in (tree, *trees))
 
     def is_never_a_value(self, name: str) -> bool:
+        if (sources := self._value_sources) is None:
+            return False
         if name not in self._named:
-            sources = () if name.startswith("_") else sources_naming([name], self._context)
-            trees = None if sources is None else _parsed([self._context.source, *sources])
-            self._named[name] = trees is not None and not any(_is_passed_on(tree, name) for tree in trees)
+            trees = _parsed([text for text in sources if name in text])
+            self._named[name] = trees is not None and not any(
+                _is_passed_on(tree, name)
+                for tree in trees
+                if not name.startswith("_") or _takes_from_a_module(tree, name)
+            )
         return self._named[name]
+
+    def is_never_a_value_here(self, name: str) -> bool:
+        return self._context.tree is not None and not _is_passed_on(self._context.tree, name)
 
     def inherits_plainly(self, owner: ast.ClassDef) -> bool:
         return self._has_known_bases(owner, self._context, 0)
@@ -128,6 +137,10 @@ class ClassUses:
     @cached_property
     def _sources(self) -> Sequence[str] | None:
         return sources_naming(self._words(), self._context)
+
+    @cached_property
+    def _value_sources(self) -> Sequence[str] | None:
+        return sources_naming(self._values, self._context)
 
     def _words(self) -> Sequence[str]:
         words: set[str] = set()
@@ -192,10 +205,32 @@ def _escapes(tree: ast.Module, owner: str) -> bool:
 def _is_passed_on(tree: ast.Module, name: str) -> bool:
     parents = parent_map(tree)
     mentions = [node for node in nodes(tree, ast.Name, ast.Attribute, ast.alias) if _mentions(node, name)]
+    path = re.compile(rf"[\w.]+:{re.escape(name)}")
     return (
-        any(not _is_harmless(node, parents) for node in mentions)
-        or any(_quotes(node, name, parents) for node in nodes(tree, ast.Constant))
+        any(not _is_harmless(node, parents) or _is_cast(node, parents) for node in mentions)
+        or any(
+            _quotes(node, name, parents) or (isinstance(node.value, str) and path.fullmatch(node.value) is not None)
+            for node in nodes(tree, ast.Constant)
+        )
         or (mentions != [] and any(map(_reads_a_namespace, nodes(tree, ast.Name, ast.Attribute, ast.Call))))
+    )
+
+
+def _is_cast(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    match parents.get(node):
+        case ast.Call(func=ast.Name(id="cast"), args=[_, value, *_]):
+            return value is node
+        case _:
+            return False
+
+
+def _takes_from_a_module(tree: ast.Module, name: str) -> bool:
+    return any(
+        _mentions(node, name)
+        and not (
+            isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id in {"self", "cls"}
+        )
+        for node in nodes(tree, ast.Attribute, ast.alias)
     )
 
 

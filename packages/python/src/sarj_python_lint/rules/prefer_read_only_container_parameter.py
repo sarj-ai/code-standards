@@ -371,7 +371,7 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                 "every file that names it only calls it, annotates with it or checks a type, and when no file uses the "
                 "method as a value. `set` becomes `Collection` only when no file of the "
                 "checkout uses the function, or the class of a constructor, as a value, because FastAPI rejects a `Collection` "
-                "parameter of a dependency when the app starts. Code that receives an object and reads its methods by a computed name is not seen. The fixer bails out when replacing an imported container would leave an unused "
+                "parameter of a dependency when the app starts. A private name counts there only when another file imports it or reads it from something other than `self` or `cls`, so `Depends(self._load)` on an inherited method is not seen. Code that receives an object and reads its methods by a computed name is not seen. The fixer bails out when replacing an imported container would leave an unused "
                 "import, when the container is forwarded to a parameter that this run leaves mutable, when a class in the module overrides the method, when a view of the "
                 "mapping is reversed, when a type argument "
                 "is a bare `dict` or `list`, when `__annotations__`, `get_type_hints`, `get_annotations`, or `inspect.signature` is "
@@ -1051,7 +1051,16 @@ class _AutofixPlanner:
         self._comments: tuple[tokenize.TokenInfo, ...] | None = None
         self._lines: tuple[str, ...] | None = None
         self._lazy = False
-        self._uses = ClassUses(context, [target.function for target in targets])
+        self._uses = ClassUses(
+            context,
+            [target.function for target in targets],
+            [
+                self._name_as_value(target.function)
+                for target in targets
+                if target.candidate.kind is _ReadOnlyType.COLLECTION
+                and not _is_dunder(self._name_as_value(target.function))
+            ],
+        )
 
     def fixes(self) -> Mapping[_FindingTarget, tuple[Fix, ...]]:
         tree = self._tree
@@ -1205,14 +1214,17 @@ class _AutofixPlanner:
         )
 
     def _may_be_a_dependency(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+        if isinstance(self._context.parents.get(function), ast.FunctionDef | ast.AsyncFunctionDef):
+            return False
+        name = self._name_as_value(function)
+        if _is_dunder(name):
+            return True
+        is_judged_already = _is_private_name(function.name)
+        return not ((is_judged_already or self._uses.is_never_a_value_here(name)) and self._uses.is_never_a_value(name))
+
+    def _name_as_value(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> str:
         owner = self._context.parents.get(function)
-        if isinstance(owner, ast.ClassDef) and function.name.startswith("__"):
-            return function.name != _CONSTRUCTOR or not self._uses.is_never_a_value(owner.name)
-        return not (
-            _is_private_name(function.name)
-            or isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef)
-            or self._uses.is_never_a_value(function.name)
-        )
+        return owner.name if isinstance(owner, ast.ClassDef) and function.name == _CONSTRUCTOR else function.name
 
     def _import_edits(
         self, target: _FindingTarget, tree: ast.Module, *, has_future: bool
@@ -1468,7 +1480,11 @@ def _is_staticmethod_decorator(decorator: ast.expr, names: RuntimeNames) -> bool
 
 
 def _is_private_name(name: str) -> bool:
-    return name.startswith("_") and not (name.startswith("__") and name.endswith("__"))
+    return name.startswith("_") and not _is_dunder(name)
+
+
+def _is_dunder(name: str) -> bool:
+    return name.startswith("__") and name.endswith("__")
 
 
 def _project_class_not_subclassed(context: PythonFileContext, project: ProjectIndexSet, class_name: str) -> bool:

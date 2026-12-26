@@ -119,9 +119,9 @@ class NoLengthAssertBeforeUnpacking(Rule):
             (
                 "The safe autofix is withheld when a comment is on or between the two statements, and where code outside "
                 "the module may wait for the `AssertionError`: in a function that is passed on (also through a lambda "
-                "or another such function) or has a decorator other than pytest's, and in "
+                "or another such function), is a `__call__` or has a decorator other than pytest's, also on its class, and in "
                 "`for attempt in eventually(): with attempt:`. Keep the assertion there if the caller retries on "
-                "`AssertionError`."
+                "`AssertionError`. A method of an object that is handed over is not seen."
             ),
         ),
         examples={

@@ -34,6 +34,22 @@ def test_keeps_the_assertion_that_a_caller_may_wait_for(tmp_path: Path, subtests
             "class TestStore:\n    def check(self):\n        found = self.rows\n        assert len(found) == 1\n"
             "        first = found[0]\n        return first\n\n    def test_waits(self):\n        eventually(self.check)\n"
         ),
+        "numbered_attempt": (
+            "def test_waits(store):\n    for number, attempt in enumerate(attempts()):\n        with attempt:\n"
+            "            found = store.rows\n            assert len(found) == 1\n            first = found[0]\n"
+        ),
+        "attempt_member": (
+            "def test_waits(store):\n    for attempt in attempts():\n        with attempt.wait():\n"
+            "            found = store.rows\n            assert len(found) == 1\n            first = found[0]\n"
+        ),
+        "callable_object": (
+            "class HasOne:\n    def __call__(self):\n        found = self.rows\n        assert len(found) == 1\n"
+            "        first = found[0]\n        return first\n"
+        ),
+        "decorated_class": (
+            "@retried\nclass TestStore:\n    def test_waits(self):\n        found = self.rows\n"
+            "        assert len(found) == 1\n        first = found[0]\n        assert first\n"
+        ),
         "attempt": (
             "def test_waits(store):\n    for attempt in eventually():\n        with attempt:\n"
             "            found = store.rows\n            assert len(found) == 1\n            first = found[0]\n"
@@ -53,6 +69,11 @@ def test_still_unpacks_where_only_the_test_sees_the_failure(tmp_path: Path, subt
         "fixture": _CHECK.replace("def test_waits(", "@pytest.fixture\ndef waits(") + "    check()\n",
         "async_fixture": _CHECK.replace("def test_waits(", "@pytest_asyncio.fixture\nasync def waits("),
         "parametrized": "@pytest.mark.parametrize('store', STORES)\n" + _CHECK + "    check()\n",
+        "same_name_outside_the_loop": _CHECK.replace(
+            "        found = store.rows\n        assert len(found) == 1\n        first = found[0]\n",
+            "        for path in store.paths:\n            path.touch()\n        with path.open():\n"
+            "            found = store.rows\n            assert len(found) == 1\n            first = found[0]\n",
+        ),
         "other_function_passed": _CHECK + "    check()\n    eventually(store.ready)\n",
         "plain_manager": _CHECK.replace("def test_waits(store):", "def test_waits(store, pool):").replace(
             "        found = store.rows\n        assert len(found) == 1\n        first = found[0]\n",
