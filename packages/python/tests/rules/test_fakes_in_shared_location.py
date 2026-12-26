@@ -69,6 +69,88 @@ def test_reports_a_double_another_module_shares(tmp_path: Path, path: str, sourc
 
 
 @pytest.mark.parametrize(
+    ("use", "expected"),
+    [
+        pytest.param("", [], id="unrelated-definitions"),
+        pytest.param("from .test_tokens import FakeModel as TokenModel", ["tests/test_tokens.py"], id="import"),
+        pytest.param("model = test_tokens.FakeModel()", ["tests/test_tokens.py"], id="attribute"),
+    ],
+)
+def test_same_name_with_disjoint_public_methods_needs_another_use(
+    tmp_path: Path, use: str, expected: list[str]
+) -> None:
+    tokens = """
+        class FakeModel:
+            def __init__(self):
+                self.ready = True
+
+            def __reset(self):
+                pass
+
+            def _setup__(self):
+                pass
+
+            def tokenize(self, text):
+                return text.split()
+    """
+    prompt = """
+        def test_prompt():
+            class FakeModel:
+                def __init__(self):
+                    self.ready = False
+
+                def __reset(self):
+                    pass
+
+                def _setup__(self):
+                    pass
+
+                async def create_prompt(self, audio):
+                    return audio.name
+    """
+    modules = {"tests/test_tokens.py": tokens, "tests/test_prompt.py": dedent(prompt) + use}
+
+    assert _reported(tmp_path, modules) == expected
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        pytest.param(_CLOCK, id="no-methods-on-one-side"),
+        pytest.param("class FakeClock:\n    async def now(self): pass\n    def tick(self): pass\n", id="overlap"),
+    ],
+)
+def test_reports_same_name_with_overlapping_or_missing_public_methods(tmp_path: Path, other: str) -> None:
+    source = "class FakeClock:\n    async def now(self): pass\n    def reset(self): pass\n"
+    modules = {"tests/test_clock.py": source, "tests/test_time.py": other}
+
+    assert _reported(tmp_path, modules) == sorted(modules)
+
+
+@pytest.mark.parametrize(("name", "expected"), [("RecordingSleeper", ["tests/test_retry.py"]), ("Sleeper", [])])
+def test_a_shared_special_method_counts_only_for_same_name_doubles(
+    tmp_path: Path, name: str, expected: list[str]
+) -> None:
+    sleeper = """
+        class {name}:
+            def __init__(self):
+                self.delays = []
+
+            async def __call__(self, delay):
+                self.delays.append(delay)
+
+            def {helper}(self):
+                pass
+    """
+    modules = {
+        "tests/test_retry.py": sleeper.format(name="RecordingSleeper", helper="elapsed"),
+        "tests/fakes.py": sleeper.format(name=name, helper="reset"),
+    }
+
+    assert _reported(tmp_path, modules) == expected
+
+
+@pytest.mark.parametrize(
     "source",
     [
         pytest.param("def test_refund():\n    assert True\n", id="unrelated-module"),
@@ -155,6 +237,42 @@ def test_reports_a_copy_that_gained_a_few_statements(tmp_path: Path) -> None:
     assert _reported(tmp_path, modules) == ["tests/test_file.py", "tests/test_stream.py"]
 
 
+def test_matching_guards_with_different_bodies_do_not_count_as_copied_behavior(tmp_path: Path) -> None:
+    ordered = """
+        class RecordingClosePublisher:
+            def close(self, wait):
+                if self.order is not None:
+                    self.order.append("close")
+                self.waits.append(wait)
+    """
+    failing = """
+        class RecordingPublisher:
+            def close(self, wait):
+                self.waits.append(wait)
+                if self.error is not None:
+                    raise self.error
+    """
+
+    assert _reported(tmp_path, {"tests/test_order.py": ordered, "tests/test_errors.py": failing}) == []
+
+
+def test_counts_a_copied_guard_and_its_normalized_body(tmp_path: Path) -> None:
+    writer = """
+        class RecordingWriter:
+            def write(self, item):
+                if self.enabled:
+                    self.rows: list[str] = [item]
+    """
+    copy = """
+        class BufferedSink:
+            def write(self, item):
+                if self.active:
+                    self.pending = [item]
+    """
+
+    assert _reported(tmp_path, {"tests/test_writer.py": writer, "tests/test_sink.py": copy}) == ["tests/test_writer.py"]
+
+
 @pytest.mark.parametrize(
     ("path", "body"),
     [
@@ -184,6 +302,9 @@ def test_accepts_the_same_interface_with_other_behaviour(tmp_path: Path, path: s
         ("return True", "return True"),
         ("raise NotImplementedError", "raise NotImplementedError"),
         ("self.closed = True", "self.disposed = True"),
+        ('"Close."\n        pass', '"Close."\n        pass'),
+        ("self.status: int\n        self.closed = True", "self.status: str\n        self.closed = True"),
+        ("server = self.server\n        server.quit()", "server = self.server\n        server.stop()"),
     ],
 )
 def test_accepts_doubles_with_too_little_behaviour_to_compare(tmp_path: Path, body: str, other: str) -> None:

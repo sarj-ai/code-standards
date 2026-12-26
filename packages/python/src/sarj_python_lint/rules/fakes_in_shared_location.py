@@ -74,8 +74,8 @@ class FakesInSharedLocation(ProjectRule):
         limitations=(
             "Only top-level classes in test files with an explicit Fake, Stub, Mock, InMemory, Recording, or Scripted prefix are classified as doubles.",
             "conftest.py and conventional shared-support paths are already shared locations and are excluded.",
-            "Another module of the analyzed project must define a class with the same name, import the double from its module, or read that name as an attribute of any object.",
-            "A copy under another name is matched when it is a class in a test, testing, fakes, stubs, mocks, or doubles module, has a public method in common, and at least two and more than half of the method statements of the larger class are the same. Attribute names on self and annotations are ignored; renamed parameters are not.",
+            "Another module of the analyzed project must define a class with the same name, import the double from its module, or read that name as an attribute of any object. When both classes define public methods, a same-name definition counts only if they share a public method name or a double-underscore method name other than __init__.",
+            "A copy under another name is matched when it is a class in a test, testing, fakes, stubs, mocks, or doubles module, has a public method in common, and at least two and more than half of the method statements of the larger class are the same. Compound statements are compared with their bodies. Nested statements also count individually. Attribute names on self and annotations are ignored; renamed parameters are not.",
             "Names built at runtime, names inside strings, and imports of a name that a package re-exports with a star import are not followed.",
         ),
         examples={
@@ -151,7 +151,7 @@ class FakesInSharedLocation(ProjectRule):
 
 
 def _message(project: ProjectIndexSet, owner: SourceUnit, double: ast.ClassDef) -> str | None:
-    if _is_shared(project, owner, double.name):
+    if _is_shared(project, owner, double):
         return (
             f"another module also defines or uses the test double `{double.name}`; keep one in shared test support and "
             "import it from there"
@@ -164,16 +164,16 @@ def _message(project: ProjectIndexSet, owner: SourceUnit, double: ast.ClassDef) 
     return None
 
 
-def _is_shared(project: ProjectIndexSet, owner: SourceUnit, name: str) -> bool:
+def _is_shared(project: ProjectIndexSet, owner: SourceUnit, double: ast.ClassDef) -> bool:
     return any(
-        _defines_or_uses(other.tree, name, owner.path.stem)
+        _defines_or_uses(other.tree, double, owner.path.stem)
         for other in project.source_units
-        if other.path != owner.path and project.unit_may_contain_any(other, (name,)) and other.tree is not None
+        if other.path != owner.path and project.unit_may_contain_any(other, (double.name,)) and other.tree is not None
     )
 
 
 def _renamed_copy(project: ProjectIndexSet, owner: SourceUnit, double: ast.ClassDef) -> str | None:
-    public = {method.name for method in _methods(double) if not method.name.startswith("_")}
+    public = _public_methods(double)
     statements = _method_statements(double)
     if not public or statements.total() < _MIN_SHARED_STATEMENTS:
         return None
@@ -213,12 +213,33 @@ def _methods(node: ast.ClassDef) -> list[ast.FunctionDef | ast.AsyncFunctionDef]
     return [item for item in node.body if isinstance(item, ast.FunctionDef | ast.AsyncFunctionDef)]
 
 
+def _public_methods(node: ast.ClassDef) -> set[str]:
+    return {method.name for method in _methods(node) if not method.name.startswith("_")}
+
+
+def _compatible_methods(left: ast.ClassDef, right: ast.ClassDef) -> bool:
+    left_public = _public_methods(left)
+    right_public = _public_methods(right)
+    if not left_public or not right_public or not left_public.isdisjoint(right_public):
+        return True
+    return not _special_methods(left).isdisjoint(_special_methods(right))
+
+
+def _special_methods(node: ast.ClassDef) -> set[str]:
+    return {
+        method.name
+        for method in _methods(node)
+        if method.name != "__init__" and method.name.startswith("__") and method.name.endswith("__")
+    }
+
+
 def _method_statements(node: ast.ClassDef) -> Counter[str]:
     return Counter(
-        f"{method.name}: {_comparable(statement)}"
+        f"{method.name}: {ast.dump(statement)}"
         for method in _methods(node)
-        for statement in walk_ast(method)
-        if isinstance(statement, ast.stmt) and statement is not method and not _is_empty(statement)
+        for root in method.body
+        for statement in walk_ast(_StatementNormalizer().visit(copy.deepcopy(root)))
+        if isinstance(statement, ast.stmt) and not _is_empty(statement)
     )
 
 
@@ -235,30 +256,26 @@ def _is_empty(statement: ast.stmt) -> bool:
             return False
 
 
-def _comparable(statement: ast.stmt) -> str:
-    root = copy.deepcopy(statement)
-    _StatementNormalizer().generic_visit(root)
-    if isinstance(root, ast.AnnAssign) and root.value is not None:
-        return ast.dump(ast.Assign([root.target], root.value))
-    return ast.dump(root)
-
-
 @final
 class _StatementNormalizer(ast.NodeTransformer):
     @override
-    def visit(self, node: ast.AST) -> ast.AST | None:
-        if isinstance(node, ast.stmt):
-            return None
+    def visit(self, node: ast.AST) -> ast.AST:
         self.generic_visit(node)
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "self":
-            node.attr = "_"
+        match node:
+            case ast.AnnAssign(target=target, value=ast.expr() as value):
+                return ast.Assign([target], value)
+            case ast.Attribute(value=ast.Name(id="self")):
+                node.attr = "_"
+            case _:
+                pass
         return node
 
 
-def _defines_or_uses(tree: ast.Module, name: str, owner_module: str) -> bool:
+def _defines_or_uses(tree: ast.Module, double: ast.ClassDef, owner_module: str) -> bool:
+    name = double.name
     for node in walk_ast(tree):
         match node:
-            case ast.ClassDef(name=defined) if defined == name:
+            case ast.ClassDef(name=defined) if defined == name and _compatible_methods(double, node):
                 return True
             case ast.Attribute(attr=attribute) if attribute == name:
                 return True
