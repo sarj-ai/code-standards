@@ -105,11 +105,11 @@ class NoHiddenBlockingCallInAsync(Rule):
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Blocking calls: `time.sleep`, the waiting `subprocess` functions, `os.system`, module-level `requests` and `httpx` functions, `urllib.request.urlopen` and `urlretrieve`, the copying, moving and deleting functions of `shutil`, the builtin `open`, and reading, writing or opening a pathlib path. A path counts only when the file shows it: annotated `Path` or `Path | None`, constructed, or derived from such a path. A collection annotated `list[Path]` does not count.",
+            "Blocking calls: `time.sleep`, the waiting `subprocess` functions, `os.system`, module-level `requests` and `httpx` functions, `urllib.request.urlopen` and `urlretrieve`, the copying, moving and deleting functions of `shutil`, the builtin `open`, and reading, writing or opening a pathlib path. A path counts only when the file shows it: annotated `Path` or `Path | None`, constructed, or derived from such a path. A path declared `Final` without its type, or a collection annotated `list[Path]`, does not count.",
             "Follows calls to functions and `self` or `cls` methods of the same file, and to functions imported from a local module that block directly or through functions of their own file. It reports one call for each function that blocks; other calls appear once that one is fixed.",
-            "A blocking call written directly in `async def` belongs to Ruff's ASYNC rules. This rule adds forms that Ruff 0.17 does not report: paths it cannot infer, such as `(self._root / name).read_text()`, `open()` on an annotated path, `shutil` functions and `urlretrieve`. An awaited call never counts.",
+            "A blocking call written directly in `async def` belongs to Ruff's ASYNC rules. This rule adds forms that Ruff 0.17 does not report: paths it cannot infer, such as `(self._root / name).read_text()`, `open()` on an annotated path, `shutil` functions and `urlretrieve`. `httpx.stream` counts only inside a helper. A direct read of an `Annotated[Path, ...]` parameter is not reported. An awaited call never counts.",
             "Abstains for generators, functions with any decorator other than staticmethod, classmethod or override (a cache reads once), methods that a class in the same file overrides or that are assigned, names bound more than once, and functions passed by reference. An override in another file is not seen.",
-            "Skips tests, generated files, lifespans and startup or shutdown hooks (by decorator, `add_event_handler`, `on_startup.append` or an `on_startup=[...]` argument), functions that only those await, and files that run their own loop through asyncio.run, asyncio.Runner, run_until_complete, anyio.run, trio.run, uvloop.run or an asyncclick command.",
+            "Skips tests, generated files, lifespans and startup or shutdown hooks (by decorator, `add_event_handler`, `on_startup.append`, or an `on_startup=[...]` or `lifespan=` argument), functions that only those await directly, and files that run their own loop through asyncio.run, asyncio.Runner, run_until_complete, anyio.run, trio.run, uvloop.run or an asyncclick command.",
             "Does not see an entry point in another file, a loop in its own thread, or a guard that reads once. A blocking call counts even in a branch that never runs on the loop, such as a debug flag or a check for a running loop, and so do reads of `/proc` and `os.devnull`. Methods called on another object or on a class, inherited methods, constructors and calls through a second module are not followed.",
         ),
         examples={
@@ -175,6 +175,7 @@ class _Module:
         self.context = context
         self.names = RuntimeNames(context)
         self.paths = PathReceivers(context, self.names)
+        self._calls_by_target: dict[str, Mapping[ast.AST | None, Sequence[ast.Call]]] = {}
 
     @cached_property
     def calls(self) -> list[ast.Call]:
@@ -277,7 +278,7 @@ class _Module:
         functions = self.context.nodes(ast.AsyncFunctionDef)
         users: dict[str, list[ast.AST | None]] = {function.name: [] for function in functions}
         for node in self.context.nodes(ast.Name, ast.Attribute):
-            if (name := terminal_name(node)) in users:
+            if (name := terminal_name(node)) in users and not self._is_hook_list(node):
                 users[name].append(self._user(node))
         found: set[ast.AST | None] = {
             function
@@ -294,15 +295,22 @@ class _Module:
             found |= steps
         return found
 
+    def _is_hook_list(self, node: ast.expr) -> bool:
+        return (
+            isinstance(node, ast.Attribute)
+            and node.attr in _LIFECYCLE_LISTS
+            and isinstance(self.context.parents.get(node), ast.Attribute)
+        )
+
     def _user(self, reference: ast.expr) -> ast.AST | None:
         parent = self.context.parents.get(reference)
         match parent, self.context.parents.get(parent) if parent else None:
             case ast.Call(func=called) as call, ast.Await() if called is reference:
                 return self.owner(call)
-            case ast.Call(func=ast.Attribute(attr="add_event_handler")), _:
+            case ((ast.Call(func=ast.Attribute(attr="add_event_handler")) | ast.keyword(arg="lifespan")), _):
                 return self.context.tree
             case (ast.Call(func=ast.Attribute(value=ast.Attribute(attr=name), attr="append")), _) | (
-                ast.List(),
+                ast.List() | ast.Tuple(),
                 ast.keyword(arg=str(name)),
             ) if name in _LIFECYCLE_LISTS:
                 return self.context.tree
@@ -322,8 +330,13 @@ class _Module:
             case _:
                 return qualified if (qualified := self.qualified[call]) in _BLOCKING else None
 
-    def _calls_to(self, function: ast.FunctionDef) -> list[ast.Call]:
-        return [call for call in self.calls_by_name.get(function.name, ()) if self._target(call.func) is function]
+    def _calls_to(self, function: ast.FunctionDef) -> Sequence[ast.Call]:
+        if (name := function.name) not in self._calls_by_target:
+            targets: dict[ast.AST | None, list[ast.Call]] = defaultdict(list)
+            for call in self.calls_by_name.get(name, ()):
+                targets[self._target(call.func)].append(call)
+            self._calls_by_target[name] = targets
+        return self._calls_by_target[name].get(function, ())
 
     def _target(self, called: ast.expr) -> ast.AST | None:
         match called:
@@ -346,12 +359,20 @@ class _Module:
         while pending:
             base = pending.pop()
             seen.add(base)
-            for child in self.context.nodes(ast.ClassDef):
-                if child not in seen and any(terminal_name(item) == base.name for item in child.bases):
+            for child in self._subclasses.get(base.name, ()):
+                if child not in seen:
                     if name in self.names.inventory.bindings.get(child, {}):
                         return True
                     pending.append(child)
         return False
+
+    @cached_property
+    def _subclasses(self) -> Mapping[str | None, Sequence[ast.ClassDef]]:
+        subclasses: dict[str | None, list[ast.ClassDef]] = defaultdict(list)
+        for child in self.context.nodes(ast.ClassDef):
+            for base in child.bases:
+                subclasses[terminal_name(base)].append(child)
+        return subclasses
 
     @cached_property
     def _assigned_attributes(self) -> frozenset[str]:

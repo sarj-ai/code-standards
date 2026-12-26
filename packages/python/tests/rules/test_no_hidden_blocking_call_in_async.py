@@ -148,6 +148,15 @@ def test_helper_that_does_not_block(tmp_path: Path, body: str) -> None:
         pytest.param(_HELPER + _CALLER + "from asyncio import run as go\ngo(show())\n", id="renamed-program"),
         pytest.param(_HELPER + "@app.before_serving\n" + _CALLER, id="serving-hook"),
         pytest.param(_HELPER + _CALLER + "app = FastAPI(on_startup=[show])\n", id="listed-startup-hook"),
+        pytest.param(_HELPER + _CALLER + "app = Starlette(on_startup=(show,))\n", id="startup-hook-in-a-tuple"),
+        pytest.param(_HELPER + _CALLER + "app = Litestar(lifespan=show)\n", id="lifespan-argument"),
+        *(
+            pytest.param(
+                _HELPER + _CALLER.replace("show", hook) + f"def build(app):\n    app.{hook}.append({hook})\n",
+                id=f"hook-named-{hook}",
+            )
+            for hook in ("on_cleanup", "on_shutdown", "on_startup")
+        ),
         pytest.param(_HELPER + _CALLER + "make_loop().run_until_complete(show())\n", id="own-loop-program"),
         pytest.param(
             "import asyncclick as click\n" + _HELPER + "@click.command()\n" + _CALLER, id="asyncclick-program"
@@ -178,6 +187,16 @@ def test_startup_step_that_a_request_also_calls(tmp_path: Path) -> None:
     )
 
     assert [line for line, _ in _found(tmp_path, source)] == [4]
+
+
+def test_startup_hook_that_a_request_also_calls(tmp_path: Path) -> None:
+    source = (
+        _HELPER
+        + _CALLER.replace("show", "on_startup")
+        + "def build(app):\n    app.on_startup.append(on_startup)\nasync def request():\n    await on_startup()\n"
+    )
+
+    assert len(_found(tmp_path, source)) == 1
 
 
 @pytest.mark.parametrize("start", ["asyncio.create_task(show())", "await tasks.start(show)"])

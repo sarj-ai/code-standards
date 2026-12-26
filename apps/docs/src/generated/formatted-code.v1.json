@@ -27645,7 +27645,7 @@
       "optionsSchemaSource": null
     },
     "python:no-hidden-blocking-call-in-async": {
-      "sourceSha256": "890659edb30ea90e5eb3f38d7d63deb88a205297671b7233b5f1a7b2b835fb71",
+      "sourceSha256": "49c079327048713f805e7867433b385ede17643efbc88c430794de3ed13814ff",
       "examples": [
         {
           "expectedCount": 0,
