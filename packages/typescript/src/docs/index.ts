@@ -276,6 +276,7 @@ import { PREFER_ZOD_ENUM_VALIDATOR_DOCUMENTATION } from "./prefer-zod-enum-valid
 import { PREFER_ZOD_FIELD_BOUNDS_DOCUMENTATION } from "./prefer-zod-field-bounds.js";
 import { PREFER_ZOD_INFER_DOCUMENTATION } from "./prefer-zod-infer.js";
 import { PREFER_ZOD_INSTANT_SCHEMA_DOCUMENTATION } from "./prefer-zod-instant-schema.js";
+import { PREFER_ZOD_NULLISH_DOCUMENTATION } from "./prefer-zod-nullish.js";
 import { PREFER_ZOD_PARSE_OUTPUT_TYPE_DOCUMENTATION } from "./prefer-zod-parse-output-type.js";
 import { PREFER_ZOD_URL_FIELD_DOCUMENTATION } from "./prefer-zod-url-field.js";
 import { PRODUCTION_DERIVED_TEST_CASES_DOCUMENTATION } from "./production-derived-test-cases.js";
@@ -592,6 +593,7 @@ export const RULE_DOCUMENTATION = {
   "prefer-zod-field-bounds": PREFER_ZOD_FIELD_BOUNDS_DOCUMENTATION,
   "prefer-zod-infer": PREFER_ZOD_INFER_DOCUMENTATION,
   "prefer-zod-instant-schema": PREFER_ZOD_INSTANT_SCHEMA_DOCUMENTATION,
+  "prefer-zod-nullish": PREFER_ZOD_NULLISH_DOCUMENTATION,
   "prefer-zod-parse-output-type": PREFER_ZOD_PARSE_OUTPUT_TYPE_DOCUMENTATION,
   "prefer-zod-url-field": PREFER_ZOD_URL_FIELD_DOCUMENTATION,
   "production-derived-test-cases": PRODUCTION_DERIVED_TEST_CASES_DOCUMENTATION,

@@ -16,11 +16,13 @@ from sarj_python_lint.rule_base import (
     Severity,
     TextEdit,
 )
+from sarj_python_lint.rules._annotation_semantics import bit_or_members
 from sarj_python_lint.rules._ast_index import children as iter_children, walk as walk_ast
 from sarj_python_lint.rules._ast_names import terminal_name
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._pytest import collected_tests
 from sarj_python_lint.rules._pytest_config import conftest_trees, is_fixture_name
+from sarj_python_lint.rules._runtime_names import RuntimeNames
 
 
 if TYPE_CHECKING:
@@ -45,6 +47,20 @@ _TASK_STARTERS: Final = frozenset(
         "create_task",
         "ensure_future",
         "start_server",
+    }
+)
+_LOOP_SENSITIVE_NAMES: Final = frozenset(
+    {
+        *_TASK_STARTERS,
+        "all_tasks",
+        "current_task",
+        "get_event_loop",
+        "get_loop",
+        "get_running_loop",
+        "get_stack",
+        "is_closed",
+        "is_running",
+        "stack",
     }
 )
 _NESTED_SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
@@ -121,8 +137,8 @@ class NoHandRunCoroutineTest(Rule):
         summary="Write an `async def` test directly instead of wrapping a coroutine in `asyncio.run(...)`.",
         rationale=(
             'With `asyncio_mode = "auto"`, pytest-asyncio already runs `async def` tests on a fresh event loop. '
-            "Defining an inner `async def` coroutine with no parameters and calling `asyncio.run(...)` as the "
-            "entire test body adds boilerplate and an extra indentation level for no difference in behaviour."
+            "Defining an inner coroutine just to pass it to `asyncio.run(...)` adds boilerplate and an extra "
+            "indentation level."
         ),
         remediation=(
             "Make the test function `async def`, move the inner coroutine's body out one indentation level, "
@@ -138,11 +154,19 @@ class NoHandRunCoroutineTest(Rule):
             ),
             (
                 "Reports only collected pytest test files (`test_*.py` or `*_test.py`) with synchronous tests whose "
-                "body is an undecorated zero-argument `async def` returning nothing followed by a bare "
+                "body ends in an undecorated zero-argument `async def` returning nothing followed by a bare "
                 "`asyncio.run(<inner>())` with no keyword arguments. Tests referenced elsewhere in the module, opted out "
                 "via `__test__ = False`, decorated with non-pytest decorators such as Hypothesis `@given`, inside "
                 "subclasses or classes with `__init__`/`__new__`/keywords, or using `asyncio`/`anyio`/`trio` marks "
                 "stay silent."
+            ),
+            (
+                "Before the coroutine, only a docstring and plain local classes are allowed. Classes with bases, "
+                "decorators, computed attributes or custom method decorators stay silent. With local classes, "
+                "the coroutine must await work. The rule skips these cases if they inspect the loop, task or stack, "
+                "start tasks or callbacks, or if the module or a `conftest.py` defines an async fixture. Review "
+                "the conversion by hand because class definitions move inside the running loop and methods can "
+                "capture new names when the coroutine is inlined. No autofix is offered for these cases."
             ),
             (
                 "Reports nothing when the test module or a `conftest.py` up to the pytest configuration reads "
@@ -270,9 +294,9 @@ def _match_hand_run(test: ast.FunctionDef | ast.AsyncFunctionDef, context: Pytho
         return None
     has_outer_docstring = bool(test.body) and _is_docstring_stmt(test.body[0])
     statements = test.body[1:] if has_outer_docstring else test.body
-    if len(statements) != _PAIR_LENGTH:
+    if len(statements) < _PAIR_LENGTH:
         return None
-    first, second = statements
+    *prefix, first, second = statements
     if (
         not isinstance(first, ast.AsyncFunctionDef)
         or not isinstance(second, ast.Expr)
@@ -280,11 +304,96 @@ def _match_hand_run(test: ast.FunctionDef | ast.AsyncFunctionDef, context: Pytho
     ):
         return None
     test_params = _parameter_names(test.args)
-    if not _is_bare_asyncio_run(second.value, first.name, test_params, context) or not _inner_body_is_safe(
-        first, test_params
+    if (
+        not _is_bare_asyncio_run(second.value, first.name, test_params, context, verify_binding=bool(prefix))
+        or not _inner_body_is_safe(first, test_params, require_async_work=bool(prefix))
+        or (prefix and not _plain_local_classes(prefix, first, test_params, context))
     ):
         return None
     return _HandRunTest(test, first, second)
+
+
+def _plain_local_classes(
+    prefix: list[ast.stmt], inner: ast.AsyncFunctionDef, test_params: frozenset[str], context: PythonFileContext
+) -> bool:
+    runtime = RuntimeNames(context)
+    if any(_depends_on_loop_or_task(node, runtime) for node in walk_ast(inner)):
+        return False
+    bindings = context.binding_inventory.bindings.get(inner, {})
+    if any(name.startswith("__") for name in bindings):
+        return False
+    names = {inner.name}
+    for stmt in prefix:
+        if (
+            not isinstance(stmt, ast.ClassDef)
+            or stmt.name in names
+            or stmt.name in bindings
+            or not _plain_class_definition(stmt, context)
+            or any(
+                _node_blocks_inlining(node, inner.name)
+                or _depends_on_loop_or_task(node, runtime)
+                or (isinstance(node, ast.Name) and (node.id in bindings or node.id.startswith("__")))
+                for node in walk_ast(stmt)
+            )
+        ):
+            return False
+        names.add(stmt.name)
+    return names.isdisjoint(test_params) and context.tree is not None and not _has_async_fixtures(context.tree, context)
+
+
+def _depends_on_loop_or_task(node: ast.AST, runtime: RuntimeNames) -> bool:
+    match node:
+        case ast.Attribute(attr=attr):
+            return attr in _LOOP_SENSITIVE_NAMES or (attr == "Task" and runtime.qualified(node) == "asyncio.Task")
+        case ast.Name(ctx=ast.Load()):
+            name = runtime.qualified(node)
+            return name is not None and (name == "asyncio.Task" or name.rpartition(".")[2] in _LOOP_SENSITIVE_NAMES)
+        case _:
+            return False
+
+
+def _plain_class_definition(stmt: ast.ClassDef, context: PythonFileContext) -> bool:
+    return not (stmt.bases or stmt.keywords or stmt.decorator_list or stmt.type_params) and all(
+        _plain_class_member(member, context) for member in stmt.body
+    )
+
+
+def _plain_class_member(member: ast.stmt, context: PythonFileContext) -> bool:
+    match member:
+        case ast.Pass() | ast.Assign(targets=[ast.Name()], value=ast.Constant()):
+            return True
+        case ast.Assign(targets=[ast.Name()], value=ast.Dict(keys=keys, values=values)):
+            return all(isinstance(item, ast.Constant) for item in (*keys, *values))
+        case ast.FunctionDef(type_params=[]) | ast.AsyncFunctionDef(type_params=[]):
+            match member.decorator_list:
+                case [ast.Name(id="staticmethod")]:
+                    if not context.imports.builtin_is_unshadowed("staticmethod"):
+                        return False
+                case [_, *_]:
+                    return False
+                case _:
+                    pass
+            annotations = [arg.annotation for arg in iter_children(member.args) if isinstance(arg, ast.arg)]
+            return all(
+                value is None or isinstance(value, ast.Constant)
+                for value in (*member.args.defaults, *member.args.kw_defaults)
+            ) and all(_plain_annotation(annotation, context) for annotation in (*annotations, member.returns))
+        case _:
+            return _is_docstring_stmt(member)
+
+
+def _plain_annotation(annotation: ast.expr | None, context: PythonFileContext) -> bool:
+    if annotation is None or isinstance(annotation, ast.Name | ast.Constant):
+        return True
+    return all(
+        _is_none_constant(part)
+        or (
+            isinstance(part, ast.Name)
+            and part.id in {"bool", "bytes", "float", "int", "str"}
+            and context.imports.builtin_is_unshadowed(part.id)
+        )
+        for part in bit_or_members(annotation)
+    )
 
 
 def _enclosing_classes_allow_async(test: ast.FunctionDef, context: PythonFileContext) -> bool:
@@ -359,7 +468,7 @@ def _has_parameters(args: ast.arguments) -> bool:
 
 
 def _is_bare_asyncio_run(
-    expr: ast.expr, inner_name: str, test_params: frozenset[str], context: PythonFileContext
+    expr: ast.expr, inner_name: str, test_params: frozenset[str], context: PythonFileContext, *, verify_binding: bool
 ) -> bool:
     if not isinstance(expr, ast.Call) or expr.keywords or len(expr.args) != 1:
         return False
@@ -373,19 +482,31 @@ def _is_bare_asyncio_run(
     ):
         return False
     root = _root_name(expr.func)
-    if root is None or root == inner_name or root in test_params:
+    if (
+        root is None
+        or root == inner_name
+        or root in test_params
+        or context.imports.resolved_qualified_name(expr.func) != "asyncio.run"
+    ):
         return False
-    return context.imports.resolved_qualified_name(expr.func) == "asyncio.run"
+    return not verify_binding or (
+        not root.startswith("__") and RuntimeNames(context).imported_qualified(expr.func) == "asyncio.run"
+    )
 
 
-def _inner_body_is_safe(inner: ast.AsyncFunctionDef, test_params: frozenset[str]) -> bool:
+def _inner_body_is_safe(inner: ast.AsyncFunctionDef, test_params: frozenset[str], *, require_async_work: bool) -> bool:
     stack: list[ast.AST] = list(inner.body)
+    has_async_work = False
     while stack:
         current = stack.pop()
         if _own_scope_node_blocks_inlining(current, test_params):
             return False
+        if isinstance(current, ast.Await | ast.AsyncFor | ast.AsyncWith):
+            has_async_work = True
         if not isinstance(current, _NESTED_SCOPES):
             stack.extend(iter_children(current))
+    if require_async_work and not has_async_work:
+        return False
     return not any(_node_blocks_inlining(node, inner.name) for statement in inner.body for node in walk_ast(statement))
 
 
@@ -528,6 +649,8 @@ def _build_fix(
     lines: list[str],
     tokens: _SourceTokens,
 ) -> tuple[Fix, ...]:
+    if any(isinstance(stmt, ast.ClassDef) for stmt in candidate.test.body):
+        return ()
     test, inner, call_stmt = candidate
     if (
         inner.end_lineno is None

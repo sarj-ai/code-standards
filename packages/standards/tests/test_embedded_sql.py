@@ -204,6 +204,7 @@ def test_broken_worker_protocol_never_reports_clean_success(tmp_path: Path, outp
     def execute(request: ProcessRequest) -> ProcessOutput:
         assert request.argv[1:3] == ("-I", "-m")
         assert request.timeout_seconds == 60
+        assert request.max_wall_seconds == 300
         assert request.deadline is not None
         assert request.input_bytes is not None
         assert request.max_input_bytes == 1024 * 1024

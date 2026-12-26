@@ -280,6 +280,7 @@ import preferZodEnumValidator from "./rules/prefer-zod-enum-validator.js";
 import preferZodFieldBounds from "./rules/prefer-zod-field-bounds.js";
 import preferZodInfer from "./rules/prefer-zod-infer.js";
 import preferZodInstantSchema from "./rules/prefer-zod-instant-schema.js";
+import preferZodNullish from "./rules/prefer-zod-nullish.js";
 import preferZodParseOutputType from "./rules/prefer-zod-parse-output-type.js";
 import preferZodUrlField from "./rules/prefer-zod-url-field.js";
 import productionDerivedTestCases from "./rules/production-derived-test-cases.js";
@@ -596,6 +597,7 @@ const RULES = {
   "prefer-zod-field-bounds": preferZodFieldBounds,
   "prefer-zod-infer": preferZodInfer,
   "prefer-zod-instant-schema": preferZodInstantSchema,
+  "prefer-zod-nullish": preferZodNullish,
   "prefer-zod-parse-output-type": preferZodParseOutputType,
   "prefer-zod-url-field": preferZodUrlField,
   "production-derived-test-cases": productionDerivedTestCases,
