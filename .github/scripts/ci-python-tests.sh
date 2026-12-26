@@ -20,14 +20,20 @@ run_tests_beside_typecheck() {
   exit "$status"
 }
 
+compile_tests_once() {
+  bash ../../.github/scripts/ci-compile-tests-once.sh uv run pytest
+}
+
 full() {
   echo "Python package suite without the separator matrix and perf budget, which main runs: $1"
+  compile_tests_once
   typecheck=(uv run basedpyright)
   run_tests_beside_typecheck -k "$matrix" --ignore=tests/test_perf.py
 }
 
 if [[ "$event" != pull_request ]]; then
   echo "Complete python package suite: event $event"
+  compile_tests_once
   run_tests_beside_typecheck
 fi
 [[ "$base" =~ ^[0-9a-f]{40}$ && "$head" =~ ^[0-9a-f]{40}$ ]] || full "missing comparison"

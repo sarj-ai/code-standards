@@ -767,9 +767,6 @@ jobs:
       - name: Build the plugin for native Oxlint integration tests
         if: needs.changes.outputs.reviewed-wheels != 'true' && steps.plan.outputs.skip != 'true'
         run: npm --prefix ../typescript run build
-      - name: Install the locked documentation formatter dependencies
-        if: needs.changes.outputs.reviewed-wheels != 'true' && steps.plan.outputs.skip != 'true'
-        run: npm --prefix ../../apps/docs ci --ignore-scripts --no-audit --no-fund
       - name: Install pinned formatter for generated-manifest integration tests
         if: needs.changes.outputs.reviewed-wheels != 'true' && steps.plan.outputs.skip != 'true'
         run: bash ../../.github/scripts/ci-install-taplo.sh
@@ -798,7 +795,9 @@ jobs:
         if: needs.changes.outputs.reviewed-wheels != 'true' && steps.plan.outputs.skip != 'true'
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: uv run --no-project python -m sarj_standards.libs.release.native_test_setup --root ../..
+        run: >-
+          bash ../../.github/scripts/ci-prepare-wheel-tests-beside.sh
+          uv run --no-project python -m sarj_standards.libs.release.native_test_setup --root ../..
       - name: Run affected wheel tests (full on shared changes or scheduled/manual audits)
         if: needs.changes.outputs.reviewed-wheels != 'true' && steps.plan.outputs.skip != 'true'
         env:

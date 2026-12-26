@@ -693,7 +693,7 @@ def test_python_release_runs_the_complete_ci_suite_before_building() -> None:
     assert 'bash ../../.github/scripts/ci-python-tests.sh "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA"' in ci_commands
     selector = (REPO_ROOT / ".github/scripts/ci-python-tests.sh").read_text(encoding="utf-8").splitlines()
     assert f'  {release_test} "$@" || status=$?' in selector
-    assert selector[selector.index('if [[ "$event" != pull_request ]]; then') + 2] == "  run_tests_beside_typecheck"
+    assert selector[selector.index('if [[ "$event" != pull_request ]]; then') + 3] == "  run_tests_beside_typecheck"
     release_commands = [step.get("run") for step in _steps("release.yml", "build-python")]
     assert release_commands.index(release_test) < release_commands.index("uv build")
 
