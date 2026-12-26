@@ -66,6 +66,7 @@ from sarj_iac_lint.rules.require_cloud_run_service_settings import RequireCloudR
 from sarj_iac_lint.rules.require_cloud_sql_encrypted_connections import RequireCloudSqlEncryptedConnections
 from sarj_iac_lint.rules.require_computed_pod_template_annotations import RequireComputedPodTemplateAnnotations
 from sarj_iac_lint.rules.require_deletion_protection import RequireDeletionProtection
+from sarj_iac_lint.rules.require_explicit_service_account_token_mount import RequireExplicitServiceAccountTokenMount
 from sarj_iac_lint.rules.require_helm_chart_version import RequireHelmChartVersion
 from sarj_iac_lint.rules.require_https_proxy_tls_policy import RequireHttpsProxyTlsPolicy
 from sarj_iac_lint.rules.require_kubernetes_image_digest import RequireKubernetesImageDigest
@@ -177,5 +178,6 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         WorkloadIdentityDisplayNameLength.id: WorkloadIdentityDisplayNameLength,
         RequireNamespacePodSecurityLevel.id: RequireNamespacePodSecurityLevel,
         RequireKubernetesJobDeadline.id: RequireKubernetesJobDeadline,
+        RequireExplicitServiceAccountTokenMount.id: RequireExplicitServiceAccountTokenMount,
     }
 )
