@@ -17,6 +17,72 @@ ruleTester().run("no-redundant-cn-wrapper", rule, {
   invalid: [
     {
       filename: "src/badge.tsx",
+      code: "const cls = cn('text-red-500 text-blue-500');",
+      output: null,
+      errors: [{ messageId: "singleStaticClass" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn('text-sm text-lg');",
+      output: null,
+      errors: [{ messageId: "singleStaticClass" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn('hidden flex');",
+      output: null,
+      errors: [{ messageId: "singleStaticClass" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn('px-2 p-4');",
+      output: null,
+      errors: [{ messageId: "singleStaticClass" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn('rounded rounded-lg');",
+      output: null,
+      errors: [{ messageId: "singleStaticClass" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn('mt-2 -mt-1');",
+      output: null,
+      errors: [{ messageId: "singleStaticClass" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const cls = cn('p-4 px-2 border border-red-500 hover:p-2');",
+      output: "const cls = 'p-4 px-2 border border-red-500 hover:p-2';",
+      errors: [{ messageId: "singleStaticClass" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "function B({ isOpen }: { isOpen?: boolean }) { return <input checked={isOpen ? true : false} />; }",
+      output: null,
+      errors: [{ messageId: "redundantBooleanProp" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "interface Props { busy: boolean } function B({ busy }: Props) { return <button disabled={busy ? true : false} />; }",
+      output: "interface Props { busy: boolean } function B({ busy }: Props) { return <button disabled={busy} />; }",
+      errors: [{ messageId: "redundantBooleanProp" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const [busy, setBusy] = useState(false); const el = <button disabled={busy ? true : false} />;",
+      output: "const [busy, setBusy] = useState(false); const el = <button disabled={busy} />;",
+      errors: [{ messageId: "redundantBooleanProp" }],
+    },
+    {
+      filename: "src/badge.tsx",
+      code: "const el = <button disabled={(p.v as string) ? false : true} />;",
+      output: "const el = <button disabled={!(p.v as string)} />;",
+      errors: [{ messageId: "redundantBooleanProp" }],
+    },
+    {
+      filename: "src/badge.tsx",
       code: "const el = <button disabled={p.name ? true : false} />;",
       output: null,
       errors: [{ messageId: "redundantBooleanProp" }],

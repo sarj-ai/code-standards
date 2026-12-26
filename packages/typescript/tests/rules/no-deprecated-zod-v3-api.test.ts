@@ -78,6 +78,31 @@ ruleTester().run("no-deprecated-zod-v3-api", rule, {
   ],
   invalid: [
     {
+      code: "import { z } from \"zod\"; const Both = z.string().email().min(5).url();",
+      output: null,
+      errors: [{ messageId: "deprecatedFormat" }, { messageId: "deprecatedFormat" }],
+    },
+    {
+      code: "import { z } from \"zod\"; const E = z.string().email(); const Both = E.url();",
+      output: null,
+      errors: [{ messageId: "deprecatedFormat" }],
+    },
+    {
+      code: "import { z } from \"zod\"; const id = (): z.ZodString => z.string().uuid();",
+      output: null,
+      errors: [{ messageId: "deprecatedFormat" }],
+    },
+    {
+      code: "import { z } from \"zod\"; const E = z.string().email(); register(E);",
+      output: null,
+      errors: [{ messageId: "deprecatedFormat" }],
+    },
+    {
+      code: "import { z } from \"zod\"; const E = z.string().email() satisfies z.ZodString;",
+      output: null,
+      errors: [{ messageId: "deprecatedFormat" }],
+    },
+    {
       code: 'import { z } from "zod"; const Both = z.string().email().url();',
       output: null,
       errors: [{ messageId: "deprecatedFormat" }, { messageId: "deprecatedFormat" }],

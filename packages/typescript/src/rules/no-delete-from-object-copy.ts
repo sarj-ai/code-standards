@@ -306,7 +306,8 @@ function patternReadsProperty(
     if (property.type !== "Property") return false;
     const direct = getPropertyName(property);
     if (direct !== null) return direct === propName;
-    return property.computed && scopedStaticString(property.key, source) === propName;
+    const computed = property.computed ? scopedStaticString(property.key, source) : null;
+    return computed === null || computed === propName;
   });
 }
 

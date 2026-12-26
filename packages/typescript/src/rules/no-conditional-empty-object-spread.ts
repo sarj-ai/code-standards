@@ -21,15 +21,19 @@ function isEmptyObject(node: Node): boolean {
   return node.type === "ObjectExpression" && node.properties.length === 0;
 }
 
+const CONSTANT_NAME_RE = /^[A-Z][A-Z0-9_]*$/u;
+
 /** TypeScript gives `false && {}` the type `false`, which an object cannot spread. */
 function hasFixedValue(test: Node, sourceCode: Readonly<SourceCode>): boolean {
   const value = unwrapExpression(test);
   if (value.type === "Literal") return true;
   if (value.type === "UnaryExpression" && value.operator === "!") return hasFixedValue(value.argument, sourceCode);
+  if (value.type === "LogicalExpression") return hasFixedValue(value.left, sourceCode) || hasFixedValue(value.right, sourceCode);
   if (value.type !== "Identifier") return false;
   const definition = findVariable(sourceCode.getScope(value), value.name)?.defs[0]?.node;
-  return definition?.type === "VariableDeclarator" && definition.init !== null &&
-    definition.id.type === "Identifier" && unwrapExpression(definition.init).type === "Literal";
+  if (definition?.type === "ImportSpecifier") return CONSTANT_NAME_RE.test(value.name);
+  return definition?.type === "VariableDeclarator" && definition.init !== null && definition.range[1] <= value.range[0] &&
+    definition.id.type === "Identifier" && hasFixedValue(definition.init, sourceCode);
 }
 
 export default defineRule({

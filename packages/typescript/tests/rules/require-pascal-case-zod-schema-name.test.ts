@@ -83,9 +83,15 @@ RULE_TESTER.run("require-pascal-case-zod-schema-name", rule, {
   ],
   invalid: [
     {
-      name: "keeps two names that would become one",
+      name: "renames beside a type and a value of the same root",
+      code: "import { z } from 'zod'; const userSchema = z.object({}); type User = z.infer<typeof userSchema>; const user = userSchema.parse({});",
+      output: "import { z } from 'zod'; const UserSchema = z.object({}); type User = z.infer<typeof UserSchema>; const user = UserSchema.parse({});",
+      errors: [{ messageId: "requirePascalSchema" }],
+    },
+    {
+      name: "gives a name to one of two schemas that would share it",
       code: "import { z } from 'zod'; const id = z.string(); const idSchema = z.object({ id });",
-      output: null,
+      output: "import { z } from 'zod'; const IdSchema = z.string(); const idSchema = z.object({ id: IdSchema });",
       errors: [{ messageId: "requirePascalSchema" }, { messageId: "requirePascalSchema" }],
     },
     {

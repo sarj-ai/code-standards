@@ -38,6 +38,20 @@ RULE_TESTER.run("no-dangerously-allow-svg", rule, {
   ],
   invalid: [
     {
+      name: "keeps a setting whose group states a reason",
+      filename: "next.config.mjs",
+      code: "export default {\n  // logos come from our own CDN\n  images: { dangerouslyAllowSVG: true },\n};",
+      output: null,
+      errors: [{ messageId: "noDangerouslyAllowSvg" }],
+    },
+    {
+      name: "ignores a comment that belongs to the line above",
+      filename: "next.config.mjs",
+      code: "export default { images: {\n  unoptimized: true, // small images\n  dangerouslyAllowSVG: true,\n} };",
+      output: "export default { images: {\n  unoptimized: true, // small images\n  dangerouslyAllowSVG: false,\n} };",
+      errors: [{ messageId: "noDangerouslyAllowSvg" }],
+    },
+    {
       name: "keeps a setting with a stated reason",
       filename: "next.config.mjs",
       code: "export default { images: {\n  dangerouslyAllowSVG: true, // logos come from our own CDN\n} };",

@@ -16,6 +16,16 @@ RULE_TESTER.run("no-conditional-empty-object-spread", rule, {
   ],
   invalid: [
     {
+      code: "import { DEBUG } from \"./env\"; const value = { ...(DEBUG ? { a: 1 } : {}) };",
+      output: null,
+      errors: [{ messageId: "avoid" }],
+    },
+    {
+      code: "const PROD = false; const value = { ...(PROD || on ? { a: 1 } : {}) };",
+      output: null,
+      errors: [{ messageId: "avoid" }],
+    },
+    {
       code: "const DEBUG = false; const value = { ...(DEBUG ? { a: 1 } : {}) };",
       output: null,
       errors: [{ messageId: "avoid" }],

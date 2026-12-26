@@ -169,6 +169,11 @@ RULE_TESTER.run("enforce-file-structure", rule, {
   ],
   invalid: [
     {
+      code: "const names = log\nimport type { A } from \"./a\";\nimport type { B } from \"./b\";\n[\"x\"].forEach(names)\n",
+      output: null,
+      errors: [{ messageId: "importsFirst" }],
+    },
+    {
       code: "const total = start\nimport type { A } from \"./lib\"\n(function run() {})()\n",
       output: null,
       errors: [{ messageId: "importsFirst" }],

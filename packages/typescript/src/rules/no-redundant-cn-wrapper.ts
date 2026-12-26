@@ -7,7 +7,8 @@ import { parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { findVariable } from "../utils/static-string.js";
-import { classTokens } from "../utils/tailwind.js";
+import { classTokens, tailwindBase, tailwindVariantPrefix } from "../utils/tailwind.js";
+import { conflictGroupsFor } from "./no-redundant-or-conflicting-tailwind.js";
 
 const NAME = "no-redundant-cn-wrapper";
 const CLASS_MERGE_CALLEES: ReadonlySet<string> = new Set([
@@ -26,12 +27,15 @@ const NEEDS_LOGICAL_PARENS: ReadonlySet<string> = new Set([
   "YieldExpression",
 ]);
 const NEEDS_UNARY_PARENS: ReadonlySet<string> = new Set([
+  "ArrowFunctionExpression",
   "AssignmentExpression",
   "AwaitExpression",
   "BinaryExpression",
   "ConditionalExpression",
   "LogicalExpression",
   "SequenceExpression",
+  "TSAsExpression",
+  "TSSatisfiesExpression",
   "YieldExpression",
 ]);
 
@@ -60,7 +64,10 @@ function negateConditionText(node: Node, sourceCode: Readonly<SourceCode>): stri
 
 const COMPARISON_RE = /^(?:[!=]==?|[<>]=?|in|instanceof)$/u;
 const BOOLEAN_NAME_RE = /^(?:are|can|did|has|is|should|was|will)[A-Z]/u;
-const NUMERIC_UTILITY_RE = /^(.+-)(?:\d|\[)/u;
+const NUMERIC_UTILITY_RE = /^([a-z][a-z-]*-)(?:\d|\[|px$|auto$|full$)/u;
+const COLOR_ROOT_RE = /^(text-|bg-)[a-z]/u;
+/** A later `p-4` also replaces an earlier `px-2`. */
+const NARROW_SPACING_RE = /^-?([pm])[xytrblse]-/u;
 const MERGING_CALLEES: ReadonlySet<string> = new Set(["cn", "cx", "twMerge"]);
 
 function isBoolean(node: Node, sourceCode: Readonly<SourceCode>): boolean {
@@ -75,27 +82,48 @@ function isBoolean(node: Node, sourceCode: Readonly<SourceCode>): boolean {
     case "MemberExpression":
       return !value.computed && value.property.type === "Identifier" && BOOLEAN_NAME_RE.test(value.property.name);
     case "Identifier":
-      return BOOLEAN_NAME_RE.test(value.name) || hasBooleanAnnotation(value, sourceCode);
+      return declaredBoolean(value, sourceCode) ?? BOOLEAN_NAME_RE.test(value.name);
     default:
       return false;
   }
 }
 
-function hasBooleanAnnotation(identifier: Node & { type: "Identifier" }, sourceCode: Readonly<SourceCode>): boolean {
-  const name = findVariable(sourceCode.getScope(identifier), identifier.name)?.defs[0]?.name;
-  if (name?.type !== "Identifier") return false;
+/** Whether the declaration makes the value a plain boolean, or null when it says nothing. */
+function declaredBoolean(identifier: Node & { type: "Identifier" }, sourceCode: Readonly<SourceCode>): boolean | null {
+  const definition = findVariable(sourceCode.getScope(identifier), identifier.name)?.defs[0];
+  const name = definition?.name;
+  if (name?.type !== "Identifier") return null;
   const annotation = "typeAnnotation" in name ? name.typeAnnotation : null;
   if (annotation != null) return annotation.typeAnnotation.type === "TSBooleanKeyword";
+  if (definition?.node.type === "VariableDeclarator" && isBooleanState(definition.node, name)) return true;
   const property = parentOf(name);
   const pattern = property === null ? null : parentOf(property);
   if (property?.type !== "Property" || property.computed || property.key.type !== "Identifier" || pattern?.type !== "ObjectPattern") {
-    return false;
+    return null;
   }
   const { key } = property;
-  const shape = pattern.typeAnnotation?.typeAnnotation;
-  return shape?.type === "TSTypeLiteral" && shape.members.some((member) =>
-    member.type === "TSPropertySignature" && !member.optional && member.key.type === "Identifier" &&
-    member.key.name === key.name && member.typeAnnotation?.typeAnnotation.type === "TSBooleanKeyword");
+  const member = typeMembers(pattern.typeAnnotation?.typeAnnotation, sourceCode)?.find((candidate) =>
+    candidate.type === "TSPropertySignature" && candidate.key.type === "Identifier" && candidate.key.name === key.name);
+  if (member?.type !== "TSPropertySignature") return null;
+  return !member.optional && member.typeAnnotation?.typeAnnotation.type === "TSBooleanKeyword";
+}
+
+/** `const [open, setOpen] = useState(false)` */
+function isBooleanState(declarator: ESTree.VariableDeclarator, name: Node): boolean {
+  const init = declarator.init === null ? null : unwrapExpression(declarator.init);
+  return declarator.id.type === "ArrayPattern" && declarator.id.elements[0] === name && init?.type === "CallExpression" &&
+    init.callee.type === "Identifier" && init.callee.name === "useState" && init.typeArguments == null &&
+    init.arguments[0]?.type === "Literal" && typeof init.arguments[0].value === "boolean";
+}
+
+function typeMembers(shape: Node | null | undefined, sourceCode: Readonly<SourceCode>): readonly Node[] | null {
+  if (shape?.type === "TSTypeLiteral") return shape.members;
+  if (shape?.type !== "TSTypeReference" || shape.typeName.type !== "Identifier") return null;
+  const declaration = findVariable(sourceCode.getScope(shape), shape.typeName.name)?.defs[0]?.node;
+  if (declaration?.type === "TSInterfaceDeclaration") return declaration.body.body;
+  return declaration?.type === "TSTypeAliasDeclaration" && declaration.typeAnnotation.type === "TSTypeLiteral"
+    ? declaration.typeAnnotation.members
+    : null;
 }
 
 /** A helper from `classnames/bind`, a stylesheet or this file may return other text than it was given. */
@@ -111,8 +139,23 @@ function mayMergeClasses(callee: string, argument: Node): boolean {
   if (!MERGING_CALLEES.has(callee)) return false;
   const text = argument.type === "Literal" ? argument.value : argument.type === "TemplateLiteral" ? argument.quasis[0]?.value.cooked : null;
   if (typeof text !== "string") return true;
-  const groups = classTokens(text).map((token) => NUMERIC_UTILITY_RE.exec(token)?.[1] ?? token);
-  return new Set(groups).size !== groups.length;
+  const seen = new Set<string>();
+  for (const token of classTokens(text)) {
+    const variant = tailwindVariantPrefix(token);
+    const groups = mergeGroups(token).map((group) => `${variant}|${group}`);
+    if (groups.some((group) => seen.has(group))) return true;
+    for (const group of groups) seen.add(group);
+    const side = NARROW_SPACING_RE.exec(tailwindBase(token));
+    if (side !== null) seen.add(`${variant}|${side[1] === "p" ? "padding" : "margin"}`);
+  }
+  return false;
+}
+
+function mergeGroups(token: string): readonly string[] {
+  const known = conflictGroupsFor(token);
+  const base = tailwindBase(token).replace(/^-/u, "");
+  const root = COLOR_ROOT_RE.exec(base)?.[1] ?? NUMERIC_UTILITY_RE.exec(base)?.[1];
+  return [...known, base, ...(root === undefined || known.length > 0 ? [] : [root])];
 }
 
 function booleanLiteralValue(node: Node): boolean | null {
