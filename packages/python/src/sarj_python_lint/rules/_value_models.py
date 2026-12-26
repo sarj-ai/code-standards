@@ -19,7 +19,6 @@ _MODELS = frozenset({"pydantic", "pydantic.main", "pydantic.v1", "pydantic.v1.ma
 _MODEL_CONFIG = frozenset({"pydantic", "pydantic.config"})
 _SETTINGS = frozenset({"pydantic_settings", "pydantic_settings.main", "pydantic.v1", "pydantic.v1.env_settings"})
 _TYPING = frozenset({"typing", "typing_extensions"})
-_TYPING_RECORDS = frozenset({"TypedDict", "NamedTuple"})
 _TYPING_RECORD_OPTIONS = frozenset({"total", "closed", "extra_items"})
 _MAX_ANCESTORS = 32
 
@@ -52,7 +51,13 @@ def value_model(
     include_dataclasses: bool = True,
     include_typing_records: bool = False,
     include_typed_dict: bool = False,
+    include_named_tuples: bool = False,
 ) -> bool:
+    records = frozenset(
+        name
+        for name, included in (("NamedTuple", include_named_tuples), ("TypedDict", include_typed_dict))
+        if included or include_typing_records
+    )
     pending = [model]
     seen: set[ast.ClassDef] = set()
     while pending and len(seen) < _MAX_ANCESTORS:
@@ -61,9 +66,7 @@ def value_model(
         if owner in seen:
             continue
         seen.add(owner)
-        if (include_typing_records or include_typed_dict) and _native_typing_record(
-            current, contracts, typed_dict_only=not include_typing_records
-        ):
+        if records and _native_typing_record(current, contracts, records):
             return True
         if not _supported_declaration(
             current, contracts, allow_record_options=include_typed_dict, allow_model_config=include_typed_dict
@@ -159,11 +162,12 @@ def _native_dataclass(model: DeclaredClass, imports: ImportIndex) -> bool:
     )
 
 
-def _native_typing_record(model: DeclaredClass, contracts: DeclaredContracts, *, typed_dict_only: bool) -> bool:
-    if not _supported_declaration(model, contracts, allow_record_options=True, allow_model_config=typed_dict_only):
+def _native_typing_record(model: DeclaredClass, contracts: DeclaredContracts, allowed: frozenset[str]) -> bool:
+    if not _supported_declaration(
+        model, contracts, allow_record_options=True, allow_model_config=allowed == {"TypedDict"}
+    ):
         return False
     imports = contracts.imports_for(model.unit)
-    allowed = ("TypedDict",) if typed_dict_only else _TYPING_RECORDS
     return any(
         stable_native(base, model) and imports.resolved_symbol(base, sources=_TYPING) in allowed
         for base in model.declaration.bases
