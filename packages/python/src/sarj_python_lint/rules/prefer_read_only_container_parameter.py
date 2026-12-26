@@ -1,7 +1,9 @@
 import ast
+import builtins
 from collections import defaultdict
 from dataclasses import dataclass
 from enum import StrEnum
+from functools import cached_property
 from io import StringIO
 import tokenize
 from typing import TYPE_CHECKING, Final, Literal, final, override
@@ -21,7 +23,8 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._abc_import_edit import missing_abc_import
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._class_uses import ClassUses, has_plain_bases
+from sarj_python_lint.rules._class_uses import ClassUses
+from sarj_python_lint.rules._function_uses import FunctionUses
 from sarj_python_lint.rules._namespace_access import names_can_be_rebound
 from sarj_python_lint.rules._nullable_outcome import nullable_annotation
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
@@ -176,10 +179,20 @@ _FIRST_ARGUMENT: Final = ""
 _PLAIN_CALLERS: Final = frozenset(
     {
         ("asyncio.to_thread", _FIRST_ARGUMENT),
+        ("functools.reduce", _FIRST_ARGUMENT),
+        ("itertools.starmap", _FIRST_ARGUMENT),
         ("json.load", "object_pairs_hook"),
         ("json.loads", "object_pairs_hook"),
         ("threading.Thread", "target"),
     }
+)
+_PLAIN_BUILTIN_CALLERS: Final = frozenset(
+    {("filter", _FIRST_ARGUMENT), ("map", _FIRST_ARGUMENT), ("max", "key"), ("min", "key"), ("sorted", "key")}
+)
+_VALIDATORS: Final = frozenset(
+    f"{module}.{name}Validator"
+    for module in ("pydantic", "pydantic.functional_validators")
+    for name in ("After", "Before", "Plain", "Wrap")
 )
 _PLAIN_CALLER_NAMES: Final = frozenset(name.rpartition(".")[2] for name, _ in _PLAIN_CALLERS)
 _FINAL_DECORATORS: Final = frozenset({"typing.final", "typing_extensions.final"})
@@ -229,6 +242,7 @@ _AST_NULLABLE_FIELDS: Final[Mapping[str, frozenset[str]]] = {
     "ast.withitem": frozenset({"optional_vars"}),
 }
 
+_BUILTIN_NAMES: Final = frozenset(dir(builtins))
 _MAX_REFERENCE: Final = 8
 _MAX_CHAIN: Final = 16
 
@@ -335,18 +349,23 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                 "The safe autofix replaces only the container head (`list` to `Sequence`, `dict` to `Mapping`, "
                 "`set` to `Collection`). It uses the target ABC when it is already imported at module level from "
                 "`collections.abc` or `typing` (or under `TYPE_CHECKING` when `from __future__ import annotations` "
-                "is present, or for a private function when the project requires Python 3.14) and unshadowed in the "
+                "is present, or when the project requires Python 3.14 and nothing evaluates the annotations: a private "
+                "function, one whose other parameters already name a type that only the checker imports, or one that every "
+                "file found by a Git search only calls) and unshadowed in the "
                 "function scope and PEP 695 type "
                 "parameters. When the module neither binds nor reads that name, it adds a runtime import from "
                 "`collections.abc`, also to a module that has no import and starts with a function, a class or a "
                 "docstring; it bails out when a comment sits in a "
                 "multi-line `collections.abc` import or directly above the only place for the new line. It applies "
                 "only to functions and methods that their module only calls, never passes as a value (a use in another "
-                "module is not seen), except to `asyncio.to_thread`, `threading.Thread(target=...)` and "
-                "`object_pairs_hook` of `json`: module-level functions, functions nested directly in a function, "
+                "module is not seen), except to callers that read no annotations: `map`, `filter`, `functools.reduce`, "
+                "`itertools.starmap`, the `key` of `sorted`, `max` and `min`, `asyncio.to_thread`, "
+                "`threading.Thread(target=...)`, `object_pairs_hook` of `json` and the pydantic validator markers: module-level functions, functions nested directly in a function, "
                 "`@staticmethod` methods, private methods, or methods on `@final`, private, or non-subclassed "
                 "classes. When one file is fixed, Git is searched once for the public classes and their methods. A public "
-                "class is changed only when it has no decorator and no base class but `ABC`, `Protocol`, `Generic` or `object`, when "
+                "class is changed only when it has no decorator but the standard `dataclass`, when its base classes are "
+                "`ABC`, `Protocol`, `Generic`, `object`, pydantic's `BaseModel` or first-party classes that hook into nothing "
+                "(a constructor needs a class without a decorator, a model or a first-party base), when "
                 "every file that names it only calls it, annotates with it or checks a type, and when no file uses the "
                 "method as a value. Code that receives an object and reads its methods by a computed name is not seen. The fixer bails out when replacing an imported container would leave an unused "
                 "import, when the container is forwarded to a parameter that this run leaves mutable, when a class in the module overrides the method, when a view of the "
@@ -1099,16 +1118,48 @@ class _AutofixPlanner:
         self, target: _FindingTarget, tree: ast.Module, *, has_future: bool
     ) -> tuple[TextEdit, ...] | None:
         name = target.candidate.kind.value
-        has_future = has_future or (self._lazy and self._stays_private(target.function))
+        has_future = has_future or (self._lazy and self._never_evaluated(target.function))
         if _abc_available(name, target.function, self._context, self._names, tree, has_future=has_future):
             return ()
         owner = _top_level_statement(target.function, self._context, tree)
         edit = None if owner is None else missing_abc_import(name, self._context, before_line=owner.lineno)
         return None if edit is None else (edit,)
 
+    def _never_evaluated(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+        if _is_handed_to_a_validator(function.name, self._context):
+            return False
+        return (
+            self._stays_private(function)
+            or _cannot_be_evaluated(function, self._context, self._names)
+            or self._only_called_elsewhere(function)
+        )
+
     def _stays_private(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
         owner = self._context.parents.get(function)
-        return _is_private_name(function.name) and (not isinstance(owner, ast.ClassDef) or has_plain_bases(owner))
+        return _is_private_name(function.name) and (
+            not isinstance(owner, ast.ClassDef) or self._uses.inherits_plainly(owner)
+        )
+
+    def _only_called_elsewhere(self, function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+        owner = self._context.parents.get(function)
+        if isinstance(owner, ast.FunctionDef | ast.AsyncFunctionDef):
+            return True
+        if self._context.session.project is not None:
+            return False
+        if isinstance(owner, ast.ClassDef):
+            return self._uses.only_calls(owner, function.name)
+        return owner is self._tree and self._function_uses.only_calls(function.name)
+
+    @cached_property
+    def _function_uses(self) -> FunctionUses:
+        names = {
+            target.function.name
+            for target in self._targets
+            if self._context.parents.get(target.function) is self._tree
+            and not _is_private_name(target.function.name)
+            and not _cannot_be_evaluated(target.function, self._context, self._names)
+        }
+        return FunctionUses(self._context, sorted(names))
 
     def _has_head_comment(self, head: ast.expr) -> bool:
         if head.end_lineno is None or head.end_col_offset is None or head.end_lineno == head.lineno:
@@ -1230,6 +1281,72 @@ def _allows_autofix_owner(
     return _project_class_not_subclassed(context, project, owner.name)
 
 
+def _cannot_be_evaluated(
+    function: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext, names: RuntimeNames
+) -> bool:
+    arguments = function.args
+    positional = [*arguments.posonlyargs, *arguments.args]
+    defaults = [
+        *zip(reversed(positional), reversed(arguments.defaults), strict=False),
+        *zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True),
+    ]
+    built = {parameter for parameter, default in defaults if not isinstance(default, ast.Constant | None)}
+    return any(
+        parameter not in built
+        and parameter.annotation is not None
+        and _names_only_the_checker_knows(parameter.annotation, function, context, names)
+        for parameter in (*positional, *arguments.kwonlyargs)
+    )
+
+
+def _names_only_the_checker_knows(
+    annotation: ast.expr,
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    context: PythonFileContext,
+    names: RuntimeNames,
+) -> bool:
+    parts = list(walk_ast(annotation))
+    return not any(isinstance(part, ast.Call | ast.IfExp | ast.Lambda | ast.BoolOp) for part in parts) and any(
+        isinstance(part, ast.Name) and _only_the_checker_knows(part.id, function, context, names) for part in parts
+    )
+
+
+def _only_the_checker_knows(
+    name: str, function: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileContext, names: RuntimeNames
+) -> bool:
+    tree = context.tree
+    if tree is None or name in _BUILTIN_NAMES or not _abc_unshadowed(name, function, context, tree):
+        return False
+    bindings = context.binding_inventory.bindings.get(tree, {}).get(name, ())
+    return bool(bindings) and all(_is_a_checker_import(binding, context, names, tree) for binding in bindings)
+
+
+def _is_a_checker_import(binding: ast.AST, context: PythonFileContext, names: RuntimeNames, tree: ast.Module) -> bool:
+    statement = context.parents.get(binding)
+    if not isinstance(binding, ast.alias) or not isinstance(statement, ast.Import | ast.ImportFrom):
+        return False
+    owner = context.parents.get(statement)
+    return (
+        isinstance(owner, ast.If)
+        and context.parents.get(owner) is tree
+        and statement in owner.body
+        and names.qualified(owner.test) in _TYPE_CHECKING_NAMES
+    )
+
+
+def _is_handed_to_a_validator(name: str, context: PythonFileContext) -> bool:
+    reads = (
+        *context.binding_inventory.reads.get(name, ()),
+        *(node for node in context.nodes(ast.Attribute) if node.attr == name),
+    )
+    return any(
+        isinstance(call := context.parents.get(read), ast.Call)
+        and call.func is not read
+        and context.imports.resolved_qualified_name(call.func) in _VALIDATORS
+        for read in reads
+    )
+
+
 def _only_called(name: str, context: PythonFileContext) -> bool:
     return all(
         (isinstance(call := context.parents.get(read), ast.Call) and call.func is read)
@@ -1248,8 +1365,12 @@ def _handed_to_a_plain_caller(read: ast.expr, context: PythonFileContext) -> boo
             return False
     if not isinstance(call, ast.Call):
         return False
+    if isinstance(call.func, ast.Name) and (call.func.id, slot) in _PLAIN_BUILTIN_CALLERS:
+        return RuntimeNames(context).builtin(call.func)
     name = context.imports.resolved_qualified_name(call.func)
-    return (name, slot) in _PLAIN_CALLERS and _is_the_module_import(call.func, context)
+    return ((name, slot) in _PLAIN_CALLERS or (name in _VALIDATORS and slot in {_FIRST_ARGUMENT, "func"})) and (
+        _is_the_module_import(call.func, context)
+    )
 
 
 def _is_the_module_import(function: ast.expr, context: PythonFileContext) -> bool:
