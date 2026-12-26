@@ -6763,9 +6763,9 @@
       "task": "rule-audit/typescript/require-hook-memo-justification",
       "family": "typescript",
       "ruleId": "require-hook-memo-justification",
-      "state": "pending",
-      "evidence": "A consumer corpus of 1,976 frontend files produced 20 hits after memos used in a dependency array, a provider value, a memo child or a hook return were exempted and the comment block and marker words were widened (57 before). Reviewed by their use, about 8 of the 20 are derived values with no stated need; the rest are handlers or values passed to child components that may need a stable identity, which one file cannot show. Fixtures cover aliased, namespace and default React imports, comment blocks, the exemptions and a configurable marker.",
-      "outcome": "Export the rule but keep it out of the strict preset: well under 80% of the remaining hits are memos that truly lack a reason, so it is opt-in. The marker pattern is configurable per consumer."
+      "state": "complete",
+      "evidence": "An isolated scan across six repositories (9,960 files total) produced 7 findings and 0 crashes after widening identity exemptions (hook dependency arrays including wrapped/member expressions, provider props, component `value`, callback refs, same-file `memo()` children, custom hook arguments and returns including type-asserted tuples) and tightening call-argument matching so plain-function array arguments, `useEffect` setup and `useImperativeHandle` create callbacks without dependency listing, `useEffectEvent`, `useActionState`, conditional tests, and computed property keys are no longer treated as identity-sensitive. All 7 findings were inspected in context (5 in one consumer repository and 2 in ignored UI primitives of another; 0 in the primary consumer, two other consumer repositories, and this repository); all 7 lack both a justification comment and an exempted identity use. Focused tests cover aliased, namespace, default, and computed React imports, comment blocks, all exemptions, narrowed non-hook/value-hook boundaries, safe ref-getter autofix, and configurable markers.",
+      "outcome": "Promoted from warning to error in the strict preset with the safe ref-getter autofix: 7 of 7 inspected findings across 9,960 files are unjustified memos with 0 false positives, primary consumers already enforce the rule at error level with 0 baselined or live findings, and a warning does not fail a check."
     },
     {
       "task": "rule-audit/typescript/require-ime-safe-enter-handler",

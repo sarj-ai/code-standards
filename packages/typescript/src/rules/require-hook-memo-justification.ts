@@ -23,11 +23,31 @@ const NAME = "require-hook-memo-justification";
 const HOOKS: ReadonlySet<string> = new Set(["useMemo", "useCallback"]);
 const CALLBACK_HOOKS: ReadonlySet<string> = new Set(["useCallback"]);
 const REF_HOOKS: ReadonlySet<string> = new Set(["useRef"]);
-const INITIALIZER_HOOKS: ReadonlySet<string> = new Set(["useState", "useReducer", "useRef"]);
+const SECOND_ARG_DEPENDENCY_HOOKS: ReadonlySet<string> = new Set([
+  "useEffect",
+  "useLayoutEffect",
+  "useInsertionEffect",
+  "useMemo",
+  "useCallback",
+]);
+const THIRD_ARG_DEPENDENCY_HOOKS: ReadonlySet<string> = new Set(["useImperativeHandle"]);
 const REACT_MODULES: ReadonlySet<string> = new Set(["react"]);
 const MEMO_WRAPPERS: ReadonlySet<string> = new Set(["memo"]);
 // Hooks that read an argument once or by value: identity does not matter to them.
-const VALUE_HOOKS: ReadonlySet<string> = new Set(["useState", "useRef", "useReducer", "useMemo", "useCallback", "useId", "useDebugValue"]);
+const NON_DEPENDENCY_VALUE_HOOKS: ReadonlySet<string> = new Set([
+  "useState",
+  "useRef",
+  "useReducer",
+  "useId",
+  "useDebugValue",
+  "useEffectEvent",
+  "useActionState",
+]);
+const NON_CUSTOM_HOOKS: ReadonlySet<string> = new Set([
+  ...NON_DEPENDENCY_VALUE_HOOKS,
+  ...SECOND_ARG_DEPENDENCY_HOOKS,
+  ...THIRD_ARG_DEPENDENCY_HOOKS,
+]);
 // A reason in words: a measurement, a referential-identity need, or a stated memo, stability or performance cost.
 const DEFAULT_MARKER = String.raw`\b(?:profil\w*|referential\w*|reference[- ](?:equality|stability)|memo(?:i[sz]ed|i[sz]ation)?\b|expensive|perf\w*|stable\b|why\s*:)`;
 
@@ -69,11 +89,11 @@ function functionName(fn: Node): string | null {
 function usageRoot(node: Node): { readonly child: Node; readonly root: Node } {
   let child = outerExpression(node);
   for (let parent = parentOf(child); parent !== null; parent = parentOf(child)) {
-    const transparent = parent.type === "Property" || parent.type === "ObjectExpression" || parent.type === "ArrayExpression" ||
-      parent.type === "SpreadElement" || parent.type === "JSXExpressionContainer" || parent.type === "ConditionalExpression" ||
+    const transparent = (parent.type === "Property" && parent.value === child) || parent.type === "ObjectExpression" || parent.type === "ArrayExpression" ||
+      parent.type === "SpreadElement" || parent.type === "JSXExpressionContainer" || (parent.type === "ConditionalExpression" && parent.test !== child) ||
       parent.type === "LogicalExpression" || parent.type === "AwaitExpression" || (parent.type === "MemberExpression" && parent.object === child);
     if (!transparent) return { child, root: parent };
-    child = parent;
+    child = outerExpression(parent);
   }
   return { child, root: child };
 }
@@ -183,7 +203,7 @@ export default defineRule({
         // A provider usually places every prop in its context value.
         return providerName(opening.name) || (prop === "value" && isComponentName(opening.name)) || isMemoComponent(opening.name);
       }
-      if (root.type === "CallExpression" && root.arguments.some((argument) => argument === child)) return callTracksIdentity(root, use);
+      if (root.type === "CallExpression" && root.arguments.some((argument) => argument === child)) return callTracksIdentity(root, child);
       if (root.type === "ReturnStatement" || root.type === "ArrowFunctionExpression") {
         const owner = root.type === "ReturnStatement" ? functionOf(root) : root;
         return owner !== null && /^use[A-Z0-9]/u.test(functionName(owner) ?? "");
@@ -191,11 +211,20 @@ export default defineRule({
       return false;
     }
 
-    function callTracksIdentity(call: ESTree.CallExpression, use: Node): boolean {
-      // React reads these initial values on mount. An array here is not a dependency list.
-      if (isImportedCall(sourceCode, call, INITIALIZER_HOOKS, REACT_MODULES)) return false;
-      const array = parentOf(outerExpression(use));
-      return (array?.type === "ArrayExpression" && parentOf(array) === call) || customHookCall(call);
+    function callTracksIdentity(call: ESTree.CallExpression, arg: Node): boolean {
+      if (isImportedCall(sourceCode, call, NON_DEPENDENCY_VALUE_HOOKS, REACT_MODULES)) return false;
+      if (isDependencyArray(call, arg)) return true;
+      if (isImportedCall(sourceCode, call, NON_CUSTOM_HOOKS, REACT_MODULES)) return false;
+      return customHookCall(call);
+    }
+
+    function isDependencyArray(call: ESTree.CallExpression, arg: Node): boolean {
+      if (unwrapExpression(arg).type !== "ArrayExpression") return false;
+      const name = hookCallName(call);
+      if (call.arguments[1] === arg && (SECOND_ARG_DEPENDENCY_HOOKS.has(name) || isImportedCall(sourceCode, call, SECOND_ARG_DEPENDENCY_HOOKS, REACT_MODULES))) {
+        return true;
+      }
+      return call.arguments[2] === arg && (THIRD_ARG_DEPENDENCY_HOOKS.has(name) || isImportedCall(sourceCode, call, THIRD_ARG_DEPENDENCY_HOOKS, REACT_MODULES));
     }
 
     function isMemoComponent(name: Node): boolean {
@@ -214,9 +243,15 @@ export default defineRule({
     }
 
     function customHookCall(call: ESTree.CallExpression): boolean {
+      const name = hookCallName(call);
+      return /^use[A-Z0-9]/u.test(name) && !NON_CUSTOM_HOOKS.has(name);
+    }
+
+    function hookCallName(call: ESTree.CallExpression): string {
       const callee = unwrapExpression(call.callee);
-      const name = callee.type === "Identifier" ? callee.name : callee.type === "MemberExpression" ? (staticPropertyName(callee, sourceCode) ?? "") : "";
-      return /^use[A-Z0-9]/u.test(name) && !VALUE_HOOKS.has(name);
+      if (callee.type === "Identifier") return callee.name;
+      if (callee.type === "MemberExpression") return staticPropertyName(callee, sourceCode) ?? "";
+      return "";
     }
 
     function isComponentName(name: Node): boolean {

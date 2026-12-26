@@ -625,7 +625,7 @@
       "note": "Require selector arguments on Zustand store hooks to prevent whole-store re-renders."
     },
     "@sarj/require-hook-memo-justification": {
-      "level": "warn",
+      "level": "error",
       "note": "Require a stated reason on manual useMemo/useCallback outside identity-sensitive uses."
     },
     "nextjs/google-font-display": {
