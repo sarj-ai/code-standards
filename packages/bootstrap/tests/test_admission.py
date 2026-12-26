@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from sarj_standards_bootstrap import admission
+from sarj_standards_bootstrap import admission, cli
 from sarj_standards_bootstrap.admission import check_slot
 
 
@@ -262,6 +262,52 @@ def test_any_other_answer_keeps_the_check_in_the_queue(
             _, stderr = two.communicate(timeout=10)
     assert two.returncode == 7
     assert "No such option" not in stderr
+
+
+_IMPATIENT_LAUNCHER = """\
+import functools, sys
+import sarj_standards_bootstrap as bootstrap
+from sarj_standards_bootstrap import cli
+cli.EditedFilesCheck = functools.partial(cli.EditedFilesCheck, interval=0.2, settled=0.5)
+raise SystemExit(bootstrap.main(tuple(sys.argv[1:])))
+"""
+
+
+def test_an_unstaged_edit_ends_the_wait_of_a_commit_hook(tmp_path: Path, environment: dict[str, str]) -> None:
+    without_hook = {name: value for name, value in environment.items() if not name.startswith("GIT_")}
+    first, second = tmp_path / "first", tmp_path / "second"
+    second.mkdir()
+    (second / ".sarj-standards.toml").write_text('schema = 4\nbundle = "9.8.7"\n', encoding="utf-8")
+    (second / "staged.py").write_text("one\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=second, env=without_hook, check=True)
+    subprocess.run(["git", "add", "staged.py"], cwd=second, env=without_hook, check=True)
+    (second / "staged.py").write_text("two\n", encoding="utf-8")
+    hook = ("check", "--staged", "--fix", "--trust-repository-code")
+    with _launch(first, environment):
+        _started(first)
+        two = subprocess.run(
+            [sys.executable, "-c", _IMPATIENT_LAUNCHER, *hook],
+            cwd=second, env=without_hook, capture_output=True, text=True, check=False, timeout=20,
+        )  # fmt: skip
+    assert two.returncode == 2, two.stderr
+    assert "your code was not judged: staged.py." in two.stderr
+    assert not (second / "started").exists()
+    assert not list((tmp_path / "state").glob("wait-*"))
+
+
+@pytest.mark.parametrize(
+    ("options", "whole_commit"),
+    [
+        pytest.param(("--staged",), True, id="staged"),
+        pytest.param(("--staged", "--fix", "--trust-repository-code"), True, id="commit-hook"),
+        pytest.param(("--staged", "--format", "json"), False, id="machine-output"),
+        pytest.param(("--staged", "other.py"), False, id="named-file"),
+        pytest.param(("--fix",), False, id="whole-tree"),
+        pytest.param((), False, id="no-option"),
+    ],
+)
+def test_only_a_text_check_of_the_whole_commit_looks_for_edits(options: tuple[str, ...], *, whole_commit: bool) -> None:
+    assert cli.checks_whole_commit(options) is whole_commit
 
 
 def test_a_slow_tool_check_never_delays_a_free_slot(tmp_path: Path, environment: dict[str, str]) -> None:
