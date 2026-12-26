@@ -18,23 +18,51 @@ from sarj_python_lint.rule_base import (
     Severity,
     parse_or_none,
 )
-from sarj_python_lint.rules._annotation_origins import type_parameter_shadow
+from sarj_python_lint.rules._annotation_origins import AnnotationOrigins, type_parameter_shadow
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, scope_bound_names
-from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name, terminal_name as _leaf_name
 from sarj_python_lint.rules._correlated_slots import correlated_slots
 from sarj_python_lint.rules._imports import ImportIndex
 from sarj_python_lint.rules._inherited_contract import inherited_contract
 from sarj_python_lint.rules._resource_provenance import import_name_for_binding
+from sarj_python_lint.rules._runtime_names import RuntimeNames
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Collection, Iterator, Mapping
 
     from sarj_python_lint._file_context import PythonFileContext
 
 
 _MIN_FIELDS = 2
+_ORDERING_BUILTINS = frozenset({"sorted", "min", "max"})
+_RECEIVER_DECORATORS = frozenset(
+    {
+        "abc.abstractmethod",
+        "builtins.classmethod",
+        "builtins.property",
+        "functools.cached_property",
+        "typing.final",
+        "typing.override",
+        "typing_extensions.final",
+        "typing_extensions.override",
+    }
+)
+_ORDERING_CALLS = frozenset(
+    {
+        *(f"builtins.{name}" for name in _ORDERING_BUILTINS),
+        "builtins.list.sort",
+        "heapq.merge",
+        "heapq.nlargest",
+        "heapq.nsmallest",
+        "bisect.bisect",
+        "bisect.bisect_left",
+        "bisect.bisect_right",
+        "bisect.insort",
+        "bisect.insort_left",
+        "bisect.insort_right",
+    }
+)
 _DOCUMENTATION_DIR_NAMES = frozenset({"docs", "docs_src"})
 _MODEL_BASES = frozenset({"pydantic.BaseModel", "pydantic.RootModel", "pydantic_settings.BaseSettings"})
 _METHOD_OWNER_BASES = _MODEL_BASES | frozenset(
@@ -172,7 +200,8 @@ class PreferNamedtupleOverTupleReturn(Rule):
             "Dunders and `@override` methods are excluded. Newly checked methods skip known model and settings hooks and directly imported Pydantic serializer, validator and computed field decorators, including import aliases. Decorator wrappers and application re-exports are not resolved. Private helpers on subclasses remain eligible unless a base class in the same module declares the same name.",
             "Tuple returns whose Optional slots are None exactly for some literal or enum-member tags at every return, or None together, receive variant advice. These are errors except on newly checked public methods.",
             "Fixed tuples nested in proven container, union, Callable and local-alias type arguments of parameters, returns and annotated variables or fields are warnings. Arguments of other generics (for example array shape parameters) are excluded.",
-            "A bare name passed as `key=` excludes returns with that name in the file. Newly checked public methods also recognize direct `key=receiver.method` references on the class, an inline constructor, the method receiver or a parameter annotated with the class name. Aliases, wrappers and positional keys are not traced.",
+            "A bare name passed as `key=` excludes returns with that name in the file. Direct `key=receiver.method` references are recognized for sorted, min, max, list.sort and ordering functions from heapq and bisect. Instance `.sort` calls require a list literal, comprehension, constructor or explicit list annotation.",
+            "Key methods must resolve through a local class, an inline constructor, a method receiver or a parameter annotated with the class name. Unknown decorators prevent inference from the first parameter. Direct unpacking, starred arguments, sequence patterns or indexing of the same method's result keep the finding, including on a local instance assigned from a constructor. Slicing alone does not. Callback aliases, wrappers, positional keys and indirect uses of the result are not traced.",
         ),
         examples={
             "positional-public-return": RuleExample(
@@ -210,7 +239,7 @@ class PreferNamedtupleOverTupleReturn(Rule):
         if context.generated or _is_documentation_path(path) or tree is None or context.has_wildcard_import:
             return []
         semantics = context.annotation_semantics
-        sort_keys = _sort_key_functions(tree)
+        sort_keys = _sort_key_functions(context)
         findings = [
             *(
                 finding
@@ -251,7 +280,7 @@ def _function_findings(
     node: ast.FunctionDef | ast.AsyncFunctionDef,
     context: PythonFileContext,
     tree: ast.Module,
-    sort_keys: frozenset[str],
+    sort_keys: Collection[str | ast.FunctionDef],
 ) -> Iterator[_Finding]:
     owner = context.parents.get(node)
     semantics = context.annotation_semantics
@@ -264,6 +293,7 @@ def _function_findings(
     if (
         node.returns is None
         or node.name in sort_keys
+        or node in sort_keys
         or (public_subclass and not _owns_public_return(node, owner, context))
     ):
         return
@@ -335,18 +365,10 @@ def _owns_public_return(
         ):
             return False
         bases.add(name)
-    if (
+    return not (
         (node.name == "settings_customise_sources" and "pydantic_settings.BaseSettings" in bases)
         or (bases & _MODEL_BASES and node.name in _MODEL_HOOKS)
         or any(_pydantic_hook(decorator, node, context) for decorator in node.decorator_list)
-    ):
-        return False
-    return not any(
-        key.arg == "key"
-        and isinstance(key.value, ast.Attribute)
-        and key.value.attr == node.name
-        and _key_receiver(key.value.value, context) is owner
-        for key in context.nodes(ast.keyword)
     )
 
 
@@ -373,32 +395,6 @@ def _pydantic_hook(
         return False
     module, _, name = qualified.rpartition(".")
     return module in _HOOK_SOURCES and name in _HOOK_DECORATORS
-
-
-def _key_receiver(receiver: ast.expr, context: PythonFileContext) -> ast.ClassDef | None:
-    target = receiver.func if isinstance(receiver, ast.Call) else receiver
-    if not isinstance(target, ast.Name):
-        return None
-    provenance = context.static_resource_provenance
-    binding = provenance.binding(target.id, target)
-    if isinstance(binding, ast.ClassDef):
-        return binding
-    if not isinstance(binding, ast.arg):
-        return None
-    method = provenance.scope(binding)
-    if isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef):
-        positional = method.args.posonlyargs or method.args.args
-        owner = context.parents.get(method)
-        if (
-            isinstance(owner, ast.ClassDef)
-            and positional
-            and positional[0] is binding
-            and not any(_leaf_name(decorator) == "staticmethod" for decorator in method.decorator_list)
-        ):
-            return owner
-    annotation = context.annotation_semantics.parse(binding.annotation)
-    annotated = provenance.binding(annotation.id, binding) if isinstance(annotation, ast.Name) else None
-    return annotated if isinstance(annotated, ast.ClassDef) else None
 
 
 def _nested_findings(annotation: ast.expr | None, semantics: AnnotationSemantics) -> Iterator[_Finding]:
@@ -468,13 +464,199 @@ def _declares_override(node: ast.FunctionDef | ast.AsyncFunctionDef, imports: Im
     )
 
 
-def _sort_key_functions(tree: ast.Module) -> frozenset[str]:
-    return frozenset(
-        keyword.value.id
-        for call in walk_ast(tree)
-        if isinstance(call, ast.Call)
-        for keyword in call.keywords
-        if keyword.arg == "key" and isinstance(keyword.value, ast.Name)
+def _sort_key_functions(context: PythonFileContext) -> set[str | ast.FunctionDef]:
+    keys: set[str | ast.FunctionDef] = set()
+    candidates: dict[ast.Attribute, ast.Call] = {}
+    for keyword in context.nodes(ast.keyword):
+        if keyword.arg != "key" or not isinstance(call := context.parents.get(keyword), ast.Call):
+            continue
+        match keyword.value:
+            case ast.Name(id=name):
+                keys.add(name)
+            case ast.Attribute() as value:
+                candidates[value] = call
+            case _:
+                continue
+    if candidates:
+        keys.update(_ordering_methods(candidates, context))
+    return keys
+
+
+def _ordering_methods(candidates: Mapping[ast.Attribute, ast.Call], context: PythonFileContext) -> set[ast.FunctionDef]:
+    names = RuntimeNames(context)
+    origins = AnnotationOrigins(context)
+    methods: set[ast.FunctionDef] = set()
+    for value, call in candidates.items():
+        if not _ordering_call(call, names, origins):
+            continue
+        method = _key_method(value.value, value.attr, names, origins)
+        if method is not None:
+            methods.add(method)
+    if not methods:
+        return methods
+    used = {method.name for method in methods}
+    for call in context.nodes(ast.Call):
+        if not isinstance(call.func, ast.Attribute) or call.func.attr not in used or not _record_use(call, context):
+            continue
+        receiver = call.func.value
+        if isinstance(receiver, ast.Name) and isinstance(assigned := names.assigned_value(receiver), ast.Call):
+            receiver = assigned
+        method = _key_method(receiver, call.func.attr, names, origins)
+        if method is not None:
+            methods.discard(method)
+    return methods
+
+
+def _key_method(
+    receiver: ast.expr, name: str, names: RuntimeNames, origins: AnnotationOrigins
+) -> ast.FunctionDef | None:
+    if (owner := _key_receiver(receiver, names, origins)) is None:
+        return None
+    members = names.inventory.bindings.get(owner, {}).get(name, ())
+    return members[0] if len(members) == 1 and isinstance(members[0], ast.FunctionDef) else None
+
+
+def _key_receiver(receiver: ast.expr, names: RuntimeNames, origins: AnnotationOrigins) -> ast.ClassDef | None:
+    target = receiver.func if isinstance(receiver, ast.Call) else receiver
+    if not isinstance(target, ast.Name):
+        return None
+    match names.declarations(target):
+        case [ast.ClassDef() as owner]:
+            return owner
+        case [ast.arg() as binding] if isinstance(receiver, ast.Name):
+            pass
+        case _:
+            return None
+    context = names.context
+    method = names.inventory.scope(binding)
+    if isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef):
+        positional = method.args.posonlyargs or method.args.args
+        owner = context.parents.get(method)
+        if (
+            isinstance(owner, ast.ClassDef)
+            and positional
+            and positional[0] is binding
+            and all(
+                (
+                    isinstance(decorator, ast.Name)
+                    and decorator.id in {"classmethod", "property"}
+                    and names.builtin(decorator)
+                )
+                or names.imported_qualified(decorator) in _RECEIVER_DECORATORS
+                for decorator in method.decorator_list
+            )
+        ):
+            return owner
+    if binding.annotation is None:
+        return None
+    annotation = context.annotation_semantics.parse(binding.annotation)
+    if not isinstance(annotation, ast.Name):
+        return None
+    annotated = _annotation_binding(annotation.id, binding.annotation, origins)
+    return annotated if isinstance(annotated, ast.ClassDef) else None
+
+
+def _annotation_binding(name: str, annotation: ast.expr, origins: AnnotationOrigins) -> ast.AST | None:
+    if (binding := origins.binding(name, annotation)) is None:
+        return None
+    scope = origins.provenance.scope(binding)
+    if isinstance(scope, ast.ClassDef):
+        site = origins.provenance.scope(annotation)
+        if site is not None and isinstance(origins.context.parents.get(annotation), ast.arg):
+            site = origins.provenance.scope(site)
+        if site is not scope:
+            return None
+    return binding
+
+
+def _record_use(call: ast.Call, context: PythonFileContext) -> bool:
+    match context.parents.get(call):
+        case ast.Starred() as starred:
+            return isinstance(context.parents.get(starred), ast.Call)
+        case ast.Subscript(value=value, slice=index):
+            return value is call and not isinstance(index, ast.Slice)
+        case ast.Match(subject=subject, cases=cases):
+            return subject is call and any(isinstance(case.pattern, ast.MatchSequence) for case in cases)
+        case ast.Assign(targets=targets, value=value):
+            return value is call and any(isinstance(target, ast.Tuple | ast.List) for target in targets)
+        case _:
+            return False
+
+
+def _ordering_call(call: ast.Call, names: RuntimeNames, origins: AnnotationOrigins) -> bool:
+    target = call.func
+    if (
+        isinstance(target, ast.Name) and target.id in _ORDERING_BUILTINS and names.builtin(target)
+    ) or names.imported_qualified(target) in _ORDERING_CALLS:
+        return True
+    return (
+        isinstance(target, ast.Attribute)
+        and target.attr == "sort"
+        and not call.args
+        and all(keyword.arg in {"key", "reverse"} for keyword in call.keywords)
+        and _list_receiver(target.value, names, origins)
+    )
+
+
+def _list_receiver(receiver: ast.expr, names: RuntimeNames, origins: AnnotationOrigins) -> bool:
+    match receiver:
+        case ast.Attribute():
+            return _list_field(receiver, names, origins)
+        case ast.Name():
+            sites = [
+                item if isinstance(item, ast.arg) else names.context.parents.get(item)
+                for item in names.declarations(receiver)
+                if not isinstance(names.context.parents.get(item), ast.AugAssign)
+            ]
+        case _:
+            return _list_value(receiver, names)
+    match sites:
+        case [ast.arg(annotation=ast.expr() as annotation)]:
+            return _list_annotation(annotation, origins)
+        case [ast.AnnAssign(annotation=annotation, value=value)]:
+            return _list_annotation(annotation, origins) or _list_value(value, names)
+        case [ast.AnnAssign(annotation=annotation, value=None), ast.Assign()]:
+            return _list_annotation(annotation, origins)
+        case [ast.arg(annotation=ast.expr() as annotation), ast.Assign(value=value)]:
+            return _list_annotation(annotation, origins) and _list_value(value, names)
+        case _:
+            return _list_value(names.assigned_value(receiver), names)
+
+
+def _list_value(value: ast.expr | None, names: RuntimeNames) -> bool:
+    if not isinstance(value, ast.Call):
+        return isinstance(value, ast.List | ast.ListComp)
+    target = value.func.value if isinstance(value.func, ast.Subscript) else value.func
+    return names.imported_qualified(target) == "builtins.list"
+
+
+def _list_field(receiver: ast.Attribute, names: RuntimeNames, origins: AnnotationOrigins) -> bool:
+    if (owner := _key_receiver(receiver.value, names, origins)) is None:
+        return False
+    for assignment in names.context.nodes(ast.AnnAssign):
+        match assignment.target:
+            case ast.Name(id=name) if name == receiver.attr and names.inventory.scope(assignment) is owner:
+                return _list_annotation(assignment.annotation, origins)
+            case ast.Attribute(value=target, attr=name) if name == receiver.attr:
+                if _key_receiver(target, names, origins) is owner:
+                    return _list_annotation(assignment.annotation, origins)
+            case _:
+                continue
+    return False
+
+
+def _list_annotation(annotation: ast.expr, origins: AnnotationOrigins) -> bool:
+    parsed = origins.context.annotation_semantics.parse(annotation)
+    target = parsed.value if isinstance(parsed, ast.Subscript) else parsed
+    if target is None:
+        return False
+    if origins.builtin(target, "list", annotation):
+        return True
+    root = root_name(target)
+    return (
+        root is not None
+        and _annotation_binding(root, annotation, origins) is not None
+        and origins.qualified(target, annotation) in {"builtins.list", "typing.List"}
     )
 
 
