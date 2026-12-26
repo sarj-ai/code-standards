@@ -382,7 +382,9 @@ def test_source_checkout_moves_to_the_command_that_repeats_a_killed_check(tmp_pa
     assert not hooks.lefthook_runs_staged_check(tmp_path)
     config.write_text(hooks.wire_lefthook_staged_check(tmp_path).contents, encoding="utf-8")
     assert hooks.lefthook_runs_staged_check(tmp_path)
-    assert hooks.canonical_staged_command(tmp_path) in config.read_text(encoding="utf-8")
+    migrated = config.read_text(encoding="utf-8")
+    assert hooks.canonical_staged_command(tmp_path) in migrated
+    assert migrated.count("check --staged") == 1
     assert hooks.wire_lefthook_staged_check(tmp_path).contents == config.read_text(encoding="utf-8")
 
 

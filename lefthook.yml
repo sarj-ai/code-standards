@@ -45,8 +45,8 @@ pre-commit:
       priority: 6
       run: PYTHONPATH=packages/bootstrap/src uv run --no-config --project packages/standards --frozen python .github/scripts/repeat-killed-check.py code-standards check --staged --fix --trust-repository-code
       fail_text: >-
-        Standards staged checks failed. Fix the reported findings and retry.
-        If the output says 'Not checked', your code was not judged.
+        Standards staged checks did not pass. If the output says 'Not checked', your code was not judged:
+        commit again. Otherwise fix the reported findings and retry.
 
 commit-msg:
   commands:
