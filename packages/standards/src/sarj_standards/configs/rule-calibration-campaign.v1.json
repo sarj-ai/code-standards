@@ -460,9 +460,9 @@
       "task": "rule-audit/iac/require-bounded-terraform-version",
       "family": "iac",
       "ruleId": "require-bounded-terraform-version",
-      "state": "pending",
-      "evidence": "Phase 1 recorded 4 floor-only required_version families (one per consumer with Terraform). At the recorded revisions SARJ249 reports all 4 in root modules and no recorded negative. Consumer heads: 9, 7, 5, 3 and 0 findings.",
-      "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 24/24."
+      "state": "complete",
+      "evidence": "Phase 1 recorded 4 floor-only required_version families (one per consumer with Terraform). At the recorded revisions SARJ249 reports all 4 in root modules and no recorded negative. Consumer heads: 9, 7, 5, 3 and 0 findings. The Kubernetes Secret extension found three additional incompatible provider constraints in 788 Terraform files across three consumers. Reviewed all three. Each module uses data_wo. Provider 2.35.1 rejected a synthetic Secret that validated on 2.36.0. A scan with the three minimums raised found no new errors.",
+      "outcome": "Keep error severity. A higher minimum can require a provider upgrade, so review the lockfile before changing the constraint. Independent blind labels scored 24/24."
     },
     {
       "task": "rule-audit/iac/require-closed-string-enum-validation",

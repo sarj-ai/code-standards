@@ -51,12 +51,14 @@ def test_reports_floor_only_required_providers(tmp_path: Path, version: str, exp
     assert len(analyze([RequireBoundedTerraformVersion.id], [target])) == expected
 
 
-def _versions(terraform: str, random: str, *, source: str = '\n      source  = "hashicorp/random"') -> str:
+def _versions(
+    terraform: str, version: str, *, name: str = "random", source: str = '\n      source  = "hashicorp/random"'
+) -> str:
     return (
         "terraform {\n"
         f'  required_version = "{terraform}"\n'
         "  required_providers {\n"
-        f'    random = {{{source}\n      version = "{random}"\n    }}\n'
+        f'    {name} = {{{source}\n      version = "{version}"\n    }}\n'
         "  }\n"
         "}\n"
     )
@@ -158,6 +160,7 @@ _SECRET = "google_secret_manager_secret_version"
         (">= 1.10.5, < 2.0", _SECRET, "var.key", 1),
         ("~> 1.11", _SECRET, "var.key", 0),
         ("~> 1.10", _SECRET, "null", 0),
+        ("~> 1.10", _SECRET, "(null)", 0),
         ("~> 1.10", "google_secret_manager_regional_secret_version", "var.key", 0),
     ],
 )
@@ -185,3 +188,45 @@ def test_suppression_applies_to_feature_floors(tmp_path: Path) -> None:
     versions = _versions("~> 1.16", "~> 3.7").replace("random = {", "random = { # sarj-noqa: SARJ249 -- migration")
 
     assert _messages(tmp_path, {"versions.tf": versions, "main.tf": _BYTES}) == []
+
+
+@pytest.mark.parametrize(
+    ("kind", "fields", "expected"),
+    [
+        ("kubernetes_secret_v1", "data_wo = var.values", ["Terraform", "hashicorp/kubernetes"]),
+        ("kubernetes_secret", "binary_data_wo = var.values", ["Terraform", "hashicorp/kubernetes"]),
+        (
+            "kubernetes_secret_v1",
+            "data_wo = null\n  binary_data_wo = var.values",
+            ["Terraform", "hashicorp/kubernetes"],
+        ),
+        ("kubernetes_secret_v1", "data_wo = null", ["hashicorp/kubernetes"]),
+        ("kubernetes_secret_v1", "binary_data_wo = ((null))", ["hashicorp/kubernetes"]),
+        ("kubernetes_secret_v1", "data_wo_revision = 1", ["hashicorp/kubernetes"]),
+        ("kubernetes_secret_v1", "binary_data_wo_revision = 1", ["hashicorp/kubernetes"]),
+        ("kubernetes_secret_v1", "data = var.values", []),
+        ("kubernetes_secret_v1_data", "data_wo = var.values", []),
+        ("kubernetes_secret_v1", "provider = other\n  data_wo = var.values", []),
+    ],
+)
+def test_checks_write_only_secret_fields_in_sibling_files(
+    tmp_path: Path, kind: str, fields: str, expected: list[str]
+) -> None:
+    versions = _versions("~> 1.10", "~> 2.23", name="kubernetes", source="")
+    secret = f'resource "{kind}" "sample" {{\n  {fields}\n}}\n'
+
+    messages = _messages(tmp_path, {"versions.tf": versions, "secret.tf": secret})
+
+    assert [message.split(" admits ")[1].split()[0] for message in messages] == expected
+
+
+def test_checks_aliased_kubernetes_provider_at_the_schema_boundary(tmp_path: Path) -> None:
+    versions = _versions("~> 1.11", "~> 2.35", name="cluster", source='\n      source  = "hashicorp/kubernetes"')
+    secret = 'resource "kubernetes_secret_v1" "sample" {\n  provider = cluster.west\n  data_wo = var.values\n}\n'
+    (message,) = _messages(tmp_path, {"versions.tf": versions, "secret.tf": secret})
+    assert "required_providers.cluster" in message
+    assert "before 2.36.0" in message
+    assert '"~> 2.36"' in message
+
+    supported = versions.replace("2.35", "2.36")
+    assert _messages(tmp_path, {"versions.tf": supported, "secret.tf": secret}) == []
