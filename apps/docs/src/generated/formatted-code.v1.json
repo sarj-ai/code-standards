@@ -4028,6 +4028,72 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-explicit-service-account-token-mount": {
+      "sourceSha256": "353c8c1e549f6a2b5ae3cc0e7cc58dbb39d76f927e64169f86474a3cf5682d13",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    template {\n      metadata {}\n      spec {\n        service_account_name            = \"api\"\n        automount_service_account_token = false\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "explicit-deployment",
+          "outcome": "accept",
+          "scenarioId": "deployment",
+          "title": "Deployment pod spec opts out of token mounting"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_service_account_v1\" \"worker\" {\n  metadata {\n    name = \"worker\"\n  }\n  automount_service_account_token = false\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "explicit-service-account",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "ServiceAccount opts out of token mounting"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_deployment_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  spec {\n    template {\n      metadata {}\n      spec {\n        service_account_name = \"api\"\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "omitted-deployment",
+          "outcome": "reject",
+          "scenarioId": "deployment",
+          "title": "Deployment pod spec relies on the provider default of true"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_service_account_v1\" \"worker\" {\n  metadata {\n    name = \"worker\"\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "omitted-service-account",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "ServiceAccount relies on the provider default of true"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-helm-chart-version": {
       "sourceSha256": "62d057fab20b2d53560160a6329b87d5c639cdbb8124b2b0a9e5e662cd17cbe0",
       "examples": [

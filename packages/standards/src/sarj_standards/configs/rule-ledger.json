@@ -551,6 +551,7 @@
       "require-cloud-sql-encrypted-connections",
       "require-computed-pod-template-annotations",
       "require-deletion-protection",
+      "require-explicit-service-account-token-mount",
       "require-helm-chart-version",
       "require-https-proxy-tls-policy",
       "require-kubernetes-image-digest",
@@ -1472,7 +1473,8 @@
       "SARJ283",
       "SARJ284",
       "SARJ285",
-      "SARJ286"
+      "SARJ286",
+      "SARJ288"
     ],
     "text": [
       "SARJ300",
