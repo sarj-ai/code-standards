@@ -1,19 +1,22 @@
-from collections.abc import Callable, Generator
 from contextlib import contextmanager, nullcontext, suppress
 from contextvars import ContextVar
 from dataclasses import dataclass
 import multiprocessing
-from multiprocessing.connection import Connection
 from pathlib import Path
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- only names the errors of read-only Git queries.
-from typing import Final
+from typing import TYPE_CHECKING, Final
 
-from sarj_standards.libs.diagnostics import ToolReport
-
-from .iac_guard_contracts import CONTRACT_PATH, CoreIAC
 from .process import raise_if_cancelled
 
 
+if TYPE_CHECKING:
+    from collections.abc import Callable, Generator
+    from multiprocessing.connection import Connection
+
+    from sarj_standards.libs.diagnostics import ToolReport
+
+
+_CONTRACT_PATH: Final = ".sarj-terraform-guards.json"
 _CANCELLATION_POLL_SECONDS: Final = 0.1
 _PROVEN: Final = "proven"
 
@@ -30,7 +33,7 @@ _STARTED: ContextVar[_StartedChecks | None] = ContextVar("started_staged_checks"
 
 @contextmanager
 def started(root: Path) -> Generator[None]:
-    has_guards = (root / CONTRACT_PATH).is_file()
+    has_guards = (root / _CONTRACT_PATH).is_file()
     with (
         _running(_send_report, root) as repository,
         _running(_send_guard_proof, root) if has_guards else nullcontext() as guards,
@@ -66,6 +69,8 @@ def staged_analysis(root: Path) -> Callable[[], ToolReport | None]:
 
     def analyze() -> ToolReport | None:
         if early is not None and early.root == root:
+            from sarj_standards.libs.diagnostics import ToolReport  # ruff: ignore[import-outside-top-level] -- defer diagnostics import until an early repository result is collected.
+
             try:
                 report = early.repository()
             except EOFError, OSError:
@@ -108,6 +113,8 @@ def _send_report(sender: Connection, root: Path) -> None:
 
 
 def _send_guard_proof(sender: Connection, root: Path) -> None:
+    from .iac_guard_contracts import CoreIAC  # ruff: ignore[import-outside-top-level] -- load guard proof machinery only inside the spawned child process.
+
     with suppress(OSError, ValueError, TypeError, subprocess.SubprocessError):
         CoreIAC(root, staged=True).prepare()
         sender.send(_PROVEN)

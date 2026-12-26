@@ -4203,7 +4203,7 @@
       "optionsSchemaSource": null
     },
     "iac:require-kubernetes-job-deadline": {
-      "sourceSha256": "25292fc5928a6e44ee293e5208b2741023f780cb79c7ee85cf0762b34d36c1e1",
+      "sourceSha256": "787320445503f54616c1853f8bc31117f6faf763d5c1c0ab4e7a3775eca820a6",
       "examples": [
         {
           "expectedCount": 0,
@@ -4672,6 +4672,42 @@
           "outcome": "reject",
           "scenarioId": "encryption-key",
           "title": "Encryption key without a deletion guard"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "iac:require-pubsub-subscription-expiration-policy": {
+      "sourceSha256": "e1302e8dfd767fa21bcc7587664705fcfa60fd42eaef86609c185851edd7965d",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_pubsub_subscription\" \"events\" {\n  name  = \"events-sub\"\n  topic = google_pubsub_topic.events.name\n\n  expiration_policy {\n    ttl = \"\"\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "explicit-never-expire",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Setting expiration_policy { ttl = \"\" } disables inactivity deletion"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_pubsub_subscription\" \"events\" {\n  name  = \"events-sub\"\n  topic = google_pubsub_topic.events.name\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "implicit-expiry",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Omitting expiration_policy inherits Cloud Pub/Sub's 31-day inactivity deletion default"
         }
       ],
       "optionsSchemaSource": null
@@ -29005,7 +29041,7 @@
       "optionsSchemaSource": null
     },
     "python:no-length-assert-before-unpacking": {
-      "sourceSha256": "67761c2becc8c69746ec15bb9e5a57df443cc87d0b22c950d529c29862cc3695",
+      "sourceSha256": "c0ab5457f4cd3e269a4403c8e05f373dc5884b9bf5a617df69ad7a39a9ecdf9b",
       "examples": [
         {
           "expectedCount": 0,
@@ -31798,6 +31834,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Keep the named result aggregate"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "python:no-redundant-hypothesis-fixture-suppression": {
+      "sourceSha256": "48a1b0d4e7d8a11fc9087e9d28437ef44a08a1b599a73d979f0f2cb81d21d416",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_round_trip.py",
+              "source": "from hypothesis import HealthCheck, given, settings, strategies as st\n\n\n@given(st.integers())\n@settings(suppress_health_check=[HealthCheck.too_slow])\ndef test_round_trip(number: int) -> None:\n    assert int(str(number)) == number\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_round_trip.py",
+          "id": "fixture-check-enabled",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Only the unrelated check is suppressed"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_round_trip.py",
+              "source": "from hypothesis import HealthCheck, given, settings, strategies as st\n\n\n@given(st.integers())\n@settings(\n    suppress_health_check=[HealthCheck.too_slow, HealthCheck.function_scoped_fixture]\n)\ndef test_round_trip(number: int) -> None:\n    assert int(str(number)) == number\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_round_trip.py",
+          "id": "generated-arguments",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Only Hypothesis supplies arguments"
         }
       ],
       "optionsSchemaSource": null
@@ -39232,8 +39304,23 @@
       "optionsSchemaSource": null
     },
     "python:prefer-or-pattern": {
-      "sourceSha256": "2dae7e7d9e7c12e56839c5a92bb5e6861f04733a3f001070c95a2f53103bf4da",
+      "sourceSha256": "fdb1cf8e9edf67e4c82a0da0150c31d645862128c2194577dad298f261b57aa3",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/settings.py",
+              "source": "def status(value):\n    match value:\n        case \"queued\" | \"running\":\n            return \"active\"\n        case \"done\":\n            return \"closed\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/settings.py",
+          "id": "combined-string-cases",
+          "outcome": "accept",
+          "scenarioId": "separated",
+          "title": "String cases share their handling after review"
+        },
         {
           "expectedCount": 1,
           "files": [
@@ -39248,6 +39335,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Adjacent match arms repeat one body"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/settings.py",
+              "source": "def status(value):\n    match value:\n        case \"queued\":\n            return \"active\"\n        case \"done\":\n            return \"closed\"\n        case \"running\":\n            return \"active\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/settings.py",
+          "id": "separated-match-arms",
+          "outcome": "reject",
+          "scenarioId": "separated",
+          "title": "Separated string cases repeat one body and need review"
         },
         {
           "expectedCount": 0,
@@ -40029,7 +40131,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-read-only-container-parameter": {
-      "sourceSha256": "e0c56e8cbb3cb50631670011fc57281b8b501594aba46264a58c623a6decfc54",
+      "sourceSha256": "be75ebe116fd0f72d7e65a7a28e09af4c77ff0889e84f22dfb89ad14e2dfbe3f",
       "examples": [
         {
           "expectedCount": 0,

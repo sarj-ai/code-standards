@@ -1647,6 +1647,149 @@ def test_base_speculation_runs_only_for_a_changed_file_selection(
     assert started == expected
 
 
+def test_staged_base_analysis_waits_for_a_request_and_reads_the_committed_source(git_root: Path) -> None:
+    source = git_root / "app.py"
+    original = b"value = 1\n"
+    source.write_bytes(original)
+    subprocess.run(("git", "add", "app.py"), cwd=git_root, check=True)
+    subprocess.run(("git", "commit", "-qm", "base"), cwd=git_root, check=True)
+    source.write_bytes(b"value = 2\n")
+    subprocess.run(("git", "add", "app.py"), cwd=git_root, check=True)
+
+    seen: list[Mapping[Path, bytes]] = []
+
+    def inspect(
+        paths: Sequence[str], /, *, revision: Mapping[Path, bytes], root: Path = git_root
+    ) -> api.AnalysisReport:
+        assert paths == ["app.py"]
+        seen.append(revision)
+        return report_from_tools(root, ())
+
+    base_analysis = api._BaseAnalysis  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- the worker is observable only at its scheduling boundary.
+    base = base_analysis.start(git_root, inspect, [str(source)], staged=True, parallel=True, baselined=True)
+
+    assert base.speculation is None
+    assert not seen
+    assert base.report(frozenset({"app.py"})) is not None
+    assert seen == [{source: original}]
+
+
+def test_baseline_load_cache_reuses_and_invalidates_by_bytes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    ledger = tmp_path / "diagnostic-baseline.json"
+    first = Diagnostic("R1", "first", Severity.ERROR, "ruff", Location("a.py"), fingerprint="a" * 64)
+    second = Diagnostic("R1", "second", Severity.ERROR, "ruff", Location("b.py"), fingerprint="b" * 64)
+    ledger.write_text(baseline.render((first,)), encoding="utf-8")
+    parse_calls: list[int] = []
+    original_parse = baseline.parse_unique_json  # pyright: ignore[reportPrivateLocalImportUsage] -- wrap the exact parser binding imported by baseline.py.
+
+    def counting_parse(text: str) -> JsonValue:
+        parse_calls.append(1)
+        return original_parse(text)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- count JSON parses across cached baseline reads.
+        baseline, "parse_unique_json", counting_parse
+    )
+    baseline._parse_baseline_cached.cache_clear()  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- start from a cold cache for deterministic hit counting.
+    baseline._baseline_index_cached.cache_clear()  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- start from a cold cache for deterministic hit counting.
+
+    assert baseline.historical_paths(ledger) == frozenset({"a.py"})
+    assert baseline.load_budget(ledger).paths == frozenset({"a.py"})
+    assert len(parse_calls) == 1
+
+    ledger.write_text(baseline.render((second,)), encoding="utf-8")
+    assert baseline.historical_paths(ledger) == frozenset({"b.py"})
+    assert baseline.load_budget(ledger).paths == frozenset({"b.py"})
+    assert len(parse_calls) == 2
+
+    bad_v1 = json.dumps({"schemaVersion": 1, "diagnostics": [{"invalid": True}]})
+    ledger.write_text(bad_v1, encoding="utf-8")
+    with pytest.raises(ValueError, match="schemaVersion 2"):
+        baseline.load(ledger, require_v2=True)
+
+
+def test_analysis_changed_scope_reuses_and_narrows_precomputed_scope(
+    git_root: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def unexpected_scope(_root: Path, *, staged: bool, paths: Iterable[str] | None = None) -> None:
+        pytest.fail(f"precomputed scope should avoid a second Git diff: staged={staged}, paths={paths}")
+
+    format_calls: list[frozenset[str]] = []
+
+    def record_format_only(_root: Path, paths: frozenset[str], *, staged: bool) -> frozenset[str]:
+        assert staged is True
+        format_calls.append(paths)
+        return frozenset()
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- prove precomputed scope avoids a second Git diff.
+        baseline, "changed_line_scope", unexpected_scope
+    )
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- prove multi-file narrowed scopes run format-only only on reported paths.
+        api, "_format_only_paths", record_format_only
+    )
+    finding = Diagnostic(
+        "rule", "existing", Severity.ERROR, "oxlint", Location("reported.ts", Position(0, 0, 0)), fingerprint="a" * 64
+    )
+    report = report_from_tools(git_root, (ToolReport("oxlint", Completion.COMPLETE, diagnostics=(finding,)),))
+    empty = report_from_tools(git_root, (ToolReport("oxlint", Completion.COMPLETE),))
+    exact_scope = baseline.KnownChangedLines(frozenset({"reported.ts"}), {"reported.ts": frozenset({3})})
+    wider_scope = baseline.KnownChangedLines(
+        frozenset({"reported.ts", "other.ts"}),
+        {"reported.ts": frozenset({3}), "other.ts": frozenset({9})},
+    )
+    budget = baseline.Budget({"a" * 64: 1}, None, frozenset({"reported.ts", "other.ts"}))
+
+    assert (
+        api._analysis_changed_scope(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- verify helper seam directly.
+            git_root,
+            empty,
+            budget,
+            staged=True,
+            trusted=True,
+            precomputed=exact_scope,
+            precomputed_paths=frozenset({"reported.ts"}),
+            precomputed_format_checked=True,
+        )
+        is None
+    )
+    assert (
+        api._analysis_changed_scope(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- verify helper seam directly.
+            git_root,
+            report,
+            budget,
+            staged=True,
+            trusted=True,
+            precomputed=exact_scope,
+            precomputed_paths=frozenset({"reported.ts"}),
+            precomputed_format_checked=True,
+        )
+        == exact_scope
+    )
+    assert format_calls == []
+    assert (
+        api._analysis_changed_scope(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- verify helper seam directly.
+            git_root,
+            report,
+            budget,
+            staged=True,
+            trusted=True,
+            precomputed=wider_scope,
+            precomputed_paths=frozenset({"reported.ts", "other.ts"}),
+            precomputed_format_checked=False,
+        )
+        == exact_scope
+    )
+    assert format_calls == [frozenset({"reported.ts"})]
+    assert (
+        api._staged_scope_candidates(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- verify only baselined staged sources trigger early scope prep.
+            git_root, [str(git_root / "README.md")], budget, staged=True
+        )
+        == frozenset()
+    )
+    assert api._staged_scope_candidates(  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- verify baselined staged sources are selected for early scope prep.
+        git_root, [str(git_root / "README.md"), str(git_root / "reported.ts")], budget, staged=True
+    ) == frozenset({"reported.ts"})
+
+
 def _large_revision_report(paths: Sequence[str], *, revision: Mapping[Path, bytes]) -> api.AnalysisReport:
     tools = tuple(ToolReport(f"tool-{index}", Completion.COMPLETE) for index in range(_PIPE_OVERFLOW_TOOLS))
     return report_from_tools(next(iter(revision)).parent, tools[: len(paths) * _PIPE_OVERFLOW_TOOLS])

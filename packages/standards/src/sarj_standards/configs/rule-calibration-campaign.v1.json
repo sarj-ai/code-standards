@@ -554,9 +554,9 @@
       "task": "rule-audit/iac/require-kubernetes-job-deadline",
       "family": "iac",
       "ruleId": "require-kubernetes-job-deadline",
-      "state": "pending",
-      "evidence": "Run on every Terraform file of three consumer heads (794 files): SARJ281 reports 4 Jobs (3, 1 and 0). All were read and none sets a deadline: two kubernetes_job_v1 resources, one kubernetes_manifest Job whose spec is a local of the same file and whose command waits in an endless loop for its database proxy, and one kubernetes_cron_job_v1 with concurrency_policy Forbid that deletes old records each night. The two CronJobs written as kubernetes_manifest set activeDeadlineSeconds and are accepted. Zero false positives. Labeled near misses: a null value, a commented attribute, a deadline in the pod's spec, starting_deadline_seconds, a deadline on the CronJob instead of its Job (reported); a variable as the value, a merge() call, a local of another file, a yamldecode() manifest, a Job kind of another API group, a resource without a Job spec, data sources, other kinds and source that does not parse (accepted).",
-      "outcome": "Introduce at WARNING without autofix: the right limit depends on how long the Job normally runs. Evaluate error promotion after consumers are clean."
+      "state": "complete",
+      "evidence": "SARJ281 shipped as a warning. Replay of three pre-fix files reports the same four distinct omissions as errors (two typed Jobs, one manifest Job with a local spec and one typed CronJob with Forbid). No duplicates or false positives in that set. Isolated scans of 790 current Terraform files across three consumers have zero findings before and after. All six Job and CronJob definitions have deadlines on inspection, including one merge() outside the rule's scope. A computed manifest key could supply a deadline and previously drew a warning. Paired tests distinguish that case from a quoted unrelated key, a literal null, a pod deadline and a start deadline. Three rounds on shared hardware gave noisy cold and warm medians of 0.58/0.38 seconds before and 0.50/0.41 after. Median peak RSS was 33,512 KiB for both.",
+      "outcome": "Promote SARJ281 to ERROR for missing Job deadlines in typed Terraform resources and readable manifest specs. Keep remediation manual because only the author can choose a safe duration. Unknown keys and expressions can hide omissions."
     },
     {
       "task": "rule-audit/iac/require-kubernetes-object-reference",
@@ -621,6 +621,14 @@
       "state": "complete",
       "evidence": "Three independent reviews agreed resource type alone cannot prove irreplaceability and found a critical false negative: force_destroy = true silenced SARJ203 even though it enables contained-data deletion, including when the attribute was unsupported. The pinned corpus had eight useful but judgment-dependent unguarded Google Secret Manager leads and no force-destroy exemptions. Sixty-eight focused cases pass after repair. Additional strict-policy campaign (2026-10-13): pass 30 of 30 is bounded-error. Curated durable containers with absent/literal-disabled guards block. Unknown guard or destructive options and ABANDON alternatives remain WARNING. Reproducible final calibration, judge and performance evidence is recorded in packages/python/benchmarks/error-promotion-third-30-passes.json.",
       "outcome": "Promote the default to ERROR under the explicitly requested strict policy. Curated durable containers with absent/literal-disabled guards block. Unknown guard or destructive options and ABANDON alternatives remain WARNING. Preserve reasoned exact exceptions; no autofix."
+    },
+    {
+      "task": "rule-audit/iac/require-pubsub-subscription-expiration-policy",
+      "family": "iac",
+      "ruleId": "require-pubsub-subscription-expiration-policy",
+      "state": "pending",
+      "evidence": "An earlier subscription omitted expiration_policy despite prevent_destroy. SARJ287 finds it. After remediation all 17 declarations in 904 Terraform files across ten repositories declare a policy. In 99 parseable public files the rule found 111 omissions. All 30 randomly sampled findings were true omissions. One further file failed parsing and was excluded. Tests cover static and dynamic policies, Terraform JSON, override files and scoped suppression.",
+      "outcome": "Release a warning first. Choosing between automatic expiry and indefinite retention requires the subscription owner's judgment. No autofix."
     },
     {
       "task": "rule-audit/iac/require-uniform-bucket-level-access",
@@ -2230,6 +2238,14 @@
       "state": "complete",
       "evidence": "Promotion calibration scans 4,475 immutable Python files in four corpora with six alternating baseline/candidate rounds and two process passes per batch. All 91 findings were inspected: 79 exact aggregate-alias policy matches and 12 closed local list accumulators. Finding identities and messages are unchanged; only severity changes. No parse or execution issues occurred. Median wall time is 63.194/70.226 seconds; peak worker RSS is 66,092/65,960 KiB. These finite measurements do not establish fleet overhead or universal precision/recall. All 79 matches satisfy the declared identical-name, same-receiver, direct-function-body policy. This is a syntax/readability judgment, not proof that snapshots are behaviorally redundant. Native positive/negative cases and file/staged CLI debt tests cover the policy boundary; source migrations preserve reassigned locals, lexical bindings and shared references.",
       "outcome": "Promote SARJ554 to ERROR after its warning release as an organization style policy. Preserve branch/context normalization and meaningful snapshots through the existing explained exact-code exception. No autofix or semantic-equivalence claim is provided."
+    },
+    {
+      "task": "rule-audit/python/no-redundant-hypothesis-fixture-suppression",
+      "family": "python",
+      "ruleId": "no-redundant-hypothesis-fixture-suppression",
+      "state": "pending",
+      "evidence": "Reviewed all three findings on generated tests in three consumer snapshots. The two functions and one method take no fixtures. The suggested edits kept the other suppression and all 32 tests in the two affected modules passed. All 37 valid review examples stayed silent, including 16 that failed when the suppression was removed.",
+      "outcome": "Introduce at WARNING with a suggestion. External plugins and wrappers may expose fixtures or inspect settings. Keep shared settings outside the rule."
     },
     {
       "task": "rule-audit/python/no-redundant-local-alias",

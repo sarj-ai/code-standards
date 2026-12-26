@@ -220,6 +220,7 @@
       "no-recording-store",
       "no-redeclared-shared-constant",
       "no-redundant-attribute-unpacking",
+      "no-redundant-hypothesis-fixture-suppression",
       "no-redundant-local-alias",
       "no-redundant-module-alias-exports",
       "no-redundant-sql-alias",
@@ -565,6 +566,7 @@
       "require-pinned-env-secret-version",
       "require-precise-variable-type",
       "require-prevent-destroy-on-irreplaceable",
+      "require-pubsub-subscription-expiration-policy",
       "require-uniform-bucket-level-access",
       "require-uptime-check-create-first",
       "service-account-member",
@@ -1348,7 +1350,8 @@
       "SARJ817",
       "SARJ818",
       "SARJ819",
-      "SARJ820"
+      "SARJ820",
+      "SARJ821"
     ],
     "sql": [
       "SARJ101",
@@ -1478,6 +1481,7 @@
       "SARJ284",
       "SARJ285",
       "SARJ286",
+      "SARJ287",
       "SARJ288",
       "SARJ289"
     ],

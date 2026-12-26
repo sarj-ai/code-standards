@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import (
     asdict,  # ruff: ignore[banned-api] -- serialize format-only protocol dataclass payload for JSON framing.
     dataclass,
@@ -15,7 +13,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- fixed, bounded Git reads and the bundled formatter adapter.
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING
 
 from sarj_standards.libs.diagnostics import initial_import
 from sarj_standards.libs.filesystem import is_link_like
@@ -23,10 +21,11 @@ from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.staged_git import isolated_environment, staged_environment
 
 from . import directive_formatter, suppression_descriptions
+from .format_only_state import KEPT as _KEPT, kept_proof as kept_proof
 
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
 
 
 _SUFFIXES = frozenset({".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"})
@@ -61,25 +60,11 @@ class _FormatterInputs:
 
 
 @dataclass(frozen=True, slots=True)
-class _Proof:
+class LayoutProof:
     equivalent: frozenset[str]
     revisions: _Revisions
     owners: tuple[directive_formatter.FormatterOwner, ...]
     postimages: Mapping[str, str]
-
-
-@dataclass(slots=True)
-class _KeptProof:
-    proof: _Proof | None = None
-
-
-_KEPT: Final[ContextVar[_KeptProof | None]] = ContextVar("kept_layout_proof", default=None)
-
-
-@contextmanager
-def kept_proof() -> Generator[None]:
-    with _KEPT.set(_KeptProof()):
-        yield
 
 
 def equivalent_paths(root: Path, paths: Iterable[str], *, staged: bool) -> frozenset[str]:
@@ -123,7 +108,7 @@ def _equivalent_paths(root: Path, selected: list[str], *, staged: bool) -> froze
     requests = _formatter_requests(root, selected, tracked, environment, revisions, owners=owners)
     for inputs, raw in _batches(requests, postimages):
         equivalent.update(_compare(root, inputs, raw))
-    proof = _Proof(frozenset(equivalent), revisions, tuple(owners.values()), postimages)
+    proof = LayoutProof(frozenset(equivalent), revisions, tuple(owners.values()), postimages)
     if not _holds(root, proof, context, environment, staged=staged):
         return frozenset()
     if kept is not None:
@@ -133,7 +118,7 @@ def _equivalent_paths(root: Path, selected: list[str], *, staged: bool) -> froze
 
 def _holds(
     root: Path,
-    proof: _Proof,
+    proof: LayoutProof,
     context: initial_import.InitialImport | None,
     environment: dict[str, str],
     *,

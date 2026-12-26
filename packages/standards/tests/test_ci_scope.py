@@ -410,6 +410,7 @@ class WorkflowJob(BaseModel):
     condition: str = Field(default="", alias="if")
     outputs: dict[str, str] = Field(default_factory=dict)
     steps: list[WorkflowStep] = Field(default_factory=list)
+    concurrency: dict[str, str | bool] = Field(default_factory=dict)
 
 
 class Workflow(BaseModel):
@@ -575,6 +576,52 @@ def test_ci_detects_changes_once_and_never_deploys_on_schedule() -> None:
     assert deploy.condition == (
         "github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')"
     )
+    assert deploy.concurrency == {"group": "code-standards-docs-deploy", "queue": "max"}
+    names = [step.name for step in deploy.steps]
+    after = deploy.steps[names.index("Check whether a newer commit is already live") + 1 :]
+    assert {"Deploy immutable build to Cloudflare Workers", "Verify deployed revision and catalog"} <= {
+        step.name for step in after
+    }
+    assert {step.condition for step in after} == {"steps.live.outputs.superseded != 'true'"}
+
+
+@pytest.mark.parametrize(
+    ("health", "relation", "superseded"),
+    [
+        (json.dumps({"commit": "b" * 40}), "ahead", "true"),
+        (json.dumps({"commit": "b" * 40}), "behind", "false"),
+        (json.dumps({"commit": "b" * 40}), "identical", "false"),
+        (json.dumps({"commit": "b" * 40}), "", "false"),
+        (json.dumps({"commit": "main"}), "ahead", "false"),
+        ("<html>", "ahead", "false"),
+        ("", "ahead", "false"),
+    ],
+)
+def test_docs_deploy_is_skipped_only_when_a_newer_commit_is_live(
+    tmp_path: Path, health: str, relation: str, superseded: str
+) -> None:
+    for name, output in (("curl", health), ("gh", relation)):
+        executable = tmp_path / "bin" / name
+        executable.parent.mkdir(exist_ok=True)
+        executable.write_text(f"#!/usr/bin/env bash\n[[ -n '{output}' ]] && echo '{output}'\n", encoding="utf-8")
+        executable.chmod(0o755)
+    environment = credential_free_environment()
+    environment["PATH"] = str(tmp_path / "bin") + os.pathsep + environment.get("PATH", os.defpath)
+    output_file = tmp_path / "output"
+    environment |= {
+        "DOCS_BASE_URL": "https://docs.example.invalid",
+        "GITHUB_OUTPUT": str(output_file),
+        "GITHUB_REPOSITORY": "owner/repo",
+        "GITHUB_SHA": "a" * 40,
+    }
+    subprocess.run(
+        ("bash", str(SCRIPT.with_name("ci-docs-superseded.sh"))),
+        env=environment,
+        check=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert output_file.read_text(encoding="utf-8") == f"superseded={superseded}\n"
 
 
 @pytest.mark.parametrize(

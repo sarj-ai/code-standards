@@ -382,6 +382,7 @@ from sarj_python_lint.rules.no_raising_protocol_method import NoRaisingProtocolM
 from sarj_python_lint.rules.no_raw_feature_flag_key import NoRawFeatureFlagKey
 from sarj_python_lint.rules.no_raw_redirect_target_check import NoRawRedirectTargetCheck
 from sarj_python_lint.rules.no_recording_store import NoRecordingStore
+from sarj_python_lint.rules.no_redundant_hypothesis_fixture_suppression import NoRedundantHypothesisFixtureSuppression
 from sarj_python_lint.rules.no_redundant_local_alias import NoRedundantLocalAlias
 from sarj_python_lint.rules.no_redundant_sql_alias import NoRedundantSqlAlias
 from sarj_python_lint.rules.no_repeated_isinstance_unwrap import NoRepeatedIsinstanceUnwrap
@@ -493,6 +494,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoRedundantHypothesisFixtureSuppression.id: NoRedundantHypothesisFixtureSuppression,
         NoDefaultOnlyField.id: NoDefaultOnlyField,
         NoAsyncioMarkInAutoMode.id: NoAsyncioMarkInAutoMode,
         NoMatchForEarlyReturn.id: NoMatchForEarlyReturn,
