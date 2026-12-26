@@ -1389,6 +1389,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:no-ignored-cloud-run-revision": {
+      "sourceSha256": "5c0446cee5321a86264ffd8b4399849cf0beb11e5a413c2be5ada04efde03204",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    containers {\n      image = var.image\n    }\n  }\n\n  lifecycle {\n    ignore_changes = [\n      template[0].containers[0].image,\n      traffic,\n    ]\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "generated-revision",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Let Cloud Run name revisions while ignoring deploy-owned image and traffic fields"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    containers {\n      image = var.image\n    }\n  }\n\n  lifecycle {\n    ignore_changes = [\n      template[0].containers[0].image,\n      template[0].revision,\n      traffic,\n    ]\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "ignored-revision",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Ignoring template[0].revision reuses the previous revision name on template changes"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:no-ignored-declared-attribute": {
       "sourceSha256": "323c31a6f20afbbe28c3bbf45aba0a980d778a797828a67619a5e6e0364ddd1f",
       "examples": [

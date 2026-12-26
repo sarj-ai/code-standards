@@ -17,6 +17,7 @@
 {"code":"SARJ204","family":"iac","id":"no-environment-conditional","source":"packages/iac/src/sarj_iac_lint/rules/no_environment_conditional.py","test":"packages/iac/tests/rules/test_no_environment_conditional.py"},
 {"code":"SARJ270","family":"iac","id":"no-escaped-json","source":"packages/iac/src/sarj_iac_lint/rules/no_escaped_json.py","test":"packages/iac/tests/rules/test_no_escaped_json.py"},
 {"code":"SARJ219","family":"iac","id":"no-hardcoded-deployment-location","source":"packages/iac/src/sarj_iac_lint/rules/no_hardcoded_deployment_location.py","test":"packages/iac/tests/rules/test_no_hardcoded_deployment_location.py"},
+{"code":"SARJ286","family":"iac","id":"no-ignored-cloud-run-revision","source":"packages/iac/src/sarj_iac_lint/rules/no_ignored_cloud_run_revision.py","test":"packages/iac/tests/rules/test_no_ignored_cloud_run_revision.py"},
 {"code":"SARJ252","family":"iac","id":"no-ignored-declared-attribute","source":"packages/iac/src/sarj_iac_lint/rules/no_ignored_declared_attribute.py","test":"packages/iac/tests/rules/test_no_ignored_declared_attribute.py"},
 {"code":"SARJ237","family":"iac","id":"no-ignored-rendered-file","source":"packages/iac/src/sarj_iac_lint/rules/no_ignored_rendered_file.py","test":"packages/iac/tests/rules/test_no_ignored_rendered_file.py"},
 {"code":"SARJ231","family":"iac","id":"no-increase-over-log-metric","source":"packages/iac/src/sarj_iac_lint/rules/no_increase_over_log_metric.py","test":"packages/iac/tests/rules/test_no_increase_over_log_metric.py"},
