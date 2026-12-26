@@ -316,6 +316,7 @@ from sarj_python_lint.rules.no_conflicting_pydantic_alias_validation import NoCo
 from sarj_python_lint.rules.no_contradictory_type_guard import NoContradictoryTypeGuard
 from sarj_python_lint.rules.no_create_verb_in_post_path import NoCreateVerbInPostPath
 from sarj_python_lint.rules.no_custom_control_flow_exception import NoCustomControlFlowException
+from sarj_python_lint.rules.no_default_only_field import NoDefaultOnlyField
 from sarj_python_lint.rules.no_defaulted_environment_setting import NoDefaultedEnvironmentSetting
 from sarj_python_lint.rules.no_dict_literal_from_dict import NoDictLiteralFromDict
 from sarj_python_lint.rules.no_discarded_tagged_outcome import NoDiscardedTaggedOutcome
@@ -492,6 +493,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoDefaultOnlyField.id: NoDefaultOnlyField,
         NoAsyncioMarkInAutoMode.id: NoAsyncioMarkInAutoMode,
         NoMatchForEarlyReturn.id: NoMatchForEarlyReturn,
         NoUnusedPrivateDefault.id: NoUnusedPrivateDefault,

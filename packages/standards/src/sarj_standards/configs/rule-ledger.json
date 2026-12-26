@@ -93,6 +93,7 @@
       "no-credential-delete-on-any-error-status",
       "no-custom-control-flow-exception",
       "no-database-programmability",
+      "no-default-only-field",
       "no-defaulted-environment-setting",
       "no-delete-statement",
       "no-dict-literal-from-dict",
@@ -1345,7 +1346,8 @@
       "SARJ816",
       "SARJ817",
       "SARJ818",
-      "SARJ819"
+      "SARJ819",
+      "SARJ820"
     ],
     "sql": [
       "SARJ101",
