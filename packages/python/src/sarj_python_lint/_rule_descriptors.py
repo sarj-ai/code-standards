@@ -87,6 +87,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-blocking-call-in-async"),
+        module="sarj_python_lint.rules.no_blocking_call_in_async",
+        class_name="NoBlockingCallInAsync",
+        code="SARJ825",
+        description="Move a helper that reads files, runs a process or waits off the event loop.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-trailing-bare-return"),
         module="sarj_python_lint.rules.no_trailing_bare_return",
         class_name="NoTrailingBareReturn",

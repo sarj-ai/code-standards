@@ -23700,6 +23700,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-blocking-call-in-async": {
+      "sourceSha256": "a01e3ede2a3c15c3b94ca4823fef2c1a1c3a8de673a651081ae0ba92103b8370",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/prompts.py",
+              "source": "import asyncio\nfrom pathlib import Path\n\n\nclass Prompts:\n    def __init__(self, root: Path) -> None:\n        self._root = root\n\n    async def text(self, name: str) -> str:\n        return await asyncio.to_thread(self._read, name)\n\n    def _read(self, name: str) -> str:\n        return (self._root / f\"{name}.md\").read_text(encoding=\"utf-8\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/prompts.py",
+          "id": "helper-in-thread",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The helper runs in a thread"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/prompts.py",
+              "source": "import asyncio\nfrom pathlib import Path\n\n\nclass Prompts:\n    def __init__(self, root: Path) -> None:\n        self._root = root\n\n    async def text(self, name: str) -> str:\n        return self._read(name)\n\n    def _read(self, name: str) -> str:\n        return (self._root / f\"{name}.md\").read_text(encoding=\"utf-8\")\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/prompts.py",
+          "id": "helper-reads-file",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A helper reads a file on the event loop"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-bool-coupled-nullable-slot": {
       "sourceSha256": "072a907ff430ee5336f54261a3c928c381c7e3f9dfa94a36408a8d7088c0a32a",
       "examples": [

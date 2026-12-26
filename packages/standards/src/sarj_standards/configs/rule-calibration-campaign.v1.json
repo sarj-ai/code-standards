@@ -1029,6 +1029,14 @@
       "outcome": "Keep SARJ694 at WARNING without autofix, reporting a non-static FileResponse and Response or StreamingResponse content from a storage download, read_bytes, an opened file or a filled download buffer; no current finding remains to calibrate promotion."
     },
     {
+      "task": "rule-audit/python/no-blocking-call-in-async",
+      "family": "python",
+      "ruleId": "no-blocking-call-in-async",
+      "state": "pending",
+      "evidence": "Run on every production Python file of three consumer repositories (branches of 2026-12-26) that has an async function and a blocking call: 51 findings (7, 38 and 6). The author read all 51: none wrong. About 7 are arguable, because the code is a test harness or a canary, and two helpers change shared state, so only their process start should move to a thread. A first version was quiet whenever a function read and stored the same field; it now asks that the result of the call fills the field that was checked. Ruff was run on the same shapes, and calls that it reports are left to it. Known misses: helpers imported from another file, properties, aliases, decorated helpers, stat calls and directory listings.",
+      "outcome": "Introduce at WARNING without autofix: a helper in a thread no longer runs in one piece with the loop, so the author must check shared state. Evaluate error promotion after consumers are clean."
+    },
+    {
       "task": "rule-audit/python/no-bool-coupled-nullable-slot",
       "family": "python",
       "ruleId": "no-bool-coupled-nullable-slot",

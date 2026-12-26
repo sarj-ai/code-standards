@@ -123,6 +123,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-blanket-suppression": RulePrefilter(
             None, ((False, ("#",)), (True, ("sarj-noqa", "pyright", "ruff", "flake8")))
         ),
+        "no-blocking-call-in-async": RulePrefilter("prod", ((False, ("async",)),)),
         "no-bool-coupled-nullable-slot": RulePrefilter("prod", ((False, ("class",)),)),
         "no-boolean-state-soup": RulePrefilter("prod", ((False, ("class",)),)),
         "no-broad-keyword-capture": RulePrefilter(None, ((False, ("*",)), (False, ("def", "async")))),

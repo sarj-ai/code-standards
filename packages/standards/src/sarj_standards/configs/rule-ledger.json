@@ -72,6 +72,7 @@
       "no-before-validator-input-mutation",
       "no-blanket-suppression",
       "no-blob-bytes-response",
+      "no-blocking-call-in-async",
       "no-bool-coupled-nullable-slot",
       "no-boolean-state-soup",
       "no-broad-keyword-capture",
@@ -1332,7 +1333,8 @@
       "SARJ814",
       "SARJ815",
       "SARJ816",
-      "SARJ817"
+      "SARJ817",
+      "SARJ825"
     ],
     "sql": [
       "SARJ101",

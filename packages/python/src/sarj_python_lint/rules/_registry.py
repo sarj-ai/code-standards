@@ -42,6 +42,7 @@ from sarj_python_lint.rules.no_base_http_middleware import NoBaseHttpMiddleware
 from sarj_python_lint.rules.no_before_validator_input_mutation import NoBeforeValidatorInputMutation
 from sarj_python_lint.rules.no_blanket_suppression import NoBlanketSuppression
 from sarj_python_lint.rules.no_blob_bytes_response import NoBlobBytesResponse
+from sarj_python_lint.rules.no_blocking_call_in_async import NoBlockingCallInAsync
 from sarj_python_lint.rules.no_broad_keyword_capture import NoBroadKeywordCapture
 from sarj_python_lint.rules.no_chained_logger_bind import NoChainedLoggerBind
 from sarj_python_lint.rules.no_comment_cruft import NoCommentCruft
@@ -499,6 +500,7 @@ _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoNonemptyOnlyAssertion.id: NoNonemptyOnlyAssertion,
         NoLengthAssertBeforeUnpacking.id: NoLengthAssertBeforeUnpacking,
         NoAssertAllOfPossiblyEmpty.id: NoAssertAllOfPossiblyEmpty,
+        NoBlockingCallInAsync.id: NoBlockingCallInAsync,
         NoTrailingBareReturn.id: NoTrailingBareReturn,
         NoBareMockCallAssertion.id: NoBareMockCallAssertion,
         PreferConnectionExecute.id: PreferConnectionExecute,
