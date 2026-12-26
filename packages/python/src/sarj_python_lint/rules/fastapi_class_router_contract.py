@@ -14,6 +14,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import unqualified_name as flat_name
+from sarj_python_lint.rules._fastapi import module_alias
 from sarj_python_lint.rules._fastapi_response_fix import response_model_fix
 from sarj_python_lint.rules._paths import is_test_path
 
@@ -214,22 +215,33 @@ def _response_problem(
     annotation = index.resolve_annotation(function.returns)
     if annotation is None:
         return "JSON operation requires a named response return annotation matching response_model"
-    returned = [member for member in _union_members(annotation) if not index.is_response(member)]
+    returned = [member for member in _union_members(annotation, index) if not index.is_response(member)]
     if any(map(_is_collection_or_scalar, returned)):
         return (
             "successful JSON responses must use a named object envelope, not a top-level collection, mapping, or scalar"
         )
     declared = index.resolve_annotation(response_model)
-    if declared is None or {*map(_type_key, returned)} != {*map(_type_key, _union_members(declared))}:
+    if declared is None or {*map(_type_key, returned)} != {*map(_type_key, _union_members(declared, index))}:
         return "response_model must match the named response return annotation"
     return None
 
 
-def _union_members(annotation: ast.expr) -> list[ast.expr]:
+def _union_members(annotation: ast.expr, index: FastapiIndex) -> list[ast.expr]:
     members: list[ast.expr] = []
     pending = [annotation]
+    expanded: set[str] = set()
     while pending:
-        match pending.pop():
+        node = pending.pop()
+        resolved = index.resolve_annotation(node) or node
+        if isinstance(resolved, ast.Name) and (alias := module_alias(index.tree, resolved.id)) is not None:
+            if resolved.id not in expanded:
+                expanded.add(resolved.id)
+                pending.append(alias)
+            continue
+        if (annotated := index.annotated_parts(resolved)) is not None:
+            pending.append(annotated.value)
+            continue
+        match resolved:
             case ast.BinOp(left=left, op=ast.BitOr(), right=right):
                 pending.extend((right, left))
             case ast.Subscript(value=value, slice=ast.Tuple(elts=items)) if flat_name(value) == "Union":

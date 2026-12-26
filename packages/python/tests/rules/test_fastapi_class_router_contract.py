@@ -628,18 +628,24 @@ def _model_route(returned: str, *, declared: str, header: str) -> str:
     ).replace("-> ItemsResponse", f"-> {returned}")
 
 
-@pytest.mark.parametrize(
-    ("returned", "declared", "header"),
-    [
+def test_accepts_a_return_union_that_names_the_response_model(subtests: pytest.Subtests) -> None:
+    for returned, declared, header in [
         ("ItemsResponse | JSONResponse", "ItemsResponse", "from fastapi.responses import JSONResponse"),
         ("JSONResponse | Item | Page", "Page | Item", "from fastapi.responses import JSONResponse"),
         ("Item | None", "Optional[Item]", "from typing import Optional"),
         ("Union[Item, Page]", "Item | Page", "from typing import Union"),
         ("Answer", "Answer", "Answer = Item | Page"),
-    ],
-)
-def test_accepts_a_return_union_that_names_the_response_model(returned: str, declared: str, header: str) -> None:
-    assert _check(_model_route(returned, declared=f", response_model={declared}", header=header)) == []
+        ('Union["Item", Page]', "Union[Item, Page]", "from typing import Union"),
+        ("Both | None", "Item | Page | None", "Both = Item | Page"),
+        ("Loop | Item", "Item | Loop", "Loop = Loop | Item"),
+        (
+            "Item | Page",
+            'Annotated[Item | Page, Field(discriminator="kind")]',
+            "from typing import Annotated\nfrom pydantic import Field",
+        ),
+    ]:
+        with subtests.test(returned=returned, declared=declared):
+            assert _check(_model_route(returned, declared=f", response_model={declared}", header=header)) == []
 
 
 @pytest.mark.parametrize(
@@ -704,4 +710,11 @@ def test_safe_fix_declares_the_inferred_model(tmp_path: Path, header: str) -> No
 )
 def test_safe_fix_leaves_an_unproven_model(header: str) -> None:
     source = _item_router(header=f"from fastapi import APIRouter\n{header}")
+    assert fix_source(Path("app/routes.py"), source, rule_ids=[FastapiClassRouterContract.id]) == source
+
+
+def test_safe_fix_leaves_a_handler_that_another_decorator_can_replace() -> None:
+    source = _item_router(header=f"from fastapi import APIRouter\n{_LOCAL_MODEL}").replace(
+        "        def items()", "        @wrap\n        def items()"
+    )
     assert fix_source(Path("app/routes.py"), source, rule_ids=[FastapiClassRouterContract.id]) == source

@@ -879,6 +879,10 @@ def route_path(decorator: ast.Call) -> str | None:
     return path_node.value if isinstance(path_node, ast.Constant) and isinstance(path_node.value, str) else None
 
 
+def module_alias(tree: ast.Module, name: str) -> ast.expr | None:
+    return _binding_expression(_unique_module_binding(tree, name), name)
+
+
 def names_pydantic_model(name: ScopedType) -> bool:
     modules: dict[Path, ast.Module | None] = {}
     pending = [name]
