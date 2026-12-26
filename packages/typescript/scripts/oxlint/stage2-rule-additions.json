@@ -1039,6 +1039,9 @@
     "@sarj/no-filler-toast": {
       "level": "warn"
     },
+    "@sarj/agree-noun-with-count": {
+      "level": "warn"
+    },
     "@sarj/no-query-error-before-data": {
       "level": "error"
     },

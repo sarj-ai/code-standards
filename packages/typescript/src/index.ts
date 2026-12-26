@@ -8,6 +8,7 @@
 
 import type { Plugin } from "@oxlint/plugins";
 
+import agreeNounWithCount from "./rules/agree-noun-with-count.js";
 import directiveNoDuplicateDisable from "./rules/directive-no-duplicate-disable.js";
 import directiveNoRestrictedDisable from "./rules/directive-no-restricted-disable.js";
 import directiveNoUse from "./rules/directive-no-use.js";
@@ -323,6 +324,7 @@ import testLoopsOverLiteralCases from "./rules/test-loops-over-literal-cases.js"
 import timestampOrderRequiresTiebreaker from "./rules/timestamp-order-requires-tiebreaker.js";
 
 const RULES = {
+  "agree-noun-with-count": agreeNounWithCount,
   "directive-no-duplicate-disable": directiveNoDuplicateDisable,
   "directive-no-restricted-disable": directiveNoRestrictedDisable,
   "directive-no-use": directiveNoUse,
