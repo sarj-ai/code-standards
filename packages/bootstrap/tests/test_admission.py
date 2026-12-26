@@ -1191,7 +1191,7 @@ sys.excepthook = report
 
 
 def _read_until_closed(terminal: int, *, deadline: float) -> bytes:
-    output = b""
+    output = bytearray()
     while select.select([terminal], [], [], max(0, deadline - time.monotonic()))[0]:
         try:
             part = os.read(terminal, 4096)
@@ -1200,7 +1200,7 @@ def _read_until_closed(terminal: int, *, deadline: float) -> bytes:
         if not part:
             break
         output += part
-    return output
+    return bytes(output)
 
 
 def test_an_interrupt_in_a_terminal_reaches_the_check(tmp_path: Path, environment: dict[str, str]) -> None:

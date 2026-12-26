@@ -301,7 +301,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         ),
         "no-sql-absence-sentinel": RulePrefilter("prod", ((True, ("coalesce",)),)),
         "no-state-dependent-nullable": RulePrefilter("prod"),
-        "no-string-concat-in-loop": RulePrefilter(None, ((False, ("+", "{")), (False, ("for", "while")))),
+        "no-string-concat-in-loop": RulePrefilter(None, ((False, ("+", "{", "*", "|")), (False, ("for", "while")))),
         "no-stringified-nominal-id": RulePrefilter("prod"),
         "no-stringified-optional": RulePrefilter("prod"),
         "no-swallowed-asyncio-cancellation": RulePrefilter("prod", ((False, ("CancelledError",)),)),

@@ -1344,7 +1344,7 @@ def _mobile_command(name: Literal["detekt", "ktlint"], *, managed: bool) -> tupl
 
 
 def _mobsfscan_argv(rules: Path, *, config: Path | None, managed: bool = False) -> tuple[str, ...]:
-    argv = (
+    argv = [
         *(mobile_tools.semgrep_command() if managed else ("semgrep",)),
         "scan",
         "--metrics=off",
@@ -1357,7 +1357,7 @@ def _mobsfscan_argv(rules: Path, *, config: Path | None, managed: bool = False) 
         "--json",
         "--config",
         str(rules),
-    )
+    ]
     if config is None:
         return (*argv, "--severity", "WARNING", "--severity", "ERROR")
     raw = parse_yaml(_read_mobile_config(config))
@@ -1371,7 +1371,7 @@ def _mobsfscan_argv(rules: Path, *, config: Path | None, managed: bool = False) 
         msg = "mobsfscan severity-filter must contain both WARNING and ERROR"
         raise ValueError(msg)
     for severity in severities:
-        argv = (*argv, "--severity", severity)
+        argv.extend(("--severity", severity))
     if _mobsfscan_string_list(settings.get("ignore-rules", []), "ignore-rules"):
         msg = "mobsfscan ignore-rules must remain empty; use reviewed manifest exclusions"
         raise ValueError(msg)
@@ -1384,11 +1384,11 @@ def _mobsfscan_argv(rules: Path, *, config: Path | None, managed: bool = False) 
         if candidate.is_absolute() or ".." in candidate.parts:
             msg = f"mobsfscan exclusion must be repository-relative: {path!r}"
             raise ValueError(msg)
-        argv = (*argv, "--exclude", path)
+        argv.extend(("--exclude", path))
     if _table(settings.get("severity-overrides", {}), "severity-overrides"):
         msg = "mobsfscan severity-overrides are not supported by the managed Semgrep adapter"
         raise ValueError(msg)
-    return argv
+    return tuple(argv)
 
 
 def _mobsfscan_string_list(value: object, label: str) -> tuple[str, ...]:
