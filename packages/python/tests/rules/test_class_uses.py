@@ -45,10 +45,15 @@ def test_public_class_is_fixed_when_other_files_only_use_it(tmp_path: Path, subt
         "field": "from store import Store\n\n\nclass App:\n    store: Store | None = None\n",
         "check": "from store import Store\n\n\ndef known(value: object) -> bool:\n    return isinstance(value, Store)\n",
         "sentence": "MESSAGE = 'Store is not open.'\n",
+        "stream": "from store import Store\n\n\ndef stores() -> Iterator[dict[str, Store] | None]: ...\n",
         "exported": "from store import Store\n\n__all__ = ['Store']\n",
         "other_default": "from store import Store\n\n\ndef read(store: Store, wait: object = delay(1)) -> None: ...\n",
         "docstring": '"""Use the Store."""\n\nfrom store import Store\n',
         "same_name": "from store import Store as Store\n",
+        "empty_field": "from store import Store\n\n\nclass App:\n    stores: list[Store] = []\n",
+        "instance_field": "from store import Store\n\n\nclass App:\n    def __init__(self, store: Store) -> None:\n        self.store: Store = store\n",
+        "types_of_others": "from store import Store\n\nKINDS = {type(route) for route in ROUTES}\n",
+        "type_name": "from store import Store\n\nNAME = type(Store([])).__name__\n",
         "built": "from store import Store\n\nSTORE = Store([])\n",
     }
     for case, text in uses.items():
@@ -85,6 +90,11 @@ def test_public_class_is_left_when_another_file_can_depend_on_the_parameter(
         "named_dependency": "from store import Store\n\n\ndef read(store: Store = INJECT) -> None: ...\n",
         "keyword_dependency": "from store import Store\n\n\ndef read(*, store: Store = INJECT) -> None: ...\n",
         "named_metadata": "from store import Store\n\n\ndef read(store: Annotated[Store, INJECT]) -> None: ...\n",
+        "generic_dependency": "from store import Store\n\n\ndef read(store: Injected[Store]) -> None: ...\n",
+        "renamed_metadata": "from store import Store\n\n\ndef read(store: A[Store, INJECT]) -> None: ...\n",
+        "field_with_a_named_dependency": "from store import Store\n\n\nclass Params:\n    store: Store = INJECT\n",
+        "type_of_an_instance": "from store import Store\n\nSTORE = Depends(type(Store([])))\n",
+        "type_held_in_a_name": "from store import Store\n\nKIND = type(Store([]))\nSTORE = Depends(KIND)\n",
         "names_from_vars": "from store import Store\n\nTOOLS = [name for name in vars(Store())]\n",
         "computed_name": "from store import Store\n\n\ndef tool(name: str) -> object:\n    return getattr(Store([]), name)\n",
         "method_named_in_text": "TOOLS = ['count']\n",
@@ -104,6 +114,10 @@ def test_class_that_a_framework_can_read_is_left(tmp_path: Path, subtests: pytes
         "foreign_base": _STORE.replace("class Store:", "class Store(BaseTool):"),
         "metaclass": _STORE.replace("class Store:", "class Store(metaclass=Registry):"),
         "special_method": _STORE.replace("def count", "def __call__").replace("def __init__", "def __new__"),
+        "passes_itself_on": f"{_STORE}\n    @classmethod\n    def dep(cls) -> object:\n        return Depends(cls)\n",
+        "passes_its_type_on": f"{_STORE}\n    def dep(self) -> object:\n        return Depends(type(self))\n",
+        "passes_its_type_on_by_name": f"{_STORE}\n    def dep(self) -> object:\n        return Depends(dependency=type(self))\n",
+        "passes_its_class_on": f"{_STORE}\n    def dep(self) -> object:\n        return Depends(self.__class__)\n",
         "passed_on_here": f"{_STORE}\n\nSTORE = Depends(Store)\n",
     }.items():
         with subtests.test(case):

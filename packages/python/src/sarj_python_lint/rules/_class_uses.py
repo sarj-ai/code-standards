@@ -18,6 +18,25 @@ _PYTHON_SUFFIXES: Final = frozenset({".py", ".pyi"})
 _CLASS_CHECKS: Final = frozenset({"isinstance", "issubclass", "cast"})
 _PLAIN_BASES: Final = frozenset({"object", "ABC", "Protocol", "Generic"})
 _NAMESPACE_READERS: Final = frozenset({"vars", "dir", "getmembers", "__dict__"})
+_PLAIN_HEADS: Final = frozenset(
+    {
+        *("AsyncGenerator", "AsyncIterable", "AsyncIterator", "Awaitable", "Callable", "Collection", "Coroutine"),
+        *(
+            "Dict",
+            "Generator",
+            "Iterable",
+            "Iterator",
+            "List",
+            "Mapping",
+            "Optional",
+            "Sequence",
+            "Tuple",
+            "Type",
+            "Union",
+        ),
+        *("dict", "frozenset", "list", "set", "tuple", "type"),
+    }
+)
 _CONSTRUCTOR: Final = "__init__"
 _MOST_FILES: Final = 1000
 _MOST_CLASS_FILES: Final = 80
@@ -98,7 +117,13 @@ def _escapes(tree: ast.Module, owner: str) -> bool:
     return (
         any(not _is_harmless(node, parents) for node in mentions)
         or any(_quotes(node, owner, parents) for node in nodes(tree, ast.Constant))
-        or (mentions != [] and any(map(_reads_a_namespace, nodes(tree, ast.Name, ast.Attribute, ast.Call))))
+        or (
+            (mentions != [] or any(node.name == owner for node in nodes(tree, ast.ClassDef)))
+            and any(
+                _reads_a_namespace(node) or _passes_a_class_on(node, parents)
+                for node in nodes(tree, ast.Name, ast.Attribute, ast.Call)
+            )
+        )
     )
 
 
@@ -146,6 +171,25 @@ def _reads_a_namespace(node: ast.Name | ast.Attribute | ast.Call) -> bool:
             return False
 
 
+def _passes_a_class_on(node: ast.Name | ast.Attribute | ast.Call, parents: Mapping[ast.AST, ast.AST]) -> bool:
+    parent = parents.get(node)
+    if isinstance(parent, ast.Attribute | ast.Compare) or (
+        isinstance(parent, ast.Call) and (parent.func is node or _is_a_class_check(parent))
+    ):
+        return False
+    match node:
+        case ast.Name(id="cls" | "__class__") | ast.Attribute(attr="__class__"):
+            return True
+        case ast.Call(func=ast.Name(id="type"), args=[_]):
+            return not isinstance(parent, ast.FormattedValue | ast.SetComp)
+        case _:
+            return False
+
+
+def _is_a_class_check(call: ast.Call) -> bool:
+    return isinstance(call.func, ast.Name) and call.func.id in _CLASS_CHECKS
+
+
 def _is_harmless(node: ast.Name | ast.Attribute | ast.alias, parents: Mapping[ast.AST, ast.AST]) -> bool:
     if isinstance(node, ast.alias):
         return node.asname in {None, node.name}
@@ -153,9 +197,7 @@ def _is_harmless(node: ast.Name | ast.Attribute | ast.alias, parents: Mapping[as
         return False
     match parents.get(node):
         case ast.Call(func=function) as call:
-            return function is node or (
-                isinstance(function, ast.Name) and function.id in _CLASS_CHECKS and call.args != []
-            )
+            return function is node or (_is_a_class_check(call) and call.args != [])
         case ast.Attribute() as member:
             return isinstance(call := parents.get(member), ast.Call) and call.func is member
         case _:
@@ -171,21 +213,31 @@ def _annotates(node: ast.expr, parents: Mapping[ast.AST, ast.AST]) -> bool:
     match parent:
         case ast.FunctionDef(returns=returns) | ast.AsyncFunctionDef(returns=returns):
             return returns is current
-        case ast.AnnAssign(annotation=annotation, value=value):
-            return annotation is current and not _is_foreign_call(value, node)
+        case ast.AnnAssign(target=target, annotation=annotation, value=value):
+            return annotation is current and (isinstance(target, ast.Attribute) or _is_plain_value(value, node))
         case ast.arg():
             return not _has_a_built_default(parent, parents)
         case _:
             return False
 
 
-def _is_foreign_call(value: ast.expr | None, owner: ast.expr) -> bool:
-    return isinstance(value, ast.Call) and ast.dump(value.func) != ast.dump(owner)
+def _is_plain_value(value: ast.expr | None, owner: ast.expr) -> bool:
+    match value:
+        case None | ast.Constant() | ast.List(elts=[]) | ast.Dict(keys=[]):
+            return True
+        case ast.Call(func=function):
+            return ast.dump(function) == ast.dump(owner)
+        case _:
+            return False
 
 
 def _carries_metadata(part: ast.AST) -> bool:
     match part:
-        case ast.Call() | ast.Name(id="Annotated") | ast.Attribute(attr="Annotated"):
+        case ast.Call():
+            return True
+        case ast.Subscript(value=ast.Name(id=head) | ast.Attribute(attr=head)):
+            return head not in _PLAIN_HEADS
+        case ast.Subscript():
             return True
         case _:
             return False
