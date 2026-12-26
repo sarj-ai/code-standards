@@ -20,6 +20,8 @@ def _lines(root: Path, source: str) -> list[int]:
         "    api_key = self._settings.groq_api_key\n    if not api_key:\n        raise RuntimeError('missing')\n",
         "    if self._settings.posthog.API_KEY is None:\n        return None\n",
         "    if AGENT_SETTINGS.alapi.api_key == None:\n        raise ValueError('missing')\n",
+        "    if None is settings.batch.canary_api_key:\n        raise ValueError('missing')\n",
+        "    if None == (key := settings.relay_token):\n        return None\n",
         "    if not (key := ELEVENLABS_SETTINGS.relay_token):\n        return None\n",
         "    if not settings.slack.signing_secret:\n        raise ValueError('missing')\n",
         "    if not settings.api_key or not settings.api_key.strip():\n        raise ValueError('missing')\n",
@@ -30,6 +32,8 @@ def _lines(root: Path, source: str) -> list[int]:
         "local",
         "is-none",
         "eq-none",
+        "none-is",
+        "none-eq-walrus",
         "walrus",
         "secret",
         "or-strip",
@@ -47,6 +51,8 @@ def test_reports_a_call_time_check(tmp_path: Path, check: str) -> None:
     [
         "def f(self):\n    if not self._settings.groq_api_key:\n        log()\n    return 1\n",
         "def f(self):\n    if self._settings.groq_api_key:\n        raise ValueError\n",
+        "def f(settings):\n    if None is not settings.api_key:\n        return True\n",
+        "def f(settings):\n    if None is settings.api_key:\n        return None\n    return Client(settings.api_key)\n",
         "def f(self):\n    if not self._settings.groq_base_url:\n        raise ValueError\n",
         "def f(token):\n    if not token.refresh_token:\n        raise ValueError\n",
         "def f(self):\n    if not self.relay_secret:\n        raise ValueError\n",
@@ -96,6 +102,8 @@ def test_reports_a_call_time_check(tmp_path: Path, check: str) -> None:
     ids=[
         "no-exit",
         "presence",
+        "reversed-presence",
+        "reversed-optional-client",
         "not-a-secret",
         "no-settings-segment",
         "self-attribute",
@@ -141,6 +149,20 @@ def test_reports_raising_builder_that_does_not_pass_secret(tmp_path: Path) -> No
         "    if settings.zoho_canary_api_key is None:\n"
         "        raise RuntimeError('missing')\n"
         "    return ZohoVerifier(http_client=clients['zoho'])\n"
+    )
+    assert _lines(tmp_path, source) == [2]
+
+
+@pytest.mark.parametrize(
+    "guard",
+    [
+        "None is settings.client_token or settings.other_api_key is None",
+        "settings.client_token is None or None is settings.other_api_key",
+    ],
+)
+def test_factory_input_does_not_hide_another_credential(tmp_path: Path, guard: str) -> None:
+    source = (
+        f"def build(settings):\n    if {guard}:\n        raise ValueError\n    return Client(settings.client_token)\n"
     )
     assert _lines(tmp_path, source) == [2]
 

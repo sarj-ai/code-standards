@@ -28,6 +28,8 @@ from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator, Sequence
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -68,7 +70,7 @@ class NoCallTimeCredentialCheck(Rule):
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
         limitations=(
-            "Reports an `if` in a function of a non-test, non-generated module whose test is `not X`, `X is None` or `X == None` (a walrus counts), or an `or` of such tests, and whose body directly returns or raises. A zero-argument method call on X, such as `X.strip()` or `X.get_secret_value()`, is checked as X. X is an attribute chain with a segment before the last containing `settings` (any case) and a last attribute ending in `api_key`, `token`, `secret` or `speech_key`, or a local bound in the function to such a chain. Names alone decide; field types are not resolved.",
+            "Reports an `if` in a function of a non-test, non-generated module whose test is `not X`, `X is None` or `X == None`, or an `or` of such tests, and whose body directly returns or raises. Comparisons accept `None` on either side. A walrus counts. A zero-argument method call on X, such as `X.strip()` or `X.get_secret_value()`, is checked as X. X is an attribute chain with a segment before the last containing `settings` (any case) and a last attribute ending in `api_key`, `token`, `secret` or `speech_key`, or a local bound in the function to such a chain. Names alone decide; field types are not resolved.",
             "Pydantic validators and methods of classes that derive from pydantic BaseModel or pydantic-settings BaseSettings, directly or through a first-party base, are skipped.",
             "Client factories are skipped: the secret, or a local derived from it, is passed to a call whose callee name starts with an uppercase letter (after any leading underscores), is `cls` or ends in `_cls`, and that call's result is returned, assigned to a returned local, or stored on an attribute or subscript.",
             "Optional-feature builders are skipped: the guard returns `None` (without raising) and the function constructs and returns an object whose callee name starts with an uppercase letter (after any leading underscores), is `cls` or ends in `_cls`.",
@@ -112,12 +114,12 @@ class NoCallTimeCredentialCheck(Rule):
                 isinstance(item, ast.Return | ast.Raise) for item in statement.body
             ):
                 continue
-            secret = _checked_secret(scopes.assignments(function), statement.test)
+            checks = _checked_secrets(scopes.assignments(function), statement.test)
+            secret = next((item for item in checks if not scopes.factory(function, item)), None)
             if (
                 secret is None
                 or context.suppressions.is_suppressed(statement.lineno, self.code)
                 or scopes.validated(function)
-                or scopes.factory(function, secret)
                 or scopes.optional_builder(function, statement)
             ):
                 continue
@@ -146,16 +148,21 @@ class _Binding:
     value: ast.expr
 
 
-def _checked_secret(bindings: list[_Binding], test: ast.expr) -> _Secret | None:
+def _checked_secrets(bindings: Sequence[_Binding], test: ast.expr) -> Iterator[_Secret]:
     match test:
         case ast.BoolOp(op=ast.Or(), values=values):
-            return next(filter(None, (_checked_secret(bindings, value) for value in values)), None)
+            for value in values:
+                yield from _checked_secrets(bindings, value)
+            return
         case ast.UnaryOp(op=ast.Not(), operand=checked):
             pass
-        case ast.Compare(left=checked, ops=[ast.Is() | ast.Eq()], comparators=[ast.Constant(value=None)]):
+        case (
+            ast.Compare(left=checked, ops=[ast.Is() | ast.Eq()], comparators=[ast.Constant(value=None)])
+            | ast.Compare(left=ast.Constant(value=None), ops=[ast.Is() | ast.Eq()], comparators=[checked])
+        ):
             pass
         case _:
-            return None
+            return
     match _receiver(checked):
         case ast.NamedExpr(target=ast.Name(id=name), value=value) if isinstance(
             chain := _receiver(value), ast.Attribute
@@ -168,8 +175,9 @@ def _checked_secret(bindings: list[_Binding], test: ast.expr) -> _Secret | None:
         case ast.Attribute() as chain:
             names = frozenset[str]()
         case _:
-            return None
-    return _Secret(chain, names) if chain is not None and _secret(chain) else None
+            return
+    if chain is not None and _secret(chain):
+        yield _Secret(chain, names)
 
 
 def _receiver(expression: ast.expr) -> ast.expr:
