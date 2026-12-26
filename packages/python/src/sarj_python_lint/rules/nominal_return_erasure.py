@@ -17,6 +17,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_semantics import bit_or_members
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
+from sarj_python_lint.rules._checker_only_names import is_unshadowed
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules.no_discarded_tagged_outcome import (
     _Function,  # pyright: ignore[reportPrivateUsage] -- reuse the shared function AST alias.
@@ -35,7 +36,6 @@ from sarj_python_lint.rules.no_nominal_rebrand import (
     _NominalBindings,  # pyright: ignore[reportPrivateUsage] -- reuse the scoped NewType resolver.
 )
 from sarj_python_lint.rules.prefer_read_only_container_parameter import (
-    _abc_unshadowed,  # pyright: ignore[reportPrivateUsage] -- reuse scope and PEP 695 shadowing check.
     _has_future_annotations,  # pyright: ignore[reportPrivateUsage] -- reuse future-annotations detector.
     _HeadImport,  # pyright: ignore[reportPrivateUsage] -- reuse retained-import record.
     _is_private_name,  # pyright: ignore[reportPrivateUsage] -- reuse private-name predicate.
@@ -590,7 +590,7 @@ def _nominal_available(brand: _Brand, function: _Function, returns: ast.expr, en
     if nominal in env.provenance.external_bindings or nominal in env.provenance.mutated:
         return False
     module_bindings = env.context.binding_inventory.bindings.get(env.tree, {}).get(nominal, ())
-    if not module_bindings or not _abc_unshadowed(nominal, function, env.context, env.tree):
+    if not module_bindings or not is_unshadowed(nominal, function, env.context, env.tree):
         return False
     window = _binding_availability(module_bindings, nominal, brand, env)
     if window is None or not _is_available_at(window, function, env):

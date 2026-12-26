@@ -80,7 +80,7 @@ class ClassUses:
         ):
             return False
         if owner.name not in self._trees:
-            self._trees[owner.name] = parsed_sources([text for text in sources if owner.name in text])
+            self._trees[owner.name] = _parsed([text for text in sources if owner.name in text])
         trees = self._trees[owner.name]
         return trees is not None and not any(_escapes(other, owner.name) for other in (tree, *trees))
 
@@ -110,7 +110,7 @@ class ClassUses:
         return (
             all(self._decorator(item, site.context) in _BASE_DECORATORS for item in site.node.decorator_list)
             and _READS_METHODS.search(site.context.source) is None
-            and not any(map(reads_a_namespace, nodes(tree, ast.Name, ast.Attribute, ast.Call)))
+            and not any(map(_reads_a_namespace, nodes(tree, ast.Name, ast.Attribute, ast.Call)))
             and self._has_known_bases(site.node, site.context, depth + 1)
         )
 
@@ -152,7 +152,7 @@ def sources_naming(words: Sequence[str], context: PythonFileContext) -> Sequence
         return None
 
 
-def parsed_sources(sources: Sequence[str]) -> Sequence[ast.Module] | None:
+def _parsed(sources: Sequence[str]) -> Sequence[ast.Module] | None:
     if len(sources) > _MOST_CLASS_FILES:
         return None
     try:
@@ -166,28 +166,28 @@ def _value_use(method: str) -> re.Pattern[str]:
 
 
 def _escapes(tree: ast.Module, owner: str) -> bool:
-    mentions = [node for node in nodes(tree, ast.Name, ast.Attribute, ast.alias) if mentions_name(node, owner)]
+    mentions = [node for node in nodes(tree, ast.Name, ast.Attribute, ast.alias) if _mentions(node, owner)]
     parents = parent_map(tree)
     return (
         any(not _is_harmless(node, parents) for node in mentions)
-        or any(quotes_name(node, owner, parents) for node in nodes(tree, ast.Constant))
+        or any(_quotes(node, owner, parents) for node in nodes(tree, ast.Constant))
         or (
             (mentions != [] or any(node.name == owner for node in nodes(tree, ast.ClassDef)))
             and any(
-                reads_a_namespace(node) or _passes_a_class_on(node, parents)
+                _reads_a_namespace(node) or _passes_a_class_on(node, parents)
                 for node in nodes(tree, ast.Name, ast.Attribute, ast.Call)
             )
         )
     )
 
 
-def mentions_name(node: ast.Name | ast.Attribute | ast.alias, owner: str) -> bool:
+def _mentions(node: ast.Name | ast.Attribute | ast.alias, owner: str) -> bool:
     match node:
         case ast.Name(id=name) | ast.Attribute(attr=name) | ast.alias(name=name):
             return name == owner
 
 
-def quotes_name(node: ast.Constant, owner: str, parents: Mapping[ast.AST, ast.AST]) -> bool:
+def _quotes(node: ast.Constant, owner: str, parents: Mapping[ast.AST, ast.AST]) -> bool:
     if (
         not isinstance(node.value, str)
         or re.search(rf"\b{re.escape(owner)}\b", node.value) is None
@@ -215,7 +215,7 @@ def _is_an_expression(text: str) -> bool:
     return True
 
 
-def reads_a_namespace(node: ast.Name | ast.Attribute | ast.Call) -> bool:
+def _reads_a_namespace(node: ast.Name | ast.Attribute | ast.Call) -> bool:
     match node:
         case ast.Name(id=name) | ast.Attribute(attr=name):
             return name in _NAMESPACE_READERS

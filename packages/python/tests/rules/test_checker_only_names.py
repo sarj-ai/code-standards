@@ -36,41 +36,8 @@ def _fix(root: Path, body: str, *, header: str = _HEADER, **files: str) -> str:
     return fixed
 
 
-def test_type_checking_import_serves_a_function_that_every_file_only_calls(
-    tmp_path: Path, subtests: pytest.Subtests
-) -> None:
-    uses = {
-        "nothing": "",
-        "calls": "from tools import count\n\nTOTAL = count(['a'])\n",
-        "module_call": "import tools\n\nTOTAL = tools.count(['a'])\n",
-        "exported": "from tools import count\n\n__all__ = ['count']\n",
-        "sentence": "MESSAGE = 'The count is wrong.'\n",
-        "docstring": '"""count"""\n\nfrom tools import count\n',
-    }
-    for case, text in uses.items():
-        with subtests.test(case):
-            (tmp_path / case).mkdir()
-            assert _FIXED in _fix(tmp_path / case, _COUNT, other=text)
-
-
-def test_type_checking_import_does_not_serve_a_function_that_another_file_hands_on(
-    tmp_path: Path, subtests: pytest.Subtests
-) -> None:
-    uses = {
-        "dependency": "from tools import count\n\nDEPENDENCY = Depends(count)\n",
-        "module_dependency": "import tools\n\nDEPENDENCY = Depends(tools.count)\n",
-        "renamed": "from tools import count as total\n\nDEPENDENCY = Depends(total)\n",
-        "patched": "from unittest.mock import patch\n\nPATCH = patch('tools.count', autospec=True)\n",
-        "stored": "import tools\n\ntools.count = print\n",
-        "table": "from tools import count\n\nTOOLS = [count]\n",
-        "namespace": "import tools\n\ntools.count([])\nTOOLS = vars(tools)\n",
-        "computed": "import tools\n\ntools.count([])\nTOOL = getattr(tools, NAME)\n",
-        "unreadable": "from tools import count\n\ndef broken(:\n",
-    }
-    for case, text in uses.items():
-        with subtests.test(case):
-            (tmp_path / case).mkdir()
-            assert _FIXED not in _fix(tmp_path / case, _COUNT, other=text)
+def test_type_checking_import_does_not_serve_a_public_function_without_proof(tmp_path: Path) -> None:
+    assert _FIXED not in _fix(tmp_path, _COUNT)
 
 
 def test_type_checking_import_serves_annotations_that_cannot_be_evaluated(
@@ -79,7 +46,7 @@ def test_type_checking_import_serves_annotations_that_cannot_be_evaluated(
     hands_on = "from tools import count\n\nDEPENDENCY = Depends(count)\n"
     bodies = {
         "other_parameter": "def count(items: list[str], job: Job) -> int:\n    return len(items)\n",
-        "keyword_only": "def count(items: list[str], *, job: Job | None = None) -> int:\n    return len(items)\n",
+        "keyword_only": "def count(items: list[str], *, job: Job) -> int:\n    return len(items)\n",
         "same_parameter": "def count(items: list[Job]) -> int:\n    return len(items)\n",
         "method": "class Runner(Base):\n    @staticmethod\n    def count(items: list[str], job: Job) -> int:\n        return len(items)\n",
     }
@@ -94,6 +61,9 @@ def test_annotations_that_may_be_evaluated_keep_the_type_checking_import_away(
 ) -> None:
     hands_on = "from tools import count\n\nDEPENDENCY = Depends(count)\n"
     bodies = {
+        "optional": "def count(items: list[int], job: Job | None = None) -> int:\n    return len(items)\n",
+        "optional_keyword": "def count(items: list[int], *, job: Job | None = None) -> int:\n    return len(items)\n",
+        "same_optional": "def count(items: list[Job] | None = None) -> int:\n    return len(items or ())\n",
         "result_only": "def count(items: list[int]) -> Job:\n    return items[0]\n",
         "builtin_name": "def count(items: list[int], name: str) -> int:\n    return len(items)\n",
         "quoted": "def count(items: list[int], job: 'Job') -> int:\n    return len(items)\n",
