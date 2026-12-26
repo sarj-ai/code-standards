@@ -48,6 +48,32 @@ _QUOTED_VALUE = re.compile(r"(?P<quote>['\"`])(?P<value>.+?)(?P=quote)")
 _IDENTIFIER_VALUE = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
 _VALUE_SIGN = re.compile(r"[^\W_A-Za-z]|[%‰°$\u20a0-\u20cf\u00a2-\u00a5\ufdfc]")
 _NAME_FILLER = frozenset({"a", "an", "at", "for", "of", "the"})
+_GENERIC_MODEL_WORDS = frozenset(
+    [
+        "base",
+        "create",
+        "data",
+        "detail",
+        "dto",
+        "entity",
+        "id",
+        "in",
+        "info",
+        "list",
+        "model",
+        "out",
+        "payload",
+        "read",
+        "record",
+        "request",
+        "response",
+        "result",
+        "schema",
+        "summary",
+        "update",
+        "v",
+    ]
+)
 
 
 @final
@@ -77,6 +103,7 @@ class NoRedundantLiteralDescription(Rule):
             "A bare list of the complete domain, on its own or after a comma, colon, parenthesis or 'can be', is a review-only warning.",
             "ERROR requires an inert direct model with no json_schema_extra options; custom construction, schema metadata, local aliases and Enum annotations retain WARNING with schema-ownership review guidance.",
             "Name restatement is a review-only warning: every word of a literal description, apart from articles and of/for/at, must match a field, model or annotation name part. A digit, a percent, degree or currency sign, or a non-ASCII letter keeps it.",
+            "On a field called `id`, a description that names only part of the model name says whose ID it is, so it stays silent: 'ID of the payment method' in PaymentMethodTokenizationSuccess.",
             "Test and generated files are excluded.",
         ),
         examples={
@@ -210,6 +237,9 @@ def _name_diagnostics(
     path: Path, statement: ast.AnnAssign, field_name: str, model_name: str, imports: ImportIndex
 ) -> list[Diagnostic]:
     names = _declared_name_stems(statement, (field_name, model_name), imports)
+    model_words = frozenset(
+        stem(part) for part in split_identifier(model_name) if not part.isdigit() and part not in _GENERIC_MODEL_WORDS
+    )
     return [
         Diagnostic(
             path=path,
@@ -228,6 +258,7 @@ def _name_diagnostics(
         and isinstance(keyword.value, ast.Constant)
         and isinstance(keyword.value.value, str)
         and _restates_names(keyword.value.value, names)
+        and not (field_name == "id" and _names_part_of_model(keyword.value.value, model_words))
     ]
 
 
@@ -300,6 +331,11 @@ def _restates_names(description: str, names: frozenset[str]) -> bool:
     words = [match.group(0).lower() for match in WORD_RE.finditer(description)]
     content = [word for word in words if word not in _NAME_FILLER]
     return bool(content) and all(stem(word) in names for word in content)
+
+
+def _names_part_of_model(description: str, model_words: frozenset[str]) -> bool:
+    named = model_words & {stem(match.group(0).lower()) for match in WORD_RE.finditer(description)}
+    return bool(named) and named != model_words
 
 
 def _description_level(model: ast.ClassDef, context: PythonFileContext) -> DiagnosticSeverity:

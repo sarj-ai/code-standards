@@ -32453,7 +32453,7 @@
       "optionsSchemaSource": null
     },
     "python:no-restated-closed-domain-description": {
-      "sourceSha256": "6fd1fb46d333f696377857186474dd646a5e3bc67179e3c6198ec60e31ed5b6e",
+      "sourceSha256": "8279ab7a006aa884e0d2ac5edd39eed907e07a1a6a03a0919a3b3ca64b99923a",
       "examples": [
         {
           "expectedCount": 0,
@@ -40823,8 +40823,38 @@
       "optionsSchemaSource": null
     },
     "python:prefer-semantic-temporal-types": {
-      "sourceSha256": "e19f8cf20607d18991738f9dc0ec843f9500b49364361900e68c9277772b3ffd",
+      "sourceSha256": "9ee86c012adc26bc16e2c89591f395fe71bdba7bbf5a477db505a6389dd49189",
       "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/client.py",
+              "source": "REQUEST_TIMEOUT = 5.0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/client.py",
+          "id": "constant-hides-its-unit",
+          "outcome": "reject",
+          "scenarioId": "constant-unit",
+          "title": "A constant does not say its unit"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/client.py",
+              "source": "from datetime import timedelta\n\nCACHE_TTL = timedelta(minutes=5)\nREQUEST_TIMEOUT_SECONDS = 5.0\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/client.py",
+          "id": "constant-names-its-unit",
+          "outcome": "accept",
+          "scenarioId": "constant-unit",
+          "title": "A timedelta, or a name with the unit, tells the reader"
+        },
         {
           "expectedCount": 2,
           "files": [

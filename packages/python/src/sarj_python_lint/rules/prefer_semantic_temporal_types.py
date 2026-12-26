@@ -21,6 +21,7 @@ from sarj_python_lint.rules._declared_contracts import DeclaredClass, DeclaredCo
 from sarj_python_lint.rules._imports import TYPING_SOURCES, ImportIndex
 from sarj_python_lint.rules._paths import is_test_path
 from sarj_python_lint.rules._scalar_aliases import scalar_members
+from sarj_python_lint.rules._unnamed_time_units import unnamed_time_units
 from sarj_python_lint.rules._value_models import value_model
 
 
@@ -46,7 +47,9 @@ _CLI_PROVIDERS = ("typer.", "click.")
 _STRING_TYPE = frozenset({"str"})
 _STRING_INSTANT_SUFFIXES = ("_at", "_timestamp")
 _HEADER = "from pydantic import BaseModel\nclass CacheEntry(BaseModel):\n"
-_SUMMARY = "Use semantic types for temporal fields and function boundaries."
+_SUMMARY = (
+    "Use semantic types for temporal fields and function boundaries, and name the unit of a numeric time constant."
+)
 
 
 @final
@@ -56,8 +59,8 @@ class PreferSemanticTemporalTypes(ProjectRule):
     documentation = RuleDocumentation(
         default_level=Severity.ERROR,
         summary=_SUMMARY,
-        rationale="Primitive numbers erase the distinction between instants and durations and allow accidental mixing of units. Strings leave Pydantic instant fields unparsed.",
-        remediation="Represent instants with datetime, or Pydantic AwareDatetime when timezone awareness is required. Represent durations and TTLs with timedelta. Convert explicit units at boundaries and preserve the serialized contract.",
+        rationale="Primitive numbers erase the distinction between instants and durations and allow accidental mixing of units. A constant such as REQUEST_TIMEOUT = 5 hides its unit: the reader must find the call that uses it. Strings leave Pydantic instant fields unparsed.",
+        remediation="Represent instants with datetime, or Pydantic AwareDatetime when timezone awareness is required. Represent durations and TTLs with timedelta. Give a constant a timedelta, or put the unit in its name when the API it feeds takes a plain number: REQUEST_TIMEOUT_SECONDS. Convert explicit units at boundaries and preserve the serialized contract.",
         category=RuleCategory.MAINTAINABILITY,
         autofix=AutofixPolicy.NONE,
         limitations=(
@@ -65,6 +68,8 @@ class PreferSemanticTemporalTypes(ProjectRule):
             "A function that takes a timedelta and returns a number in its named unit is the conversion this rule asks for, so its return type is skipped. Names such as sent_seconds count an amount of time that was sent or received rather than an instant. Pydantic numbers such as NonNegativeInt and PositiveFloat are reported as warnings.",
             "String fields ending in _at or _timestamp receive ISO datetime advice only on import-proven Pydantic models and settings. Names identify candidates for review. The rule supports transparent Optional and Annotated forms and excludes class metadata, generated files, tests, and signed numeric defaults.",
             "Parameters declared as Typer or Click options or arguments are skipped because those parsers read numbers, not timedelta. Numeric durations are errors; numeric instants and ISO string instants are warnings, because their names are weaker evidence. A numeric timestamp in milliseconds is not reported: in practice it counts from the start of a call or recording, not from an epoch. Convert numeric or ISO datetime values at external boundaries or use an explained local exception where the primitive is required. The rule has no autofix because a change can affect accepted values, timezone semantics, or JSON representation.",
+            "An UPPER_CASE module or class constant is a warning when its name ends in cooldown, deadline, delay, duration, grace, timeout, ttl or poll_interval, names no unit, and its value is a bare positive number. A product such as 24 * 60 * 60 is silent because its factors show the unit. So is a constant whose unit stands in a comment on its line, in the comment above it or above its group, or in a string directly below it. Names with a counting word (steps, retries, share) are skipped. A weight, a probability or a network hop count under such a name can still be reported.",
+            "Names that a framework may fix are skipped: modules called conf or celeryconfig or ending in settings, and classes ending in Config or Settings, enum members, Pydantic models and annotated class fields. An integer is taken for a code, not a span, when it is hexadecimal, differs by one from the constant beside it, or stands in an ascending run of three integers with one prefix (EXIT_USAGE, EXIT_TIMEOUT) or is a bare word such as TIMEOUT in one. Any other code (CURL_EXIT_TIMEOUT = 28), an IP time to live in hops, a note length in beats and a unit stated only in the module docstring are still reported.",
             "When selected together, this temporal advice supersedes the generic SARJ530 numeric-domain warning at the same field. Exact-code suppressions retain the generic warning when temporal advice is suppressed.",
         ),
         examples={
@@ -90,6 +95,26 @@ class PreferSemanticTemporalTypes(ProjectRule):
                     "class PollPolicy(BaseModel):\n    poll_interval: timedelta = timedelta(seconds=5)\n    poll_timeout: timedelta = timedelta(seconds=60)\n"
                 },
                 focus_path="app/message.py",
+                expected_count=0,
+                public=True,
+            ),
+            "constant-hides-its-unit": RuleExample(
+                scenario="constant-unit",
+                title="A constant does not say its unit",
+                outcome=ExampleOutcome.MATCH,
+                files={"app/client.py": "REQUEST_TIMEOUT = 5.0\n"},
+                focus_path="app/client.py",
+                expected_count=1,
+                public=True,
+            ),
+            "constant-names-its-unit": RuleExample(
+                scenario="constant-unit",
+                title="A timedelta, or a name with the unit, tells the reader",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/client.py": "from datetime import timedelta\n\nCACHE_TTL = timedelta(minutes=5)\nREQUEST_TIMEOUT_SECONDS = 5.0\n"
+                },
+                focus_path="app/client.py",
                 expected_count=0,
                 public=True,
             ),
@@ -164,6 +189,23 @@ class PreferSemanticTemporalTypes(ProjectRule):
     def check_context(self, context: PythonFileContext) -> list[Diagnostic]:
         if context.tree is None or context.generated or is_test_path(context.path):
             return []
+        return [*self._constant_findings(context), *self._annotation_findings(context)]
+
+    def _constant_findings(self, context: PythonFileContext) -> list[Diagnostic]:
+        return [
+            Diagnostic(
+                context.path,
+                target.lineno,
+                target.col_offset + 1,
+                self.code,
+                f"`{target.id}` does not say its unit. Use a timedelta, or name its unit, for example `{target.id}_SECONDS`.",
+                severity=Severity.WARNING,
+            )
+            for target in unnamed_time_units(context)
+            if not context.suppressions.is_suppressed(target.lineno, self.code)
+        ]
+
+    def _annotation_findings(self, context: PythonFileContext) -> list[Diagnostic]:
         functions = _function_temporal_annotations(context)
         has_field_candidates = any(
             isinstance(field.target, ast.Name)

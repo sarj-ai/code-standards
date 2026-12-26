@@ -136,6 +136,9 @@ def test_accepts_instructions_references_and_quotations(source: str) -> None:
         "factory-skills/review/format.md",
         "docs/pull_request_template.md",
         "docs/rfcs/queue.md",
+        "rfc/queue.md",
+        "rfd/0143-queue.md",
+        "docs/rfds/queue.md",
         "docs/queue_rfc.md",
         "docs/proposals/queue.md",
         "eval/experiments/one.md",
@@ -156,6 +159,7 @@ def test_out_of_scope_paths(path: str) -> None:
         "docs/releases.d/a.md",
         "docs/upgrade-node-pools.md",
         "docs/quadrant.md",
+        "docs/rfdetr/queue.md",
         "docs/decisions.md",
     ],
 )

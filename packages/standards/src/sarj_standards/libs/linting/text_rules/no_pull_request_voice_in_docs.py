@@ -37,7 +37,7 @@ _EXCLUDED_NAME = re.compile(
 )
 _EXCLUDED_DIRECTORY = re.compile(
     r"^(?:\.[^.].*|commands|prompts?|(?:.*[-_])?skills|contribut(?:ing|ors)|reviews?|"
-    r"adrs?|decisions|decision[-_]records?|keps|proposals|rfcs?|sips?|specs?|experiments|testdata|"
+    r"adrs?|decisions|decision[-_]records?|keps|proposals|rf[cd]s?|sips?|specs?|experiments|testdata|"
     r"archives?|_?blog|releases|upgrading|meeting[-_]?notes.*)$",
     re.IGNORECASE,
 )
