@@ -63,6 +63,7 @@ from .libs.diagnostics import (
     to_sarif as to_sarif,
     to_text as to_text,
 )
+from .libs.diagnostics.failure import failure_text
 from .libs.filesystem import is_link_like
 from .libs.linting.analysis import analyze as analyze_paths, baseline_alternates, report_from_tools
 from .libs.linting.complexity_baseline import ComplexityBaselineResolver
@@ -1378,7 +1379,7 @@ def _with_library_policy(
     try:
         policy = _filter_tool_report(_policy_report(root, active_selected, python_paths=python_paths), selection_policy)
     except (OSError, TypeError, ValueError, ManifestPolicyError) as exc:
-        issue = ExecutionIssue("sarj-library-policy", "policy-failure", f"{type(exc).__name__}: {exc}")
+        issue = ExecutionIssue("sarj-library-policy", "policy-failure", failure_text(exc))
         policy = ToolReport("sarj-library-policy", Completion.FAILED, issues=(issue,))
     return report_from_tools(root, (*native.tools, policy), coverage=native.coverage)
 
@@ -1443,7 +1444,7 @@ def _repository_reports(analyze: Callable[[], ToolReport | None]) -> tuple[ToolR
         issue = ExecutionIssue(
             "repo-standards",
             "integration-failure",
-            f"{type(exc).__name__}: {exc}",
+            failure_text(exc),
         )
         repository = ToolReport("repo-standards", Completion.FAILED, issues=(issue,))
     return () if repository is None else (repository,)
