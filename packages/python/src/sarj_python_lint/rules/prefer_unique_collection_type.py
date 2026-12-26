@@ -244,10 +244,26 @@ def _set_projection(node: ast.expr) -> tuple[ast.expr, _Key] | None:
 
 
 def _projection(element: ast.expr, generator: ast.comprehension) -> tuple[ast.expr, _Key] | None:
-    if generator.ifs or generator.is_async or not isinstance(generator.target, ast.Name):
+    if generator.ifs or generator.is_async:
         return None
-    key = _item_key(element, generator.target)
+    match generator.target:
+        case ast.Name() as target:
+            key = _item_key(element, target)
+        case ast.Tuple(elts=items) | ast.List(elts=items):
+            key = _unpacked_key(element, items)
+        case _:
+            return None
     return (generator.iter, key) if key is not None else None
+
+
+def _unpacked_key(element: ast.expr, items: list[ast.expr]) -> _Key | None:
+    if (parts := dotted_parts(element)) is None:
+        return None
+    names = [item.id for item in items if isinstance(item, ast.Name)]
+    name, *attributes = parts
+    if len(names) != len(items) or names.count(name) != 1:
+        return None
+    return (f"item[{names.index(name)}]", *attributes)
 
 
 def _item_key(element: ast.expr, target: ast.Name) -> _Key | None:
