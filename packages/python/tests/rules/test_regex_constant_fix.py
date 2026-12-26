@@ -32,8 +32,8 @@ def _loop(expression: str, *, header: str = _HEADER) -> str:
         ),
         pytest.param(
             're.sub(r"\\s+", "-", row, 1)',
-            '_ROW_PATTERN = re.compile(r"\\s+")',
-            '_ROW_PATTERN.sub("-", row, 1)',
+            '_WHITESPACE_PATTERN = re.compile(r"\\s+")',
+            '_WHITESPACE_PATTERN.sub("-", row, 1)',
             id="positional-count",
         ),
         pytest.param(
@@ -143,10 +143,24 @@ def test_ignores_an_identical_constant_that_a_parameter_shadows() -> None:
         ('re.match("a", row[index])', "_ROW_PATTERN"),
         ('re.match("a", row.value)', "_SCAN_VALUE_PATTERN"),
         ('re.match("a", row + "!")', "_SCAN_PATTERN"),
+        ('re.match("a", t[row:])', "_SCAN_PATTERN"),
     ],
 )
 def test_names_the_constant_after_the_matched_value(expression: str, name: str) -> None:
     assert f'{name} = re.compile("a")' in _fix(_loop(expression))
+
+
+def test_shares_one_constant_named_after_a_common_pattern() -> None:
+    source = _loop('re.fullmatch("[0-9a-f]{64}", row.first) and re.fullmatch("[0-9a-f]{64}", row.second)')
+    assert _fix(source) == _loop(
+        "_SHA256_PATTERN.fullmatch(row.first) and _SHA256_PATTERN.fullmatch(row.second)",
+        header=f'{_HEADER}_SHA256_PATTERN = re.compile("[0-9a-f]{{64}}")\n\n\n',
+    )
+
+
+def test_two_patterns_on_short_names_both_move() -> None:
+    fixed = _fix(_loop('re.match("a", x) or re.match("b", y)'))
+    assert "[_SCAN_PATTERN.match(x) or _SCAN_Y_PATTERN.match(y) for" in fixed
 
 
 def test_does_not_reuse_a_name_that_a_class_would_mangle() -> None:
