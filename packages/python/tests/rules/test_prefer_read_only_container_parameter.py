@@ -1,3 +1,4 @@
+import subprocess
 from typing import TYPE_CHECKING
 
 import pytest
@@ -716,6 +717,7 @@ def test_reports_a_container_passed_to_a_set_field_of_an_imported_class(tmp_path
     ],
 )
 def test_autofix_rewrites_safe_container_heads(tmp_path: Path, source: str, expected: str) -> None:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     path = tmp_path / "app" / "service.py"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source, encoding="utf-8")
@@ -815,6 +817,7 @@ def test_autofix_rewrites_a_whole_forwarding_chain(tmp_path: Path) -> None:
 
 
 def test_autofix_adds_every_missing_name(tmp_path: Path) -> None:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
     source = (
         "import re\n\n\n"
         "def count(items: list[str], labels: dict[str, int], known: set[str]) -> int:\n"
