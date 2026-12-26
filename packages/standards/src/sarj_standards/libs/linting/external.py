@@ -933,13 +933,8 @@ def _invoke_oxlint(
             command = Command(
                 command.label, _local_node_binary_argv("oxlint", command.argv, command.cwd, root), command.cwd
             )
-        report = oxlint.run_oxlint(
-            command,
-            root=root,
-            runner=runner,
-            environment=environment,
-            request=request,
-        )
+        run = partial(oxlint.run_oxlint, command, root=root, runner=runner, environment=environment, request=request)
+        report = _run_oxlint_again_if_killed(run, runner)
     except subprocess.TimeoutExpired as exc:
         message = (
             f"TimeoutExpired: this Oxlint process timed out after {exc.timeout:.1f} seconds on {file_count} file(s); "
@@ -956,6 +951,11 @@ def _invoke_oxlint(
         duration_ms=round((monotonic() - started) * _MILLISECONDS_PER_SECOND),
         file_count=report.file_count or file_count,
     )
+
+
+def _run_oxlint_again_if_killed(run: Callable[[], ToolReport], limit: _SharedTimeLimit) -> ToolReport:
+    report = run()
+    return run() if oxlint.was_killed(report) and limit.start_project() else report
 
 
 def _oxlint_failure(issue: ExecutionIssue, invocation: InvocationId, file_count: int) -> ToolReport:
