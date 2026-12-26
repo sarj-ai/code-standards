@@ -4,11 +4,17 @@ from .models import Severity
 
 
 if TYPE_CHECKING:
-    from .models import AnalysisReport, ExecutionIssue
+    from collections.abc import Container, Sequence
+    from pathlib import Path
+
+    from sarj_standards.libs.linting.python_environments import PythonEnvironment
+
+    from .models import AnalysisReport, Diagnostic, ExecutionIssue
 
 _CAUSE_LIMIT: Final = 200
 _LISTED_ISSUES: Final = 3
 _GUARD_RULE: Final = "no-terraform-guard-blocks"
+_UNRESOLVED_IMPORT: Final = "reportMissingImports"
 
 
 def has_findings_to_fix(report: AnalysisReport) -> bool:
@@ -39,6 +45,60 @@ def unfinished_steps_text(report: AnalysisReport) -> str:
         f"code-standards: no complete result from {causes}{more}. {findings} "
         "After a timeout or a killed process, repeat the command once; fix any other cause.\n"
         f"{_undownloaded_history_text(report)}"
+    )
+
+
+def unresolved_imports_text(report: AnalysisReport) -> str:
+    type_errors = [
+        item
+        for tool in report.tools
+        for item in tool.diagnostics
+        if item.source == "basedpyright" and item.severity is Severity.ERROR
+    ]
+    if all(item.rule_id != _UNRESOLVED_IMPORT for item in type_errors):
+        return ""
+    from sarj_standards.libs.linting import external  # ruff: ignore[import-outside-top-level] -- only unresolved imports need the Python projects.
+
+    root = report.root.resolve()
+    files = {str(root / item.location.path): item.location.path for item in type_errors}
+    projects = external.group_python_projects(tuple(files), root)
+    return "".join(
+        _project_imports_text(project, root, {files[source] for source in sources}, type_errors)
+        for project, sources in projects
+    )
+
+
+def _project_imports_text(project: Path, root: Path, paths: Container[str], type_errors: Sequence[Diagnostic]) -> str:
+    from sarj_standards.libs.linting import python_environments  # ruff: ignore[import-outside-top-level] -- only unresolved imports need the Python projects.
+
+    errors = [item for item in type_errors if item.location.path in paths]
+    modules = tuple(
+        dict.fromkeys(name for item in errors if (name := python_environments.unresolved_module(item)) is not None)
+    )
+    if not modules:
+        return ""
+    try:
+        environment = python_environments.environment_of(project)
+    except OSError, ValueError:
+        return ""
+    return _doubtful_types_text(
+        environment, root, modules=modules, errors=len(errors), command=python_environments.sync_command(environment)
+    )
+
+
+def _doubtful_types_text(
+    environment: PythonEnvironment, root: Path, *, modules: Sequence[str], errors: int, command: str | None
+) -> str:
+    folder = environment.folder.relative_to(root) if environment.folder.is_relative_to(root) else environment.folder
+    names = ", ".join(modules[:_LISTED_ISSUES])
+    more = f" and {len(modules) - _LISTED_ISSUES} more" if len(modules) > _LISTED_ISSUES else ""
+    reason = (
+        f"If the import is right, {folder} is out of date" if environment.is_installed else f"{folder} is not installed"
+    )
+    repair = "install the project's packages there" if command is None else f"run `{command}`"
+    return (
+        f"code-standards: {errors} type error(s) above may be false, because these imports were not found: "
+        f"{names}{more}. {reason}: {repair}, then repeat the check before you change code for them.\n"
     )
 
 

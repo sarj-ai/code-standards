@@ -2,10 +2,11 @@ from dataclasses import dataclass
 from pathlib import Path
 import shlex
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- only its exception types are used.
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from sarj_standards.libs.adoption import manifest, packagemanager
 from sarj_standards.libs.adoption.lifecycle import TYPESCRIPT_CAPABILITY
+from sarj_standards.libs.diagnostics import baseline
 
 from . import (
     devops_source,
@@ -13,6 +14,7 @@ from . import (
     external,
     oxfmt,
     oxlint,
+    python_environments,
     runner,
     security_tools,
     shell_format,
@@ -29,6 +31,9 @@ if TYPE_CHECKING:
     from .runner import GroupedPaths
 
 
+_LISTED_MODULES: Final = 5
+
+
 @dataclass(frozen=True, slots=True)
 class MissingTool:
     name: str
@@ -37,7 +42,13 @@ class MissingTool:
 
 
 def missing_tools(
-    root: Path, files: Sequence[str] | None, *, trusted: bool, typescript: bool
+    root: Path,
+    files: Sequence[str] | None,
+    *,
+    trusted: bool,
+    typescript: bool,
+    python_types: bool = True,
+    removes_unused: bool = False,
 ) -> tuple[MissingTool, ...]:
     root = root.resolve()
     adopted = manifest.load(root)
@@ -45,6 +56,7 @@ def missing_tools(
     capabilities = frozenset(manifest.ALL_CAPABILITIES) if adopted is None else frozenset(adopted.enabled_capabilities)
     if files is None:
         files = [str(root / path) for path in (adopted.verify_paths if adopted is not None else (".",))]
+    project_mode = any(Path(path).is_dir() for path in files)
     grouped = runner.group_paths(files, policy=policy)
     missing: list[MissingTool] = []
     if trusted and typescript and TYPESCRIPT_CAPABILITY in capabilities:
@@ -53,6 +65,17 @@ def missing_tools(
     missing.extend(_security_tools(root, grouped, capabilities))
     if trusted and "terraform" in capabilities:
         missing.extend(_uninitialized_terraform(root, grouped))
+    if trusted and python_types and "pyright" in capabilities:
+        missing.extend(
+            _python_environments(
+                root,
+                grouped.python,
+                policy=policy,
+                adopted=adopted,
+                project_mode=project_mode,
+                removes_unused=removes_unused,
+            )
+        )
     if (history := undownloaded_history(root, adopted, staged=False)) is not None:
         missing.append(MissingTool("older Terraform file versions", "in this partial Git clone", history.download))
     return tuple(dict.fromkeys(missing))
@@ -152,6 +175,43 @@ def _uninitialized_terraform(root: Path, grouped: GroupedPaths) -> Iterator[Miss
             place = _relative(project, root)
             setup = f"terraform -chdir={shlex.quote(str(project))} init -backend=false"
             yield MissingTool("Terraform providers and modules", f"in {place}", setup)
+
+
+def _python_environments(
+    root: Path,
+    files: Sequence[str],
+    *,
+    policy: Policy,
+    adopted: manifest.Manifest | None,
+    project_mode: bool,
+    removes_unused: bool,
+) -> Iterator[MissingTool]:
+    try:
+        accepted = _accepted_import_paths(root, adopted)
+    except OSError, TypeError, ValueError:
+        return
+    judged = [path for path in files if policy.relative(path) not in accepted]
+    for unresolved in python_environments.confirmed_unresolved_imports(
+        root, judged, project_mode=project_mode, removes_unused=removes_unused
+    ):
+        modules = dict.fromkeys(
+            module
+            for item in policy.filter_diagnostics(unresolved.diagnostics)
+            if (module := python_environments.unresolved_module(item)) is not None
+        )
+        if modules and (setup := python_environments.sync_command(unresolved.environment)) is not None:
+            yield MissingTool(
+                f"Python packages ({', '.join(tuple(modules)[:_LISTED_MODULES])})",
+                f"in {_relative(unresolved.environment.folder, root)}",
+                setup,
+            )
+
+
+def _accepted_import_paths(root: Path, adopted: manifest.Manifest | None) -> frozenset[str]:
+    if adopted is None or adopted.diagnostic_baseline is None:
+        return frozenset()
+    selector = f"basedpyright:{python_environments.UNRESOLVED_IMPORT}"
+    return baseline.historical_paths(root / adopted.diagnostic_baseline, selectors=frozenset({selector}))
 
 
 def _relative(path: Path, root: Path) -> str:
