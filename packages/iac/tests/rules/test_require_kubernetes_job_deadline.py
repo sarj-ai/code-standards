@@ -41,7 +41,7 @@ def _manifest(body: str, extra: str = "") -> str:
 def test_reports_typed_job_without_deadline(source: str) -> None:
     (finding,) = _findings(source)
     assert finding.message.startswith(f"{source.split('"')[1]}.run has no deadline")
-    assert (finding.line, finding.severity) == (1, DefaultLevel.WARNING)
+    assert (finding.line, finding.severity) == (1, DefaultLevel.ERROR)
 
 
 @pytest.mark.parametrize(
@@ -61,7 +61,8 @@ def test_reports_typed_job_without_deadline(source: str) -> None:
     ids=["pod-deadline", "null", "deadline-on-the-cron-job", "local-spec", "local-manifest"],
 )
 def test_reports_manifest_without_deadline(source: str) -> None:
-    assert len(_findings(source)) == 1
+    (finding,) = _findings(source)
+    assert finding.severity is DefaultLevel.ERROR
 
 
 @pytest.mark.parametrize(
@@ -97,9 +98,39 @@ def test_accepts_what_it_cannot_read(source: str) -> None:
     assert _findings(source) == []
 
 
+@pytest.mark.parametrize(
+    "spec",
+    [
+        '{ "${var.key}" = 300 }',
+        '{ "active${var.suffix}" = 300 }',
+        "{ (var.key) = 300 }",
+        '{ template = local.pod\n ("activeDeadlineSeconds") = 300 }',
+        "{ template = local.pod\n (var.key) : 300 }",
+        '{ "activeDeadlineSeconds" = 300 }',
+    ],
+    ids=["interpolation", "partial-interpolation", "expression", "multiline", "colon", "quoted-deadline"],
+)
+def test_accepts_possible_manifest_deadline(spec: str) -> None:
+    assert _findings(_manifest(f'kind = "Job", spec = {spec}')) == []
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        '{ "backoffLimit" = 2, template = local.pod }',
+        "{ template = { (var.key) = 300 } }",
+        "{ template = var.use_default ? merge(local.pod, {}) : var.pod }",
+    ],
+    ids=["quoted-key", "nested-key", "conditional"],
+)
+def test_reports_known_manifest_omissions(spec: str) -> None:
+    assert len(_findings(_manifest(f'kind = "Job", spec = {spec}'))) == 1
+
+
 def test_accepts_job_kind_of_another_api_group() -> None:
     source = _manifest('kind = "Job", spec = { tasks = [] }')
-    assert len(_findings(source)) == 1
+    (finding,) = _findings(source)
+    assert finding.severity is DefaultLevel.ERROR
     assert _findings(source.replace("batch/v1", "batch.volcano.sh/v1alpha1")) == []
 
 

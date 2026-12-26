@@ -554,9 +554,9 @@
       "task": "rule-audit/iac/require-kubernetes-job-deadline",
       "family": "iac",
       "ruleId": "require-kubernetes-job-deadline",
-      "state": "pending",
-      "evidence": "Run on every Terraform file of three consumer heads (794 files): SARJ281 reports 4 Jobs (3, 1 and 0). All were read and none sets a deadline: two kubernetes_job_v1 resources, one kubernetes_manifest Job whose spec is a local of the same file and whose command waits in an endless loop for its database proxy, and one kubernetes_cron_job_v1 with concurrency_policy Forbid that deletes old records each night. The two CronJobs written as kubernetes_manifest set activeDeadlineSeconds and are accepted. Zero false positives. Labeled near misses: a null value, a commented attribute, a deadline in the pod's spec, starting_deadline_seconds, a deadline on the CronJob instead of its Job (reported); a variable as the value, a merge() call, a local of another file, a yamldecode() manifest, a Job kind of another API group, a resource without a Job spec, data sources, other kinds and source that does not parse (accepted).",
-      "outcome": "Introduce at WARNING without autofix: the right limit depends on how long the Job normally runs. Evaluate error promotion after consumers are clean."
+      "state": "complete",
+      "evidence": "SARJ281 shipped as a warning. Replay of three pre-fix files reports the same four distinct omissions as errors (two typed Jobs, one manifest Job with a local spec and one typed CronJob with Forbid). No duplicates or false positives in that set. Isolated scans of 790 current Terraform files across three consumers have zero findings before and after. All six Job and CronJob definitions have deadlines on inspection, including one merge() outside the rule's scope. A computed manifest key could supply a deadline and previously drew a warning. Paired tests distinguish that case from a quoted unrelated key, a literal null, a pod deadline and a start deadline. Three rounds on shared hardware gave noisy cold and warm medians of 0.58/0.38 seconds before and 0.50/0.41 after. Median peak RSS was 33,512 KiB for both.",
+      "outcome": "Promote SARJ281 to ERROR for missing Job deadlines in typed Terraform resources and readable manifest specs. Keep remediation manual because only the author can choose a safe duration. Unknown keys and expressions can hide omissions."
     },
     {
       "task": "rule-audit/iac/require-kubernetes-object-reference",
