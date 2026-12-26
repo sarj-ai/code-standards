@@ -19,6 +19,8 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import root_name, terminal_name
+from sarj_python_lint.rules._binding_inventory import binding_names
+from sarj_python_lint.rules._declared_types import MAPPINGS, DeclaredTypes, KnownType
 from sarj_python_lint.rules._paths import is_test_path, is_test_support_path
 
 
@@ -40,6 +42,34 @@ _MAX_FIX_LINE_LENGTH: Final = 100
 _PAIR_LEN: Final = 2
 _MIN_ASSIGN_BODY_LEN: Final = 2
 _SCOPES: Final = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)
+_LOOPS: Final = (ast.For, ast.AsyncFor, ast.While, ast.comprehension)
+_HARMLESS_CALLS: Final = frozenset(
+    {
+        "KeyError",
+        "RuntimeError",
+        "TypeError",
+        "ValueError",
+        "bool",
+        "dict",
+        "enumerate",
+        "float",
+        "frozenset",
+        "int",
+        "isinstance",
+        "len",
+        "list",
+        "max",
+        "min",
+        "range",
+        "repr",
+        "set",
+        "sorted",
+        "str",
+        "sum",
+        "tuple",
+        "zip",
+    }
+)
 _FALLBACK_BINDING_NAMES: Final = ("value", "found", "entry", "item")
 
 _BAD_EXAMPLE: Final = """\
@@ -119,10 +149,10 @@ class NoCheckThenSubscript(Rule):
                 "item of `d[k]` or loops over it."
             ),
             (
-                "Automatic fixes apply only when `d` is provably a standard mapping with a non-`None` value "
-                "annotation, `k` is declared with exactly the key type of `d` (`.get()` rejects other types, `in` "
-                "doesn't), and the branch is a clean single-line `if` statement with a single lookup read or "
-                "leading `x = d[k]` binding. Tests, test-support modules, and generated files are excluded."
+                "Automatic fixes apply only inside a function, when the types that the file and the modules it imports "
+                "declare prove that `d` is a standard mapping whose values are never `None` and that `k` has exactly "
+                "its key type (`.get()` rejects other types, `in` doesn't), and when nothing that runs before a read "
+                "of `d[k]` could replace the entry. Tests, test-support modules, and generated files are excluded."
             ),
         ),
         examples={
@@ -201,11 +231,15 @@ def _check_if_node(
     ):
         return None
     fixes: tuple[Fix, ...] = ()
-    if type_info.provably_non_none_mapping and _key_has_the_key_type(key_expr, map_expr, scopes, module_annotations):
+    if _get_finds_the_same(
+        key_expr,
+        map_expr,
+        context,
+        is_annotated=type_info.provably_non_none_mapping
+        and _key_has_the_key_type(key_expr, map_expr, scopes, module_annotations),
+    ):
         fix = _build_safe_fix(
             if_node,
-            key_text=key_text,
-            map_text=map_text,
             uses=uses,
             context=context,
             enclosing_fn=scopes.function,
@@ -226,6 +260,18 @@ def _check_if_node(
         Severity.ERROR,
         fixes=fixes,
     )
+
+
+def _get_finds_the_same(
+    key_expr: ast.expr, map_expr: ast.expr, context: PythonFileContext, *, is_annotated: bool
+) -> bool:
+    types = DeclaredTypes(context)
+    match types.of(map_expr):
+        case KnownType(head=head, args=[key, value]) if head in MAPPINGS:
+            fits = is_annotated or types.of(key_expr) == key
+            return fits and (value.is_never_none or (is_annotated and value.is_unread))
+        case _:
+            return is_annotated
 
 
 def _key_has_the_key_type(
@@ -576,117 +622,149 @@ def _value_allows_none_or_opaque(node: ast.expr) -> bool:
 def _build_safe_fix(
     if_node: ast.If,
     *,
-    key_text: str,
-    map_text: str,
     uses: Sequence[_SubscriptUse],
     context: PythonFileContext,
     enclosing_fn: ast.FunctionDef | ast.AsyncFunctionDef | None,
     source_hash: str,
 ) -> Fix | None:
-    test_end_lineno = if_node.test.end_lineno
-    if test_end_lineno is None or if_node.test.lineno != test_end_lineno or if_node.test.end_col_offset is None:
+    test_end = if_node.test.end_col_offset
+    if enclosing_fn is None or if_node.test.lineno != if_node.test.end_lineno or test_end is None:
         return None
     header_line = context.source_lines[if_node.lineno - 1]
     stripped_header = header_line.lstrip()
-    if not stripped_header.startswith("if ") or "#" in header_line:
+    keyword = stripped_header.partition(" ")[0]
+    if keyword not in {"if", "elif"} or "#" in header_line:
         return None
+    match if_node.test:
+        case ast.Compare(left=key, comparators=[mapping]):
+            target_name = _leading_assign_target(if_node, uses)
+        case _:
+            return None
+    if target_name is not None:
+        edits = _leading_assign_edits(if_node, target_name, context, enclosing_fn)
+    else:
+        target_name = _fresh_binding_name(enclosing_fn, _enclosing_lookups(if_node, context))
+        edits = _read_edits(if_node, target_name or "", uses, context)
+    new_test = f"({target_name} := {_written(mapping, context)}.get({_written(key, context)})) is not None"
     indent = len(header_line) - len(stripped_header)
-    if (target_name := _leading_assign_target(if_node, uses)) is not None:
-        return _build_leading_assign_fix(
-            if_node,
-            target_name=target_name,
-            key_text=key_text,
-            map_text=map_text,
-            indent=indent,
-            test_end_lineno=test_end_lineno,
-            test_end_col=if_node.test.end_col_offset,
-            context=context,
-            enclosing_fn=enclosing_fn,
-            source_hash=source_hash,
-        )
-    if len(if_node.body) == 1 and len(uses) == 1:
-        return _build_single_read_fix(
-            if_node,
-            use_node=uses[0].node,
-            key_text=key_text,
-            map_text=map_text,
-            indent=indent,
-            test_end_lineno=test_end_lineno,
-            test_end_col=if_node.test.end_col_offset,
-            context=context,
-            enclosing_fn=enclosing_fn,
-            source_hash=source_hash,
-        )
-    return None
+    if target_name is None or not edits or indent + len(f"{keyword} {new_test}:") > _MAX_FIX_LINE_LENGTH:
+        return None
+    test = if_node.test
+    header = TextEdit(test.lineno, test.col_offset + 1, test.lineno, test_end + 1, new_test)
+    return Fix("Bind lookup result with := and .get()", AutofixPolicy.SAFE, source_hash, (header, *edits))
 
 
-def _build_leading_assign_fix(
+def _written(node: ast.expr, context: PythonFileContext) -> str:
+    return ast.get_source_segment(context.source, node) or ast.unparse(node)
+
+
+def _leading_assign_edits(
     if_node: ast.If,
-    *,
     target_name: str,
-    key_text: str,
-    map_text: str,
-    indent: int,
-    test_end_lineno: int,
-    test_end_col: int,
     context: PythonFileContext,
-    enclosing_fn: ast.FunctionDef | ast.AsyncFunctionDef | None,
-    source_hash: str,
-) -> Fix | None:
-    first_stmt = if_node.body[0]
-    if not isinstance(if_node.test, ast.Compare):
-        return None
-    if target_name in {root_name(if_node.test.left), root_name(if_node.test.comparators[0])}:
-        return None
-    if "#" in context.source_lines[first_stmt.lineno - 1] or _name_used_outside_body(
-        if_node, target_name, enclosing_fn
-    ):
-        return None
-    new_test = f"({target_name} := {map_text}.get({key_text})) is not None"
-    if indent + len("if ") + len(new_test) + 1 > _MAX_FIX_LINE_LENGTH:
-        return None
-    edits = (
-        TextEdit(if_node.test.lineno, if_node.test.col_offset + 1, test_end_lineno, test_end_col + 1, new_test),
-        TextEdit(first_stmt.lineno, 1, first_stmt.lineno + 1, 1, ""),
-    )
-    return Fix("Bind lookup result with := and .get()", AutofixPolicy.SAFE, source_hash, edits)
+    enclosing_fn: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> tuple[TextEdit, ...]:
+    first = if_node.body[0]
+    match if_node.test:
+        case ast.Compare(left=key, comparators=[mapping]) if target_name not in {root_name(key), root_name(mapping)}:
+            pass
+        case _:
+            return ()
+    if "#" in context.source_lines[first.lineno - 1] or _name_used_outside_body(if_node, target_name, enclosing_fn):
+        return ()
+    return (TextEdit(first.lineno, 1, first.lineno + 1, 1, ""),)
 
 
-def _build_single_read_fix(
-    if_node: ast.If,
-    *,
-    use_node: ast.Subscript,
-    key_text: str,
-    map_text: str,
-    indent: int,
-    test_end_lineno: int,
-    test_end_col: int,
-    context: PythonFileContext,
-    enclosing_fn: ast.FunctionDef | ast.AsyncFunctionDef | None,
-    source_hash: str,
-) -> Fix | None:
-    first_stmt = if_node.body[0]
-    if first_stmt.lineno != first_stmt.end_lineno or "#" in context.source_lines[first_stmt.lineno - 1]:
-        return None
-    if use_node.end_lineno is None or use_node.end_col_offset is None:
-        return None
-    if (binding := _fresh_binding_name(enclosing_fn or if_node)) is None:
-        return None
-    new_test = f"({binding} := {map_text}.get({key_text})) is not None"
-    if indent + len("if ") + len(new_test) + 1 > _MAX_FIX_LINE_LENGTH:
-        return None
-    edits = (
-        TextEdit(if_node.test.lineno, if_node.test.col_offset + 1, test_end_lineno, test_end_col + 1, new_test),
-        TextEdit(use_node.lineno, use_node.col_offset + 1, use_node.end_lineno, use_node.end_col_offset + 1, binding),
-    )
-    return Fix("Bind lookup result with := and .get()", AutofixPolicy.SAFE, source_hash, edits)
+def _read_edits(
+    if_node: ast.If, binding: str, uses: Sequence[_SubscriptUse], context: PythonFileContext
+) -> tuple[TextEdit, ...]:
+    edits: list[TextEdit] = []
+    for node in sorted((use.node for use in uses), key=lambda node: (node.lineno, node.col_offset)):
+        line = context.source_lines[node.lineno - 1]
+        if (
+            node.end_col_offset is None
+            or node.lineno != node.end_lineno
+            or "#" in line
+            or _prints_its_own_text(node, line, context)
+            or _is_read_later(node, if_node, context)
+        ):
+            return ()
+        edits.append(TextEdit(node.lineno, node.col_offset + 1, node.lineno, node.end_col_offset + 1, binding))
+    return () if _entry_may_change(if_node, uses, context) else tuple(edits)
 
 
-def _name_used_outside_body(
-    if_node: ast.If, name: str, enclosing_fn: ast.FunctionDef | ast.AsyncFunctionDef | None
-) -> bool:
-    if enclosing_fn is None:
-        return True
+def _prints_its_own_text(node: ast.Subscript, line: str, context: PythonFileContext) -> bool:
+    current: ast.AST | None = node
+    while isinstance(current := context.parents.get(current), ast.expr):
+        if isinstance(current, ast.FormattedValue):
+            return line.encode("utf-8")[current.value.end_col_offset :].decode("utf-8").lstrip(" )").startswith("=")
+    return False
+
+
+def _is_read_later(node: ast.Subscript, if_node: ast.If, context: PythonFileContext) -> bool:
+    child: ast.AST = node
+    while (parent := context.parents.get(child)) is not None and child is not if_node:
+        match parent:
+            case ast.GeneratorExp(generators=[first, *_]) if child is not first:
+                return True
+            case ast.comprehension(iter=iterable) if child is not iterable:
+                return True
+            case _:
+                child = parent
+    return False
+
+
+def _entry_may_change(if_node: ast.If, uses: Sequence[_SubscriptUse], context: PythonFileContext) -> bool:
+    match if_node.test:
+        case ast.Compare(comparators=[ast.Name(id=name)]) if name.isupper():
+            return False
+        case _:
+            pass
+    acts = [node for statement in if_node.body for node in walk_ast(statement) if _may_write(node, context)]
+    return any(_runs_before(act, use.node, if_node, context) for act in acts for use in uses)
+
+
+def _runs_before(act: ast.AST, use: ast.Subscript, if_node: ast.If, context: PythonFileContext) -> bool:
+    around: list[ast.AST] = []
+    child: ast.AST = use
+    while (parent := context.parents.get(child)) is not None and child is not if_node:
+        if (
+            isinstance(parent, _LOOPS)
+            and not (isinstance(parent, ast.For | ast.AsyncFor | ast.comprehension) and child is parent.iter)
+            and any(node is act for node in walk_ast(parent))
+        ):
+            return True
+        around.append(parent)
+        child = parent
+    if any(node is act for node in around):
+        return isinstance(act, ast.With | ast.AsyncWith | ast.AsyncFor)
+    return _position(act) < _position(use)
+
+
+class _Position(NamedTuple):
+    line: int
+    column: int
+
+
+def _position(node: ast.AST) -> _Position:
+    return _Position(node.lineno, node.col_offset) if isinstance(node, ast.stmt | ast.expr) else _Position(0, 0)
+
+
+def _may_write(node: ast.AST, context: PythonFileContext) -> bool:
+    match node:
+        case ast.Call(func=ast.Name(id=name)):
+            return name not in _HARMLESS_CALLS or not context.imports.builtin_is_unshadowed(name)
+        case ast.Call(func=ast.Attribute(value=ast.Name(id="logger" | "log" | "_logger"))):
+            return False
+        case (ast.Attribute(ctx=ast.Store() | ast.Del()) | ast.Subscript(ctx=ast.Store() | ast.Del())) | (
+            ast.Call() | ast.Await() | ast.Yield() | ast.YieldFrom() | ast.With() | ast.AsyncWith() | ast.AsyncFor()
+        ):
+            return True
+        case _:
+            return False
+
+
+def _name_used_outside_body(if_node: ast.If, name: str, enclosing_fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
     in_body = {node for stmt in if_node.body for node in walk_ast(stmt)}
     return any(
         node not in in_body
@@ -714,8 +792,24 @@ def _leading_assign_target(if_node: ast.If, uses: Sequence[_SubscriptUse]) -> st
     return None
 
 
-def _fresh_binding_name(scope: ast.AST) -> str | None:
-    used = {node.id for node in walk_ast(scope) if isinstance(node, ast.Name)}
-    if isinstance(scope, (ast.FunctionDef, ast.AsyncFunctionDef)):
-        used.update(arg.arg for arg in (*scope.args.posonlyargs, *scope.args.args, *scope.args.kwonlyargs))
-    return next((candidate for candidate in _FALLBACK_BINDING_NAMES if candidate not in used), None)
+def _enclosing_lookups(if_node: ast.If, context: PythonFileContext) -> int:
+    count = 0
+    child: ast.AST = if_node
+    while (parent := context.parents.get(child)) is not None:
+        match parent:
+            case ast.If(test=ast.Compare(ops=[ast.In()]), body=body) if child in body:
+                count += 1
+            case _:
+                pass
+        child = parent
+    return count
+
+
+def _fresh_binding_name(function: ast.FunctionDef | ast.AsyncFunctionDef, taken: int) -> str | None:
+    used = {name for node in walk_ast(function) for name in (*binding_names(node), *_read_names(node))}
+    free = [candidate for candidate in _FALLBACK_BINDING_NAMES if candidate not in used]
+    return free[taken] if taken < len(free) else None
+
+
+def _read_names(node: ast.AST) -> tuple[str, ...]:
+    return (node.id,) if isinstance(node, ast.Name) else ()
