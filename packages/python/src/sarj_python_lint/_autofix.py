@@ -1540,7 +1540,9 @@ def _inert_annotation(annotation: ast.expr | None) -> bool:
 
 
 _STEPDOWN_POSITION = re.compile(
-    r"\b(?:above|below|preceding|previous|following|earlier|later|next\s+(?:method|function|helper|definition))\b",
+    r"\b(?:above|below|underneath|beneath|preceding|previous|prior|following|earlier|later|further\s+(?:up|down))\b|"
+    r"\bnext\s+(?:\w+\s+)?(?:one|method|function|helper|definition)s?\b|"
+    r"\b(?:one|method|function|helper|definition)s?\s+(?:before|after)\b",
     re.IGNORECASE,
 )
 _STEPDOWN_DIRECTIVE = re.compile(
@@ -1583,14 +1585,15 @@ def _stepdown_edits(
     crossed = [
         node for node in later[: later.index(caller) + 1] if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)
     ]
-    if any(_STEPDOWN_POSITION.search(ast.get_docstring(node) or "") for node in (helper, *crossed)):
+    comments = _stepdown_comments(helper, caller, source)
+    notes = [*(ast.get_docstring(node) or "" for node in (helper, *crossed)), *(comment.string for comment in comments)]
+    if any(_STEPDOWN_POSITION.search(note) for note in notes) or _names_any(notes, (helper, *crossed)):
         return []
     edits = (
         ([] if _order_shapes_class(scope, helper, crossed) else _stepdown_method_move(source, helper, caller, span))
         if isinstance(scope, ast.ClassDef)
         else _stepdown_move(source, helper, caller, span)
     )
-    comments = _stepdown_comments(helper, caller, source)
     if not edits or not comments:
         return edits
     if (
@@ -1601,6 +1604,11 @@ def _stepdown_edits(
         return []
     source.moved_comments = True
     return edits
+
+
+def _names_any(notes: Sequence[str], definitions: Sequence[ast.FunctionDef | ast.AsyncFunctionDef]) -> bool:
+    calls = re.compile(rf"\b(?:{'|'.join(re.escape(node.name) for node in definitions)})(?:\(|`)")
+    return any(calls.search(note) for note in notes)
 
 
 def _order_shapes_class(scope: ast.ClassDef, helper: ast.stmt, crossed: Sequence[ast.stmt]) -> bool:
@@ -1742,9 +1750,7 @@ def _stepdown_stationary_move(
 ) -> bool:
     definitions = [node for node in stationary if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef)]
     if source.rewrite_checks.observes_namespace or not all(
-        _STEPDOWN_POSITION.search(comment.string) is None
-        and _stationary_suite_comment(comment, [helper, *definitions], source)
-        for comment in comments
+        _stationary_suite_comment(comment, [helper, *definitions], source) for comment in comments
     ):
         return False
     crossed_names = {node.name for node in definitions}

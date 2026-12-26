@@ -175,3 +175,27 @@ def test_settles_a_chain_of_helpers_in_one_run() -> None:
     assert _fixed("\n\n".join(functions[name] for name in names)) == "\n\n".join(
         functions[name] for name in reversed(names)
     )
+
+
+def test_keeps_helpers_whose_comments_point_at_a_neighbour(subtests: pytest.Subtests) -> None:
+    for comment in [
+        "Must stay before load().",
+        "Shares its format with `load`.",
+        "See the parser underneath.",
+        "Used by the method after this one.",
+        "Called by the next one.",
+        "The next two methods share this.",
+        "Mirrors the prior helper.",
+        "See the loader further down.",
+    ]:
+        source = f"def _parse():\n    # {comment}\n    return 1\n\n\ndef load():\n    return _parse()\n"
+        with subtests.test(comment):
+            assert _fixed(source) == source
+
+
+def test_moves_comments_about_time_and_values(subtests: pytest.Subtests) -> None:
+    for comment in ["Retry after a second.", "Read the next page.", "Strip before parsing."]:
+        helper = f"def _parse():\n    # {comment}\n    return 1\n"
+        caller = "def load():\n    return _parse()\n"
+        with subtests.test(comment):
+            assert _fixed(f"{helper}\n\n{caller}") == f"{caller}\n\n{helper}"

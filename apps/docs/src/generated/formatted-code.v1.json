@@ -43246,7 +43246,7 @@
       "optionsSchemaSource": null
     },
     "python:stepdown": {
-      "sourceSha256": "5d4fc7038f5e5a4c53e5de64c55f8d1ce9aa50eb5e9157186ccc5fabaa58cae7",
+      "sourceSha256": "4687a6fabc50e4003f0bd478a09216c2ff3078d6bc6f5462524c425441c056e0",
       "examples": [
         {
           "expectedCount": 0,
