@@ -1,4 +1,5 @@
 from dataclasses import replace
+import runpy
 from typing import TYPE_CHECKING, Final
 
 import pytest
@@ -30,15 +31,20 @@ def _analyze(root: Path, source: str, *, filename: str = "tests/test_orders.py")
     [
         ("all(row.state == 'paid' for row in rows)", "{row.state for row in rows} == {'paid'}"),
         ("all('paid' == row.state for row in rows)", "{row.state for row in rows} == {'paid'}"),
-        ("all(row.error is None for row in rows)", "{row.error for row in rows} == {None}"),
-        ("all(row.state is State.PAID for row in rows)", "{row.state for row in rows} == {State.PAID}"),
+        ("all(row.error is None for row in rows)", "{row.error is None for row in rows} == {True}"),
+        ("all(row.state is State.PAID for row in rows)", "{row.state is State.PAID for row in rows} == {True}"),
+        ("all(False is (r.a or r.b) for r in rows)", "{False is (r.a or r.b) for r in rows} == {True}"),
+        (
+            "all(\n        state is State.PAID\n        for _, state in rows\n    )",
+            "{state is State.PAID for _, state in rows} == {True}",
+        ),
         ("all(row.state == store.state for row in rows)", "{row.state for row in rows} == {store.state}"),
         ("all(row.owner == str(store) for row in rows)", "{row.owner for row in rows} == {str(store)}"),
         ("all((r.a, r.b) == (1, store.b) for r in rows)", "{(r.a, r.b) for r in rows} == {(1, store.b)}"),
         ("all(state == 'paid' for state in rows)", "set(rows) == {'paid'}"),
         ("all(row == 1 for row in rows if row)", "{row for row in rows if row} == {1}"),
         ("all(n == 1 for _, n in rows.items())", "{n for _, n in rows.items()} == {1}"),
-        ("all(r.ok is True for r in rows if r.a if r.b)", "{r.ok for r in rows if r.a if r.b} == {True}"),
+        ("all(r.ok is True for r in rows if r.a if r.b)", "{r.ok is True for r in rows if r.a if r.b} == {True}"),
         ("all(len(\n        row\n    ) == 1 for row in rows)", "{len(row) for row in rows} == {1}"),
         ("all(row.state == store for row in rows)", "{row.state for row in rows} == {store}"),
         ("all((a, b) == (1, 2) for (a, b) in rows)", "{(a, b) for (a, b) in rows} == {(1, 2)}"),
@@ -53,9 +59,34 @@ def test_compares_the_set_of_values(tmp_path: Path, before: str, after: str) -> 
     fixed = apply_fixes(source, [replace(fix, safety=AutofixPolicy.SAFE)])
 
     assert (finding.code, finding.severity, finding.line, finding.col) == ("SARJ817", Severity.WARNING, 2, 5)
+    assert len(finding.message.splitlines()) == 1
     assert fix.safety is AutofixPolicy.SUGGESTION
     assert fixed == f"{_HEAD}    assert {after}\n"
     assert _analyze(tmp_path, fixed) == []
+
+
+@pytest.mark.parametrize(("expected", "impostor"), [("State.PAID", "paid"), ("False", 0), ("True", 1)])
+def test_identity_advice_rejects_equal_values_and_empty_inputs(
+    tmp_path: Path, expected: str, impostor: str | int
+) -> None:
+    source = (
+        "from enum import StrEnum\n\nclass State(StrEnum):\n    PAID = 'paid'\n\n"
+        f"{_HEAD}    assert all(row is {expected} for row in rows), 'wrong state'\n"
+    )
+    [finding] = _analyze(tmp_path, source)
+    [fix] = finding.fixes
+    fixed = apply_fixes(source, [replace(fix, safety=AutofixPolicy.SAFE)])
+    assert finding.message.endswith(f"write `assert {{row is {expected} for row in rows}} == {{True}}`")
+    assert _analyze(tmp_path, fixed) == []
+
+    path = tmp_path / "check.py"
+    path.write_text(fixed + f"\ntest_orders(None, [{expected}])\n", encoding="utf-8")
+    runpy.run_path(str(path))
+    path.write_text(fixed + "\ntest_orders(None, rows)\n", encoding="utf-8")
+    with pytest.raises(AssertionError, match="wrong state"):
+        runpy.run_path(str(path), init_globals={"rows": [impostor]})
+    with pytest.raises(AssertionError, match="wrong state"):
+        runpy.run_path(str(path), init_globals={"rows": []})
 
 
 @pytest.mark.parametrize(
@@ -83,6 +114,13 @@ def test_compares_the_set_of_values(tmp_path: Path, before: str, after: str) -> 
         "all(row.store is store.current for row in rows)",
         "all(row.store is (store, 1) for row in rows)",
         "all(row.store is str(store) for row in rows)",
+        pytest.param(f"all((row{'.left' * 360}) is None for row in rows)", id="deep-identity-operand"),
+        pytest.param(f"all((row & 0x{'F' * 3600}) is None for row in rows)", id="large-hex-identity-operand"),
+        pytest.param("all(\uff49\uff46 is False for \uff49\uff46 in rows)", id="fullwidth-if-becomes-invalid"),
+        pytest.param(
+            "all((row or \uff4e\uff4f\uff54(store)) is True for row in rows)", id="fullwidth-not-becomes-operator"
+        ),
+        "all(\n        row.active is False  # disabled\n        for row in rows\n    )",
         "all(row.state == (1 if store else 2) for row in rows)",
         "all(row.state == 1 for row in (rows if store else store.rows))",
         "all(\n        row.state == 1  # paid\n        for row in rows\n    )",
