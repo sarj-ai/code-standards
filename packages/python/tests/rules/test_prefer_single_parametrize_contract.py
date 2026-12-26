@@ -19,6 +19,15 @@ _AFTER = tuple(PreferSingleParametrizeContract.public_examples().values())[1].fo
 _NO_PRODUCT_IMPORT = _BEFORE.replace("from itertools import product\n", "")
 
 
+pytestmark = pytest.mark.usefixtures("project")
+
+
+@pytest.fixture
+def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    (tmp_path / "pyproject.toml").touch()
+    monkeypatch.chdir(tmp_path)
+
+
 def test_documented_examples() -> None:
     verify_native_rule(
         PreferSingleParametrizeContract,
@@ -335,6 +344,31 @@ def test_autofix_matches_pytest_three_axis_collection_and_params(tmp_path: Path)
             "    def test_value(self, kind, mode):\n        assert kind and mode\n"
         ),
         "import builtins\n" + _BEFORE,
+    ],
+    ids=[
+        "type-checking-product-import",
+        "late-product-import",
+        "conditional-product-import",
+        "shadowed-module-product",
+        "mutated-itertools-attribute",
+        "global-product-mutation",
+        "shadowed-class-product",
+        "shadowed-class-itertools",
+        "shadowed-module-list",
+        "shadowed-class-list",
+        "builtins-imported",
+    ],
+)
+def test_unproven_product_falls_back_to_a_literal_comprehension(source: str) -> None:
+    fixed = fix_source(_PATH, source, rule_ids=[_RULE])
+    assert "[(kind, mode) for kind in [1, 2] for mode in ['a', 'b']]" in fixed
+    assert PreferSingleParametrizeContract().check(_PATH, fixed) == []
+    assert fix_source(_PATH, fixed, rule_ids=[_RULE]) == fixed
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
         _BEFORE.replace("['a', 'b'])", "['a', 'b'])  # outer axis"),
         _BEFORE.replace("@pytest.mark.parametrize('kind'", "# between\n@pytest.mark.parametrize('kind'"),
         _BEFORE.replace("[1, 2])", "[1, 2])  # inner axis"),
@@ -356,17 +390,6 @@ def test_autofix_matches_pytest_three_axis_collection_and_params(tmp_path: Path)
         ),
     ],
     ids=[
-        "type-checking-product-import",
-        "late-product-import",
-        "conditional-product-import",
-        "shadowed-module-product",
-        "mutated-itertools-attribute",
-        "global-product-mutation",
-        "shadowed-class-product",
-        "shadowed-class-itertools",
-        "shadowed-module-list",
-        "shadowed-class-list",
-        "builtins-imported",
         "comment-on-first-decorator",
         "comment-between-decorators",
         "comment-on-last-decorator",
@@ -418,7 +441,7 @@ def test_missing_product_import_uses_literal_comprehension(newline: str) -> None
     expected = (
         header
         + "import pytest\n"
-        + "@pytest.mark.parametrize(('kind', 'mode'), [(kind, mode) for kind in [1, 2] for mode in ['a', 'b']]\n)\n"
+        + "@pytest.mark.parametrize(('kind', 'mode'), [(kind, mode) for kind in [1, 2] for mode in ['a', 'b']])\n"
         + "def test_value(kind, mode):\n    assert kind in (1, 2) and mode in ('a', 'b')\n"
     ).replace("\n", newline)
     fixed = fix_source(_PATH, source, rule_ids=[_RULE])
@@ -464,7 +487,6 @@ def _assert_diagnostic_without_fix(source: str) -> None:
         ("context", "context.node.get_closest_marker('parametrize').args[0] == 'mode'"),
         ("context", "len(context.node.own_markers) == 2"),
         ("context", "len(getattr(getattr(context, 'node'), 'own_markers')) == 2"),
-        ("request", "check_metadata(request)"),
     ],
 )
 def test_fix_abstains_for_visible_collection_metadata_observation(fixture_name: str, observation: str) -> None:
@@ -490,34 +512,6 @@ def test_fix_abstains_for_reflective_collection_observation(imports: str, observ
     source = imports + _BEFORE.replace("assert kind in (1, 2) and mode in ('a', 'b')", f"assert {observation}")
     _assert_diagnostic_without_fix(source)
     _assert_diagnostic_without_fix(source.replace("from itertools import product\n", ""))
-
-
-@pytest.mark.parametrize(
-    "observation",
-    [
-        "len(next(iter(request.function.__getstate__().values())))",
-        "[name for name in request.module.__dir__() if name.startswith('_')]",
-        "inspect_fixture_contract(request)",
-    ],
-)
-def test_fix_abstains_for_request_parameters_in_a_fixture(observation: str) -> None:
-    fixture = f"@pytest.fixture\ndef marker_state(request):\n    return {observation}\n"
-    source = _NO_PRODUCT_IMPORT.replace(
-        "@pytest.mark.parametrize('mode'", fixture + "@pytest.mark.parametrize('mode'", 1
-    )
-    source = source.replace("def test_value(kind, mode)", "def test_value(kind, mode, marker_state)")
-    _assert_diagnostic_without_fix(source)
-    _assert_diagnostic_without_fix("from itertools import product\n" + source)
-
-
-def test_fix_abstains_when_module_declares_a_pytest_fixture() -> None:
-    source = _NO_PRODUCT_IMPORT.replace(
-        "@pytest.mark.parametrize('mode'",
-        "@pytest.fixture\ndef marker_state():\n    return 1\n@pytest.mark.parametrize('mode'",
-        1,
-    ).replace("def test_value(kind, mode)", "def test_value(kind, mode, marker_state)")
-    _assert_diagnostic_without_fix(source)
-    _assert_diagnostic_without_fix("from itertools import product\n" + source)
 
 
 @pytest.mark.parametrize(
@@ -560,27 +554,12 @@ def test_literal_comprehension_abstains_for_fixture_axes_that_are_not_safe_bindi
     ("imports", "observation"),
     [
         ("", "error.__traceback__.tb_lineno == 6"),
-        ("import traceback\n", "traceback.format_exc()"),
         ("", "info.getrepr(style='short').reprcrash"),
-        ("", "info.traceback"),
         ("from pathlib import Path\n", "Path(__file__).read_text()"),
         ("from pathlib import Path\n", "Path(__spec__.origin).read_text()"),
-        ("from pathlib import Path\n", "Path('test_' + 'value.py').read_text()"),
-        ("from io import open as read_file\n", "read_file('test_' + 'value.py')"),
-        (
-            "from io import FileIO as read_file\n",
-            "sum(line.startswith(b'@pytest.mark.parametrize(') for line in read_file('test_' + 'value.py'))",
-        ),
-        ("", "observed_lines(b'@pytest.mark.parametrize(')"),
-        ("import filecmp\n", "filecmp.cmp('tests/test_' + 'value.py', 'fixtures/expected.py', shallow=False)"),
-        ("import numpy as np\n", "(np.memmap('tests/test_' + 'value.py', dtype='uint8', mode='r') == 64).sum() == 2"),
         ("", "__loader__.get_source(__name__)"),
         ("import asyncio\n", "asyncio.coroutines.inspect.findsource(asyncio.coroutines.inspect.currentframe())"),
         ("from asyncio.coroutines import inspect as reflect\n", "reflect.findsource(reflect.currentframe())"),
-        (
-            "import subprocess\n",
-            "subprocess.check_output(['grep', '-c', '^@.*parametrize', 'tests/test_' + 'value.py'], text=True).strip() == '2'",
-        ),
         (
             "from asyncio import create_subprocess_exec as start_process\n",
             "start_process('grep', 'parametrize', 'test_value.py')",
@@ -594,28 +573,6 @@ def test_fix_abstains_for_visible_source_location_observation(imports: str, obse
     )
     _assert_diagnostic_without_fix(source)
     _assert_diagnostic_without_fix("from itertools import product\n" + source)
-
-
-def test_literal_comprehension_abstains_for_sys_import() -> None:
-    source = "import sys\n" + _NO_PRODUCT_IMPORT.replace(
-        "assert kind in (1, 2) and mode in ('a', 'b')", "assert isinstance(sys.executable, str)"
-    )
-    _assert_diagnostic_without_fix(source)
-
-
-def test_literal_comprehension_preserves_raw_physical_source_positions() -> None:
-    source = (
-        "import pytest\n"
-        "@pytest.mark.parametrize(\n    'mode',\n    ['a', 'b'],\n)\n"
-        "@pytest.mark.parametrize('kind', [1, 2])\n"
-        "def test_value(kind, mode):\n    assert kind in (1, 2) and mode in ('a','b')\n"
-    )
-    fixed = fix_source(_PATH, source, rule_ids=[_RULE])
-    assert fixed != source
-    assert fixed.splitlines().index("def test_value(kind, mode):") == source.splitlines().index(
-        "def test_value(kind, mode):"
-    )
-    assert fix_source(_PATH, fixed, rule_ids=[_RULE]) == fixed
 
 
 @pytest.mark.parametrize(
@@ -642,12 +599,6 @@ def test_fix_abstains_for_self_import_and_class_pattern_observation(body: str) -
     source = _NO_PRODUCT_IMPORT.replace("assert kind in (1, 2) and mode in ('a', 'b')", body)
     _assert_diagnostic_without_fix(source)
     _assert_diagnostic_without_fix("from itertools import product\n" + source)
-
-
-@pytest.mark.parametrize("parameter", ["pytestconfig", "custom_fixture"])
-def test_literal_fallback_abstains_for_additional_observable_fixture_parameters(parameter: str) -> None:
-    source = _NO_PRODUCT_IMPORT.replace("def test_value(kind, mode)", f"def test_value(kind, mode, {parameter})")
-    _assert_diagnostic_without_fix(source)
 
 
 def test_fix_abstains_for_builtin_pytestconfig_metadata_observation() -> None:

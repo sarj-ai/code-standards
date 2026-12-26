@@ -40433,7 +40433,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-single-parametrize-contract": {
-      "sourceSha256": "6380d6611069e4908cad4ca9fb3d5f8e1b73abb1a9cb81c0f4b58554f9dc3382",
+      "sourceSha256": "f813703cc3c1e08287217d737e838fac92e21f1678eead6e76900978e6a7b7ad",
       "examples": [
         {
           "expectedCount": 0,
