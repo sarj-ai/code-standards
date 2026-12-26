@@ -44,6 +44,23 @@ _DEFAULT_RULE: Final = "no-unused-module-default"
 _GIT_STATUS_PREFIX_LENGTH: Final = len("XY ")
 
 
+class CheckBesideFixes(Protocol):
+    def start(self) -> None: ...
+
+    def release(self) -> None: ...
+
+
+class NoCheckBesideFixes:
+    def start(self) -> None:
+        return
+
+    def release(self) -> None:
+        return
+
+
+_NO_CHECK: Final = NoCheckBesideFixes()
+
+
 class _Rule(Protocol):
     code: str
     enabled_by_default: bool
@@ -102,6 +119,7 @@ class FixResult:
     kept_declarations: tuple[KeptDeclaration, ...] = ()
     unproven_guards: bool = False
     rewrote: bool = False
+    ran_oxlint: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -125,6 +143,8 @@ class BaselineFixResult:
 class _Selection:
     formatter: tuple[str, ...]
     native: tuple[str, ...]
+    typescript: tuple[str, ...]
+    iac: tuple[str, ...]
 
 
 def run(
@@ -135,11 +155,11 @@ def run(
     typescript: bool = True,
     machine_output: bool = False,
     default_scope: bool = False,
-    format_only_paths: frozenset[str] = frozenset(),
     staged: bool = False,
     rules: frozenset[str] = frozenset(),
     past_missing_tools: bool = False,
-    before_oxlint: Callable[[], None] | None = None,
+    prove_layout: Callable[[], frozenset[str]] | None = None,
+    check: CheckBesideFixes = _NO_CHECK,
 ) -> FixResult:
     from sarj_standards.libs.adoption import lifecycle  # ruff: ignore[import-outside-top-level] -- third-party execution is needed only for explicit fix operations.
 
@@ -147,12 +167,20 @@ def run(
     policy = Policy.from_manifest(root, adopted)
     selection = _selection(root, paths, policy=policy, default_scope=default_scope)
     selected = selection.formatter
-    layout_only = format_only_paths
+    originals = _validated_sources(root, selected)
     suppressed = _suppressed_paths(root, selected)
-    format_only_paths |= suppressed | _accepted_paths(root)
-    targets = tuple(Path(path) for path in selected)
-    transaction.validate_targets(root, targets)
-    originals = {path: path.read_bytes() for path in targets}
+    held = suppressed | _accepted_paths(root)
+    overlap = _started_overlap(
+        root,
+        selection,
+        _CheckOverlap(originals, check),
+        suppressed=suppressed,
+        held=held,
+        policy=policy,
+        oxlint=trusted and typescript,
+    )
+    layout_only = frozenset[str]() if prove_layout is None else prove_layout()
+    format_only_paths = layout_only | held
     every_rule = policy
     if rules:
         policy = _only_rules(policy, selection.native, rules)
@@ -175,6 +203,7 @@ def run(
         root, _FixPlan(tuple(_Change(item.path, item.original, item.replacement) for item in old_files.fixed), {}, {})
     ):
         pass
+    overlap.release()
     commands = (
         []
         if rules
@@ -185,15 +214,7 @@ def run(
             )
         ]
     )
-    overlap = _OxlintOverlap(
-        originals, before_oxlint if suppressed.isdisjoint(map(policy.relative, selected)) else None
-    )
-    executed = _execute_all(
-        commands,
-        machine_output=machine_output,
-        past_missing_tools=past_missing_tools,
-        before_oxlint=overlap.start,
-    )
+    executed = _execute_all(commands, machine_output=machine_output, past_missing_tools=past_missing_tools)
     return replace(
         executed,
         status=max(executed.status, int(bool(native.refused_modules))),
@@ -202,19 +223,51 @@ def run(
         refused_files=old_files.refused,
         kept_declarations=native.kept_declarations,
         rewrote=overlap.rewrote,
+        ran_oxlint=any(command.label.startswith("Oxlint") for command in commands),
     )
 
 
+def _validated_sources(root: Path, paths: Sequence[str]) -> Mapping[Path, bytes]:
+    targets = tuple(Path(path) for path in paths)
+    transaction.validate_targets(root, targets)
+    return {path: path.read_bytes() for path in targets}
+
+
+def _started_overlap(
+    root: Path,
+    selection: _Selection,
+    overlap: _CheckOverlap,
+    *,
+    suppressed: frozenset[str],
+    held: frozenset[str],
+    policy: Policy,
+    oxlint: bool,
+) -> _CheckOverlap:
+    relative = {path: policy.relative(path) for path in selection.formatter}
+    oxlint_fixes = oxlint and _oxlint_owns(root, [path for path, name in relative.items() if name not in held])
+    if oxlint_fixes and not suppressed.isdisjoint(relative.values()):
+        overlap.check = _NO_CHECK
+    if oxlint and selection.typescript and not oxlint_fixes and not selection.iac:
+        overlap.start()
+    return overlap
+
+
 @dataclass(slots=True)
-class _OxlintOverlap:
+class _CheckOverlap:
     originals: Mapping[Path, bytes]
-    begin: Callable[[], None] | None
+    check: CheckBesideFixes
     before: Mapping[Path, tuple[int, ...]] | None = None
 
     def start(self) -> None:
-        if self.begin is not None and all(path.read_bytes() == raw for path, raw in self.originals.items()):
+        if self.originals and all(path.read_bytes() == raw for path, raw in self.originals.items()):
             self.before = self._observe()
-            self.begin()
+            self.check.start()
+
+    def release(self) -> None:
+        if self.before is None:
+            self.start()
+        if self.before is not None and not self.rewrote:
+            self.check.release()
 
     @property
     def rewrote(self) -> bool:
@@ -262,16 +315,12 @@ def _execute_all(
     *,
     machine_output: bool,
     past_missing_tools: bool,
-    before_oxlint: Callable[[], None] | None = None,
 ) -> FixResult:
     from sarj_standards.libs.adoption import lifecycle  # ruff: ignore[import-outside-top-level] -- third-party execution is needed only for explicit fix operations.
 
     status = 0
     missing: dict[str, None] = {}
     for command in commands:
-        if before_oxlint is not None and command.label.startswith("Oxlint"):
-            before_oxlint()
-            before_oxlint = None
         result = (
             lifecycle.execute((command,), stdout_to_stderr=True) if machine_output else lifecycle.execute((command,))
         )
@@ -306,6 +355,12 @@ def _suppressed_paths(root: Path, paths: Sequence[str]) -> frozenset[str]:
         for path, rules in oxlint.read_suppressions(command.cwd).items()
         if rules
     )
+
+
+def _oxlint_owns(root: Path, paths: Sequence[str]) -> bool:
+    from sarj_standards.libs.linting import oxlint  # ruff: ignore[import-outside-top-level] -- Oxlint imports lifecycle; discover ledger owners only at execution time.
+
+    return bool(oxlint.select_oxlint_commands(root, paths, fix=True).commands)
 
 
 def _accepted_paths(root: Path) -> frozenset[str]:
@@ -355,6 +410,8 @@ def _selection(root: Path, paths: Sequence[str], *, policy: Policy, default_scop
             )
         ),
         tuple(dict.fromkeys((*python, *native_other))),
+        tuple(grouped.typescript),
+        tuple(grouped.iac),
     )
 
 

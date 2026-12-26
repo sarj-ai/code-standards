@@ -14,6 +14,7 @@ from .process import (
     current_cancellation,
     initialize_process_cancellation,
     raise_if_cancelled,
+    wait_for_fixes,
 )
 
 
@@ -148,6 +149,8 @@ def _attach_worker_error(interruption: BaseException, error: BaseException, labe
 
 def _run_group(task: GroupTask, root: Path) -> tuple[ToolReport, ...]:
     raise_if_cancelled(current_cancellation())
+    if task.kind is not GroupKind.EXTERNAL:
+        wait_for_fixes()
     try:
         return task.analyze()
     except (OSError, TypeError, ValueError, RuntimeError) as exc:

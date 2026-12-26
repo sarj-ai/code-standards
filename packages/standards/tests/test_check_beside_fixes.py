@@ -1,5 +1,5 @@
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 import json
 import os
 from pathlib import Path
@@ -13,7 +13,8 @@ from sarj_standards.api import Standards
 import sarj_standards.cli.main as cli
 from sarj_standards.libs.adoption import lifecycle
 from sarj_standards.libs.diagnostics import AnalysisReport, Completion, ExecutionIssue, ToolReport
-from sarj_standards.libs.linting import repository_process
+from sarj_standards.libs.linting import autofix, repository_process
+from sarj_standards.libs.linting.policy import Policy
 from sarj_standards.libs.staged_git import index_after_staging, staged_environment
 
 
@@ -69,7 +70,9 @@ def _record_analysis(
             message = "source changed while it was read"
             raise RuntimeError(message)
         report = analyze(self, *arguments, **options)
-        return replace(report, tools=(*report.tools, oxlint)) if oxlint is not None and beside_fixes[-1] else report
+        if oxlint is None or not beside_fixes[-1]:
+            return report
+        return AnalysisReport.from_tools(report.root, (*report.tools, oxlint), coverage=report.coverage)
 
     monkeypatch.setattr(  # sarj-noqa: SARJ445 -- record the real analyses of one staged check.
         Standards, "analyze", recorded
@@ -82,7 +85,8 @@ def _record_analysis(
     [
         pytest.param([_Planned(_LINTER, "")], [True], id="oxlint-writes-nothing"),
         pytest.param([_Planned(_LINTER, _WRITE_SAME_BYTES)], [True, False], id="oxlint-writes-the-same-bytes"),
-        pytest.param([_Planned("Ruff format", "")], [False], id="no-oxlint"),
+        pytest.param([_Planned("Ruff format", "")], [True], id="ruff-writes-nothing"),
+        pytest.param([_Planned("Ruff format", _WRITE_SAME_BYTES)], [True, False], id="ruff-writes-the-same-bytes"),
     ],
 )
 def test_staged_check_reuses_only_an_analysis_that_no_fix_disturbed(
@@ -107,7 +111,7 @@ def test_staged_check_reuses_only_an_analysis_that_no_fix_disturbed(
     [
         pytest.param([_Planned(_LINTER, _WRITE_NEW_BYTES)], [True, False], id="oxlint-changes-a-file"),
         pytest.param(
-            [_Planned("Ruff format", _WRITE_NEW_BYTES), _Planned(_LINTER, "")], [False], id="ruff-changed-a-file-before"
+            [_Planned("Ruff format", _WRITE_NEW_BYTES), _Planned(_LINTER, "")], [True, False], id="ruff-changes-a-file"
         ),
     ],
 )
@@ -131,39 +135,88 @@ def test_a_changed_file_needs_review_whatever_the_parallel_analysis_did(
     assert output.out.count("LIB008") == 1
 
 
-def test_an_oxlint_failure_from_beside_the_fix_is_checked_again(
+def test_the_check_starts_after_the_native_fixes_when_terraform_is_staged(
+    repository: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (repository / "main.tf").write_text("locals {\n  value = 1\n}\n")
+    _write_oxlint_project(repository, suppressed="module.ts", staged=("module.ts",))
+    _plan_commands(monkeypatch)
+    recorded = _record_analysis(monkeypatch)
+    before_native_fixes: list[int] = []
+    apply = autofix.apply_native_fixes
+
+    def observed(
+        root: Path, paths: Sequence[str], *, policy: Policy | None = None, staged: bool = False, terraform: bool = False
+    ) -> autofix.NativeFixes:
+        before_native_fixes.append(len(recorded))
+        return apply(root, paths, policy=policy, staged=staged, terraform=terraform)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- observe the real fixers' order against the analysis.
+        autofix, "apply_native_fixes", observed
+    )
+
+    cli.main(["--root", str(repository), "check", "--staged", "--fix", "--trust-repository-code"])
+
+    assert before_native_fixes == [0]
+    assert recorded[0]
+
+
+def test_a_native_fix_discards_the_analysis_that_started_before_it(
     repository: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    issue = ExecutionIssue("oxlint", "tool-failure", "half-written ledger")
-    _plan_commands(monkeypatch, _Planned(_LINTER, ""))
-    recorded = _record_analysis(monkeypatch, oxlint=ToolReport("oxlint", Completion.FAILED, issues=(issue,)))
+    (repository / "module.py").write_text("from __future__ import annotations\n\n\nvalue = 1\n")
+    _write_oxlint_project(repository, suppressed="module.ts", staged=("module.ts",))
+    _plan_commands(monkeypatch)
+    recorded = _record_analysis(monkeypatch)
     capsys.readouterr()
 
-    assert cli.main(["--root", str(repository), "check", "--staged", "--fix"]) == 1
+    assert cli.main(["--root", str(repository), "check", "--staged", "--fix", "--trust-repository-code"]) == 1
 
     assert recorded == [True, False]
-    assert "half-written ledger" not in capsys.readouterr().out
+    output = capsys.readouterr()
+    assert _git(repository, "diff", "--name-only") == "module.py\n"
+    assert "Safe fixes applied." in output.err
+    assert output.out.count("LIB008") == 1
 
 
 @pytest.mark.parametrize(
-    ("suppressed", "analyses"),
+    ("label", "analyses"),
+    [pytest.param(_LINTER, [True, False], id="oxlint-fix-ran"), pytest.param("oxfmt", [True], id="no-oxlint-fix")],
+)
+def test_an_oxlint_failure_is_checked_again_only_after_an_oxlint_fix(
+    repository: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    label: str,
+    analyses: list[bool],
+) -> None:
+    issue = ExecutionIssue("oxlint", "tool-failure", "half-written ledger")
+    _plan_commands(monkeypatch, _Planned(label, ""))
+    recorded = _record_analysis(monkeypatch, oxlint=ToolReport("oxlint", Completion.FAILED, issues=(issue,)))
+    capsys.readouterr()
+
+    assert cli.main(["--root", str(repository), "check", "--staged", "--fix"]) != 0
+
+    assert recorded == analyses
+    assert ("half-written ledger" in capsys.readouterr().out) is (label != _LINTER)
+
+
+@pytest.mark.parametrize(
+    ("suppressed", "staged", "analyses"),
     [
-        pytest.param("module.ts", [False], id="staged-file"),
-        pytest.param("other.ts", [True], id="other-file"),
+        pytest.param("module.ts", ("module.ts", "clean.ts"), [False], id="oxlint-fixes-another-staged-file"),
+        pytest.param("module.ts", ("module.ts",), [True], id="oxlint-fixes-nothing"),
+        pytest.param("other.ts", ("module.ts",), [True], id="other-file"),
     ],
 )
 def test_a_staged_file_in_the_oxlint_ledger_is_not_checked_while_oxlint_writes_the_ledger(
-    repository: Path, monkeypatch: pytest.MonkeyPatch, suppressed: str, analyses: list[bool]
+    repository: Path, monkeypatch: pytest.MonkeyPatch, suppressed: str, staged: tuple[str, ...], analyses: list[bool]
 ) -> None:
-    (repository / "package.json").write_text('{"name": "fixture", "private": true}')
-    (repository / ".oxlintrc.json").write_text("{}")
-    (repository / "module.ts").write_text("export const value = 1;\n")
-    (repository / "oxlint-suppressions.json").write_text(json.dumps({suppressed: {"no-debugger": {"count": 1}}}))
-    subprocess.run(("git", "add", "--all"), cwd=repository, check=True, env={})
+    _write_oxlint_project(repository, suppressed=suppressed, staged=staged)
     _plan_commands(monkeypatch, _Planned(_LINTER, ""))
     recorded = _record_analysis(monkeypatch)
 
-    cli.main(["--root", str(repository), "check", "--staged", "--fix"])
+    cli.main(["--root", str(repository), "check", "--staged", "--fix", "--trust-repository-code"])
 
     assert recorded == analyses
 
@@ -176,6 +229,15 @@ def test_a_crash_of_an_undisturbed_analysis_is_not_hidden(repository: Path, monk
         cli.main(["--root", str(repository), "check", "--staged", "--fix"])
 
     assert recorded == [True, False]
+
+
+def _write_oxlint_project(root: Path, *, suppressed: str, staged: Iterable[str]) -> None:
+    (root / "package.json").write_text('{"name": "fixture", "private": true}')
+    (root / ".oxlintrc.json").write_text("{}")
+    for name in staged:
+        (root / name).write_text("export const value = 1;\n")
+    (root / "oxlint-suppressions.json").write_text(json.dumps({suppressed: {"no-debugger": {"count": 1}}}))
+    _git(root, "add", "--all")
 
 
 def _git(root: Path, *arguments: str) -> str:

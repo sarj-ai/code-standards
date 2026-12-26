@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from sarj_standards.libs.linting.external import UpstreamRules
     from sarj_standards.libs.linting.old_file_fixes import RefusedFile
     from sarj_standards.libs.linting.policy import Policy
+    from sarj_standards.libs.linting.process import OverlapCancellation
     from sarj_standards.libs.linting.pytest_coverage import CoverageInput
     from sarj_standards.libs.repository import rule_catalog_artifact
     from sarj_standards.libs.rules import RuleSelector
@@ -1194,7 +1195,12 @@ def cmd_check(args: _Args) -> int:
     )
 
     with repository_process.started(root):
-        return _run_check(args, root, scope)
+        from sarj_standards.libs.linting import (  # ruff: ignore[import-outside-top-level] -- this slow import runs beside the started repository checks.
+            format_only,
+        )
+
+        with format_only.kept_proof():
+            return _run_check(args, root, scope)
 
 
 def _run_check(args: _Args, root: Path, scope: _CheckScope) -> int:
@@ -1267,7 +1273,7 @@ def _apply_check_fixes(args: _Args, root: Path, scope: _CheckScope) -> int | Non
             scoped=args.staged or scope.pull_request_scoped,
             past_missing_tools=args.output_format == "text",
         )
-        result = _fix_beside_check(fix, args, root, scope) if _can_check_beside_oxlint(args, root) else fix()
+        result = _fix_beside_check(fix, args, root, scope) if _can_check_beside_fixes(args, root) else fix()
         scope.unproven_guards = result.unproven_guards and args.output_format == "text" and not args.selected_rules
         if result.status > 1 and not result.only_missing_tools and not scope.unproven_guards:
             return _emit_fix_failure(args, root, result.status)
@@ -1322,12 +1328,12 @@ def _check_after_fixes(args: _Args, root: Path, scope: _CheckScope, changed: Seq
     return _emit_fix_review_required(args, root)
 
 
-def _can_check_beside_oxlint(args: _Args, root: Path) -> bool:
+def _can_check_beside_fixes(args: _Args, root: Path) -> bool:
     if not args.staged or args.jobs == 1 or args.output_format != "text" or args.selected_rules:
         return False
-    from sarj_standards.libs.adoption import manifest  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside Oxlint fixes.
-    from sarj_standards.libs.diagnostics import initial_import  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside Oxlint fixes.
-    from sarj_standards.libs.linting.result_cache import (  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside Oxlint fixes.
+    from sarj_standards.libs.adoption import manifest  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside safe fixes.
+    from sarj_standards.libs.diagnostics import initial_import  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside safe fixes.
+    from sarj_standards.libs.linting.result_cache import (  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside safe fixes.
         ResultCache,
     )
 
@@ -1343,18 +1349,17 @@ def _can_check_beside_oxlint(args: _Args, root: Path) -> bool:
 def _fix_beside_check(
     fix: Callable[..., autofix.FixResult], args: _Args, root: Path, scope: _CheckScope
 ) -> autofix.FixResult:
-    from concurrent.futures import (  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside Oxlint fixes.
+    from concurrent.futures import (  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside safe fixes.
         ThreadPoolExecutor,
     )
-    from contextvars import copy_context  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside Oxlint fixes.
-    from threading import Event  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside Oxlint fixes.
+    from contextvars import copy_context  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside safe fixes.
 
-    from sarj_standards.libs.linting.process import (  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside Oxlint fixes.
+    from sarj_standards.libs.linting.process import (  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside safe fixes.
+        OverlapCancellation,
         initialize_process_cancellation,
     )
 
-    superseded = Event()
-    started: list[Future[AnalysisReport]] = []
+    superseded = OverlapCancellation()
 
     def analyze() -> AnalysisReport:
         initialize_process_cancellation(superseded)
@@ -1371,21 +1376,35 @@ def _fix_beside_check(
 
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="staged-check") as worker:
         try:
-            result = fix(before_oxlint=lambda: started.append(worker.submit(copy_context().run, analyze)))
-            if started and not result.rewrote and (result.status <= 1 or result.only_missing_tools):
-                scope.report = _undisturbed_report(started[0])
+            check = _CheckBesideFixes(lambda: worker.submit(copy_context().run, analyze), superseded)
+            result = fix(check=check)
+            if check.analysis and not result.rewrote and (result.status <= 1 or result.only_missing_tools):
+                scope.report = _undisturbed_report(check.analysis, ran_oxlint=result.ran_oxlint)
         finally:
             superseded.set()
     return result
 
 
-def _undisturbed_report(analysis: Future[AnalysisReport]) -> AnalysisReport | None:
-    from sarj_standards.libs.diagnostics import Completion  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside Oxlint fixes.
+@dataclass(slots=True)
+class _CheckBesideFixes:
+    submit: Callable[[], Future[AnalysisReport]]
+    superseded: OverlapCancellation
+    analysis: Future[AnalysisReport] | None = None
+
+    def start(self) -> None:
+        self.analysis = self.submit()
+
+    def release(self) -> None:
+        self.superseded.fixes_applied.set()
+
+
+def _undisturbed_report(analysis: Future[AnalysisReport], *, ran_oxlint: bool) -> AnalysisReport | None:
+    from sarj_standards.libs.diagnostics import Completion  # ruff: ignore[import-outside-top-level] -- only staged checks can run beside safe fixes.
 
     if analysis.exception() is not None:
         return None
     report = analysis.result()
-    unfinished_oxlint = any(
+    unfinished_oxlint = ran_oxlint and any(
         tool.name == "oxlint" and tool.completion is not Completion.COMPLETE for tool in report.tools
     )
     return None if unfinished_oxlint else report
@@ -2908,17 +2927,17 @@ def _apply_safe_fixes(
     trusted: bool = False,
     scoped: bool = False,
     past_missing_tools: bool = False,
-    before_oxlint: Callable[[], None] | None = None,
+    check: autofix.CheckBesideFixes | None = None,
 ) -> autofix.FixResult:
     from sarj_standards.libs.linting import autofix  # ruff: ignore[import-outside-top-level] -- native fixers are not needed for read-only checks.
 
     requested = files if files or scoped else [str(root)]
     try:
-        format_only_paths: frozenset[str] = frozenset()
+        prove_layout = None
         if args.staged and args.trust_repository_code:
             from sarj_standards.libs.linting import format_only  # ruff: ignore[import-outside-top-level] -- the staged formatter proof needs the provisioned native runtime only for a trusted fix.
 
-            format_only_paths = format_only.equivalent_paths(root, files, staged=True)
+            prove_layout = partial(format_only.equivalent_paths, root, files, staged=True)
         result = autofix.run(
             root,
             requested,
@@ -2926,11 +2945,11 @@ def _apply_safe_fixes(
             typescript=args.typescript,
             machine_output=args.output_format != "text",
             default_scope=not files and not scoped,
-            format_only_paths=format_only_paths,
+            prove_layout=prove_layout,
             staged=args.staged,
             rules=frozenset(map(str, args.selected_rules)),
             past_missing_tools=past_missing_tools,
-            before_oxlint=before_oxlint,
+            check=check or autofix.NoCheckBesideFixes(),
         )
     except (OSError, SyntaxError, UnicodeError, ValueError) as exc:
         print(f"error: cannot apply safe fixes: {exc}", file=sys.stderr)

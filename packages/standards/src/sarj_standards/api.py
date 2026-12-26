@@ -4,6 +4,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import suppress
+from contextvars import copy_context
 from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import partial
@@ -945,7 +946,7 @@ def _analysis_changed_scope(
     overlap = proved and staged and not initial_import.locks_index()
     reported = paths.intersection(Path(source).relative_to(root).as_posix() for source in sources if overlap)
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="format-proof") as worker:
-        early = worker.submit(_format_only_paths, root, reported, staged=staged)
+        early = worker.submit(copy_context().run, _format_only_paths, root, reported, staged=staged)
         scope = diagnostic_baseline.changed_line_scope(root, staged=staged, paths=paths)
         if proved and isinstance(scope, diagnostic_baseline.KnownChangedLines):
             equivalent = (
@@ -1261,9 +1262,11 @@ def _grouped_analysis(
     repository: Callable[[], tuple[ToolReport, ...]] | None,
 ) -> AnalysisReport:
     from .libs.linting import repository_process  # ruff: ignore[import-outside-top-level] -- only grouped analysis hands early results to its workers.
+    from .libs.linting.process import wait_for_fixes  # ruff: ignore[import-outside-top-level] -- only grouped analysis can overlap safe fixes.
 
     def external_then_sql() -> tuple[ToolReport, ...]:
         reports = external()
+        wait_for_fixes()
         sql_pass.run()
         return reports
 

@@ -8,7 +8,10 @@ import math
 from pathlib import Path
 from threading import Event
 from types import MappingProxyType
-from typing import Protocol, runtime_checkable
+from typing import Final, Protocol, runtime_checkable
+
+
+_FIXES_POLL_SECONDS: Final = 0.1
 
 
 @dataclass(frozen=True, slots=True)
@@ -27,6 +30,12 @@ class ProcessCancelledError(BaseException):
     pass
 
 
+class OverlapCancellation(Event):
+    def __init__(self) -> None:
+        super().__init__()
+        self.fixes_applied = Event()
+
+
 _PROCESS_CANCELLATION: ContextVar[Event | None] = ContextVar("analysis_process_cancellation", default=None)
 
 
@@ -43,6 +52,13 @@ def raise_if_cancelled(cancellation: Event | None) -> None:
     if (cancellation is not None and cancellation.is_set()) or (active is not None and active.is_set()):
         message = "analysis process cancelled"
         raise ProcessCancelledError(message)
+
+
+def wait_for_fixes() -> None:
+    active = current_cancellation()
+    if isinstance(active, OverlapCancellation):
+        while not active.fixes_applied.wait(_FIXES_POLL_SECONDS):
+            raise_if_cancelled(active)
 
 
 class ToolResolution(StrEnum):

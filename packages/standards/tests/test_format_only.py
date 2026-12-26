@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -15,6 +16,13 @@ from sarj_standards.libs.json_boundary import parse_unique_json
 from sarj_standards.libs.linting import autofix, format_only, suppression_descriptions
 from sarj_standards.libs.linting.analysis import report_from_tools
 from sarj_standards.libs.staged_git import isolated_environment
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+
+_LAYOUT = 'export const fallback = (value: string) =>\n  value || "default";\n'
 
 
 @dataclass(slots=True)
@@ -84,6 +92,77 @@ def test_proof_requires_the_exact_index_and_worktree_postimage(project: Path) ->
     assert format_only.equivalent_paths(project, ("source.ts",), staged=True) == frozenset()
 
 
+@pytest.fixture
+def comparisons(monkeypatch: pytest.MonkeyPatch) -> _CallbackState:
+    state = _CallbackState()
+    compare = format_only._compare  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- count the real formatter comparisons.
+
+    def counted(root: Path, inputs: format_only._FormatterInputs, raw: bytes) -> frozenset[str]:  # pyright: ignore[reportPrivateUsage] -- the counted function takes the private batch.
+        state.calls += 1
+        return compare(root, inputs, raw)
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- count the real comparisons of one kept proof.
+        format_only, "_compare", counted
+    )
+    return state
+
+
+def test_a_kept_proof_is_compared_once(project: Path, comparisons: _CallbackState) -> None:
+    (project / "source.ts").write_text(_LAYOUT)
+    _git(project, "add", "source.ts")
+
+    with format_only.kept_proof():
+        proofs = [format_only.equivalent_paths(project, ("source.ts",), staged=True) for _ in range(2)]
+
+    assert proofs == [frozenset({"source.ts"})] * 2
+    assert comparisons.calls == 1
+
+
+def _edit(project: Path) -> None:
+    (project / "source.ts").write_text(_LAYOUT.replace("||", "??"))
+
+
+def _stage_edit(project: Path) -> None:
+    _edit(project)
+    _git(project, "add", "source.ts")
+
+
+def _narrow_formatter(project: Path) -> None:
+    (project / ".oxfmtrc.json").write_text('{"printWidth": 20}\n')
+
+
+def _empty_head(project: Path) -> None:
+    tree = _git(project, "commit-tree", "4b825dc642cb6eb9a060e54bf8d69288fbee4904", "-m", "empty")
+    _git(project, "update-ref", "HEAD", tree)
+
+
+@pytest.mark.parametrize(
+    ("change", "compared", "proved"),
+    [
+        pytest.param(_stage_edit, 2, frozenset[str](), id="index"),
+        pytest.param(_edit, 1, frozenset[str](), id="worktree"),
+        pytest.param(_narrow_formatter, 2, frozenset({"source.ts"}), id="formatter"),
+        pytest.param(_empty_head, 1, frozenset[str](), id="head"),
+    ],
+)
+def test_a_kept_proof_ends_when_its_inputs_change(
+    project: Path,
+    comparisons: _CallbackState,
+    change: Callable[[Path], None],
+    compared: int,
+    proved: frozenset[str],
+) -> None:
+    (project / "source.ts").write_text(_LAYOUT)
+    _git(project, "add", "source.ts")
+
+    with format_only.kept_proof():
+        assert format_only.equivalent_paths(project, ("source.ts",), staged=True) == frozenset({"source.ts"})
+        change(project)
+        assert format_only.equivalent_paths(project, ("source.ts",), staged=True) == proved
+
+    assert comparisons.calls == compared
+
+
 def test_added_sources_have_no_existing_identity(project: Path) -> None:
     (project / "added.ts").write_text("debugger;\n")
     _git(project, "add", "added.ts")
@@ -119,7 +198,7 @@ def test_staged_layout_does_not_trigger_unrelated_lint_autofixes(project: Path) 
     binary.symlink_to("../oxfmt/bin/oxfmt")
     proof = format_only.equivalent_paths(project, (str(source),), staged=True)
 
-    result = autofix.run(project, (str(source),), trusted=True, format_only_paths=proof)
+    result = autofix.run(project, (str(source),), trusted=True, prove_layout=lambda: proof)
 
     assert result.status == 0
     executed = subprocess.run(
@@ -172,13 +251,33 @@ def test_baseline_guard_keeps_budgets_without_hiding_new_diagnostics(
     assert filtered.diagnostics == ((existing, new) if changed_code else (new,))
 
 
+def test_the_changed_line_scope_reuses_a_kept_proof(project: Path, comparisons: _CallbackState) -> None:
+    source = project / "source.ts"
+    source.write_text(_LAYOUT)
+    _git(project, "add", "source.ts")
+    finding = Diagnostic(
+        "rule", "accepted", Severity.ERROR, "oxlint", Location("source.ts", Position(0, 0, 0)), fingerprint="a" * 64
+    )
+    report = report_from_tools(project, (ToolReport("oxlint", Completion.COMPLETE, diagnostics=(finding,)),))
+
+    with format_only.kept_proof():
+        format_only.equivalent_paths(project, ("source.ts",), staged=True)
+        scope = api._analysis_changed_scope(  # pyright: ignore[reportPrivateUsage]  # ruff: ignore[private-member-access] -- the proof crosses this function's worker thread.
+            project, report, baseline.Budget({"a" * 64: 1}, None), staged=True, trusted=True, sources=[str(source)]
+        )
+
+    assert isinstance(scope, baseline.KnownChangedLines)
+    assert scope.paths == frozenset()
+    assert comparisons.calls == 1
+
+
 def test_unprovable_type_change_keeps_the_layout_proof_of_other_sources(project: Path) -> None:
     (project / "typed.ts").symlink_to("source.ts")
     _git(project, "add", "typed.ts")
     _git(project, "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", "linked source")
     (project / "typed.ts").unlink()
     (project / "typed.ts").write_bytes(b"\xff\n")
-    (project / "source.ts").write_text('export const fallback = (value: string) =>\n  value || "default";\n')
+    (project / "source.ts").write_text(_LAYOUT)
     _git(project, "add", "--all")
     names = ("source.ts", "typed.ts")
     findings = tuple(
