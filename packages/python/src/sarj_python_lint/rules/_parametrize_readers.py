@@ -1,6 +1,5 @@
 import ast
 from collections.abc import Sequence
-import re
 from typing import TYPE_CHECKING, Final, final
 
 from sarj_python_lint._repository_words import files_with_any_word
@@ -24,22 +23,21 @@ _NAMED_READERS: Final = frozenset({"get_closest_marker", "iter_markers", "iter_m
 _WHOLE_READERS: Final = frozenset({"get_unpacked_marks", "own_markers"})
 _READERS: Final = _NAMED_READERS | _WHOLE_READERS | {_OWN_MARKS}
 _BY_NAME: Final = frozenset({"attrgetter", "getattr", "getattr_static", "methodcaller"})
-_WORDS: Final = (*sorted(_READERS), _ID_HOOK)
-_MAY_READ: Final = re.compile(
-    rf"\.\s*{_OWN_MARKS}\b|['\"]{_OWN_MARKS}|{'|'.join((*sorted(_READERS - {_OWN_MARKS}), _ID_HOOK))}"
-)
+_WORDS: Final = (*sorted(_READERS - {_OWN_MARKS}), _ID_HOOK)
 
 
 @final
 class ParametrizeReaderFacts:
     def __init__(self) -> None:
-        self._roots: dict[Path | None, bool] = {}
+        self._roots: dict[Path, bool] = {}
 
     def repository_reads_marks(self, context: PythonFileContext) -> bool:
+        config = context.session.pytest_config.nearest(context.path)
+        if any(tree is None or reads_parametrize_marks(tree) for tree in conftest_trees(context.path, config)):
+            return True
         root = next((parent for parent in context.path.absolute().parents if (parent / ".git").exists()), None)
         if root is None:
-            config = context.session.pytest_config.nearest(context.path)
-            return any(tree is None or reads_parametrize_marks(tree) for tree in conftest_trees(context.path, config))
+            return False
         if root not in self._roots:
             self._roots[root] = _any_file_reads_marks(context)
         return self._roots[root]
@@ -61,8 +59,7 @@ def _file_reads_marks(path: Path) -> bool:
     if path.suffix != ".py":
         return False
     try:
-        source = read_python_source(path)
-        return _MAY_READ.search(source) is not None and reads_parametrize_marks(ast.parse(source))
+        return reads_parametrize_marks(ast.parse(read_python_source(path)))
     except OSError, SyntaxError, ValueError, RecursionError:
         return True
 

@@ -24,8 +24,6 @@ _TELLS_STACKS_APART: Final[Mapping[str, str]] = {
     "with_node": "def check(item):\n    return list(item.iter_markers_with_node('parametrize'))\n",
     "stored_method": "def check(item):\n    read = item.iter_markers\n    return read('parametrize')\n",
     "own": "def check(item):\n    return len(item.own_markers)\n",
-    "function": "def check(request):\n    return request.function.pytestmark\n",
-    "by_name": "def check(function):\n    return getattr(function, 'pytestmark', [])\n",
     "unpacked": "from _pytest.mark.structures import get_unpacked_marks as marks\n",
     "pattern": "def check(item):\n    match item:\n        case object(own_markers=[_, _]):\n            return True\n",
     "id_hook": "def pytest_make_parametrize_id(config, val, argname):\n    return 'x'\n",
@@ -44,6 +42,12 @@ _CANNOT_SEE_THE_STACK: Final[Mapping[str, str]] = {
     "repository_root": "from pathlib import Path\nTEXT = (Path(__file__).resolve().parents[3] / 'a.toml').read_text()\n",
     "sibling_file": "from pathlib import Path\nTEXT = Path(__file__).with_name('case.json').read_text()\n",
     "directory": "import os\nHERE = os.path.dirname(__file__)\n",
+}
+
+
+_READS_OWN_MARKS: Final[Mapping[str, str]] = {
+    "function": "def check(request):\n    return request.function.pytestmark\n",
+    "by_name": "def check(function):\n    return getattr(function, 'pytestmark', [])\n",
 }
 
 
@@ -68,6 +72,18 @@ def test_a_file_that_tells_stacks_apart_withholds_the_fix(tmp_path: Path, other:
 def test_a_file_that_reads_other_marks_keeps_the_fix(tmp_path: Path, other: str) -> None:
     path = _checkout(tmp_path, other)
     assert fix_source(path, _SOURCE, rule_ids=[_RULE]) == f"import pytest\n{_ONE}{_TEST}"
+
+
+@pytest.mark.parametrize("other", _READS_OWN_MARKS.values(), ids=_READS_OWN_MARKS.keys())
+def test_a_conftest_that_reads_pytestmark_withholds_the_fix(tmp_path: Path, other: str) -> None:
+    path = _checkout(tmp_path, other, "tests/conftest.py")
+    assert fix_source(path, _SOURCE, rule_ids=[_RULE]) == _SOURCE
+
+
+def test_an_unstaged_edit_elsewhere_keeps_the_fix(tmp_path: Path) -> None:
+    path = _checkout(tmp_path, _READS_OTHER_MARKS["declares_marks"], "tests/test_other.py")
+    (tmp_path / "tests" / "test_other.py").write_text(_READS_OTHER_MARKS["declares_marks"] + "VALUE = 1\n")
+    assert fix_source(path, _SOURCE, rule_ids=[_RULE]) != _SOURCE
 
 
 def test_a_conftest_is_read_without_a_repository(tmp_path: Path) -> None:
