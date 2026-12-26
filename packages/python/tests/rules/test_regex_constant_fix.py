@@ -158,6 +158,11 @@ def test_shares_one_constant_named_after_a_common_pattern() -> None:
     )
 
 
+def test_two_patterns_on_short_names_both_move() -> None:
+    fixed = _fix(_loop('re.match("a", x) or re.match("b", y)'))
+    assert "[_SCAN_PATTERN.match(x) or _SCAN_Y_PATTERN.match(y) for" in fixed
+
+
 def test_does_not_reuse_a_name_that_a_class_would_mangle() -> None:
     source = (
         f'{_HEADER}__LETTER = re.compile("a")\n\n\nclass Reader:\n    def read(self, rows):\n'

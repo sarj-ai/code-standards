@@ -249,11 +249,14 @@ class RegexConstantFixer:
         known = _PATTERN_NAMES.get(pattern.value, "") if isinstance(pattern.value, str) else ""
         owner = _constant_words(function.name)
         subject = _constant_words(_subject_name(call, method) or "")
-        if len(subject) < _MINIMUM_SUBJECT_LENGTH:
-            subject = ""
         qualified = "_".join(word for word in (owner, subject) if word)
-        is_generic = not subject or subject.lower() in _GENERIC_SUBJECTS
-        for stem in (known, *(() if is_generic else (subject,)), qualified, owner):
+        if len(subject) < _MINIMUM_SUBJECT_LENGTH:
+            stems = (owner, qualified)
+        elif subject.lower() in _GENERIC_SUBJECTS:
+            stems = (qualified, owner)
+        else:
+            stems = (subject, qualified, owner)
+        for stem in (known, *stems):
             name = f"_{stem}_PATTERN"
             if stem and name.isidentifier() and name.isascii() and name not in self._normalized_source:
                 return name
