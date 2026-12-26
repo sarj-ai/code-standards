@@ -884,9 +884,9 @@ def _prepared_coverage(adopted: Manifest | None, receipts: Sequence[Path]) -> tu
 def _with_stale_baseline(
     report: AnalysisReport, budget: diagnostic_baseline.Budget, adopted: Manifest | None
 ) -> AnalysisReport:
-    if adopted is None or (expected := diagnostic_baseline.newer_catalog_digest(budget)) is None:
+    if adopted is None or not diagnostic_baseline.has_stale_catalog_digest(budget, report.root):
         return report
-    problem = diagnostic_baseline.STALE_DIGEST.format(expected=expected, name=adopted.diagnostic_baseline)
+    problem = diagnostic_baseline.STALE_DIGEST.format(name=adopted.diagnostic_baseline)
     return report_from_tools(
         report.root,
         (*report.tools, *_failed_analysis(report.root, "stale-baseline-digest", problem).tools),

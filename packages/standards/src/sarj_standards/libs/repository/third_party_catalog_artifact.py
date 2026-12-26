@@ -20,6 +20,7 @@ from sarj_standards.libs.linting import duplicate_code, security_tools, stylelin
 from sarj_standards.libs.linting.devops_tools import TOOLS
 from sarj_standards.libs.linting.sqlfluff_protocol import SQLFLUFF_VERSION
 from sarj_standards.libs.repository.rule_maintenance import SyncResult
+from sarj_standards.libs.typed_containers import is_object_list
 
 
 __run_by__ = "Makefile"
@@ -324,8 +325,23 @@ def _required_tool(name: str) -> str:
 
 
 def render(root: Path, *, typescript_build: TypeScriptBuild = "required") -> str:
-    payload = build(root, typescript_build=typescript_build).model_dump(mode="json", by_alias=True)
-    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True) + "\n"
+    return render_catalog(build(root, typescript_build=typescript_build).model_dump(mode="json", by_alias=True))
+
+
+def render_catalog(catalog: Mapping[str, object]) -> str:
+    fields = ",\n".join(f"{_compact(name)}:{_one_entry_per_line(catalog[name])}" for name in sorted(catalog))
+    return f"{{{fields}}}\n"
+
+
+def _one_entry_per_line(value: object) -> str:
+    if not is_object_list(value):
+        return _compact(value)
+    entries = ",\n".join(map(_compact, value))
+    return f"[\n{entries}\n]"
+
+
+def _compact(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), sort_keys=True)
 
 
 def sync(root: Path, *, check: bool, typescript_build: TypeScriptBuild = "required") -> SyncResult:
