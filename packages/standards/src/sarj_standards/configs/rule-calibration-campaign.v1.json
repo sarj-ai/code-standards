@@ -397,8 +397,8 @@
       "family": "iac",
       "ruleId": "no-validation-of-new-log-metric",
       "state": "pending",
-      "evidence": "Google refuses to create or update an alert whose PromQL condition reads a metric without a descriptor, unless disable_metric_validation is true. In 200 days the audit logs of the consumer projects hold six such refusals of Terraform on log-based metrics. On three consumer heads (all Terraform files) the rule reports 11 conditions, all read and all true: 7 read the metric directly and 4 through a local of the file. It is silent on the 51 that set the option.",
-      "outcome": "Introduce at WARNING with a safe fix that adds the option; it changes what Google checks when the alert is written, not when the alert fires. Threshold and absence conditions fail in the same way and have no option, so they stay out. Evaluate error promotion after consumers are clean."
+      "evidence": "Google refuses to create or update an alert whose PromQL condition reads a metric without a descriptor, unless disable_metric_validation is true. In 200 days the audit logs of the consumer projects hold six such refusals of Terraform on log-based metrics. On three consumer heads (all Terraform files) the rule reports 11 conditions, all read and all true: 7 read the metric directly and 4 through a local of the file. It is silent on the 51 that set the option. After those 11 were fixed, a second scan of 787 Terraform files found eight policies that use each.value.query. Following literal entries found two more affected policies, both confirmed. Five needed no warning. One still escapes detection because the query and metric share a name through a local without a resource reference.",
+      "outcome": "Keep WARNING. The existing fix adds the option for direct queries. Leave each.value findings for manual review because a loop can include unrelated metrics that should still be validated. Threshold and absence conditions fail in the same way and have no option, so they stay out. Evaluate error promotion after consumers are clean."
     },
     {
       "task": "rule-audit/iac/optional-resource-reference",
@@ -409,6 +409,14 @@
       "outcome": "Promoted to ERROR without autofix, limited to modules and object inputs: the count usually sits in another file, which the per-file fixer does not read."
     },
     {
+      "task": "rule-audit/iac/prefer-ephemeral-google-token",
+      "family": "iac",
+      "ruleId": "prefer-ephemeral-google-token",
+      "state": "complete",
+      "evidence": "The native detector found 4 token data sources across 796 Terraform files in three consumers and 49 across 2006 public Terraform files. All 4 consumer declarations and a random sample of 30 of the 53 findings were reviewed. Every sampled declaration reads a token when instantiated. No other rule checks these two data sources for token persistence.",
+      "outcome": "Start at WARNING. Check the provider version and all downstream expressions before moving to an ephemeral block. An automatic replacement could make an ordinary resource argument invalid."
+    },
+    {
       "task": "rule-audit/iac/prefer-terraform-data",
       "family": "iac",
       "ruleId": "prefer-terraform-data",
@@ -417,12 +425,28 @@
       "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 4/4."
     },
     {
+      "task": "rule-audit/iac/prefer-write-only-kubernetes-secret",
+      "family": "iac",
+      "ruleId": "prefer-write-only-kubernetes-secret",
+      "state": "pending",
+      "evidence": "Run on every Terraform file of three consumer heads (753 files): SARJ284 reports 9 Secrets (5, 4 and 0). All were read and each holds a credential: generated passwords, API keys, a database password and Redis AUTH strings inside rendered configuration. Three Secrets that already use data_wo are accepted. Six public repositories (2662 files): 14 findings, all in data arguments that hold passwords, TLS keys, registry logins or a caller's secret map. 12 of the 14 are the Kubernetes provider's own examples, some of them near copies. Applying a migration with provider 3.5.0 to a stand-in API server showed that the live Secret gets the new value, the new value is not in state, and the old data stays in state; the remediation says so. Labeled near misses: null, an empty object, the write-only arguments, a commented argument, an annotation named data, config maps, data sources, source that does not parse (accepted); ignore_changes and any other expression (reported).",
+      "outcome": "Introduce at WARNING without autofix: the switch needs a new value and a restart of the pods that read it. Evaluate error promotion after consumers have migrated."
+    },
+    {
       "task": "rule-audit/iac/prefer-write-only-secret",
       "family": "iac",
       "ruleId": "prefer-write-only-secret",
       "state": "pending",
       "evidence": "Phase 1 recorded 12 Terraform positives (families) where secret material enters state and 1 write-only negative. At the recorded consumer revisions SARJ246 reports 8 positives at their line (secret_data from sensitive variables or managed generators, generators themselves, provider-computed keys with a keyless message) and is silent on the write-only negative; database user passwords, Kubernetes Secret data and data-source reads are out of scope. Consumer heads: 41, 25, 7, 1 and 0 findings across the five consumers.",
       "outcome": "Promote the released warning to error without autofix. Independent blind labels scored 31/32."
+    },
+    {
+      "task": "rule-audit/iac/prefer-write-only-sql-password",
+      "family": "iac",
+      "ruleId": "prefer-write-only-sql-password",
+      "state": "complete",
+      "evidence": "Review of 795 Terraform files from three consumer repositories and 1556 files from open source projects identified 17 and 13 Cloud SQL user password arguments respectively. All 30 were inspected and include variables, managed generators and data sources. SARJ246 covers managed generators and some Secret Manager writes but leaves the SQL user argument unchecked.",
+      "outcome": "Introduce at WARNING. Changing to password_wo can reset a credential and requires coordinating password_wo_version with clients, so there is no automatic fix. Revisit error promotion once consumers have migrated."
     },
     {
       "task": "rule-audit/iac/redundant-depends-on",
@@ -4048,9 +4072,9 @@
       "task": "rule-audit/sql/no-empty-string-default-sql",
       "family": "sql",
       "ruleId": "no-empty-string-default-sql",
-      "state": "pending",
-      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 6 live hits, 0 false positives on TEXT/VARCHAR/CHAR DEFAULT '' columns.",
-      "outcome": "Stage SARJ147 at WARNING without autofix."
+      "state": "complete",
+      "evidence": "Evaluated across 607 SQL files (528 authored PostgreSQL migrations): 6 live hits, 0 false positives on TEXT/VARCHAR/CHAR DEFAULT '' columns. Rescanned five repositories, 822 SQL files, after the rule learned to read later migrations and ALTER COLUMN SET DEFAULT: 4 live hits, 0 false positives, and none once a later migration drops the 4 defaults.",
+      "outcome": "Promoted SARJ147 to ERROR without autofix: the SQL does not show whether every INSERT names the column."
     },
     {
       "task": "rule-audit/sql/no-file-metadata-outside-files-table",
@@ -5020,9 +5044,9 @@
       "task": "rule-audit/typescript/no-hardcoded-model-render-condition",
       "family": "typescript",
       "ruleId": "no-hardcoded-model-render-condition",
-      "state": "pending",
-      "evidence": "A consumer corpus of 1,976 frontend files produced 2 hits, both true positives, and 0 false positives. Comparisons against a provider name are off by default because a union of provider forms legitimately switches on it. Fixtures cover disabled, hidden and readOnly attributes, && and ternary children, includes() on a literal list and configurable name patterns.",
-      "outcome": "Ship at WARNING with no autofix. The remediation is to read the capability from backend model metadata, so it is manual."
+      "state": "complete",
+      "evidence": "Initial calibration found two true positives in 1,976 frontend files. Replaying a historical form now detects both the primary and fallback model checks, up from one. Four isolated runs on 3,519 current files across five consumers and this repository found no violations. All 56 focused tests pass, including model selection, blank values, capability lookups and provider switches.",
+      "outcome": "Promote no-hardcoded-model-render-condition to error. Include model.model in JSX gates and ignore lists containing only blank strings. The capability to read depends on the control, so there is no automatic fix."
     },
     {
       "task": "rule-audit/typescript/no-imperative-enum-subset-rejection",
@@ -6587,6 +6611,14 @@
       "ruleId": "prefer-zod-instant-schema",
       "state": "complete",
       "outcome": "Promoted to ERROR after calibrated corpus audit (101 hits in platform, 8 in banking, 0 FP)."
+    },
+    {
+      "task": "rule-audit/typescript/prefer-zod-nullish",
+      "family": "typescript",
+      "ruleId": "prefer-zod-nullish",
+      "state": "complete",
+      "evidence": "The rule found 23 direct factory chains in six files across 5,044 JavaScript and TypeScript files from three pinned consumer snapshots. All 23 edits preserved the optional wrapper around the nullable schema. A second fix pass changed nothing. The other 27 pairs in hand-written sources use a named receiver or a prior brand and stay outside the rule.",
+      "outcome": "Warn with a safe fix for direct factories only. The upstream prefer-nullish fixer also rewrites exported optional-then-nullable chains. That changes the outer wrapper seen by callers in other files. Tests cover that order, comments, generated files, shadowed bindings, parse results and JSON schema."
     },
     {
       "task": "rule-audit/typescript/prefer-zod-parse-output-type",

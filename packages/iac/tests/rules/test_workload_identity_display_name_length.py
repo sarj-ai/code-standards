@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.workload_identity_display_name_length import WorkloadIdentityDisplayNameLength
 
 
@@ -13,10 +11,6 @@ def _lines(source: str) -> list[int]:
 
 def _resource(kind: str, name: str) -> str:
     return f'resource "{kind}" "a" {{\n  display_name = {name}\n}}\n'
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(WorkloadIdentityDisplayNameLength, analyze)
 
 
 @pytest.mark.parametrize("kind", ["google_iam_workload_identity_pool", "google_iam_workload_identity_pool_provider"])

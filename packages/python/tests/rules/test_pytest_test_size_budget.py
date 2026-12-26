@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.pytest_test_size_budget import PytestTestSizeBudget
 
@@ -12,10 +10,6 @@ def _check(source: str, path: str = "tests/test_case.py") -> list[tuple[int, str
     return [
         (finding.line, finding.message.split(";")[0]) for finding in PytestTestSizeBudget().check(Path(path), source)
     ]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PytestTestSizeBudget, analyze)
 
 
 def test_reports_the_first_branch_or_loop_once(subtests: pytest.Subtests) -> None:

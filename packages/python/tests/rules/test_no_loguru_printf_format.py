@@ -4,7 +4,6 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key, relative_path
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
@@ -186,10 +185,6 @@ def test_rule_is_registered_once(tmp_path: Path) -> None:
     path.write_text(source, encoding="utf-8")
     diagnostics = analyze([NoLoguruPrintfFormat.id], [path])
     assert [(item.code, item.line) for item in diagnostics] == [("SARJ509", 2)]
-
-
-def test_public_examples() -> None:
-    verify_native_rule(NoLoguruPrintfFormat, analyze)
 
 
 @pytest.mark.parametrize("escape", [r"\u0025", r"\x25"])

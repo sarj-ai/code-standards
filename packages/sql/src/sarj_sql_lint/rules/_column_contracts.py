@@ -71,7 +71,7 @@ def child(node: exp.Expr, key: str) -> exp.Expr | None:
     return next((item for item in node.iter_expressions() if item.arg_key == key), None)
 
 
-def column_offset(column: exp.ColumnDef) -> int:
+def column_offset(column: exp.ColumnDef | exp.AlterColumn) -> int:
     identifier = child(column, "this")
     if identifier is not None and isinstance(offset := identifier.meta.get("start"), int):
         return offset

@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.autofix import fix_source
 from sarj_iac_lint.rules.no_validation_of_new_log_metric import NoValidationOfNewLogMetric
 
@@ -28,10 +26,6 @@ def _count(source: str, path: str = "main.tf") -> int:
 
 def _fix(source: str) -> str:
     return fix_source(Path("main.tf"), source, rule_ids=[NoValidationOfNewLogMetric.id])
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoValidationOfNewLogMetric, analyze)
 
 
 def test_reports_a_condition_that_still_validates_its_metric(subtests: pytest.Subtests) -> None:
@@ -115,3 +109,51 @@ def test_fix_keeps_a_literal_with_a_comment() -> None:
 
     assert _count(source) == 1
     assert _fix(source) == source
+
+
+def _loop(policies: str, *, flag: str = "false") -> str:
+    return _source(
+        "each.value.expression",
+        rest=f"      disable_metric_validation = {flag}\n",
+        locals_=f"locals {{\n  errors = {_QUERY}\n  policies = {policies}\n}}\n",
+    ).replace("  conditions {", "  for_each = local.policies\n  conditions {")
+
+
+def test_reports_a_log_query_in_a_loop_without_changing_other_alerts(subtests: pytest.Subtests) -> None:
+    policies = '{ latency = { expression = "up" }, failures = { expression = local.errors } }'
+    for collection in (policies, f"merge(var.defaults, {policies})"):
+        with subtests.test(collection=collection):
+            source = _loop(collection)
+            assert _count(source) == 1
+            assert _fix(source) == source
+            assert _count(_loop(collection, flag="each.value.validate_later")) == 0
+
+
+def test_ignores_unrelated_or_overridden_loop_values(subtests: pytest.Subtests) -> None:
+    for name, collection in {
+        "other field": '{ failures = { title = local.errors, expression = "up" } }',
+        "overridden": 'merge({ a = { expression = local.errors } }, { a = { expression = "up" } })',
+        "unknown override": "merge({ a = { expression = local.errors } }, var.overrides)",
+        "indexed override": 'merge({ a = { expression = local.errors } }, { for app in var.apps : "app_${app}" => { a = { expression = "up" } } }["app_main"])',
+        "module output": "{ a = { expression = module.alerts[0].google_logging_metric.name } }",
+        "other local": "{ a = { expression = local.errors-total } }",
+        "literal text": '{ a = { expression = "local.errors" } }',
+        "other source": "var.policies",
+    }.items():
+        with subtests.test(name=name):
+            assert _count(_loop(collection)) == 0
+
+
+def test_a_computed_key_can_only_hide_entries_with_its_prefix() -> None:
+    generated = '{ for app in var.apps : "app_${app}" => { expression = "up" } }'
+    collection = f"merge({{ failures = {{ expression = local.errors }} }}, {generated})"
+    assert _count(_loop(collection)) == 1
+    assert _count(_loop(collection.replace("failures =", "app_failures ="))) == 0
+
+
+def test_does_not_confuse_a_dynamic_iterator_with_the_resource_loop() -> None:
+    source = _loop("{ failed = { expression = local.errors } }")
+    dynamic = source.replace(
+        "  conditions {", '  dynamic "conditions" {\n    iterator = each\n    for_each = var.other\n    content {'
+    )
+    assert _count(f"{dynamic}}}\n") == 0

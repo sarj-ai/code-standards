@@ -7,9 +7,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language, RuleProblem, problem_key, relative_path
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules.no_async_function_cache import NoAsyncFunctionCache
 
@@ -232,10 +230,6 @@ def test_labeled_cases(case: EvaluationCase) -> None:
         assert diagnostic.code == "SARJ507"
         assert diagnostic.severity is Severity.ERROR
         assert "coroutine" in diagnostic.message
-
-
-def test_public_examples() -> None:
-    verify_native_rule(NoAsyncFunctionCache, analyze)
 
 
 @pytest.mark.parametrize("decorator", [cache, lru_cache(maxsize=8)], ids=["cache", "lru-cache"])

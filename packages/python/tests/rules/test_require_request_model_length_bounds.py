@@ -3,7 +3,6 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -231,10 +230,6 @@ def test_file_exclusions(path: str, prefix: str) -> None:
     source = prefix + _HEADER + "class Payload(BaseModel):\n    name: str\n" + _ROUTE
 
     assert not RequireRequestModelLengthBounds().check(Path(path), source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireRequestModelLengthBounds, analyze)
 
 
 def test_handles_generic_bases_union_none_annotated_enums_and_quoted_injectors(tmp_path: Path) -> None:

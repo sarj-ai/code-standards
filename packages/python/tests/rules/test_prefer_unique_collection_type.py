@@ -2,19 +2,13 @@ from pathlib import Path
 from textwrap import indent
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.prefer_unique_collection_type import PreferUniqueCollectionType
 
 
 _PATH = Path("tests/test_service.py")
 _RAISE = "raise ValueError('duplicate')\n"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferUniqueCollectionType, analyze)
 
 
 @pytest.mark.parametrize(

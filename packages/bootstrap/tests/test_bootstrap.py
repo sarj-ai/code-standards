@@ -105,7 +105,7 @@ def test_execs_exact_bundle_and_preserves_environment(
     )
     captured: dict[str, object] = {}
 
-    def fake_execute(arguments: tuple[str, ...], environment: dict[str, str]) -> None:
+    def fake_execute(arguments: tuple[str, ...], environment: dict[str, str], **_options: str | None) -> None:
         captured.update(arguments=arguments, environment=environment)
         message = "exec sentinel"
         raise RuntimeError(message)

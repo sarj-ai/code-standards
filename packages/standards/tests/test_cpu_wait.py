@@ -11,15 +11,18 @@ from typing import TYPE_CHECKING
 import pytest
 
 from sarj_standards import api
-from sarj_standards.libs.diagnostics import TrustMode
-from sarj_standards.libs.linting import external
+from sarj_standards.libs.diagnostics import Completion, TrustMode
+from sarj_standards.libs.linting import embedded_sql, external
 from sarj_standards.libs.linting.cpu_wait import CpuWaitClock
 from sarj_standards.libs.linting.external import DEFAULT_EXECUTOR
-from sarj_standards.libs.linting.process import ProcessOutput, ProcessRequest
+from sarj_standards.libs.linting.process import ProcessCapabilities, ProcessOutput, ProcessRequest, RequestExecutor
+from sarj_standards.libs.linting.sqlfluff_protocol import SQLFLUFF_VERSION, SQLResponse, SQLResult
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
+
+    from sarj_standards.libs.diagnostics import AnalysisReport
 
 
 _SECOND = 1_000_000_000
@@ -147,6 +150,42 @@ def test_a_starved_endless_process_is_stopped_at_the_wall_limit(tmp_path: Path) 
         DEFAULT_EXECUTOR.run(endless)
 
     assert 2 <= round(stopped.value.timeout, 6) <= 4
+
+
+def _sql_check_with_a_slow_worker(monkeypatch: pytest.MonkeyPatch, root: Path, worker: str) -> AnalysisReport:
+    source = root / "store.py"
+    source.write_text(
+        "from psycopg import Connection\ndef query(conn: Connection):\n    return conn.execute('SELECT a')\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(embedded_sql, "_TIMEOUT_SECONDS", 6)  # sarj-noqa: SARJ445 -- shortens the real limit
+
+    def run_slow_worker(request: ProcessRequest) -> ProcessOutput:
+        return DEFAULT_EXECUTOR.run(replace(request, argv=(sys.executable, "-c", worker)))
+
+    runner = RequestExecutor(run_slow_worker, ProcessCapabilities())
+    return embedded_sql.analyze_sources((str(source),), root=root, runner=runner)
+
+
+@pytest.mark.usefixtures("crowded_cpu")
+def test_a_starved_sql_parser_finishes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    answer = SQLResponse(version=SQLFLUFF_VERSION, results=(SQLResult(),)).model_dump_json()
+    worker = f"import time\nwhile time.process_time() < 2: pass\nprint({answer!r})"
+
+    report = _sql_check_with_a_slow_worker(monkeypatch, tmp_path, worker)
+
+    assert report.issues == ()
+    assert report.completion is Completion.COMPLETE
+
+
+def test_a_hung_sql_parser_is_stopped_and_never_looks_finished(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    started = time.monotonic()
+
+    report = _sql_check_with_a_slow_worker(monkeypatch, tmp_path, "import time; time.sleep(60)")
+
+    assert time.monotonic() - started < 30
+    assert [issue.kind for issue in report.issues] == ["tool-failure"]
+    assert report.completion is not Completion.COMPLETE
 
 
 @pytest.fixture

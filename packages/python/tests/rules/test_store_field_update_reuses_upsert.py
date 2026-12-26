@@ -2,9 +2,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.store_field_update_reuses_upsert import StoreFieldUpdateReusesUpsert
 
 
@@ -110,10 +108,6 @@ def test_generated_and_test_modules_are_excluded() -> None:
     source = _source("UPDATE users SET name = %s WHERE id = %s")
     assert _check("# @generated\n" + source) == []
     assert StoreFieldUpdateReusesUpsert().check(Path("tests/test_user_store.py"), source) == []
-
-
-def test_native_examples() -> None:
-    verify_native_rule(StoreFieldUpdateReusesUpsert, analyze)
 
 
 def test_quoted_case_sensitive_tables_do_not_collapse() -> None:

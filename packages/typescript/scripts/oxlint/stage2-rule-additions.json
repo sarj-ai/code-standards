@@ -127,6 +127,9 @@
     "@sarj/prefer-zod-instant-schema": {
       "level": "error"
     },
+    "@sarj/prefer-zod-nullish": {
+      "level": "warn"
+    },
     "@sarj/prefer-zod-url-field": {
       "level": "error"
     },
@@ -579,7 +582,7 @@
       "level": "warn"
     },
     "@sarj/no-hardcoded-model-render-condition": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/no-one-sided-normalized-comparison": {
       "level": "error"

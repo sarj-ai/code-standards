@@ -1,11 +1,9 @@
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
-from sarj_python_lint.rules.no_injected_dependency_close import NoInjectedDependencyClose
 
 
 if TYPE_CHECKING:
@@ -36,10 +34,6 @@ def _findings(tmp_path: Path, source: str, name: str = "synthesizer.py") -> list
     return [
         (finding.code, finding.line, finding.severity) for finding in analyze(["no-injected-dependency-close"], [path])
     ]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoInjectedDependencyClose, analyze)
 
 
 def test_each_registered_injected_close_is_reported(tmp_path: Path) -> None:

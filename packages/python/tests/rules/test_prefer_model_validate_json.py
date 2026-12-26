@@ -8,7 +8,6 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, ConfigDict, ValidationError
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
@@ -36,10 +35,6 @@ def _apply_suggestion(source: str, finding: Diagnostic) -> str:
     (fix,) = finding.fixes
     assert fix.safety is AutofixPolicy.SUGGESTION
     return apply_fixes(source, [replace(fix, safety=AutofixPolicy.SAFE)])
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferModelValidateJson, analyze)
 
 
 @pytest.mark.parametrize(

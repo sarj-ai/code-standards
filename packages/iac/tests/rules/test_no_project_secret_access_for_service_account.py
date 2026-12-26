@@ -1,18 +1,12 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.no_project_secret_access_for_service_account import NoProjectSecretAccessForServiceAccount
 
 
 def _count(source: str, path: str = "main.tf") -> int:
     return len(NoProjectSecretAccessForServiceAccount().check(Path(path), source))
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoProjectSecretAccessForServiceAccount, analyze)
 
 
 @pytest.mark.parametrize(

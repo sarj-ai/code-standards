@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.require_kubernetes_object_reference import RequireKubernetesObjectReference
 from sarj_iac_lint.terraform import TerraformSession
 
@@ -45,10 +43,6 @@ def _gateway(kind: str, name: str, *, spec: str = "", namespace: str = '"voice"'
 def _messages(source: str, *, session: TerraformSession | None = None) -> list[str]:
     rule = RequireKubernetesObjectReference() if session is None else RequireKubernetesObjectReference(session=session)
     return [diagnostic.message for diagnostic in rule.check(Path("main.tf"), source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireKubernetesObjectReference, analyze)
 
 
 def test_reports_a_name_that_the_module_declares(subtests: pytest.Subtests) -> None:

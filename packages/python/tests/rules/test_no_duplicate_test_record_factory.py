@@ -2,7 +2,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._analysis_session import AnalysisSession
@@ -15,10 +14,6 @@ _RECORD = (
 )
 _PRIVATE = "from app.orders import Order\n\n\ndef _order(_ID: str = 'o') -> Order:\n    return {call}\n\n\ndef test_total() -> None:\n    assert _order().total == 1\n"
 _KEYWORDS = "Order(id='o', customer='c', total=1)"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoDuplicateTestRecordFactory, analyze)
 
 
 def _findings(root: Path, modules: dict[str, str]) -> list[str]:

@@ -1741,6 +1741,8 @@ def test_python_tools_use_the_adopted_config_for_files_outside_its_directory(tmp
             (
                 "ruff",
                 "check",
+                "--no-fix",
+                "--no-fix-only",
                 "--output-format",
                 "json",
                 "--config",

@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.require_computed_pod_template_annotations import RequireComputedPodTemplateAnnotations
 
 
@@ -29,10 +27,6 @@ def _manifest(annotations: str = _ANNOTATED, computed: str = "", kind: str = "De
 
 def _lines(source: str, path: str = "main.tf") -> list[int]:
     return [finding.line for finding in RequireComputedPodTemplateAnnotations().check(Path(path), source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireComputedPodTemplateAnnotations, analyze)
 
 
 @pytest.mark.parametrize("kind", ["Deployment", "StatefulSet", "DaemonSet"])

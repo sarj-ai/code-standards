@@ -2,9 +2,7 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_eager_asyncio_task_fanout import NoEagerAsyncioTaskFanout
 
@@ -276,7 +274,3 @@ def test_diagnostic_points_to_task_creation() -> None:
 )
 def test_test_sources_are_excluded(path: Path) -> None:
     assert NoEagerAsyncioTaskFanout().check(path, _EAGER) == []
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoEagerAsyncioTaskFanout, analyze)

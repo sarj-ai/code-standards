@@ -536,8 +536,11 @@
       "no-unused-module-outputs",
       "no-validation-of-new-log-metric",
       "optional-resource-reference",
+      "prefer-ephemeral-google-token",
       "prefer-terraform-data",
+      "prefer-write-only-kubernetes-secret",
       "prefer-write-only-secret",
+      "prefer-write-only-sql-password",
       "redundant-depends-on",
       "require-bounded-terraform-version",
       "require-closed-string-enum-validation",
@@ -837,6 +840,7 @@
       "prefer-zod-field-bounds",
       "prefer-zod-infer",
       "prefer-zod-instant-schema",
+      "prefer-zod-nullish",
       "prefer-zod-parse-output-type",
       "prefer-zod-url-field",
       "production-derived-test-cases",
@@ -1452,7 +1456,10 @@
       "SARJ278",
       "SARJ279",
       "SARJ280",
-      "SARJ281"
+      "SARJ281",
+      "SARJ282",
+      "SARJ283",
+      "SARJ284"
     ],
     "text": [
       "SARJ300",

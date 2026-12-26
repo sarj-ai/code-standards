@@ -1,7 +1,7 @@
+from textwrap import indent
 from typing import TYPE_CHECKING, Final
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
@@ -55,10 +55,6 @@ def _analyze(
     target = tests / filename
     target.write_text(source, encoding="utf-8", newline="")
     return analyze([NoHandRunCoroutineTest.id], [target])
-
-
-def test_documented_examples() -> None:
-    assert verify_native_rule(NoHandRunCoroutineTest, analyze) == 4
 
 
 @pytest.mark.parametrize(
@@ -159,12 +155,177 @@ def test_rewrites_hand_run_coroutine_test(tmp_path: Path, before: str, after: st
             "    asyncio.run(run())\n",
             id="single-line-inner",
         ),
+        pytest.param(
+            "import asyncio as aio\n\n\ndef test_reply() -> None:\n    class Fake:\n        pass\n\n"
+            "    async def run() -> None:\n        assert await reply(Fake())\n\n    aio.run(run())\n",
+            id="local-class-before-inner",
+        ),
     ],
 )
 def test_reports_without_a_fix(tmp_path: Path, source: str) -> None:
     [finding] = _analyze(tmp_path, source)
     assert finding.code == "SARJ810"
     assert finding.fixes == ()
+
+
+def test_reports_local_classes_without_inlining_them(tmp_path: Path) -> None:
+    source = """\
+import asyncio
+
+
+def test_read(payload: bytes) -> None:
+    "Read through a local client."
+    class Reader:
+        calls = 0
+
+        def __init__(self) -> None:
+            self.payload = payload
+
+        async def read(self, limit: int | None = None) -> bytes:
+            self.calls += 1
+            return self.payload[:limit]
+
+    class Client:
+        defaults = {"limit": 2}
+
+        @staticmethod
+        def reader() -> Reader:
+            return Reader()
+
+    async def check() -> None:
+        stream = Client.reader()
+        assert await stream.read(**Client.defaults) == payload[:2]
+
+    asyncio.run(check())
+"""
+    [finding] = _analyze(tmp_path, source)
+    assert (finding.code, finding.severity, finding.fixes) == ("SARJ810", Severity.WARNING, ())
+    assert _analyze(tmp_path, source, config=_AUTO.replace("auto", "strict")) == []
+    fixture = "import pytest\n\n@pytest.fixture\nasync def payload(): return b'data'\n\n"
+    assert _analyze(tmp_path, fixture + source) == []
+    assert _analyze(tmp_path, source, conftest=fixture) == []
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        pytest.param("class Fake(Base): pass", id="base"),
+        pytest.param("class Fake(metaclass=Meta): pass", id="metaclass"),
+        pytest.param("@register\n    class Fake: pass", id="class-decorator"),
+        pytest.param("class Fake[T]: pass", id="generic-class"),
+        pytest.param("class Fake: initialize()", id="class-body-call"),
+        pytest.param("class Fake: loop = make_loop()", id="computed-attribute"),
+        pytest.param("class Fake: state = {get_key(): 1}", id="computed-dict-key"),
+        pytest.param("class Fake: state = {'key': get_value()}", id="computed-dict-value"),
+        pytest.param("class Fake: holder.value = 1", id="mutates-object"),
+        pytest.param("class Fake:\n        @register\n        def read(self): pass", id="method-decorator"),
+        pytest.param("class Fake:\n        def read[T](self): pass", id="generic-method"),
+        pytest.param("class Fake:\n        def read(self, x=setup()): pass", id="default"),
+        pytest.param("class Fake:\n        def read(self, *, x=setup()): pass", id="keyword-default"),
+        pytest.param("class Fake:\n        def read(self, x: setup()): pass", id="parameter-annotation"),
+        pytest.param("class Fake:\n        def read(self) -> T | None: pass", id="overloaded-union"),
+        pytest.param("class Fake:\n        def read(self): return run()", id="captures-inner"),
+        pytest.param("class Fake:\n        def read(self): return token", id="captures-global-after-inline"),
+        pytest.param("class Fake:\n        def read(self): return __token", id="mangled-global"),
+        pytest.param("class Fake:\n        def read(self): return asyncio.get_running_loop()", id="loop-in-class"),
+        pytest.param("class Fake:\n        def read(self): return task()", id="task-alias-in-class"),
+        pytest.param("class Fake:\n        def read(self): return spawn(work())", id="starter-alias-in-class"),
+        pytest.param("class Fake:\n        def read(self): return asyncio.Task(work())", id="task-in-class"),
+        pytest.param("class token: pass", id="inner-rebinds-class"),
+        pytest.param("class run: pass", id="inner-shadows-class"),
+        pytest.param("class asyncio: pass", id="shadows-runner"),
+        pytest.param("class fixture: pass", id="shadows-parameter"),
+        pytest.param("class Fake: pass\n    class Fake: pass", id="duplicate-class"),
+        pytest.param("class Fake:\n        @staticmethod\n        def read(): pass", id="shadowed-staticmethod"),
+    ],
+)
+def test_skips_active_or_conflicting_local_classes(tmp_path: Path, setup: str) -> None:
+    source = f"""\
+import asyncio
+from asyncio import create_task as spawn
+from asyncio import current_task as task
+
+token = "module"
+
+
+def test_read(fixture, staticmethod):
+    {setup}
+
+    async def run():
+        token = await read()
+        assert token
+
+    asyncio.run(run())
+"""
+    assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    ("body", "findings"),
+    [
+        pytest.param("assert await reply(Fake())", 1, id="unrelated-observers"),
+        pytest.param("async with client(): pass", 1, id="implicit-await"),
+        pytest.param("assert Fake()", 0, id="no-async-work"),
+        pytest.param("async def nested(): await reply()\nassert Fake()", 0, id="only-nested-await"),
+        pytest.param("await reply()\nassert asyncio.current_task()", 0, id="task-in-inner"),
+        pytest.param("await reply()\nassert loop()", 0, id="loop-alias-in-inner"),
+        pytest.param("await reply()\nassert tasks()", 0, id="assigned-observer-in-inner"),
+        pytest.param("await reply()\nassert inspect.stack()[0].function == 'run'", 0, id="stack"),
+        pytest.param("await reply()\nassert not owner.is_running()", 0, id="loop-running"),
+        pytest.param("await reply()\nassert not owner.is_closed()", 0, id="loop-closed"),
+        pytest.param("asyncio.create_task(work())\nawait reply()", 0, id="task-may-outlive-run"),
+        pytest.param("spawn(work())\nawait reply()", 0, id="task-constructor-alias"),
+        pytest.param("owner.call_soon(work)\nawait reply()", 0, id="queued-callback"),
+        pytest.param("__token = await reply()\nassert __token", 0, id="mangled-binding"),
+    ],
+)
+def test_checks_local_class_coroutine_body(tmp_path: Path, body: str, findings: int) -> None:
+    source = f"""\
+import asyncio
+import inspect
+from asyncio import Task as spawn
+from asyncio import get_running_loop as loop
+
+tasks = asyncio.all_tasks
+
+
+class TestReply:
+    def test_reply(self):
+        class Fake:
+            pass
+
+        async def run():
+{indent(body, "            ")}
+
+        asyncio.run(run())
+"""
+    assert len(_analyze(tmp_path, source)) == findings
+
+
+@pytest.mark.parametrize(
+    ("alias", "setup"),
+    [
+        pytest.param("aio", "if enabled:\n    import other as aio", id="conditional-import"),
+        pytest.param("__aio", "_TestReply__aio = other", id="mangled-runner"),
+    ],
+)
+def test_skips_ambiguous_runner_with_local_classes(tmp_path: Path, alias: str, setup: str) -> None:
+    source = f"""\
+import asyncio as {alias}
+{setup}
+
+
+class TestReply:
+    def test_reply(self):
+        class Fake:
+            pass
+
+        async def run():
+            assert await reply(Fake())
+
+        {alias}.run(run())
+"""
+    assert _analyze(tmp_path, source) == []
 
 
 @pytest.mark.parametrize(

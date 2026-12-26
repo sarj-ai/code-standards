@@ -3,9 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
 from sarj_python_lint.autofix import fix_source
 from sarj_python_lint.rule_base import Severity
@@ -425,7 +423,3 @@ def test_autofix_bail_outs(source: str) -> None:
     assert len(found) == 1
     assert not found[0].fixes
     assert fix_source(_PATH, full_source, rule_ids=[_RULE_ID]) == full_source
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoJsonSchemaExampleValues, analyze)

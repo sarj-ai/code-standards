@@ -38,6 +38,7 @@ _FILES = {
         '        return "unknown"\n'
     ),
 }
+_MANY_FILES = {**_FILES, **{f"app/region_{number}.py": "NAME = 'region'\n" for number in range(40)}}
 
 
 @pytest.fixture(name="automatic_collection_off")
@@ -69,7 +70,7 @@ def _write(root: Path, files: Mapping[str, str]) -> None:
     ],
 )
 def test_a_second_analysis_starts_without_the_first_project(tmp_path: Path, rules: tuple[str, ...]) -> None:
-    _write(tmp_path, _FILES)
+    _write(tmp_path, _MANY_FILES)
     paths = [tmp_path / "app/errors.py"]
 
     first = analyze(rules, paths, baseline=None, root=tmp_path, sources=SourceCatalog())
@@ -82,3 +83,29 @@ def test_a_second_analysis_starts_without_the_first_project(tmp_path: Path, rule
     assert alive_before
     assert alive_after == []
     assert analyze(rules, paths, baseline=None, root=tmp_path, sources=SourceCatalog()) == first
+
+
+@pytest.mark.usefixtures("automatic_collection_off")
+def test_small_finished_projects_are_freed_together(tmp_path: Path) -> None:
+    _write(tmp_path, _FILES)
+    paths = [tmp_path / "app/errors.py"]
+
+    kept: list[int] = []
+    for _ in range(33):
+        assert analyze(["no-custom-control-flow-exception"], paths, root=tmp_path)
+        kept.append(sum(isinstance(item, ProjectIndexSet) for item in _live_objects()))
+
+    assert max(kept) == 17
+
+
+@pytest.mark.usefixtures("automatic_collection_off")
+def test_a_small_analysis_inside_a_large_one_does_not_keep_the_large_project(tmp_path: Path) -> None:
+    rules = ["no-custom-control-flow-exception"]
+    _write(tmp_path / "large", _MANY_FILES)
+    _write(tmp_path / "small", _FILES)
+
+    with analysis():
+        assert analyze(rules, [tmp_path / "large/app/errors.py"], root=tmp_path / "large")
+        assert analyze(rules, [tmp_path / "small/app/errors.py"], root=tmp_path / "small")
+    with analysis():
+        assert not [item for item in _live_objects() if isinstance(item, ProjectIndexSet)]

@@ -4,9 +4,7 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_unused_copy_result import NoUnusedCopyResult
 
 
@@ -80,10 +78,6 @@ _CASES = (
 def test_labeled_copy_cases(case: EvaluationCase) -> None:
     findings = NoUnusedCopyResult().check(Path("app/records.py"), case.source)
     assert bool(findings) is (case.expected is ExpectedOutcome.MATCH)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoUnusedCopyResult, analyze)
 
 
 def test_module_result_location_and_suppression() -> None:

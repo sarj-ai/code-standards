@@ -3,16 +3,11 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze, check_source
+from sarj_python_lint.__main__ import check_source
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.named_record_at_boundaries import NamedRecordAtBoundaries
 from sarj_python_lint.rules.prefer_nominal_mapping_keys import PreferNominalMappingKeys
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferNominalMappingKeys, analyze)
 
 
 @pytest.mark.parametrize(

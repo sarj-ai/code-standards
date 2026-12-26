@@ -319,7 +319,264 @@ async def test_thing(payload):
     assert len(_check(src)) == 1
 
 
-def test_non_literal_values_argument_is_exempt():
+@pytest.mark.parametrize(
+    "assignment",
+    [
+        'cases: tuple[dict[str, int], ...] = ({}, {"other": 3})',
+        'cases: list[dict[str, int]] = [{}, {"other": 3}]',
+    ],
+)
+def test_counts_named_dictionary_cases_at_the_decorator(assignment: str) -> None:
+    source = f"""
+import pytest
+{assignment}
+
+@pytest.mark.parametrize("payload", cases)
+def test_default(payload):
+    assert payload.get("count", 0) == 0
+"""
+    [diagnostic] = _check(source)
+    assert diagnostic.line == 5
+    assert "2 cases lack" in diagnostic.message
+
+
+def test_shared_list_counts_only_literal_containers_without_ids_at_each_use() -> None:
+    source = """
+from pytest import mark as m, param
+
+def label():
+    return "one"
+
+cases = [label(), "ok", None, {}, [1], (1,), {1}, param({}, id="empty")]
+
+@m.parametrize(argnames="payload", argvalues=cases)
+def test_all(payload):
+    assert valid(payload)
+
+@m.parametrize("payload", cases, ids=[None, None, None, "blank", "items", "tuple", None, None])
+def test_partial(payload):
+    assert allowed(payload)
+
+@m.parametrize("payload", cases, ids=repr)
+def test_named(payload):
+    assert supported(payload)
+"""
+    full, partial = _check(source)
+    assert "4 cases lack" in full.message
+    assert "1 case lacks" in partial.message
+
+
+def test_other_reads_cannot_replace_rows_of_a_tuple() -> None:
+    source = """
+import pytest as pt
+cases = ({}, {"enabled": False})
+expected = tuple(map(len, cases))
+
+@pt.mark.parametrize("payload", cases, False, [None, "disabled"])
+async def test_disabled(payload):
+    assert not payload.get("enabled")
+"""
+    [diagnostic] = _check(source)
+    assert "1 case lacks" in diagnostic.message
+
+
+@pytest.mark.parametrize("ids", ["ids=[*labels, None, *extra]", "False, (*labels, None, *extra)"])
+def test_unpacked_ids_can_shift_the_unnamed_row(ids: str) -> None:
+    source = f"""
+import pytest
+cases = ({{}}, {{"other": 2}}, "absent")
+labels = ("empty", "unrelated")
+extra = ()
+
+@pytest.mark.parametrize("row", cases, {ids})
+def test_missing(row):
+    assert "count" not in row
+"""
+    assert _check(source) == []
+
+
+def test_named_table_can_receive_ids_from_marker_mutation() -> None:
+    source = """
+import pytest
+cases = ({"kind": "ready"}, {"kind": "pending"})
+
+@pytest.mark.parametrize("case", cases)
+def test_status(case):
+    assert case["kind"].islower()
+
+test_status.pytestmark[0].kwargs["ids"] = lambda row: row["kind"]
+"""
+    assert _check(source) == []
+
+
+def test_module_generation_hook_can_supply_ids_for_named_tables() -> None:
+    source = """
+import pytest
+cases = ({}, {"other": 2})
+
+@pytest.hookimpl(tryfirst=True)
+def pytest_generate_tests(metafunc):
+    for marker in metafunc.definition.iter_markers(name="parametrize"):
+        marker.kwargs.setdefault("ids", ["empty", "unrelated"])
+
+@pytest.mark.parametrize("row", cases)
+def test_missing(row):
+    assert "count" not in row
+"""
+    assert _check(source) == []
+
+
+def test_inherited_generation_hook_can_set_the_ids() -> None:
+    source = """
+import pytest
+cases = ({},)
+
+class Base:
+    def pytest_generate_tests(self, metafunc):
+        metafunc.definition.get_closest_marker("parametrize").kwargs["ids"] = ["empty"]
+
+@pytest.mark.parametrize("row", cases)
+class TestRows(Base):
+    def test_empty(self, row):
+        assert not row
+"""
+    assert _check(source) == []
+
+
+def test_class_generation_hook_only_excludes_its_own_named_table() -> None:
+    source = """
+import pytest
+cases = [{}]
+
+@pytest.mark.parametrize("row", cases)
+class TestRows:
+    def pytest_generate_tests(self, metafunc):
+        metafunc.definition.get_closest_marker("parametrize").kwargs["ids"] = ["empty"]
+
+    def test_empty(self, row):
+        assert not row
+
+@pytest.mark.parametrize("row", cases)
+def test_missing(row):
+    assert "count" not in row
+"""
+    [diagnostic] = _check(source)
+    assert diagnostic.line == 13
+
+
+def test_uncertain_named_tables_do_not_warn(subtests: pytest.Subtests) -> None:
+    for setup in [
+        "cases = [build_name(), other_name()]",
+        "cases = [pytest.param({}, id='blank')]",
+        "cases = [{}, *more]",
+        "cases = build_cases()",
+        "cases = alias = [{}]",
+        "cases = [{}]\ncases = ['empty']",
+        "cases = [{}]\nif enabled:\n    cases = ['empty']",
+        "cases = [{}]\nfrom other import cases",
+        "cases = [{}]\nfrom other import *",
+        "cases = [{}]\ncases[0] = 'empty'",
+        "cases = [{}]\ncases.clear()",
+        "cases = [{}]\nrewrite(cases)",
+        "cases = [{}]\nalias = cases",
+        "cases = [{}]\nglobals()['cases'] = ['empty']",
+        "cases = ({},)\npytest.mark.parametrize = custom",
+        "cases = ({},)\ndef replace():\n    global cases\n    cases = ('empty',)\nreplace()",
+    ]:
+        with subtests.test(setup):
+            source = f"""
+import pytest
+{setup}
+
+@pytest.mark.parametrize("payload", cases)
+def test_payload(payload):
+    assert valid(payload)
+"""
+            assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        '("payload",), cases',
+        '["payload"], cases',
+        "names, cases",
+        '"payload", cases, ids=["first", "second"]',
+        '"payload", cases, **options',
+        '"payload", cases, *options',
+    ],
+)
+def test_named_tables_can_unpack_rows_or_supply_ids(arguments: str) -> None:
+    source = f"""
+import pytest
+cases = [("left",), ("right",)]
+
+@pytest.mark.parametrize({arguments})
+def test_payload(payload):
+    assert payload
+"""
+    assert _check(source) == []
+
+
+def test_named_table_with_a_readable_column_is_exempt() -> None:
+    source = """
+import pytest
+cases = [("empty", {}), ("missing", {"other": 1})]
+
+@pytest.mark.parametrize("label,payload", cases)
+def test_payload(label, payload):
+    assert label and "count" not in payload
+"""
+    assert _check(source) == []
+
+
+def test_class_binding_shadows_module_table() -> None:
+    source = """
+import pytest
+cases = ({},)
+
+class TestPayload:
+    cases = ("empty",)
+
+    @pytest.mark.parametrize("payload", cases)
+    def test_payload(self, payload):
+        assert payload
+"""
+    assert _check(source) == []
+
+
+def test_local_table_in_a_factory_is_outside_module_analysis() -> None:
+    source = """
+import pytest
+cases = ({},)
+
+def make_test():
+    cases = [{}]
+
+    @pytest.mark.parametrize("payload", cases)
+    def test_payload(payload):
+        assert "key" not in payload
+
+    return test_payload
+"""
+    assert _check(source) == []
+
+
+def test_list_can_change_after_decoration_before_collection() -> None:
+    source = """
+import pytest
+cases = [{}]
+
+@pytest.mark.parametrize("payload", cases)
+def test_payload(payload):
+    assert payload
+
+cases[:] = ["named"]
+"""
+    assert _check(source) == []
+
+
+def test_unresolved_values_argument_is_exempt():
     src = """
 import pytest
 

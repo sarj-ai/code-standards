@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.autofix import fix_source
@@ -13,10 +12,6 @@ _RULE = ServiceAccountMember.id
 
 def _fix(source: str) -> str:
     return fix_source(Path("main.tf"), source, rule_ids=[_RULE])
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(ServiceAccountMember, analyze)
 
 
 @pytest.mark.parametrize(

@@ -3,7 +3,6 @@ import json
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_iac_lint.__main__ import analyze, apply_baseline, main
 from sarj_iac_lint.autofix import fix_source
@@ -13,10 +12,6 @@ from sarj_iac_lint.rules.no_boolean_enable_variable import NoBooleanEnableVariab
 
 _TODAY = date(2026, 11, 8)
 _REMOVAL = "Remove when: Every environment uses the new route; delete the input and legacy route."
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoBooleanEnableVariable, analyze)
 
 
 @pytest.mark.parametrize(

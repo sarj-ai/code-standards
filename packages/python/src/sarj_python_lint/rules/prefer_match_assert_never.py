@@ -21,6 +21,7 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._declared_contracts import DeclaredAnnotation, DeclaredClass, DeclaredContracts
+from sarj_python_lint.rules._docstrings import without_docstring
 from sarj_python_lint.rules._enum_declarations import class_enum_members, closed_enum_class, stdlib_enum_base
 from sarj_python_lint.rules._finite_literal_dispatch import rejecting_body
 from sarj_python_lint.rules._project_index import SymbolRef
@@ -98,6 +99,7 @@ class PreferMatchAssertNever(ProjectRule):
         limitations=(
             "Argument-type ignores on assert_never require manual review, including when local branches already handle every enum member. Their comments can affect type checking and carry context reviewers need.",
             "The no-op error handles parameters annotated with a local enum or a resolved imported closed enum. The defaulting check handles match and if/elif dispatch on names and attribute chains, with or without a `None` arm, including enums resolved through direct first-party imports or one re-export, and warns on single-arm `if x is Enum.A: ... else: ...` splits over 3+ member enums when the subject is strictly typed as that enum.",
+            "In a non-generic module-level function, adjacent guards after an optional docstring must each compare the same enum parameter to a distinct member with `==` or `is` and return a value. The function must contain at least two such guards and end with a return of a constant or a name other than the parameter. Literal boolean predicates are skipped.",
             "The defaulting check requires a direct standard enum base and distinct literal string or integer members. It skips guarded arms, generated files, and dynamic or unresolved enum domains.",
             "The defaulting check skips a local whose only bindings are assignments of a proper enum subset in the immediately preceding match.",
             "The class-union defaulting check requires an unguarded match whose arms are only class patterns or `case None`, ending in a catch-all, on a parameter, single-binding annotated or attribute-initialized local, or attribute chain rooted in `self` or an annotated parameter. The declared annotation must resolve through unions, Optional, Annotated, and single-binding module aliases, including first-party imported ones, to first-party class or dataclass declarations only.",
@@ -210,6 +212,9 @@ class PreferMatchAssertNever(ProjectRule):
             return _EnumDomain(found.declared.declaration, found.members) if found is not None else None
 
         diags = _suppressed_exhaustiveness_calls(context, self.code)
+        for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef):
+            if (finding := _return_guard_error(function, context, closed_enum, self.code)) is not None:
+                diags.append(finding)
         consumed_elifs: set[int] = set()
         for node in context.nodes(ast.Match, ast.If):
             if id(node) in consumed_elifs:
@@ -602,7 +607,69 @@ def _defaulting_error(
         node, subject, coverage, context, lookup
     ):
         return None
-    enum_name = coverage.domain.declaration.name
+    return _enum_default_diagnostic(anchor, context, coverage.domain.declaration.name, missing, code)
+
+
+def _return_guard_error(
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    context: PythonFileContext,
+    lookup: _EnumLookup,
+    code: str,
+) -> Diagnostic | None:
+    if function.type_params or context.parents.get(function) is not context.tree:
+        return None
+    body = without_docstring(function.body)
+    if (
+        len(body) <= _MIN_ARMS
+        or not isinstance(fallback := body[-1], ast.Return)
+        or not isinstance(fallback.value, ast.Constant | ast.Name)
+    ):
+        return None
+    parsed = _return_guards(body[:-1], lookup)
+    if parsed is None or not isinstance(parsed.target, ast.Name):
+        return None
+    subject, domain = parsed.target, parsed.coverage.domain
+    if isinstance(fallback.value, ast.Name) and fallback.value.id == subject.id:
+        return None
+    missing = domain.members - parsed.coverage.covered
+    if not missing or (_is_bool_return_body([fallback]) and all(_is_bool_return_body(b.body) for b in parsed.branches)):
+        return None
+    args = function.args
+    parameters = (*args.posonlyargs, *args.args, *args.kwonlyargs)
+    annotation = next((parameter.annotation for parameter in parameters if parameter.arg == subject.id), None)
+    resolved = context.annotation_semantics.resolve_alias(annotation)
+    if resolved is None or lookup(resolved) != domain:
+        return None
+    return _enum_default_diagnostic(fallback, context, domain.declaration.name, missing, code)
+
+
+def _return_guards(guards: Sequence[ast.stmt], lookup: _EnumLookup) -> _EnumChain | None:
+    branches: list[ast.If] = []
+    covered: set[str] = set()
+    subject: ast.Name | None = None
+    domain: _EnumDomain | None = None
+    for guard in guards:
+        match guard:
+            case ast.If(body=[ast.Return(value=ast.expr())], orelse=[]):
+                parsed = _single_member_enum_comparison(guard.test, lookup)
+            case _:
+                return None
+        if parsed is None or not isinstance(parsed.target, ast.Name):
+            return None
+        if subject is None:
+            subject, domain = parsed.target, parsed.coverage.domain
+        elif subject.id != parsed.target.id or domain != parsed.coverage.domain:
+            return None
+        branches.append(guard)
+        covered.update(parsed.coverage.covered)
+    if subject is None or domain is None or len(covered) != len(branches):
+        return None
+    return _EnumChain(subject, _EnumCoverage(domain, frozenset(covered)), tuple(branches))
+
+
+def _enum_default_diagnostic(
+    anchor: ast.stmt | ast.pattern, context: PythonFileContext, enum_name: str, missing: frozenset[str], code: str
+) -> Diagnostic:
     members = ", ".join(f"`{enum_name}.{member}`" for member in sorted(missing))
     remedy = "Add an explicit arm for it." if len(missing) == 1 else "Group them in an explicit arm."
     return Diagnostic(
@@ -847,9 +914,7 @@ def _subject_annotations(
     anchor: ast.stmt | None,
     depth: int = 0,
 ) -> list[DeclaredAnnotation]:
-    if depth >= _MAX_ALIAS_DEPTH or contracts.unit is None:
-        return []
-    if (parts := _attribute_chain(subject)) is None:
+    if depth >= _MAX_ALIAS_DEPTH or contracts.unit is None or (parts := _attribute_chain(subject)) is None:
         return []
     root, fields = parts
     scope = context.static_resource_provenance.scope(root)

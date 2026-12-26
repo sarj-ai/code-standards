@@ -12,6 +12,7 @@ from sarj_iac_lint.rules.no_reserved_serverless_env_name import NoReservedServer
 from sarj_iac_lint.rules.no_string_absence_sentinel import NoStringAbsenceSentinel
 from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
 from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
+from sarj_iac_lint.rules.prefer_write_only_sql_password import PreferWriteOnlySqlPassword
 from sarj_iac_lint.rules.require_bounded_terraform_version import RequireBoundedTerraformVersion
 from sarj_iac_lint.rules.require_closed_string_enum_validation import RequireClosedStringEnumValidation
 from sarj_iac_lint.rules.require_kubernetes_object_reference import RequireKubernetesObjectReference
@@ -35,6 +36,7 @@ SESSION_RULES: Final = MappingProxyType(
         NoReservedServerlessEnvName.id: NoReservedServerlessEnvName,
         NoStringAbsenceSentinel.id: NoStringAbsenceSentinel,
         PreferWriteOnlySecret.id: PreferWriteOnlySecret,
+        PreferWriteOnlySqlPassword.id: PreferWriteOnlySqlPassword,
         RequireBoundedTerraformVersion.id: RequireBoundedTerraformVersion,
         OptionalResourceReference.id: OptionalResourceReference,
         RequireKubernetesObjectReference.id: RequireKubernetesObjectReference,

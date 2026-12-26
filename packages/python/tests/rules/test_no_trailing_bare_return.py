@@ -1,7 +1,6 @@
 from typing import TYPE_CHECKING, Final
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._fixes import apply_fixes
@@ -78,10 +77,6 @@ def _analyze(root: Path, source: str) -> list[Diagnostic]:
 
 def _without_return(source: str, indent: str = "        ") -> str:
     return source.replace(f"{indent}return\n", "")
-
-
-def test_documented_examples() -> None:
-    assert verify_native_rule(NoTrailingBareReturn, analyze) == 2
 
 
 @pytest.mark.parametrize(

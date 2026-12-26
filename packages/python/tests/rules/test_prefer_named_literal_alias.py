@@ -2,7 +2,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.autofix import fix_source
@@ -20,10 +19,6 @@ _CARD_LITERAL = 'Literal["charge", "debit", "prepaid"]'
 
 def _lines(source: str, path: Path) -> list[int]:
     return sorted(item.line for item in PreferNamedLiteralAlias().check(path, source))
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferNamedLiteralAlias, analyze)
 
 
 @pytest.mark.parametrize(

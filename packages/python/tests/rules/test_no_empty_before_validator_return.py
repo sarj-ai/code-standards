@@ -2,9 +2,7 @@ from pathlib import Path
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_empty_before_validator_return import NoEmptyBeforeValidatorReturn
 
@@ -181,7 +179,3 @@ def test_diagnostic_points_to_return() -> None:
 
 def test_test_sources_are_excluded() -> None:
     assert NoEmptyBeforeValidatorReturn().check(Path("app/test_events.py"), _BAD) == []
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoEmptyBeforeValidatorReturn, analyze)

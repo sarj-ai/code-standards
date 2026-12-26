@@ -138,6 +138,165 @@ def test_message_names_the_field_and_its_members() -> None:
     ]
 
 
+_REFUSAL = (
+    "@dataclass(frozen=True)\n"
+    "class Refusal:\n"
+    "    step: Step\n"
+    "    field: str | None\n"
+    "def kept() -> Refusal:\n"
+    "    return Refusal(Step.KEEP, None)\n"
+)
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        pytest.param(
+            "def refuse(*, name: str | None) -> Refusal:\n"
+            "    return Refusal(step=Step.REFUSE, field=name)\n"
+            "def examples() -> tuple[Refusal, Refusal]:\n"
+            "    return refuse(name=None), refuse(name='size')\n",
+            id="keyword-only",
+        ),
+        pytest.param(
+            "from typing import Optional\n"
+            "async def refuse(name: Optional[str], /) -> Refusal:\n"
+            "    'The field is optional.'\n"
+            "    return Refusal(Step.REFUSE, name)\n",
+            id="positional-only-with-docstring",
+        ),
+        pytest.param(
+            "from typing import Union as Choice\n"
+            "def refuse(name: Choice[None, str]) -> Refusal:\n"
+            "    return Refusal(Step.REFUSE, name)\n",
+            id="imported-union",
+        ),
+    ],
+)
+def test_forwarding_nullable_parameter_does_not_prove_presence(factory: str) -> None:
+    assert _check(_REFUSAL + factory) == []
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        pytest.param(
+            "def refuse(name: str | None) -> Refusal:\n"
+            "    if name is None:\n"
+            "        raise ValueError('field required')\n"
+            "    return Refusal(Step.REFUSE, name)\n",
+            id="guarded",
+        ),
+        pytest.param(
+            "def refuse(name: str | None) -> Refusal:\n    return Refusal(Step.REFUSE, name or 'size')\n",
+            id="fallback",
+        ),
+        pytest.param(
+            "def refuse(name: str | None) -> Refusal:\n"
+            "    if name is not None:\n"
+            "        return Refusal(Step.REFUSE, name)\n"
+            "    return kept()\n",
+            id="narrowed-in-branch",
+        ),
+        pytest.param(
+            "def refuse(name: str, other: str | None) -> Refusal:\n    return Refusal(Step.REFUSE, name)\n",
+            id="different-parameter",
+        ),
+        pytest.param(
+            "class Optional[T](str): pass\n"
+            "def refuse(name: Optional[str]) -> Refusal:\n"
+            "    return Refusal(Step.REFUSE, name)\n",
+            id="unrelated-generic",
+        ),
+    ],
+)
+def test_only_direct_nullable_forwarding_is_excluded(factory: str) -> None:
+    assert len(_check(_REFUSAL + factory)) == 1
+
+
+@pytest.mark.parametrize("annotation", ["None", "Optional[None]"])
+def test_none_only_parameter_does_not_hide_a_field_required_in_another_state(annotation: str) -> None:
+    body = (
+        "from typing import Optional\n"
+        "class Result(NamedTuple):\n"
+        "    step: Step\n"
+        "    field: str | None\n"
+        f"def kept(name: {annotation}) -> Result:\n"
+        "    return Result(Step.KEEP, name)\n"
+        "def refuse() -> Result:\n"
+        "    return Result(Step.REFUSE, 'size')\n"
+        "def add() -> Result:\n"
+        "    return Result(Step.ADD, None)\n"
+    )
+
+    assert len(_check(body)) == 1
+
+
+def test_forwarding_nullable_parameter_preserves_other_required_fields() -> None:
+    body = (
+        "class Issue(NamedTuple):\n"
+        "    step: Step\n"
+        "    field: str | None\n"
+        "    reason: str | None\n"
+        "def refuse(name: str | None, reason: str) -> Issue:\n"
+        "    return Issue(Step.REFUSE, name, reason)\n"
+        "def kept() -> Issue:\n"
+        "    return Issue(Step.KEEP, None, None)\n"
+    )
+
+    messages = _check(body)
+
+    assert len(messages) == 1
+    assert "`reason` only for Step.REFUSE" in messages[0]
+    assert "`field`" not in messages[0]
+
+
+@pytest.mark.parametrize("text", ["(name := name or 'size')", "required_reason(name)"])
+def test_parameter_used_in_another_argument_is_not_forwarded(text: str) -> None:
+    body = (
+        "class Issue(NamedTuple):\n"
+        "    step: Step\n"
+        "    text: str\n"
+        "    field: str | None\n"
+        "def required_reason(name: str | None) -> str:\n"
+        "    if name is None:\n"
+        "        raise ValueError('field required')\n"
+        "    return name + ' is invalid'\n"
+        "def refuse(name: str | None) -> Issue:\n"
+        f"    return Issue(Step.REFUSE, {text}, name)\n"
+        "def kept() -> Issue:\n"
+        "    return Issue(Step.KEEP, 'kept', None)\n"
+    )
+
+    assert len(_check(body)) == 1
+
+
+def test_forwarded_field_still_counts_as_a_catalog_key() -> None:
+    body = (
+        "class Issue(NamedTuple):\n"
+        "    step: Step\n"
+        "    identifier: str | None\n"
+        "    field: str | None\n"
+        "def refuse(ID: str | None) -> Issue:\n"
+        "    return Issue(Step.REFUSE, ID, 'size')\n"
+        "def kept() -> Issue:\n"
+        "    return Issue(Step.KEEP, 'forever', None)\n"
+    )
+
+    assert _check(body) == []
+
+
+def test_bool_group_requires_two_fields_even_after_nullable_forwarding() -> None:
+    body = (
+        "class Timeout(BaseModel):\n" + _BOOL_FIELDS + "def active(count: int | None) -> Timeout:\n"
+        "    return Timeout(enabled=True, seconds=20, retries=count)\n"
+        "def disabled() -> Timeout:\n"
+        "    return Timeout(enabled=False)\n"
+    )
+
+    assert _check(body) == []
+
+
 def test_bool_literal_groups_handle_zero_and_explicit_none() -> None:
     factory = _BOOL_FACTORY.replace("Timeout(enabled=False)", "Timeout(enabled=False, seconds=None, retries=None)")
 

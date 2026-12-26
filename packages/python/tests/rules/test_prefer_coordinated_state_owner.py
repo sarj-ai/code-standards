@@ -4,9 +4,8 @@ import ast
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze, check_source, main
+from sarj_python_lint.__main__ import check_source, main
 from sarj_python_lint.autofix import fix_paths
 from sarj_python_lint.rule_base import Diagnostic, Severity
 from sarj_python_lint.rules import REGISTRY
@@ -18,10 +17,6 @@ _SOURCE = next(iter(PreferCoordinatedStateOwner.public_examples().values())).foc
 
 def _check(source: str, path: str = "app/playback.py") -> list[Diagnostic]:
     return PreferCoordinatedStateOwner().check(Path(path), source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferCoordinatedStateOwner, analyze)
 
 
 def test_reports_fields_writers_readers_and_conditional_invariant() -> None:

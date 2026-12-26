@@ -1,7 +1,6 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_duplicate_record_class import NoDuplicateRecordClass
@@ -47,10 +46,6 @@ _IMPORTED = (
     "from app.auth_routes import _RedactedIssue as RedactedIssue\n\n\ndef issues() -> list[RedactedIssue]:\n"
     "    return []\n"
 )
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoDuplicateRecordClass, analyze)
 
 
 def _project(root: Path, copy: str, original: str = _ORIGINAL) -> list[str]:

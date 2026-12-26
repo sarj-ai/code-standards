@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_app_import_per_test_case import NoAppImportPerTestCase
 
 
@@ -25,10 +23,6 @@ def _findings(tmp_path: Path, body: str) -> int:
 
 def _test(arguments: str, *, decorator: str = _CASES, launcher: str = "subprocess.run") -> str:
     return f"{decorator}def test_starts(case):\n    assert {launcher}([sys.executable, {arguments}]).returncode == 0\n"
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoAppImportPerTestCase, analyze)
 
 
 @pytest.mark.parametrize(

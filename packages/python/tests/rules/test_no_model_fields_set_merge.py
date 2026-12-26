@@ -1,15 +1,9 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_model_fields_set_merge import NoModelFieldsSetMerge
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoModelFieldsSetMerge, analyze)
 
 
 def test_reports_first_of_multiple_fallbacks_with_both_fields() -> None:

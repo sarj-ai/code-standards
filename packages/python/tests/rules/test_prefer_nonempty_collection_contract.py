@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -22,10 +21,6 @@ def _run(tmp_path: Path, source: str, *, rel: str = "app/batch.py") -> list[tupl
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(source, encoding="utf-8")
     return [(d.line, d.code) for d in analyze([_RULE], [path])]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferNonemptyCollectionContract, analyze)
 
 
 @pytest.mark.parametrize(

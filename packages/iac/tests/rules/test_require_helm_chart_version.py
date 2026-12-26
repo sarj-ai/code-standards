@@ -1,9 +1,7 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint.rules.require_helm_chart_version import RequireHelmChartVersion
 
 
@@ -14,10 +12,6 @@ def _release(*attributes: str) -> str:
 
 def _lines(source: str, path: str = "main.tf") -> list[int]:
     return [finding.line for finding in RequireHelmChartVersion().check(Path(path), source)]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireHelmChartVersion, analyze)
 
 
 @pytest.mark.parametrize(

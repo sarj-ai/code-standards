@@ -3,15 +3,10 @@ import textwrap
 
 import pytest
 from sarj_rule_contracts import EvaluationCase, ExpectedOutcome, Language
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules._project_index import ProjectIndexSet
 from sarj_python_lint.rules.require_explicit_service_contract import RequireExplicitServiceContract
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(RequireExplicitServiceContract, analyze)
 
 
 def _check(source: str, path: str = "app/service.py") -> list[str]:

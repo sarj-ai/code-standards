@@ -22,7 +22,7 @@ from sarj_sql_lint.rules._constraint_analysis import (
     table_actions,
 )
 from sarj_sql_lint.rules._org_schema import migration_root, natural_order, relation_key
-from sarj_sql_lint.rules._schema_invariants import AddedColumn
+from sarj_sql_lint.rules._schema_invariants import AddedColumn, AlteredDefault
 from sarj_sql_lint.rules.require_fk_index import up_statements
 
 
@@ -163,7 +163,7 @@ def is_retyped_or_dropped_later(path: Path, source: str, declaration: TableDef |
 
 
 def later_defaults(
-    path: Path, source: str, declaration: TableDef | AddedColumn, column: str, default: str
+    path: Path, source: str, declaration: TableDef | AddedColumn | AlteredDefault, column: str, default: str
 ) -> tuple[str, ...]:
     return tuple(_later_history(path, source, declaration, (column,), default=default).live_defaults())
 
@@ -204,9 +204,21 @@ def _constraint_actions(sources: Sequence[str]) -> Iterator[tuple[str, Sequence[
 def is_rollback(path: Path, source: str, offset: int) -> bool:
     return (
         _DOWN_FILE.search(path.name) is not None
+        or _in_down_directory(path)
         or in_dbmate_down_section(source, offset)
         or offset >= _other_down_start(source)
     )
+
+
+def _in_down_directory(path: Path) -> bool:
+    root = migration_root(path)
+    return root is not None and not _DOWN_DIRECTORIES.isdisjoint(
+        part.lower() for part in path.relative_to(root).parts[:-1]
+    )
+
+
+def _unquoted(name: str) -> str:
+    return name[1:-1].replace('""', '"') if name.startswith('"') else name
 
 
 @lru_cache(maxsize=8)
@@ -217,17 +229,25 @@ def _other_down_start(source: str) -> int:
 def _later_history(
     path: Path,
     source: str,
-    declaration: TableDef | AddedColumn,
+    declaration: TableDef | AddedColumn | AlteredDefault,
     columns: tuple[str, ...],
     *,
     accepts: Callable[[Sequence[Token], tuple[str, ...]], bool] | None = None,
     default: str = "",
 ) -> _ColumnHistory:
-    history = _ColumnHistory(relation_key(declaration.table_key), columns, accepts or _lists_values, default)
+    schema, table = map(_unquoted, declaration.table_key)
+    history = _ColumnHistory(
+        relation_key((schema, table)), tuple(map(_unquoted, columns)), accepts or _lists_values, default
+    )
     following = [statement for statement in _table_statements(source) if statement.start >= declaration.offset]
-    if isinstance(declaration, AddedColumn) and following:
-        history.apply(following.pop(0))
-        history.dropped = False
+    match declaration:
+        case AddedColumn() if following:
+            history.apply(following.pop(0))
+            history.dropped = False
+        case AlteredDefault() if following:
+            following.pop(0)
+        case _:
+            pass
     for statement in following:
         history.apply(statement)
     for text in later_sources(path):

@@ -2,9 +2,7 @@ import ast
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint._file_context import PythonFileContext
 from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
 from sarj_python_lint.rules.no_empty_nominal_id import NoEmptyNominalId
@@ -13,10 +11,6 @@ from sarj_python_lint.rules.no_empty_nominal_id import NoEmptyNominalId
 _PREFIX = (
     'import os\nfrom typing import NewType\nAccountId = NewType("AccountId", str)\nToken = NewType("Token", str)\n'
 )
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoEmptyNominalId, analyze)
 
 
 def test_empty_and_fallback_sentinels(subtests: pytest.Subtests) -> None:

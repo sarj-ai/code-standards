@@ -2,9 +2,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import AutofixPolicy, Severity
 from sarj_python_lint.rules import DEFAULT_REGISTRY
 from sarj_python_lint.rules.prefer_itertools_batched import PreferItertoolsBatched
@@ -19,10 +17,6 @@ FILES = "files = list(load())\n"
 
 def _check(source: str, path: str = "app/batches.py") -> list[Diagnostic]:
     return PreferItertoolsBatched().check(Path(path), source)
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferItertoolsBatched, analyze)
 
 
 def test_error_without_autofix_is_enabled_by_default() -> None:

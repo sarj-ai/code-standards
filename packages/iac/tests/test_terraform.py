@@ -166,6 +166,18 @@ def test_json_action_does_not_hide_a_variable_validation() -> None:
     assert len(NoTerraformGuardBlocks().check(Path("main.tf.json"), source)) == 1
 
 
+def test_contracts_do_not_hide_json_guards(tmp_path: Path) -> None:
+    path = tmp_path / "variables.tf.json"
+    guard = {"condition": "${var.mode == var.other}", "error_message": "Modes must agree."}
+    path.write_text(json.dumps({"variable": {"mode": {"validation": guard}}}))
+
+    (finding,) = analyze([NoTerraformGuardBlocks.id], [path], guard_contracts=GuardContracts(tmp_path, frozenset()))
+
+    assert finding.severity is DefaultLevel.ERROR
+    assert not finding.baselineable
+    assert not finding.suppressible
+
+
 def test_json_guard_precedence_reports_ban_once(tmp_path: Path) -> None:
     path = tmp_path / "variables.tf.json"
     path.write_text(

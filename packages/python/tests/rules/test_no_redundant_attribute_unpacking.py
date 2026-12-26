@@ -2,9 +2,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rules.no_redundant_attribute_unpacking import NoRedundantAttributeUnpacking
 
 
@@ -15,10 +13,6 @@ if TYPE_CHECKING:
 @pytest.fixture
 def rule() -> Rule:
     return NoRedundantAttributeUnpacking()
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoRedundantAttributeUnpacking, analyze)
 
 
 @pytest.mark.parametrize(

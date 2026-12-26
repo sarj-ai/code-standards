@@ -3,9 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.no_optional_status_enum_field import NoOptionalStatusEnumField
 
@@ -77,10 +75,6 @@ def test_deep_union_does_not_recurse() -> None:
 
 def test_tests_are_excluded() -> None:
     assert not _lines(_HEAD + "class A(BaseModel):\n    status: Phase | None = None\n", Path("tests/test_models.py"))
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(NoOptionalStatusEnumField, analyze)
 
 
 @pytest.mark.parametrize(

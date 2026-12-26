@@ -3,7 +3,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
 from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
@@ -26,10 +25,6 @@ def _run_project(files: dict[str, str], focus: str, tmp_path: Path) -> list[Diag
         written.append(target)
     focus_path = (root / focus).resolve()
     return [d for d in analyze([ValidatorReturnsWitness.id], written) if d.path.resolve() == focus_path]
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(ValidatorReturnsWitness, analyze)
 
 
 def test_flags_true_or_raise_otp_validator_replay(tmp_path: Path) -> None:

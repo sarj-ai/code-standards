@@ -206,7 +206,7 @@ class NoTerraformGuardBlocks(Rule):
         return findings
 
     def prohibited_guards(self, path: Path, source: str) -> tuple[Block, ...]:
-        if self.contracts is None:
+        if self.contracts is None or path.name.endswith(".tf.json"):
             return guard_blocks(path, source)
         parsed = document_result(source)
         if not isinstance(parsed, ParsedDocument):

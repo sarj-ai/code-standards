@@ -521,6 +521,47 @@ def test_ignores_unknown_default(subtests: pytest.Subtests) -> None:
             assert _check(source) == []
 
 
+_FIELD = "from collections.abc import Callable\nfrom dataclasses import dataclass\n"
+_STARTUP = "@dataclass(frozen=True)\nclass Startup:\n    dial: Callable[..., str]\n"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _FIELD + _STARTUP,
+        _FIELD + _STARTUP.replace("(frozen=True)", ""),
+        "import collections.abc as abc\nimport dataclasses\n"
+        + _STARTUP.replace("@dataclass", "@dataclasses.dataclass").replace("Callable", "abc.Callable"),
+        _FIELD + _STARTUP.replace("..., str", "..., Awaitable[None]"),
+        _FIELD + _STARTUP.replace("str]", "str] = connect"),
+    ],
+    ids=("configured", "bare", "module-attributes", "awaitable-result", "with-default"),
+)
+def test_dataclass_field(source: str) -> None:
+    [finding] = _check(source)
+    assert finding.severity is Severity.ERROR
+    assert "Field `dial` of dataclass `Startup` accepts any arguments" in finding.message
+
+
+def test_ignores_other_class_fields(subtests: pytest.Subtests) -> None:
+    sources = {
+        "precise": _FIELD + _STARTUP.replace("..., str", "[str], str"),
+        "opaque-result": _FIELD + _STARTUP.replace("..., str", "..., object"),
+        "opaque-any": "from typing import Any\n" + _FIELD + _STARTUP.replace("..., str", "..., Any"),
+        "optional": _FIELD + _STARTUP.replace("str]", "str] | None"),
+        "registry": _FIELD + _STARTUP.replace("Callable[..., str]", "dict[str, Callable[..., str]]"),
+        "partial": _FIELD + "from functools import partial\n" + _STARTUP.replace("Callable[..., str]", "partial[str]"),
+        "not-a-dataclass": _FIELD + _STARTUP.replace("@dataclass(frozen=True)\n", ""),
+        "other-decorator": _FIELD + "from app import dataclass\n" + _STARTUP,
+        "other-callable": _FIELD + "from app import Callable\n" + _STARTUP,
+        "forwards-positional": _FIELD + _STARTUP + "    def run(self, args): return self.dial(*args)\n",
+        "forwards-keywords": _FIELD + _STARTUP + "def run(job, options): return job.dial(**options)\n",
+    }
+    for name, source in sources.items():
+        with subtests.test(name):
+            assert _check(source) == []
+
+
 @pytest.mark.parametrize(
     ("statement", "default"),
     [

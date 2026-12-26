@@ -50,14 +50,21 @@ class NoFixedSleepBeforeAssert(Rule):
         ),
         remediation=(
             "Await the signal the code exposes, such as an event, future, queue item, or fake callback, or poll the "
-            "condition with a deadline. When the test deliberately proves that nothing happens during a quiet "
-            "window, keep the sleep with an exact SARJ455 suppression that names the window."
+            "condition with a deadline. For lock contention, wait with a deadline for evidence that the task is "
+            "blocked on the lock before checking its completion. If the test uses a virtual clock, patches time "
+            "or deliberately checks a quiet window, name that reason in an exact SARJ455 suppression."
         ),
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Only pytest-collected test functions in test_*.py and *_test.py modules are inspected; fixtures, helpers, nested functions, and conftest.py are not.",
-            "A sleep is reported only when the next statement in the same block is an assert, so an assert placed after the enclosing with, if, or try block is not reported.",
+            (
+                "A direct assert must immediately follow the sleep in the same block. For a saved completion "
+                "check, four consecutive statements must create a task with asyncio.create_task, await asyncio.sleep "
+                "with a positive numeric literal, save that task's done() result and assert the saved name. "
+                "The last two steps may use not. Only the assert can follow a with or async with exit."
+            ),
+            "The rule cannot distinguish virtual clocks, patched time or intentional quiet windows from real delays.",
             "A duration is fixed only when built from numeric literals and UPPER_CASE constants; durations read from other names or from calls are not reported.",
             "Sleeps inside loops are treated as polling, and time.sleep in an async test is left to Ruff ASYNC251.",
         ),
@@ -128,8 +135,7 @@ class NoFixedSleepBeforeAssert(Rule):
         diagnostics = [
             Diagnostic(path=path, line=statement.lineno, col=statement.col_offset + 1, code=self.code, message=_MESSAGE)
             for test in collected_tests(tree.body)
-            for statement, following in _adjacent_statements(test.body)
-            if isinstance(following, ast.Assert) and _is_fixed_sleep(statement, test, imports)
+            for statement in _sleeps_before_assertions(test.body, test, imports)
         ]
         return sorted(diagnostics, key=lambda item: (item.line, item.col))
 
@@ -138,11 +144,81 @@ def _is_collected_test_module(path: Path) -> bool:
     return path.suffix == ".py" and (path.stem.startswith("test_") or path.stem.endswith("_test"))
 
 
-def _adjacent_statements(block: Sequence[ast.stmt]) -> Iterator[tuple[ast.stmt, ast.stmt]]:
-    yield from pairwise(block)
+def _sleeps_before_assertions(
+    block: Sequence[ast.stmt], test: _TestFunction, imports: ImportIndex
+) -> Iterator[ast.stmt]:
+    for index, (previous, following) in enumerate(pairwise(block)):
+        if not isinstance(following, ast.Assert):
+            continue
+        if _is_fixed_sleep(previous, test, imports):
+            yield previous
+        match previous:
+            case ast.With() | ast.AsyncWith():
+                preceding = previous.body
+            case ast.Assign() | ast.AnnAssign():
+                preceding = block[max(0, index - 2) : index + 1]
+            case _:
+                continue
+        match preceding:
+            case [*_, creation, sleep, saved] if _is_positive_asyncio_sleep(sleep, imports):
+                if _asserts_saved_completion(creation, saved, following, imports):
+                    yield sleep
+            case _:
+                pass
     for statement in block:
         for nested in _straight_line_blocks(statement):
-            yield from _adjacent_statements(nested)
+            yield from _sleeps_before_assertions(nested, test, imports)
+
+
+def _is_positive_asyncio_sleep(statement: ast.stmt, imports: ImportIndex) -> bool:
+    match statement:
+        case ast.Expr(value=ast.Await(value=ast.Call() as call)):
+            if imports.resolved_qualified_name(call.func) != "asyncio.sleep":
+                return False
+            delay = call.args[0] if call.args else next((kw.value for kw in call.keywords if kw.arg == "delay"), None)
+            if isinstance(delay, ast.Constant):
+                value = delay.value
+                return isinstance(value, int | float) and not isinstance(value, bool) and value > 0
+        case _:
+            pass
+    return False
+
+
+def _asserts_saved_completion(
+    creation: ast.stmt, statement: ast.stmt, assertion: ast.Assert, imports: ImportIndex
+) -> bool:
+    match statement:
+        case (
+            ast.Assign(targets=[ast.Name(id=name)], value=value)
+            | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value)
+        ):
+            check = _without_not(assertion.test)
+            if not isinstance(check, ast.Name) or check.id != name:
+                return False
+            match _without_not(value):
+                case ast.Call(func=ast.Attribute(value=ast.Name(id=receiver), attr="done"), args=[], keywords=[]):
+                    return _creates_task(creation, receiver, imports)
+                case _:
+                    return False
+        case _:
+            return False
+
+
+def _creates_task(statement: ast.stmt, receiver: str, imports: ImportIndex) -> bool:
+    match statement:
+        case (
+            ast.Assign(targets=[ast.Name(id=name)], value=ast.Call() as call)
+            | ast.AnnAssign(target=ast.Name(id=name), value=ast.Call() as call)
+        ):
+            return name == receiver and imports.resolved_qualified_name(call.func) == "asyncio.create_task"
+        case _:
+            return False
+
+
+def _without_not(expression: ast.expr) -> ast.expr:
+    while isinstance(expression, ast.UnaryOp) and isinstance(expression.op, ast.Not):
+        expression = expression.operand
+    return expression
 
 
 def _straight_line_blocks(statement: ast.stmt) -> list[list[ast.stmt]]:

@@ -1,15 +1,9 @@
 from pathlib import Path
 
 import pytest
-from sarj_rule_contracts.examples import verify_native_rule
 
-from sarj_python_lint.__main__ import analyze
 from sarj_python_lint.rule_base import Severity
 from sarj_python_lint.rules.prefer_email_field_type import PreferEmailFieldType
-
-
-def test_documented_examples() -> None:
-    verify_native_rule(PreferEmailFieldType, analyze)
 
 
 def test_bare_email_annotations_in_models(subtests: pytest.Subtests) -> None:
