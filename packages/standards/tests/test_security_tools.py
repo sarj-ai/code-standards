@@ -291,7 +291,6 @@ def test_a_bucket_that_can_become_public_is_reported(tmp_path: Path) -> None:
         ("CKV_K8S_18", Severity.ERROR),
         ("CKV_K8S_27", Severity.ERROR),
         ("CKV_K8S_39", Severity.ERROR),
-        ("CKV_K8S_49", Severity.WARNING),
         ("CKV_K8S_37", Severity.WARNING),
     ],
 )
@@ -299,6 +298,31 @@ def test_host_access_is_an_error(tmp_path: Path, code: str, severity: Severity) 
     path = _write(tmp_path / "pod.yml", _workload())
     report = _checkov(path, code=code, resource="Job.default.app")
     assert security_tools.parse_checkov(json.dumps(report), root=tmp_path)[0].severity is severity
+
+
+@pytest.mark.parametrize("kind", ["Role", "ClusterRole"])
+def test_wildcard_permissions_are_an_error(tmp_path: Path, kind: str) -> None:
+    path = _write(
+        tmp_path / "access.yaml",
+        f"apiVersion: rbac.authorization.k8s.io/v1\nkind: {kind}\nmetadata:\n  name: reader\n"
+        'rules:\n  - apiGroups: [""]\n    resources: ["*"]\n    verbs: [get]\n',
+    )
+    report = _checkov(path, code="CKV_K8S_49", resource=f"{kind}.default.reader")
+    (finding,) = security_tools.parse_checkov(json.dumps(report), root=tmp_path)
+    assert finding.severity is Severity.ERROR
+
+
+def test_terraform_wildcard_permissions_are_an_error(tmp_path: Path) -> None:
+    path = _write(
+        tmp_path / "main.tf",
+        'resource "kubernetes_role_v1" "reader" {\n'
+        '  metadata { name = "reader" }\n'
+        '  rule {\n    api_groups = [""]\n    resources = ["*"]\n    verbs = ["get"]\n  }\n}\n',
+    )
+    report = _checkov(path, code="CKV_K8S_49", resource="kubernetes_role_v1.reader")
+    report["check_type"] = "terraform"
+    (finding,) = security_tools.parse_checkov(json.dumps(report), root=tmp_path)
+    assert finding.severity is Severity.ERROR
 
 
 def _workload(api: str = "batch/v1", container: str = "image: app:1") -> str:

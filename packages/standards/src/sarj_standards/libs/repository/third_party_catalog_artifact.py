@@ -50,7 +50,10 @@ _CHECKOV_POLICIES: Final[Mapping[str, tuple[str, str]]] = MappingProxyType(
         "CKV_K8S_37": ("Drop all Linux capabilities", "k8s/MinimizeCapabilities"),
         "CKV_K8S_39": ("Do not add the SYS_ADMIN capability", "k8s/AllowedCapabilitiesSysAdmin"),
         "CKV_K8S_43": ("Pin deployed container images by digest", "k8s/ImageDigest"),
-        "CKV_K8S_49": ("Name the API groups, resources and verbs of a Role instead of a wildcard", "k8s/WildcardRoles"),
+        "CKV_K8S_49": (
+            "List the API groups, resources and verbs a Role or ClusterRole needs without wildcards",
+            "k8s/WildcardRoles",
+        ),
     }
 )
 _DESTINATION: Final = Path("apps/docs/src/generated/third-party-rules.v1.json")
@@ -568,7 +571,8 @@ def _security_projections() -> _ToolProjection:
         summary, source = _CHECKOV_POLICIES[code]
         framework = "kubernetes" if code.startswith("CKV_K8S_") else "terraform"
         level = "error" if code in security_tools.CHECKOV_ERROR_CHECKS else "warning"
-        context = _Context(id=ContextId(framework), label=framework.title(), level=level)
+        frameworks = (framework, "terraform") if code == "CKV_K8S_49" else (framework,)
+        contexts = tuple(_Context(id=ContextId(item), label=item.title(), level=level) for item in frameworks)
         rules.append(
             _Rule(
                 key=f"checkov:{code}",
@@ -580,7 +584,7 @@ def _security_projections() -> _ToolProjection:
                 family="security",
                 autofix="none",
                 has_suggestions=False,
-                profiles=tuple(_Profile(name=name, contexts=(context,)) for name in ("application", "standard")),
+                profiles=tuple(_Profile(name=name, contexts=contexts) for name in ("application", "standard")),
             )
         )
     return _ToolProjection(providers, tuple(rules))
