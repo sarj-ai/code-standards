@@ -2,20 +2,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import os
+from pathlib import Path
 import signal
 import subprocess
 import sys
 import time
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 import pytest
 
 from sarj_standards_bootstrap import out_of_memory
 from sarj_standards_bootstrap.out_of_memory import out_of_memory_kills, repeat_note
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 pytestmark = pytest.mark.skipif(os.name != "posix", reason="only Linux counts kills for lack of memory")
@@ -244,50 +241,81 @@ def test_an_unreadable_counter_gives_no_number(tmp_path: Path, monkeypatch: pyte
     assert out_of_memory_kills() is None
 
 
-_LEAVES_A_PROCESS: Final = "sleep 60 >/dev/null 2>&1 & echo $! > left\n"
+_POOL: Final = """\
+from concurrent.futures import ProcessPoolExecutor
+import multiprocessing, os, pathlib, signal, time
+if __name__ == '__main__':
+    pool = ProcessPoolExecutor(2, mp_context=multiprocessing.get_context('spawn'))
+    pool.submit(abs, 1), pool.submit(time.sleep, 0.2)
+    list(pool.map(abs, range(8)))
+    pathlib.Path('workers').write_text(' '.join(map(str, pool._processes)))
+    """
+_KILL_THE_CHECK: Final = "os.kill(os.getpid(), signal.SIGKILL)\n"
+_LEAVES_A_PROCESS: Final = "sleep 60 >/dev/null 2>&1 & echo $! > workers\n"
+_only_linux: Final = pytest.mark.skipif(sys.platform != "linux", reason="only Linux shows whose workers are left")
 
 
-def _is_running(process_id: Path) -> bool:
+def _check_with_workers(launcher: _Launcher, end: str) -> str:
+    (launcher.root / "check.py").write_text(f"{_POOL}{end}", encoding="utf-8")
+    return f"{sys.executable} check.py"
+
+
+def _running(launcher: _Launcher) -> list[int]:
+    return [int(number) for number in (launcher.root / "workers").read_text().split() if _is_running(int(number))]
+
+
+def _is_running(number: int) -> bool:
     try:
-        os.kill(int(process_id.read_text(encoding="utf-8")), 0)
-    except ProcessLookupError:
+        state = Path(f"/proc/{number}/stat").read_text(encoding="utf-8").rpartition(")")[2].split()[0]
+    except FileNotFoundError:
         return False
-    return True
+    return state != "Z"
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="only Linux hands orphans to the launcher")
-def test_the_second_run_starts_without_what_the_killed_run_left(launcher: _Launcher) -> None:
-    second = 'if [ "$run" -gt 1 ]; then kill -0 "$(cat left)" 2>/dev/null && exit 1; exit 0; fi\n'
-
-    finished = launcher.finish(f"{second}{_LEAVES_A_PROCESS}{_KILLED_FOR_MEMORY}")
-
-    assert (finished.status, finished.runs) == (0, 2)
+def _all_ended(launcher: _Launcher) -> bool:
+    deadline = time.monotonic() + 5
+    while _running(launcher) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    return not _running(launcher)
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="only Linux hands orphans to the launcher")
-@pytest.mark.parametrize(
-    "end", [_KILLED_BY_SOMEBODY, "kill -TERM $$\n", "exit 137\n"], ids=["killed", "terminated", "killed below uvx"]
-)
-def test_nothing_outlives_a_killed_check(launcher: _Launcher, end: str) -> None:
-    finished = launcher.finish(
-        f"(sleep 60 & echo $! > nested; wait) >/dev/null 2>&1 &\n{_LEAVES_A_PROCESS}sleep 0.3\n{end}"
+@_only_linux
+def test_the_workers_of_a_check_killed_for_memory_are_ended_and_the_second_answer_counts(launcher: _Launcher) -> None:
+    check = _check_with_workers(launcher, f"pathlib.Path('counters').write_text('oom_kill 4'); {_KILL_THE_CHECK}")
+
+    finished = launcher.finish(f'[ "$run" -gt 1 ] && exit 1\nexec {check}\n')
+
+    assert (finished.status, finished.runs, _all_ended(launcher)) == (1, 2, True)
+
+
+@_only_linux
+def test_the_workers_of_a_check_killed_below_uvx_are_ended(launcher: _Launcher) -> None:
+    finished = launcher.finish(f"{_check_with_workers(launcher, _KILL_THE_CHECK)}; exit 137\n")
+
+    assert (finished.status, finished.runs, _all_ended(launcher)) == (137, 1, True)
+
+
+@_only_linux
+def test_workers_keep_running_while_their_check_does(launcher: _Launcher) -> None:
+    check = _check_with_workers(
+        launcher, "time.sleep(2); list(pool.map(abs, range(8))); pathlib.Path('done').touch()\n"
     )
 
-    assert (finished.status > 128, finished.runs) == (True, 1)
-    assert not [name for name in ("left", "nested") if _is_running(launcher.root / name)]
+    launcher.finish(f"{check} >/dev/null 2>&1 &\nwhile [ ! -s workers ]; do sleep 0.05; done; {_KILLED_BY_SOMEBODY}")
+
+    deadline = time.monotonic() + 10
+    while not (launcher.root / "done").exists() and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert (launcher.root / "done").exists()
 
 
-@pytest.mark.skipif(sys.platform != "linux", reason="only Linux hands orphans to the launcher")
-def test_a_leftover_that_is_tidying_up_may_finish(launcher: _Launcher) -> None:
-    launcher.finish(f"(sleep 0.5; touch tidied) >/dev/null 2>&1 &\n{_KILLED_BY_SOMEBODY}")
+@_only_linux
+@pytest.mark.parametrize("end", [_KILLED_BY_SOMEBODY, "exit 0\n"], ids=["killed", "finished"])
+def test_other_background_processes_are_left_alone(launcher: _Launcher, end: str) -> None:
+    launcher.finish(f"{_LEAVES_A_PROCESS}sleep 0.3; {end}")
 
-    assert (launcher.root / "tidied").exists()
-
-
-@pytest.mark.parametrize("answer", [0, 1])
-def test_a_finished_check_keeps_its_background_processes(launcher: _Launcher, answer: int) -> None:
-    finished = launcher.finish(f"{_LEAVES_A_PROCESS}exit {answer}\n")
-
-    left = int((launcher.root / "left").read_text(encoding="utf-8"))
-    os.kill(left, signal.SIGKILL)
-    assert (finished.status, finished.runs) == (answer, 1)
+    time.sleep(0.3)
+    left = _running(launcher)
+    for number in left:
+        os.kill(number, signal.SIGKILL)
+    assert len(left) == 1

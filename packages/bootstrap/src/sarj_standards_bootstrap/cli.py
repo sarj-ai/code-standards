@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Final, NoReturn, Self, TypeIs
 
 from sarj_standards_bootstrap.admission import JSON_PARSER, QueueFullError, check_slot
 from sarj_standards_bootstrap.edited_files import EditedFilesCheck, EditedFilesError
-from sarj_standards_bootstrap.leftovers import adopt_leftovers, end_leftovers
+from sarj_standards_bootstrap.leftovers import RUN_MARKER, end_workers_without_a_check
 from sarj_standards_bootstrap.out_of_memory import out_of_memory_kills, repeat_note
 from sarj_standards_bootstrap.stopped_commit import tell_the_other_hook_jobs
 
@@ -250,7 +250,6 @@ def supervise(
         if signal.getsignal(number) is not signal.SIG_IGN:
             signal.signal(number, relay)
     signal.signal(signal.SIGCHLD, signal.SIG_DFL)
-    adopt_leftovers()
     kills_before = out_of_memory_kills() if note_before_repeat is not None else None
     status = _run_once(exact_command, environment, relay)
     if kills_before is not None and _ended_by(status) == signal.SIGKILL and not relay.sent:
@@ -269,13 +268,14 @@ def supervise(
 
 
 def _run_once(exact_command: Sequence[str], environment: Mapping[str, str], relay: _SignalRelay) -> int:
+    run = secrets.token_hex(8)
     process = subprocess.Popen(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed argv; no consumer shell.
-        tuple(exact_command), env=environment, close_fds=False, restore_signals=False
+        tuple(exact_command), env={**environment, RUN_MARKER: run}, close_fds=False, restore_signals=False
     )
     relay.attach(process)
     status = relay.wait(process)
     if _ended_by(status) is not None:
-        end_leftovers()
+        end_workers_without_a_check(run)
     return status
 
 

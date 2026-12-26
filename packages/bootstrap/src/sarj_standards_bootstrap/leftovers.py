@@ -3,44 +3,37 @@ import os
 from pathlib import Path
 import signal
 import sys
-import time
 from typing import Final
 
 
-_ADOPT_ORPHANED_DESCENDANTS: Final = 36
-_END_THEMSELVES_SECONDS: Final = 2
-_GIVE_UP_SECONDS: Final = 10
-_POLL_SECONDS: Final = 0.05
+RUN_MARKER: Final = "SARJ_STANDARDS_RUN"
+_PYTHON_WORKER: Final = b"from multiprocessing.spawn import spawn_main"
 
 
-def adopt_leftovers() -> None:
+def end_workers_without_a_check(run: str) -> None:
     if sys.platform != "linux":
         return
-    with suppress(ImportError, OSError, AttributeError):
-        import ctypes  # ruff: ignore[import-outside-top-level] -- a Python without ctypes must still check.
-
-        ctypes.CDLL(None).prctl(_ADOPT_ORPHANED_DESCENDANTS, ctypes.c_ulong(1), 0, 0, 0)
-
-
-def end_leftovers(*, poll_seconds: float = _POLL_SECONDS) -> None:
-    started = time.monotonic()
-    while (waited := time.monotonic() - started) < _GIVE_UP_SECONDS:
-        try:
-            ended, _ = os.waitpid(-1, os.WNOHANG)
-        except ChildProcessError:
-            return
-        if ended:
-            continue
-        if waited >= _END_THEMSELVES_SECONDS:
-            for child in _children():
-                with suppress(ProcessLookupError):
-                    os.kill(child, signal.SIGKILL)
-        time.sleep(poll_seconds)
+    marker = f"{RUN_MARKER}={run}".encode()
+    for process in Path("/proc").glob("[0-9]*"):
+        with suppress(OSError, ValueError):
+            descriptor = os.pidfd_open(int(process.name))
+            try:
+                if _is_worker_without_a_check(process, marker):
+                    signal.pidfd_send_signal(descriptor, signal.SIGKILL)
+            finally:
+                os.close(descriptor)
 
 
-def _children() -> tuple[int, ...]:
-    children: list[int] = []
-    for listing in Path("/proc/self/task").glob("*/children"):
-        with suppress(OSError):
-            children.extend(map(int, listing.read_text(encoding="ascii").split()))
-    return tuple(children)
+def _is_worker_without_a_check(process: Path, marker: bytes) -> bool:
+    if not _has_marker(process, marker) or _PYTHON_WORKER not in (process / "cmdline").read_bytes():
+        return False
+    _, _, after_name = (process / "stat").read_text(encoding="utf-8", errors="replace").rpartition(")")
+    _, parent, *_ = after_name.split()
+    return not _has_marker(process.with_name(parent), marker)
+
+
+def _has_marker(process: Path, marker: bytes) -> bool:
+    try:
+        return marker in (process / "environ").read_bytes().split(b"\0")
+    except OSError:
+        return False
