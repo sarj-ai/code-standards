@@ -86,7 +86,9 @@
       "task": "rule-audit/iac/no-coupled-bool-payload-variables",
       "family": "iac",
       "ruleId": "no-coupled-bool-payload-variables",
-      "state": "pending"
+      "state": "pending",
+      "evidence": "On five consumer heads (834 Terraform files) SARJ255 reports 15 booleans and every read was checked. One listed payload was wrong: an external address read only while the self-hosted stack is off is an alternative source, and is now left out. At least five booleans gate a payload whose empty value is valid: three load balancer flags with an optional security policy, one flag whose empty bucket names select derived names, and one service flag with optional extra environment variables and instance limits. Following a ternary condition through local aliases added no finding, so that is not implemented.",
+      "outcome": "Retain WARNING without autofix: a file does not prove that an empty payload is invalid while the boolean is on, and the rewrite changes the module interface and every caller's values."
     },
     {
       "task": "rule-audit/iac/no-dead-environment-input",

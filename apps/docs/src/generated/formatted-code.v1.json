@@ -614,7 +614,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-coupled-bool-payload-variables": {
-      "sourceSha256": "95808e02b8151d56f0e50237ed9bd7b91b720fa09fb2920d02ff7971b6db3685",
+      "sourceSha256": "aca409e9885a353bdedf2f8dcf973bdc1f98ddc46f78ab5a1949d66d5cfe59b1",
       "examples": [
         {
           "expectedCount": 1,

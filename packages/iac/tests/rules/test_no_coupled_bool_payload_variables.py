@@ -220,6 +220,59 @@ def test_documented_examples() -> None:
             id="template-embedded-ternary",
         ),
         pytest.param(
+            _bool_vars("hosted", "external_url"),
+            "locals {\n  url = var.hosted ? module.app[0].url : var.external_url\n}\n",
+            0,
+            id="payload-is-the-alternative-source",
+        ),
+        pytest.param(
+            _bool_vars("hosted", "external_url"),
+            'locals {\n  url = (!var.hosted) ? var.external_url : "https://${module.app[0].host}"\n}\n',
+            0,
+            id="negated-flag-with-template-alternative-source",
+        ),
+        pytest.param(
+            _bool_vars("hosted", "external_url") + _tf_var("hosted_url", "string", '""'),
+            "locals {\n  url = var.hosted ? var.hosted_url : var.external_url\n}\n",
+            1,
+            id="enabled-branch-payload-stays-coupled-beside-an-alternative",
+        ),
+        pytest.param(
+            _bool_vars("hosted", "external_url"),
+            (
+                "locals {\n"
+                "  external = var.external_url\n"
+                "  url      = var.hosted ? module.app[0].url : local.external\n"
+                "}\n"
+            ),
+            0,
+            id="local-wrapped-payload-is-the-alternative-source",
+        ),
+        pytest.param(
+            _bool_vars("extras_disabled", "extras", payload_type="list(string)", default="[]"),
+            "locals {\n  all = var.extras_disabled ? local.base : concat(local.base, var.extras)\n}\n",
+            1,
+            id="shared-base-value-is-not-an-alternative-source",
+        ),
+        pytest.param(
+            _bool_vars("anonymous", "token"),
+            ('locals {\n  url = var.anonymous ? "${module.app.host}" : "${module.app.host}?token=${var.token}"\n}\n'),
+            1,
+            id="shared-base-value-in-templates-is-not-an-alternative-source",
+        ),
+        pytest.param(
+            _bool_vars("skip_validation", "token"),
+            'locals {\n  token = var.skip_validation ? "disabled" : var.token\n}\n',
+            1,
+            id="placeholder-in-the-enabled-branch-is-not-a-source",
+        ),
+        pytest.param(
+            _bool_vars("use_proxy", "proxy_host"),
+            "locals {\n  target = var.use_proxy ? var.proxy_host : module.app.host\n}\n",
+            1,
+            id="payload-of-the-enabled-branch-with-a-reference-fallback",
+        ),
+        pytest.param(
             _FLAG_PAYLOAD_VARS,
             "locals {\n  note = \"var.flag ? var.payload : ''\"\n}\n",
             0,
@@ -313,6 +366,15 @@ def test_local_gated_by_different_bool_does_not_flag_outer_bool(tmp_path: Path) 
     assert len(findings) == 1
     assert '"override_enabled"' in findings[0].message
     assert '"db_enabled"' not in findings[0].message
+
+
+def test_alternative_source_is_left_out_of_the_named_payloads(tmp_path: Path) -> None:
+    (tmp_path / "variables.tf").write_text(_bool_vars("hosted", "external_url") + _tf_var("hosted_url", "string", '""'))
+    (tmp_path / "main.tf").write_text("locals {\n  url = var.hosted ? var.hosted_url : var.external_url\n}\n")
+
+    [finding] = analyze([NoCoupledBoolPayloadVariables.id], [tmp_path / "variables.tf"])
+
+    assert '("hosted_url")' in finding.message
 
 
 def test_suppression_comment_silences_sarj255(tmp_path: Path) -> None:
