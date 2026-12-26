@@ -36,6 +36,8 @@ ruleTester({ lang: "js" }).run(
 
 const SHARED_CONTRACT =
   "export type ActionResponse<T> = ActionError | { data: T }; interface ActionError { error: string }";
+const WRAPPED_CONTRACT =
+  "import type { OneOf } from './one-of'; export type ActionResponse<T> = OneOf<ActionError | ActionSuccess<T>>; interface ActionError { error: string } interface ActionSuccess<T> { data: T }";
 const PRESENTATION = [{ presentationContracts: ["ActionResponse"] }];
 
 TESTER.run("prefer-coded-error-result", rule, {
@@ -44,6 +46,11 @@ TESTER.run("prefer-coded-error-result", rule, {
     "export type R = { ok: true; v: number } | { ok: false; errorCode: 'denied'; message: string };",
     "'use server'; export type SaveResult = { ok: true } | { ok: false; error: string }; export async function save(n: string) { return { ok: false, error: `Denied ${n}` }; }",
     { code: SHARED_CONTRACT, options: PRESENTATION },
+    { code: WRAPPED_CONTRACT, options: PRESENTATION },
+    {
+      code: "export type ActionResponse<T> = Promise<Readonly<(ActionError | { data: T })>>; interface ActionError { error: string }",
+      options: PRESENTATION,
+    },
     "export type Props = { update: (id: string) => Promise<{ ok: true } | { ok: false; error: string }> };",
     "export function format(name: string): string { return `Denied ${name}`; }",
     "export type Lookup<T> = T | null;",
@@ -163,6 +170,7 @@ TESTER.run("prefer-coded-error-result", rule, {
   ],
   invalid: [
     invalid(SHARED_CONTRACT),
+    invalid(WRAPPED_CONTRACT),
     {
       ...invalid(
         `${SHARED_CONTRACT} export type OtherResponse<T> = { data: T } | { error: string };`,
@@ -171,7 +179,37 @@ TESTER.run("prefer-coded-error-result", rule, {
     },
     {
       ...invalid(
+        `${WRAPPED_CONTRACT} export type OtherResponse<T> = OneOf<ActionError | ActionSuccess<T>>;`,
+      ),
+      options: PRESENTATION,
+    },
+    {
+      ...invalid(
         `${SHARED_CONTRACT} export function save(): ActionResponse<number> { return { error: 'denied' }; }`,
+      ),
+      options: PRESENTATION,
+    },
+    {
+      ...invalid(
+        `${WRAPPED_CONTRACT} export function save(): OneOf<ActionError | ActionSuccess<number>> { return { error: 'denied' }; }`,
+      ),
+      options: PRESENTATION,
+    },
+    {
+      ...invalid(
+        "export type ActionResponse<T> = Record<string, { data: T } | { error: string }>;",
+      ),
+      options: PRESENTATION,
+    },
+    {
+      ...invalid(
+        "export type ActionResponse<T> = { result: { data: T } | { error: string } };",
+      ),
+      options: PRESENTATION,
+    },
+    {
+      ...invalid(
+        "import type { OneOf } from './one-of'; export type ActionResponse<T = { ok: true; data: number } | { ok: false; error: string }> = OneOf<{ error: string } | { data: T }>;",
       ),
       options: PRESENTATION,
     },
