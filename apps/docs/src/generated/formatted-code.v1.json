@@ -3455,6 +3455,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:prefer-write-only-kubernetes-secret": {
+      "sourceSha256": "6a3baefa0ba0840fa11a2f33a901e70391802d5310adec1820e0317b5122de29",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"kubernetes_secret_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  data = {\n    PASSWORD = var.password\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "stored-data",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The password is saved in state"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "ephemeral \"random_password\" \"api\" {\n  length = 32\n}\n\nresource \"kubernetes_secret_v1\" \"api\" {\n  metadata {\n    name = \"api\"\n  }\n  data_wo = {\n    PASSWORD = ephemeral.random_password.api.result\n  }\n  data_wo_revision = 1\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "write-only-data",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "State holds only the revision"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:prefer-write-only-secret": {
       "sourceSha256": "16f701324e00170f1f1af916b35506040159d71e2825ffa09889f6179a3971c2",
       "examples": [

@@ -54,6 +54,7 @@ from sarj_iac_lint.rules.no_validation_of_new_log_metric import NoValidationOfNe
 from sarj_iac_lint.rules.optional_resource_reference import OptionalResourceReference
 from sarj_iac_lint.rules.prefer_ephemeral_google_token import PreferEphemeralGoogleToken
 from sarj_iac_lint.rules.prefer_terraform_data import PreferTerraformData
+from sarj_iac_lint.rules.prefer_write_only_kubernetes_secret import PreferWriteOnlyKubernetesSecret
 from sarj_iac_lint.rules.prefer_write_only_secret import PreferWriteOnlySecret
 from sarj_iac_lint.rules.prefer_write_only_sql_password import PreferWriteOnlySqlPassword
 from sarj_iac_lint.rules.redundant_depends_on import RedundantDependsOn
@@ -105,6 +106,7 @@ REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
         NoAuthoritativeIam.id: NoAuthoritativeIam,
         NoIgnoredDeclaredAttribute.id: NoIgnoredDeclaredAttribute,
         NoLiteralKeyOptionBag.id: NoLiteralKeyOptionBag,
+        PreferWriteOnlyKubernetesSecret.id: PreferWriteOnlyKubernetesSecret,
         PreferWriteOnlySecret.id: PreferWriteOnlySecret,
         PreferWriteOnlySqlPassword.id: PreferWriteOnlySqlPassword,
         RequirePreciseVariableType.id: RequirePreciseVariableType,
