@@ -409,6 +409,14 @@
       "outcome": "Promoted to ERROR without autofix, limited to modules and object inputs: the count usually sits in another file, which the per-file fixer does not read."
     },
     {
+      "task": "rule-audit/iac/prefer-ephemeral-google-token",
+      "family": "iac",
+      "ruleId": "prefer-ephemeral-google-token",
+      "state": "complete",
+      "evidence": "The native detector found 4 token data sources across 796 Terraform files in three consumers and 49 across 2006 public Terraform files. All 4 consumer declarations and a random sample of 30 of the 53 findings were reviewed. Every sampled declaration reads a token when instantiated. No other rule checks these two data sources for token persistence.",
+      "outcome": "Start at WARNING. Check the provider version and all downstream expressions before moving to an ephemeral block. An automatic replacement could make an ordinary resource argument invalid."
+    },
+    {
       "task": "rule-audit/iac/prefer-terraform-data",
       "family": "iac",
       "ruleId": "prefer-terraform-data",

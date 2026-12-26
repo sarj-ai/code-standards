@@ -535,6 +535,7 @@
       "no-unused-module-outputs",
       "no-validation-of-new-log-metric",
       "optional-resource-reference",
+      "prefer-ephemeral-google-token",
       "prefer-terraform-data",
       "prefer-write-only-secret",
       "prefer-write-only-sql-password",
@@ -1452,7 +1453,8 @@
       "SARJ279",
       "SARJ280",
       "SARJ281",
-      "SARJ282"
+      "SARJ282",
+      "SARJ283"
     ],
     "text": [
       "SARJ300",
