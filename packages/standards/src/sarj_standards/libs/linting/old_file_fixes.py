@@ -346,7 +346,8 @@ def _with_ruff(root: Path, item: _Candidate, *, policy: Policy) -> _Candidate | 
 
     def findings(source: str) -> Counter[_RuffFinding] | None:
         ignored = ("--extend-ignore", disabled) if disabled else ()
-        output = run(("ruff", "check", "--output-format", "json", *ignored, *location), source=source)
+        argv = ("ruff", "check", "--no-fix", "--no-fix-only", "--output-format", "json", *ignored, *location)
+        output = run(argv, source=source)
         if output.returncode not in _RUFF_COMPLETED:
             return None
         return Counter(_RuffFindings.model_validate_json(output.stdout).root)
