@@ -45085,7 +45085,7 @@
       "optionsSchemaSource": null
     },
     "sql:no-duplicate-index": {
-      "sourceSha256": "9111e265a0560f5499d389f59a035d101dfbfce79345fc7be811332687a0556e",
+      "sourceSha256": "40a8ec52c3b484a815659a1b315417122238b3c2aad5e9bd2157db663f58169e",
       "examples": [
         {
           "expectedCount": 0,

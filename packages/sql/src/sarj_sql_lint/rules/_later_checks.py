@@ -10,7 +10,6 @@ from sarj_sql_lint.rule_base import (
     in_dbmate_down_section,
     mask_sql_comments,
     mask_sql_literals_and_comments,
-    sql_relation_key,
 )
 from sarj_sql_lint.rules._constraint_analysis import (
     alter_table,
@@ -39,6 +38,7 @@ _ALTER = re.compile(r"\bALTER\s+TABLE\b", re.IGNORECASE)
 _DROP = re.compile(r"\bDROP\s+TABLE\b", re.IGNORECASE)
 _OTHER_DOWN_SECTION = re.compile(r"^[ \t]*--[ \t]*\+(?:goose|migrate)\s+down\b", re.IGNORECASE | re.MULTILINE)
 _DOWN_FILE = re.compile(r"(?:^|\.)down\.sql$", re.IGNORECASE)
+_DOWN_DIRECTORIES = frozenset({"down", "rollback", "rollbacks"})
 _DO_HEAD = re.compile(r"\bDO\s*$", re.IGNORECASE)
 _SWEEP_STATEMENT = re.compile(
     r"'ALTER\s+TABLE\s+%I\.%I\s+ALTER\s+(?:COLUMN\s+)?%I\s+SET\s+DEFAULT\s+(?P<new>\w+\(\));?'"
@@ -168,18 +168,37 @@ def later_defaults(
     return tuple(_later_history(path, source, declaration, (column,), default=default).live_defaults())
 
 
-def is_unique_dropped_later(path: Path, table: str, columns: Sequence[str]) -> bool:
-    key = sql_relation_key(table)
-    names = {"_".join((*key[-1:], *columns, "key")), f"{key[-1]}_pkey"}
-    return any(
-        _dropped_constraint(action) in names
-        for text in later_sources(path)
-        for event in _table_statements(text)
-        if isinstance(event, _TableStatement)
-        and (altered := table_actions(event.tokens)) is not None
-        and relation_key(altered[0]) == relation_key(key)
-        for action in altered[1]
+@dataclass(frozen=True, slots=True)
+class NamedConstraint:
+    table: str
+    name: str
+
+
+def dropped_constraints(sources: Sequence[str]) -> frozenset[NamedConstraint]:
+    dropped: set[NamedConstraint] = set()
+    for table, action in _constraint_actions(sources):
+        if (name := _dropped_constraint(action)) is not None:
+            dropped.add(NamedConstraint(table, name))
+        elif _adds_key(action):
+            dropped = {constraint for constraint in dropped if constraint.table != table}
+    return frozenset(dropped)
+
+
+def _adds_key(action: Sequence[Token]) -> bool:
+    kind = 1
+    if sequence(action, 0, ("ADD", "CONSTRAINT")) and (added := identifier(action, 2)) is not None:
+        kind = added[1]
+    return sequence(action, 0, ("ADD",)) and (
+        sequence(action, kind, ("UNIQUE",)) or sequence(action, kind, ("PRIMARY",))
     )
+
+
+def _constraint_actions(sources: Sequence[str]) -> Iterator[tuple[str, Sequence[Token]]]:
+    for source in sources:
+        for event in _table_statements(source):
+            if isinstance(event, _TableStatement) and (altered := table_actions(event.tokens)) is not None:
+                table = relation_key(altered[0])
+                yield from ((table, action) for action in altered[1])
 
 
 def is_rollback(path: Path, source: str, offset: int) -> bool:
@@ -286,6 +305,7 @@ def later_sources(path: Path) -> Iterator[str]:
         for candidate in root.rglob("*.sql")
         if (order := natural_order(candidate.relative_to(root).as_posix())) > position
         and _DOWN_FILE.search(candidate.name) is None
+        and _DOWN_DIRECTORIES.isdisjoint(part.lower() for part in candidate.relative_to(root).parts[:-1])
     )
     for _, candidate in later[:_MAX_LATER_FILES]:
         try:

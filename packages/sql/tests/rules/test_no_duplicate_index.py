@@ -893,3 +893,50 @@ def _migration(root: Path, name: str, body: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"-- migrate:up\n{body}")
     return path
+
+
+@pytest.mark.parametrize(
+    ("name", "later", "expected"),
+    [
+        pytest.param("003_b.sql", "DROP INDEX b;\nCREATE INDEX b ON event(owner_id);\n", 1, id="created-again"),
+        pytest.param("003_b.sql", "DROP INDEX b;\nCREATE INDEX b ON event(other_id);\n", 0, id="created-differently"),
+        pytest.param("003_b.down.sql", "DROP INDEX b;\n", 1, id="rollback-file"),
+        pytest.param("rollback/003_b.sql", "DROP INDEX b;\n", 1, id="rollback-directory"),
+    ],
+)
+def test_only_a_lasting_drop_removes_a_copy(tmp_path: Path, name: str, later: str, expected: int) -> None:
+    created = _migration(
+        tmp_path, "002_event.sql", "CREATE INDEX a ON event(owner_id);\nCREATE INDEX b ON event(owner_id);\n"
+    )
+    _migration(tmp_path, name, later)
+    assert len(NoDuplicateIndex().check(created, created.read_text())) == expected
+
+
+@pytest.mark.parametrize(
+    "later",
+    [
+        "DROP CONSTRAINT account_pkey",
+        "DROP CONSTRAINT account_email_key, ADD CONSTRAINT account_email_key UNIQUE (email)",
+        "DROP CONSTRAINT account_email_key, ADD UNIQUE (email)",
+        "DROP CONSTRAINT account_email_key, ADD CONSTRAINT account_email_uq UNIQUE (email)",
+        "DROP CONSTRAINT account_email_key, ADD PRIMARY KEY (email)",
+    ],
+)
+def test_copy_of_a_constraint_that_stays_is_reported(tmp_path: Path, later: str) -> None:
+    created = _migration(
+        tmp_path,
+        "002_account.sql",
+        "CREATE TABLE account (id int PRIMARY KEY, email text UNIQUE);\nCREATE INDEX i ON account(email);\n",
+    )
+    _migration(tmp_path, "003_account.sql", f"ALTER TABLE account {later};\n")
+    assert len(NoDuplicateIndex().check(created, created.read_text())) == 1
+
+
+def test_dropped_constraint_does_not_hide_a_copy_in_a_rollback(tmp_path: Path) -> None:
+    created = _migration(
+        tmp_path,
+        "002_account.sql",
+        "SELECT 1;\n-- migrate:down\nCREATE TABLE account (email text UNIQUE);\nCREATE INDEX i ON account(email);\n",
+    )
+    _migration(tmp_path, "003_account.sql", "ALTER TABLE account DROP CONSTRAINT account_email_key;\n")
+    assert len(NoDuplicateIndex().check(created, created.read_text())) == 1
