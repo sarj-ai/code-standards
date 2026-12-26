@@ -1380,7 +1380,9 @@ _COMMENTED_STEPDOWN = (
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        pytest.param('    return "pending"', '    # See the caller below.\n    return "pending"', id="positional-comment"),
+        pytest.param(
+            '    return "pending"', '    # See the caller below.\n    return "pending"', id="positional-comment"
+        ),
         pytest.param("def render():", "# Public entry point.\ndef render():", id="module-boundary"),
         pytest.param("def render():", "def render():  # Public entry point.", id="header-comment"),
         pytest.param("return _parse()", "return _parse()  # pragma: no cover", id="stationary-directive"),
