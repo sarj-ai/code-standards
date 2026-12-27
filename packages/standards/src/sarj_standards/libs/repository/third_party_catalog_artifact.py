@@ -44,6 +44,7 @@ _CHECKOV_POLICIES: Final[Mapping[str, tuple[str, str]]] = MappingProxyType(
         "CKV_K8S_17": ("Do not share the host's process namespace", "k8s/ShareHostPID"),
         "CKV_K8S_18": ("Do not share the host's IPC namespace", "k8s/ShareHostIPC"),
         "CKV_K8S_20": ("Set allowPrivilegeEscalation to false on containers", "k8s/AllowPrivilegeEscalation"),
+        "CKV_K8S_25": ("Limit added Linux capabilities to NET_BIND_SERVICE in YAML", "k8s/AllowedCapabilities"),
         "CKV_K8S_26": ("Expose pods through a Service without reserving a host port", "k8s/HostPort"),
         "CKV_K8S_27": ("Do not mount the Docker socket", "k8s/DockerSocketVolume"),
         "CKV_K8S_30": ("Give containers a security context", "k8s/ContainerSecurityContext"),
