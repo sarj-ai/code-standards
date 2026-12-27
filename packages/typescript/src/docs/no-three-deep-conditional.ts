@@ -1,4 +1,4 @@
-/** @fileoverview Examples of selecting a view with early returns. */
+/** @fileoverview no-three-deep-conditional — Examples of selecting a view with early returns. */
 
 import type { RuleDocumentation } from "../documentation.js";
 

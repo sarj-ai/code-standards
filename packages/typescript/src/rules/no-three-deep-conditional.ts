@@ -1,4 +1,4 @@
-/** @fileoverview Warn when deeply nested ternaries separate a view from the condition that selects it. */
+/** @fileoverview no-three-deep-conditional — Warn when deeply nested ternaries separate a view from the condition that selects it. */
 
 import { defineRule, type ESTree, type Node } from "../types.js";
 import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
