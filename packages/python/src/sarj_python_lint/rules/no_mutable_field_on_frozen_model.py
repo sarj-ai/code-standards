@@ -34,7 +34,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
-    from sarj_python_lint.rule_base import Fix
+    from sarj_python_lint.rule_base import DiagnosticSeverity, Fix
     from sarj_python_lint.rules._model_scope import ModelClass
 
 
@@ -284,8 +284,11 @@ class NoMutableFieldOnFrozenModel(Rule):
                 "dataclass fields (`_name: ... = field(..., init=False)`), tests, test support, and generated files. "
                 "A `NamedTuple` field is skipped when the same module mutates an attribute of that name in place, "
                 "directly or by passing it to a same-module function that mutates that parameter in place "
-                "(accumulator records and handles into mutable structures), and NamedTuple bases are recognized "
-                "only from `typing`/`typing_extensions`. A frozen `RootModel` whose root is an open JSON parser "
+                "(accumulator records and handles into mutable structures). For a declaration with no local uses "
+                "or a record constructed only in direct returns, warn when only unrelated instance methods "
+                "mutate containers created by a dataclass default factory. Alias detection is incomplete. "
+                "NamedTuple bases are recognized only from `typing`/`typing_extensions`. A frozen `RootModel` "
+                "whose root is an open JSON parser "
                 "(SARJ552: `JsonValue`, `Json`, `Any` or `object` inside the root type) is left to SARJ552, whose "
                 "fix is a declarative model rather than a container swap."
             ),
@@ -360,7 +363,7 @@ class NoMutableFieldOnFrozenModel(Rule):
         models = pydantic_models(context)
         frozen_dataclasses = _frozen_dataclasses(classes, context, module_configs)
         generic_aliases: dict[str, ast.expr] | None = None
-        mutated_attributes: frozenset[str] | None = None
+        mutated_attributes: _AttributeMutations | None = None
         findings: list[Diagnostic] = []
         for cls in classes:
             is_pydantic_frozen = _is_frozen_pydantic(cls, models, module_configs)
@@ -376,7 +379,7 @@ class NoMutableFieldOnFrozenModel(Rule):
                     cls,
                     is_pydantic_frozen=is_pydantic_frozen,
                     is_named_tuple=is_named_tuple,
-                    accumulators=mutated_attributes if is_named_tuple and mutated_attributes else frozenset(),
+                    mutations=mutated_attributes if is_named_tuple and mutated_attributes else {},
                     context=context,
                     generic_aliases=generic_aliases,
                     code=self.code,
@@ -390,7 +393,7 @@ def mutable_frozen_model_fields(model: ast.ClassDef, context: PythonFileContext)
         model,
         is_pydantic_frozen=True,
         is_named_tuple=False,
-        accumulators=frozenset(),
+        mutations={},
         context=context,
         generic_aliases={} if context.tree is None else _generic_type_aliases(context.tree),
         code=NoMutableFieldOnFrozenModel.code,
@@ -440,24 +443,178 @@ def _is_named_tuple(cls: ast.ClassDef, context: PythonFileContext) -> bool:
     )
 
 
-def _in_place_mutated_attributes(tree: ast.Module) -> frozenset[str]:
-    names: set[str] = set()
+type _AttributeMutations = Mapping[str, Sequence[ast.Attribute | None]]
+
+
+def _in_place_mutated_attributes(tree: ast.Module) -> _AttributeMutations:
+    mutations: dict[str, list[ast.Attribute | None]] = {}
     mutating = _mutating_functions(tree)
     for node in walk_ast(tree):
         match node:
-            case ast.Call(func=ast.Attribute(value=ast.Attribute(attr=name), attr=method)) if (
+            case ast.Call(func=ast.Attribute(value=ast.Attribute() as field, attr=method)) if (
                 method in _IN_PLACE_METHODS
             ):
-                names.add(name)
-            case ast.Subscript(value=ast.Attribute(attr=name), ctx=ast.Store() | ast.Del()):
-                names.add(name)
-            case ast.AugAssign(target=ast.Attribute(attr=name)):
-                names.add(name)
+                mutations.setdefault(field.attr, []).append(field)
+            case ast.Subscript(value=ast.Attribute() as field, ctx=ast.Store() | ast.Del()):
+                mutations.setdefault(field.attr, []).append(field)
+            case ast.AugAssign(target=ast.Attribute() as field):
+                mutations.setdefault(field.attr, []).append(field)
             case ast.Call(func=ast.Name(id=callee), args=args, keywords=keywords) if callee in mutating:
-                names.update(_attributes_passed_to_mutated_parameters(mutating[callee], args, keywords))
+                for name in _attributes_passed_to_mutated_parameters(mutating[callee], args, keywords):
+                    mutations.setdefault(name, []).append(None)
             case _:
                 continue
-    return frozenset(names)
+    return mutations
+
+
+def _snapshot_record(cls: ast.ClassDef, context: PythonFileContext) -> bool:
+    inventory = context.binding_inventory
+    reads = inventory.reads.get(cls.name, ())
+    returned = False
+    for read in reads:
+        parent = context.parents.get(read)
+        match parent:
+            case ast.Call(func=callee) if callee is read and isinstance(context.parents.get(parent), ast.Return):
+                returned = True
+            case ast.FunctionDef(returns=annotation) | ast.AsyncFunctionDef(returns=annotation) if annotation is read:
+                continue
+            case ast.arg(arg=name):
+                scope = inventory.scope(parent)
+                if any(
+                    inventory.scope(use) is scope and not isinstance(context.parents.get(use), ast.Attribute | ast.Call)
+                    for use in inventory.reads.get(name, ())
+                ):
+                    return False
+            case _:
+                return False
+    return returned or not reads
+
+
+def _unrelated_instance_field(field: ast.Attribute | None, context: PythonFileContext) -> bool:
+    if field is None or not isinstance(field.value, ast.Name) or field.value.id != "self":
+        return False
+    inventory = context.binding_inventory
+    method = inventory.scope(field)
+    if not isinstance(method, ast.FunctionDef | ast.AsyncFunctionDef) or method.decorator_list:
+        return False
+    positional = (*method.args.posonlyargs, *method.args.args)
+    if (
+        not positional
+        or positional[0].annotation is not None
+        or inventory.bindings.get(method, {}).get("self") != (positional[0],)
+        or "self" in inventory.external_bindings
+    ):
+        return False
+    owner = inventory.parents.get(method)
+    if (
+        not isinstance(owner, ast.ClassDef)
+        or owner.bases
+        or owner.keywords
+        or inventory.parents.get(owner) is not context.tree
+    ):
+        return False
+    return _owns_container(owner, field.attr, context)
+
+
+def _owns_container(owner: ast.ClassDef, name: str, context: PythonFileContext) -> bool:
+    bindings = context.binding_inventory.bindings.get(owner, {})
+    decorators: set[str | None] = set()
+    for item in owner.decorator_list:
+        if isinstance(item, ast.Call) and any(keyword.arg in {"init", "kw_only"} for keyword in item.keywords):
+            return False
+        decorators.add(_dataclass_qualified_name(item.func if isinstance(item, ast.Call) else item, context))
+    if (
+        "dataclasses.dataclass" not in decorators
+        or decorators - {"dataclasses.dataclass", "typing.final", "typing_extensions.final"}
+        or not {"__getattribute__", "__setattr__", "__new__", "__init__", "__post_init__"}.isdisjoint(bindings)
+        or len(bindings.get(name, ())) != 1
+    ):
+        return False
+    return _uses_default_factory(owner, name, context)
+
+
+def _uses_default_factory(owner: ast.ClassDef, name: str, context: PythonFileContext) -> bool:
+    required = 0
+    for field in _dataclass_fields(owner):
+        if isinstance(field.target, ast.Name) and field.target.id == name:
+            if (
+                not isinstance(field.value, ast.Call)
+                or _keyword_value(field.value, "kw_only") is not None
+                or _mutable_dataclass_factory(field.value, context) is None
+            ):
+                return False
+            break
+        if field.value is None and _outer_qualified_name(field.annotation, context) not in {
+            None,
+            "typing.ClassVar",
+            "typing_extensions.ClassVar",
+        }:
+            required += 1
+    else:
+        return False
+    for read in context.binding_inventory.reads.get(owner.name, ()):
+        call = context.parents.get(read)
+        if (
+            not isinstance(call, ast.Call)
+            or call.func is not read
+            or call.keywords
+            or len(call.args) > required
+            or any(isinstance(arg, ast.Starred) for arg in call.args)
+        ):
+            return False
+    return True
+
+
+def _snapshot_field_uses(cls: ast.ClassDef, name: str, context: PythonFileContext) -> bool:
+    if any(keyword.arg in {None, name} for keyword in context.nodes(ast.keyword)) or any(
+        node.id == "setattr" for node in context.nodes(ast.Name)
+    ):
+        return False
+    return all(
+        field.attr not in {"setattr", "__setattr__"}
+        and (field.attr != name or _snapshot_field_use(cls, field, context))
+        for field in context.nodes(ast.Attribute)
+    )
+
+
+def _snapshot_field_use(cls: ast.ClassDef, field: ast.Attribute, context: PythonFileContext) -> bool:
+    match context.parents.get(field):
+        case ast.Attribute(attr=method) as reference:
+            call = context.parents.get(reference)
+            return (
+                isinstance(call, ast.Call)
+                and call.func is reference
+                and (method in _IN_PLACE_METHODS or method in {"items", "keys", "values", "get", "count", "index"})
+            )
+        case ast.Call() as call:
+            return call.func is field or _snapshot_argument(cls, field, call, context)
+        case ast.AugAssign() | ast.Subscript(ctx=ast.Store() | ast.Del()):
+            return True
+        case ast.Assign(targets=[_], value=value) | ast.AnnAssign(value=value):
+            return isinstance(value, ast.List | ast.Dict | ast.Set | ast.ListComp | ast.DictComp | ast.SetComp)
+        case ast.If() | ast.BoolOp() | ast.UnaryOp() | ast.comprehension() | ast.For():
+            return isinstance(field.ctx, ast.Load)
+        case _:
+            return False
+
+
+def _snapshot_argument(cls: ast.ClassDef, field: ast.Attribute, call: ast.Call, context: PythonFileContext) -> bool:
+    match call.func:
+        case ast.Attribute(value=ast.Attribute(), attr="extend"):
+            return True
+        case ast.Name(id=callee):
+            if callee in {cls.name, "len", "tuple", "list", "set", "frozenset", "dict"}:
+                return True
+        case _:
+            return False
+    match context.binding_inventory.bindings.get(context.tree, {}).get(callee):
+        case (ast.FunctionDef(args=parameters) | ast.AsyncFunctionDef(args=parameters),):
+            for arg, param in zip(call.args, (*parameters.posonlyargs, *parameters.args), strict=False):
+                if arg is field and param.annotation is not None:
+                    return _read_only_annotation_qname(param.annotation, context) in _IMMUTABLE_CONTAINERS
+        case _:
+            pass
+    return False
 
 
 def _mutating_functions(tree: ast.Module) -> dict[str, tuple[Sequence[str], frozenset[str]]]:
@@ -716,7 +873,7 @@ def _class_findings(
     *,
     is_pydantic_frozen: bool,
     is_named_tuple: bool,
-    accumulators: frozenset[str],
+    mutations: _AttributeMutations,
     context: PythonFileContext,
     generic_aliases: Mapping[str, ast.expr],
     code: str,
@@ -729,16 +886,20 @@ def _class_findings(
     else:
         fields = _dataclass_fields(cls)
     for statement in fields:
-        if (
-            not isinstance(statement.target, ast.Name)
-            or statement.target.id in accumulators
-            or context.suppressions.is_suppressed(statement.lineno, code)
+        if not isinstance(statement.target, ast.Name) or context.suppressions.is_suppressed(statement.lineno, code):
+            continue
+        writes = mutations.get(statement.target.id, ())
+        if writes and (
+            any(not _unrelated_instance_field(field, context) for field in writes)
+            or not _snapshot_record(cls, context)
+            or not _snapshot_field_uses(cls, statement.target.id, context)
         ):
             continue
         diagnostic = _field_diagnostic(
             cls,
             statement,
             field_name=statement.target.id,
+            severity=Severity.WARNING if writes else Severity.ERROR,
             is_pydantic_frozen=is_pydantic_frozen,
             is_named_tuple=is_named_tuple,
             context=context,
@@ -755,6 +916,7 @@ def _field_diagnostic(
     statement: ast.AnnAssign,
     *,
     field_name: str,
+    severity: DiagnosticSeverity,
     is_pydantic_frozen: bool,
     is_named_tuple: bool,
     context: PythonFileContext,
@@ -764,7 +926,6 @@ def _field_diagnostic(
     factory_qname: str | None = None
     fix_source: ast.expr | None = None
     if (mutable_kind := _mutable_container_kind(statement.annotation, context, generic_aliases)) is not None:
-        severity = Severity.ERROR
         message = _message(
             cls.name,
             field_name,
