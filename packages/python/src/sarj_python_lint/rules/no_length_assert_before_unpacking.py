@@ -379,12 +379,14 @@ def _exception_managers(context: PythonFileContext) -> frozenset[ast.With | ast.
     return frozenset()
 
 
-def _manager_refusal(
-    check: ast.Assert, managers: frozenset[ast.With | ast.AsyncWith], context: PythonFileContext
-) -> str | None:
-    if managers and is_inside(check, managers, context):
-        return "no fix because a local context manager may handle AssertionError and ValueError differently"
-    return None
+@final
+class _ManagerDiagnostic(Diagnostic):
+    @override
+    def format(self) -> str:
+        return (
+            f"{super().format()} (no fix because a local context manager may handle "
+            "AssertionError and ValueError differently)"
+        )
 
 
 def _unpacking_diagnostic(
@@ -396,22 +398,22 @@ def _unpacking_diagnostic(
     *,
     managers: frozenset[ast.With | ast.AsyncWith],
 ) -> Diagnostic:
-    refusal = _manager_refusal(item.check, managers, context)
+    protected = is_inside(item.check, managers, context)
     can_fix = (
-        refusal is None
+        not protected
         and item.assignment.end_lineno is not None
         and item.assignment.end_col_offset is not None
         and comments.isdisjoint(range(item.check.lineno, item.assignment.end_lineno + 1))
         and not is_inside(item.check, awaited, context)
     )
-    return Diagnostic(
+    diagnostic = _ManagerDiagnostic if protected else Diagnostic
+    return diagnostic(
         path=context.path,
         line=item.check.lineno,
         col=item.check.col_offset + 1,
         code=code,
         message=f"unpacking already checks the length; write `{item.replacement}` without the assertion",
         severity=Severity.WARNING,
-        fix_refusal=refusal,
         fixes=_build_fix(item.check, item.assignment, item.replacement, context.source) if can_fix else (),
     )
 
@@ -444,16 +446,18 @@ def _repeated_diagnostic(
     *,
     managers: frozenset[ast.With | ast.AsyncWith],
 ) -> Diagnostic:
-    refusal = _manager_refusal(match.check, managers, context)
-    fixes = () if refusal or is_inside(match.check, awaited, context) else _suggest_unpacking(match, context, comments)
-    return Diagnostic(
+    protected = is_inside(match.check, managers, context)
+    fixes = (
+        () if protected or is_inside(match.check, awaited, context) else _suggest_unpacking(match, context, comments)
+    )
+    diagnostic = _ManagerDiagnostic if protected else Diagnostic
+    return diagnostic(
         path=context.path,
         line=match.check.lineno,
         col=match.check.col_offset + 1,
         code=code,
         message=f"unpack the one match instead of repeatedly reading `{match.expr_text}[0]`",
         severity=Severity.WARNING,
-        fix_refusal=refusal,
         fixes=fixes,
     )
 
