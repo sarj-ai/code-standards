@@ -13,12 +13,12 @@
 import type { Expression as TsExpression, TypeNode as TsTypeNode } from "tsrs/ast";
 import type { Type } from "tsrs/sync";
 
-import { defineRule, type ESTree, type Node } from "../types.js";
+import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
 import { forEachOwnAstChild, parentOf, unwrapExpression } from "../utils/ast.js";
 import { type NativeTypes, nativeTypes } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
-import { getPropertyName } from "../utils/static-string.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
 import type { TsrsFile, TsrsServices, TsrsType, TsrsTypeFlags } from "../utils/tsrs-services.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
 
@@ -104,10 +104,10 @@ export default defineRule({
         }
       },
       BlockStatement(node) {
-        collectEarlyReturnIfChains(node.body, (expr) => context.sourceCode.getText(expr), candidates, consumedTernaries);
+        collectEarlyReturnIfChains(node.body, context.sourceCode, candidates, consumedTernaries);
       },
       SwitchCase(node) {
-        collectEarlyReturnIfChains(node.consequent, (expr) => context.sourceCode.getText(expr), candidates, consumedTernaries);
+        collectEarlyReturnIfChains(node.consequent, context.sourceCode, candidates, consumedTernaries);
       },
       "Program:exit"() {
         const active = candidates.filter((candidate) =>
@@ -202,7 +202,7 @@ function collectIfChain(node: ESTree.IfStatement, labelOf: (expr: ESTree.Express
 
 function collectEarlyReturnIfChains(
   statements: readonly ESTree.Statement[],
-  labelOf: (expr: ESTree.Expression) => string,
+  source: SourceCode,
   candidates: BranchCandidate[],
   consumedTernaries: Set<ESTree.ConditionalExpression>,
 ): void {
@@ -216,12 +216,10 @@ function collectEarlyReturnIfChains(
     }
     const group = collectContiguousGuards(statements, index, head);
     const tail = statements.slice(group.next);
-    if (group.branches >= 2) {
-      const candidate = buildEarlyReturnCandidate(first, head, group.caseExprs, tail, labelOf);
-      if (candidate !== null) {
-        if (candidate.absorbedTernary !== undefined) consumedTernaries.add(candidate.absorbedTernary);
-        candidates.push(candidate);
-      }
+    const candidate = buildEarlyReturnCandidate(first, head, group, tail, source);
+    if (candidate !== null) {
+      if (candidate.absorbedTernary !== undefined) consumedTernaries.add(candidate.absorbedTernary);
+      candidates.push(candidate);
     }
     index = group.next;
   }
@@ -255,10 +253,21 @@ function collectContiguousGuards(
 function buildEarlyReturnCandidate(
   node: ESTree.IfStatement,
   head: GuardIfMatch,
-  caseExprs: ESTree.Expression[],
+  { branches, caseExprs }: GuardGroup,
   tail: readonly ESTree.Statement[],
-  labelOf: (expr: ESTree.Expression) => string,
+  source: SourceCode,
 ): BranchCandidate | null {
+  if (branches === 1 && tail.length !== 1) return null;
+  const last = tail.at(-1);
+  const absorbed = last?.type === "ReturnStatement" ? absorbReturningTernary(last, head.subjectKey) : null;
+  // A single guard needs a second test on the same subject. Leave nested
+  // ternary chains to their own visitor so they keep their narrowed subject.
+  if (branches === 1 && (
+    absorbed === null ||
+    absorbed.ternary.alternate.type === "ConditionalExpression" ||
+    absorbed.ternary.consequent.type === "ConditionalExpression" ||
+    !independentFallback(absorbed.fallback, head, source)
+  )) return null;
   const ownerKey = ownerKeyOf(head.subject);
   if (
     !tail.some(isRuntimeStatement) ||
@@ -266,8 +275,6 @@ function buildEarlyReturnCandidate(
     tail.some(unconditionallyThrows) ||
     tail.some((stmt) => isTopLevelSubjectIf(stmt, head.subjectKey))
   ) return null;
-  const last = tail.at(-1);
-  const absorbed = last?.type === "ReturnStatement" ? absorbReturningTernary(last, head.subjectKey) : null;
   if (absorbed !== null) {
     if (containsNeverWitness(absorbed.fallback, head.subjectKey, ownerKey)) return null;
     caseExprs.push(...absorbed.cases);
@@ -276,7 +283,7 @@ function buildEarlyReturnCandidate(
       kind: "early-return if chain",
       subject: head.subject,
       subjectKey: head.subjectKey,
-      subjectLabel: labelOf(head.subject),
+      subjectLabel: source.getText(head.subject),
       caseExprs,
       sparseFallback: tail.length === 1 && isSparseFallbackLiteral(absorbed.fallback),
       fallback: [...tail.slice(0, -1), absorbed.fallback],
@@ -289,11 +296,42 @@ function buildEarlyReturnCandidate(
     kind: "early-return if chain",
     subject: head.subject,
     subjectKey: head.subjectKey,
-    subjectLabel: labelOf(head.subject),
+    subjectLabel: source.getText(head.subject),
     caseExprs,
     sparseFallback: singleReturn !== null && (singleReturn.argument === null || isSparseFallbackLiteral(singleReturn.argument)),
     fallback: tail,
   };
+}
+
+// Destructuring or aliasing a discriminant can narrow a different binding in
+// the fallback. For bare names, require a direct parameter or call result.
+function independentFallback(fallback: Node, head: GuardIfMatch, source: SourceCode): boolean {
+  if (fallback.type === "Literal") return true;
+  if (mentionsSubjectRoot(fallback, head.subjectKey)) return false;
+  const subject = unwrapExpression(head.subject);
+  if (subject.type !== "Identifier") return true;
+  const definition = findVariable(source.getScope(subject), subject.name)?.defs[0];
+  if (definition === undefined) return false;
+  const parent = parentOf(definition.name);
+  if (definition.type === "Parameter") return parent !== null && isFunctionNode(parent);
+  if (parent?.type !== "VariableDeclarator" || parent.init === null) return false;
+  const init = unwrapExpression(parent.init);
+  return init.type === "CallExpression" || init.type === "AwaitExpression";
+}
+
+// A returned tuple, closure or contextual return type can require the narrowed value.
+function mentionsSubjectRoot(node: Node, subjectKey: string): boolean {
+  if (node.type === "Identifier" || node.type === "JSXIdentifier") {
+    const parent = parentOf(node);
+    if (
+      (parent?.type === "Property" && !parent.computed && !parent.shorthand && parent.key === node) ||
+      (parent?.type === "MemberExpression" && !parent.computed && parent.property === node)
+    ) return false;
+    const key = `id:${node.name}`;
+    return subjectKey === key || subjectKey.startsWith(`${key}.`);
+  }
+  if (node.type === "ThisExpression") return subjectKey === "this" || subjectKey.startsWith("this.");
+  return forEachOwnAstChild(node, (child) => mentionsSubjectRoot(child, subjectKey));
 }
 
 function isTopLevelSubjectIf(statement: ESTree.Statement, subjectKey: string): boolean {
@@ -552,7 +590,8 @@ function pureSubjectKey(raw: Node): string | null {
     const owner = pureSubjectKey(node.object);
     if (owner === null) return null;
     const property = getPropertyName(node);
-    return property === null ? null : `${owner}.${property}`;
+    // Quote each segment so x["a.b"] cannot collide with x.a.b.
+    return property === null ? null : `${owner}.${JSON.stringify(property)}`;
   }
   return null;
 }
@@ -961,6 +1000,15 @@ function callHasNeverParamFor(
   });
 }
 
+// A literal enum member and its wire value compare equal even when tsrs
+// prints different names. Keep the printed name for diagnostics.
+function caseKey(type: TsrsType | Type, name: string): string {
+  if ("value" in type && (typeof type.value === "string" || typeof type.value === "number")) {
+    return `${typeof type.value}:${String(type.value)}`;
+  }
+  return name;
+}
+
 function resolveCaseKeys(
   native: NativeTypes,
   exprs: readonly ESTree.Expression[],
@@ -975,7 +1023,7 @@ function resolveCaseKeys(
     const [type] = native.checker.getTypeAtLocation([tsNode]);
     if (type === undefined || type.isUnionType() || (type.flags & caseFlags) === 0) continue;
     if ((type.flags & uniqueSymbolFlag) !== 0) symbols.add(type.id);
-    else names.add(native.checker.typeToString(type));
+    else names.add(caseKey(type, native.checker.typeToString(type)));
   }
   return { symbols, names };
 }
@@ -988,7 +1036,7 @@ function isMemberCovered(
 ): boolean {
   if ((member.flags & uniqueSymbolFlag) !== 0) return covered.symbols.has(member.id);
   const name = nameOf.get(member);
-  return name !== undefined && covered.names.has(name);
+  return name !== undefined && covered.names.has(caseKey(member, name));
 }
 
 function hasNeverParamOrSubsetDelegation(
@@ -1205,7 +1253,7 @@ function missingUnionMembers(
     } else {
       const name = nameOf.get(member);
       if (name === undefined) return null;
-      if (!handled.names.has(name)) {
+      if (!handled.names.has(caseKey(member, name))) {
         missingNames.push(name);
         missingMembers.push(member);
       }
@@ -1228,7 +1276,7 @@ function collectHandledKeys(
     if ((type.flags & uniqueSymbolFlag) !== 0) symbols.add(type.id);
     else {
       const name = nameOf.get(type);
-      if (name !== undefined) names.add(name);
+      if (name !== undefined) names.add(caseKey(type, name));
     }
   }
   return { symbols, names };

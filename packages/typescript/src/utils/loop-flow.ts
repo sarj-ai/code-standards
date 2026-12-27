@@ -37,8 +37,19 @@ export function isLoop(node: Node) {
 
 /** Whether `child` runs again on every turn of `loop`, unlike the list or the start value. */
 export function runsEveryTurn(loop: Loop, child: Node): boolean {
-  if (loop.type === "ForStatement") return child !== loop.init;
-  return loop.type === "ForOfStatement" || loop.type === "ForInStatement" ? child === loop.body : true;
+  switch (loop.type) {
+    case "ForStatement":
+      return child !== loop.init;
+    case "ForOfStatement":
+    case "ForInStatement":
+      return child === loop.body;
+    case "DoWhileStatement":
+    case "WhileStatement":
+      return true;
+    default:
+      void (loop satisfies never);
+      return true;
+  }
 }
 
 export interface LoopFlow {

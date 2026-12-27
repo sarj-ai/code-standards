@@ -18,6 +18,22 @@ TESTER.run("no-non-exhaustive-union-branch", rule, typed({
       code: "type Status = 'active' | 'paused' | 'archived'; export const badge = (status: Status) => status === 'active' ? 'ON' : null;",
     },
     {
+      name: "recognizes all numeric enum values before an absent fallback",
+      code: "enum Size { Small = 1, Medium = 2, Large = 3 } export function label(x: Size | undefined) { if (x === 3) return 'large'; return x === 1 || x === 2 ? 'compact' : 'absent'; }",
+    },
+    {
+      name: "recognizes all named enum members before an absent fallback",
+      code: "enum Size { Small = 1, Medium = 2, Large = 3 } export function label(x: Size | undefined) { if (x === Size.Large) return 'large'; return x === Size.Small || x === Size.Medium ? 'compact' : 'absent'; }",
+    },
+    {
+      name: "recognizes string enum values alongside named members",
+      code: "enum Mode { Fast = 'f', Balanced = 'b', Thorough = 't' } export function timeout(x: Mode | null) { if (x === 'f') return 1; return x === Mode.Balanced || x === 't' ? 2 : 0; }",
+    },
+    {
+      name: "recognizes remaining enum values covered by a switch",
+      code: "enum Mode { A = 1, B, C, D } export function score(x: Mode | null) { if (x === Mode.A) return 1; if (x === Mode.B) return 2; switch (x) { case 3: return 3; case 4: return 4; default: return 0; } }",
+    },
+    {
       name: "exempts two-member union ternary",
       code: "type Direction = 'asc' | 'desc'; export const label = (dir: Direction) => dir === 'asc' ? 'Up' : 'Down';",
     },
@@ -52,6 +68,72 @@ TESTER.run("no-non-exhaustive-union-branch", rule, typed({
     {
       name: "exempts single early-return if guard before fallback return",
       code: "type Status = 'idle' | 'running' | 'done'; export function poll(status: Status) { if (status === 'running') return 1500; return 0; }",
+    },
+    {
+      name: "exempts a single guard and a ternary testing different subjects",
+      code: "type Phase = 'ready' | 'busy' | 'done'; export function score(x: Phase, y: Phase) { if (x === 'ready' || x === 'done') return 1; return y === 'busy' ? 2 : 3; }",
+    },
+    {
+      name: "distinguishes a dotted property name from a nested property path",
+      code: "type Phase = 'ready' | 'busy' | 'done'; export function score(x: { 'job.kind': Phase; job: { kind: Phase } }) { if (x['job.kind'] === 'ready') return 1; return x.job.kind === 'busy' ? 2 : 3; }",
+    },
+    {
+      name: "exempts a narrowed this value returned into a strict result union",
+      code: "type Phase = 'ready' | 'busy' | 'done'; export function normalize(this: Phase): 'pending' | 'done' { if (this === 'ready') return 'pending'; return this === 'busy' ? 'pending' : this; }",
+    },
+    {
+      name: "exempts a single guard separated from the ternary by a reassignment",
+      code: "type Phase = 'ready' | 'busy' | 'done'; export function score(x: Phase, y: Phase) { if (x === 'ready') return 1; x = y; return x === 'busy' ? 2 : 3; }",
+    },
+    {
+      name: "exempts a single guard and a ternary whose fallback needs the remaining payload",
+      code: "type Job = { kind: 'ready' } | { kind: 'busy' } | { kind: 'done'; value: number }; export function score(job: Job) { if (job.kind === 'ready') return 1; return job.kind === 'busy' ? 2 : job.value; }",
+    },
+    {
+      name: "exempts a narrowed subject returned into a strict result union",
+      code: "type Phase = 'ready' | 'busy' | 'done'; export function normalize(x: Phase): 'pending' | 'done' { if (x === 'ready') return 'pending'; return x === 'busy' ? 'pending' : x; }",
+    },
+    {
+      name: "exempts a narrowed owner returned from the implicit arm",
+      code: "type Job = { kind: 'ready' } | { kind: 'busy' } | { kind: 'done' }; export function normalize(job: Job): 0 | 1 | { kind: 'done' } { if (job.kind === 'ready') return 0; return job.kind === 'busy' ? 1 : job; }",
+    },
+    {
+      name: "exempts a narrowed value nested in a typed tuple",
+      code: "type Phase = 'ready' | 'busy' | 'done'; export function normalize(x: Phase): [0] | [1] | ['done'] { if (x === 'ready') return [0]; return x === 'busy' ? [1] : [x]; }",
+    },
+    {
+      name: "exempts closures that capture the narrowed owner",
+      code: "type Job = { kind: 'ready' } | { kind: 'busy' } | { kind: 'done'; value: number }; export function score(job: Job) { if (job.kind === 'ready') return () => 1; return job.kind === 'busy' ? () => 2 : () => job.value; }",
+    },
+    {
+      name: "exempts a narrowed instance property in the implicit arm",
+      code: "export class Job { constructor(readonly kind: 'ready' | 'busy' | 'done') {} normalize(): 0 | 1 | 'done' { if (this.kind === 'ready') return 0; return this.kind === 'busy' ? 1 : this.kind; } }",
+    },
+    {
+      name: "exempts a component only present on the remaining owner",
+      filename: "view.tsx",
+      languageOptions: { parserOptions: { lang: "tsx" } },
+      code: "type Job = { kind: 'ready' } | { kind: 'busy' } | { kind: 'done'; View: () => null }; export function render(job: Job) { if (job.kind === 'ready') return 'ready'; return job.kind === 'busy' ? 'busy' : <job.View />; }",
+    },
+    {
+      name: "exempts a discriminant alias that narrows the original job",
+      code: "type Job = { kind: 'ready' | 'busy'; value: null } | { kind: 'done'; value: number }; export function score(job: Job): number { const kind = job.kind; if (kind === 'ready') return 1; return kind === 'busy' ? 2 : job.value; }",
+    },
+    {
+      name: "exempts destructured parameters with a dependent value",
+      code: "type Job = { kind: 'ready' | 'busy'; value: null } | { kind: 'done'; value: number }; export function score({ kind, value }: Job): number { if (kind === 'ready') return 1; return kind === 'busy' ? 2 : value; }",
+    },
+    {
+      name: "exempts a narrowed rest tuple parameter",
+      code: "type Args = ['ready', null] | ['busy', null] | ['done', number]; export function score(...[kind, value]: Args): number { if (kind === 'ready') return 1; return kind === 'busy' ? 2 : value; }",
+    },
+    {
+      name: "exempts a narrow shorthand value in an object return",
+      code: "type Phase = 'ready' | 'busy' | 'done'; export function score(kind: Phase): 0 | 1 | { kind: 'done' } { if (kind === 'ready') return 0; return kind === 'busy' ? 1 : { kind }; }",
+    },
+    {
+      name: "exempts a sparse projection after a single guard",
+      code: "type Phase = 'ready' | 'busy' | 'done' | 'waiting'; export function score(x: Phase) { if (x === 'ready') return 1; return x === 'busy' ? 2 : null; }",
     },
     {
       name: "exempts sequential early-return if guards with sparse nullish fallback leaving two or more variants unhandled",
@@ -224,9 +306,64 @@ TESTER.run("no-non-exhaustive-union-branch", rule, typed({
       errors: [{ messageId: "nonExhaustiveBranch" }],
     },
     {
+      name: "preserves the missing enum member name after numeric comparisons",
+      code: "enum Size { Small = 1, Medium = 2, Large = 3 } export function label(x: Size) { if (x === 3) return 'large'; return x === 1 ? 'small' : 'medium'; }",
+      errors: [{ messageId: "nonExhaustiveBranch", data: { kind: "early-return if chain", subject: "x", missing: "Size.Medium" } }],
+    },
+    {
+      name: "keeps numeric and string enum values distinct",
+      code: "enum Code { Count = 1, Text = '1', None = 0 } export function score(x: Code) { if (x === 0) return 0; return x === 1 ? 1 : 2; }",
+      errors: [{ messageId: "nonExhaustiveBranch", data: { kind: "early-return if chain", subject: "x", missing: "Code.Text" } }],
+    },
+    {
+      name: "keeps unique symbol identity separate from literal values",
+      code: "declare const keys: { readonly a: unique symbol; readonly b: unique symbol; readonly c: unique symbol }; export function score(x: (typeof keys)[keyof typeof keys]) { if (x === keys.a) return 1; return x === keys.b ? 2 : 3; }",
+      errors: [{ messageId: "nonExhaustiveBranch", data: { kind: "early-return if chain", subject: "x", missing: "symbol" } }],
+    },
+    {
       name: "flags numeric literal union ternary chain",
       code: "type Priority = 1 | 2 | 3; export const label = (p: Priority) => p === 1 ? 'High' : p === 2 ? 'Medium' : 'Low';",
       errors: [{ messageId: "nonExhaustiveBranch" }],
+    },
+    {
+      name: "counts a returning ternary as the second test after a single guard",
+      code: "type Outcome = 'idle' | 'completed' | 'retried'; export function count(x: Outcome, result: { retries: number }) { if (x === 'idle') return 0; return x === 'completed' ? 1 : result.retries + 1; }",
+      errors: [{ messageId: "nonExhaustiveBranch", data: { kind: "early-return if chain", subject: "x", missing: "\"retried\"" } }],
+    },
+    {
+      name: "flags an awaited result with an independent fallback even when property names match",
+      code: "declare function next(): Promise<'idle' | 'completed' | 'retried'>; export async function count(result: { status: number }) { const status = await next(); if (status === 'idle') return 0; return status === 'completed' ? 1 : { status: result.status }; }",
+      errors: [{ messageId: "nonExhaustiveBranch", data: { kind: "early-return if chain", subject: "status", missing: "\"retried\"" } }],
+    },
+    {
+      name: "flags a direct call result with an independent fallback",
+      code: "declare function next(): 'idle' | 'completed' | 'retried'; export function count(retries: number) { const status = next(); if (status === 'idle') return 0; return status === 'completed' ? 1 : retries + 1; }",
+      errors: [{ messageId: "nonExhaustiveBranch" }],
+    },
+    {
+      name: "flags a literal fallback even when the guard uses a destructured binding",
+      code: "export function count({ status }: { status: 'idle' | 'completed' | 'retried' }) { if (status === 'idle') return 0; return status === 'completed' ? 1 : 2; }",
+      errors: [{ messageId: "nonExhaustiveBranch" }],
+    },
+    {
+      name: "flags a member discriminant with an independent call in the fallback",
+      code: "type Job = { kind: 'ready' | 'busy' | 'done' }; declare function render(): string; export function label(job: Job) { if (job.kind === 'ready') return 'Ready'; return job.kind === 'busy' ? 'Busy' : render(); }",
+      errors: [{ messageId: "nonExhaustiveBranch", data: { kind: "early-return if chain", subject: "job.kind", missing: "\"done\"" } }],
+    },
+    {
+      name: "uses the implicit side of a negated ternary after a single guard",
+      code: "type Job = { kind: 'ready' | 'busy' | 'done' }; export function score(job: Job) { if (job.kind === 'ready') return 1; return job.kind !== 'busy' ? 3 : 2; }",
+      errors: [{ messageId: "nonExhaustiveBranch", data: { kind: "early-return if chain", subject: "job.kind", missing: "\"done\"" } }],
+    },
+    {
+      name: "preserves the existing ternary chain diagnostic after a single guard",
+      code: "type Phase = 'ready' | 'busy' | 'done' | 'waiting'; export function score(x: Phase) { if (x === 'ready') return 1; return x === 'busy' ? 2 : x === 'done' ? 3 : 4; }",
+      errors: [{ messageId: "nonExhaustiveBranch", data: { kind: "ternary chain", subject: "x", missing: "\"waiting\"" } }],
+    },
+    {
+      name: "leaves a separate nested ternary dispatch in the consequent to its own visitor",
+      code: "type Phase = 'ready' | 'busy' | 'done'; export function score(x: Phase, y: Phase) { if (x === 'ready') return 1; return x === 'busy' ? y === 'ready' ? 2 : y === 'busy' ? 3 : 4 : 5; }",
+      errors: [{ messageId: "nonExhaustiveBranch", data: { kind: "ternary chain", subject: "y", missing: "\"done\"" } }],
     },
     {
       name: "flags sequential early-return if guards absorbing an unnamed union variant",
