@@ -437,3 +437,90 @@ _IMPORT_PROVENANCE_CASES = (
 @pytest.mark.parametrize("case", _IMPORT_PROVENANCE_CASES, ids=tuple(case.case_id for case in _IMPORT_PROVENANCE_CASES))
 def test_process_mutation_requires_standard_import_provenance(case: EvaluationCase) -> None:
     assert bool(_check(case.source)) is (case.expected is ExpectedOutcome.MATCH)
+
+
+def test_reports_each_unscoped_mock_at_collection_in_source_order() -> None:
+    diagnostics = _check("""
+        import sys
+        from unittest.mock import MagicMock
+
+        sys.modules.setdefault("optional", MagicMock())
+        sys.modules.setdefault("optional.api", MagicMock())
+        import optional
+    """)
+    assert [(item.line, item.col, item.code, item.severity.value) for item in diagnostics] == [
+        (5, 1, "SARJ446", "error"),
+        (6, 1, "SARJ446", "error"),
+    ]
+    assert "patch.dict(sys.modules)" in diagnostics[0].message
+
+
+@pytest.mark.parametrize(
+    ("imports", "statement"),
+    [
+        ("import sys as runtime, unittest.mock as m", "runtime.modules.setdefault('sdk', m.Mock(version=17))"),
+        ("from sys import modules as cache\nfrom unittest import mock", "cache.setdefault('sdk', mock.AsyncMock())"),
+        ("from unittest.mock import NonCallableMock as Fake", "sys.modules.setdefault('sdk', Fake())"),
+        ("import unittest.mock", "sys.modules.setdefault('sdk', unittest.mock.NonCallableMagicMock())"),
+    ],
+    ids=["module-alias", "registry-alias", "factory-alias", "qualified"],
+)
+def test_resolves_mock_bootstrap_imports(imports: str, statement: str) -> None:
+    [diagnostic] = _check(f"import sys\n{imports}\n{statement}\n")
+    assert diagnostic.code == "SARJ446"
+
+
+def test_bootstrap_requires_a_direct_unscoped_mock(subtests: pytest.Subtests) -> None:
+    for statement in (
+        "with patch.dict(sys.modules):\n    sys.modules.setdefault('sdk', Mock())",
+        "try:\n    sys.modules.setdefault('sdk', Mock())\nfinally:\n    sys.modules.pop('sdk', None)",
+        "import sdk as local\nsys.modules.setdefault('sdk', Mock())",
+        "import sdk.client\nsys.modules.setdefault('sdk', Mock())",
+        "from sdk import client\nsys.modules.setdefault('sdk', Mock())",
+        "from sdk.client import local\nsys.modules.setdefault('sdk', Mock())",
+        "from company import sdk\nsys.modules.setdefault('company.sdk', Mock())",
+        "import pytest\npytest.importorskip('sdk')\nsys.modules.setdefault('sdk', Mock())",
+        "from importlib import import_module\nimport_module('sdk')\nsys.modules.setdefault('sdk', Mock())",
+        "sys.modules.setdefault('sdk', Mock(spec=__import__('sdk')))",
+        "sys.modules.setdefault('sdk', Mock(__import__('sdk')))",
+        "saved = sys.modules.setdefault('sdk', Mock())",
+        "sys.modules.setdefault('sdk', Mock(**None))",
+        "from ..sdk import client\nsys.modules.setdefault('module.sdk', Mock())",
+        "sys.modules.setdefault('__main__', Mock())",
+        "sys.modules.setdefault('builtins', Mock())",
+        "from sys import modules\nmodules.setdefault('sys', Mock())",
+        "sys.modules.setdefault('sdk', real_module)",
+        "sys.modules.setdefault('sdk', make_module())",
+        "sys.modules.setdefault('sdk')",
+        "sys.modules.setdefault(key, Mock())",
+        "sys.modules.setdefault('sdk', Mock(), unexpected=True)",
+        "sys.modules.get('sdk', Mock())",
+        "other.modules.setdefault('sdk', Mock())",
+        "sys = runtime\nsys.modules.setdefault('sdk', Mock())",
+        "sys.modules = registry\nsys.modules.setdefault('sdk', Mock())",
+        "from custom import Mock\nsys.modules.setdefault('sdk', Mock())",
+        "from custom import *\nsys.modules.setdefault('sdk', Mock())",
+        "sys.modules.setdefault('sdk', Factory())\nfrom unittest.mock import Mock as Factory",
+        "if enabled:\n    from unittest.mock import Mock as Factory\nsys.modules.setdefault('sdk', Factory())",
+        "sys.modules.setdefault('sdk', custom.Mock())",
+        "sys.modules.setdefault('sdk', make().Mock())",
+        "sys.modules.setdefault('sdk', sys.modules['client']())",
+        "if enabled:\n    from custom import Mock\nsys.modules.setdefault('sdk', Mock())",
+        "class Bootstrap:\n    sys.modules.setdefault('sdk', Mock())",
+    ):
+        with subtests.test(statement=statement):
+            assert _check(f"import sys\nfrom unittest.mock import Mock, patch\n{statement}\n") == []
+
+
+def test_mock_bootstrap_tracks_presence_by_full_module_name() -> None:
+    diagnostics = _check("""
+        "Module docstring."
+        import sdk.client
+        import sys
+        from unittest.mock import Mock
+        sys.modules.setdefault("sdk.other", Mock())
+        sys.modules.setdefault("sdk.other", Mock())
+        sys.modules.pop("sdk.client", None)
+        sys.modules.setdefault("sdk.client", Mock())
+    """)
+    assert [item.line for item in diagnostics] == [6, 9]

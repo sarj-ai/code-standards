@@ -38706,7 +38706,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-monkeypatch-for-process-state-in-test": {
-      "sourceSha256": "4587648fb625c34cb851df22c5161719f882a8ec5cf2cb3318982d8bea375469",
+      "sourceSha256": "c0c4d574d7515e8936d8789fea8bcf3e7199f0f1e60ca4787544fbe6aea635b0",
       "examples": [
         {
           "expectedCount": 1,
