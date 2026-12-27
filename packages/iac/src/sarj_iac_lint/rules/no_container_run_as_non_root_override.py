@@ -50,6 +50,7 @@ class NoContainerRunAsNonRootOverride(Rule):
                 files={
                     "main.tf": 'resource "kubernetes_deployment_v1" "app" {\n'
                     "  spec {\n    template {\n      spec {\n"
+                    "        automount_service_account_token = false\n"
                     "        security_context {\n          run_as_non_root = true\n        }\n"
                     "        container {\n"
                     '          name  = "app"\n'
@@ -66,6 +67,7 @@ class NoContainerRunAsNonRootOverride(Rule):
                 files={
                     "main.tf": 'resource "kubernetes_deployment_v1" "app" {\n'
                     "  spec {\n    template {\n      spec {\n"
+                    "        automount_service_account_token = false\n"
                     "        security_context {\n          run_as_non_root = true\n        }\n"
                     "        container {\n"
                     '          name  = "app"\n'
