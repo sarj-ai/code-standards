@@ -300,6 +300,63 @@ def test_host_access_is_an_error(tmp_path: Path, code: str, severity: Severity) 
     assert security_tools.parse_checkov(json.dumps(report), root=tmp_path)[0].severity is severity
 
 
+@pytest.mark.parametrize("field", ["containers", "initContainers"])
+def test_host_port_blocks_even_after_a_zero_port(tmp_path: Path, field: str) -> None:
+    main = "  containers: [{name: main, image: main:1}]\n" if field == "initContainers" else ""
+    path = _write(
+        tmp_path / "pod.yaml",
+        f"apiVersion: v1\nkind: Pod\nmetadata: {{name: app, namespace: team}}\nspec:\n{main}"
+        f"  {field}:\n    - name: app\n      image: app:1\n      ports:\n"
+        "        - {containerPort: 80, hostPort: 0}\n        - {containerPort: 81, hostPort: 8081}\n",
+    )
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert "CKV_K8S_26" in argv[argv.index("--check") + 1].split(",")
+        return ProcessOutput(1, json.dumps(_checkov(path, code="CKV_K8S_26", resource="Pod.team.app")), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    (finding,) = result.diagnostics
+    assert finding.severity is Severity.ERROR
+    assert finding.help is not None
+    assert "Service" in finding.help
+
+
+@pytest.mark.parametrize(
+    ("api", "port"),
+    [("batch/v1", "0"), ("batch/v1", "null"), ("batch/v1", '"${PORT}"'), ("run.googleapis.com/v1", "8080")],
+)
+def test_host_port_requires_a_positive_port_on_the_reported_kubernetes_workload(
+    tmp_path: Path, api: str, port: str
+) -> None:
+    job = _workload(api, f"ports: [{{containerPort: 80, hostPort: {port}}}]")
+    other = _workload(container="ports: [{containerPort: 80, hostPort: 8080}]").replace("name: app", "name: other")
+    path = _write(tmp_path / "jobs.yaml", f"{job}---\n{other}")
+    report = _checkov(path, code="CKV_K8S_26", resource="Job.default.app")
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert "checkov" in argv
+        return ProcessOutput(1, json.dumps(report), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    assert result.completion is Completion.COMPLETE
+    assert not result.diagnostics
+
+
+def test_checkov_exit_one_still_requires_a_finding(tmp_path: Path) -> None:
+    path = _write(tmp_path / "job.yaml", _workload())
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert "checkov" in argv
+        return ProcessOutput(1, json.dumps(_empty_checkov_summary()), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    assert result.completion is Completion.FAILED
+    assert result.issues
+
+
 @pytest.mark.parametrize(
     ("framework", "resource", "filename", "source"),
     [
@@ -470,6 +527,7 @@ def test_security_routing_uses_actual_selected_source_and_offline_managed_config
             assert "--no-ignores" in argv
             return ProcessOutput(0, json.dumps(_zizmor(workflow)), "")
         assert argv[argv.index("--framework") + 1] == "terraform"
+        assert "CKV_K8S_26" not in argv[argv.index("--check") + 1].split(",")
         assert "--skip-download" in argv
         return ProcessOutput(1, json.dumps(_checkov(terraform)), "")
 

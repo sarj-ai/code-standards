@@ -1162,6 +1162,8 @@ def _checkov_reports(
         checks = security_tools.CHECKOV_CHECKS if checkov_checks is None else checkov_checks
         if framework == "kubernetes":
             checks = checks.intersection(security_tools.KUBERNETES_CHECKS)
+        else:
+            checks = checks.difference({"CKV_K8S_26"})
         if not checks:
             continue
         for batch_number, batch in enumerate(batched(paths, _SECURITY_BATCH_SIZE, strict=False), start=1):
@@ -3063,7 +3065,11 @@ def _invoke_unchecked(
         message = stderr or f"{name} returned invalid structured JSON at line {exc.lineno}, column {exc.colno}"
         issue = ExecutionIssue(name, "protocol-mismatch", redact_message(message, root), output.returncode)
         return ToolReport(name, Completion.FAILED, issues=(issue,))
-    if output.returncode == 1 and not diagnostics:
+    if (
+        output.returncode == 1
+        and not diagnostics
+        and not (name == "checkov" and security_tools.only_host_port_failures(output.stdout))
+    ):
         message = redact_message(output.stderr.strip() or f"{name} exited 1 but reported no diagnostics", root)
         issue = ExecutionIssue(name, "protocol-mismatch", message, output.returncode)
         return ToolReport(name, Completion.FAILED, issues=(issue,))
