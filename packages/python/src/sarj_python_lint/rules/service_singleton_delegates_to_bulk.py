@@ -767,10 +767,9 @@ def _composite_inputs(elements: Sequence[ast.expr], symbols: Mapping[str, _Symbo
     if len(elements) < _MIN_COMPOSITE_INPUTS or any(isinstance(element, ast.Starred) for element in elements):
         return None
     resolved = tuple(_symbol(element, symbols) for element in elements)
-    if (
-        any(not symbol.origin.startswith("input:") or symbol.item is not None or symbol.items for symbol in resolved)
-        or len(set(resolved)) != len(resolved)
-    ):
+    if any(
+        not symbol.origin.startswith("input:") or symbol.item is not None or symbol.items for symbol in resolved
+    ) or len(set(resolved)) != len(resolved):
         return None
     return resolved
 
