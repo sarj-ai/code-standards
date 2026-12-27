@@ -12,6 +12,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
+from sarj_iac_lint.rules._cloud_run import SERVICE_EXAMPLE_START
 
 
 if TYPE_CHECKING:
@@ -38,10 +39,7 @@ class _RepeatedSetting:
 
 
 def _container(settings: str) -> dict[str, str]:
-    return {
-        "main.tf": 'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
-        f"      image = var.image\n\n{settings}    }}\n  }}\n}}\n"
-    }
+    return {"main.tf": f"{SERVICE_EXAMPLE_START}\n{settings}    }}\n  }}\n}}\n"}
 
 
 def _database(flags: Mapping[str, str]) -> dict[str, str]:

@@ -12,6 +12,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
+from sarj_iac_lint.rules._cloud_run import SERVICE_EXAMPLE_START
 from sarj_iac_lint.terraform import terraform_blocks
 
 
@@ -57,12 +58,7 @@ class NoIgnoredCloudRunRevision(Rule):
                 title="Ignoring template[0].revision reuses the previous revision name on template changes",
                 outcome=ExampleOutcome.MATCH,
                 files={
-                    "main.tf": 'resource "google_cloud_run_v2_service" "api" {\n'
-                    '  name     = "api"\n'
-                    "  location = var.region\n\n"
-                    "  template {\n"
-                    "    containers {\n"
-                    "      image = var.image\n"
+                    "main.tf": f"{SERVICE_EXAMPLE_START}"
                     "    }\n"
                     "  }\n\n"
                     "  lifecycle {\n"
@@ -82,12 +78,7 @@ class NoIgnoredCloudRunRevision(Rule):
                 title="Let Cloud Run name revisions while ignoring deploy-owned image and traffic fields",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "main.tf": 'resource "google_cloud_run_v2_service" "api" {\n'
-                    '  name     = "api"\n'
-                    "  location = var.region\n\n"
-                    "  template {\n"
-                    "    containers {\n"
-                    "      image = var.image\n"
+                    "main.tf": f"{SERVICE_EXAMPLE_START}"
                     "    }\n"
                     "  }\n\n"
                     "  lifecycle {\n"
