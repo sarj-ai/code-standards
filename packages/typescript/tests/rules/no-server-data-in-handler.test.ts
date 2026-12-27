@@ -39,6 +39,8 @@ function View({ id, initialRows, onRows, reads, loadIds }) {
   ${body}
 }`;
 const handler = (body: string, outside = "") => component(`const show = async (rowId) => { ${body} }; return <button onClick={() => { show(id); }} />;`, outside);
+const exposed = (body: string) => component(`const show = async (rowId) => { ${body} }; return show;`);
+const RETURNED_LOAD = "setLoading(true); const found = await getRows(rowId); setRows(found); return found;";
 const ODD_KEYS = ["C++", "(", "*", "?q", "a-b c", "\\\\", "[x]", "a/b", "$", "^", "{1}", "|"];
 const chain = (start: string) => `const step0 = () => ${start};${Array.from({ length: 25 }, (_, index) => `const step${index + 1} = () => ${start}.then(step${index}).then(step${index});`).join("")}`;
 const LOAD = "setLoading(true); setRows(await getRows(rowId)); setLoading(false);";
@@ -54,6 +56,10 @@ ruleTester({ lang: "tsx" }).run("no-server-data-in-handler", rule, {
     accepted("no loading, error or request order", handler("setRows(await getRows(rowId));")),
     accepted("only a flag from the answer", handler("setLoading(true); await getRows(rowId); setLoading(false); setOpen(true);")),
     accepted("only the error of the answer", handler("setLoading(true); const found = await getRows(rowId); setError(found.error);")),
+    accepted("a refresh that also returns the answer to its caller", component(`const read = useCallback(async (rowId) => { const [found] = await Promise.all([getRows(rowId), loadIds ? loadIds() : none]); return found; }, []); const show = async (rowId) => { ${GUARD} const found = await read(rowId); if (request === newest.current) setRows(found); return found; }; return { show };`)),
+    accepted("a handler returned directly", exposed(RETURNED_LOAD)),
+    accepted("a handler stores and returns static fields through type assertions", exposed("setLoading(true); const found = await getRows(rowId); setRows(found['page']!.items); return (found as Result).page.count;")),
+    accepted("a preview returning a different field of the same answer", component("const draw = async () => { const found = await getRows(id); startLoading(() => { setRows(found.title); }); return found.rows; }; return { preview: draw, rows };")),
     accepted("a comparison with something other than a ref", handler("const found = await getRows(rowId); if (rowId === props.current) setRows(found);")),
     accepted("a comparison with a current value that is no ref", component("const box = useBox(0); const show = async (rowId) => { const found = await getRows(rowId); if (rowId === box.current) setRows(found); };")),
     accepted("a comparison with a ref that holds an id", component("const shownId = useRef(id); const show = async (rowId) => { const found = await getRows(rowId); if (rowId === shownId.current) setRows(found); };")),
@@ -116,7 +122,20 @@ ruleTester({ lang: "tsx" }).run("no-server-data-in-handler", rule, {
     reported("then", handler("setLoading(true); getRows(rowId).then(setRows).catch(captureError);")),
     reported("then with a callback", handler("setLoading(true); getRows(rowId).then((found) => { setRows(found); });")),
     reported("an answer for each row", component("const show = (rowId) => { setById((before) => ({ ...before, [rowId]: { status: 'loading' } })); const load = async () => { const found = await getRows(rowId); setById((before) => ({ ...before, [rowId]: { ...before[rowId], found } })); }; load().catch(() => { setById((before) => ({ ...before, [rowId]: { status: 'error' } })); }); }; return <button onClick={show} />;")),
-    reported("a read in another function of the component", component(`const read = useCallback(async (rowId) => { const [found] = await Promise.all([getRows(rowId), loadIds ? loadIds() : none]); return found; }, []); const show = async (rowId) => { ${GUARD} const found = await read(rowId); if (request === newest.current) setRows(found); return found; }; return { show };`)),
+    reported("a helper returns data to a storage-only handler", component(`const read = useCallback(async (rowId) => { const [found] = await Promise.all([getRows(rowId), loadIds ? loadIds() : none]); return found; }, []); const show = async (rowId) => { ${GUARD} const found = await read(rowId); if (request === newest.current) setRows(found); }; return { show };`)),
+    reported("a button discards the returned answer", component(`const show = async (rowId) => { ${RETURNED_LOAD} }; return <button onClick={show} />;`)),
+    reported("a caller discards the answer", handler(RETURNED_LOAD)),
+    reported("a caller only handles rejection", component(`const show = async (rowId) => { ${RETURNED_LOAD} }; return <button onClick={() => { show(id).catch(captureError); }} />;`)),
+    reported("a caller awaits completion without using the answer", component(`const show = async (rowId) => { ${RETURNED_LOAD} }; return <button onClick={async () => { await show(id); }} />;`)),
+    reported("only a nested function returns the handler", component(`const show = async (rowId) => { ${RETURNED_LOAD} }; const inner = () => { return { show }; }; return { inner };`)),
+    reported("the handler returns only an unrelated value", exposed("setLoading(true); const found = await getRows(rowId); setRows(found); return rowId;")),
+    reported("only an inner callback returns the answer", exposed("setLoading(true); const found = await getRows(rowId); setRows(found); const preview = () => { return found; };")),
+    reported("the handler returns the void setter result", exposed("setLoading(true); const found = await getRows(rowId); return setRows(found);")),
+    reported("the returned binding was reassigned", exposed("setLoading(true); let found = await getRows(rowId); setRows(found); found = []; return found;")),
+    reported("the handler returns another call of the same helper", component("const read = async (key) => getRows(key); const show = async () => { setLoading(true); const found = await read(id); setRows(found); const other = await read(2); return other; }; return { show };")),
+    reported("only the first of two stored reads is returned", exposed("setLoading(true); const found = await getRows(rowId); setRows(found); setView(await getRow(rowId)); return found;"), "getRow"),
+    reported("the setter wraps the returned answer with another read", exposed("setLoading(true); const answer = await getRow(rowId); setView({ answer, rows: await getRows(rowId) }); return answer;"), "getRow"),
+    reported("the setter indexes the returned answer with another read", exposed("setLoading(true); const answer = await getRow(rowId); setRows(answer[await getRows(rowId)]); return answer;"), "getRow"),
     reported("a handler written in the markup", component(`return <button onClick={async () => { ${LOAD.replaceAll("rowId", "id")} }} />;`)),
     reported("a handler in a list", component("return <ul>{loadIds.map((rowId) => <li key={rowId} onClick={async () => { setLoading(true); setRows(await getRows(rowId)); }} />)}</ul>;")),
     reported("a loader that two handlers call", component(`const load = async (rowId) => { ${LOAD} }; return <Picker onOpen={async () => { setOpen(true); await load(id); }} onChange={async (value) => { setOpen(value); await load(value); }} />;`)),
