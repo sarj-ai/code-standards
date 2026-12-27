@@ -31,6 +31,93 @@ def test_open_parsers(rule: Rule, source: str) -> None:
     assert len(rule.check(Path("tests/test_api.py"), source)) == 1
 
 
+_ADAPTER = "from pydantic import JsonValue, TypeAdapter\n_Codec = TypeAdapter(JsonValue)\n"
+_DUMP = "def encode(value): return _Codec.dump_json(value).decode('utf-8')\n"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from typing import Final\n" + _ADAPTER.replace("_Codec =", "_Codec: Final =") + _DUMP,
+        (
+            "from typing import Any\nfrom pydantic import TypeAdapter\n_Codec: TypeAdapter[Any] = TypeAdapter(Any)\n"
+            "def encode(value): return _Codec.dump_python(value, by_alias=True)"
+        ),
+        _ADAPTER + _DUMP + "snapshot = _Codec.dump_python(value, mode='json')",
+        _ADAPTER + "def encode(value, **options): return _Codec.dump_python(value, **options)",
+        _ADAPTER + "def encode(*args): return _Codec.dump_json(*args)",
+        _ADAPTER + _DUMP + "import pydantic as p\np.TypeAdapter.label = 'updated'",
+        "from pydantic.type_adapter import TypeAdapter as TA\nresult = TA(type=object).dump_json(value)",
+        "import pydantic as p\nresult = p.TypeAdapter(p.JsonValue).dump_python(value)",
+    ],
+)
+def test_serialization_alone_is_not_parsing(rule: Rule, source: str) -> None:
+    assert rule.check(Path("app/codec.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    "other_use",
+    [
+        "def decode(raw): return _Codec.validate_json(raw)",
+        "def check(value): return _Codec.validate_python(value)",
+        "_Codec.validate_strings(data)",
+        "callback = _Codec.validate_json",
+        "schema = _Codec.json_schema()",
+        "alias = _Codec",
+        "register(_Codec.dump_json)",
+        "register(_Codec.dump_python, **options)",
+        "_Codec = replacement",
+        "def replace():\n    global _Codec\n    _Codec = replacement",
+        "def encode_other(_Codec): return _Codec.dump_json(value)",
+        "__all__ = ['_Codec']",
+        "from current_module import _Codec as Parser",
+        "current_module._Codec.validate_json(data)",
+        "globals()[name].validate_json(data)",
+        "from plugin import *",
+        "TypeAdapter.dump_json = TypeAdapter.validate_json",
+        "import pydantic as p\np.TypeAdapter.dump_json = p.TypeAdapter.validate_json",
+        "from pydantic.type_adapter import TypeAdapter as TA\ndel TA.dump_python",
+        "Alias = TypeAdapter\nAlias.dump_json = Alias.validate_json",
+        "import pydantic as p\nP = p\nP.TypeAdapter.dump_json = P.TypeAdapter.validate_json",
+        "Cls, = (TypeAdapter,)\nCls.dump_json = Cls.validate_json",
+        "from other import TypeAdapter as Other\nOther.dump_json = custom",
+    ],
+)
+def test_dump_does_not_excuse_parsing_or_uncertain_uses(rule: Rule, other_use: str) -> None:
+    [finding] = rule.check(Path("app/codec.py"), _ADAPTER + _DUMP + other_use)
+    assert (finding.code, finding.line) == ("SARJ552", 2)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _ADAPTER,
+        _ADAPTER + "schema = _Codec.json_schema()",
+        "import pydantic as p\nP = p\nP.TypeAdapter = replacement\n_Codec = p.TypeAdapter(p.JsonValue)\n" + _DUMP,
+        (_ADAPTER + _DUMP).replace("_Codec", "Codec"),
+        (_ADAPTER + _DUMP).replace("_Codec", "_Reader__Codec")
+        + "class Reader:\n    def read(self, data): return __Codec.validate_json(data)",
+        _ADAPTER.replace("_Codec =", "parser = _Codec =") + _DUMP,
+        _ADAPTER.replace("_Codec =", "_Codec:") + _DUMP,
+        _ADAPTER.replace("_Codec =", "class Reader:\n    _Codec =") + "    snapshot = _Codec.dump_json(value)",
+        "from pydantic import TypeAdapter\nregister(TypeAdapter(object).dump_json)",
+    ],
+    ids=[
+        "unused",
+        "schema-only",
+        "replaced-adapter-class",
+        "public",
+        "mangled-reference",
+        "multiple-targets",
+        "annotation-only",
+        "class-scope",
+        "passed-method",
+    ],
+)
+def test_serializer_requires_a_private_module_binding_or_an_immediate_dump(rule: Rule, source: str) -> None:
+    assert len(rule.check(Path("app/codec.py"), source)) == 1
+
+
 _INSTANCE_GUARD = (
     "from collections.abc import Mapping\n"
     "from pydantic import ConfigDict, InstanceOf, RootModel\n"

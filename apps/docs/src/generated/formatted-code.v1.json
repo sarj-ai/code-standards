@@ -28391,7 +28391,7 @@
       "optionsSchemaSource": null
     },
     "python:no-generic-json-parser": {
-      "sourceSha256": "927aa60b1cf4416a920462249f72abf342a6edc9c7be49c1c10b7bb016162eab",
+      "sourceSha256": "afab091d52770ee62dd8d93281f2517e7108ac841307dff1d0c33791d5f5a05b",
       "examples": [
         {
           "expectedCount": 0,
