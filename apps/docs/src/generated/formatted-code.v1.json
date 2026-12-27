@@ -3926,6 +3926,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "iac:require-cloud-run-job-retries": {
+      "sourceSha256": "33c48ce94806c144c4a466c16f5b2b7a3ece362f32826a0103b33982bf32cb01",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_job\" \"export\" {\n  name     = \"export\"\n  location = var.region\n\n  template {\n    template {\n      max_retries = 3\n\n      containers {\n        image = var.image\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "explicit-retries",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Keep the default retry count explicit"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "main.tf",
+              "source": "resource \"google_cloud_run_v2_job\" \"export\" {\n  name     = \"export\"\n  location = var.region\n\n  template {\n    template {\n      containers {\n        image = var.image\n      }\n    }\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "main.tf",
+          "id": "implicit-retries",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A failed export can run again by default"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "iac:require-cloud-run-service-settings": {
       "sourceSha256": "934c2f778479f3d7647538d8201888889fc1daf48eb67787024a523fd7bcfec6",
       "examples": [

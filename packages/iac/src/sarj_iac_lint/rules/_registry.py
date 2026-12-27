@@ -64,6 +64,7 @@ from sarj_iac_lint.rules.redundant_depends_on import RedundantDependsOn
 from sarj_iac_lint.rules.require_artifact_registry_cleanup_mode import RequireArtifactRegistryCleanupMode
 from sarj_iac_lint.rules.require_bounded_terraform_version import RequireBoundedTerraformVersion
 from sarj_iac_lint.rules.require_closed_string_enum_validation import RequireClosedStringEnumValidation
+from sarj_iac_lint.rules.require_cloud_run_job_retries import RequireCloudRunJobRetries
 from sarj_iac_lint.rules.require_cloud_run_service_settings import RequireCloudRunServiceSettings
 from sarj_iac_lint.rules.require_cloud_sql_encrypted_connections import RequireCloudSqlEncryptedConnections
 from sarj_iac_lint.rules.require_computed_pod_template_annotations import RequireComputedPodTemplateAnnotations
@@ -99,6 +100,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        RequireCloudRunJobRetries.id: RequireCloudRunJobRetries,
         RequireArtifactRegistryCleanupMode.id: RequireArtifactRegistryCleanupMode,
         RequirePubsubSubscriptionExpirationPolicy.id: RequirePubsubSubscriptionExpirationPolicy,
         RequireUniformBucketLevelAccess.id: RequireUniformBucketLevelAccess,

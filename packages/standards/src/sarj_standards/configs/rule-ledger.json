@@ -553,6 +553,7 @@
       "require-artifact-registry-cleanup-mode",
       "require-bounded-terraform-version",
       "require-closed-string-enum-validation",
+      "require-cloud-run-job-retries",
       "require-cloud-run-service-settings",
       "require-cloud-sql-encrypted-connections",
       "require-computed-pod-template-annotations",
@@ -1495,7 +1496,8 @@
       "SARJ288",
       "SARJ289",
       "SARJ290",
-      "SARJ291"
+      "SARJ291",
+      "SARJ292"
     ],
     "text": [
       "SARJ300",
