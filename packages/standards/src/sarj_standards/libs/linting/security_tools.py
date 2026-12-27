@@ -12,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, RootModel
 import yaml
 
 from sarj_standards.libs.diagnostics import Diagnostic, Location, Severity, SourceDocument
+from sarj_standards.libs.linting.kubernetes_context import POD_SPEC_PATHS
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 
 
@@ -24,7 +25,13 @@ VERSIONS: Final[Mapping[SecurityTool, str]] = MappingProxyType({"zizmor": "1.33.
 TOOLS: Final[tuple[SecurityTool, ...]] = ("zizmor", "checkov")
 TERRAFORM_CHECKS: Final = ("CKV_GCP_114", "CKV_GCP_41", "CKV_GCP_95", "CKV_GCP_97")
 CHECKOV_ERROR_CHECKS: Final = frozenset(
-    {"CKV_K8S_16", "CKV_K8S_17", "CKV_K8S_18", "CKV_K8S_27", "CKV_K8S_39", "CKV_K8S_42", "CKV_K8S_49"}
+    {"CKV_K8S_16", "CKV_K8S_17", "CKV_K8S_18", "CKV_K8S_26", "CKV_K8S_27", "CKV_K8S_39", "CKV_K8S_42", "CKV_K8S_49"}
+)
+_CHECKOV_HELP: Final = MappingProxyType(
+    {
+        "CKV_K8S_26": "Remove hostPort and route traffic to the pod through a Service.",
+        "CKV_K8S_42": "Bind the role to a dedicated ServiceAccount and assign it to the pods that need it.",
+    }
 )
 _POD_HARDENING_CHECKS: Final = frozenset({"CKV_K8S_20", "CKV_K8S_30", "CKV_K8S_31", "CKV_K8S_37"})
 _COMPLETE_POD_CHECKS: Final = _POD_HARDENING_CHECKS | {"CKV_K8S_10", "CKV_K8S_12", "CKV_K8S_13", "CKV_K8S_43"}
@@ -356,7 +363,7 @@ def parse_checkov(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
             if finding.file_line_range[1] < finding.file_line_range[0]:
                 msg = "Checkov returned a reversed line range"
                 raise ValueError(msg)
-            if report.check_type == "kubernetes" and _is_merge_patch_or_cloud_run(
+            if report.check_type == "kubernetes" and _skip_kubernetes_finding(
                 finding.check_id, path, finding.resource
             ):
                 continue
@@ -376,6 +383,15 @@ def parse_checkov(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
                 )
             )
     return tuple(diagnostics)
+
+
+def only_host_port_failures(payload: str) -> bool:
+    reports = _checkov_reports(payload)
+    return any(report.results.failed_checks for report in reports) and all(
+        report.check_type == "kubernetes" and finding.check_id == "CKV_K8S_26"
+        for report in reports
+        for finding in report.results.failed_checks
+    )
 
 
 def _checkov_reports(payload: str) -> tuple[_CheckovReport, ...]:
@@ -430,9 +446,7 @@ def _diagnostic(
         tool,
         Location(path.relative_to(root.resolve()).as_posix(), position=position),
         rule_id=rule,
-        help="Bind the role to a dedicated ServiceAccount and assign it to the pods that need it."
-        if tool == "checkov" and rule == "CKV_K8S_42"
-        else None,
+        help=_CHECKOV_HELP.get(rule) if tool == "checkov" else None,
         notes=("Image digest validation is deferred until this template is rendered; scan the rendered artifact.",)
         if deferred_digest
         else (),
@@ -488,7 +502,9 @@ def _has_image_placeholder(path: Path, resource: str) -> bool:
     return False
 
 
-def _is_merge_patch_or_cloud_run(check: str, path: Path, resource: str) -> bool:
+def _skip_kubernetes_finding(check: str, path: Path, resource: str) -> bool:
+    if check == "CKV_K8S_26":
+        return not _has_host_port(path, resource)
     if check not in _COMPLETE_POD_CHECKS:
         return False
     documents = tuple(_named_resources(path, resource))
@@ -526,24 +542,48 @@ def _kubernetes_resources(
             yield document
 
 
+def _has_host_port(path: Path, resource: str) -> bool:
+    for document in _named_resources(path, resource):
+        api = document.get("apiVersion")
+        kind = document.get("kind")
+        if not isinstance(api, str) or not isinstance(kind, str) or (api, kind) not in POD_SPEC_PATHS:
+            continue
+        if any(_reserves_port(container) for container in _containers(document)):
+            return True
+    return False
+
+
+def _reserves_port(container: Mapping[object, object]) -> bool:
+    ports = container.get("ports")
+    if not is_object_list(ports):
+        return False
+    return any(
+        is_object_mapping(port) and type(value := port.get("hostPort")) is int and value > 0
+        for port in ports
+    )
+
+
 def _container_images(document: dict[object, object]) -> tuple[str | None, ...]:
+    return tuple(
+        image if isinstance(image, str) else None
+        for container in _containers(document)
+        for image in (container.get("image"),)
+    )
+
+
+def _containers(document: dict[object, object]) -> Iterable[dict[object, object]]:
     kind = document.get("kind")
     if not isinstance(kind, str) or kind not in _CONTAINER_SPEC_PATHS:
-        return ()
+        return
     spec: object = document
     for key in _CONTAINER_SPEC_PATHS[kind]:
         if not is_object_mapping(spec):
-            return ()
+            return
         spec = spec.get(key)
     if not is_object_mapping(spec):
-        return ()
-    containers: list[object] = []
+        return
     for key in ("containers", "initContainers"):
         values = spec.get(key)
         if is_object_list(values):
-            containers.extend(values)
-    return tuple(
-        image if isinstance(image, str) else None
-        for container in containers
-        for image in (container.get("image") if is_object_mapping(container) else None,)
-    )
+            for container in values:
+                yield container if is_object_mapping(container) else {}
