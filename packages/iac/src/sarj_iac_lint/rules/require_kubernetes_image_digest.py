@@ -43,12 +43,16 @@ _PINNED = "postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb715
 
 def _job(image: str) -> str:
     return (
-        'resource "kubernetes_job_v1" "migrate" {\n'
-        '  metadata {\n    name = "migrate"\n  }\n'
-        "  spec {\n    template {\n      metadata {}\n      spec {\n"
+        'resource "kubernetes_job_v1" "client_version" {\n'
+        '  metadata {\n    name = "client-version"\n  }\n'
+        "  spec {\n    active_deadline_seconds = 300\n"
+        "    template {\n      metadata {}\n      spec {\n"
+        "        automount_service_account_token = false\n"
+        '        restart_policy                  = "Never"\n'
         "        container {\n"
-        '          name  = "migrate"\n'
-        f"          image = {image}\n"
+        '          name    = "client"\n'
+        f"          image   = {image}\n"
+        '          command = ["psql", "--version"]\n'
         "        }\n      }\n    }\n  }\n}\n"
     )
 
