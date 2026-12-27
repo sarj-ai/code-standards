@@ -1,12 +1,95 @@
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
+from sarj_iac_lint.__main__ import analyze
+from sarj_iac_lint._hcl import blocks, literal_string, literal_token, tokens
+from sarj_iac_lint.rule_base import ExampleOutcome
 from sarj_iac_lint.rules.require_pinned_env_secret_version import RequirePinnedEnvSecretVersion
+
+
+if TYPE_CHECKING:
+    from sarj_iac_lint._hcl import Block
 
 
 _LATEST = '"latest"'
 _SERVICE = "google_cloud_run_v2_service"
+_SECRET_ID = "google_secret_manager_secret.api_key.secret_id"
+_SECRET_RULES = ("no-plaintext-secret-env", "no-secret-value-data-source", "require-pinned-env-secret-version")
+
+
+def _public_source(example_id: str) -> str:
+    example = RequirePinnedEnvSecretVersion.public_examples()[example_id]
+    assert example.outcome is ExampleOutcome.NO_MATCH
+    assert example.focus_path == "main.tf"
+    source = example.focus_source
+    assert sum(token in {"secret_key_ref", '"secret_key_ref"'} for token in tokens(source)) == 1
+    return source
+
+
+def _metadata_lookup(top: tuple[Block, ...]) -> Block:
+    [lookup] = [b for b in top if b.type == "data" and b.labels[:1] == ("google_secret_manager_secret_version",)]
+    assert lookup.attribute("version", "project", "provider", "count", "for_each") is None
+    fetch = lookup.attribute("fetch_secret_data")
+    assert fetch is not None
+    assert literal_token(fetch.value) == "false"
+    return lookup
+
+
+def _service_reference(top: tuple[Block, ...]) -> dict[str, str]:
+    [block] = [b for b in top if b.type == "resource" and b.labels[:1] == (_SERVICE,)]
+    assert block.attribute("project", "provider") is None
+    [template] = [child for child in block.blocks if child.type == "template"]
+    [container] = [child for child in template.blocks if child.type == "containers"]
+    [env] = [child for child in container.blocks if child.type == "env"]
+    name = env.attribute("name")
+    assert name is not None
+    assert literal_string(name.value)
+    assert env.attribute("value") is None
+    [source] = [child for child in env.blocks if child.type == "value_source"]
+    [reference] = [child for child in source.blocks if child.type == "secret_key_ref"]
+    return {attr.name: attr.value for attr in reference.attributes}
+
+
+@pytest.mark.parametrize("example_id", ["fixed-version", "metadata-lookup"])
+def test_public_examples_pass_secret_reference_checks(example_id: str, tmp_path: Path) -> None:
+    main = tmp_path / "main.tf"
+    main.write_text(_public_source(example_id))
+
+    assert not analyze(_SECRET_RULES, [main])
+
+
+def test_public_fixed_version_reads_the_managed_version() -> None:
+    top = blocks(_public_source("fixed-version"))
+
+    fields = _service_reference(top)
+
+    assert len(top) == 1
+    assert fields == {
+        "secret": _SECRET_ID,
+        "version": "google_secret_manager_secret_version.api_key.version",
+    }
+
+
+def test_public_lookup_pins_the_version_without_reading_the_secret() -> None:
+    top = blocks(_public_source("metadata-lookup"))
+    lookup = _metadata_lookup(top)
+    secret = lookup.attribute("secret")
+    assert secret is not None
+
+    fields = _service_reference(top)
+
+    assert len(top) == 2
+    assert secret.value == _SECRET_ID
+    assert fields == {"secret": secret.value, "version": f"data.{'.'.join(lookup.labels)}.version"}
+
+
+def test_remediation_explains_how_to_avoid_reading_the_secret() -> None:
+    documentation = RequirePinnedEnvSecretVersion.documentation
+
+    assert documentation is not None
+    assert "fetch_secret_data = false" in documentation.remediation
 
 
 def _env(version: str) -> str:
