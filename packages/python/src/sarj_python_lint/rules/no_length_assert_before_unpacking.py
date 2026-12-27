@@ -21,6 +21,7 @@ from sarj_python_lint.rules._ast_names import dotted_name, expression_root, unqu
 from sarj_python_lint.rules._awaited_failures import attempt_blocks, awaited_blocks, is_inside
 from sarj_python_lint.rules._comments import comment_line_numbers
 from sarj_python_lint.rules._one_line import on_one_line
+from sarj_python_lint.rules._runtime_names import RuntimeNames
 
 
 if TYPE_CHECKING:
@@ -93,6 +94,12 @@ class _Length(NamedTuple):
     size: NonNegativeInt
 
 
+class _ListGuard(NamedTuple):
+    predicate: ast.Name
+    value: ast.Name
+    kind: ast.Name
+
+
 @dataclass(frozen=True, slots=True)
 class _ScopeFrame:
     function: ast.FunctionDef | ast.AsyncFunctionDef
@@ -120,6 +127,7 @@ class _RepeatedRead(NamedTuple):
     check: ast.Assert
     reads: tuple[ast.Subscript, ...]
     end_line: int
+    list_guarded: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,6 +242,15 @@ class NoLengthAssertBeforeUnpacking(Rule):
                 "deleted, indexed by another key or slice, or a recognised mapping (reported without an autofix)."
             ),
             (
+                "A plain `assert isinstance(x, list)` between the assignment and length check is also recognised. "
+                "Keep that assertion and unpack after it only if the list stays stable and length, iteration and "
+                "indexing behave normally, and a wrong size may raise `ValueError` instead of `AssertionError`. "
+                "This warning has no edit because subclasses can override those operations "
+                "and item methods can mutate the list. It skips known local class instances and calls in the indexed "
+                "assertions except `isinstance` and the item's `startswith` and `endswith` methods. Only this warning "
+                "permits `AssertionError(...)` as a direct argument to a call assigned to a local variable."
+            ),
+            (
                 "Skips length assertions with messages, functions that name `AssertionError` (and classes or modules "
                 "whose headers do), tests using a local fixture that names `AssertionError`, non-`test_` helpers and "
                 "referenced `test_` functions in modules naming `AssertionError`, and assertions inside `try` and "
@@ -332,7 +349,8 @@ class NoLengthAssertBeforeUnpacking(Rule):
         repeated = [
             item.match
             for item in raw_repeated
-            if not _is_mapping(item.counted, info, _resolve_chain_scope((item.frame,), info, scope_cache))
+            if not _is_mapping(item.counted, info, scope := _resolve_chain_scope((item.frame,), info, scope_cache))
+            and not (item.match.list_guarded and item.match.expr_text in scope.var_classes)
         ]
         if not found and not repeated:
             return []
@@ -451,26 +469,31 @@ def _repeated_diagnostic(
         () if protected or is_inside(match.check, awaited, context) else _suggest_unpacking(match, context, comments)
     )
     diagnostic = _ManagerDiagnostic if protected else Diagnostic
+    message = f"unpack the one match instead of repeatedly reading `{match.expr_text}[0]`"
+    if match.list_guarded:
+        message = (
+            f"keep the list check and unpack `{match.expr_text}` only if the list stays stable, length, iteration "
+            "and indexing behave normally, and a wrong size may raise ValueError instead of AssertionError"
+        )
     return diagnostic(
         path=context.path,
         line=match.check.lineno,
         col=match.check.col_offset + 1,
         code=code,
-        message=f"unpack the one match instead of repeatedly reading `{match.expr_text}[0]`",
+        message=message,
         severity=Severity.WARNING,
         fixes=fixes,
     )
 
 
 def _suggest_unpacking(match: _RepeatedRead, context: PythonFileContext, comments: frozenset[int]) -> tuple[Fix, ...]:
-    target, _, check, reads, _ = match
-    if target is None or _cannot_suggest_unpacking(match, target, context, comments):
+    if match.target is None or _cannot_suggest_unpacking(match, match.target, context, comments):
         return ()
-    edits = [TextEdit(check.lineno, 1, check.lineno + 1, 1, "")]
-    for node in (target, *reads):
+    edits = [TextEdit(match.check.lineno, 1, match.check.lineno + 1, 1, "")]
+    for node in (match.target, *match.reads):
         if node.end_lineno is None or node.end_col_offset is None:
             return ()
-        replacement = "[only_match]" if node is target else "only_match"
+        replacement = "[only_match]" if node is match.target else "only_match"
         edits.append(TextEdit(node.lineno, node.col_offset + 1, node.end_lineno, node.end_col_offset + 1, replacement))
     return (Fix("Name the single match", AutofixPolicy.SUGGESTION, python_source_hash(context.source), tuple(edits)),)
 
@@ -631,9 +654,9 @@ def _blocks(
             next_class = node
             blocks: list[list[ast.stmt]] = []
         case ast.FunctionDef(name=name, body=body) | ast.AsyncFunctionDef(name=name, body=body):
-            if _function_skipped_by_assertion_error(
+            if _scope_skipped_by_assertion_error(
                 node, ae_guards, enclosing_class=enclosing_class, in_test_function=in_test_function
-            ):
+            ) or (ae_guards.active and _mentions_assertion_error(node)):
                 return
             cls_name = enclosing_class.name if enclosing_class is not None else None
             next_enclosing = (*enclosing, _ScopeFrame(node, cls_name))
@@ -684,7 +707,7 @@ def _unpacked_targets(assignment: ast.Assign, length: _Length, source: str) -> s
 def _collect_raw_repeated_reads(
     context: PythonFileContext, tree: ast.Module, ae_guards: _AssertionErrorGuards
 ) -> list[_RawRepeatedRead]:
-    raw_repeated = list(_raw_repeated_reads(tree, ae_guards))
+    raw_repeated = list(_raw_repeated_reads(context, tree, ae_guards))
     if raw_repeated and (not context.imports.builtin_is_unshadowed("len") or _imports_name(context, "len")):
         return []
     return raw_repeated
@@ -698,39 +721,77 @@ def _imports_name(context: PythonFileContext, name: str) -> bool:
     )
 
 
-def _raw_repeated_reads(tree: ast.Module, ae_guards: _AssertionErrorGuards) -> Iterator[_RawRepeatedRead]:
+def _raw_repeated_reads(
+    context: PythonFileContext, tree: ast.Module, ae_guards: _AssertionErrorGuards
+) -> Iterator[_RawRepeatedRead]:
     for frame in _test_functions(tree, ae_guards):
-        excluded: frozenset[str] | None = None
-        for block in _function_blocks(frame.function):
-            for index, check in enumerate(block):
-                if not isinstance(check, ast.Assert):
-                    continue
-                if (
-                    index > 0
-                    and (
-                        matched := _match_repeated_read(
-                            block[index - 1],
-                            check,
-                            block[index + 1 :],
-                            function=frame.function,
-                            excluded=excluded,
-                        )
+        guarded_only = ae_guards.active and _mentions_assertion_error(frame.function)
+        matches = _frame_repeated_reads(context, frame, guarded_only=guarded_only)
+        if not guarded_only:
+            yield from matches
+            continue
+        if (first := next(matches, None)) is None:
+            continue
+        setup_errors = frozenset(
+            name
+            for name in walk_ast(frame.function)
+            if isinstance(name, ast.Name) and name.id == "AssertionError" and _setup_error_argument(name, context)
+        )
+        if not _mentions_assertion_error(frame.function, allowed=setup_errors):
+            yield first
+            yield from matches
+
+
+def _frame_repeated_reads(
+    context: PythonFileContext, frame: _ScopeFrame, *, guarded_only: bool
+) -> Iterator[_RawRepeatedRead]:
+    excluded: frozenset[str] | None = None
+    for block in _function_blocks(frame.function):
+        for index, check in enumerate(block):
+            if not isinstance(check, ast.Assert) or not _candidate_assertion(check, guarded_only=guarded_only):
+                continue
+            following = block[index + 1 :]
+            if (
+                index > 0
+                and (
+                    matched := _match_repeated_read(
+                        block[index - 1],
+                        check,
+                        following,
+                        function=frame.function,
+                        excluded=excluded,
+                        context=context,
                     )
-                    is not None
-                ):
-                    excluded = matched.excluded
-                    yield _RawRepeatedRead(matched.result.match, matched.result.counted, frame)
-                elif (
-                    attr_matched := _match_repeated_attribute_read(check, block[index + 1 :], function=frame.function)
-                ) is not None:
-                    yield _RawRepeatedRead(attr_matched.match, attr_matched.counted, frame)
+                )
+                is not None
+            ):
+                excluded = matched.excluded
+                yield _RawRepeatedRead(matched.result.match, matched.result.counted, frame)
+            elif (
+                not guarded_only
+                and (attr_matched := _match_repeated_attribute_read(check, following, function=frame.function))
+                is not None
+            ):
+                yield _RawRepeatedRead(attr_matched.match, attr_matched.counted, frame)
+
+
+def _candidate_assertion(check: ast.Assert, *, guarded_only: bool) -> bool:
+    if check.msg is not None:
+        return False
+    if isinstance(check.test, ast.Compare):
+        return not guarded_only
+    return (
+        isinstance(check.test, ast.Call)
+        and isinstance(check.test.func, ast.Name)
+        and check.test.func.id == "isinstance"
+    )
 
 
 def _test_functions(tree: ast.Module, ae_guards: _AssertionErrorGuards) -> Iterator[_ScopeFrame]:
     for statement in tree.body:
         match statement:
             case ast.FunctionDef(name=name) | ast.AsyncFunctionDef(name=name) if name.startswith("test_"):
-                if not _function_skipped_by_assertion_error(
+                if not _scope_skipped_by_assertion_error(
                     statement, ae_guards, enclosing_class=None, in_test_function=False
                 ):
                     yield _ScopeFrame(statement, None)
@@ -747,7 +808,7 @@ def _class_test_methods(cls: ast.ClassDef, ae_guards: _AssertionErrorGuards) -> 
         if (
             isinstance(member, ast.FunctionDef | ast.AsyncFunctionDef)
             and member.name.startswith("test_")
-            and not _function_skipped_by_assertion_error(member, ae_guards, enclosing_class=cls, in_test_function=False)
+            and not _scope_skipped_by_assertion_error(member, ae_guards, enclosing_class=cls, in_test_function=False)
         ):
             yield _ScopeFrame(member, cls.name)
 
@@ -762,7 +823,7 @@ def _class_header_mentions_assertion_error(cls: ast.ClassDef) -> bool:
     )
 
 
-def _function_skipped_by_assertion_error(
+def _scope_skipped_by_assertion_error(
     func: ast.FunctionDef | ast.AsyncFunctionDef,
     ae_guards: _AssertionErrorGuards,
     *,
@@ -771,9 +832,7 @@ def _function_skipped_by_assertion_error(
 ) -> bool:
     if not ae_guards.active:
         return False
-    if (
-        not in_test_function and (not func.name.startswith("test_") or func.name in ae_guards.referenced_names)
-    ) or _mentions_assertion_error(func):
+    if not in_test_function and (not func.name.startswith("test_") or func.name in ae_guards.referenced_names):
         return True
     empty: frozenset[str] = frozenset()
     bad_fixtures = ae_guards.module_fixtures | (
@@ -782,13 +841,29 @@ def _function_skipped_by_assertion_error(
     return bool(bad_fixtures) and not _used_fixture_names(func, enclosing_class).isdisjoint(bad_fixtures)
 
 
-def _mentions_assertion_error(node: ast.AST) -> bool:
+def _mentions_assertion_error(node: ast.AST, *, allowed: Collection[ast.Name] = ()) -> bool:
     return any(
-        (isinstance(child, ast.Name) and child.id == "AssertionError")
+        (isinstance(child, ast.Name) and child.id == "AssertionError" and child not in allowed)
         or (isinstance(child, ast.Attribute) and child.attr == "AssertionError")
         or (isinstance(child, ast.alias) and (child.name == "AssertionError" or child.asname == "AssertionError"))
         for child in walk_ast(node)
     )
+
+
+def _setup_error_argument(name: ast.Name, context: PythonFileContext) -> bool:
+    constructor = context.parents.get(name)
+    if not isinstance(constructor, ast.Call) or constructor.func is not name:
+        return False
+    caller = context.parents.get(constructor)
+    if isinstance(caller, ast.keyword):
+        caller = context.parents.get(caller)
+    if not isinstance(caller, ast.Call) or caller.func is constructor:
+        return False
+    match context.parents.get(caller):
+        case ast.Assign(targets=[ast.Name()]):
+            return True
+        case _:
+            return False
 
 
 def _used_fixture_names(func: ast.FunctionDef | ast.AsyncFunctionDef, cls: ast.ClassDef | None) -> frozenset[str]:
@@ -847,26 +922,92 @@ def _match_repeated_read(
     *,
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     excluded: frozenset[str] | None,
+    context: PythonFileContext,
 ) -> _LocalMatchedRead | None:
     match assignment:
         case ast.Assign(targets=[ast.Name() as target]):
             pass
         case _:
             return None
-    if (counted := _single_item_name(check, target.id)) is None or (
-        indexed := _indexed_assertions(following, target.id)
-    ) is None:
+    guard = _list_guard(check)
+    if guard is not None:
+        if not following or not isinstance(following[0], ast.Assert):
+            return None
+        check, following = following[0], following[1:]
+    if (
+        (counted := _single_item_name(check, target.id)) is None
+        or (indexed := _indexed_assertions(following, target.id)) is None
+        or (guard is not None and _may_change_list(following[: indexed.assertion_count], indexed.reads))
+    ):
         return None
     resolved_excluded = _excluded_names(function) if excluded is None else excluded
-    if target.id in resolved_excluded:
+    if (
+        target.id in resolved_excluded
+        or not _uses_only_indexed_reads(function, target, counted, indexed, guard)
+        or (guard is not None and not _uses_builtin_guard(guard, context))
+    ):
         return None
-    uses = {node for node in walk_ast(function) if isinstance(node, ast.Name) and node.id == target.id}
-    if uses != {target, counted} | {read.value for read in indexed.reads}:
-        return None
-    return _LocalMatchedRead(
-        _MatchedRead(_RepeatedRead(target, target.id, check, indexed.reads, indexed.end_line), target),
-        resolved_excluded,
+    read = _RepeatedRead(
+        target if guard is None else None,
+        target.id,
+        check,
+        indexed.reads,
+        indexed.end_line,
+        list_guarded=guard is not None,
     )
+    return _LocalMatchedRead(_MatchedRead(read, target), resolved_excluded)
+
+
+def _uses_only_indexed_reads(
+    function: ast.FunctionDef | ast.AsyncFunctionDef,
+    target: ast.Name,
+    counted: ast.Name,
+    indexed: _IndexedAssertions,
+    guard: _ListGuard | None,
+) -> bool:
+    expected = {target, counted} | {read.value for read in indexed.reads}
+    if guard is not None:
+        expected.add(guard.value)
+    return expected == {node for node in walk_ast(function) if isinstance(node, ast.Name) and node.id == target.id}
+
+
+def _uses_builtin_guard(guard: _ListGuard, context: PythonFileContext) -> bool:
+    names = RuntimeNames(context)
+    return (
+        context.binding_inventory.external_bindings.isdisjoint({"isinstance", "list"})
+        and names.builtin(guard.predicate)
+        and names.builtin(guard.kind)
+    )
+
+
+def _may_change_list(assertions: Sequence[ast.stmt], reads: tuple[ast.Subscript, ...]) -> bool:
+    for statement in assertions:
+        for node in walk_ast(statement):
+            match node:
+                case ast.Call(func=ast.Name(id="isinstance")):
+                    continue
+                case ast.Call(func=ast.Attribute(value=owner, attr="startswith" | "endswith")) if owner in reads:
+                    continue
+                case ast.Call() | ast.Await() | ast.Yield() | ast.YieldFrom() | ast.comprehension() | ast.Lambda():
+                    return True
+                case _:
+                    pass
+    return False
+
+
+def _list_guard(check: ast.Assert) -> _ListGuard | None:
+    match check:
+        case ast.Assert(
+            test=ast.Call(
+                func=ast.Name(id="isinstance") as predicate,
+                args=[ast.Name() as value, ast.Name(id="list") as kind],
+                keywords=[],
+            ),
+            msg=None,
+        ):
+            return _ListGuard(predicate, value, kind)
+        case _:
+            return None
 
 
 def _single_item_name(check: ast.Assert, name: str) -> ast.Name | None:
