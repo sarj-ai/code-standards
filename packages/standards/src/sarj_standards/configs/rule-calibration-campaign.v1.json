@@ -4556,9 +4556,9 @@
       "task": "rule-audit/text/workflow-artifact-missing-files",
       "family": "text",
       "ruleId": "workflow-artifact-missing-files",
-      "state": "pending",
-      "evidence": "Scanned workflow and composite-action files across ten repositories (98 actions/upload-artifact steps: 87 already set if-no-files-found, 11 omit it across two adopters: 4 in one and 7 in another; 0 in this repository and the other seven). All 11 findings were inspected and confirmed true. In 40 public workflow files, 34 findings were reported and 30 randomly sampled findings were all confirmed genuine omissions.",
-      "outcome": "Introduce SARJ338 at WARNING without autofix because whether missing files should fail (error), be skipped (ignore), or warn depends on whether the artifact is required or optional diagnostic output."
+      "state": "complete",
+      "evidence": "Across 211 workflow and composite action files in ten repositories, 88 of 99 actions/upload-artifact steps set if-no-files-found. All 11 omissions were confirmed (4 in one repository and 7 in another). The same check on the corrected workflows found no remaining violations. In 40 public workflow samples, 30 of 34 findings were randomly selected for review. All 30 omitted the input.",
+      "outcome": "Promoted SARJ338 to ERROR without autofix because whether missing files should fail (error), be skipped (ignore), or warn depends on whether the artifact is required or optional diagnostic output. Zero findings remain across all ten checked repositories."
     },
     {
       "task": "rule-audit/text/workflow-artifact-retention",
