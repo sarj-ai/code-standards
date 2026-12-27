@@ -15,8 +15,10 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_names import parameters_with_defaults
+from sarj_python_lint.rules._closed_helpers import has_member_import, stable_class
 from sarj_python_lint.rules._local_source import unshadowed_import_namespace
-from sarj_python_lint.rules._test_composition import direct_nodes
+from sarj_python_lint.rules._test_composition import call_arguments, direct_nodes
 
 
 if TYPE_CHECKING:
@@ -50,6 +52,7 @@ class NoGenericJsonParser(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Reports import-proven TypeAdapter construction and RootModel bases containing JsonValue, Json, Any or object, including module-local explicit type aliases. Inline RootModel validation is checked only for the optional open record described below; ordinary inline JSON plumbing remains unchanged. Tests remain in scope; generated files are excluded.",
+            "A private module-level InstanceOf guard for Mapping[object, object], MutableMapping[object, object] or list[object] can check an existing Python container. It is skipped only when every visible use reads model_validate(value).root directly from a required, unreassigned function parameter. This file-local check does not trace arguments through callers.",
             "A direct stable total=False TypedDict whose nonempty field set is entirely JsonValue, Any or object also leaves every value open. Required, mixed/domain-valued, inherited, decorated and configured records remain allowed, as do ordinary annotations and arbitrary-JSON model fields.",
             "Also reports stable module-local recursive unions used in an import-resolved JSON or TOML decoder's return contract. Direct calls, callable bindings, functools.partial and local loader wrappers with a proven decoder default are recognized. The alias must recurse through a string-keyed mapping. Generic aliases used independently of decoding, imported aliases and unresolved decoder configurations abstain.",
             "Generic schema infrastructure may need a reasoned local suppression. No model or complete request schema is synthesized automatically.",
@@ -274,8 +277,110 @@ def _open_parser_nodes(
         if schema is not None and _open_schema(schema, imports, aliases, context=context, records=records):
             candidates.append(call)
     for owner in context.nodes(ast.ClassDef):
-        candidates.extend(_open_root_bases(owner, imports, aliases, context=context, records=records))
+        bases = _open_root_bases(owner, imports, aliases, context=context, records=records)
+        if bases and not _python_instance_guard(owner, bases[0], context):
+            candidates.extend(bases)
     return sorted(candidates, key=lambda node: (node.lineno, node.col_offset))
+
+
+def _python_instance_guard(owner: ast.ClassDef, base: ast.Subscript, context: PythonFileContext) -> bool:
+    if not owner.name.startswith("_") or "__" in owner.name or len(owner.bases) != 1 or owner.type_params:
+        return False
+    schema = base.slice
+    if not isinstance(schema, ast.Subscript) or not isinstance(schema.slice, ast.Subscript):
+        return False
+    facts = AnnotationOrigins(context)
+    if facts.qualified(base.value, base) not in {
+        "pydantic.RootModel",
+        "pydantic.root_model.RootModel",
+    } or facts.qualified(schema.value, base) not in {
+        "pydantic.InstanceOf",
+        "pydantic.functional_validators.InstanceOf",
+    }:
+        return False
+    provenance = facts.provenance
+    reads = provenance.reads.get(owner.name, ())
+    return (
+        bool(reads)
+        and stable_class(context, owner, provenance)
+        and not provenance.wildcard
+        and not provenance.dynamic_namespace
+        and owner.name not in provenance.external_bindings
+        and _instance_container(schema.slice, facts)
+        and all(_guard_member(member, facts) for member in owner.body)
+        and all(facts.binding(read.id, read) is owner and _reads_validated_root(read, facts) for read in reads)
+        and not has_member_import(context.tree, owner.name, node_index=context.node_index)
+        and not any(node.attr == owner.name for node in context.nodes(ast.Attribute))
+        and not any(_possible_guard_reference(node, owner.name, context) for node in context.nodes(ast.Constant))
+    )
+
+
+def _possible_guard_reference(node: ast.Constant, name: str, context: PythonFileContext) -> bool:
+    if not isinstance(node.value, str) or id(node) in context.docstring_node_ids:
+        return False
+    parent = context.parents.get(node)
+    return name in node.value or (
+        "_" in node.value and isinstance(parent, ast.BinOp) and isinstance(parent.op, ast.Add)
+    )
+
+
+def _instance_container(container: ast.Subscript, facts: AnnotationOrigins) -> bool:
+    if facts.builtin(container.value, "list", container):
+        return facts.builtin(container.slice, "object", container)
+    if facts.qualified(container.value, container) not in {
+        "collections.abc.Mapping",
+        "collections.abc.MutableMapping",
+        "typing.Mapping",
+        "typing.MutableMapping",
+    }:
+        return False
+    match container.slice:
+        case ast.Tuple(elts=[key, value]):
+            return facts.builtin(key, "object", container) and facts.builtin(value, "object", container)
+        case _:
+            return False
+
+
+def _guard_member(member: ast.stmt, facts: AnnotationOrigins) -> bool:
+    match member:
+        case ast.Pass() | ast.Expr(value=ast.Constant()):
+            return True
+        case ast.Assign(targets=[ast.Name(id="model_config")], value=ast.Call(func=func, args=[], keywords=options)):
+            return facts.qualified(func, func) in {"pydantic.ConfigDict", "pydantic.config.ConfigDict"} and all(
+                option.arg is not None and isinstance(option.value, ast.Constant) for option in options
+            )
+        case _:
+            return False
+
+
+def _reads_validated_root(read: ast.Name, facts: AnnotationOrigins) -> bool:
+    parents = facts.context.parents
+    method = parents.get(read)
+    if not isinstance(method, ast.Attribute) or method.attr != "model_validate":
+        return False
+    call = parents.get(method)
+    if not isinstance(call, ast.Call) or call.func is not method:
+        return False
+    arguments = call_arguments(call, ("obj",))
+    value = arguments.get("obj") if arguments else None
+    root = parents.get(call)
+    return (
+        isinstance(value, ast.Name)
+        and _guard_parameter(value, facts)
+        and isinstance(root, ast.Attribute)
+        and root.attr == "root"
+        and isinstance(root.ctx, ast.Load)
+    )
+
+
+def _guard_parameter(value: ast.Name, facts: AnnotationOrigins) -> bool:
+    parameter = facts.binding(value.id, value)
+    if not isinstance(parameter, ast.arg) or "__" in value.id or value.id in facts.provenance.external_bindings:
+        return False
+    function = facts.provenance.scope(parameter)
+    return isinstance(function, ast.FunctionDef | ast.AsyncFunctionDef) and any(
+        argument is parameter and default is None for argument, default in parameters_with_defaults(function.args)
+    )
 
 
 def _parser_schema(

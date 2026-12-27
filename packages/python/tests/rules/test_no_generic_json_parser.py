@@ -31,6 +31,151 @@ def test_open_parsers(rule: Rule, source: str) -> None:
     assert len(rule.check(Path("tests/test_api.py"), source)) == 1
 
 
+_INSTANCE_GUARD = (
+    "from collections.abc import Mapping\n"
+    "from pydantic import ConfigDict, InstanceOf, RootModel\n"
+    "class _Guard(RootModel[InstanceOf[Mapping[object, object]]]):\n"
+    "    model_config = ConfigDict(frozen=True, strict=True)\n"
+)
+_PYTHON_USE = "def check(value): return _Guard.model_validate(value).root\n"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _INSTANCE_GUARD + _PYTHON_USE,
+        _INSTANCE_GUARD + _PYTHON_USE + "def label(name): return 'guard: ' + name\n",
+        _INSTANCE_GUARD.replace("Mapping", "MutableMapping") + _PYTHON_USE,
+        _INSTANCE_GUARD
+        + 'def check(value):\n    """Use _Guard in place."""\n    return _Guard.model_validate(obj=value, strict=True).root\n',
+        "import pydantic as p\nclass _Guard(p.RootModel[p.InstanceOf[list[object]]]): pass\n"
+        + _PYTHON_USE
+        + "def other(items): return [item for item in _Guard.model_validate(items).root]\n",
+        "from pydantic import RootModel as Root, InstanceOf as Check\nfrom typing import Mapping as Map\n"
+        "class _Guard(Root[Check[Map[object, object]]]): ...\n" + _PYTHON_USE,
+    ],
+)
+def test_private_python_container_guards(rule: Rule, source: str) -> None:
+    assert rule.check(Path("app/parser.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    "other_use",
+    [
+        "def read(raw): return _Guard.model_validate_json(raw).root",
+        "def read(raw): return _Guard.model_validate_strings(raw).root",
+        "def read(raw): return _Guard.model_validate(json.loads(raw)).root",
+        "def read(raw): return _Guard.model_validate_json(obj=raw).root",
+        "def read(raw): return callback(_Guard.model_validate, raw).root",
+        "def read(raw): return _Guard.model_validate(raw)",
+        "def read(raw): _Guard.model_validate(raw).root = value",
+        "def read(raw): return _Guard.model_validate(raw).model_dump()",
+        "def read(value=json.loads(raw)): return _Guard.model_validate(value).root",
+        "def read(*, value=json.loads(raw)): return _Guard.model_validate(value).root",
+        "(lambda value: _Guard.model_validate(value).root)(json.loads(raw))",
+        (
+            "def read(value, raw):\n"
+            "    def load():\n"
+            "        nonlocal value\n"
+            "        value = json.loads(raw)\n"
+            "    load()\n"
+            "    return _Guard.model_validate(value).root"
+        ),
+        "parser = _Guard",
+        "class Envelope(BaseModel): field: _Guard",
+        "class Envelope(BaseModel): field: 'list[_Guard]'",
+        "class Envelope(BaseModel): field: 'list[_' + 'Guard]'",
+        "__all__ = ['_Guard']",
+        "parser = current_module._Guard",
+        "from current_module import _Guard as Parser",
+        "parser = globals()[name]",
+    ],
+)
+def test_guard_cannot_also_parse_json_or_escape(rule: Rule, other_use: str) -> None:
+    [finding] = rule.check(Path("app/parser.py"), _INSTANCE_GUARD + _PYTHON_USE + other_use)
+    assert (finding.code, finding.line) == ("SARJ552", 3)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _INSTANCE_GUARD + "class Reader:\n    def read(self, raw, __value):\n"
+        "        _Reader__value = json.loads(raw)\n        return _Guard.model_validate(__value).root\n",
+        _INSTANCE_GUARD + "class Reader:\n    def read(self, raw, _Reader__value):\n"
+        "        __value = json.loads(raw)\n        return _Guard.model_validate(_Reader__value).root\n",
+        (_INSTANCE_GUARD + _PYTHON_USE).replace("_Guard", "_Reader__Guard")
+        + "class Reader:\n    def read(self, raw): return __Guard.model_validate_json(raw).root\n",
+    ],
+)
+def test_mangling_can_hide_parameter_writes_and_json_calls(rule: Rule, source: str) -> None:
+    assert len(rule.check(Path("app/parser.py"), source)) == 1
+
+
+@pytest.mark.parametrize(
+    ("statement", "name"),
+    [
+        ("value = json.loads(value)", "value"),
+        ("decoded = json.loads(value)", "decoded"),
+        ("decoded = value", "decoded"),
+        ("decoded = value['items']", "decoded"),
+    ],
+)
+def test_instance_guard_keeps_parsers_of_locals_and_reassigned_parameters(
+    rule: Rule, statement: str, name: str
+) -> None:
+    source = _INSTANCE_GUARD + f"def read(value):\n    {statement}\n    return _Guard.model_validate({name}).root\n"
+    assert len(rule.check(Path("app/parser.py"), source)) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _INSTANCE_GUARD,
+        (_INSTANCE_GUARD + _PYTHON_USE).replace("_Guard", "Guard"),
+        _INSTANCE_GUARD.replace("class _Guard", "@register\nclass _Guard") + _PYTHON_USE,
+        _INSTANCE_GUARD.replace("class _Guard(", "class _Guard(Mixin, ") + _PYTHON_USE,
+        _INSTANCE_GUARD + "    root: dict[str, object]\n" + _PYTHON_USE,
+        _INSTANCE_GUARD + _PYTHON_USE.replace("check(value)", "check(value, _Guard)"),
+        _INSTANCE_GUARD + "_Guard = Other\n" + _PYTHON_USE,
+        _INSTANCE_GUARD.replace("InstanceOf[Mapping[object, object]]", "Mapping[object, object]") + _PYTHON_USE,
+        _INSTANCE_GUARD.replace("Mapping[object, object]", "dict[object, object]") + _PYTHON_USE,
+        _INSTANCE_GUARD.replace("object, object", "str, object") + _PYTHON_USE,
+        _INSTANCE_GUARD.replace("object, object", "object, str") + _PYTHON_USE,
+        _INSTANCE_GUARD.replace("object, object", "object") + _PYTHON_USE,
+        _INSTANCE_GUARD.replace("Mapping[object, object]", "list[dict[str, object]]") + _PYTHON_USE,
+        "from custom import list\n" + _INSTANCE_GUARD.replace("Mapping[object, object]", "list[object]") + _PYTHON_USE,
+        _INSTANCE_GUARD.replace("Mapping[object, object]", "Sequence[object]") + _PYTHON_USE,
+        _INSTANCE_GUARD.replace("collections.abc", "custom") + _PYTHON_USE,
+        _INSTANCE_GUARD.replace("class _Guard", "Mapping = Other\nclass _Guard") + _PYTHON_USE,
+        _INSTANCE_GUARD.replace("class _Guard", "InstanceOf = Other\nclass _Guard") + _PYTHON_USE,
+        _INSTANCE_GUARD.replace("class _Guard", "from plugin import *\nclass _Guard") + _PYTHON_USE,
+    ],
+    ids=[
+        "unused",
+        "public",
+        "decorated",
+        "mixin",
+        "redeclared-root",
+        "shadowed-guard",
+        "rebound-guard",
+        "plain-mapping",
+        "dict",
+        "string-key",
+        "string-value",
+        "wrong-arity",
+        "nested-list",
+        "custom-list",
+        "sequence",
+        "custom-mapping",
+        "rebound-mapping",
+        "rebound-instance-of",
+        "wildcard-import",
+    ],
+)
+def test_guard_requires_private_plain_class_exact_schema_and_proven_use(rule: Rule, source: str) -> None:
+    assert len(rule.check(Path("app/parser.py"), source)) == 1
+
+
 @pytest.mark.parametrize(
     "source",
     [
