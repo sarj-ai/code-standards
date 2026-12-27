@@ -90,11 +90,47 @@ Test evidence:
             "## Merge Risk\n\n**Merge risk** low\n\n- **Impact** medium 👀\n- **Verification** good ✅", id="list"
         ),
         pytest.param("Merge Risk: Low  \nAlignment: decent 👀\nImpact: Small ✅", id="no-heading"),
+        pytest.param(
+            "## Merge Risk\nMerge Risk: low\nAlignment: good ✅\nError detection: decent 👀\n<!-- /bulbul:body abc -->",
+            id="hidden-footer",
+        ),
     ],
 )
 def test_a_card_of_one_word_ratings_is_dropped(card: str) -> None:
     assert _message(f"Reason.\n\n{card}\n\n## Test evidence\nRan it.") == "Reason.\n\nTest evidence:\nRan it.\n"
     assert _message(f"Reason.\n\n{card}\n") == "Reason.\n"
+
+
+@pytest.mark.parametrize("overall", ["**low**\n\n", ""])
+def test_only_a_complete_rating_table_in_the_risk_section_is_dropped(overall: str) -> None:
+    header = "| Category | Verdict |\n| --- | --- |\n"
+    score = "" if overall else "| Overall | low |\n"
+    rows = "| Alignment | good ✅ |\n| Impact | small ✅ |\n| Error detection | decent 👀 |"
+    card = f"{overall}{header}{score}{rows}"
+
+    assert _message(f"Reason.\n\n## Merge Risk\n{card}") == "Reason.\n"
+    assert _message(card) == f"{card}\n"
+    high = card.replace("low", "high")
+    explained = card.replace("small", "small for now")
+    assert _message(f"## Merge Risk\n{high}") == f"Merge Risk:\n{high}\n"
+    assert _message(f"## Merge Risk\n{explained}") == f"Merge Risk:\n{explained}\n"
+    assert _message(f"## Merge Risk\n{card}\nWatch retries.") == f"Merge Risk:\n{card}\nWatch retries.\n"
+
+
+@pytest.mark.parametrize("rows", ["**Alignment:** good ✅\nImpact: high", "- **Impact** small for now"])
+def test_keeps_the_overall_rating_when_a_separate_category_warns_or_explains(rows: str) -> None:
+    card = f"Merge risk: low\n\n{rows}"
+
+    assert _message(card) == f"{card}\n"
+
+
+def test_a_hidden_comment_does_not_split_an_explanation_or_shorten_a_trailer() -> None:
+    risk = "Merge risk: low"
+    reason = "because the flag is off."
+    trailer = "BREAKING CHANGE: the next line is required"
+
+    assert _message(f"## Merge Risk\n{risk}\n<!-- hidden -->\n{reason}") == f"Merge Risk:\n{risk}\n\n{reason}\n"
+    assert _message("Reason.", (f"{trailer}\n{risk}\n<!-- hidden -->",)) == f"Reason.\n\n{trailer}\n{risk}\n"
 
 
 def test_each_trailer_appears_once_after_the_text() -> None:
