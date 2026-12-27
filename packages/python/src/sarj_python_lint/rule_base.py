@@ -147,6 +147,7 @@ class Diagnostic:
     fixes: tuple[Fix, ...] = ()
     subject: DiagnosticSubject | None = field(default=None, kw_only=True)
     end_line: int | None = field(default=None, kw_only=True)
+    fix_refusal: str | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         diagnostic_severity(self.severity)
@@ -159,7 +160,8 @@ class Diagnostic:
 
     def format(self) -> str:
         label = "warning: " if self.severity is Severity.WARNING else ""
-        return f"{self.path}:{self.line}:{self.col}: {self.code} {label}{self.message}"
+        note = f" ({self.fix_refusal})" if self.fix_refusal else ""
+        return f"{self.path}:{self.line}:{self.col}: {self.code} {label}{self.message}{note}"
 
 
 class Rule(ABC):

@@ -1764,3 +1764,114 @@ def test_shadowed_param(rows: list[str]) -> None:
 """
     [finding] = _analyze(tmp_path, source)
     assert (finding.line, finding.code) == (5, "SARJ815")
+
+
+@pytest.mark.parametrize(
+    ("prefix", "manager", "exception", "statements"),
+    [
+        ("", "contextmanager", "AssertionError", "match = found[0]"),
+        ("async ", "asynccontextmanager", "AssertionError", "(match,) = found"),
+        ("", "contextmanager", "ValueError", "match = found[0]"),
+        ("", "contextmanager", "AssertionError", "assert found[0].title\n        assert found[0].score"),
+    ],
+)
+def test_keeps_failure_type_inside_local_manager(
+    tmp_path: Path, prefix: str, manager: str, exception: str, statements: str
+) -> None:
+    source = f"""\
+from contextlib import {manager}
+
+
+@{manager}
+{prefix}def tolerate_empty():
+    try:
+        yield
+    except {exception}:
+        pass
+
+
+{prefix}def test_lookup():
+    guard = tolerate_empty()
+    {prefix}with guard:
+        found = []
+        assert len(found) == 1
+        {statements}
+"""
+    [finding] = _analyze(tmp_path, source)
+    assert (finding.code, finding.severity, finding.fixes) == ("SARJ815", Severity.WARNING, ())
+    assert "context manager" in finding.format()
+    assert "AssertionError" in finding.format()
+    assert "ValueError" in finding.format()
+    assert fix_source(finding.path, source, rule_ids=[NoLengthAssertBeforeUnpacking.id]) == source
+
+
+@pytest.mark.parametrize("prefix", ["", "async "])
+def test_manager_with_custom_exit_keeps_fix_outside_block(tmp_path: Path, prefix: str) -> None:
+    marker = "a" if prefix else ""
+    source = f"""\
+class Guard:
+    {prefix}def __{marker}enter__(self):
+        return self
+
+    {prefix}def __{marker}exit__(self, kind, error, traceback):
+        return kind is AssertionError
+
+
+{prefix}def test_lookup(found, other):
+    {prefix}with Guard():
+        if other:
+            assert len(found) == 1
+            match = found[0]
+    assert len(other) == 1
+    second = other[0]
+"""
+    fixed = fix_source(tmp_path / "test_search.py", source, rule_ids=[NoLengthAssertBeforeUnpacking.id])
+    assert fixed == source.replace("assert len(other) == 1\n    second = other[0]", "[second] = other")
+    assert fix_source(tmp_path / "test_search.py", fixed, rule_ids=[NoLengthAssertBeforeUnpacking.id]) == fixed
+
+
+def test_keeps_assertion_when_local_manager_suppresses_around_yield(tmp_path: Path) -> None:
+    source = """\
+from contextlib import contextmanager, suppress
+
+
+@contextmanager
+def tolerate_empty():
+    with suppress(AssertionError):
+        yield
+
+
+def test_lookup():
+    found = []
+    with tolerate_empty():
+        assert len(found) == 1
+        match = found[0]
+"""
+    [finding] = _analyze(tmp_path, source)
+    assert finding.fixes == ()
+    assert finding.message == "unpacking already checks the length; write `[match] = found` without the assertion"
+    assert "context manager" in finding.format()
+
+
+def test_unrelated_exception_and_plain_manager_still_allow_fix(tmp_path: Path) -> None:
+    source = """\
+from contextlib import contextmanager
+
+
+def fail():
+    raise AssertionError
+
+
+@contextmanager
+def store():
+    yield
+
+
+def test_lookup(found):
+    with store():
+        assert len(found) == 1
+        match = found[0]
+"""
+    [finding] = _analyze(tmp_path, source)
+    assert "[match] = found" in apply_fixes(source, finding.fixes)
+    assert "context manager" not in finding.format()

@@ -352,17 +352,39 @@ def _build_diagnostics(
     comments = comment_line_numbers(context.source)
     attempts = attempt_blocks(context)
     awaited = awaited_blocks(context)
+    managers = _exception_managers(context)
     diagnostics = [
-        _unpacking_diagnostic(code, context, item, comments, awaited)
+        _unpacking_diagnostic(code, context, item, comments, awaited, managers=managers)
         for item in found
         if not is_inside(item.check, attempts, context)
     ]
     diagnostics.extend(
-        _repeated_diagnostic(code, context, match, comments, awaited)
+        _repeated_diagnostic(code, context, match, comments, awaited, managers=managers)
         for match in repeated
         if not is_inside(match.check, attempts, context)
     )
     return diagnostics
+
+
+def _exception_managers(context: PythonFileContext) -> frozenset[ast.With | ast.AsyncWith]:
+    managers = frozenset(context.nodes(ast.With, ast.AsyncWith))
+    if not managers or any(
+        fn.name in {"__exit__", "__aexit__"} for fn in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
+    ):
+        return managers
+    handlers: set[ast.AST] = {node for node in context.nodes(ast.Try, ast.TryStar) if node.handlers}
+    handlers.update(block for block in managers if any(_expects_failure(item.context_expr) for item in block.items))
+    if any(is_inside(node, handlers, context) for node in context.nodes(ast.Yield, ast.YieldFrom)):
+        return managers
+    return frozenset()
+
+
+def _manager_refusal(
+    check: ast.Assert, managers: frozenset[ast.With | ast.AsyncWith], context: PythonFileContext
+) -> str | None:
+    if managers and is_inside(check, managers, context):
+        return "no fix because a local context manager may handle AssertionError and ValueError differently"
+    return None
 
 
 def _unpacking_diagnostic(
@@ -371,9 +393,13 @@ def _unpacking_diagnostic(
     item: _RawUnpacking,
     comments: frozenset[int],
     awaited: frozenset[ast.AST],
+    *,
+    managers: frozenset[ast.With | ast.AsyncWith],
 ) -> Diagnostic:
+    refusal = _manager_refusal(item.check, managers, context)
     can_fix = (
-        item.assignment.end_lineno is not None
+        refusal is None
+        and item.assignment.end_lineno is not None
         and item.assignment.end_col_offset is not None
         and comments.isdisjoint(range(item.check.lineno, item.assignment.end_lineno + 1))
         and not is_inside(item.check, awaited, context)
@@ -385,6 +411,7 @@ def _unpacking_diagnostic(
         code=code,
         message=f"unpacking already checks the length; write `{item.replacement}` without the assertion",
         severity=Severity.WARNING,
+        fix_refusal=refusal,
         fixes=_build_fix(item.check, item.assignment, item.replacement, context.source) if can_fix else (),
     )
 
@@ -414,8 +441,11 @@ def _repeated_diagnostic(
     match: _RepeatedRead,
     comments: frozenset[int],
     awaited: frozenset[ast.AST],
+    *,
+    managers: frozenset[ast.With | ast.AsyncWith],
 ) -> Diagnostic:
-    fixes = () if is_inside(match.check, awaited, context) else _suggest_unpacking(match, context, comments)
+    refusal = _manager_refusal(match.check, managers, context)
+    fixes = () if refusal or is_inside(match.check, awaited, context) else _suggest_unpacking(match, context, comments)
     return Diagnostic(
         path=context.path,
         line=match.check.lineno,
@@ -423,6 +453,7 @@ def _repeated_diagnostic(
         code=code,
         message=f"unpack the one match instead of repeatedly reading `{match.expr_text}[0]`",
         severity=Severity.WARNING,
+        fix_refusal=refusal,
         fixes=fixes,
     )
 
