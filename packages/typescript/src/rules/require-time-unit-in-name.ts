@@ -8,7 +8,7 @@ import { defineRule, type ESTree, type Identifier, type Node, type SourceCode } 
 import { isErasedExpression, parentOf } from "../utils/ast.js";
 import { splitIdentifier } from "../utils/comments.js";
 import { docsUrl } from "../utils/docs-url.js";
-import { isLibraryProperty } from "../utils/is-wire-property.js";
+import { isWireProperty } from "../utils/is-wire-property.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
 import { enclosingFunction } from "../utils/stable-value-binding.js";
 import { getPropertyName } from "../utils/static-string.js";
@@ -168,7 +168,7 @@ export default defineRule({
         if (left.type !== "Identifier" || !isUnitless(left) || !isPositiveNumber(right)) return;
         const property = parentOf(node);
         const isShorthand = property?.type === "Property" && property.shorthand;
-        if (isShorthand && isLibraryProperty(context.sourceCode, property.key)) return;
+        if (isShorthand && isWireProperty(context.sourceCode, property.key)) return;
         check(left, node, isShorthand ? "nameDefaultUnit" : "nameUnit");
       },
       CallExpression(node: ESTree.CallExpression): void {

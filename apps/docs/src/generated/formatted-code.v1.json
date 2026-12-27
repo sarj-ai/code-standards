@@ -21311,7 +21311,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:require-time-unit-in-name": {
-      "sourceSha256": "f7e6fe29d8304c088ecb3ae78f7edf601f5a3a7cdc14fb260dae9c791d39454a",
+      "sourceSha256": "853634075becd9564634ca005a755a3ea8425ab44976cbef5c2f0db4fa6544b9",
       "examples": [
         {
           "expectedCount": 2,
