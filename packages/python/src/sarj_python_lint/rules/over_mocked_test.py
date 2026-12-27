@@ -479,6 +479,7 @@ class _MockNames:
 class _BodyScan(NamedTuple):
     subs: set[_SubstitutionKey]
     facets: dict[str, str]
+    factory_results: dict[str, str]
 
 
 def _substitutions(
@@ -501,6 +502,9 @@ def _substitutions(
     parametrized = _parametrized_arguments(func, names)
     subs.update(_SubstitutionKey(name, name) for name in _mock_parameters(func, len(injected), parametrized))
     facets = scan.facets | _injected_facets(func, injected)
+    for stub, factory in scan.factory_results.items():
+        if _resolve(factory, facets) != stub and not any(key.owner == stub and key.target != stub for key in subs):
+            facets.setdefault(stub, factory)
     return frozenset(names.qualify(_resolve(owning, facets)) for target, owning in subs if not _is_infra_target(target))
 
 
@@ -559,7 +563,7 @@ def _body_substitutions(func: ast.FunctionDef | ast.AsyncFunctionDef, names: _Mo
         allow_mocker=_MOCKER in parameters and _MOCKER not in local_bindings,
         allow_monkeypatch=_MONKEYPATCH in parameters and _MONKEYPATCH not in local_bindings,
     )
-    scan = _BodyScan(subs=set(), facets={})
+    scan = _BodyScan(subs=set(), facets={}, factory_results={})
     for node in _lexical_body_nodes(func):
         match node:
             case ast.Call():
@@ -575,14 +579,14 @@ def _body_substitutions(func: ast.FunctionDef | ast.AsyncFunctionDef, names: _Mo
                 if node.optional_vars is not None:
                     scan.subs.update(_binding_keys(node.optional_vars, node.context_expr, scoped_names))
                     _record_handle_facet([node.optional_vars], node.context_expr, scoped_names, scan.facets)
-                _record_factory_result(func, node.context_expr, scoped_names, scan.facets)
+                _record_factory_result(func, node.context_expr, scoped_names, scan.factory_results)
             case _:
                 pass
     return scan
 
 
 def _record_factory_result(
-    func: ast.FunctionDef | ast.AsyncFunctionDef, expression: ast.expr, names: _MockNames, facets: dict[str, str]
+    func: ast.FunctionDef | ast.AsyncFunctionDef, expression: ast.expr, names: _MockNames, results: dict[str, str]
 ) -> None:
     match expression:
         case ast.Call(keywords=[ast.keyword(arg="return_value", value=ast.Name() as stub)]):
@@ -596,7 +600,7 @@ def _record_factory_result(
     if len(keys) != 1 or _is_infra_target(keys[0].target) or "?" in keys[0].target:
         return
     if _unshared_local_mock(func, stub, names):
-        facets.setdefault(stub.id, keys[0].owner)
+        results[stub.id] = keys[0].owner
 
 
 def _unshared_local_mock(func: ast.FunctionDef | ast.AsyncFunctionDef, stub: ast.Name, names: _MockNames) -> bool:
@@ -614,7 +618,10 @@ def _unshared_local_mock(func: ast.FunctionDef | ast.AsyncFunctionDef, stub: ast
     for node in walk_ast(func):
         bindings += stub.id in binding_names(node)
         if not isinstance(node, ast.Attribute) and any(
-            isinstance(child, ast.Name) and child.id == stub.id and isinstance(child.ctx, ast.Load) and child is not stub
+            isinstance(child, ast.Name)
+            and child.id == stub.id
+            and isinstance(child.ctx, ast.Load)
+            and child is not stub
             for child in child_nodes(node)
         ):
             return False

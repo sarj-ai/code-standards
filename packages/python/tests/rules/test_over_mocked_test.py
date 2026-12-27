@@ -707,6 +707,54 @@ def test_uncertain_patch_ownership_keeps_the_sixth_double(setup: str, factory: s
     assert "uses 6 independently rooted" in diagnostic.message
 
 
+@pytest.mark.parametrize(
+    ("setup", "inside"),
+    [
+        pytest.param("parent.child = child", "pass", id="already-wired"),
+        pytest.param("pass", "parent.child = child", id="wired-inside-patch"),
+        pytest.param("parent.branch = branch", "branch.child = child", id="transitive"),
+    ],
+)
+def test_returning_the_owning_mock_does_not_split_its_graph(setup: str, inside: str):
+    source = f"""
+        def test_fetch():
+            parent = Mock()
+            child = Mock()
+            branch = parent.branch
+            parent.title = "root"
+            {setup}
+            with (
+                patch("app.events.send"),
+                patch("app.audit.send"),
+                patch("app.billing.send"),
+                patch("app.dispatch.send"),
+                patch.object(child, "get_parent", return_value=parent),
+            ):
+                {inside}
+                assert root_title(child) == "root"
+    """
+    assert _check(source) == []
+
+
+def test_patch_on_a_module_with_the_same_name_as_the_stub_keeps_its_own_root():
+    source = """
+        def test_fetch():
+            redis = Mock()
+            redis.get.return_value = "value"
+            with (
+                patch("app.events.send"),
+                patch("app.audit.send"),
+                patch("app.billing.send"),
+                patch("app.dispatch.send"),
+                patch("redis.from_url"),
+                patch("app.clients.build_redis", return_value=redis),
+            ):
+                assert fetch("item") == "value"
+    """
+    [diagnostic] = _check(source)
+    assert "uses 6 independently rooted" in diagnostic.message
+
+
 def test_two_factories_sharing_a_result_still_have_distinct_owners():
     source = """
         def test_fetch():
