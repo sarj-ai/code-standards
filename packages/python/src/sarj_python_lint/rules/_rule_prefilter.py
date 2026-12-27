@@ -117,7 +117,9 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         ),
         "no-async-function-cache": RulePrefilter(None, ((False, ("async",)),)),
         "no-asyncio-mark-in-auto-mode": RulePrefilter("test", ((False, ("asyncio",)),)),
-        "no-bare-mock-call-assertion": RulePrefilter("test", ((False, ("assert_called", "assert_awaited")),)),
+        "no-bare-mock-call-assertion": RulePrefilter(
+            "test", ((False, ("assert_called", "assert_awaited", "call_count", "await_count")),)
+        ),
         "no-bare-test-phase-comments": RulePrefilter("test"),
         "no-before-validator-input-mutation": RulePrefilter(None, ((False, ("field_validator", "model_validator")),)),
         "no-blanket-suppression": RulePrefilter(
