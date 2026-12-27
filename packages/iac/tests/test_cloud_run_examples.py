@@ -19,6 +19,20 @@ if TYPE_CHECKING:
     from sarj_iac_lint.rule_base import Rule
 
 
+def _service_example(rule: type[Rule], example_id: str, tmp_path: Path) -> Block:
+    example = rule.public_examples()[example_id]
+    assert set(example.files) == {"main.tf"}
+    main = tmp_path / example.focus_path
+    main.write_text(example.focus_source)
+
+    findings = analyze(list(REGISTRY), [main])
+
+    assert [hit.code for hit in findings] == [rule.code] * example.expected_count
+    [service] = [b for b in blocks(example.focus_source) if b.type == "resource"]
+    assert service.labels[0] == "google_cloud_run_v2_service"
+    return service
+
+
 def _value(block: Block, name: str) -> str:
     [value] = [a.value for a in block.attributes if a.name == name]
     return value
@@ -44,16 +58,7 @@ def _value(block: Block, name: str) -> str:
     ],
 )
 def test_service_examples_state_request_settings(rule: type[Rule], example_id: str, tmp_path: Path) -> None:
-    example = rule.public_examples()[example_id]
-    assert set(example.files) == {"main.tf"}
-    main = tmp_path / example.focus_path
-    main.write_text(example.focus_source)
-
-    findings = analyze(list(REGISTRY), [main])
-
-    assert [hit.code for hit in findings] == [rule.code] * example.expected_count
-    [service] = [b for b in blocks(example.focus_source) if b.type == "resource"]
-    assert service.labels[0] == "google_cloud_run_v2_service"
+    service = _service_example(rule, example_id, tmp_path)
     assert (service.child("lifecycle") is not None) == (rule is NoIgnoredCloudRunRevision)
     assert _value(service, "name") == '"api"'
     assert _value(service, "location") == "var.region"
