@@ -51,7 +51,7 @@ class NoTimeoutOnServerlessBackend(Rule):
     id = "no-timeout-on-serverless-backend"
     code = "SARJ290"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Omit custom timeouts from backend services that point to serverless network endpoint groups.",
         rationale=(
             "Google Cloud fixes the backend timeout for serverless network endpoint groups at 60 minutes. "
@@ -116,7 +116,6 @@ class NoTimeoutOnServerlessBackend(Rule):
                 timeout.col,
                 self.code,
                 "Google Cloud rejects custom timeouts on serverless backends. Remove timeout_sec from this backend service.",
-                severity=DefaultLevel.WARNING,
             )
             for block in here
             if block.type == "resource"
