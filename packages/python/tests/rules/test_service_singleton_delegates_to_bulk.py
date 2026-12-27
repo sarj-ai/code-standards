@@ -1378,3 +1378,109 @@ def test_inherited_parameterless_getter_does_not_prove_bound_update() -> None:
 def test_later_model_declaration_does_not_prove_bound_resource_identity() -> None:
     model = "from pydantic import BaseModel\nclass Document(BaseModel):\n    value: str\n"
     assert len(_check(_bound_resource_service(model="") + model)) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "return self.upsert_many(items=[RoleUpsert(data=data, role_id=role_id)])[0]",
+        "return self.upsert_many(items=[models.RoleUpsert(data, role_id)])[0]",
+        "item = RoleUpsert(data=data, role_id=role_id)\nreturn self.upsert_many(items=[item])[0]",
+        "return self.upsert_many(items=[(data, role_id)])[0]",
+    ],
+    ids=["record-kwargs", "qualified-record-args", "record-alias", "tuple-item"],
+)
+def test_accepts_composite_item_record_and_tuple_adapters(body: str) -> None:
+    source = (
+        "class RoleStore:\n"
+        f"    def upsert(self, *, data, role_id=None):\n{indent(body, '        ')}\n"
+        "    def upsert_many(self, *, items: list[object]):\n"
+        "        return self.backend.upsert_many(items)\n"
+    )
+    assert _check(source) == []
+
+
+def test_composite_item_adapter_still_requires_remaining_shared_context() -> None:
+    base = (
+        "class RoleStore:\n"
+        "    def upsert(self, *, data, role_id=None, tenant: str):\n"
+        "        {call}\n"
+        "    def upsert_many(self, *, items: list[object], tenant: str = 'default'):\n"
+        "        return self.backend.upsert_many(items, tenant)\n"
+    )
+    assert (
+        _check(
+            base.format(
+                call="return self.upsert_many(items=[RoleUpsert(data=data, role_id=role_id)], tenant=tenant)[0]"
+            )
+        )
+        == []
+    )
+    assert (
+        len(_check(base.format(call="return self.upsert_many(items=[RoleUpsert(data=data, role_id=role_id)])[0]"))) == 1
+    )
+    assert (
+        len(
+            _check(
+                base.format(
+                    call="return self.upsert_many(items=[RoleUpsert(data=data, role_id=role_id, tenant=tenant)], tenant='wrong')[0]"
+                )
+            )
+        )
+        == 1
+    )
+
+
+def test_self_attribute_write_does_not_invalidate_singleton_delegation() -> None:
+    source = _service("self.last_key = key\nreturn self.get_many([key])[0]")
+    assert _check(source) == []
+
+
+def test_rejects_invalid_composite_item_adapters(subtests: pytest.Subtests) -> None:
+    cases = (
+        ("missing-second-input", "return self.upsert_many(items=[RoleUpsert(data=data)])[0]"),
+        ("duplicate-input", "return self.upsert_many(items=[RoleUpsert(data=data, role_id=data)])[0]"),
+        ("literal-replaces-input", "return self.upsert_many(items=[RoleUpsert(data=data, role_id=None)])[0]"),
+        ("self-method-call", "return self.upsert_many(items=[self._build(data, role_id)])[0]"),
+        (
+            "nested-function-call",
+            "def Build(a, b):\n    return None\nreturn self.upsert_many(items=[Build(data, role_id)])[0]",
+        ),
+        ("lowercase-builtin-call", "return self.upsert_many(items=[getattr(data, role_id)])[0]"),
+        ("lowercase-receiver-call", "return self.upsert_many(items=[backend.save(data, role_id)])[0]"),
+        ("unwrapped-tuple", "return self.upsert_many(items=(data, role_id))[0]"),
+        ("two-item-list", "return self.upsert_many(items=[data, role_id])[0]"),
+        ("unpacked-tuple", "pair = (data, role_id)\nreturn self.upsert_many(items=[*pair])[0]"),
+        (
+            "mutated-record-attr",
+            "item = RoleUpsert(data=data, role_id=role_id)\nitem.role_id = None\nreturn self.upsert_many(items=[item])[0]",
+        ),
+        (
+            "mutated-wrapped-record",
+            "item = RoleUpsert(data=data, role_id=role_id)\nitems = [item]\nitem.role_id = None\nreturn self.upsert_many(items=items)[0]",
+        ),
+        (
+            "mutated-input-after-record",
+            "item = RoleUpsert(data=data, role_id=role_id)\ndata.name = 'changed'\nreturn self.upsert_many(items=[item])[0]",
+        ),
+        (
+            "mutated-nested-receiver",
+            "item = RoleUpsert(data=data, role_id=role_id)\nitem.data.clear()\nreturn self.upsert_many(items=[item])[0]",
+        ),
+        (
+            "mutated-record-method",
+            "item = RoleUpsert(data=data, role_id=role_id)\nitem.mutate()\nreturn self.upsert_many(items=[item])[0]",
+        ),
+        ("rebound-input", "data = 'other'\nreturn self.upsert_many(items=[RoleUpsert(data=data, role_id=role_id)])[0]"),
+    )
+    for case_id, body in cases:
+        with subtests.test(case_id):
+            source = (
+                "class RoleStore:\n"
+                f"    def upsert(self, *, data, role_id=None):\n{indent(body, '        ')}\n"
+                "    def upsert_many(self, *, items: list[object]):\n"
+                "        return self.backend.upsert_many(items)\n"
+                "    def _build(self, data, role_id):\n"
+                "        return (data, role_id)\n"
+            )
+            assert len(_check(source)) == 1

@@ -14,6 +14,7 @@ if TYPE_CHECKING:
 
 _ROWS = ", ".join(str(number) for number in range(8))
 _PAIRS = ", ".join(f"({number}, 'v{number}')" for number in range(8))
+_SIX_PAIRS = "(0, False), (1, True), (2, True), (3, True), (4, True), (5, False)"
 _IDS = ", ".join(f"'n{number}'" for number in range(8))
 _PARAMS = ", ".join(f"pytest.param({number}, id='n{number}')" for number in range(8))
 _NAMED = "".join(f"        ('n{number}', {number}),\n" for number in range(8))
@@ -50,6 +51,14 @@ def _fixed(tmp_path: Path, body: str) -> str | None:
             f"def test_value(subtests: pytest.Subtests):\n    for value in [{_ROWS}]:\n"
             "        with subtests.test(value=value):\n            assert check(value)\n",
             id="one-column",
+        ),
+        pytest.param(
+            f"@pytest.mark.parametrize(('value', 'valid'), [{_SIX_PAIRS}])\n"
+            "def test_value(value: int, valid: bool):\n    assert check(value) is valid\n",
+            "def test_value(subtests: pytest.Subtests):\n"
+            f"    for value, valid in [{_SIX_PAIRS}]:\n"
+            "        with subtests.test(value=value, valid=valid):\n            assert check(value) is valid\n",
+            id="single-assertion-on-six-literal-pairs",
         ),
         pytest.param(
             f"@pytest.mark.parametrize(('number', 'text'), [{_PAIRS}])\n"
@@ -141,6 +150,76 @@ def test_turns_rows_into_subtests(tmp_path: Path, body: str, fixed: str) -> None
     "body",
     [
         pytest.param(f"@pytest.mark.parametrize('value', [{_ROWS}], ids=make_id)\n{_CHECK}", id="computed-ids"),
+        pytest.param(
+            f"@pytest.mark.parametrize('value', [0, 1, 2, 3, 4, 5], ids=['a', 'a', 'b', 'c', 'd', 'e'])\n{_CHECK}",
+            id="repeated-ids",
+        ),
+        pytest.param(
+            "class TestValue:\n    @pytest.mark.parametrize('value', [0, 1, 2, 3, 4, 5])\n"
+            "    def test_value(self, value):\n        assert self.check(value)\n",
+            id="uses-the-test-instance",
+        ),
+        pytest.param(
+            "@pytest.mark.parametrize('value', [0, 1, 2, 3, 4, 5])\n"
+            "def test_value(value):\n    assert check(**locals())\n",
+            id="passes-the-local-namespace",
+        ),
+        pytest.param(f"{_TABLE}def test_value(value):\n    assert check(**vars())\n", id="passes-local-vars"),
+        pytest.param(
+            f"from builtins import locals as scope\n{_TABLE}def test_value(value):\n    assert check(**scope())\n",
+            id="aliased-locals",
+        ),
+        pytest.param(
+            "from builtins import locals as scope\ndef helper(scope): return scope\n"
+            f"{_TABLE}def test_value(value):\n    assert check(**scope())\n",
+            id="local-shadow-of-imported-locals",
+        ),
+        pytest.param(
+            f"scope = locals\n{_TABLE}def test_value(value):\n    assert check(**scope())\n",
+            id="assigned-locals",
+        ),
+        pytest.param(
+            f"import inspect\n{_TABLE}def test_value(value):\n    assert check(**inspect.currentframe().f_locals)\n",
+            id="frame-locals",
+        ),
+        pytest.param(
+            f"FIXTURE = 'subtests'\n@pytest.fixture(name=FIXTURE)\ndef other(): return []\n\n{_TABLE}{_CHECK}",
+            id="computed-fixture-name",
+        ),
+        pytest.param(
+            f"KW = dict(name='sub' + 'tests')\n@pytest.fixture(**KW)\ndef other(): return []\n\n{_TABLE}{_CHECK}",
+            id="unpacked-fixture-name",
+        ),
+        pytest.param(
+            "opts = {'name': 'subtests'}\ndef make_cases(): return []\n"
+            f"cases = pytest.fixture(make_cases, **opts)\n{_TABLE}{_CHECK}",
+            id="unpacked-fixture-factory",
+        ),
+        pytest.param(
+            "opts = {'name': 'subtests'}\nregister = pytest.fixture(**opts)\n"
+            f"@register\ndef other(): return []\n\n{_TABLE}{_CHECK}",
+            id="stored-fixture-decorator",
+        ),
+        pytest.param(
+            f"@pytest.mark.parametrize('value', [0, 1, 2, 3, 4, 5])\n{_CHECK}\ndef test_max():\n    test_value(255)\n",
+            id="called-directly",
+        ),
+        pytest.param(f"{_TABLE}{_CHECK}\ncheck_max = test_value\n", id="aliased-test"),
+        pytest.param(
+            f"class TestValue:\n    {_TABLE}    def test_value(self, value):\n        assert check(value)\n"
+            "    def test_max(self):\n        self.test_value(255)\n",
+            id="called-as-a-method",
+        ),
+        pytest.param(f"@pytest.fixture\ndef subtests(): return []\n\n{_TABLE}{_CHECK}", id="shadows-subtests"),
+        pytest.param(
+            f"@pytest.fixture(name='subtests')\ndef other(): return []\n\n{_TABLE}{_CHECK}",
+            id="shadows-subtests-by-name",
+        ),
+        pytest.param(
+            f"class TestValue:\n    @pytest.fixture\n    def subtests(self): return []\n\n    {_TABLE}"
+            "    def test_value(self, value):\n        assert check(value)\n",
+            id="class-fixture-shadows-subtests",
+        ),
         pytest.param(f"@pytest.mark.parametrize('value', [{_ROWS}, value])\n{_CHECK}", id="table-reads-a-column-name"),
         pytest.param(
             f"@pytest.mark.parametrize('value', [{_ROWS}, seen])\n"
@@ -222,7 +301,15 @@ def test_reports_without_a_fix_when_the_rewrite_could_change_the_test(tmp_path: 
 @pytest.mark.parametrize(
     "body",
     [
-        pytest.param(f"@pytest.mark.parametrize('value', [{_ROWS[:-3]}])\n{_CHECK}", id="seven-rows"),
+        pytest.param(f"@pytest.mark.parametrize('value', [0, 1, 2, 3, 4])\n{_CHECK}", id="five-rows"),
+        pytest.param(
+            "@pytest.mark.parametrize('value', [0, 1, 2, 3, 4, 5, 6])\n"
+            "def test_value(value):\n    result = check(value)\n    assert result\n",
+            id="seven-rows-with-setup",
+        ),
+        pytest.param(
+            f"@pytest.mark.parametrize('value', [0, 1, 2, 3, 4, 5, build()])\n{_CHECK}", id="seven-rows-with-a-call"
+        ),
         pytest.param(f"@pytest.mark.parametrize('value', ROWS)\n{_CHECK}", id="table-by-name"),
         pytest.param(f"@pytest.mark.parametrize('value', [{_ROWS}, *MORE])\n{_CHECK}", id="starred-row"),
         pytest.param(f"{_TABLE}def test_value(value, client):\n    assert client.check(value)\n", id="fixture"),
@@ -267,6 +354,8 @@ def test_needs_a_pytest_with_the_subtests_fixture(tmp_path: Path, requirement: s
         ("conftest.py", "import pytest\n\n@pytest.fixture(autouse=True)\ndef clean(): ...\n"),
         ("conftest.py", "def pytest_runtest_setup(item): ...\n"),
         ("conftest.py", "def pytest_pyfunc_call(pyfuncitem): ...\n"),
+        ("tests/conftest.py", "import pytest\n\n@pytest.fixture\ndef subtests(): return []\n"),
+        ("conftest.py", "import pytest\n\n@pytest.fixture(name='subtests')\ndef other(): return []\n"),
         ("conftest.py", "def broken(:\n"),
         ("pytest.ini", "[pytest]\nusefixtures = clean\n"),
     ],

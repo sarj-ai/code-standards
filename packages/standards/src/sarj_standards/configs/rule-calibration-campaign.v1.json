@@ -5606,6 +5606,14 @@
       "outcome": "Ship at WARNING with no autofix. Values built in a separate variable are not followed; continue calibration once a consumer produces live hits."
     },
     {
+      "task": "rule-audit/typescript/no-positional-boolean-option",
+      "family": "typescript",
+      "ruleId": "no-positional-boolean-option",
+      "state": "pending",
+      "evidence": "Across 11,031 TypeScript files, seven findings came from three product repositories, eleven from the plugin and thirty-three from two open source projects. Each of thirty randomly sampled flags controlled a branch. Some callers explained the flag in a comment. The adjacent boolean rule retained all 584 findings.",
+      "outcome": "Start at warning. Suggest naming a defaulted flag at its direct call site. Fix only a private helper with an explicit return, simple arguments and no other defaults. A setter that also branches on the assigned value can warn. Required flags, methods and indirect calls remain outside the check."
+    },
+    {
       "task": "rule-audit/typescript/no-positional-tuple-return",
       "family": "typescript",
       "ruleId": "no-positional-tuple-return",
@@ -6035,6 +6043,14 @@
       "family": "typescript",
       "ruleId": "no-test-method-grafting",
       "state": "pending"
+    },
+    {
+      "task": "rule-audit/typescript/no-three-deep-conditional",
+      "family": "typescript",
+      "ruleId": "no-three-deep-conditional",
+      "state": "complete",
+      "evidence": "Reviewed 29 chains at least three levels deep across three pinned consumer snapshots. Seven chose between JSX views with content. The rule reported all seven once and none of the other 22. Across 5,067 JavaScript and TypeScript files the existing checks for unnecessary ternaries missed these seven, while the two broader nested ternary checks produced 319 and 280 diagnostics including compact lookups.",
+      "outcome": "Warn only. Moving a branch can change evaluation order. In four alternating runs with the same comparison rules, first runs took 14.83 and 12.98 seconds. Warm medians went from 11.35 to 11.91 seconds and median peak memory from 284 to 294 MiB on a shared host."
     },
     {
       "task": "rule-audit/typescript/no-time-derived-list-key",

@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 
 
 _MIN_ROWS = 8
+_MIN_ASSERT_ROWS = 6
 _MAX_STATEMENTS = 3
 _PYTEST_WITH_SUBTESTS = (9, 1)
 _BUILTINS = frozenset(dir(builtins))
@@ -45,6 +46,7 @@ _INVARIANT_BUILDERS = frozenset({"dict", "frozenset", "list", "set"})
 _CASE = "case"
 _SUBTESTS = "subtests"
 _ADDED_NAMES = frozenset({_CASE, _SUBTESTS})
+_SCOPE_READERS = frozenset({"locals", "vars", "dir", "eval", "exec", "f_locals"})
 _TAKEN_NAMES = frozenset({"msg", "pytest", "self"})
 _NOT_STRAIGHT = (
     ast.AsyncFor,
@@ -116,18 +118,20 @@ class PytestLargeTableAsCases(Rule):
             "Subtests keep every row, still run the rows after a failure and name the failing one."
         ),
         remediation=(
-            f"Loop over the table and wrap each row in `with subtests.test(...)`. Keep pytest.mark.parametrize for fewer than "
-            f"{_MIN_ROWS} rows, or when each case needs its own fixtures, marks or process state."
+            "Loop over the table and wrap each row in `with subtests.test(...)`. Keep pytest.mark.parametrize "
+            "when each case needs its own fixtures, marks or process state."
         ),
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            f"Reports synchronous default-collected tests whose only decorator is one parametrize with a literal table of at least {_MIN_ROWS} rows, whose only parameters are the table's columns, and whose body is at most {_MAX_STATEMENTS} straight-line statements.",
+            f"Reports synchronous default-collected tests whose only decorator is one parametrize with a literal table, whose only parameters are the table's columns, and whose body is at most {_MAX_STATEMENTS} straight-line statements.",
+            f"The limit is {_MIN_ASSERT_ROWS} rows for a single assertion on constants or tuples of constants, and {_MIN_ROWS} rows otherwise.",
             "The nearest pyproject.toml must require pytest 9.1 or later. Pytest 9.0 added the subtests fixture but fails under pytest-xdist when a row value, such as an enum member, cannot be serialized.",
             "Tests with loops, branches, nested functions, attribute or item assignment, returns or awaits are not reported. Neither are modules or classes with autouse fixtures, setup or teardown functions, or pytestmark, or decorated classes.",
             "The fix is withheld when a conftest.py up to the pytest configuration holds an autouse fixture or a per-test hook, or when that configuration sets `usefixtures`: these would run once for the whole table. A pytest-timeout limit then covers the whole table. Autouse fixtures and hooks of plugins or imported from another module are not visible to the rule. Suppress the finding when a row needs state they reset.",
             "Tables built at runtime and rows carrying marks are not reported.",
-            "The fix keeps literal row ids as subtest names. It is withheld for other ids, for comments it would move, for names the table and the test share, for a name assigned inside a with statement that later statements could read, for assignment expressions, for multi-line strings in the body, and for column annotations that hold the only use of a name in the module, such as an import.",
+            "The fix keeps distinct literal row ids as subtest names. It is withheld for other ids, for tests that use self or inspect local variables, and for visible overrides of the subtests fixture.",
+            "The fix also skips comments it would move, names the table and the test share, a name assigned inside a with statement that later statements could read, assignment expressions, multi-line strings in the body, and column annotations that hold the only use of a name in the module, such as an import.",
             "After the fix the table is evaluated when the test runs, not at import. The fix is withheld when the module binds or deletes a name used in the table again below the test; changes made to such an object elsewhere are not detected.",
             "The fix drops the column annotations, so it is also withheld when a type checker would infer another type from the rows: list, dict and set displays or constructor calls, and plain values for an alias or a named type.",
         ),
@@ -173,7 +177,7 @@ class PytestLargeTableAsCases(Rule):
             context.path, "pytest", _PYTEST_WITH_SUBTESTS
         ):
             return []
-        isolated = _runs_each_case_alone(context)
+        isolated = _runs_each_case_alone(context) and not _shadows_subtests(tree) and not _reads_scope(tree)
         return [
             Diagnostic(
                 path=context.path,
@@ -218,9 +222,35 @@ def _prepares_each_case(tree: ast.Module) -> bool:
 def _runs_each_case_alone(context: PythonFileContext) -> bool:
     config = context.session.pytest_config.nearest(context.path)
     return (config is None or not config.uses_fixtures) and not any(
-        tree is None or _prepares_each_case(tree) or _hooks_into_each_case(tree)
+        tree is None or _prepares_each_case(tree) or _hooks_into_each_case(tree) or _shadows_subtests(tree)
         for tree in conftest_trees(context.path, config)
     )
+
+
+def _shadows_subtests(tree: ast.Module) -> bool:
+    return any(
+        _bound_name(node) == _SUBTESTS or (isinstance(node, ast.keyword) and _may_name_subtests(node))
+        for node in walk_ast(tree)
+    )
+
+
+def _may_name_subtests(keyword: ast.keyword) -> bool:
+    return keyword.arg is None or (
+        keyword.arg == "name" and (not isinstance(keyword.value, ast.Constant) or keyword.value.value == _SUBTESTS)
+    )
+
+
+def _reads_scope(tree: ast.Module) -> bool:
+    for node in walk_ast(tree):
+        match node:
+            case (
+                ast.Name(id=name) | ast.Attribute(attr=name) | ast.alias(name=name) | ast.Constant(value=str() as name)
+            ):
+                if name in _SCOPE_READERS:
+                    return True
+            case _:
+                pass
+    return False
 
 
 def _hooks_into_each_case(conftest: ast.Module) -> bool:
@@ -246,7 +276,7 @@ def _table(test: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileCont
     if (
         names is None
         or not isinstance(values, (ast.List, ast.Tuple))
-        or len(values.elts) < _MIN_ROWS
+        or not _large_table(test, values.elts)
         or not _takes_only(test, names, context)
         or any(isinstance(row, ast.Starred) or _has_marks(row, context) for row in values.elts)
     ):
@@ -256,6 +286,18 @@ def _table(test: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileCont
         isinstance(argnames, ast.Constant) and isinstance(argnames.value, str) and "," not in argnames.value
     )
     return _Table(test, decorator, names, unpacks, values, arguments.get("ids"))
+
+
+def _large_table(test: ast.FunctionDef, rows: Sequence[ast.expr]) -> bool:
+    if len(rows) >= _MIN_ROWS:
+        return True
+    if len(rows) < _MIN_ASSERT_ROWS:
+        return False
+    match without_docstring(test.body):
+        case [ast.Assert()]:
+            return all(isinstance(node, (ast.Constant, ast.Tuple, ast.Load)) for row in rows for node in walk_ast(row))
+        case _:
+            return False
 
 
 def _straight_line(test: ast.FunctionDef) -> bool:
@@ -347,7 +389,15 @@ def _rewritable(table: _Table, context: PythonFileContext) -> bool:
 def _keeps_names_in_use(table: _Table, tables: Sequence[_Table], tree: ast.Module) -> bool:
     dropped = {id(node) for other in tables for node in _annotation_names(other)}
     used = {node.id for node in walk_ast(tree) if isinstance(node, ast.Name) and id(node) not in dropped}
-    return all(node.id in used | _BUILTINS for node in _annotation_names(table))
+    return (
+        table.test.name not in used
+        and all(node.id in used | _BUILTINS for node in _annotation_names(table))
+        and not any(
+            (isinstance(node, ast.Attribute) and node.attr == table.test.name)
+            or (isinstance(node, ast.Constant) and node.value == table.test.name)
+            for node in walk_ast(tree)
+        )
+    )
 
 
 def _annotation_names(table: _Table) -> list[ast.Name]:
@@ -392,6 +442,7 @@ def _keeps_names(table: _Table, context: PythonFileContext) -> bool:
         ast.unparse(table.decorator.func) == _PARAMETRIZE
         and loaded.isdisjoint(stored | columns | _ADDED_NAMES | _class_names(table.test, context))
         and _ADDED_NAMES.isdisjoint({node.id for node in body} | columns)
+        and all(node.id != "self" for node in body)
         and columns.isdisjoint(_TAKEN_NAMES)
         and "pytest" not in stored
         and not any(isinstance(node, ast.NamedExpr) for node in walk_ast(table.values))
@@ -518,11 +569,12 @@ def _row_names(table: _Table, context: PythonFileContext) -> list[ast.expr] | No
             pass
         case _:
             return None
-    return names if len(names) == len(table.rows) and all(_is_text(name) for name in names) else None
+    return names if len(names) == len(table.rows) and _distinct_labels(names) else None
 
 
-def _is_text(node: ast.expr) -> bool:
-    return isinstance(node, ast.Constant) and isinstance(node.value, str)
+def _distinct_labels(names: Sequence[ast.expr]) -> bool:
+    labels = {name.value for name in names if isinstance(name, ast.Constant) and isinstance(name.value, str)}
+    return len(labels) == len(names)
 
 
 def _columns(row: ast.expr, table: _Table, context: PythonFileContext) -> Sequence[ast.expr] | None:

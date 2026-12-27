@@ -14,6 +14,14 @@ const SUMMARY = "Bound concurrency on Promise.all(items.map(...)) fanout instead
 const SMALL_LITERAL_LIMIT = 10;
 const PROMISE_FANOUT_METHODS: ReadonlySet<string> = new Set(["all", "allSettled"]);
 const OBJECT_COLLECTION_METHODS: ReadonlySet<string> = new Set(["keys", "values", "entries"]);
+const NON_EXPANDING_ARRAY_METHODS: ReadonlySet<string> = new Set([
+  "filter",
+  "map",
+  "reverse",
+  "sort",
+  "toReversed",
+  "toSorted",
+]);
 const LIMITER_CALL_RE =
   /(?:^|_)(?:limit|pLimit|limiter|semaphore|pool|throttle|runLimited|withConcurrency|withLimit|withSemaphore|concurrencyLimit|rateLimit|acquire|schedule)$/iu;
 const LIMITER_RECEIVER_RE = /(?:limit|limiter|semaphore|pool|queue|throttle)/iu;
@@ -25,6 +33,12 @@ function isSmallStaticArray(node: Node, sourceCode: Readonly<SourceCode>, depth 
   if (depth > 3) return false;
   const value = unwrapExpression(node);
   if (value.type === "ArrayExpression") return staticArrayLength(value, sourceCode, depth) !== null;
+  if (value.type === "ConditionalExpression") {
+    return (
+      isSmallStaticArray(value.consequent, sourceCode, depth + 1) &&
+      isSmallStaticArray(value.alternate, sourceCode, depth + 1)
+    );
+  }
   if (value.type === "Identifier") {
     const local = stableConstInitializer(sourceCode, value);
     return local !== null && isSmallStaticArray(local.value, sourceCode, depth + 1);
@@ -68,6 +82,9 @@ function isSmallStaticCall(call: ESTree.CallExpression, sourceCode: Readonly<Sou
   const method = getPropertyName(callee);
   if (method === "slice") return true;
   const target = unwrapExpression(callee.object);
+  if (method !== null && NON_EXPANDING_ARRAY_METHODS.has(method)) {
+    return isSmallStaticArray(target, sourceCode, depth + 1);
+  }
   const first = call.arguments[0];
   if (target.type !== "Identifier" || first === undefined || first.type === "SpreadElement") return false;
   if (target.name === "Array" && method === "from") return isSmallStaticArray(first, sourceCode, depth + 1);

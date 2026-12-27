@@ -133,6 +133,7 @@ import noPassThroughWrapperFunction from "./rules/no-pass-through-wrapper-functi
 import noPasswordGetForm from "./rules/no-password-get-form.js";
 import noPerCallClient from "./rules/no-per-call-client.js";
 import noPlaceholderAnalyticsId from "./rules/no-placeholder-analytics-id.js";
+import noPositionalBooleanOption from "./rules/no-positional-boolean-option.js";
 import noPositionalTupleReturn from "./rules/no-positional-tuple-return.js";
 import noProductionBrowserSourceMaps from "./rules/no-production-browser-source-maps.js";
 import noQuadraticLookupInLoop from "./rules/no-quadratic-lookup-in-loop.js";
@@ -188,6 +189,7 @@ import noTailwindImportant from "./rules/no-tailwind-important.js";
 import noTautologicalExpect from "./rules/no-tautological-expect.js";
 import noTestComments from "./rules/no-test-comments.js";
 import noTestMethodGrafting from "./rules/no-test-method-grafting.js";
+import noThreeDeepConditional from "./rules/no-three-deep-conditional.js";
 import noTimeDerivedListKey from "./rules/no-time-derived-list-key.js";
 import noTrailingValueNarration from "./rules/no-trailing-value-narration.js";
 import noTransitionAll from "./rules/no-transition-all.js";
@@ -458,6 +460,7 @@ const RULES = {
   "no-password-get-form": noPasswordGetForm,
   "no-per-call-client": noPerCallClient,
   "no-placeholder-analytics-id": noPlaceholderAnalyticsId,
+  "no-positional-boolean-option": noPositionalBooleanOption,
   "no-positional-tuple-return": noPositionalTupleReturn,
   "no-production-browser-source-maps": noProductionBrowserSourceMaps,
   "no-quadratic-lookup-in-loop": noQuadraticLookupInLoop,
@@ -513,6 +516,7 @@ const RULES = {
   "no-tautological-expect": noTautologicalExpect,
   "no-test-comments": noTestComments,
   "no-test-method-grafting": noTestMethodGrafting,
+  "no-three-deep-conditional": noThreeDeepConditional,
   "no-time-derived-list-key": noTimeDerivedListKey,
   "no-trailing-value-narration": noTrailingValueNarration,
   "no-transition-all": noTransitionAll,

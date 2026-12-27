@@ -578,14 +578,14 @@
       "optionsSchemaSource": null
     },
     "iac:no-container-run-as-non-root-override": {
-      "sourceSha256": "17e5aab72be1e945761aab39ebeb7dba87b3abe587001fd1632fe26f593ad2fe",
+      "sourceSha256": "496bbe2e5879e7b80cb2d7bbc104a1ad4f8d6d8f8a926ac5e95953c706b6ce5d",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"kubernetes_deployment_v1\" \"app\" {\n  spec {\n    template {\n      spec {\n        security_context {\n          run_as_non_root = true\n        }\n        container {\n          name = \"app\"\n          security_context {\n            allow_privilege_escalation = false\n          }\n        }\n      }\n    }\n  }\n}\n"
+              "source": "resource \"kubernetes_deployment_v1\" \"app\" {\n  spec {\n    template {\n      spec {\n        automount_service_account_token = false\n        security_context {\n          run_as_non_root = true\n        }\n        container {\n          name = \"app\"\n          security_context {\n            allow_privilege_escalation = false\n          }\n        }\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -600,7 +600,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"kubernetes_deployment_v1\" \"app\" {\n  spec {\n    template {\n      spec {\n        security_context {\n          run_as_non_root = true\n        }\n        container {\n          name = \"app\"\n          security_context {\n            allow_privilege_escalation = false\n            run_as_non_root            = true\n          }\n        }\n      }\n    }\n  }\n}\n"
+              "source": "resource \"kubernetes_deployment_v1\" \"app\" {\n  spec {\n    template {\n      spec {\n        automount_service_account_token = false\n        security_context {\n          run_as_non_root = true\n        }\n        container {\n          name = \"app\"\n          security_context {\n            allow_privilege_escalation = false\n            run_as_non_root            = true\n          }\n        }\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4275,14 +4275,14 @@
       "optionsSchemaSource": null
     },
     "iac:require-kubernetes-image-digest": {
-      "sourceSha256": "96a449472b0e768a2a73b3ca0ad5456c347b4affb5516e2baca29ecc1c880c65",
+      "sourceSha256": "229b8f6ce3ae95df6c23e796e368035ed304319c1aa6fdc9fc927c59d609750a",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"kubernetes_job_v1\" \"migrate\" {\n  metadata {\n    name = \"migrate\"\n  }\n  spec {\n    template {\n      metadata {}\n      spec {\n        container {\n          name  = \"migrate\"\n          image = \"postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71\"\n        }\n      }\n    }\n  }\n}\n"
+              "source": "resource \"kubernetes_job_v1\" \"client_version\" {\n  metadata {\n    name = \"client-version\"\n  }\n  spec {\n    active_deadline_seconds = 300\n    template {\n      metadata {}\n      spec {\n        automount_service_account_token = false\n        restart_policy                  = \"Never\"\n        container {\n          name    = \"client\"\n          image   = \"postgres:18-alpine@sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71\"\n          command = [\"psql\", \"--version\"]\n        }\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4297,7 +4297,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"kubernetes_job_v1\" \"migrate\" {\n  metadata {\n    name = \"migrate\"\n  }\n  spec {\n    template {\n      metadata {}\n      spec {\n        container {\n          name  = \"migrate\"\n          image = \"postgres:18-alpine\"\n        }\n      }\n    }\n  }\n}\n"
+              "source": "resource \"kubernetes_job_v1\" \"client_version\" {\n  metadata {\n    name = \"client-version\"\n  }\n  spec {\n    active_deadline_seconds = 300\n    template {\n      metadata {}\n      spec {\n        automount_service_account_token = false\n        restart_policy                  = \"Never\"\n        container {\n          name    = \"client\"\n          image   = \"postgres:18-alpine\"\n          command = [\"psql\", \"--version\"]\n        }\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4551,14 +4551,14 @@
       "optionsSchemaSource": null
     },
     "iac:require-namespace-reference": {
-      "sourceSha256": "1fb7f5f6bb04098cbc725c077cbfb7984dc333f9daa40070887eea64a795b2bf",
+      "sourceSha256": "67513d00500f6518d0da987aeb7972b48174192fd8b2b41b96e43925d52cc0f4",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"kubernetes_namespace_v1\" \"app\" {\n  metadata {\n    name = local.app_namespace\n  }\n}\n\nresource \"kubernetes_service_v1\" \"api\" {\n  metadata {\n    name      = \"api\"\n    namespace = kubernetes_namespace_v1.app.metadata[0].name\n  }\n}\n"
+              "source": "resource \"kubernetes_namespace_v1\" \"app\" {\n  metadata {\n    name = local.app_namespace\n    labels = {\n      \"pod-security.kubernetes.io/enforce\" = \"restricted\"\n    }\n  }\n}\n\nresource \"kubernetes_service_v1\" \"api\" {\n  metadata {\n    name      = \"api\"\n    namespace = kubernetes_namespace_v1.app.metadata[0].name\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4573,7 +4573,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"kubernetes_namespace_v1\" \"app\" {\n  metadata {\n    name = local.app_namespace\n  }\n}\n\nresource \"kubernetes_service_v1\" \"api\" {\n  metadata {\n    name      = \"api\"\n    namespace = local.app_namespace\n  }\n  depends_on = [kubernetes_namespace_v1.app]\n}\n"
+              "source": "resource \"kubernetes_namespace_v1\" \"app\" {\n  metadata {\n    name = local.app_namespace\n    labels = {\n      \"pod-security.kubernetes.io/enforce\" = \"restricted\"\n    }\n  }\n}\n\nresource \"kubernetes_service_v1\" \"api\" {\n  metadata {\n    name      = \"api\"\n    namespace = local.app_namespace\n  }\n  depends_on = [kubernetes_namespace_v1.app]\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -11526,6 +11526,47 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"callees\": {\n      \"description\": \"Regular expression matched against the callee name of an analytics call (a function name, or the property of a member call).\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    },\n    \"placeholders\": {\n      \"description\": \"Placeholder strings, compared case-insensitively after trimming.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-positional-boolean-option": {
+      "sourceSha256": "9ea143b595bb1410c6d167e8660e59183fbc3d40d723ce82e3df02549ce9a1b6",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "quill.ts",
+              "source": "function cutQuill(\n  stem: number,\n  { bevelTip = false }: { bevelTip?: boolean } = {},\n): number {\n  return bevelTip ? stem - 2 : stem;\n}\nexport const nib = cutQuill(8, { bevelTip: true });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "quill.ts",
+          "id": "named-trim",
+          "outcome": "accept",
+          "scenarioId": "trim-quill",
+          "title": "Name the option when cutting the quill"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "quill.ts",
+              "source": "function cutQuill(stem: number, bevelTip = false): number {\n  return bevelTip ? stem - 2 : stem;\n}\nexport const nib = cutQuill(8, true);\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "quill.ts",
+              "source": "function cutQuill({\n  stem,\n  bevelTip = false,\n}: {\n  stem: number;\n  bevelTip?: boolean | undefined;\n}): number {\n  return bevelTip ? stem - 2 : stem;\n}\nexport const nib = cutQuill({ stem: 8, bevelTip: true });\n"
+            }
+          ],
+          "focusPath": "quill.ts",
+          "id": "positional-trim",
+          "outcome": "reject",
+          "scenarioId": "trim-quill",
+          "title": "A boolean changes how the quill is cut"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-positional-tuple-return": {
       "sourceSha256": "1bfa4bcc97f39f17d369346ebe517401806c196a80b495bba2ab5e1dbeb9f01c",
       "examples": [
@@ -14923,6 +14964,42 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Keep the original mock signature and observations"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:no-three-deep-conditional": {
+      "sourceSha256": "b1b09c574070f3ced253c68cfc47ab3fcd50423960cd59666c694fc393cfdb63",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/inbox.tsx",
+              "source": "function Inbox({\n  loading,\n  error,\n  count,\n}: {\n  loading: boolean;\n  error: boolean;\n  count: number;\n}) {\n  if (loading) return <p>Loading…</p>;\n  if (error) return <p>Try again</p>;\n  if (count === 0) return <p>No messages</p>;\n  return <p>{count} messages</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/inbox.tsx",
+          "id": "early-returns",
+          "outcome": "accept",
+          "scenarioId": "inbox",
+          "title": "The first matching state returns its view"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/inbox.tsx",
+              "source": "function Inbox({\n  loading,\n  error,\n  count,\n}: {\n  loading: boolean;\n  error: boolean;\n  count: number;\n}) {\n  return loading ? (\n    <p>Loading…</p>\n  ) : error ? (\n    <p>Try again</p>\n  ) : count === 0 ? (\n    <p>No messages</p>\n  ) : (\n    <p>{count} messages</p>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/inbox.tsx",
+          "id": "nested-views",
+          "outcome": "reject",
+          "scenarioId": "inbox",
+          "title": "Four inbox states share one expression"
         }
       ],
       "optionsSchemaSource": null
@@ -42721,7 +42798,7 @@
       "optionsSchemaSource": null
     },
     "python:pytest-large-table-as-cases": {
-      "sourceSha256": "bd7a48b6296a662285b0f68a55a4bf8d50668e8e9d4878501042a04b511dba2f",
+      "sourceSha256": "db6fee06aa5d311fefa83be2d871fdafc8b0c3adfaa23efc4e7dc2376acbea7e",
       "examples": [
         {
           "expectedCount": 1,
@@ -44975,7 +45052,7 @@
       "optionsSchemaSource": null
     },
     "python:service-singleton-delegates-to-bulk": {
-      "sourceSha256": "2c86944b4e68069911ed4e0a8d649491c49f193e2c68d44aa7d930b9cf6e5e3e",
+      "sourceSha256": "a093257c98f673c2e99ab6ae770a4b3ddac9424583b0df6cd1fbbf372aae258c",
       "examples": [
         {
           "expectedCount": 0,
