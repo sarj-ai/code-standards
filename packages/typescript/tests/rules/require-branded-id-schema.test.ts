@@ -1,3 +1,7 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
 import rule from "../../src/rules/require-branded-id-schema.js";
 import { FIXTURES, ruleTester, typed, untyped } from "./_tester.js";
 
@@ -344,3 +348,143 @@ TYPED_TESTER.run("require-branded-id-schema (typed)", rule, typed({
     },
   ],
 }));
+
+const root = mkdtempSync(join(tmpdir(), "require-branded-id-schema-"));
+writeFileSync(join(root, "base.ts"), `
+  import { z as schema } from "zod";
+  const Flag = schema.guid().brand<"Flag">();
+  export const Source = schema.object({ flagId: Flag.nullable() });
+  export const Raw = schema.uuid();
+  type Revision = string & { readonly revision: unique symbol };
+  export const Specialized = schema.strictObject({ revisionId: schema.string<Revision>() });
+  export const Plain = schema.strictObject({ providerId: schema.string().min(1) });
+  export const Opaque = builder.object({ providerId: schema.string() });
+  export const Typed: Other = schema.object({ flagId: Flag });
+`);
+writeFileSync(join(root, "legacy.ts"), `
+  import * as schema from "zod/v3";
+  export const Legacy = schema.object({ flagId: schema.string().brand().nullable() });
+`);
+writeFileSync(join(root, "index.ts"), 'export { Source as Row } from "./base.js";');
+
+const extension = (code: string) => ({
+  filename: join(root, "consumer.ts"),
+  code: zod(`import { Source as Base, Plain, Opaque, Typed } from "./base.js";\n${code}`),
+});
+
+ruleTester({ cwd: root }).run("require-branded-id-schema (extension fields)", rule, {
+  valid: [
+    extension("Base.extend({ familyId: z.string().brand<'Family'>() });"),
+    extension("Base.extend({ familyId: z.int() });"),
+    extension("type Family = string & { readonly family: unique symbol }; Base.extend({ familyId: z.string<Family>() });"),
+    extension("import { Specialized } from './base'; Specialized.extend({ familyId: z.string().brand<'Family'>() });"),
+    extension("Base.extend<{ familyId: z.ZodType }>({ familyId: z.string() });"),
+    extension("z.object<{ flagId: z.ZodType }>({ flagId: z.string() }).extend({ teamId: z.string() });"),
+    {
+      name: "leaves Zod 3 superRefine predicates to the type checker",
+      code: `import { z } from 'zod/v3';
+        type Flag = string & { readonly flag: unique symbol };
+        const Source = z.object({ flagId: z.string().superRefine((s): s is Flag => s.startsWith('flag-')) });
+        Source.extend({ revisionId: z.string().brand<'Revision'>() });`,
+    },
+    extension("Base.extend({ familyId: z.string().brand<'Family', 'inout'>() });"),
+    extension("Base.extend({ familyId: z.string().brand('Family') });"),
+    extension("Base.extend({ familyId: z.string().brand() });"),
+    extension("Plain.extend({ familyId: z.string().brand() });"),
+    {
+      name: "does not infer an unbranded output from a bare Zod 3 brand on a new field",
+      code: `import { z } from 'zod/v3';
+        const Source = z.object({ flagId: z.string().brand<'Flag'>() });
+        Source.extend({ revisionId: z.string().brand() });`,
+    },
+    {
+      name: "skips inherited bare brands across modules",
+      filename: join(root, "legacy-consumer.ts"),
+      code: `import { z } from 'zod/v3';
+        import { Legacy } from './legacy';
+        Legacy.extend({ revisionId: z.string().brand<'Revision'>() });`,
+    },
+    extension("type Family = string & { family: true }; Base.extend({ familyId: z.string().refine((v): v is Family => v.length > 0) });"),
+    extension("z.object({ flagId: z.string().refine(v => v === 'red') }).extend({ teamId: z.string() });"),
+    extension("Base.extend({ flag_id: z.string() });"),
+    extension("Base.extend({ familyIds: z.string() });"),
+    extension("Base.extend({ flagId: z.int(), familyId: z.string() });"),
+    extension("Base.extend({ flagId: z.int() }).extend({ familyId: z.string() });"),
+    extension("Base.extend({ ...override, familyId: z.string() });"),
+    extension("Base.extend({ familyId: z.string(), ...override });"),
+    extension("Base.extend({ [key]: z.int(), familyId: z.string() });"),
+    extension("Base.extend({ familyId: z.string(), familyId: z.int() });"),
+    extension("Base.extend({ familyId: z.string().transform(() => 1) });"),
+    extension("Base.extend({ familyId: UnknownIdSchema });"),
+    extension("function extend(Base: Other) { return Base.extend({ familyId: z.string() }); }"),
+    extension("const Local = z.object({ ...fields }); Local.extend({ familyId: z.string() });"),
+    extension("z.object({ ['flagId']: z.string() }).extend({ teamId: z.string() });"),
+    extension("const Local: z.ZodObject = z.object({ flagId: z.string() }); Local.extend({ teamId: z.string() });"),
+    extension("const Local = z.object({ familyId: z.int64() }); Local.extend({ userId: z.int() });"),
+    extension("Opaque.extend({ accountId: z.string() });"),
+    extension("Typed.extend({ accountId: z.string() });"),
+    extension("import { Missing } from './base'; Missing.extend({ accountId: z.string() });"),
+  ],
+  invalid: [
+    {
+      name: "coercion generics constrain input only",
+      ...extension("Base.extend({ familyId: z.coerce.string<number>() });"),
+      errors: [mixedBrandedIds],
+    },
+    {
+      name: "preserves direct mixed ID reports even when a bare brand is opaque across extensions",
+      ...extension("z.object({ name: z.string() }).extend({ familyId: z.string().brand(), teamId: z.string() });"),
+      errors: [mixedBrandedIds],
+    },
+    {
+      name: "an input-only brand leaves the parsed identifier unbranded",
+      ...extension("Base.extend({ familyId: z.string().brand<'Family', 'in'>() });"),
+      errors: [mixedBrandedIds],
+    },
+    {
+      name: "keeps inherited checks when a sibling requires type resolution",
+      ...extension("Base.extend({ revisionId: z.uuid(), revision_id: z.string().transform(x => x.length) });"),
+      errors: [mixedBrandedIds],
+    },
+    {
+      name: "resolves extension-side relative raw aliases",
+      ...extension("import { Raw } from './base'; Base.extend({ revisionId: Raw });"),
+      errors: [mixedBrandedIds],
+    },
+    {
+      name: "resolves relative Zod objects and local branded aliases in their own module",
+      ...extension("Base.extend({ familyId: z.string() });"),
+      errors: [{ ...mixedBrandedIds, line: 3, column: 15 }],
+    },
+    {
+      name: "resolves aliases and re-exports before safeExtend",
+      ...extension("import { Row } from './index'; const Alias = Row; Alias.safeExtend({ revisionId: z.uuid().nullable() });"),
+      errors: [mixedBrandedIds],
+    },
+    {
+      name: "reports two raw IDs from separate modules",
+      ...extension("Plain.extend({ organizationId: z.string().min(1) });"),
+      errors: [interchangeableIdSchemas],
+    },
+    {
+      name: "compares a new brand to a raw inherited field",
+      ...extension("z.object({ groupId: z.int() }).extend({ userId: z.int().brand<'User'>() });"),
+      errors: [mixedBrandedIds],
+    },
+    {
+      name: "retains an inherited field through an intervening extension",
+      ...extension("const Local = z.object({ siteId: z.int().brand<'Site'>() }); Local.extend({ n: z.string() }).extend({ agentId: z.int() });"),
+      errors: [mixedBrandedIds],
+    },
+    {
+      name: "keeps a single existing direct report when the base also contributes a brand",
+      ...extension("Base.extend({ teamId: z.string(), userId: z.string() });"),
+      errors: [interchangeableIdSchemas],
+    },
+    {
+      name: "does not repeat an inherited-only conflict",
+      ...extension("z.object({ teamId: z.string(), userId: z.string() }).extend({ otherId: z.number() });"),
+      errors: [interchangeableIdSchemas],
+    },
+  ],
+});
