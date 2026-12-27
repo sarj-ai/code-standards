@@ -1,5 +1,5 @@
 import ast
-from typing import TYPE_CHECKING, Final, final, override
+from typing import TYPE_CHECKING, Final, NamedTuple, final, override
 
 from sarj_python_lint.rule_base import (
     AutofixPolicy,
@@ -12,10 +12,16 @@ from sarj_python_lint.rule_base import (
     Severity,
 )
 from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_names import root_name, terminal_name
+from sarj_python_lint.rules._binding_inventory import binding_names, mutated_namespace
+from sarj_python_lint.rules._namespace_access import dynamic_namespace_access
 from sarj_python_lint.rules._paths import is_test_path
+from sarj_python_lint.rules._resource_provenance import import_name_for_binding, in_annotation_slot
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+
     from sarj_python_lint._file_context import PythonFileContext
 
 
@@ -27,6 +33,10 @@ _WITH_ARGUMENTS: Final = {
     "assert_awaited": "assert_awaited_with",
     "assert_awaited_once": "assert_awaited_once_with",
 }
+_CALL_MOCKS: Final = frozenset({"unittest.mock.Mock", "unittest.mock.MagicMock"})
+_CONFIGURATION: Final = frozenset(
+    {"attach_mock", "configure_mock", "setattr", "patch", "object", "multiple", "dict", "setitem"}
+)
 _ARGUMENT_READS: Final = frozenset(
     {
         "assert_called_with",
@@ -61,6 +71,13 @@ _WITH: Final = _BARE.replace("assert_called_once()", 'assert_called_once_with("s
 _CALL_ARGS: Final = _BARE + '    assert send.call_args.kwargs["subject"] == "Welcome"\n'
 
 
+class _Assertion(NamedTuple):
+    statement: ast.Expr | ast.Assert
+    receiver: ast.expr
+    check: str
+    replacement: str
+
+
 @final
 class NoBareMockCallAssertion(Rule):
     id = "no-bare-mock-call-assertion"
@@ -85,7 +102,8 @@ class NoBareMockCallAssertion(Rule):
                 "`assert_awaited_once()` statements in test paths. The receiver is not proven to be a "
                 "`unittest.mock` object; these method names are treated as its interface, except in a module that "
                 "implements a function with one of these names (a hand-written recorder; a stub that only passes, raises or holds `...` does not count). The callee's signature is not "
-                "read, so a call that takes no arguments is reported too. Statements under `raises(AssertionError)` or `assertRaises(AssertionError)` and "
+                "read, so a call that takes no arguments is reported too. Statements expecting an `AssertionError` "
+                "with `raises`, `assertRaises` or `assertRaisesRegex` and "
                 "assertions inside a lambda are not reported."
             ),
             (
@@ -94,7 +112,16 @@ class NoBareMockCallAssertion(Rule):
                 "`await_args_list` or `mock_calls`, or reads `mock_calls` / `method_calls` of a parent "
                 "of the receiver. A check made through an alias of the mock, in a helper or in another function is "
                 "not followed, a read before `reset_mock()` still counts, a nested function's parameter of the same "
-                "name is not told apart, and `call_count` comparisons are not reported."
+                "name is not told apart."
+            ),
+            (
+                "Also reports plain assertions comparing `call_count` on a local `unittest.mock.Mock` or "
+                "`MagicMock`, or `await_count` on a local `AsyncMock`, to the integer literal 1 in either order. "
+                "Requires one direct constructor assignment and one use as an argument to a simple call before "
+                "the count. Skips reads of any listed argument or history attribute in the function, even on "
+                "another receiver, and in a directly named local helper. Skips direct aliases, attachments, "
+                "patches, side effects, wrappers and ambiguous configurations. Does not follow imported helpers, "
+                "further calls or dynamic replacements."
             ),
         ),
         examples={
@@ -132,20 +159,14 @@ class NoBareMockCallAssertion(Rule):
             return []
         checked: dict[_Function, frozenset[str]] = {}
         diagnostics: list[Diagnostic] = []
-        for statement in context.nodes(ast.Expr):
-            match statement.value:
-                case ast.Call(func=ast.Attribute(value=receiver, attr=attr), args=[], keywords=[]) if (
-                    attr in _WITH_ARGUMENTS
-                ):
-                    pass
-                case _:
-                    continue
+        for statement, receiver, check, replacement in _assertions(context):
             if (function := _outermost_function(statement, context)) is None or _expects_failure(statement, context):
                 continue
-            if function not in checked:
-                checked[function] = _receivers_with_argument_reads(function)
-            if ast.dump(receiver) in checked[function] or _parent_calls_read(receiver, function):
-                continue
+            if isinstance(statement, ast.Expr):
+                if function not in checked:
+                    checked[function] = _receivers_with_argument_reads(function)
+                if ast.dump(receiver) in checked[function] or _parent_calls_read(receiver, function):
+                    continue
             diagnostics.append(
                 Diagnostic(
                     path=context.path,
@@ -153,8 +174,8 @@ class NoBareMockCallAssertion(Rule):
                     col=statement.col_offset + 1,
                     code=self.code,
                     message=(
-                        f"`{attr}()` passes for any arguments of the call; assert them with "
-                        f"`{_WITH_ARGUMENTS[attr]}(...)` or compare the recorded call in this test"
+                        f"`{check}` passes for any arguments of the call; assert them with "
+                        f"`{replacement}(...)` or compare the recorded call in this test"
                     ),
                     severity=Severity.ERROR,
                 )
@@ -163,10 +184,190 @@ class NoBareMockCallAssertion(Rule):
 
 
 def _may_hold_mock_assertions(context: PythonFileContext) -> bool:
+    source = context.symbol_source
     return (
-        ("assert_called" in context.symbol_source or "assert_awaited" in context.symbol_source)
+        ("assert_called" in source or "assert_awaited" in source or _may_hold_counts(source))
         and is_test_path(context.path)
         and not context.generated
+    )
+
+
+def _may_hold_counts(source: str) -> bool:
+    return ("call_count" in source or "await_count" in source) and "unittest" in source and "Mock" in source
+
+
+def _assertions(context: PythonFileContext) -> Iterator[_Assertion]:
+    for statement in context.nodes(ast.Expr):
+        match statement.value:
+            case ast.Call(func=ast.Attribute(value=receiver, attr=attr), args=[], keywords=[]) if (
+                attr in _WITH_ARGUMENTS
+            ):
+                yield _Assertion(statement, receiver, f"{attr}()", _WITH_ARGUMENTS[attr])
+            case _:
+                pass
+    if _may_hold_counts(context.symbol_source):
+        for assertion in context.nodes(ast.Assert):
+            if (count := _count_assertion(assertion, context)) is not None:
+                yield count
+
+
+def _count_assertion(statement: ast.Assert, context: PythonFileContext) -> _Assertion | None:
+    match statement.test:
+        case ast.Compare(left=left, ops=[ast.Eq()], comparators=[right]):
+            count, literal = (right, left) if isinstance(left, ast.Constant) else (left, right)
+        case _:
+            return None
+    if (
+        not (isinstance(literal, ast.Constant) and type(literal.value) is int and literal.value == 1)
+        or not isinstance(count, ast.Attribute)
+        or count.attr not in {"call_count", "await_count"}
+    ):
+        return None
+    receiver = count.value
+    if not isinstance(receiver, ast.Name) or (constructor := _local_mock_candidate(receiver, context)) is None:
+        return None
+    factory = _factory_name(constructor.func, context)
+    if count.attr == "call_count" and factory in _CALL_MOCKS:
+        return _Assertion(statement, receiver, "call_count == 1", "assert_called_once_with")
+    if count.attr == "await_count" and factory == "unittest.mock.AsyncMock":
+        return _Assertion(statement, receiver, "await_count == 1", "assert_awaited_once_with")
+    return None
+
+
+def _local_mock_candidate(receiver: ast.Name, context: PythonFileContext) -> ast.Call | None:
+    if (function := _outermost_function(receiver, context)) is None:
+        return None
+    for statement in function.body:
+        match statement:
+            case (
+                ast.Assign(targets=[ast.Name(id=name)], value=ast.Call() as call)
+                | ast.AnnAssign(target=ast.Name(id=name), value=ast.Call() as call)
+            ) if name == receiver.id and statement.lineno < receiver.lineno:
+                if (
+                    _plain_constructor(call)
+                    and _mock_spelling(call.func, context)
+                    and _single_use(function, receiver, context)
+                ):
+                    return call
+                return None
+            case _:
+                pass
+    return None
+
+
+def _single_use(function: _Function, receiver: ast.Name, context: PythonFileContext) -> bool:
+    bindings = 0
+    use: ast.Name | None = None
+    for node in walk_ast(function):
+        if receiver.id in binding_names(node):
+            bindings += 1
+        if (
+            not (isinstance(node, ast.Name) and node.id == receiver.id and isinstance(node.ctx, ast.Load))
+            or node is receiver
+        ):
+            continue
+        if use is not None or node.lineno >= receiver.lineno:
+            return False
+        use = node
+    return bindings == 1 and use is not None and not _indirect_check(use, context) and not _reads_arguments(function)
+
+
+def _factory_name(func: ast.expr, context: PythonFileContext) -> str | None:
+    root = root_name(func)
+    if root is None or root in context.imports.shadowed_names or context.has_wildcard_import:
+        return None
+    imports = [alias for alias in context.nodes(ast.alias) if root in binding_names(alias)]
+    if len(imports) != 1:
+        return None
+    [binding] = imports
+    statement = context.parents.get(binding)
+    if not isinstance(statement, ast.Import | ast.ImportFrom) or (
+        context.parents.get(statement) is not context.tree
+        and context.parents.get(statement) is not _outermost_function(func, context)
+    ):
+        return None
+    name = import_name_for_binding(func, binding, statement)
+    if (
+        not name
+        or any(
+            node.value == name and isinstance(context.parents.get(node), ast.Call)
+            for node in context.nodes(ast.Constant)
+        )
+        or _unstable_import(root, context)
+    ):
+        return None
+    return name
+
+
+def _unstable_import(root: str, context: PythonFileContext) -> bool:
+    nodes = context.nodes(ast.Name, ast.Attribute, ast.Import, ast.ImportFrom)
+    if dynamic_namespace_access(nodes, context.imports, context.parents):
+        return True
+    for node in nodes:
+        match node:
+            case ast.Attribute() if mutated_namespace(node) == root:
+                return True
+            case ast.Name(id=name) if name == root:
+                parent = context.parents.get(node)
+                if not (
+                    isinstance(parent, ast.Attribute)
+                    or (isinstance(parent, ast.Call) and parent.func is node)
+                    or in_annotation_slot(node, context.parents)
+                ):
+                    return True
+            case _:
+                pass
+    return False
+
+
+def _mock_spelling(func: ast.expr, context: PythonFileContext) -> bool:
+    factories = {"Mock", "MagicMock", "AsyncMock"}
+    if isinstance(func, ast.Attribute):
+        return func.attr in factories
+    return isinstance(func, ast.Name) and (
+        func.id in factories
+        or any(
+            alias.asname == func.id and alias.name in factories
+            for node in context.nodes(ast.ImportFrom)
+            if node.module == "unittest.mock"
+            for alias in node.names
+        )
+    )
+
+
+def _plain_constructor(call: ast.Call) -> bool:
+    return (
+        len(call.args) <= 1
+        and not any(isinstance(arg, ast.Starred) for arg in call.args)
+        and all(keyword.arg in {"spec", "spec_set", "return_value", "name", "unsafe"} for keyword in call.keywords)
+    )
+
+
+def _indirect_check(read: ast.Name, context: PythonFileContext) -> bool:
+    parent = context.parents.get(read)
+    if isinstance(parent, ast.keyword):
+        parent = context.parents.get(parent)
+    if not isinstance(parent, ast.Call) or parent.func is read:
+        return True
+    target = terminal_name(parent.func)
+    if (
+        not target
+        or target in _CONFIGURATION
+        or root_name(parent.func) is None
+        or any(alias.name in _CONFIGURATION and target in binding_names(alias) for alias in context.nodes(ast.alias))
+    ):
+        return True
+    return any(
+        function.name == target and (_reads_arguments(function) or _configures_callback(function))
+        for function in context.nodes(ast.FunctionDef, ast.AsyncFunctionDef)
+    )
+
+
+def _configures_callback(function: _Function) -> bool:
+    return any(
+        (isinstance(node, ast.Attribute) and node.attr in {"side_effect", "configure_mock"})
+        or (isinstance(node, ast.Constant) and node.value == "side_effect")
+        for node in walk_ast(function)
     )
 
 
@@ -203,13 +404,22 @@ def _receivers_with_argument_reads(function: _Function) -> frozenset[str]:
     )
 
 
+def _reads_arguments(function: _Function) -> bool:
+    return any(
+        isinstance(node, ast.Attribute)
+        and (node.attr in _ARGUMENT_READS or node.attr == "method_calls")
+        and isinstance(node.ctx, ast.Load)
+        for node in walk_ast(function)
+    )
+
+
 def _parent_calls_read(receiver: ast.expr, function: _Function) -> bool:
     parents: set[str] = set()
     current = receiver
     while isinstance(current, ast.Attribute):
         current = current.value
         parents.add(ast.dump(current))
-    return any(
+    return bool(parents) and any(
         isinstance(node, ast.Attribute)
         and node.attr in _PARENT_READS
         and isinstance(node.ctx, ast.Load)
@@ -218,7 +428,7 @@ def _parent_calls_read(receiver: ast.expr, function: _Function) -> bool:
     )
 
 
-def _expects_failure(statement: ast.Expr, context: PythonFileContext) -> bool:
+def _expects_failure(statement: ast.Expr | ast.Assert, context: PythonFileContext) -> bool:
     current = context.parents.get(statement)
     while current is not None:
         if isinstance(current, ast.With | ast.AsyncWith) and any(
@@ -232,6 +442,6 @@ def _expects_failure(statement: ast.Expr, context: PythonFileContext) -> bool:
 def _expects_assertion_error(expression: ast.expr) -> bool:
     match expression:
         case ast.Call(func=ast.Attribute(attr=name) | ast.Name(id=name), args=[ast.Name(id="AssertionError"), *_]):
-            return name in {"raises", "assertRaises"}
+            return name in {"raises", "assertRaises", "assertRaisesRegex"}
         case _:
             return False
