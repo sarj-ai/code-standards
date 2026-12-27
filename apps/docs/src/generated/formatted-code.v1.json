@@ -11490,6 +11490,47 @@
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"callees\": {\n      \"description\": \"Regular expression matched against the callee name of an analytics call (a function name, or the property of a member call).\",\n      \"minLength\": 1,\n      \"type\": \"string\"\n    },\n    \"placeholders\": {\n      \"description\": \"Placeholder strings, compared case-insensitively after trimming.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
+    "oxlint:no-positional-boolean-option": {
+      "sourceSha256": "9ea143b595bb1410c6d167e8660e59183fbc3d40d723ce82e3df02549ce9a1b6",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "quill.ts",
+              "source": "function cutQuill(\n  stem: number,\n  { bevelTip = false }: { bevelTip?: boolean } = {},\n): number {\n  return bevelTip ? stem - 2 : stem;\n}\nexport const nib = cutQuill(8, { bevelTip: true });\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "quill.ts",
+          "id": "named-trim",
+          "outcome": "accept",
+          "scenarioId": "trim-quill",
+          "title": "Name the option when cutting the quill"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "quill.ts",
+              "source": "function cutQuill(stem: number, bevelTip = false): number {\n  return bevelTip ? stem - 2 : stem;\n}\nexport const nib = cutQuill(8, true);\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "quill.ts",
+              "source": "function cutQuill({\n  stem,\n  bevelTip = false,\n}: {\n  stem: number;\n  bevelTip?: boolean | undefined;\n}): number {\n  return bevelTip ? stem - 2 : stem;\n}\nexport const nib = cutQuill({ stem: 8, bevelTip: true });\n"
+            }
+          ],
+          "focusPath": "quill.ts",
+          "id": "positional-trim",
+          "outcome": "reject",
+          "scenarioId": "trim-quill",
+          "title": "A boolean changes how the quill is cut"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-positional-tuple-return": {
       "sourceSha256": "1bfa4bcc97f39f17d369346ebe517401806c196a80b495bba2ab5e1dbeb9f01c",
       "examples": [

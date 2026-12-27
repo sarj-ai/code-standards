@@ -556,13 +556,14 @@ function walk(
   node: Node,
   visitorKeys: VisitorKeys,
   visit: (node: Node, nestedFunction: boolean) => void,
-  nestedFunction = false,
+  position: "direct" | "nested" = "direct",
 ): void {
+  const nestedFunction = position === "nested";
   visit(node, nestedFunction);
   const nested = nestedFunction || isFunction(node) || node.type === "ClassDeclaration" ||
     node.type === "ClassExpression";
   forEachAstChild(node, visitorKeys, (child) => {
-    walk(child, visitorKeys, visit, nested);
+    walk(child, visitorKeys, visit, nested ? "nested" : "direct");
   });
 }
 
@@ -700,8 +701,8 @@ function classScope(
         addEdge(calls, { from: caller, to: target });
       }
     };
-    for (const decorator of method.decorators) walk(decorator, visitorKeys, visitCall, true);
-    if (method.computed) walk(method.key, visitorKeys, visitCall, true);
+    for (const decorator of method.decorators) walk(decorator, visitorKeys, visitCall, "nested");
+    if (method.computed) walk(method.key, visitorKeys, visitCall, "nested");
     for (const parameter of methodFunction.params) walk(parameter, visitorKeys, visitCall);
     for (const statement of body.body) walk(statement, visitorKeys, visitCall);
   };

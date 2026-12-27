@@ -22,9 +22,9 @@ function flagWrite(statement: Node, setter: string): boolean | null {
   return value?.type === "Literal" && typeof value.value === "boolean" ? value.value : null;
 }
 
-function contains(node: Node, found: (child: Node) => boolean, intoFunctions = false): boolean {
+function contains(node: Node, found: (child: Node) => boolean, scope: "current-function" | "all-functions" = "current-function"): boolean {
   if (found(node)) return true;
-  return forEachOwnAstChild(node, (child) => (intoFunctions || !isFunction(child)) && contains(child, found, intoFunctions));
+  return forEachOwnAstChild(node, (child) => (scope === "all-functions" || !isFunction(child)) && contains(child, found, scope));
 }
 
 function resets(node: Node | null | undefined, setter: string): boolean {
@@ -76,7 +76,7 @@ function settlingFunction(call: ESTree.CallExpression, context: Context): boolea
   const body = definition?.type === "FunctionDeclaration" ? definition.body
     : definition?.type === "VariableDeclarator" ? definition.init : null;
   return body != null &&
-    contains(body, (child) => child.type === "TryStatement" && !rethrows(child.handler), true);
+    contains(body, (child) => child.type === "TryStatement" && !rethrows(child.handler), "all-functions");
 }
 
 /** Whether an enclosing `try` already resets the flag on the rejection path. */

@@ -129,6 +129,7 @@ import { NO_PASS_THROUGH_WRAPPER_FUNCTION_DOCUMENTATION } from "./no-pass-throug
 import { NO_PASSWORD_GET_FORM_DOCUMENTATION } from "./no-password-get-form.js";
 import { NO_PER_CALL_CLIENT_DOCUMENTATION } from "./no-per-call-client.js";
 import { NO_PLACEHOLDER_ANALYTICS_ID_DOCUMENTATION } from "./no-placeholder-analytics-id.js";
+import { NO_POSITIONAL_BOOLEAN_OPTION_DOCUMENTATION } from "./no-positional-boolean-option.js";
 import { NO_POSITIONAL_TUPLE_RETURN_DOCUMENTATION } from "./no-positional-tuple-return.js";
 import { NO_PRODUCTION_BROWSER_SOURCE_MAPS_DOCUMENTATION } from "./no-production-browser-source-maps.js";
 import { NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION } from "./no-quadratic-lookup-in-loop.js";
@@ -454,6 +455,7 @@ export const RULE_DOCUMENTATION = {
   "no-password-get-form": NO_PASSWORD_GET_FORM_DOCUMENTATION,
   "no-per-call-client": NO_PER_CALL_CLIENT_DOCUMENTATION,
   "no-placeholder-analytics-id": NO_PLACEHOLDER_ANALYTICS_ID_DOCUMENTATION,
+  "no-positional-boolean-option": NO_POSITIONAL_BOOLEAN_OPTION_DOCUMENTATION,
   "no-positional-tuple-return": NO_POSITIONAL_TUPLE_RETURN_DOCUMENTATION,
   "no-production-browser-source-maps": NO_PRODUCTION_BROWSER_SOURCE_MAPS_DOCUMENTATION,
   "no-quadratic-lookup-in-loop": NO_QUADRATIC_LOOKUP_IN_LOOP_DOCUMENTATION,
