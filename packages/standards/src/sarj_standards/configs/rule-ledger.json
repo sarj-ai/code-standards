@@ -738,6 +738,7 @@
       "no-select-star",
       "no-sentinel-return-on-catch",
       "no-server-data-in-effect",
+      "no-server-data-in-handler",
       "no-server-env-in-client-component",
       "no-server-file-uploads",
       "no-shared-mutable-zod-default",

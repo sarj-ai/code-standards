@@ -5850,6 +5850,14 @@
       "outcome": "Introduce at WARNING without a fixer, because the query key and the enabled condition need the author. Promotion to error follows once the consumers are clean. Answers handed to a prop callback or to a bundle of setters, and reads started from setTimeout, remain known false negatives."
     },
     {
+      "task": "rule-audit/typescript/no-server-data-in-handler",
+      "family": "typescript",
+      "ruleId": "no-server-data-in-handler",
+      "state": "pending",
+      "evidence": "Three product repositories hold 6 findings, all read: each handler reads server data into state and keeps its loading, error or request order by hand. One of them, a check before a removal, needs a query that never shows an old answer, which the message says. An earlier version that also reported lists edited later had 42 findings in ten open source applications; 32 were read, and one was wrong, a secret that is revealed once and must not be cached.",
+      "outcome": "Introduce at WARNING without a fixer, because the query key and the enabled condition need the author. Promotion to error follows once the consumers are clean. Snapshots, paid reads and wizard steps remain known false positives; useReducer, setters of another component and loading states without a telling name remain known false negatives."
+    },
+    {
       "task": "rule-audit/typescript/no-server-env-in-client-component",
       "family": "typescript",
       "ruleId": "no-server-env-in-client-component",

@@ -1063,6 +1063,9 @@
     "@sarj/no-server-data-in-effect": {
       "level": "warn"
     },
+    "@sarj/no-server-data-in-handler": {
+      "level": "warn"
+    },
     "@sarj/no-query-error-before-data": {
       "level": "error"
     },

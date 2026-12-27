@@ -167,6 +167,7 @@ import noSecretInLog from "./rules/no-secret-in-log.js";
 import noSelectStar from "./rules/no-select-star.js";
 import noSentinelReturnOnCatch from "./rules/no-sentinel-return-on-catch.js";
 import noServerDataInEffect from "./rules/no-server-data-in-effect.js";
+import noServerDataInHandler from "./rules/no-server-data-in-handler.js";
 import noServerEnvInClientComponent from "./rules/no-server-env-in-client-component.js";
 import noServerFileUploads from "./rules/no-server-file-uploads.js";
 import noSharedMutableZodDefault from "./rules/no-shared-mutable-zod-default.js";
@@ -490,6 +491,7 @@ const RULES = {
   "no-select-star": noSelectStar,
   "no-sentinel-return-on-catch": noSentinelReturnOnCatch,
   "no-server-data-in-effect": noServerDataInEffect,
+  "no-server-data-in-handler": noServerDataInHandler,
   "no-server-env-in-client-component": noServerEnvInClientComponent,
   "no-server-file-uploads": noServerFileUploads,
   "no-shared-mutable-zod-default": noSharedMutableZodDefault,
