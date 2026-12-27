@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Callable, Mapping
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import (
     asdict,  # ruff: ignore[banned-api] -- serialize canonical guard contract dataclass entries to JSON.
     dataclass,
@@ -23,6 +24,7 @@ from sarj_standards.libs.staged_git import isolated_environment, staged_environm
 from sarj_standards.libs.typed_containers import is_object_list, is_object_mapping
 
 from .bounded_query import run_bounded_query
+from .process import current_cancellation, initialize_process_cancellation
 
 
 if TYPE_CHECKING:
@@ -46,6 +48,7 @@ _PENDING = "pending"
 _PROMOTION_PARENT_COUNT = 2
 _TREE_BATCH_SIZE = 64
 _PARSE_CACHE_SIZE = 128
+_PARSE_CACHE_SLOTS_PER_PATH = 3
 
 type _Sources = Callable[[str], Mapping[str, str]]
 type _ParseContracts = Callable[[str, str], tuple[GuardContract, ...]]
@@ -79,6 +82,32 @@ class _OriginalSources:
     by_path: Mapping[str, _OriginalSource]
 
 
+@dataclass(frozen=True, slots=True)
+class _StagedIndexState:
+    present: tuple[str, ...]
+    absent: tuple[str, ...]
+    modes: Mapping[str, str]
+    has_absent: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _StagedSources:
+    sources: tuple[str, ...]
+    has_absent: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _PrefetchedModes:
+    revision: str
+    future: Future[dict[str, str]]
+
+
+@dataclass(frozen=True, slots=True)
+class _PrefetchedDeleted:
+    paths: frozenset[str]
+    future: Future[Mapping[str, str]]
+
+
 class CoreIAC:
     def __init__(self, root: Path, *, staged: bool = False) -> None:
         self.root = root.resolve()
@@ -106,13 +135,61 @@ class CoreIAC:
         if active is None:
             return None
         introductions, current = active.introductions, active.source
-        paths = self._fetch_proof(introductions, current)
+        paths = self._manifest_paths(current)
+        if len(introductions) == 1 and introductions[0].parents:
+            return self._prepare_parallel(introductions, current, paths, original_rev=introductions[0].parents[0])
+        self._fetched = self._fetch_proof_blobs(introductions, paths)
+        return self._prepare_with_proof(introductions, current, paths)
+
+    def _prepare_parallel(
+        self,
+        introductions: tuple[_Introduction, ...],
+        current: str,
+        paths: tuple[str, ...],
+        *,
+        original_rev: str,
+    ) -> GuardContracts:
+        present = tuple(path for path in paths if self._exists(path))
+        absent = tuple(path for path in paths if not self._exists(path))
+        with ThreadPoolExecutor(
+            max_workers=3,
+            thread_name_prefix="iac-guards",
+            initializer=initialize_process_cancellation,
+            initargs=(current_cancellation(),),
+        ) as pool:
+            modes_future = pool.submit(self._tree_modes, original_rev, paths)
+            deleted_future = pool.submit(self._sources_before_deletion, absent) if absent else None
+            staged_future = pool.submit(self._staged_index_state, present, absent) if self.staged else None
+            self._fetched = self._fetch_proof_blobs(introductions, paths, present=present)
+            return self._prepare_with_proof(
+                introductions,
+                current,
+                paths,
+                prefetched_modes=_PrefetchedModes(original_rev, modes_future),
+                prefetched_deleted=_PrefetchedDeleted(frozenset(absent), deleted_future)
+                if deleted_future is not None
+                else None,
+                prefetched_staged=staged_future,
+            )
+
+    def _prepare_with_proof(
+        self,
+        introductions: tuple[_Introduction, ...],
+        current: str,
+        paths: tuple[str, ...],
+        *,
+        prefetched_modes: _PrefetchedModes | None = None,
+        prefetched_deleted: _PrefetchedDeleted | None = None,
+        prefetched_staged: Future[_StagedIndexState] | None = None,
+    ) -> GuardContracts:
         self._check_staged_manifest(current)
-        originals = self._original_sources(introductions, current, paths)
+        originals = self._original_sources(introductions, current, paths, prefetched_modes=prefetched_modes)
         sources = originals.by_path
         from sarj_iac_lint.guard_contracts import contracts_for_source  # ruff: ignore[import-outside-top-level] -- load only for configured guard contract analysis.
 
-        parse = lru_cache(maxsize=_PARSE_CACHE_SIZE)(contracts_for_source)
+        parse = lru_cache(maxsize=max(_PARSE_CACHE_SIZE, len(paths) * _PARSE_CACHE_SLOTS_PER_PATH))(
+            contracts_for_source
+        )
         modes = {path: source.mode for path, source in sources.items()}
         entries = tuple(
             entry
@@ -125,13 +202,25 @@ class CoreIAC:
         if parse_unique_json(current) != parse_unique_json(self._serialize(entries)):
             message = "guard contracts differ from immutable original source"
             raise ValueError(message)
-        return self._policy(entries, parse)
+        return self._policy(
+            entries,
+            parse,
+            prefetched_deleted=prefetched_deleted,
+            prefetched_staged=prefetched_staged,
+        )
 
-    def _policy(self, entries: tuple[GuardContract, ...], parse: _ParseContracts) -> GuardContracts:
+    def _policy(
+        self,
+        entries: tuple[GuardContract, ...],
+        parse: _ParseContracts,
+        *,
+        prefetched_deleted: _PrefetchedDeleted | None = None,
+        prefetched_staged: Future[_StagedIndexState] | None = None,
+    ) -> GuardContracts:
         from sarj_iac_lint.guard_contracts import GuardContracts  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
 
         recorded = frozenset(entries)
-        found = self._current_contracts(entries, parse)
+        found = self._current_contracts(entries, parse, prefetched_staged=prefetched_staged)
         gone, added = recorded - found, found - recorded
         follow = cache(self._follow_relocations)
 
@@ -146,7 +235,7 @@ class CoreIAC:
             message = "new or changed Terraform guard contract"
             raise ValueError(message)
         deleted = frozenset(entry.path for entry in gone if not self._exists(entry.path))
-        final = self._sources_before_deletion(sorted(deleted))
+        final = self._deleted_sources(deleted, prefetched_deleted)
         for entry in gone:
             if entry.path not in deleted or (entry.path in final and entry not in parse(entry.path, final[entry.path])):
                 continue
@@ -156,10 +245,27 @@ class CoreIAC:
                 raise ValueError(message)
         return GuardContracts(self.root, found & recorded, relocated)
 
-    def _fetch_proof(self, introductions: Sequence[_Introduction], current: str) -> tuple[str, ...]:
-        paths = self._manifest_paths(current)
-        staged = (CONTRACT_PATH, MANIFEST_NAME, *(path for path in paths if self._exists(path))) if self.staged else ()
-        self._fetched = self._fetch(
+    def _deleted_sources(
+        self,
+        deleted: frozenset[str],
+        prefetched_deleted: _PrefetchedDeleted | None,
+    ) -> Mapping[str, str]:
+        if not deleted:
+            return {}
+        if prefetched_deleted is not None and deleted.issubset(prefetched_deleted.paths):
+            return {path: source for path, source in prefetched_deleted.future.result().items() if path in deleted}
+        return self._sources_before_deletion(sorted(deleted))
+
+    def _fetch_proof_blobs(
+        self,
+        introductions: Sequence[_Introduction],
+        paths: Sequence[str],
+        *,
+        present: Sequence[str] | None = None,
+    ) -> dict[str, str]:
+        staged_paths = (path for path in paths if self._exists(path)) if present is None else present
+        staged = (CONTRACT_PATH, MANIFEST_NAME, *staged_paths) if self.staged else ()
+        return self._fetch(
             (
                 *(f"{introduced.commit}:{CONTRACT_PATH}" for introduced in introductions),
                 *(f":{path}" for path in staged),
@@ -171,7 +277,6 @@ class CoreIAC:
                 ),
             )
         )
-        return paths
 
     def _configured_manifest(self) -> _ConfiguredManifest | None:
         manifest = load(self.root)
@@ -230,9 +335,14 @@ class CoreIAC:
         paths: Sequence[str],
         *,
         promoted: bool = False,
+        prefetched_modes: _PrefetchedModes | None = None,
     ) -> _OriginalSources:
         revision = self._original_revision(introductions, current, promoted=promoted)
-        modes = self._tree_modes(revision, paths)
+        modes = (
+            prefetched_modes.future.result()
+            if prefetched_modes is not None and prefetched_modes.revision == revision
+            else self._tree_modes(revision, paths)
+        )
         sources = {path: _OriginalSource(revision, modes[path]) for path in paths if path in modes}
         missing = tuple(path for path in paths if path not in sources)
         if not missing:
@@ -336,27 +446,71 @@ class CoreIAC:
             )
         return modes
 
-    def _current_contracts(self, entries: Sequence[GuardContract], parse: _ParseContracts) -> frozenset[GuardContract]:
+    def _current_contracts(
+        self,
+        entries: Sequence[GuardContract],
+        parse: _ParseContracts,
+        *,
+        prefetched_staged: Future[_StagedIndexState] | None,
+    ) -> frozenset[GuardContract]:
         paths = sorted({entry.path for entry in entries})
         present = [path for path in paths if self._exists(path)]
         present_set = frozenset(present)
         current = frozenset(entry for path in present for entry in parse(path, self._read_file(path)))
         if self.staged:
-            self._check_staged_contracts(current, present, [path for path in paths if path not in present_set], parse)
+            self._check_staged_contracts(
+                current,
+                present,
+                [path for path in paths if path not in present_set],
+                parse,
+                prefetched_staged=prefetched_staged,
+            )
         return current
 
+    def _staged_index_state(self, present: tuple[str, ...], absent: tuple[str, ...]) -> _StagedIndexState:
+        modes: dict[str, str] = {}
+        if present:
+            for record in _records(self._git("ls-files", "--stage", "-z", "--", *present)):
+                modes.setdefault(record.path, record.mode)
+        return _StagedIndexState(present, absent, modes, bool(absent and self._git("ls-files", "-z", "--", *absent)))
+
     def _check_staged_contracts(
-        self, current: frozenset[GuardContract], present: Sequence[str], absent: Sequence[str], parse: _ParseContracts
+        self,
+        current: frozenset[GuardContract],
+        present: Sequence[str],
+        absent: Sequence[str],
+        parse: _ParseContracts,
+        *,
+        prefetched_staged: Future[_StagedIndexState] | None,
     ) -> None:
-        sources = self._index_files(present) if present else ()
+        staged = self._staged_sources_and_absent(present, absent, prefetched_staged)
         indexed = frozenset(
-            entry for path, source in zip(present, sources, strict=True) for entry in parse(path, source)
+            entry for path, source in zip(present, staged.sources, strict=True) for entry in parse(path, source)
         )
-        if indexed != current or (absent and self._git("ls-files", "-z", "--", *absent)):
+        if indexed != current or staged.has_absent:
             message = "staged guard contracts differ from analyzed worktree"
             raise ValueError(message)
 
+    def _staged_sources_and_absent(
+        self,
+        present: Sequence[str],
+        absent: Sequence[str],
+        prefetched_staged: Future[_StagedIndexState] | None,
+    ) -> _StagedSources:
+        state = prefetched_staged.result() if prefetched_staged is not None else None
+        if state is not None and state.present == tuple(present) and state.absent == tuple(absent):
+            if any(state.modes.get(path) != "100644" for path in present):
+                message = "contracted guard missing or not a regular file in active index"
+                raise ValueError(message)
+            return _StagedSources(self._blobs([f":{path}" for path in present]) if present else (), state.has_absent)
+        return _StagedSources(
+            self._index_files(present) if present else (),
+            bool(absent and self._git("ls-files", "-z", "--", *absent)),
+        )
+
     def _sources_before_deletion(self, paths: Sequence[str]) -> Mapping[str, str]:
+        if not paths:
+            return {}
         in_head = self._tree_modes("HEAD", paths)
         names = {path: f"HEAD:{path}" for path, mode in in_head.items() if mode == "100644"}
         if earlier := [path for path in paths if path not in in_head]:
@@ -585,8 +739,9 @@ class CoreIAC:
         return fetched
 
     def _blobs(self, names: Sequence[str]) -> tuple[str, ...]:
-        if all(name in self._fetched for name in names):
-            return tuple(self._fetched[name] for name in names)
+        fetched = self._fetched
+        if all(name in fetched for name in names):
+            return tuple(fetched[name] for name in names)
         output = self._run(("cat-file", "--batch", "-z"), "".join(f"{name}\0" for name in names).encode())
         output.check_returncode()
         blobs: list[str] = []

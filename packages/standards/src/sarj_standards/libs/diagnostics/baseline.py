@@ -78,6 +78,13 @@ type ChangedLineScope = KnownChangedLines | UnavailableChangedLines
 
 
 @dataclass(frozen=True, slots=True)
+class PrecomputedStagedScope:
+    scope: ChangedLineScope | None
+    all_changed_paths: frozenset[str]
+    renamed: bool
+
+
+@dataclass(frozen=True, slots=True)
 class _ChangedPaths:
     paths: frozenset[str]
     renamed: bool
@@ -177,6 +184,44 @@ def changed_line_scope(root: Path, *, staged: bool, paths: Iterable[str] | None 
     return _read_changed_scope(root, common, selected, environment, staged=staged, context=context)
 
 
+def precompute_staged_changed_scope(root: Path, paths: Iterable[str]) -> PrecomputedStagedScope:
+    try:
+        environment = staged_environment(root)
+    except (OSError, ValueError) as error:
+        return PrecomputedStagedScope(UnavailableChangedLines(_reason(error)), frozenset(), renamed=False)
+    if (git := shutil.which("git")) is None:
+        return PrecomputedStagedScope(UnavailableChangedLines("Git is not installed"), frozenset(), renamed=False)
+    try:
+        context = initial_import.load(root, staged=True)
+    except ValueError as error:
+        return PrecomputedStagedScope(UnavailableChangedLines(_reason(error)), frozenset(), renamed=False)
+    comparison = ("--cached",)
+    if context is not None:
+        comparison = (context.parent, context.source)
+        alternate_objects = initial_import.git_environment().get("GIT_ALTERNATE_OBJECT_DIRECTORIES")
+        if alternate_objects is not None:
+            environment["GIT_ALTERNATE_OBJECT_DIRECTORIES"] = alternate_objects
+    common = (
+        git,
+        *(("--no-replace-objects", "--no-lazy-fetch") if context is not None else ()),
+        "--literal-pathspecs",
+        "-c",
+        "core.quotePath=true",
+        "diff",
+        *comparison,
+        "--diff-filter=ACMR",
+        "--relative",
+        "--no-ext-diff",
+        "--no-textconv",
+    )
+    selected = tuple(sorted(set(paths)))
+    if sum(len(os.fsencode(path)) + 1 for path in selected) > _MAX_DIFF_PATH_BYTES:
+        return PrecomputedStagedScope(None, frozenset(), renamed=False)
+    return _read_changed_scope_with_meta(
+        root, common, selected, environment, staged=True, context=context, scoped_empty=True
+    )
+
+
 def _read_changed_scope(
     root: Path,
     common: tuple[str, ...],
@@ -186,6 +231,22 @@ def _read_changed_scope(
     staged: bool,
     context: initial_import.InitialImport | None,
 ) -> ChangedLineScope:
+    scope = _read_changed_scope_with_meta(
+        root, common, selected, environment, staged=staged, context=context, scoped_empty=False
+    ).scope
+    return UnavailableChangedLines("changed-line comparison unavailable") if scope is None else scope
+
+
+def _read_changed_scope_with_meta(
+    root: Path,
+    common: tuple[str, ...],
+    selected: tuple[str, ...],
+    environment: Mapping[str, str],
+    *,
+    staged: bool,
+    context: initial_import.InitialImport | None,
+    scoped_empty: bool,
+) -> PrecomputedStagedScope:
     def read(*arguments: str) -> bytes:
         completed = run_bounded_query(
             (*common, *arguments),
@@ -199,12 +260,16 @@ def _read_changed_scope(
         return completed.stdout
 
     try:
-        patch = _read_patch(root, read, selected, overlap=context is None)
+        patch = _read_patch(root, read, selected, overlap=context is None, scoped_empty=scoped_empty)
         initial_import.validate(root, context, staged=staged)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        return UnavailableChangedLines(_reason(error))
-    return _changed_lines_from_patch(
-        patch.content.decode("utf-8", errors="surrogateescape"), patch.paths, patch.identical_renames
+        return PrecomputedStagedScope(UnavailableChangedLines(_reason(error)), frozenset(), renamed=False)
+    return PrecomputedStagedScope(
+        _changed_lines_from_patch(
+            patch.content.decode("utf-8", errors="surrogateescape"), patch.paths, patch.identical_renames
+        ),
+        patch.all_changed_paths,
+        renamed=patch.renamed,
     )
 
 
@@ -224,15 +289,24 @@ class _ChangedPatch:
     paths: frozenset[str]
     identical_renames: frozenset[str]
     content: bytes
+    all_changed_paths: frozenset[str]
+    renamed: bool
 
 
-def _read_patch(root: Path, read: Callable[..., bytes], selected: tuple[str, ...], *, overlap: bool) -> _ChangedPatch:
+def _read_patch(
+    root: Path,
+    read: Callable[..., bytes],
+    selected: tuple[str, ...],
+    *,
+    overlap: bool,
+    scoped_empty: bool,
+) -> _ChangedPatch:
     patch = partial(read, "--unified=0", "--no-color", "--src-prefix=a/", "--dst-prefix=b/")
     expected = [path for path in selected if (root / path).is_file()] if overlap else []
     with ThreadPoolExecutor(max_workers=1, thread_name_prefix="changed-lines") as worker:
         early = worker.submit(patch, "--no-renames", "--", *expected) if expected else None
         changes = _changed_paths(read("--raw", "--no-abbrev", "-z", "--"))
-        scoped = bool(selected) and not changes.renamed
+        scoped = (bool(selected) or scoped_empty) and not changes.renamed
         paths = changes.paths & frozenset(selected) if scoped else changes.paths
         if not paths:
             content = b""
@@ -240,7 +314,7 @@ def _read_patch(root: Path, read: Callable[..., bytes], selected: tuple[str, ...
             content = early.result()
         else:
             content = patch("--", *(sorted(paths) if scoped else ()))
-    return _ChangedPatch(paths, changes.identical_renames, content)
+    return _ChangedPatch(paths, changes.identical_renames, content, changes.paths, changes.renamed)
 
 
 def _changed_paths(payload: bytes) -> _ChangedPaths:
@@ -899,8 +973,7 @@ def repository_base_sha(root: Path) -> str:
 
 
 def tracked_terraform_test_paths(root: Path) -> tuple[str, ...]:
-    git = shutil.which("git")
-    if git is None:
+    if (git := shutil.which("git")) is None:
         return ()
     completed = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed read-only Git argv.
         (git, "-C", str(root), "ls-files", "-z"),
