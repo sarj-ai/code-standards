@@ -53,8 +53,11 @@ def _pod_spec(spec: Block) -> Block:
     return pod
 
 
-@pytest.mark.parametrize("example_id", ["job-image-by-tag", "job-image-by-digest"])
-def test_job_limits_run_time_and_omits_credentials(example_id: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("example_id", "image_pattern"),
+    [("job-image-by-tag", r"[^@]+:[^@]+"), ("job-image-by-digest", r"[^@]+:[^@]+@sha256:[0-9a-f]{64}")],
+)
+def test_job_limits_run_time_and_omits_credentials(example_id: str, image_pattern: str, tmp_path: Path) -> None:
     [job] = _example(RequireKubernetesImageDigest, example_id, tmp_path)
     assert job.labels[0] == "kubernetes_job_v1"
     spec = _child(job, "spec")
@@ -64,30 +67,37 @@ def test_job_limits_run_time_and_omits_credentials(example_id: str, tmp_path: Pa
     container = _child(pod, "container")
     assert tokens(_value(container, "command")) == ("[", '"psql"', ",", '"--version"', "]")
     image = literal_string(_value(container, "image"))
-    assert image
-    if example_id == "job-image-by-digest":
-        assert re.fullmatch(r".+:.+@sha256:[0-9a-f]{64}", image)
+    assert re.fullmatch(image_pattern, image or "")
 
 
-@pytest.mark.parametrize("example_id", ["container-drops-pod-setting", "container-repeats-pod-setting"])
-def test_non_root_deployment_omits_credentials(example_id: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("example_id", "container_settings"),
+    [("container-drops-pod-setting", ()), ("container-repeats-pod-setting", ("true",))],
+)
+def test_non_root_deployment_omits_credentials(
+    example_id: str, container_settings: tuple[str, ...], tmp_path: Path
+) -> None:
     [deployment] = _example(NoContainerRunAsNonRootOverride, example_id, tmp_path)
     assert deployment.labels[0] == "kubernetes_deployment_v1"
     pod = _pod_spec(_child(deployment, "spec"))
     assert literal_token(_value(_child(pod, "security_context"), "run_as_non_root")) == "true"
     context = _child(_child(pod, "container"), "security_context")
     assert literal_token(_value(context, "allow_privilege_escalation")) == "false"
-    if example_id == "container-repeats-pod-setting":
-        assert literal_token(_value(context, "run_as_non_root")) == "true"
+    settings = tuple(literal_token(a.value) for a in context.attributes if a.name == "run_as_non_root")
+    assert settings == container_settings
 
 
-@pytest.mark.parametrize("example_id", ["repeated-namespace-name", "referenced-namespace"])
-def test_namespace_enforces_restricted_pod_security(example_id: str, tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    ("example_id", "expected_namespace"),
+    [
+        ("repeated-namespace-name", "local.app_namespace"),
+        ("referenced-namespace", "kubernetes_namespace_v1.app.metadata[0].name"),
+    ],
+)
+def test_namespace_enforces_restricted_pod_security(example_id: str, expected_namespace: str, tmp_path: Path) -> None:
     namespace, service = _example(RequireNamespaceReference, example_id, tmp_path)
-    assert namespace.labels[0] == "kubernetes_namespace_v1"
+    assert namespace.labels == ("kubernetes_namespace_v1", "app")
     labels = object_members(tokens(_value(_child(namespace, "metadata"), "labels")))
     assert labels
     assert labels["pod-security.kubernetes.io/enforce"] == ('"restricted"',)
-    if example_id == "referenced-namespace":
-        reference = _value(_child(service, "metadata"), "namespace")
-        assert reference == f"{'.'.join(namespace.labels)}.metadata[0].name"
+    assert _value(_child(service, "metadata"), "namespace") == expected_namespace
