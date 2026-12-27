@@ -191,14 +191,14 @@
       "optionsSchemaSource": null
     },
     "iac:env-values-as-map": {
-      "sourceSha256": "5fd8e7126330cbccbb7fdbc5a7bb8a9aeeccf86f4f0161dfe316868cb5d80a7c",
+      "sourceSha256": "5f14e1b7fa81d946eafc26a0fb99410439c54acebb7e906f1708b5ae69c282cf",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      image = var.image\n\n      env {\n        name  = \"LOG_LEVEL\"\n        value = \"info\"\n      }\n      env {\n        name  = \"BUCKET\"\n        value = var.bucket\n      }\n      env {\n        name  = \"REGION\"\n        value = var.region\n      }\n      env {\n        name  = \"PROJECT\"\n        value = var.project\n      }\n      env {\n        name  = \"WORKERS\"\n        value = tostring(var.workers)\n      }\n    }\n  }\n}\n"
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      env {\n        name  = \"LOG_LEVEL\"\n        value = \"info\"\n      }\n      env {\n        name  = \"BUCKET\"\n        value = var.bucket\n      }\n      env {\n        name  = \"REGION\"\n        value = var.region\n      }\n      env {\n        name  = \"PROJECT\"\n        value = var.project\n      }\n      env {\n        name  = \"WORKERS\"\n        value = tostring(var.workers)\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -213,7 +213,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      image = var.image\n\n      env {\n        name  = \"LOG_LEVEL\"\n        value = \"info\"\n      }\n    }\n  }\n}\n"
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      env {\n        name  = \"LOG_LEVEL\"\n        value = \"info\"\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -1390,14 +1390,14 @@
       "optionsSchemaSource": null
     },
     "iac:no-ignored-cloud-run-revision": {
-      "sourceSha256": "5c0446cee5321a86264ffd8b4399849cf0beb11e5a413c2be5ada04efde03204",
+      "sourceSha256": "c57e29bbd893b1387dab57614efa3b1f567eec1ab28667c62077cffdd4c34696",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    containers {\n      image = var.image\n    }\n  }\n\n  lifecycle {\n    ignore_changes = [\n      template[0].containers[0].image,\n      traffic,\n    ]\n  }\n}\n"
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n    }\n  }\n\n  lifecycle {\n    ignore_changes = [\n      template[0].containers[0].image,\n      traffic,\n    ]\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -1412,7 +1412,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    containers {\n      image = var.image\n    }\n  }\n\n  lifecycle {\n    ignore_changes = [\n      template[0].containers[0].image,\n      template[0].revision,\n      traffic,\n    ]\n  }\n}\n"
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n    }\n  }\n\n  lifecycle {\n    ignore_changes = [\n      template[0].containers[0].image,\n      template[0].revision,\n      traffic,\n    ]\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -1925,14 +1925,14 @@
       "optionsSchemaSource": null
     },
     "iac:no-plaintext-secret-env": {
-      "sourceSha256": "8ee347202e4e620afa30c893efab85dc7ad2f515ac6f91eca90480522289105b",
+      "sourceSha256": "eaba3a97f251e95618c5c5a6ee662cd85dd63c6f439b300c02cecb89627ed2fc",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      env {\n        name  = \"API_KEY\"\n        value = format(\"%s/%s\", google_secret_manager_secret.api.name, var.api_key)\n      }\n    }\n  }\n}\n"
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      env {\n        name  = \"API_KEY\"\n        value = format(\"%s/%s\", google_secret_manager_secret.api.name, var.api_key)\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -1947,7 +1947,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      env {\n        name  = \"API_KEY\"\n        value = var.api_key\n      }\n    }\n  }\n}\n"
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      env {\n        name  = \"API_KEY\"\n        value = var.api_key\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -1962,7 +1962,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "locals {\n  environment = {\n    LOG_LEVEL = \"info\"\n    API_KEY   = var.api_key\n  }\n}\nresource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      dynamic \"env\" {\n        for_each = local.environment\n        content {\n          name  = env.key\n          value = env.value\n        }\n      }\n    }\n  }\n}\n"
+              "source": "locals {\n  environment = {\n    LOG_LEVEL = \"info\"\n    API_KEY   = var.api_key\n  }\n}\n\nresource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      dynamic \"env\" {\n        for_each = local.environment\n        content {\n          name  = env.key\n          value = env.value\n        }\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -1992,7 +1992,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      env {\n        name  = \"API_KEY\"\n        value = format(\"projects/%s\", google_secret_manager_secret.api.name)\n      }\n    }\n  }\n}\n"
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      env {\n        name  = \"API_KEY\"\n        value = format(\"projects/%s\", google_secret_manager_secret.api.name)\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2296,14 +2296,14 @@
       "optionsSchemaSource": null
     },
     "iac:no-reserved-serverless-env-name": {
-      "sourceSha256": "e1135c779dbcc54d03a159e8216bcd57c86f4defe2d6a1fc2beb20bc47f130d7",
+      "sourceSha256": "109b0ebada3a2e207d8a9d3f13570e1ea8ab6dd1d874aafc37b703599e583600",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      env {\n        name  = \"APP_PORT\"\n        value = \"8080\"\n      }\n    }\n  }\n}\n"
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      env {\n        name  = \"APP_PORT\"\n        value = \"8080\"\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2318,7 +2318,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "locals {\n  environment = {\n    LOG_LEVEL = \"info\"\n    APP_PORT  = \"8080\"\n  }\n}\nresource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      dynamic \"env\" {\n        for_each = local.environment\n        content {\n          name  = env.key\n          value = env.value\n        }\n      }\n    }\n  }\n}\n"
+              "source": "locals {\n  environment = {\n    LOG_LEVEL = \"info\"\n    APP_PORT  = \"8080\"\n  }\n}\n\nresource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      dynamic \"env\" {\n        for_each = local.environment\n        content {\n          name  = env.key\n          value = env.value\n        }\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2333,7 +2333,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      env {\n        name  = \"PORT\"\n        value = \"8080\"\n      }\n    }\n  }\n}\n"
+              "source": "resource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      env {\n        name  = \"PORT\"\n        value = \"8080\"\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2348,7 +2348,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "locals {\n  environment = {\n    LOG_LEVEL = \"info\"\n    PORT      = \"8080\"\n  }\n}\nresource \"google_cloud_run_v2_service\" \"api\" {\n  template {\n    containers {\n      dynamic \"env\" {\n        for_each = local.environment\n        content {\n          name  = env.key\n          value = env.value\n        }\n      }\n    }\n  }\n}\n"
+              "source": "locals {\n  environment = {\n    LOG_LEVEL = \"info\"\n    PORT      = \"8080\"\n  }\n}\n\nresource \"google_cloud_run_v2_service\" \"api\" {\n  name     = \"api\"\n  location = var.region\n\n  template {\n    max_instance_request_concurrency = var.concurrency\n    timeout                          = var.timeout\n\n    containers {\n      image = var.image\n\n      dynamic \"env\" {\n        for_each = local.environment\n        content {\n          name  = env.key\n          value = env.value\n        }\n      }\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],

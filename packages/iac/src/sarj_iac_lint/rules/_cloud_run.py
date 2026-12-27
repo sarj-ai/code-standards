@@ -1,5 +1,5 @@
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 from sarj_iac_lint._hcl import comma_parts, tokens
 
@@ -11,6 +11,16 @@ if TYPE_CHECKING:
 
 
 _NAME = re.compile(r"[a-z_]+")
+
+
+SERVICE_EXAMPLE_START: Final = (
+    'resource "google_cloud_run_v2_service" "api" {\n'
+    '  name     = "api"\n  location = var.region\n\n'
+    "  template {\n"
+    "    max_instance_request_concurrency = var.concurrency\n"
+    "    timeout                          = var.timeout\n\n"
+    "    containers {\n      image = var.image\n"
+)
 
 
 def ignored_settings(resource: Block) -> Iterator[tuple[str, ...]]:

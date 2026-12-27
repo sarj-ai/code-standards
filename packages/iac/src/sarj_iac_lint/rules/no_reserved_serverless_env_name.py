@@ -16,6 +16,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
+from sarj_iac_lint.rules._cloud_run import SERVICE_EXAMPLE_START
 from sarj_iac_lint.rules._env_maps import env_loops, env_map_members
 from sarj_iac_lint.rules._literal_policy import balanced_blocks, local_collections
 from sarj_iac_lint.terraform import TerraformSession
@@ -104,7 +105,7 @@ class NoReservedServerlessEnvName(Rule):
                 title="A service sets the reserved port variable",
                 outcome=ExampleOutcome.MATCH,
                 files={
-                    "main.tf": 'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
+                    "main.tf": f"{SERVICE_EXAMPLE_START}\n"
                     '      env {\n        name  = "PORT"\n        value = "8080"\n      }\n    }\n  }\n}\n'
                 },
                 focus_path="main.tf",
@@ -115,8 +116,8 @@ class NoReservedServerlessEnvName(Rule):
                 title="A map of settings contains the reserved port variable",
                 outcome=ExampleOutcome.MATCH,
                 files={
-                    "main.tf": 'locals {\n  environment = {\n    LOG_LEVEL = "info"\n    PORT      = "8080"\n  }\n}\n'
-                    'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
+                    "main.tf": 'locals {\n  environment = {\n    LOG_LEVEL = "info"\n    PORT      = "8080"\n  }\n}\n\n'
+                    f"{SERVICE_EXAMPLE_START}\n"
                     '      dynamic "env" {\n        for_each = local.environment\n        content {\n'
                     "          name  = env.key\n          value = env.value\n        }\n      }\n    }\n  }\n}\n"
                 },
@@ -129,8 +130,8 @@ class NoReservedServerlessEnvName(Rule):
                 title="A map of settings contains only application names",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "main.tf": 'locals {\n  environment = {\n    LOG_LEVEL = "info"\n    APP_PORT  = "8080"\n  }\n}\n'
-                    'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
+                    "main.tf": 'locals {\n  environment = {\n    LOG_LEVEL = "info"\n    APP_PORT  = "8080"\n  }\n}\n\n'
+                    f"{SERVICE_EXAMPLE_START}\n"
                     '      dynamic "env" {\n        for_each = local.environment\n        content {\n'
                     "          name  = env.key\n          value = env.value\n        }\n      }\n    }\n  }\n}\n"
                 },
@@ -143,7 +144,7 @@ class NoReservedServerlessEnvName(Rule):
                 title="A service sets an application-specific name",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "main.tf": 'resource "google_cloud_run_v2_service" "api" {\n  template {\n    containers {\n'
+                    "main.tf": f"{SERVICE_EXAMPLE_START}\n"
                     '      env {\n        name  = "APP_PORT"\n        value = "8080"\n      }\n    }\n  }\n}\n'
                 },
                 focus_path="main.tf",
