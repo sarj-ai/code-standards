@@ -120,6 +120,21 @@ _MODEL_PATH = Path("app/models.py")
             id="model-call-overrides",
         ),
         pytest.param(
+            "from pydantic.root_model import RootModel as Root\n"
+            "class Rows(Root[list[int]], strict=True):\n    pass\n"
+            "Rows.model_validate(['1'], strict=False)\n",
+            [5],
+            id="root-model-call-override",
+        ),
+        pytest.param(
+            "import functools as ft\nfrom functools import partial as bind\n"
+            "class Row(BaseModel, strict=True):\n    count: int\n"
+            "read = bind(Row.model_validate, strict=False)\n"
+            "load = ft.partial(Row.model_validate_json, strict=False)\n",
+            [6, 7],
+            id="lax-bound-validators",
+        ),
+        pytest.param(
             "class Model(BaseModel):\n    model_config = build_config()\nModel.model_validate({}, strict=False)\n",
             [4],
             id="native-validator-with-dynamic-model-config",
@@ -240,6 +255,19 @@ def test_validation_near_misses(subtests: pytest.Subtests) -> None:
             ),
         ),
         (
+            "partial-needs-a-native-validator-and-a-lax-default",
+            (
+                "from functools import partial\nfrom pydantic import RootModel\n"
+                "class Rows(RootModel[list[int]], strict=True):\n    pass\n"
+                "class Custom(Rows):\n"
+                "    @classmethod\n    def model_validate(cls, value, *, strict):\n        return value\n"
+                "a = partial(Rows.model_validate, strict=True)\n"
+                "b = partial(Custom.model_validate, strict=False)\n"
+                "c = other(Rows.model_validate, strict=False)\n"
+                "def wrap(partial):\n    return partial(Rows.model_validate, strict=False)\n"
+            ),
+        ),
+        (
             "construction-and-copy-bypasses",
             (
                 "class Model(BaseModel, strict=True):\n    value: int\n"
@@ -338,21 +366,25 @@ def test_wire_form_fields(tmp_path: Path) -> None:
     assert [finding.line for finding in findings] == [15, 16, 17, 18, 19, 20, 21, 23, 24, 24]
 
 
-def test_wire_form_from_a_declared_dependency(tmp_path: Path) -> None:
+def test_wire_form_and_validator_from_a_declared_dependency(tmp_path: Path) -> None:
     (tmp_path / ".git").mkdir()
     files = {
         "common/pyproject.toml": '[project]\nname = "common"\n',
         "app/pyproject.toml": '[project]\nname = "app"\ndependencies = ["common"]\n',
-        "common/src/shared/types.py": "from enum import StrEnum\nclass Status(StrEnum):\n    ACTIVE = 'active'\n",
+        "common/src/shared/types.py": "from enum import StrEnum\nfrom pydantic import BaseModel\n"
+        "class Status(StrEnum):\n    ACTIVE = 'active'\n"
+        "class Response(BaseModel, strict=True):\n    count: int\n",
         "app/src/app/requests.py": "from typing import Annotated\nfrom pydantic import BaseModel, Field\n"
-        "from shared.types import Status\n"
-        "class Request(BaseModel, strict=True):\n    status: Annotated[Status, Field(strict=False)]\n",
+        "from shared.types import Status, Response\n"
+        "class Request(BaseModel, strict=True):\n    status: Annotated[Status, Field(strict=False)]\n"
+        "Response.model_validate({'count': '1'}, strict=False)\n",
     }
     for name, text in files.items():
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / name).write_text(text, encoding="utf-8")
 
-    assert not analyze([NoPydanticValidationOptOut.id], [tmp_path / "app/src/app/requests.py"])
+    findings = analyze([NoPydanticValidationOptOut.id], [tmp_path / "app/src/app/requests.py"])
+    assert [finding.line for finding in findings] == [6]
 
 
 def test_dict_union_config_opt_outs() -> None:

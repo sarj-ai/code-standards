@@ -22,7 +22,7 @@ _CONFIG_FACTORIES = frozenset(
         "pydantic_settings.main.SettingsConfigDict",
     }
 )
-_NATIVE_MODEL_BASES = MODEL_BASES | SETTINGS_BASES
+_NATIVE_MODEL_BASES = MODEL_BASES | SETTINGS_BASES | {"pydantic.RootModel", "pydantic.root_model.RootModel"}
 _GENERIC_BASES = frozenset({"typing.Generic", "typing_extensions.Generic"})
 _FIELDS = frozenset({"pydantic.Field", "pydantic.fields.Field"})
 _STRICT = frozenset({"pydantic.Strict", "pydantic.types.Strict"})
@@ -168,12 +168,9 @@ def validation_opt_outs(context: PythonFileContext, code: str) -> Iterator[Diagn
 
 def _call_opt_outs(context: PythonFileContext, code: str, *, pydantic_source: bool) -> Iterator[Diagnostic]:
     for call in context.nodes(ast.Call):
-        match call.func:
-            case ast.Attribute() as target if _lax_validation_call(call, target, context):
-                yield _diagnostic(context, call, code, "Remove strict=False from this Pydantic validation call.")
-                continue
-            case _:
-                pass
+        if _lax_validation_call(call, context):
+            yield _diagnostic(context, call, code, "Remove strict=False from this Pydantic validation call.")
+            continue
         if pydantic_source and (message := _factory_opt_out(call, context)) is not None:
             yield _diagnostic(context, call, code, message)
 
@@ -484,7 +481,7 @@ def _wire_binding(binding: ast.AST | None, context: PythonFileContext, *, remain
         case ast.ClassDef():
             return True if _string_enum(binding, context) else None
         case ast.alias():
-            owner = _imported_owner(binding, context, workspace=True)
+            owner = _imported_owner(binding, context)
             match () if owner is None else owner.binding_inventory.bindings.get(owner.tree, {}).get(binding.name, ()):
                 case (definition,) if owner is not None:
                     return _wire_binding(definition, owner, remaining=remaining - 1)
@@ -637,8 +634,13 @@ def _safe_adapter_use(receiver: ast.expr, context: PythonFileContext, *, json_va
     )
 
 
-def _lax_validation_call(call: ast.Call, target: ast.Attribute, context: PythonFileContext) -> bool:
-    if target.attr not in _MODEL_VALIDATORS | _ADAPTER_VALIDATORS or not _is_false(_keyword(call, "strict")):
+def _lax_validation_call(call: ast.Call, context: PythonFileContext) -> bool:
+    if not _is_false(_keyword(call, "strict")):
+        return False
+    target = call.func
+    if call.args and _import_name(target, context) == "functools.partial":
+        target = call.args[0]
+    if not isinstance(target, ast.Attribute) or target.attr not in _MODEL_VALIDATORS | _ADAPTER_VALIDATORS:
         return False
     receiver = target.value
     provenance = context.static_resource_provenance
@@ -714,7 +716,7 @@ def _inherits_native_validator(
         return False
     has_native_base = False
     for base in model.bases:
-        if _import_name(base, context) in _NATIVE_MODEL_BASES or _native_model_validator(
+        if _import_name(_generic_origin(base), context) in _NATIVE_MODEL_BASES or _native_model_validator(
             base, method, context, remaining=remaining - 1
         ):
             has_native_base = True
@@ -739,7 +741,7 @@ def _has_plain_model_header(model: ast.ClassDef, context: PythonFileContext) -> 
 def _imported_model_validator(
     binding: ast.alias, method: str | None, context: PythonFileContext, *, remaining: int
 ) -> bool:
-    owner = _imported_owner(binding, context, workspace=False)
+    owner = _imported_owner(binding, context)
     match () if owner is None else owner.binding_inventory.bindings.get(owner.tree, {}).get(binding.name, ()):
         case (ast.ClassDef() as model,) if owner is not None:
             return _inherits_native_validator(model, method, owner, remaining=remaining)
@@ -747,10 +749,10 @@ def _imported_model_validator(
             return False
 
 
-def _imported_owner(binding: ast.alias, context: PythonFileContext, *, workspace: bool) -> PythonFileContext | None:
+def _imported_owner(binding: ast.alias, context: PythonFileContext) -> PythonFileContext | None:
     match context.parents.get(binding):
         case ast.ImportFrom(module=module_name, level=level) if (
-            owner := _module_context(module_name, level, context, workspace=workspace)
+            owner := _module_context(module_name, level, context)
         ) is not None:
             pass
         case _:
@@ -760,9 +762,7 @@ def _imported_owner(binding: ast.alias, context: PythonFileContext, *, workspace
     return owner
 
 
-def _module_context(
-    module_name: str | None, level: int, context: PythonFileContext, *, workspace: bool
-) -> PythonFileContext | None:
+def _module_context(module_name: str | None, level: int, context: PythonFileContext) -> PythonFileContext | None:
     from sarj_python_lint._file_context import PythonFileContext  # ruff: ignore[import-outside-top-level] -- source resolution uses the engine's existing file context after registry initialization.
 
     session = context.session
@@ -771,7 +771,7 @@ def _module_context(
     ) is not None:
         module = session.local_source.read_module(path)
         return None if module is None else PythonFileContext(module.path, module.source, session)
-    if not workspace or level or module_name is None or not context.path.is_file():
+    if level or module_name is None or not context.path.is_file():
         return None
     scope = session.nominal_project.scope(context.path, session.first_party, project=session.project)
     source = scope.get(module_name)
