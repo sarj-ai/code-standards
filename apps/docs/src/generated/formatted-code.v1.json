@@ -13745,6 +13745,50 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-server-data-in-handler": {
+      "sourceSha256": "dc164564727569f4940a5105f4900c7ffe18c0cefe436d4dea771b629368afca",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{\n  \"private\": true,\n  \"dependencies\": { \"@tanstack/react-query\": \"5.90.0\", \"react\": \"19.2.0\" }\n}\n"
+            },
+            {
+              "path": "src/recent-calls.tsx",
+              "source": "\"use client\";\nimport { useRef, useState } from \"react\";\n\nimport { listCalls } from \"./call-actions\";\n\nexport function RecentCalls({ numbers }: { numbers: readonly string[] }) {\n  const [calls, setCalls] = useState<readonly string[]>([]);\n  const newest = useRef(0);\n  const show = async (number: string) => {\n    newest.current += 1;\n    const request = newest.current;\n    const found = await listCalls(number);\n    if (request === newest.current) setCalls(found);\n  };\n  return (\n    <>\n      {numbers.map((number) => (\n        <button key={number} onClick={() => show(number)} type=\"button\">\n          {number}\n        </button>\n      ))}\n      <p>{calls.join(\", \")}</p>\n    </>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/recent-calls.tsx",
+          "id": "answer-kept-by-hand",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The handler loads the calls and keeps the order of answers itself"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "package.json",
+              "source": "{\n  \"private\": true,\n  \"dependencies\": { \"@tanstack/react-query\": \"5.90.0\", \"react\": \"19.2.0\" }\n}\n"
+            },
+            {
+              "path": "src/recent-calls.tsx",
+              "source": "\"use client\";\nimport { useQuery } from \"@tanstack/react-query\";\nimport { useState } from \"react\";\n\nimport { listCalls } from \"./call-actions\";\n\nexport function RecentCalls({ numbers }: { numbers: readonly string[] }) {\n  const [selected, setSelected] = useState(\"\");\n  const { data: calls = [] } = useQuery({\n    queryKey: [\"calls\", selected],\n    queryFn: () => listCalls(selected),\n    enabled: selected !== \"\",\n  });\n  return (\n    <>\n      {numbers.map((number) => (\n        <button\n          key={number}\n          onClick={() => {\n            setSelected(number);\n          }}\n          type=\"button\"\n        >\n          {number}\n        </button>\n      ))}\n      <p>{calls.join(\", \")}</p>\n    </>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/recent-calls.tsx",
+          "id": "query-for-the-selection",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The handler stores the number, and a query loads its calls"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-server-env-in-client-component": {
       "sourceSha256": "92f87bb354828fe8c3cf8b456c9a91f982fce8b6d7c17e25c15cc5980c198436",
       "examples": [
