@@ -38,12 +38,21 @@ _INSTANCE_GUARD = (
     "    model_config = ConfigDict(frozen=True, strict=True)\n"
 )
 _PYTHON_USE = "def check(value): return _Guard.model_validate(value).root\n"
+_CHECKED_MEMBER = (
+    "def check(data):\n"
+    "    payload = data\n"
+    "    options = payload['options']\n"
+    "    if not isinstance(options, Mapping): return\n"
+    "    return _Guard.model_validate(options).root\n"
+)
 
 
 @pytest.mark.parametrize(
     "source",
     [
         _INSTANCE_GUARD + _PYTHON_USE,
+        _INSTANCE_GUARD + _CHECKED_MEMBER,
+        _INSTANCE_GUARD + _CHECKED_MEMBER.replace("    payload = data\n", "").replace("payload", "data"),
         _INSTANCE_GUARD + _PYTHON_USE + "def label(name): return 'guard: ' + name\n",
         _INSTANCE_GUARD.replace("Mapping", "MutableMapping") + _PYTHON_USE,
         _INSTANCE_GUARD
@@ -57,6 +66,74 @@ _PYTHON_USE = "def check(value): return _Guard.model_validate(value).root\n"
 )
 def test_private_python_container_guards(rule: Rule, source: str) -> None:
     assert rule.check(Path("app/parser.py"), source) == []
+
+
+def test_checked_member_can_be_revalidated_as_a_mutable_mapping(rule: Rule) -> None:
+    source = (
+        _INSTANCE_GUARD + "from collections.abc import MutableMapping\n"
+        "class _Mutable(RootModel[InstanceOf[MutableMapping[object, object]]]): pass\n"
+        "def migrate(data):\n"
+        "    payload = data\n"
+        "    match payload.get('options'):\n"
+        "        case dict():\n"
+        "            options = payload['options']\n"
+        "            if not isinstance(options, Mapping):\n"
+        "                payload['options'] = {}\n"
+        "                return\n"
+        "            options = _Guard.model_validate(options).root\n"
+        "            _Mutable.model_validate(options).root['enabled'] = True\n"
+    )
+    assert rule.check(Path("app/parser.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    ("original", "replacement"),
+    [
+        ("check(data)", "check(data=None)"),
+        ("check(data)", "check(data, isinstance)"),
+        ("check(data)", "check(data, Mapping)"),
+        ("payload = data", "payload = load(data)"),
+        ("payload = data", "payload = data\n    payload['options'] = json.loads(text)"),
+        ("payload = data", "payload = data\n    payload['options'] = decode(text)"),
+        ("payload = data", "payload = data\n    data['options'] = json.JSONDecoder().decode(text)"),
+        ("payload = data", "payload = data\n    data.update(decoded)"),
+        ("payload = data", "payload = data\n    data.refresh(text)"),
+        ("payload = data", "payload = data\n    child = data\n    child.update(options=decode(text))"),
+        ("payload = data", "payload = data\n    dict.update(data, options=decode(text))"),
+        ("payload = data", "payload = data\n    data.get('options', {}).update(decode(text))"),
+        ("payload = data", "payload = data\n    dict.setdefault(data, 'options', decode(text))"),
+        ("payload = data", "payload = data\n    dict.__setitem__(data, 'options', decode(text))"),
+        ("payload = data", "payload = data\n    other = json.loads(text)"),
+        ("payload = data", "payload = data\n    payload = replacement"),
+        ("payload['options']", "payload[key]"),
+        ("isinstance(options", "isinstance(data"),
+        ("Mapping): return", "Mapping): pass"),
+        ("Mapping): return", "Mapping): return _Guard.model_validate(options).root"),
+        ("    return _Guard", "    options = parse(options)\n    return _Guard"),
+        ("    return _Guard", "    options.update(decode(text))\n    return _Guard"),
+        ("    return _Guard", "    data['options'].update(decode(text))\n    return _Guard"),
+        ("    return _Guard", "    options = Other.model_validate(options).root\n    return _Guard"),
+        ("    return _Guard", "    options = _Guard.model_validate(data).root\n    return _Guard"),
+        ("    return _Guard", "    options = _Guard.model_validate_json(options).root\n    return _Guard"),
+    ],
+)
+def test_mapping_member_must_be_checked_and_unparsed(rule: Rule, original: str, replacement: str) -> None:
+    source = _INSTANCE_GUARD + "import json\n" + _CHECKED_MEMBER.replace(original, replacement)
+    [finding] = rule.check(Path("app/parser.py"), source)
+    assert finding.line == 3
+
+
+def test_mapping_member_cannot_come_from_a_captured_parameter(rule: Rule) -> None:
+    source = (
+        _INSTANCE_GUARD + "def outer(payload):\n"
+        "    def inner():\n"
+        "        options = payload['options']\n"
+        "        if not isinstance(options, Mapping): return\n"
+        "        return _Guard.model_validate(options).root\n"
+        "    return inner()\n"
+    )
+    [finding] = rule.check(Path("app/parser.py"), source)
+    assert finding.line == 3
 
 
 @pytest.mark.parametrize(
@@ -211,6 +288,7 @@ _RECURSIVE_JSON = "type Value = bool | str | list[Value] | dict[str, Value] | No
         "def decode(text: str, *, decoder=json) -> Value:\n    return decoder.loads(text)\n",
         "def decode(text: str, decoder=json) -> Value:\n    return decoder.loads(text)\n",
         "def decode(text: str) -> dict[str, Value]:\n    return tomllib.loads(text)\n",
+        "def decode(text: str) -> list[Value]:\n    return json.loads(text)\n",
     ],
 )
 def test_recursive_alias_used_by_a_resolved_decoder(rule: Rule, decoder: str) -> None:
@@ -218,6 +296,145 @@ def test_recursive_alias_used_by_a_resolved_decoder(rule: Rule, decoder: str) ->
     [finding] = rule.check(Path("app/parser.py"), imports + _RECURSIVE_JSON + decoder)
     assert (finding.line, finding.code) == (5, "SARJ552")
     assert "This alias declares an open JSON or TOML value by hand" in finding.message
+
+
+_DECODER_MODULE = (
+    "import json\nfrom collections.abc import Callable, Mapping, Sequence\n"
+    "type Value = str | int | float | bool | Sequence[Value] | Mapping[str, Value] | None\n"
+)
+_DOCUMENT = "type Document = dict[str, Value]\n"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        _DOCUMENT + "decode: Callable[[str], Document] = json.loads",
+        _DOCUMENT + "from typing import Final\ndecode: Final[Callable[[str], Document]] = json.loads",
+        _DOCUMENT + "def object_value(value: Value) -> Document: return value\n"
+        "def decode(text: str) -> Document: return object_value(json.loads(text))",
+        _DOCUMENT + "def obj(value: Value) -> Document: return {str(k): v for k, v in value.items()}\n"
+        "def decode(text: str) -> Document: return obj(json.loads(text))",
+        _DOCUMENT + "def obj(value: Value) -> Document: return {k: v for k, v in value.items()}\n"
+        "def decode(text: str) -> Document: return obj(json.loads(text))",
+        _DOCUMENT + "def decode(text: str) -> Document:\n    parsed = json.loads(text)\n"
+        "    if not isinstance(parsed, dict): raise TypeError\n    return parsed",
+        _DOCUMENT + "def decode(text: str) -> Document:\n    parsed: object = json.loads(text)\n    return parsed",
+        _DOCUMENT + "record: Document = json.loads(text)",
+        _DOCUMENT + "type Read = Callable[[str], Document]\ndecode: Read = json.loads",
+        _DOCUMENT + "type Record = Document\ndef read[Value](text: str) -> 'Record': return json.loads(text)",
+        (
+            "from typing import TypeAlias, Callable as Fn\nfrom functools import partial\n"
+            "Document: TypeAlias = Mapping[str, 'Value']\ndecode: Fn[..., Document] = partial(json.loads)"
+        ),
+        "type Document = 'Mapping[str, Value]'\nrecord: Document = json.loads(text)",
+        _DOCUMENT + "decode: Callable[[str], Document] = json.loads\n"
+        "record: Document = json.loads(text)\nother: Value = json.loads(text)",
+    ],
+)
+def test_decoder_result_alias_reports_the_recursive_declaration_once(rule: Rule, source: str) -> None:
+    [finding] = rule.check(Path("app/parser.py"), _DECODER_MODULE + source)
+    assert (finding.code, finding.line) == ("SARJ552", 3)
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "type Document = dict[int, Value]",
+        "type Document = dict[Value, str]",
+        "type Document = dict[str, Value, int]",
+        "type Field = str | int\ntype Document = dict[str, Field]",
+        "type Document = Box[str, Value]",
+        "from custom import dict\ntype Document = dict[str, Value]",
+        "from custom import dict\ntype Document = 'Mapping[str, dict[str, Value]]'",
+        "from custom import str\ntype Document = dict[str, Value]",
+        "from typing import Annotated\ntype Document = Annotated[str, Value]",
+        "type Document = Other\ntype Other = dict[str, Document]",
+        _DOCUMENT + "Document = Model",
+        _DOCUMENT + "Value = Model",
+        _DOCUMENT + "Document.schema = Model",
+        _DOCUMENT + "def replace():\n    global Document\n    Document = Model",
+    ],
+)
+def test_decoder_result_requires_a_stable_string_keyed_mapping(rule: Rule, source: str) -> None:
+    program = _DECODER_MODULE + source + "\ndef read(text: str) -> Document: return json.loads(text)"
+    assert rule.check(Path("app/parser.py"), program) == []
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "decode: Callable[[Document], int] = json.loads",
+        "from custom import Callable as Fn\ndecode: Fn[[str], Document] = json.loads",
+        "from custom import Final\ndecode: Final[Callable[[str], Document]] = json.loads",
+        "decode: Callable[[str], Document] = custom.loads",
+        "decode: Document = json.loads(text, cls=MetadataDecoder)",
+        "from functools import partial\nread: Callable[[str], Document] = partial(json.loads, cls=MetadataDecoder)",
+        "def read(text: str) -> Document: return json.loads(text, cls=MetadataDecoder)",
+        "def read(text: str) -> Document:\n    obj = json.loads(text)\n    obj.clear()\n    return obj",
+        "def read(text: str) -> Document:\n    obj = json.loads(text)\n    obj['key'] = 1\n    return obj",
+        (
+            "def metadata(value: Value) -> Document:\n    value.update(event.metadata)\n    return value\n"
+            "def read(text: str) -> Document: return metadata(json.loads(text))"
+        ),
+        "def read[Document](text: str) -> Document: return json.loads(text)",
+        "def read(text: str) -> Box[str, Document]: return wrap(json.loads(text))",
+        "from typing import Annotated\ndef read(text: str) -> Annotated[str, Document]: return json.loads(text)",
+        "def read(text: str) -> Callable[[str], Document]: return choose(json.loads(text))",
+        "def read(text: str, json) -> Document: return json.loads(text)",
+        "import tomllib\ndef read(text: str) -> Document: return cache[Query.model_validate(tomllib.loads(text)).name]",
+        "def read(text: str) -> Document: return normalize(lookup(json.loads(text)))",
+        "def read(text: str) -> Document: return cache.get(json.loads(text))",
+        "def read(text: str) -> Document: return choose(json.loads(text), cached)",
+        (
+            "def metadata(value: Value) -> Document: return Event.model_validate(value).metadata\n"
+            "def read(text: str) -> Document: return metadata(json.loads(text))"
+        ),
+        (
+            "def lookup(value: Value) -> Document: return {str(k): v for k, v in cache.items()}\n"
+            "def read(text: str) -> Document: return lookup(json.loads(text))"
+        ),
+        (
+            "def convert(value: Value) -> Document: return {k: validated(v) for k, v in value.items()}\n"
+            "def read(text: str) -> Document: return convert(json.loads(text))"
+        ),
+        (
+            "def keys(value: Value) -> Document: return {k: k for k, v in value.items()}\n"
+            "def read(text: str) -> Document: return keys(json.loads(text))"
+        ),
+        (
+            "def keys(value: Value) -> Document: return {validate(k): v for k, v in value.items()}\n"
+            "def read(text: str) -> Document: return keys(json.loads(text))"
+        ),
+        (
+            "def keys(value: Value) -> Document: return {str(v): v for k, v in value.items()}\n"
+            "def read(text: str) -> Document: return keys(json.loads(text))"
+        ),
+        (
+            "def keys(value: Value) -> Document:\n"
+            "    str = validate\n    return {str(k): v for k, v in value.items()}\n"
+            "def read(text: str) -> Document: return keys(json.loads(text))"
+        ),
+        (
+            "def lookup(fields: Mapping[str, object]) -> Document: return cache[fields['key']]\n"
+            "def read(text: str) -> Document: return lookup(json.loads(text))"
+        ),
+        (
+            "def lookup(fields: Value) -> Other: return cache[fields['key']]\n"
+            "def read(text: str) -> Document: return lookup(json.loads(text))"
+        ),
+        (
+            "def read(text: str) -> Document:\n    def lookup(fields: Value) -> Document: return cache[fields['key']]\n"
+            "    return lookup(json.loads(text))"
+        ),
+        "def read(text: str) -> Document:\n    parsed = json.loads(text)\n    parsed = cached\n    return parsed",
+        (
+            "def read(text: str) -> Document:\n    parsed = json.loads(text)\n"
+            "    def get(): return parsed\n    return cached"
+        ),
+    ],
+)
+def test_decoder_result_does_not_expand_unrelated_aliases(rule: Rule, source: str) -> None:
+    assert rule.check(Path("app/parser.py"), _DECODER_MODULE + _DOCUMENT + source) == []
 
 
 def test_recursive_decoder_alias_can_reach_a_plain_userdict_class(rule: Rule) -> None:
