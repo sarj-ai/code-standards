@@ -503,6 +503,14 @@
       "state": "pending"
     },
     {
+      "task": "rule-audit/iac/require-cloud-run-job-retries",
+      "family": "iac",
+      "ruleId": "require-cloud-run-job-retries",
+      "state": "pending",
+      "evidence": "Six of 21 job declarations in ten repositories and 40 of 91 in 100 standalone public files omit the task retry count without delegating it. Reviewed all 46 including a random sample of 30. Tests cover zero, null, expressions, delegated settings, unrelated lifecycle paths, Terraform JSON, overrides and suppression.",
+      "outcome": "Warn for implicit task retries. A reviewer must choose whether to preserve the default or change it based on the safety of repeating work. No autofix."
+    },
+    {
       "task": "rule-audit/iac/require-cloud-run-service-settings",
       "family": "iac",
       "ruleId": "require-cloud-run-service-settings",

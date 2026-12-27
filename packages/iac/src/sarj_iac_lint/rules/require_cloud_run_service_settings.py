@@ -1,8 +1,7 @@
-import re
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Final, final, override
 
-from sarj_iac_lint._hcl import comma_parts, literal_token, tokens
+from sarj_iac_lint._hcl import literal_token
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -13,6 +12,7 @@ from sarj_iac_lint.rule_base import (
     RuleDocumentation,
     RuleExample,
 )
+from sarj_iac_lint.rules._cloud_run import ignored_settings
 from sarj_iac_lint.rules._literal_policy import balanced_blocks
 from sarj_iac_lint.terraform import is_terraform_override
 
@@ -31,7 +31,6 @@ _SETTINGS: Final[Mapping[str, tuple[str, ...]]] = MappingProxyType(
         "timeout": ("template", "timeout"),
     }
 )
-_NAME = re.compile(r"[a-z_]+")
 
 
 @final
@@ -135,7 +134,7 @@ def _missing(service: Block) -> list[str]:
     if (template := service.child("template")) is None:
         return []
     stated = set(_stated(template, ("template",)))
-    ignored = set(_ignored(service))
+    ignored = set(ignored_settings(service))
     return [
         name
         for name, setting in _SETTINGS.items()
@@ -155,13 +154,3 @@ def _stated(block: Block, prefix: tuple[str, ...]) -> Iterator[tuple[str, ...]]:
             yield from _stated(child, (*prefix, child.type))
         elif (content := child.child("content")) is not None:
             yield from _stated(content, (*prefix, *child.labels))
-
-
-def _ignored(service: Block) -> Iterator[tuple[str, ...]]:
-    lifecycle = service.child("lifecycle")
-    ignore = lifecycle.attribute("ignore_changes") if lifecycle is not None else None
-    if ignore is None:
-        return
-    for entry in comma_parts(tokens(ignore.value.strip().removeprefix("[").removesuffix("]"))):
-        if names := _NAME.findall(" ".join(entry)):
-            yield tuple(names)
