@@ -799,6 +799,14 @@
       "outcome": "Stage SARJ488 at warning severity without autofix. Only adjacent ordinary handlers with identical binding, executable bodies and comments and stable resolved exception types qualify. Different ordering, translation, messages, cleanup, exception groups and upstream-owned re-raise/pass cases are retained. Require a manual change that reduces total maintained code and wiring; finite calibration does not establish universal precision. Promotion follow-up 2026-10-12: Enable the supported default at ERROR in Python 1.32.0 / TypeScript 16.7.0 / Standards 8.51.0. Consolidate supported adjacent handlers, closed native transformations or redundant record forwarders. Namespace/frame access, escaping references, provider mutation and independent extension contracts are excluded; manual edits preserve intentional seams. No unsafe autofix; preserve intentional contracts with the documented alternative or exact reasoned exception."
     },
     {
+      "task": "rule-audit/python/duplicate-branch-tail",
+      "family": "python",
+      "ruleId": "duplicate-branch-tail",
+      "state": "pending",
+      "evidence": "43 focused tests and the public examples cover explicit else arms, narrowing, suppression, generated headers and malformed input. Isolated scans of three consumers and Standards found one repeated pair of assignments. Among 33 findings in 17 open-source applications, 30 sampled with seed 4717 showed the repeated work. One split code generator may read better with each emitted branch intact. On 40 files containing else, adding this rule to SARJ488 and SARJ615 raised median CPU time from 471 to 474 ms cold and 406 to 424 ms warm over three runs per mode. Median peak RSS rose from 37,424 to 37,556 KiB.",
+      "outcome": "Introduce SARJ824 at WARNING without autofix so authors can preserve condition order and type narrowing before hoisting shared trailing work."
+    },
+    {
       "task": "rule-audit/python/duplicate-closed-pure-helper",
       "family": "python",
       "ruleId": "duplicate-closed-pure-helper",

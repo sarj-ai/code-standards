@@ -22500,6 +22500,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:duplicate-branch-tail": {
+      "sourceSha256": "ba7fbfc4c142c82cfc2c43c9ef09bc6b62a35d4f742158040b09f43b17c476fc",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/service.py",
+              "source": "def save_balance(existing, amount):\n    if existing:\n        record = load(existing)\n        record.balance = amount\n        record.save()\n    else:\n        record = create()\n        record.balance = amount\n        record.save()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/service.py",
+          "id": "repeated-save",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Both branches set the balance and save"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/service.py",
+              "source": "def save_balance(existing, amount):\n    if existing:\n        record = load(existing)\n    else:\n        record = create()\n    record.balance = amount\n    record.save()\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/service.py",
+          "id": "shared-save",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Set the balance and save once after choosing the record"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:duplicate-closed-pure-helper": {
       "sourceSha256": "a50b2e27360843e720dcd77ba4298198a14faac0bc24ff4640c21da3a938fd8a",
       "examples": [
