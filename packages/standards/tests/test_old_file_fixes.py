@@ -86,6 +86,19 @@ def test_a_new_finding_is_fixed_and_the_accepted_one_stays(old_file: Path, capsy
     assert old_file.read_text(encoding="utf-8") == _IMPORT + _ACCEPTED + _FIXED
 
 
+@pytest.mark.parametrize("setting", ["fix", "fix-only"])
+def test_a_project_that_lets_ruff_fix_still_gets_the_fix(old_file: Path, setting: str) -> None:
+    pyproject = old_file.parent / "pyproject.toml"
+    adopted = pyproject.read_text(encoding="utf-8")
+    assert "\n[tool.ruff]\n" in adopted
+    pyproject.write_text(adopted.replace("\n[tool.ruff]\n", f"\n[tool.ruff]\n{setting} = true\n"), encoding="utf-8")
+    _accept(old_file, _ACCEPTED.lstrip())
+    unused = "import os\n" + _IMPORT + _ACCEPTED
+
+    assert _check_commit(old_file, unused + _NEW) == 1
+    assert old_file.read_text(encoding="utf-8") == unused + _FIXED
+
+
 def test_ruff_still_leaves_the_file_alone(old_file: Path) -> None:
     _accept(old_file, _ACCEPTED.lstrip())
     unused = "import os\n" + _IMPORT + _ACCEPTED
