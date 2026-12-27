@@ -283,8 +283,9 @@ def _returned_decoder(call: ast.Call, annotation: ast.expr, facts: AnnotationOri
             return True
         case ast.Call(func=ast.Name() as name, args=[arg], keywords=[]) as wrapper if arg is call:
             return isinstance(parents.get(wrapper), ast.Return) and _decoder_wrapper(name, annotation, facts)
-        case ast.Assign(targets=[ast.Name() as target], value=value) | ast.AnnAssign(
-            target=ast.Name() as target, value=value
+        case (
+            ast.Assign(targets=[ast.Name() as target], value=value)
+            | ast.AnnAssign(target=ast.Name() as target, value=value)
         ) if value is call:
             return target.id not in facts.provenance.external_bindings and any(
                 isinstance(parents.get(read), ast.Return)
