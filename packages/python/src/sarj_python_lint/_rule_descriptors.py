@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("duplicate-branch-tail"),
+        module="sarj_python_lint.rules.duplicate_branch_tail",
+        class_name="DuplicateBranchTail",
+        code="SARJ824",
+        description="Every branch of an if statement repeats the same final steps.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("require-clickhouse-final-prewhere"),
         module="sarj_python_lint.rules.require_clickhouse_final_prewhere",
         class_name="RequireClickhouseFinalPrewhere",
