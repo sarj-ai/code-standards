@@ -12,6 +12,11 @@ import { typeBinding } from "./type-binding.js";
 const BARE_PACKAGE = /^(?:@[a-z\d][\w.-]*\/[a-z\d][\w.-]*(?:\/[a-z\d][\w.-]*)*|[a-z\d][\w.-]*)$/u;
 const FIRST_PARTY_PACKAGE = /^(?:@sarj(?:-ai)?\/|sarj$|sarj-ai-marketing$|dashboard-fe$)/u;
 const MAX_PROVENANCE_DEPTH = 8;
+/** Types that keep the property names of their first argument. */
+const TRANSPARENT_TYPES: ReadonlySet<string> = new Set([
+  "ComponentProps", "ComponentPropsWithRef", "ComponentPropsWithoutRef", "Omit", "Partial", "Pick", "PropsWithChildren",
+  "Readonly", "Required",
+]);
 
 export function isWireProperty(source: SourceCode, key: Node): boolean {
   const member = parentOf(key);
@@ -24,6 +29,62 @@ export function isWireProperty(source: SourceCode, key: Node): boolean {
   const binding = parentOf(container);
   if (binding?.type === "VariableDeclarator" && binding.init !== null) return contractValue(source, binding.init);
   return binding?.type === "AssignmentExpression" && binding.left === container && contractValue(source, binding.right);
+}
+
+/** Whether a destructured property comes from a type of an imported library, also behind `Omit`, `ComponentProps` or `&`. */
+export function isLibraryProperty(source: SourceCode, key: Node): boolean {
+  const property = parentOf(key);
+  const pattern = property === null ? null : parentOf(property);
+  if (property?.type !== "Property" || pattern?.type !== "ObjectPattern") return false;
+  return isWireProperty(source, key) || libraryType(source, patternType(source, pattern), getPropertyName(property));
+}
+
+/** The annotation of a destructuring pattern, or of the variable or parameter it takes apart. */
+function patternType(source: SourceCode, pattern: Node): Node | null | undefined {
+  const declared = annotation(pattern);
+  const declarator = parentOf(pattern);
+  if (declared != null || declarator?.type !== "VariableDeclarator" || declarator.init?.type !== "Identifier") return declared;
+  const definition = findVariable(source.getScope(declarator.init), declarator.init.name)?.defs[0]?.name;
+  return definition === undefined ? null : annotation(definition);
+}
+
+function libraryType(source: SourceCode, type: Node | null | undefined, property: string | null, depth = MAX_PROVENANCE_DEPTH): boolean {
+  if (depth === 0 || type == null) return false;
+  if (type.type === "TSTypeAnnotation") return libraryType(source, type.typeAnnotation, property, depth - 1);
+  if (type.type === "TSIntersectionType") {
+    return !type.types.some((part) => declaresProperty(part, property)) &&
+      type.types.some((part) => libraryType(source, part, property, depth - 1));
+  }
+  if (type.type === "TSTypeQuery") return type.exprName.type !== "TSImportType" && importsLibrary(source, type.exprName);
+  if (type.type !== "TSTypeReference") return false;
+  const [argument, keys] = type.typeArguments?.params ?? [];
+  const wrapper = type.typeName.type === "TSQualifiedName" ? type.typeName.right : type.typeName;
+  if (argument !== undefined && wrapper.type === "Identifier" && TRANSPARENT_TYPES.has(wrapper.name)) {
+    if (wrapper.name === "Omit" && namesProperty(keys, property) || wrapper.name === "Pick" && !namesProperty(keys, property)) return false;
+    return libraryType(source, argument, property, depth - 1);
+  }
+  const alias = type.typeName.type === "Identifier" ? typeBinding(source, type.typeName)?.defs[0]?.node : undefined;
+  return alias?.type === "TSTypeAliasDeclaration"
+    ? libraryType(source, alias.typeAnnotation, property, depth - 1)
+    : importsLibrary(source, type.typeName);
+}
+
+function declaresProperty(type: Node, property: string | null): boolean {
+  return type.type === "TSTypeLiteral" && type.members.some((member) =>
+    member.type === "TSPropertySignature" && member.key.type === "Identifier" && member.key.name === property);
+}
+
+/** Whether a key type such as `"id" | "delay"` names the property. */
+function namesProperty(keys: Node | undefined, property: string | null): boolean {
+  const names = keys?.type === "TSUnionType" ? keys.types : [keys];
+  return names.some((name) => name?.type === "TSLiteralType" && name.literal.type === "Literal" && name.literal.value === property);
+}
+
+function importsLibrary(source: SourceCode, name: Node): boolean {
+  let root = name;
+  while (root.type === "TSQualifiedName") root = root.left;
+  const origin = root.type === "Identifier" ? importOrigin(findVariable(source.getScope(root), root.name)) : null;
+  return origin !== null && contractModule(origin.source.value);
 }
 
 function contractObject(source: SourceCode, object: ESTree.ObjectExpression): boolean {

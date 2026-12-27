@@ -17309,7 +17309,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allowUtilities\": {\n      \"description\": \"Physical utility names allowed without a logical replacement.\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\",\n      \"uniqueItems\": true\n    },\n    \"checkInsets\": {\n      \"description\": \"Include physical inset utilities in direction checks.\",\n      \"type\": \"boolean\"\n    },\n    \"enabled\": {\n      \"description\": \"Enable replacement of physical direction utilities with logical equivalents.\",\n      \"type\": \"boolean\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:prefer-millisecond-control-duration-schema": {
-      "sourceSha256": "3bf9976ad8da34379aaae552675c1d70eb4e69c2c3c17411b5a4f60a3568f4f8",
+      "sourceSha256": "8683b5fa71b61b9dd629e30192a596bfbe6bcd9a1a2ee01b553bb3ad97db61b0",
       "examples": [
         {
           "expectedCount": 0,
@@ -21306,6 +21306,72 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Name meaningful graphics"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
+    "oxlint:require-time-unit-in-name": {
+      "sourceSha256": "f7e6fe29d8304c088ecb3ae78f7edf601f5a3a7cdc14fb260dae9c791d39454a",
+      "examples": [
+        {
+          "expectedCount": 2,
+          "files": [
+            {
+              "path": "src/banner.ts",
+              "source": "export const FADE_DURATION = 2;\nexport const DISMISS_DELAY = 4000;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/banner.ts",
+          "id": "constant-hides-its-unit",
+          "outcome": "reject",
+          "scenarioId": "constant",
+          "title": "Both are durations, in different units"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/banner.ts",
+              "source": "export const FADE_DURATION_SECONDS = 2;\nexport const DISMISS_DELAY_MS = 4000;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/banner.ts",
+          "id": "constant-names-its-unit",
+          "outcome": "accept",
+          "scenarioId": "constant",
+          "title": "The name says how to read the number"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/settings.ts",
+              "source": "import { z } from \"zod\";\n\nexport const WebhookSettingsSchema = z.object({\n  attempts: z.int().min(1).max(5),\n  timeout: z.int().min(1).max(120),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/settings.ts",
+          "id": "schema-hides-its-unit",
+          "outcome": "reject",
+          "scenarioId": "schema",
+          "title": "The person who fills in this setting has to guess"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/settings.ts",
+              "source": "import { z } from \"zod\";\n\nexport const WebhookSettingsSchema = z.object({\n  attempts: z.int().min(1).max(5),\n  timeoutMs: z.int().min(1_000).max(120_000),\n});\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/settings.ts",
+          "id": "schema-names-its-unit",
+          "outcome": "accept",
+          "scenarioId": "schema",
+          "title": "The key carries the unit"
         }
       ],
       "optionsSchemaSource": null

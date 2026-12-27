@@ -7014,6 +7014,14 @@
       "outcome": "Enable as an error by explicit user policy. Meaningful inline SVGs need a name; decorative graphics need explicit semantics. Preserve conservative handling of forwarded props and runtime values."
     },
     {
+      "task": "rule-audit/typescript/require-time-unit-in-name",
+      "family": "typescript",
+      "ruleId": "require-time-unit-in-name",
+      "state": "pending",
+      "evidence": "Three product repositories hold twelve findings, all read and right: seven numbers under a bare time word and five Zod keys, in seconds and milliseconds side by side. Five open source applications hold 304 more. A random sample of thirty from three of them was read and every name hid its unit, though about half were environment variables of one file; an independent sample of twenty-five from the other two was right as well. The first version also reported descriptions that state the unit, payloads in snake_case and exports that a framework looks up; those are silent now. The second version read a unit from any comment that mentioned the name; it now reads only comments attached to the declaration, which added seventeen findings.",
+      "outcome": "Introduce at WARNING without a fixer, because the rule cannot know the unit. Parameters without a default, class fields, object literals and fallbacks such as `config.timeout ?? 5000` remain known false negatives. A comment that measures something else also hides a finding. A probability or an exit code under a time word, a camelCase payload of another service, and a unit that stands in another file or above the whole props type, remain known false positives."
+    },
+    {
       "task": "rule-audit/typescript/require-typed-mock-fn",
       "family": "typescript",
       "ruleId": "require-typed-mock-fn",

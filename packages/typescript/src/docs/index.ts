@@ -312,6 +312,7 @@ import { REQUIRE_SCHEMA_FOR_SERVER_ACTION_INPUT_DOCUMENTATION } from "./require-
 import { REQUIRE_SQL_ACCESS_CLASS_DOCUMENTATION } from "./require-sql-access-class.js";
 import { REQUIRE_STATIC_NEXT_MATCHER_DOCUMENTATION } from "./require-static-next-matcher.js";
 import { REQUIRE_SVG_ACCESSIBLE_NAME_DOCUMENTATION } from "./require-svg-accessible-name.js";
+import { REQUIRE_TIME_UNIT_IN_NAME_DOCUMENTATION } from "./require-time-unit-in-name.js";
 import { REQUIRE_TYPED_MOCK_FN_DOCUMENTATION } from "./require-typed-mock-fn.js";
 import { REQUIRE_USE_FORM_DEFAULT_VALUES_DOCUMENTATION } from "./require-use-form-default-values.js";
 import { REQUIRE_USE_SERVER_IN_ACTIONS_FILE_DOCUMENTATION } from "./require-use-server-in-actions-file.js";
@@ -635,6 +636,7 @@ export const RULE_DOCUMENTATION = {
   "require-sql-access-class": REQUIRE_SQL_ACCESS_CLASS_DOCUMENTATION,
   "require-static-next-matcher": REQUIRE_STATIC_NEXT_MATCHER_DOCUMENTATION,
   "require-svg-accessible-name": REQUIRE_SVG_ACCESSIBLE_NAME_DOCUMENTATION,
+  "require-time-unit-in-name": REQUIRE_TIME_UNIT_IN_NAME_DOCUMENTATION,
   "require-typed-mock-fn": REQUIRE_TYPED_MOCK_FN_DOCUMENTATION,
   "require-use-form-default-values": REQUIRE_USE_FORM_DEFAULT_VALUES_DOCUMENTATION,
   "require-use-server-in-actions-file": REQUIRE_USE_SERVER_IN_ACTIONS_FILE_DOCUMENTATION,
