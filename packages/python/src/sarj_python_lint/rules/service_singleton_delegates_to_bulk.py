@@ -55,6 +55,7 @@ _NEUTRAL_BASES = frozenset(
 _MAX_STATES = 64
 _MAX_CLASS_STATES = 64
 _MAX_MRO_STEPS = _MAX_CLASS_STATES**2
+_MIN_COMPOSITE_INPUTS = 2
 _IMMUTABLE_SCALAR_TYPES = frozenset(
     {"builtins.str", "builtins.bytes", "builtins.int", "builtins.bool", "builtins.float", "builtins.complex"}
 )
@@ -83,6 +84,7 @@ _COLLECTION_TYPES = frozenset(
 class _Symbol:
     origin: str = "?"
     item: _Symbol | None = None
+    items: tuple[_Symbol, ...] = ()
     allocation: ast.expr | None = None
     immutable: bool = False
 
@@ -116,7 +118,7 @@ class ServiceSingletonDelegatesToBulk(Rule):
             "Tests, fakes, generated/vendor code, stubs, data classes, protocols, static/class methods, abstract/overload declarations and rewriting decorators are excluded.",
             "Missing-bulk update checks defer an implicit-resource ambiguity when an own stable concrete parameterless get and update explicitly return the same earlier, stable same-file data model and no CRUD bulk peer is declared or uncertain. This bounded source shape reduces recall; it does not prove that the resource is global or that existing bulk adapters are safe.",
             "Same-file inherited methods use a local C3 order across at most 64 earlier, uniquely bound, undecorated or neutral-decorated classes without explicit metaclasses, with a 4096-entry merge budget. Known data-model descendants and larger role/ancestry graphs are excluded. Unknown or inconsistent MROs defer inherited evidence; missing bulk methods are not inferred through unknown external bases. Aliases declared as class members, rebound, overloaded, descriptor and decorated bulk members are deferred. Direct instance member writes and source-proven literal builtin setattr/delattr calls in visible local ancestors remain uncertain across method overrides; known receiver __class__ writes defer the whole API. Constructor chaining and opaque mutation calls are not inferred. Dynamic dispatch and imported inheritance remain type-checker and review concerns.",
-            "Adapters use straight-line calls, scalar and one-item list/tuple/set aliases, stable local aliases of bound self methods, and private instance helpers, with a bounded 64-state walk. Local callable aliases must retain the original self binding and be called without rebinding or escape. Bulk async generators defer adapter consumption proof, including anext and awaitability; known reverse calls remain errors. Complex control flow requires an exact exception or a simple adapter helper.",
+            "Adapters use straight-line calls, scalar, composite record-constructor/tuple, and one-item list/tuple/set aliases, stable local aliases of bound self methods, and private instance helpers, with a bounded 64-state walk. Local callable aliases must retain the original self binding and be called without rebinding or escape. Bulk async generators defer adapter consumption proof, including anext and awaitability; known reverse calls remain errors. Complex control flow requires an exact exception or a simple adapter helper.",
             "Requires the original item and shared parameters to reach the bulk call and rejects original-receiver reverse calls through at most 64 visible same-class methods. Reverse scans stop each statement list after a direct return or raise and prune literal Boolean branches and certainly short-circuited Boolean operands. Unknown flow, active comprehensions and potentially consumed generators retain potential reverse edges; no general control-flow or consumption proof is attempted. It does not prove database batching, result projection, authorization, atomicity or arbitrary external side effects.",
         ),
         examples={
@@ -712,14 +714,64 @@ def _symbol(value: ast.expr, symbols: Mapping[str, _Symbol]) -> _Symbol:
     match value:
         case ast.Name(id=name):
             return symbols.get(name, _UNKNOWN)
-        case ast.List() | ast.Tuple() | ast.Set():
-            items = _collection_symbols(value, symbols)
-            if items is None or len(items) != 1:
-                return _UNKNOWN
-            item = items[0]
-            return _Symbol(item=item, allocation=value) if item != _UNKNOWN else _UNKNOWN
+        case ast.Tuple():
+            return _tuple_symbol(value, symbols)
+        case ast.List() | ast.Set():
+            return _single_item_symbol(value, symbols)
+        case ast.Call():
+            return _call_symbol(value, symbols)
         case _:
             return _UNKNOWN
+
+
+def _single_item_symbol(value: ast.List | ast.Tuple | ast.Set, symbols: Mapping[str, _Symbol]) -> _Symbol:
+    items = _collection_symbols(value, symbols)
+    if items is None or len(items) != 1 or items[0] == _UNKNOWN:
+        return _UNKNOWN
+    return _Symbol(item=items[0], allocation=value)
+
+
+def _tuple_symbol(value: ast.Tuple, symbols: Mapping[str, _Symbol]) -> _Symbol:
+    single = _single_item_symbol(value, symbols)
+    if single != _UNKNOWN:
+        return single
+    composite = _composite_inputs(value.elts, symbols)
+    return _Symbol(items=composite, allocation=value) if composite is not None else _UNKNOWN
+
+
+def _call_symbol(value: ast.Call, symbols: Mapping[str, _Symbol]) -> _Symbol:
+    if not _is_record_constructor(value.func, symbols) or any(keyword.arg is None for keyword in value.keywords):
+        return _UNKNOWN
+    args = [*value.args, *(keyword.value for keyword in value.keywords)]
+    composite = _composite_inputs(args, symbols)
+    return _Symbol(items=composite, allocation=value) if composite is not None else _UNKNOWN
+
+
+def _is_record_constructor(func: ast.expr, symbols: Mapping[str, _Symbol]) -> bool:
+    match func:
+        case ast.Name(id=leaf):
+            root = leaf
+        case ast.Attribute(attr=leaf):
+            target: ast.expr = func.value
+            while isinstance(target, ast.Attribute):
+                target = target.value
+            if not isinstance(target, ast.Name):
+                return False
+            root = target.id
+        case _:
+            return False
+    return root not in symbols and bool(leaf) and leaf[0].isupper() and any(ch.islower() for ch in leaf)
+
+
+def _composite_inputs(elements: Sequence[ast.expr], symbols: Mapping[str, _Symbol]) -> tuple[_Symbol, ...] | None:
+    if len(elements) < _MIN_COMPOSITE_INPUTS or any(isinstance(element, ast.Starred) for element in elements):
+        return None
+    resolved = tuple(_symbol(element, symbols) for element in elements)
+    if any(
+        not symbol.origin.startswith("input:") or symbol.item is not None or symbol.items for symbol in resolved
+    ) or len(set(resolved)) != len(resolved):
+        return None
+    return resolved
 
 
 def _collection_symbols(value: ast.List | ast.Tuple | ast.Set, symbols: Mapping[str, _Symbol]) -> list[_Symbol] | None:
@@ -777,13 +829,16 @@ def _matches(bindings: Mapping[str, _Symbol], inputs: frozenset[_Symbol], collec
     if len(wrapped) != 1 or (collection_parameter is not None and wrapped[0] != collection_parameter):
         return False
     item = bindings[wrapped[0]].item
-    if item is None or item not in inputs:
+    if item is None:
         return False
-    for value in inputs - {item}:
+    carried = frozenset(item.items) if item.items else frozenset({item})
+    if not carried or not carried <= inputs:
+        return False
+    for value in inputs:
         name = value.origin.removeprefix("input:")
-        if value not in bindings.values():
-            return False
-        if name in bindings and bindings[name] != value:
+        if (name in bindings and name != wrapped[0] and bindings[name] != value) or (
+            value not in carried and value not in bindings.values()
+        ):
             return False
     return True
 
@@ -801,6 +856,7 @@ def _method_calls(
     await_result = await_result and isinstance(method, ast.FunctionDef) and not has_own_yield(method)
     for statement in method.body:
         if isinstance(statement, ast.FunctionDef | ast.AsyncFunctionDef | ast.ClassDef):
+            symbols[statement.name] = _UNKNOWN
             continue
         if not isinstance(statement, ast.Assign | ast.AnnAssign | ast.Expr | ast.Return | ast.Raise | ast.Pass):
             break
@@ -830,12 +886,7 @@ def _bound_calls(
             continue
         called = _called_method(node, method, context)
         if called is None:
-            if (
-                isinstance(node.func, ast.Attribute)
-                and isinstance(node.func.value, ast.Name)
-                and not symbols.get(node.func.value.id, _UNKNOWN).immutable
-            ):
-                _invalidate(node.func.value, symbols)
+            _invalidate_call_receiver(node.func, symbols)
             continue
         if symbols.get("self") != _SELF:
             continue
@@ -885,15 +936,38 @@ def _bind(call: ast.Call, method: _Method, symbols: Mapping[str, _Symbol]) -> di
     return result
 
 
+def _invalidate_call_receiver(func: ast.expr, symbols: dict[str, _Symbol]) -> None:
+    if not isinstance(func, ast.Attribute):
+        return
+    receiver = func.value
+    while isinstance(receiver, ast.Subscript | ast.Attribute):
+        receiver = receiver.value
+    if not isinstance(receiver, ast.Name):
+        return
+    target_symbol = symbols.get(receiver.id, _UNKNOWN)
+    if target_symbol not in {_UNKNOWN, _SELF} and not target_symbol.immutable:
+        _invalidate(receiver, symbols)
+
+
 def _invalidate(target: ast.expr, symbols: dict[str, _Symbol]) -> None:
-    if isinstance(target, ast.Subscript):
+    while isinstance(target, ast.Subscript | ast.Attribute):
         target = target.value
     if not isinstance(target, ast.Name):
         return
     value = symbols.get(target.id, _UNKNOWN)
+    if value in {_UNKNOWN, _SELF}:
+        return
     for name, symbol in tuple(symbols.items()):
-        if symbol == value:
+        if _references(symbol, value):
             symbols[name] = _UNKNOWN
+
+
+def _references(symbol: _Symbol, target: _Symbol) -> bool:
+    return (
+        symbol == target
+        or (symbol.item is not None and _references(symbol.item, target))
+        or any(_references(part, target) for part in symbol.items)
+    )
 
 
 def _assignment(statement: ast.stmt, symbols: dict[str, _Symbol]) -> None:

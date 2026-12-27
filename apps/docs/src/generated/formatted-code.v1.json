@@ -45052,7 +45052,7 @@
       "optionsSchemaSource": null
     },
     "python:service-singleton-delegates-to-bulk": {
-      "sourceSha256": "2c86944b4e68069911ed4e0a8d649491c49f193e2c68d44aa7d930b9cf6e5e3e",
+      "sourceSha256": "a093257c98f673c2e99ab6ae770a4b3ddac9424583b0df6cd1fbbf372aae258c",
       "examples": [
         {
           "expectedCount": 0,
