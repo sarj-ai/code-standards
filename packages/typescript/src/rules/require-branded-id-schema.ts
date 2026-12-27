@@ -12,7 +12,7 @@ import { stableConstInitializer, stableValueBinding } from "../utils/stable-valu
 import { findVariable, getPropertyName } from "../utils/static-string.js";
 import { type TsrsRequest, tsrsServices } from "../utils/tsrs-services.js";
 import { identifierRole } from "./_nominal-id-roles.js";
-import { type RelativeModule, relativeModule, relativeModulePath } from "./_relative-module.js";
+import { type ModuleImport, type RelativeModule, relativeModule, relativeModulePath } from "./_relative-module.js";
 import { zodExtensionShape, zodFactory, zodObjectFields, zodObjectShape } from "./_zod-schema.js";
 import {
   cachedUnionMembers,
@@ -459,6 +459,11 @@ function stepLocalMethodCall(
 }
 
 function importedBrandedCarrier(node: Identifier, context: Context): BrandedCarrier {
+  const binding = importedBinding(node, context);
+  return binding === undefined ? "unknown" : exportedScalarCarrier(binding.path, binding.imported, 0) ?? "unknown";
+}
+
+function importedBinding(node: Identifier, context: Context): ModuleImport | undefined {
   const variable = findVariable(context.sourceCode.getScope(node), node.name);
   const definition = variable?.defs[0]?.node;
   if (
@@ -467,13 +472,12 @@ function importedBrandedCarrier(node: Identifier, context: Context): BrandedCarr
     definition.importKind === "type" ||
     !stableValueBinding(variable)
   ) {
-    return "unknown";
+    return undefined;
   }
   const declaration = parentOf(definition);
-  if (declaration?.type !== "ImportDeclaration" || declaration.importKind === "type") return "unknown";
+  if (declaration?.type !== "ImportDeclaration" || declaration.importKind === "type") return undefined;
   const target = relativeModulePath(context.filename, declaration.source.value);
-  if (target === null) return "unknown";
-  return exportedScalarCarrier(target, importSpecifierName(definition), 0) ?? "unknown";
+  return target === null ? undefined : { path: target, imported: importSpecifierName(definition) };
 }
 
 function exportedScalarCarrier(path: string, name: string, depth: number): BrandedCarrier | undefined {
@@ -1017,6 +1021,167 @@ function directFields(shape: ESTree.ObjectExpression): Iterable<readonly [string
   return fields;
 }
 
+type SchemaScope = Context | RelativeModule;
+
+interface LocatedSchema {
+  readonly node: Node;
+  readonly scope: SchemaScope;
+}
+
+interface ExtensionId {
+  readonly role: string;
+  readonly carrier: BrandedCarrier;
+  readonly branded: boolean;
+}
+
+/** Compare only across the extension boundary. Each shape has its own direct check. */
+function extensionFinding(call: ESTree.CallExpression, shape: ESTree.ObjectExpression, context: Context): ShapeFinding | undefined {
+  if (call.callee.type !== "MemberExpression" || call.typeArguments != null || zodExtensionShape(call) === null) return undefined;
+  const added = mergeFields(new Map(), shape, context);
+  if (added === undefined || ![...added.keys()].some((key) => identifierRole(key) !== undefined)) return undefined;
+  const base = baseFields({ node: call.callee.object, scope: context });
+  if (base === undefined) return undefined;
+  const inherited = inheritedIds(base, added);
+  for (const [name, property] of directFields(shape)) {
+    const field = extensionId(name, { node: property.value, scope: context });
+    if (field === undefined) continue;
+    const other = inherited.find((id) =>
+      id.role !== field.role && id.carrier === field.carrier && !(id.branded && field.branded));
+    if (other !== undefined) {
+      return {
+        node: field.branded ? call.callee.object : property.key,
+        messageId: other.branded || field.branded ? "mixedBrandedIds" : "interchangeableIdSchemas",
+      };
+    }
+  }
+  return undefined;
+}
+
+function inheritedIds(base: ReadonlyMap<string, LocatedSchema>, added: ReadonlyMap<string, LocatedSchema>): readonly ExtensionId[] {
+  const inherited: ExtensionId[] = [];
+  for (const [name, binding] of base) {
+    if (added.has(name)) continue;
+    const id = extensionId(name, binding);
+    if (id !== undefined) inherited.push(id);
+  }
+  return inherited;
+}
+
+function extensionId(name: string, binding: LocatedSchema): ExtensionId | undefined {
+  const role = identifierRole(name);
+  if (role === undefined || PLURAL_ID_NAME.test(name)) return undefined;
+  const field = extensionScalar(binding);
+  if (field?.kind !== "raw" && field?.kind !== "branded") return undefined;
+  return { role, carrier: field.carrier, branded: field.kind === "branded" };
+}
+
+/** Cross-file comparisons need a proven brand and carrier, never an inferred role from an alias name. */
+function extensionScalar(
+  { node, scope }: LocatedSchema,
+  depth = 0,
+  branded = false,
+): SchemaClassification | undefined {
+  if (depth > MAX_ALIAS_DEPTH) return undefined;
+  if (node.type === "Identifier") {
+    const binding = schemaBinding(node, scope);
+    return binding === undefined ? undefined : extensionScalar(binding, depth + 1, branded);
+  }
+  if (node.type !== "CallExpression" || node.optional) return undefined;
+  const factory = scopedFactory(node, scope);
+  if (factory !== null) {
+    if (opaqueExtensionOutput(node, factory)) return undefined;
+    const inner = unwrapWrapperArgument(node, factory);
+    return inner === undefined
+      ? classifyScalarFactory(node, factory, branded)
+      : extensionScalar({ node: inner, scope }, depth + 1, branded);
+  }
+  const { callee } = node;
+  if (callee.type !== "MemberExpression" || callee.optional) return undefined;
+  const method = getPropertyName(callee);
+  // A refinement can narrow the output with an explicit or inferred type predicate.
+  if (method === null || method === "refine" || method === "superRefine" ||
+    (method !== "brand" && !SCALAR_METHODS.has(method))) return undefined;
+  const outputBrand = method === "brand" && brandsOutput(node);
+  if (outputBrand === undefined) return undefined;
+  return extensionScalar({ node: callee.object, scope }, depth + 1, branded || outputBrand);
+}
+
+/** The 64-bit factories produce bigint. Explicit generics can specialize the
+ * output (e.g. z.string<UserId>()), except for input-only coercion parameters. */
+function opaqueExtensionOutput(node: ESTree.CallExpression, factory: string): boolean {
+  return factory === "int64" || factory === "uint64" || (node.typeArguments != null && !factory.startsWith("coerce."));
+}
+
+/** Bare brand() has different output semantics in Zod 3 and 4. */
+function brandsOutput(node: ESTree.CallExpression): boolean | undefined {
+  const [tag, direction] = node.typeArguments?.params ?? [];
+  if (tag === undefined) return node.arguments.length > 0 ? true : undefined;
+  return direction?.type !== "TSLiteralType" || direction.literal.type !== "Literal" || direction.literal.value !== "in";
+}
+
+function baseFields({ node, scope }: LocatedSchema, depth = 0): Map<string, LocatedSchema> | undefined {
+  if (depth > MAX_ALIAS_DEPTH) return undefined;
+  if (node.type === "Identifier") {
+    const binding = schemaBinding(node, scope);
+    return binding === undefined ? undefined : baseFields(binding, depth + 1);
+  }
+  if (node.type !== "CallExpression" || node.optional || node.typeArguments != null) return undefined;
+  const [shape] = node.arguments;
+  if (shape?.type !== "ObjectExpression") return undefined;
+  const factory = scopedFactory(node, scope);
+  if (factory === "object" || factory === "strictObject" || factory === "looseObject") {
+    return mergeFields(new Map(), shape, scope);
+  }
+  if (node.callee.type !== "MemberExpression" || zodExtensionShape(node) === null) return undefined;
+  const base = baseFields({ node: node.callee.object, scope }, depth + 1);
+  return base === undefined ? undefined : mergeFields(base, shape, scope);
+}
+
+function mergeFields(
+  fields: Map<string, LocatedSchema>,
+  shape: ESTree.ObjectExpression,
+  scope: SchemaScope,
+): Map<string, LocatedSchema> | undefined {
+  for (const property of shape.properties) {
+    if (property.type !== "Property" || property.computed || property.kind !== "init" || property.method) return undefined;
+    const name = getPropertyName(property);
+    if (name === null) return undefined;
+    fields.set(name, { node: property.value, scope });
+  }
+  return fields;
+}
+
+function schemaBinding(node: Identifier, scope: SchemaScope): LocatedSchema | undefined {
+  if ("zodNames" in scope) return moduleSchemaBinding(scope, node.name, 0);
+  const local = stableConstInitializer(scope.sourceCode, node);
+  if (local !== null) {
+    return local.declaration.id.type === "Identifier" && local.declaration.id.typeAnnotation == null
+      ? { node: local.value, scope }
+      : undefined;
+  }
+  return exportedSchemaBinding(importedBinding(node, scope), 0);
+}
+
+function moduleSchemaBinding(scope: RelativeModule, name: string, depth: number): LocatedSchema | undefined {
+  if (scope.annotatedConstants.has(name)) return undefined;
+  const node = scope.constants.get(name);
+  return node === undefined ? exportedSchemaBinding(scope.imports.get(name), depth + 1) : { node, scope };
+}
+
+function exportedSchemaBinding(binding: ModuleImport | undefined, depth: number): LocatedSchema | undefined {
+  if (binding === undefined || depth > MAX_ALIAS_DEPTH) return undefined;
+  const scope = relativeModule(binding.path);
+  const local = scope?.exports.get(binding.imported);
+  if (scope == null || local === undefined) return undefined;
+  return typeof local === "string"
+    ? moduleSchemaBinding(scope, local, depth)
+    : exportedSchemaBinding(local, depth + 1);
+}
+
+function scopedFactory(call: ESTree.CallExpression, scope: SchemaScope): string | null {
+  return "zodNames" in scope ? moduleZodFactory(call.callee, scope) : zodFactory(call.callee, scope.sourceCode);
+}
+
 export default defineRule({
   meta: {
     type: "suggestion",
@@ -1029,7 +1194,11 @@ export default defineRule({
     },
   },
   createOnce(context) {
-    let pendingShapes: (readonly ShapeField[])[] = [];
+    let pendingShapes: {
+      readonly fields: readonly ShapeField[];
+      readonly call: ESTree.CallExpression;
+      readonly shape: ESTree.ObjectExpression;
+    }[] = [];
     let pendingDeclarators: PendingDeclarator[] = [];
 
     return {
@@ -1055,9 +1224,8 @@ export default defineRule({
         const shape = zodObjectShape(node, context.sourceCode) ?? zodExtensionShape(node);
         if (shape === null) return;
         const fields = collectShapeFields(shape, context);
-        if (fields.length === 0) return;
         if (shapeNeedsTypeResolution(fields)) {
-          pendingShapes.push(fields);
+          pendingShapes.push({ fields, call: node, shape });
           return;
         }
         const raw: RawField[] = [];
@@ -1066,7 +1234,7 @@ export default defineRule({
           if (entry.kind === "raw") raw.push(entry.field);
           else if (entry.kind === "branded") branded.push(entry.field);
         }
-        const finding = evaluateShape(raw, branded);
+        const finding = evaluateShape(raw, branded) ?? extensionFinding(node, shape, context);
         if (finding !== undefined) context.report(finding);
       },
       "Program:exit"() {
@@ -1076,14 +1244,14 @@ export default defineRule({
         pendingShapes = [];
         pendingDeclarators = [];
         const tsrs = tsrsServices(context);
-        const resolved = tsrs?.run((file) => resolveWithTypes(nativeTypes(file), shapes, declarators)) ?? null;
+        const resolved = tsrs?.run((file) => resolveWithTypes(nativeTypes(file), shapes.map(({ fields }) => fields), declarators)) ?? null;
         for (const declarator of declarators) {
           if (resolved?.transformCarriers.get(declarator.init) !== undefined) {
             context.report({ node: declarator.id, messageId: "unbrandedIdSchema" });
           }
         }
-        for (const fields of shapes) {
-          const finding = evaluatePendingShape(fields, resolved);
+        for (const { fields, call, shape } of shapes) {
+          const finding = evaluatePendingShape(fields, resolved) ?? extensionFinding(call, shape, context);
           if (finding !== undefined) context.report(finding);
         }
       },
