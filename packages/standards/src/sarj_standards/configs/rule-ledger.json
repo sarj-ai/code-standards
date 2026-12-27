@@ -760,6 +760,7 @@
       "no-tautological-expect",
       "no-test-comments",
       "no-test-method-grafting",
+      "no-three-deep-conditional",
       "no-time-derived-list-key",
       "no-trailing-value-narration",
       "no-transition-all",
