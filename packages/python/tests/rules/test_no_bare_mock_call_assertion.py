@@ -191,7 +191,7 @@ def test_reports_under_an_expected_error_that_is_no_assertion_error(tmp_path: Pa
     assert [diagnostic.line for diagnostic in diagnostics] == [4]
 
 
-def _count_diagnostics(root: Path, source: str) -> list[Diagnostic]:
+def _plain_diagnostics(root: Path, source: str) -> list[Diagnostic]:
     target = root / "tests/test_delivery.py"
     target.parent.mkdir()
     target.write_text(source, encoding="utf-8")
@@ -211,7 +211,7 @@ def _count_diagnostics(root: Path, source: str) -> list[Diagnostic]:
 def test_reports_a_single_call_or_await_without_arguments(
     tmp_path: Path, factory: str, assertion: str, replacement: str
 ) -> None:
-    [diagnostic] = _count_diagnostics(
+    [diagnostic] = _plain_diagnostics(
         tmp_path,
         "from unittest.mock import Mock, MagicMock, AsyncMock\n"
         "def test_delivery():\n"
@@ -241,7 +241,7 @@ def test_reports_a_single_call_or_await_without_arguments(
     ],
 )
 def test_resolves_direct_mock_imports_in_count_checks(tmp_path: Path, imports: str, binding: str) -> None:
-    [diagnostic] = _count_diagnostics(
+    [diagnostic] = _plain_diagnostics(
         tmp_path,
         f"{imports}\ndef test_delivery():\n    {binding}\n    deliver(send)\n    assert send.call_count == 1\n",
     )
@@ -284,7 +284,7 @@ def test_ignores_uncertain_or_already_checked_counts(tmp_path: Path, setup: str,
         f"    {check}\n"
     )
 
-    assert _count_diagnostics(tmp_path, source) == []
+    assert _plain_diagnostics(tmp_path, source) == []
 
 
 @pytest.mark.parametrize(
@@ -296,11 +296,11 @@ def test_ignores_uncertain_or_already_checked_counts(tmp_path: Path, setup: str,
     ],
 )
 def test_count_requires_a_local_mock_with_an_unshadowed_constructor(tmp_path: Path, source: str) -> None:
-    assert _count_diagnostics(tmp_path, f"from unittest.mock import Mock\n{source}\n") == []
+    assert _plain_diagnostics(tmp_path, f"from unittest.mock import Mock\n{source}\n") == []
 
 
 def test_rejects_a_count_only_once_when_the_method_also_checks_it(tmp_path: Path) -> None:
-    [diagnostic] = _count_diagnostics(
+    [diagnostic] = _plain_diagnostics(
         tmp_path,
         "from unittest.mock import Mock\n"
         "def test_delivery():\n"
@@ -340,7 +340,7 @@ def test_skips_counts_when_another_object_can_check_the_arguments(tmp_path: Path
         "    assert send.call_count == 1\n"
     )
 
-    assert _count_diagnostics(tmp_path, source) == []
+    assert _plain_diagnostics(tmp_path, source) == []
 
 
 def test_ignores_a_count_expected_to_fail_with_a_specific_message(tmp_path: Path) -> None:
@@ -353,7 +353,7 @@ def test_ignores_a_count_expected_to_fail_with_a_specific_message(tmp_path: Path
         "        assert send.call_count == 1, 'expected one'\n"
     )
 
-    assert _count_diagnostics(tmp_path, source) == []
+    assert _plain_diagnostics(tmp_path, source) == []
 
 
 @pytest.mark.parametrize(
@@ -380,7 +380,7 @@ def test_skips_counts_with_indirect_argument_checks(tmp_path: Path, setup: str, 
         f"    {check}\n"
     )
 
-    assert _count_diagnostics(tmp_path, source) == []
+    assert _plain_diagnostics(tmp_path, source) == []
 
 
 @pytest.mark.parametrize(
@@ -410,7 +410,7 @@ def test_skips_argument_checks_through_helpers_and_callback_setup(tmp_path: Path
         "    assert send.call_count == 1\n"
     )
 
-    assert _count_diagnostics(tmp_path, source) == []
+    assert _plain_diagnostics(tmp_path, source) == []
 
 
 @pytest.mark.parametrize(
@@ -434,4 +434,208 @@ def test_skips_ambiguous_mock_constructor_bindings(tmp_path: Path, setup: str) -
         "    assert send.call_count == 1\n"
     )
 
-    assert _count_diagnostics(tmp_path, source) == []
+    assert _plain_diagnostics(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    ("imports", "manager", "action", "indent"),
+    [
+        ("from unittest import mock", "mock.patch.object(logger, 'warning')", "deliver(logger.warning)", ""),
+        ("from unittest import mock", "mock.patch('logging.warning')", "deliver()", ""),
+        ("from unittest.mock import patch as replace", "replace('logging.warning')", "deliver()", "    "),
+        ("import unittest.mock", "unittest.mock.patch.object(logger, 'warning')", "deliver()", "    "),
+    ],
+)
+def test_reports_only_the_fact_of_a_patched_call(
+    tmp_path: Path, imports: str, manager: str, action: str, indent: str
+) -> None:
+    [diagnostic] = _plain_diagnostics(
+        tmp_path,
+        f"{imports}\n"
+        "def test_delivery():\n"
+        f"    with {manager} as warn:\n"
+        f"        {action}\n"
+        f"    {indent}assert warn.called\n",
+    )
+
+    assert (diagnostic.line, diagnostic.col, diagnostic.code, diagnostic.severity, diagnostic.fixes) == (
+        5,
+        5 + len(indent),
+        "SARJ811",
+        Severity.ERROR,
+        (),
+    )
+    assert diagnostic.message == (
+        "`called` passes for any arguments of the call; assert them with "
+        "`assert_any_call(...)` or compare the recorded call in this test"
+    )
+
+
+@pytest.mark.parametrize(
+    "manager",
+    [
+        "other.patch('logging.warning')",
+        "mock.patch.multiple('logging', warning=DEFAULT)",
+        "mock.patch('logging.warning', recorder)",
+        "mock.patch('logging.warning', new_callable=Recorder)",
+        "mock.patch('logging.warning', side_effect=check)",
+        "mock.patch('logging.warning', wraps=logger.warning)",
+        "mock.patch('logging.warning', **options)",
+        "mock.patch(path)",
+        "mock.patch.object(logger, 'warning', recorder)",
+        "mock.patch.object(logger, 'warning', new=recorder)",
+        "mock.patch.object(logger, 'warning', **options)",
+        "mock.patch.object(logger, method)",
+    ],
+)
+def test_skips_unknown_or_configured_patch_managers(tmp_path: Path, manager: str) -> None:
+    source = (
+        "from unittest import mock\n"
+        "def test_delivery():\n"
+        f"    with {manager} as warn:\n"
+        "        deliver()\n"
+        "    assert warn.called\n"
+    )
+
+    assert _plain_diagnostics(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "warn.assert_any_call('receipt')",
+        "alias = warn",
+        "verify(warn)",
+        "warn = recorder",
+        "warn.side_effect = capture",
+        "warn.reset_mock()",
+        "assert logger.warning.call_args == call('receipt')",
+        "assert logger.warning.mock_calls == [call('receipt')]",
+        "assert logger.method_calls == [call.warning('receipt')]",
+        "assert getattr(logger.warning, 'call_args') == call('receipt')",
+        "assert attrgetter('warning.call_args')(logger) == call('receipt')",
+        "assert logger.warning._mock_call_args == call('receipt')",
+        "assert logger.warning._mock_await_args == call('receipt')",
+        "assert logger.warning._mock_await_args_list == [call('receipt')]",
+        "match logger.warning:\n            case mock.MagicMock(call_args=args): assert args == call('receipt')",
+        "logger.warning.assert_called_with('receipt')",
+        "logger.warning.side_effect = check",
+        "logger.warning.configure_mock(side_effect=check)",
+    ],
+)
+def test_skips_patch_handles_used_elsewhere_or_checked_through_the_target(tmp_path: Path, extra: str) -> None:
+    source = (
+        "from unittest import mock\n"
+        "def test_delivery():\n"
+        "    with mock.patch.object(logger, 'warning') as warn:\n"
+        f"        {extra}\n"
+        "        deliver()\n"
+        "    assert warn.called\n"
+    )
+
+    assert _plain_diagnostics(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        "mock = recorder",
+        "mock.patch = replacement",
+        "from other import mock",
+        "install(mock)",
+        "globals()['mock'] = recorder",
+    ],
+)
+def test_skips_ambiguous_patch_imports(tmp_path: Path, setup: str) -> None:
+    source = (
+        "from unittest import mock\n"
+        "def test_delivery():\n"
+        f"    {setup}\n"
+        "    with mock.patch('logging.warning') as warn:\n"
+        "        deliver()\n"
+        "    assert warn.called\n"
+    )
+
+    assert _plain_diagnostics(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    ("helper", "action"),
+    [
+        ("def verify():\n    logger.warning.assert_any_call('receipt')\ncheck = verify", "check()"),
+        ("def verify():\n    logger.warning.assert_any_call('receipt')", "run(verify)"),
+        ("def verify():\n    logger.warning.assert_any_call('receipt')\ndef check():\n    verify()", "check()"),
+        (
+            (
+                "class Check:\n    def __enter__(self): pass\n"
+                "    def __exit__(self, *exc): logger.warning.assert_any_call('receipt')"
+            ),
+            "with Check(): deliver()",
+        ),
+        ("def setup():\n    logger.warning.side_effect = capture\ninstall = setup", "install()"),
+        ("class Check:\n    def verify(self): logger.warning.assert_any_call('receipt')", "run(Check().verify)"),
+    ],
+)
+def test_skips_patch_checks_hidden_behind_callbacks(tmp_path: Path, helper: str, action: str) -> None:
+    source = (
+        "from unittest import mock\n"
+        f"{helper}\n"
+        "def test_delivery():\n"
+        "    with mock.patch.object(logger, 'warning') as warn:\n"
+        f"        {action}\n"
+        "        deliver()\n"
+        "    assert warn.called\n"
+    )
+
+    assert _plain_diagnostics(tmp_path, source) == []
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        "@mock.patch.object(mock.patch, 'object', new=replacement)",
+        "@mock.patch.object(provider, 'object', new=replacement)",
+        "provider.object = replacement",
+        "mock.patch.multiple(mock.patch, object=replacement).start()",
+        "setattr(provider, 'object', replacement)",
+        "monkeypatch.setattr('unittest.mock.patch', replacement)",
+        "@custom_provider",
+        "@custom_provider\nclass TestDelivery:",
+    ],
+)
+def test_skips_possible_replacements_of_the_patch_factory(tmp_path: Path, setup: str) -> None:
+    indent = "    " if setup.endswith(":") else ""
+    source = (
+        "from unittest import mock\n"
+        "from unittest.mock import patch as provider\n"
+        f"{setup}\n"
+        f"{indent}def test_delivery():\n"
+        f"{indent}    with mock.patch.object(logger, 'warning') as warn:\n"
+        f"{indent}        deliver()\n"
+        f"{indent}    assert warn.called\n"
+    )
+
+    assert _plain_diagnostics(tmp_path, source) == []
+
+
+def test_skips_patch_sharing_a_with_statement(tmp_path: Path) -> None:
+    source = (
+        "from unittest import mock\n"
+        "def test_delivery():\n"
+        "    with mock.patch('logging.warning') as warn, verify_delivery():\n"
+        "        deliver()\n"
+        "    assert warn.called\n"
+    )
+    assert _plain_diagnostics(tmp_path, source) == []
+
+
+def test_skips_replacement_of_the_mock_namespace(tmp_path: Path) -> None:
+    source = (
+        "import unittest.mock\n"
+        "def test_delivery(monkeypatch):\n"
+        "    monkeypatch.setattr('unittest.mock', replacement)\n"
+        "    with unittest.mock.patch('logging.warning') as warn:\n"
+        "        deliver()\n"
+        "    assert warn.called\n"
+    )
+    assert _plain_diagnostics(tmp_path, source) == []

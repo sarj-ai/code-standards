@@ -55,6 +55,15 @@ _ARGUMENT_READS: Final = frozenset(
     }
 )
 _PARENT_READS: Final = frozenset({"mock_calls", "method_calls"})
+_PATCH_CHECKS: Final = (
+    _ARGUMENT_READS
+    | _PARENT_READS
+    | {"side_effect", "configure_mock", "attach_mock", "wraps"}
+    | {"_mock_call_args", "_mock_call_args_list", "_mock_mock_calls", "_mock_side_effect", "_mock_wraps"}
+    | {"_mock_await_args", "_mock_await_args_list"}
+)
+_PATCH_FACTORIES: Final = frozenset({"patch", "object", "AsyncMock", "MagicMock"})
+_PATCH_NAMES: Final = _PATCH_CHECKS | _PATCH_FACTORIES
 _PATH: Final = "tests/test_mailer.py"
 _BARE: Final = """\
 from unittest.mock import Mock
@@ -92,7 +101,8 @@ class NoBareMockCallAssertion(Rule):
         ),
         remediation=(
             "Use `assert_called_once_with(...)` or `assert_awaited_once_with(...)` with the expected arguments "
-            "(empty parentheses for a call without arguments), or compare `call_args` / `await_args` in the same test."
+            "(empty parentheses for a call without arguments), or compare `call_args` / `await_args` in the same test. "
+            "For `assert mock.called`, use `assert_any_call(...)` to check an expected call anywhere in the history."
         ),
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.NONE,
@@ -122,6 +132,13 @@ class NoBareMockCallAssertion(Rule):
                 "another receiver, and in a directly named local helper. Skips direct aliases, attachments, "
                 "patches, side effects, wrappers and ambiguous configurations. Does not follow imported helpers, "
                 "further calls or dynamic replacements."
+            ),
+            (
+                "Also reports `assert handle.called` inside or after a single-manager `with unittest.mock.patch(...)` "
+                "or `patch.object(...)` directly in the function body. Requires a literal target name, no options "
+                "and no other uses of the handle. Skips decorated functions and classes, and conservatively skips "
+                "a module with any argument/history access, callback setup or apparent patch factory replacement, "
+                "even in an unrelated helper. Does not follow imported helpers or dynamic changes."
             ),
         ),
         examples={
@@ -186,14 +203,17 @@ class NoBareMockCallAssertion(Rule):
 def _may_hold_mock_assertions(context: PythonFileContext) -> bool:
     source = context.symbol_source
     return (
-        ("assert_called" in source or "assert_awaited" in source or _may_hold_counts(source))
+        ("assert_called" in source or "assert_awaited" in source or _may_hold_plain_assertions(source))
         and is_test_path(context.path)
         and not context.generated
     )
 
 
-def _may_hold_counts(source: str) -> bool:
-    return ("call_count" in source or "await_count" in source) and "unittest" in source and "Mock" in source
+def _may_hold_plain_assertions(source: str) -> bool:
+    return "unittest" in source and (
+        ("Mock" in source and ("call_count" in source or "await_count" in source))
+        or ("patch" in source and "called" in source)
+    )
 
 
 def _assertions(context: PythonFileContext) -> Iterator[_Assertion]:
@@ -205,10 +225,79 @@ def _assertions(context: PythonFileContext) -> Iterator[_Assertion]:
                 yield _Assertion(statement, receiver, f"{attr}()", _WITH_ARGUMENTS[attr])
             case _:
                 pass
-    if _may_hold_counts(context.symbol_source):
+    if _may_hold_plain_assertions(context.symbol_source):
         for assertion in context.nodes(ast.Assert):
-            if (count := _count_assertion(assertion, context)) is not None:
-                yield count
+            if (check := _plain_assertion(assertion, context)) is not None:
+                yield check
+
+
+def _plain_assertion(statement: ast.Assert, context: PythonFileContext) -> _Assertion | None:
+    match statement.test:
+        case ast.Attribute(value=ast.Name() as receiver, attr="called"):
+            if _plain_patch_handle(statement, receiver, context):
+                return _Assertion(statement, receiver, "called", "assert_any_call")
+            return None
+        case _:
+            return _count_assertion(statement, context)
+
+
+def _plain_patch_handle(statement: ast.Assert, receiver: ast.Name, context: PythonFileContext) -> bool:
+    if (function := _outermost_function(statement, context)) is None:
+        return False
+    owner = context.parents.get(function)
+    if function.decorator_list or (isinstance(owner, ast.ClassDef) and owner.decorator_list):
+        return False
+    for block in function.body:
+        if not isinstance(block, ast.With) or len(block.items) != 1 or block.lineno >= statement.lineno:
+            continue
+        [item] = block.items
+        if not isinstance(item.optional_vars, ast.Name) or item.optional_vars.id != receiver.id:
+            continue
+        return (
+            (statement in function.body or statement in block.body)
+            and _plain_patch(item.context_expr, context)
+            and _only_handle_read(function, receiver, item.optional_vars)
+            and not _ambiguous_patch_module(context)
+        )
+    return False
+
+
+def _plain_patch(expression: ast.expr, context: PythonFileContext) -> bool:
+    match expression:
+        case ast.Call(func=func, args=[ast.Constant(value=str() as path)], keywords=[]):
+            return "." in path and _factory_name(func, context) == "unittest.mock.patch"
+        case ast.Call(func=func, args=[ast.Name() | ast.Attribute(), ast.Constant(value=str())], keywords=[]):
+            return _factory_name(func, context) == "unittest.mock.patch.object"
+        case _:
+            return False
+
+
+def _only_handle_read(function: _Function, receiver: ast.Name, binding: ast.Name) -> bool:
+    return not any(
+        receiver.id in binding_names(node) or (isinstance(node, ast.Name) and node.id == receiver.id)
+        for node in walk_ast(function)
+        if node is not binding and node is not receiver
+    )
+
+
+def _ambiguous_patch_module(context: PythonFileContext) -> bool:
+    for node in context.nodes(ast.Attribute, ast.Constant, ast.keyword, ast.MatchClass):
+        match node:
+            case ast.Attribute(attr=name, ctx=ast.Store() | ast.Del()) if name in _PATCH_FACTORIES:
+                return True
+            case ast.Attribute(attr=name) if name in _PATCH_CHECKS:
+                return True
+            case ast.MatchClass(kwd_attrs=names) if not _PATCH_CHECKS.isdisjoint(names):
+                return True
+            case ast.keyword(arg=str() as name) if name in _PATCH_NAMES:
+                return True
+            case ast.Constant(value="unittest.mock"):
+                return True
+            case ast.Constant(value=str() as value) if not _PATCH_NAMES.isdisjoint(value.split(".")):
+                return True
+            case _:
+                pass
+    return False
 
 
 def _count_assertion(statement: ast.Assert, context: PythonFileContext) -> _Assertion | None:
