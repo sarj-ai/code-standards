@@ -128,6 +128,7 @@ class _RepeatedRead(NamedTuple):
     reads: tuple[ast.Subscript, ...]
     end_line: int
     list_guarded: bool = False
+    projected: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,10 +156,11 @@ class _RawRepeatedRead:
     frame: _ScopeFrame
 
 
-class _IndexedAssertions(NamedTuple):
+class _IndexedReads(NamedTuple):
     reads: tuple[ast.Subscript, ...]
     end_line: int
-    assertion_count: NonNegativeInt
+    statement_count: NonNegativeInt
+    projected: bool
 
 
 @dataclass(frozen=True, slots=True)
@@ -240,6 +242,14 @@ class NoLengthAssertBeforeUnpacking(Rule):
                 "as well as `assert len(obj.attr) == 1` on pure attribute-chain containers followed by two or more "
                 "consecutive `assert` statements reading `obj.attr[0]` when `obj.attr` is not mutated, rebound, "
                 "deleted, indexed by another key or slice, or a recognised mapping (reported without an autofix)."
+            ),
+            (
+                "One of the consecutive assertions may instead assign a field of `x[0]` to a name through attributes "
+                "or literal keys. This requires an immediately assigned list literal, list comprehension or call "
+                "to a name or dotted name, optionally awaited. Calls may return custom containers even when their "
+                "types are unknown. This warning offers no edit. Unpack only "
+                "if the sequence stays stable, indexing and iteration agree, and a wrong size may raise `ValueError` "
+                "instead of `AssertionError`. The restrictions below on local classes and calls apply here too."
             ),
             (
                 "A plain `assert isinstance(x, list)` between the assignment and length check is also recognised. "
@@ -350,7 +360,7 @@ class NoLengthAssertBeforeUnpacking(Rule):
             item.match
             for item in raw_repeated
             if not _is_mapping(item.counted, info, scope := _resolve_chain_scope((item.frame,), info, scope_cache))
-            and not (item.match.list_guarded and item.match.expr_text in scope.var_classes)
+            and not ((item.match.list_guarded or item.match.projected) and item.match.expr_text in scope.var_classes)
         ]
         if not found and not repeated:
             return []
@@ -474,6 +484,11 @@ def _repeated_diagnostic(
         message = (
             f"keep the list check and unpack `{match.expr_text}` only if the list stays stable, length, iteration "
             "and indexing behave normally, and a wrong size may raise ValueError instead of AssertionError"
+        )
+    elif match.projected:
+        message = (
+            f"unpack `{match.expr_text}` only if it is a stable sequence, length, iteration and indexing behave "
+            "normally, and a wrong size may raise ValueError instead of AssertionError"
         )
     return diagnostic(
         path=context.path,
@@ -934,11 +949,13 @@ def _match_repeated_read(
         if not following or not isinstance(following[0], ast.Assert):
             return None
         check, following = following[0], following[1:]
-    if (
-        (counted := _single_item_name(check, target.id)) is None
-        or (indexed := _indexed_assertions(following, target.id)) is None
-        or (guard is not None and _may_change_list(following[: indexed.assertion_count], indexed.reads))
-    ):
+    if (counted := _single_item_name(check, target.id)) is None:
+        return None
+    allow_projection = guard is None and _projection_source(assignment.value)
+    if (indexed := _indexed_reads(following, target.id, allow_projection=allow_projection)) is None:
+        return None
+    warning_only = guard is not None or indexed.projected
+    if warning_only and _may_change_list(following[: indexed.statement_count], indexed.reads):
         return None
     resolved_excluded = _excluded_names(function) if excluded is None else excluded
     if (
@@ -948,21 +965,29 @@ def _match_repeated_read(
     ):
         return None
     read = _RepeatedRead(
-        target if guard is None else None,
+        None if warning_only else target,
         target.id,
         check,
         indexed.reads,
         indexed.end_line,
         list_guarded=guard is not None,
+        projected=indexed.projected,
     )
     return _LocalMatchedRead(_MatchedRead(read, target), resolved_excluded)
+
+
+def _projection_source(value: ast.expr) -> bool:
+    if isinstance(value, ast.List | ast.ListComp):
+        return True
+    call = value.value if isinstance(value, ast.Await) else value
+    return isinstance(call, ast.Call) and dotted_name(call.func) is not None
 
 
 def _uses_only_indexed_reads(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     target: ast.Name,
     counted: ast.Name,
-    indexed: _IndexedAssertions,
+    indexed: _IndexedReads,
     guard: _ListGuard | None,
 ) -> bool:
     expected = {target, counted} | {read.value for read in indexed.reads}
@@ -1050,8 +1075,8 @@ def _match_repeated_attribute_read(
     if (
         (counted := _single_item_attribute(check)) is None
         or (chain := dotted_name(counted)) is None
-        or (indexed := _indexed_assertions(following, chain)) is None
-        or not _attribute_chain_is_safe(function, chain, check, following[: indexed.assertion_count])
+        or (indexed := _indexed_reads(following, chain)) is None
+        or not _attribute_chain_is_safe(function, chain, check, following[: indexed.statement_count])
     ):
         return None
     return _MatchedRead(_RepeatedRead(None, chain, check, indexed.reads, indexed.end_line), counted)
@@ -1092,25 +1117,44 @@ def _is_plain(expression: ast.expr) -> bool:
             return False
 
 
-def _indexed_assertions(body: Sequence[ast.stmt], target_chain: str) -> _IndexedAssertions | None:
+def _indexed_reads(
+    body: Sequence[ast.stmt], target_chain: str, *, allow_projection: bool = False
+) -> _IndexedReads | None:
     reads: list[ast.Subscript] = []
     count = 0
     end_line = 0
+    projected = False
     for statement in body:
-        if not isinstance(statement, ast.Assert):
+        if isinstance(statement, ast.Assert):
+            test_reads = _index_zero_reads(statement.test, target_chain)
+            if not test_reads:
+                break
+            reads.extend(test_reads)
+            if statement.msg is not None:
+                reads.extend(_index_zero_reads(statement.msg, target_chain))
+        elif allow_projection and not projected and (read := _projected_read(statement, target_chain)) is not None:
+            reads.append(read)
+            projected = True
+        else:
             break
-        test_reads = _index_zero_reads(statement.test, target_chain)
-        if not test_reads:
-            break
-        reads.extend(test_reads)
-        if statement.msg is not None:
-            reads.extend(_index_zero_reads(statement.msg, target_chain))
         count += 1
         end_line = statement.end_lineno or statement.lineno
     if count < _MINIMUM_READS:
         return None
     reads.sort(key=lambda node: (node.lineno, node.col_offset))
-    return _IndexedAssertions(tuple(reads), end_line, count)
+    return _IndexedReads(tuple(reads), end_line, count, projected)
+
+
+def _projected_read(statement: ast.stmt, target_chain: str) -> ast.Subscript | None:
+    match statement:
+        case ast.Assign(targets=[ast.Name()], value=value) if _is_plain(value):
+            while isinstance(value, ast.Attribute | ast.Subscript):
+                value = value.value
+                if isinstance(value, ast.Subscript) and _is_index_zero_read(value, target_chain):
+                    return value
+        case _:
+            pass
+    return None
 
 
 def _index_zero_reads(node: ast.AST, target_chain: str) -> list[ast.Subscript]:

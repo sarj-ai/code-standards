@@ -208,6 +208,134 @@ def test_words(store):
     assert words[0].startswith("e")
     assert words[0].endswith("t")
 """
+_PROJECTED: Final = """\
+def test_search(store):
+    rows = store.search()
+    assert len(rows) == 1
+    details = rows[0]["details"]
+    assert rows[0]["status"].name == "active"
+    assert details["score"] == 1
+"""
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_PROJECTED, id="literal-key-before-assertion"),
+        pytest.param(_PROJECTED.replace("store.search()", "[store.row]"), id="list-literal"),
+        pytest.param(_PROJECTED.replace("store.search()", "search(store)"), id="direct-function-call"),
+        pytest.param(
+            """\
+async def test_search(store):
+    rows = await store.search()
+    assert len(rows) == 1
+    assert rows[0].info.name == "tea"
+    title = rows[0].info.title
+    assert title == "Tea"
+""",
+            id="nested-attribute-after-assertion",
+        ),
+        pytest.param(
+            """\
+def test_search(store):
+    rows = [row for row in store if row.active]
+    assert len(rows) == 1
+    assert rows[0]["score"] == 1
+    details = rows[0].info["details"]
+    assert rows[0].region is None
+    assert details["title"] == "Tea"
+""",
+            id="mixed-field-between-assertions",
+        ),
+    ],
+)
+def test_warns_without_editing_a_field_assignment_and_an_indexed_assertion(tmp_path: Path, source: str) -> None:
+    [finding] = _analyze(tmp_path, source)
+    assert (finding.line, finding.severity, finding.fixes) == (3, Severity.WARNING, ())
+    assert finding.message == (
+        "unpack `rows` only if it is a stable sequence, length, iteration and indexing behave "
+        "normally, and a wrong size may raise ValueError instead of AssertionError"
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(_PROJECTED.replace("store.search()", "{0: store.row}"), id="mapping"),
+        pytest.param(_PROJECTED.replace("store.search()", "dict(store)"), id="mapping-constructor"),
+        pytest.param(_PROJECTED.replace("store.search()", "store.rows"), id="attribute-source"),
+        pytest.param(_PROJECTED.replace("store.search()", "store.client().search()"), id="computed-receiver"),
+        pytest.param(
+            _PROJECTED.replace("store.search()", "store.search() or {0: store.row}"),
+            id="mapping-fallback",
+        ),
+        pytest.param(
+            "class Results[T](list[T]): pass\n" + _PROJECTED.replace("store.search()", "Results[object](store)"),
+            id="generic-list-subclass",
+        ),
+        pytest.param(
+            "class Results(list): pass\n"
+            + _PROJECTED.replace("store.search()", "Results(store) if store.ready else [store.row]"),
+            id="conditional-list-subclass",
+        ),
+        pytest.param(
+            "async " + _PROJECTED.replace("store.search()", "await store.search[object]()"),
+            id="awaited-generic-call",
+        ),
+        pytest.param(
+            "async " + _PROJECTED.replace("store.search()", "await (store.search() or store.fallback())"),
+            id="awaited-fallback",
+        ),
+        pytest.param(
+            "async " + _PROJECTED.replace("store.search()", "await (store.get() if store.ready else store.other())"),
+            id="awaited-conditional",
+        ),
+        pytest.param(
+            "class Results(list): pass\n" + _PROJECTED.replace("store.search()", "Results(store)"),
+            id="local-list-subclass",
+        ),
+        pytest.param(
+            """\
+def test_search(store):
+    assert len(store.rows) == 1
+    details = store.rows[0]["details"]
+    assert store.rows[0].status == "ok"
+    assert details["score"] == 1
+""",
+            id="attribute-container",
+        ),
+        pytest.param(
+            """\
+def test_search(store):
+    rows = store.search()
+    assert len(rows) == 1
+    details = rows[0]["details"]
+    status = rows[0]["status"]
+    assert (details["score"], status) == (1, "ok")
+""",
+            id="two-assignments-without-indexed-assertion",
+        ),
+        pytest.param(
+            _PROJECTED.replace("assert len", "assert isinstance(rows, list)\n    assert len"),
+            id="intervening-list-guard",
+        ),
+        pytest.param(
+            _PROJECTED.replace("details =", "store.details =").replace("assert details", "assert store.details"),
+            id="attribute-target",
+        ),
+        pytest.param(_PROJECTED.replace("details =", "details = saved ="), id="multiple-targets"),
+        pytest.param(_PROJECTED.replace('rows[0]["details"]', "rows[0][key]"), id="dynamic-key"),
+        pytest.param(_PROJECTED.replace('rows[0]["details"]', "rows[0].details()"), id="method-call"),
+        pytest.param(_PROJECTED.replace('rows[0]["details"]', 'rows[False]["details"]'), id="boolean-index"),
+        pytest.param(_PROJECTED.replace('rows[0]["details"]', 'other[0]["details"]'), id="other-container"),
+        pytest.param(_PROJECTED.replace("assert rows", "refresh()\n    assert rows"), id="intervening-call"),
+        pytest.param(_PROJECTED.replace("assert rows", "assert refresh() and rows"), id="call-in-assertion"),
+        pytest.param(_PROJECTED.replace("assert rows", "assert store.rows"), id="unrelated-assertion"),
+        pytest.param(_PROJECTED + "    consume(rows)\n", id="later-use"),
+    ],
+)
+def test_requires_a_plain_field_and_an_assertion_on_the_same_local_sequence(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, source) == []
 
 
 @pytest.mark.parametrize(
