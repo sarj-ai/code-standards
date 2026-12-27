@@ -66,6 +66,191 @@ class Snapshot:
 
 
 @pytest.mark.parametrize(
+    ("annotation", "factory", "kind"),
+    [
+        ("Properties", "dict[str, int]", "dict"),
+        ("Mapping[str, int]", "dict", "dict"),
+        ("models.Items[str]", "list[str]", "list"),
+        ('"Names | None"', "set", "set"),
+        ("Properties", "bi.dict", "dict"),
+        ("aliases.Items", "list", "list"),
+        ("RelativeItems", "list", "list"),
+        ("GenericItems[str]", "list", "list"),
+    ],
+)
+def test_warns_without_suggesting_a_replacement_for_imported_types(annotation: str, factory: str, kind: str) -> None:
+    source = f"""\
+import builtins as bi
+import app.models as models
+from dataclasses import dataclass as record, field as entry
+from app.types import Mapping, Properties, Tags as Names
+from app import aliases
+from .types import RelativeItems
+
+type GenericItems[T] = models.Items[T]
+
+@record(frozen=True, slots=True)
+class Snapshot:
+    data: {annotation} = entry(default_factory={factory})
+"""
+    (finding,) = _check(source)
+    assert (finding.line, finding.code, finding.severity) == (12, "SARJ728", Severity.WARNING)
+    assert f"field `data` a mutable `{kind}` default" in finding.message
+    assert "Mapping" not in finding.message
+    assert finding.fixes == ()
+
+
+def test_skips_private_non_init_and_unproven_factories_for_imported_types() -> None:
+    source = """\
+from dataclasses import dataclass, field as entry
+from app.types import Items
+from app.factories import set
+from typing import Final
+
+INCLUDE: Final = False
+OPTIONS = {"init": False}
+
+@dataclass(frozen=True)
+class Snapshot:
+    _cache: Items = entry(default_factory=dict, init=False)
+    _hidden: Items = entry(default_factory=dict, init=INCLUDE)
+    _options: Items = entry(default_factory=dict, **OPTIONS)
+    frozen: Items = entry(default_factory=tuple)
+    custom: Items = entry(default_factory=set)
+    list = tuple
+    shadowed: Items = entry(default_factory=list)
+    ignored: Items = entry(default_factory=dict)  # sarj-noqa: SARJ728 -- fixture suppression
+"""
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    "rebind",
+    [
+        "from builtins import tuple as empty",
+        "from app.builders import field as entry",
+        "from app.builders import dataclass as record",
+    ],
+)
+def test_skips_factory_fallback_for_conditionally_rebound_imports(rebind: str) -> None:
+    source = f"""\
+from builtins import list as empty
+from dataclasses import dataclass as record, field as entry
+from app.types import Items
+import sys
+
+if sys.version_info >= (3, 12):
+    {rebind}
+
+@record(frozen=True)
+class Snapshot:
+    items: Items = entry(default_factory=empty[str])
+"""
+    assert _check(source) == []
+
+
+def test_skips_factory_fallback_when_the_class_rebinds_the_field() -> None:
+    source = """\
+from dataclasses import dataclass, field
+import sys
+from app.types import Items
+
+@dataclass(frozen=True)
+class Snapshot:
+    items: Items = field(default_factory=list[str])
+    if sys.version_info >= (3, 12):
+        items = field(default_factory=tuple[str, ...])
+"""
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("setup", "declaration", "override"),
+    [
+        ("", "items: Values[str] = field(default_factory=list)", "items.default_factory = tuple"),
+        (
+            "from builtins import list as __default\n_Snapshot__default = tuple",
+            "items: Values[str] = field(default_factory=__default)",
+            "",
+        ),
+        (
+            "from builtins import list as _Snapshot__default",
+            "__default = tuple",
+            "items: Values[str] = field(default_factory=_Snapshot__default)",
+        ),
+        ("", "__items: Values[str] = field(default_factory=list)", "_Snapshot__items = field(default_factory=tuple)"),
+        ("", "_Snapshot__items: Values[str] = field(default_factory=list)", "__items = field(default_factory=tuple)"),
+    ],
+)
+def test_skips_mutated_or_mangled_factory_bindings(setup: str, declaration: str, override: str) -> None:
+    source = f"""\
+from collections.abc import Reversible as Values
+from dataclasses import dataclass, field
+{setup}
+
+@dataclass(frozen=True)
+class Snapshot:
+    {declaration}
+    {override}
+"""
+    assert _check(source) == []
+
+
+def test_known_read_only_types_keep_their_warnings_and_suggestions_for_indirect_init() -> None:
+    source = """\
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Final
+
+INCLUDE: Final = True
+
+@dataclass(frozen=True)
+class Snapshot:
+    _names: Sequence[str] = field(default_factory=list[str], init=INCLUDE)
+    _tags: Sequence[str] = field(default_factory=list[str], **{"repr": False})
+"""
+    findings = _check(source)
+    assert len(findings) == 2
+    assert all(finding.severity is Severity.WARNING and finding.fixes for finding in findings)
+    assert all("Use an empty tuple default" in finding.message for finding in findings)
+
+
+def test_keeps_annotation_diagnostics_ahead_of_the_factory_fallback() -> None:
+    source = """\
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from app.types import Items
+
+@dataclass(frozen=True)
+class Snapshot:
+    public: Items = field(default_factory=dict, init=False)
+    _input: Items = field(default_factory=list, init=True)
+    mutable: list[str] = field(default_factory=list)
+    nested: Iterable[list[str]] = field(default_factory=dict)
+"""
+    public, private, mutable, nested = _check(source)
+    assert "field `public` a mutable `dict` default" in public.message
+    assert "field `_input` a mutable `list` default" in private.message
+    assert mutable.severity is Severity.ERROR
+    assert "nested mutable sequence" in nested.message
+
+
+def test_skips_imported_type_when_initializer_freezes_the_default() -> None:
+    source = """\
+from dataclasses import dataclass, field
+from app.types import Items
+
+@dataclass(frozen=True)
+class Snapshot:
+    items: Items = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        object.__setattr__(self, "items", tuple(self.items))
+"""
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
     "source",
     [
         """\
@@ -101,10 +286,11 @@ def build_type(dict):
         """\
 from dataclasses import dataclass, field
 from app.types import Mapping
+from types import MappingProxyType
 
 @dataclass(frozen=True)
 class Snapshot:
-    entries: Mapping[str, int] = field(default_factory=dict)
+    entries: Mapping[str, int] = field(default_factory=lambda: MappingProxyType({}))
 """,
         """\
 from collections.abc import Mapping

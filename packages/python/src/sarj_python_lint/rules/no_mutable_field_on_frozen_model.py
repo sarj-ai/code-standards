@@ -16,8 +16,9 @@ from sarj_python_lint.rule_base import (
 )
 from sarj_python_lint.rules._annotation_semantics import AnnotationSemantics, module_rebindings
 from sarj_python_lint.rules._ast_index import walk as walk_ast
-from sarj_python_lint.rules._ast_names import root_name, terminal_name
+from sarj_python_lint.rules._ast_names import expression_root, root_name, terminal_name
 from sarj_python_lint.rules._immutable_default_fix import immutable_default_fixes
+from sarj_python_lint.rules._imports import ambiguous_import_names
 from sarj_python_lint.rules._model_scope import (
     field_call,
     field_statements,
@@ -246,7 +247,7 @@ class NoMutableFieldOnFrozenModel(Rule):
             "`tuple[T, ...]`, `frozenset[T]`, `bytes`, and `Mapping[K, V]` validate and serialize cleanly. "
             "Strict Pydantic models validated from Python lists (request bodies, database rows) reject a list for "
             "`tuple[T, ...]` but accept it for `Sequence[T]`, so use `Sequence[T]` there. Read-only annotations "
-            "(`Sequence`, `Collection`, `AbstractSet`, `Mapping`) are not reported. Pass `list(value)` where the field "
+            "(`Sequence`, `Collection`, `AbstractSet`, `Mapping`) alone are allowed. Pass `list(value)` where the field "
             "becomes a SQL array parameter, because database drivers such as psycopg adapt a tuple as a record."
         ),
         category=RuleCategory.CORRECTNESS,
@@ -272,6 +273,11 @@ class NoMutableFieldOnFrozenModel(Rule):
                 "`Annotated[T, ...]`, and same-file non-generic or generic PEP 695 `type` aliases "
                 "(`type Alias[T] = ...`). Nested mutable containers inside immutable or read-only outer containers "
                 "(for example `tuple[dict[str, str], ...]` or `Mapping[str, list[str]]`) are reported at warning."
+            ),
+            (
+                "For a standalone frozen standard-library dataclass with a generated initializer and no "
+                "`__post_init__`, a `dict`, `list` or `set` default factory triggers a warning even if the "
+                "annotation cannot be resolved. Only recognized read-only types qualify for an edit."
             ),
             (
                 "Excludes `ClassVar`, `InitVar`, `KW_ONLY`, Pydantic private attributes, private non-init "
@@ -755,7 +761,8 @@ def _field_diagnostic(
     generic_aliases: Mapping[str, ast.expr],
     code: str,
 ) -> Diagnostic | None:
-    fixes: tuple[Fix, ...] = ()
+    factory_qname: str | None = None
+    fix_source: ast.expr | None = None
     if (mutable_kind := _mutable_container_kind(statement.annotation, context, generic_aliases)) is not None:
         severity = Severity.ERROR
         message = _message(
@@ -769,10 +776,15 @@ def _field_diagnostic(
         not is_pydantic_frozen
         and not is_named_tuple
         and _has_generated_frozen_dataclass_init(cls, context)
-        and (dataclass_msg := _mutable_dataclass_default_message(cls.name, field_name, statement, context)) is not None
+        and (factory_qname := _mutable_dataclass_factory(statement.value, context)) is not None
+        and (
+            dataclass_msg := _mutable_dataclass_default_message(cls.name, field_name, statement, context, factory_qname)
+        )
+        is not None
     ):
         severity = Severity.WARNING
         message = dataclass_msg
+        fix_source = statement.value
     elif (
         is_pydantic_frozen
         and _has_untransformed_pydantic_defaults(cls, context)
@@ -780,6 +792,7 @@ def _field_diagnostic(
     ):
         severity = Severity.WARNING
         message = pydantic_msg
+        fix_source = statement.value
     elif (nested_kind := _nested_mutable_container_kind(statement.annotation, context, generic_aliases)) is not None:
         severity = Severity.WARNING
         message = _nested_message(
@@ -789,14 +802,21 @@ def _field_diagnostic(
             is_pydantic=is_pydantic_frozen,
             is_named_tuple=is_named_tuple,
         )
+    elif factory_qname is not None and _can_report_factory_alone(cls, field_name, statement.value, context):
+        severity = Severity.WARNING
+        factory_name = factory_qname.removeprefix("builtins.")
+        message = (
+            f"Frozen dataclass `{cls.name}` gives field `{field_name}` a mutable `{factory_name}` default. "
+            "Choose an immutable default compatible with the field type, or revise the type too."
+        )
     else:
         return None
+    fixes: tuple[Fix, ...] = ()
     if (
-        mutable_kind is None
-        and statement.value is not None
+        fix_source is not None
         and _nested_mutable_container_kind(statement.annotation, context, generic_aliases) is None
     ):
-        fixes = immutable_default_fixes(statement.value, context)
+        fixes = immutable_default_fixes(fix_source, context)
     return Diagnostic(
         path=context.path,
         line=statement.lineno,
@@ -808,18 +828,47 @@ def _field_diagnostic(
     )
 
 
+def _can_report_factory_alone(
+    cls: ast.ClassDef, field_name: str, value: ast.expr | None, context: PythonFileContext
+) -> bool:
+    decorator = cls.decorator_list[0]
+    if (
+        not isinstance(decorator, ast.Call)
+        or not isinstance(value, ast.Call)
+        or (field_name.startswith("_") and not _uses_init(value))
+    ):
+        return False
+    inventory = context.binding_inventory
+    if (
+        field_name in inventory.mutated
+        or len(inventory.bindings.get(cls, {}).get(field_name, ())) != 1
+        or (factory := _keyword_value(value, "default_factory")) is None
+    ):
+        return False
+    roots = (expression_root(decorator.func), expression_root(value.func), expression_root(factory))
+    private_prefixes = ("__", f"_{cls.name.lstrip('_')}__")
+    if any(name is None or name.startswith(private_prefixes) for name in (field_name, *roots)):
+        return False
+    return ambiguous_import_names(context).isdisjoint(roots)
+
+
+def _mutable_dataclass_factory(value: ast.expr | None, context: PythonFileContext) -> str | None:
+    if not isinstance(value, ast.Call):
+        return None
+    factory = _keyword_value(value, "default_factory")
+    if (
+        factory is None
+        or _dataclass_qualified_name(value.func, context) != "dataclasses.field"
+        or (qualified := _dataclass_qualified_name(factory, context)) is None
+    ):
+        return None
+    return qualified if qualified.removeprefix("builtins.") in _MUTABLE_DEFAULT_BUILTINS else None
+
+
 def _mutable_dataclass_default_message(
-    class_name: str, field_name: str, statement: ast.AnnAssign, context: PythonFileContext
+    class_name: str, field_name: str, statement: ast.AnnAssign, context: PythonFileContext, factory_qname: str
 ) -> str | None:
-    if not isinstance(statement.value, ast.Call):
-        return None
-    call = statement.value
-    factory = next((keyword.value for keyword in call.keywords if keyword.arg == "default_factory"), None)
-    if factory is None or _dataclass_qualified_name(call.func, context) != "dataclasses.field":
-        return None
-    annotation_qname = _read_only_annotation_qname(statement.annotation, context)
-    factory_qname = _dataclass_qualified_name(factory, context)
-    if annotation_qname is None or factory_qname is None:
+    if (annotation_qname := _read_only_annotation_qname(statement.annotation, context)) is None:
         return None
     ann_short = annotation_qname.rsplit(".", 1)[-1]
     if annotation_qname in _READ_ONLY_MAPPINGS and factory_qname == "builtins.dict":
@@ -930,6 +979,13 @@ def _read_only_annotation_qname(annotation: ast.expr, context: PythonFileContext
     return _dataclass_qualified_name(members[0], context, annotation_source=annotation)
 
 
+def _uses_init(call: ast.Call) -> bool:
+    return not any(
+        keyword.arg is None or (keyword.arg == "init" and _bool_literal(keyword.value) is not True)
+        for keyword in call.keywords
+    )
+
+
 def _has_generated_frozen_dataclass_init(cls: ast.ClassDef, context: PythonFileContext) -> bool:
     if cls.bases or cls.keywords or len(cls.decorator_list) != 1:
         return False
@@ -937,10 +993,7 @@ def _has_generated_frozen_dataclass_init(cls: ast.ClassDef, context: PythonFileC
     if (
         not isinstance(decorator, ast.Call)
         or _dataclass_qualified_name(decorator.func, context) != "dataclasses.dataclass"
-        or any(
-            keyword.arg is None or (keyword.arg == "init" and _bool_literal(keyword.value) is not True)
-            for keyword in decorator.keywords
-        )
+        or not _uses_init(decorator)
     ):
         return False
     bindings = context.binding_inventory.bindings.get(cls, {})
@@ -983,15 +1036,16 @@ def _root_model_finding(
     generic_aliases: Mapping[str, ast.expr],
     code: str,
 ) -> Diagnostic | None:
+    if any(isinstance(stmt.target, ast.Name) and stmt.target.id == "root" for stmt in fields):
+        return None
+    root_arg = _root_model_arg(cls, context)
     if (
-        any(isinstance(stmt.target, ast.Name) and stmt.target.id == "root" for stmt in fields)
-        or (root_arg := _root_model_arg(cls, context)) is None
+        root_arg is None
         or (mutable_kind := _mutable_container_kind(root_arg, context, generic_aliases)) is None
         or context.suppressions.is_suppressed(cls.lineno, code)
         or context.suppressions.is_suppressed(root_arg.lineno, code)
+        or open_root_model(cls, context)
     ):
-        return None
-    if open_root_model(cls, context):
         return None
     return Diagnostic(
         path=context.path,
