@@ -892,6 +892,256 @@ def fill(bundle: Bundle) -> None:
     assert [f.line for f in _check(source)] == [8]
 
 
+def test_warns_when_only_an_unrelated_instance_mutates_the_same_field_name() -> None:
+    source = """\
+from dataclasses import dataclass, field
+from typing import NamedTuple, final
+
+
+class Snapshot(NamedTuple):
+    messages: list[str]
+    counts: dict[str, int]
+    tags: set[str]
+    names: tuple[str, ...]
+    pending: list[str]
+    ignored: list[str]  # sarj-noqa: SARJ728 -- external contract
+"""
+    findings = _check(
+        source
+        + """
+
+@final
+@dataclass(slots=True)
+class Builder:
+    key: int
+    messages: list[str] = field(default_factory=list[str])
+    counts: dict[str, int] = field(default_factory=dict)
+    tags: set[str] = field(default_factory=set)
+    names: list[str] = field(default_factory=list)
+    ignored: list[str] = field(default_factory=list)
+
+    async def record(self, /, value: str) -> None:
+        self.key = 2
+        self.messages = [old for old in self.messages if old != value]
+        self.messages.append(value)
+        self.messages.clear()
+        self.counts[value] = 1
+        self.tags |= {value}
+        self.names.append(value)
+        self.ignored.append(value)
+
+
+builder = Builder(1)
+"""
+    )
+    assert [(f.line, f.severity) for f in findings] == [
+        (6, Severity.WARNING),
+        (7, Severity.WARNING),
+        (8, Severity.WARNING),
+        (10, Severity.ERROR),
+    ]
+    assert [f.message for f in findings] == [f.message for f in _check(source)]
+    assert all(not f.fixes for f in findings)
+
+
+def test_warns_on_directly_returned_snapshots_with_read_only_uses() -> None:
+    source = """\
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import NamedTuple
+
+
+class Snapshot(NamedTuple):
+    items: list[int]
+    counts: dict[int, int]
+
+
+@dataclass
+class Builder:
+    items: list[int] = field(default_factory=list)
+    counts: dict[int, int] = field(default_factory=dict)
+
+    def record(self, batch):
+        self.items.extend(batch.items)
+        self.counts.setdefault(1, 0)
+
+    def build(self) -> Snapshot:
+        return Snapshot(self.items, dict(self.counts.items()))
+
+
+def total(items: Sequence[int]) -> int:
+    return sum(items)
+
+
+def render(row: Snapshot):
+    if row.items:
+        return total(row.items), len(row.items)
+    return None
+"""
+    assert [f.severity for f in _check(source)] == [Severity.WARNING, Severity.WARNING]
+
+
+def test_preserves_possible_accumulators_alongside_unrelated_mutations(subtests: pytest.Subtests) -> None:
+    for other_use in [
+        "row = Snapshot([])",
+        "alias = Snapshot",
+        "def record(row: Snapshot): return len(row.items)",
+        "def record(self): self.items.clear()",
+        "def record(row): row.items.clear()",
+        "def record(row): row.items[0] = 1",
+        "def record(row): row.items += [1]",
+        "def record(row): alias = row.items; alias.clear()",
+        "def record(row): alias: list[int] = row.items; alias.clear()",
+        "def record(row): (alias := row.items).clear()",
+        "def clear(values): values.clear()\ndef record(row): clear(row.items)",
+        "class Child(Snapshot):\n    def record(self): self.items.clear()",
+        "class Child(Builder, Snapshot): pass",
+        "Builder.record(Snapshot([]))",
+        "register(Builder)",
+        "Builder('key', snapshot.items)",
+        "Builder('key', items=snapshot.items)",
+        "Builder(key='key')",
+        "Builder(*args)",
+        "Builder(**options)",
+        "replace(Builder('key'), items=snapshot.items)",
+        "replace(Builder('key'), **snapshot._asdict())",
+        "setattr(builder, 'items', snapshot.items)",
+        "object.__setattr__(builder, 'items', snapshot.items)",
+        "builder.items = snapshot[0]",
+        "builder.items = shared = []",
+        "builder.items, = snapshot",
+        "del builder.items",
+    ]:
+        with subtests.test(other_use=other_use):
+            source = f"""\
+from dataclasses import dataclass, field
+from typing import NamedTuple
+
+
+class Snapshot(NamedTuple):
+    items: list[int]
+
+
+@dataclass
+class Builder:
+    key: str
+    items: list[int] = field(default_factory=list)
+
+    def record(self):
+        self.items.append(1)
+
+
+{other_use}
+"""
+            assert _check(source) == []
+
+
+def test_preserves_possible_mutations_of_directly_returned_records(subtests: pytest.Subtests) -> None:
+    for use in [
+        "items, = row; items.clear()",
+        "row[0].clear()",
+        "write = row.items.add; write(1)",
+        "row.items.difference_update({1})",
+        "set.add(row.items, 1)",
+        "store(row.items)",
+        "writer.store(row.items)",
+        "Writer(row.items).record(1)",
+        "Writer(shared).record(1)",
+        "row = Snapshot(set())",
+    ]:
+        with subtests.test(use=use):
+            source = f"""\
+from dataclasses import dataclass, field
+from typing import ClassVar as Shared, NamedTuple
+
+
+class Snapshot(NamedTuple):
+    items: set[int]
+
+
+@dataclass
+class Writer:
+    label: Shared[str]
+    items: set[int] = field(default_factory=set)
+
+    def record(self, value):
+        self.items.add(value)
+
+    def build(self) -> Snapshot:
+        return Snapshot(self.items)
+
+
+def store(items: set[int]) -> None:
+    items |= {{1}}
+
+
+def update(row: Snapshot):
+    {use}
+"""
+            assert _check(source) == []
+
+
+def test_preserves_ambiguous_self_mutations(subtests: pytest.Subtests) -> None:
+    for member in [
+        "@staticmethod\n    def record(self): self.items.clear()",
+        "def record(self: Snapshot): self.items.clear()",
+        "def record(obj, self): self.items.clear()",
+        "def record(self, row): self = row; self.items.clear()",
+        "def record(self): self.child.items.clear()",
+        "def record(*, self): self.items.clear()",
+        "def record(self):\n        def reset(row):\n            nonlocal self\n            self = row\n        reset(Snapshot([]))\n        self.items.clear()",
+        "def __post_init__(self): self.items.clear()",
+        "items = property(lambda self: row.items)\n    def record(self): self.items.clear()",
+        "@dataclass\n    class Inner:\n        items: list[int] = field(default_factory=list)\n        def fill(self): self.items.append(1)",
+    ]:
+        with subtests.test(member=member):
+            source = f"""\
+from dataclasses import dataclass, field
+from typing import NamedTuple
+
+
+class Snapshot(NamedTuple):
+    items: list[int]
+
+
+@dataclass
+class Builder:
+    items: list[int] = field(default_factory=list)
+    {member}
+"""
+            assert _check(source) == []
+
+
+def test_requires_an_independent_dataclass_factory(subtests: pytest.Subtests) -> None:
+    for owner in [
+        "@dataclass\nclass Builder:\n    items: list[int]",
+        "@dataclass\nclass Builder:\n    @property\n    def items(self): return row.items",
+        "class Builder:\n    def __init__(self, row): self.items, = row",
+        "class Builder:\n    items: list[int] = field(default_factory=list)",
+        "@wrap\n@dataclass\nclass Builder:\n    items: list[int] = field(default_factory=list)",
+        "@dataclass\nclass Builder(Base):\n    items: list[int] = field(default_factory=list)",
+        "@dataclass\nclass Builder(metaclass=Meta):\n    items: list[int] = field(default_factory=list)",
+        "@dataclass(kw_only=True)\nclass Builder:\n    key: str\n    items: list[int] = field(default_factory=list, kw_only=False)",
+        "@dataclass\nclass Builder:\n    _: KW_ONLY\n    key: str\n    items: list[int] = field(default_factory=list, kw_only=False)",
+    ]:
+        with subtests.test(owner=owner):
+            source = f"""\
+from dataclasses import KW_ONLY, dataclass, field
+from typing import NamedTuple
+
+
+class Snapshot(NamedTuple):
+    items: list[int]
+
+
+{owner}
+
+    def record(self):
+        self.items.append(1)
+"""
+            assert _check(source) == []
+
+
 def test_accumulator_skip_does_not_change_frozen_dataclasses() -> None:
     source = """\
 from dataclasses import dataclass
