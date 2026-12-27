@@ -32,6 +32,8 @@ if TYPE_CHECKING:
 
 
 _PYDANTIC = frozenset({"pydantic", "pydantic.root_model", "pydantic.type_adapter", "pydantic.types"})
+_TYPE_ADAPTERS = frozenset({"pydantic.TypeAdapter", "pydantic.type_adapter.TypeAdapter"})
+_DUMP_METHODS = frozenset({"dump_json", "dump_python"})
 _TYPING = frozenset({"typing", "typing_extensions"})
 _DECODERS = frozenset({"json.load", "json.loads", "tomllib.load", "tomllib.loads"})
 _CALLABLES = frozenset({"collections.abc.Callable", "typing.Callable", "typing_extensions.Callable"})
@@ -67,6 +69,7 @@ class NoGenericJsonParser(Rule):
         autofix=AutofixPolicy.NONE,
         limitations=(
             "Reports import-proven TypeAdapter construction and RootModel bases containing JsonValue, Json, Any or object, including module-local explicit type aliases. Inline RootModel validation is checked only for the optional open record described below; ordinary inline JSON plumbing remains unchanged. Tests remain in scope; generated files are excluded.",
+            "Skips a TypeAdapter used directly for dump_json or dump_python, including a private module-level assignment when every visible use directly calls one of those methods. Possible indirect references and ambiguous bindings keep the warning. Any explicit assignment to or deletion of a TypeAdapter, dump_json or dump_python attribute in the file also keeps the warning, even on unrelated objects. This file-local check cannot infer dynamic modification or use, or imports of private names in other files.",
             "A private module-level InstanceOf guard for Mapping[object, object], MutableMapping[object, object] or list[object] can check an existing Python container. Every visible use must read model_validate(value).root from a required, unreassigned parameter or a literal-key member narrowed by an explicit mapping check. For the latter, the function must have no recognized decoder calls. This file-local check does not trace arguments through callers.",
             "A direct stable total=False TypedDict whose nonempty field set is entirely JsonValue, Any or object also leaves every value open. Required, mixed/domain-valued, inherited, decorated and configured records remain allowed, as do ordinary annotations and arbitrary-JSON model fields.",
             "Also reports stable module-local recursive unions used in an import-resolved JSON or TOML decoder's return contract. Direct calls, callable bindings, functools.partial and local loader wrappers with a proven decoder default are recognized. The alias must recurse through a string-keyed mapping. The rule follows explicit local result aliases through string-keyed mapping values and the return slot of an imported Callable. For an indirect function result, it recognizes a returned decoder call, a single local assignment or a module helper declaring the same recursive input and result alias. Imported aliases and unresolved decoder configurations abstain.",
@@ -455,7 +458,11 @@ def _open_parser_nodes(
     records = _optional_records(tree, imports)
     for call in context.nodes(ast.Call):
         schema = _parser_schema(call, context, imports, records)
-        if schema is not None and _open_schema(schema, imports, aliases, context=context, records=records):
+        if (
+            schema is not None
+            and _open_schema(schema, imports, aliases, context=context, records=records)
+            and not _serialization_only(call, context)
+        ):
             candidates.append(call)
     for owner in context.nodes(ast.ClassDef):
         bases = _open_root_bases(owner, imports, aliases, context=context, records=records)
@@ -493,9 +500,7 @@ def _instance_guard_origins(
     if (
         _stable_guard(owner, facts)
         and _instance_container(schema.slice, facts)
-        and not has_member_import(context.tree, owner.name, node_index=context.node_index)
-        and not any(node.attr == owner.name for node in context.nodes(ast.Attribute))
-        and not any(_possible_guard_reference(node, owner.name, context) for node in context.nodes(ast.Constant))
+        and _direct_references_only(owner.name, context)
     ):
         return facts
     return None
@@ -512,7 +517,15 @@ def _stable_guard(owner: ast.ClassDef, facts: AnnotationOrigins) -> bool:
     )
 
 
-def _possible_guard_reference(node: ast.Constant, name: str, context: PythonFileContext) -> bool:
+def _direct_references_only(name: str, context: PythonFileContext) -> bool:
+    return (
+        not has_member_import(context.tree, name, node_index=context.node_index)
+        and not any(node.attr == name for node in context.nodes(ast.Attribute))
+        and not any(_possible_reference(node, name, context) for node in context.nodes(ast.Constant))
+    )
+
+
+def _possible_reference(node: ast.Constant, name: str, context: PythonFileContext) -> bool:
     if not isinstance(node.value, str) or id(node) in context.docstring_node_ids:
         return False
     parent = context.parents.get(node)
@@ -699,6 +712,48 @@ def _parser_schema(
     if call.args:
         return call.args[0]
     return next((keyword.value for keyword in call.keywords if keyword.arg == "type"), None)
+
+
+def _serialization_only(call: ast.Call, context: PythonFileContext) -> bool:
+    facts = AnnotationOrigins(context)
+    provenance = facts.provenance
+    if (
+        provenance.wildcard
+        or provenance.dynamic_namespace
+        or facts.qualified(call.func, call) not in _TYPE_ADAPTERS
+        or any(
+            (node.attr == "TypeAdapter" or node.attr in _DUMP_METHODS) and isinstance(node.ctx, ast.Store | ast.Del)
+            for node in context.nodes(ast.Attribute)
+        )
+    ):
+        return False
+    if _direct_dump(call, context):
+        return True
+    assignment = context.parents.get(call)
+    match assignment:
+        case (
+            ast.Assign(targets=[ast.Name() as target], value=value)
+            | ast.AnnAssign(target=ast.Name() as target, value=value)
+        ) if value is call and context.parents.get(assignment) is context.tree:
+            name = target.id
+        case _:
+            return False
+    if not name.startswith("_") or "__" in name or name in provenance.external_bindings:
+        return False
+    reads = provenance.reads.get(name, ())
+    return (
+        bool(reads)
+        and all(facts.binding(name, read) is target and _direct_dump(read, context) for read in reads)
+        and _direct_references_only(name, context)
+    )
+
+
+def _direct_dump(receiver: ast.expr, context: PythonFileContext) -> bool:
+    method = context.parents.get(receiver)
+    if not isinstance(method, ast.Attribute) or method.attr not in _DUMP_METHODS:
+        return False
+    call = context.parents.get(method)
+    return isinstance(call, ast.Call) and call.func is method
 
 
 def _open_root_bases(
