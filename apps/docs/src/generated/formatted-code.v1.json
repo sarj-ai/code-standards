@@ -48237,7 +48237,7 @@
       "optionsSchemaSource": null
     },
     "text:build-image-digest": {
-      "sourceSha256": "66c9045afb6b53490e752ab8666f858b99411a92a0598a08590de2c3989a1af3",
+      "sourceSha256": "341acded559454ab9900a3b2af02bfb34181caf20b51b436795b9da5101ebb45",
       "examples": [
         {
           "expectedCount": 0,
@@ -48253,6 +48253,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Digests, build stages and unresolved arguments pass"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "Dockerfile",
+              "source": "FROM scratch\nCOPY --from=example.org/tools:1@sha256:0000000000000000000000000000000000000000000000000000000000000000 /bin/tool /bin/\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "Dockerfile",
+          "id": "pinned-copy",
+          "outcome": "accept",
+          "scenarioId": "copy",
+          "title": "Copy binaries from a digest-pinned image"
         },
         {
           "expectedCount": 0,
@@ -48283,6 +48298,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A Dockerfile base image by tag can change between builds"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "Dockerfile",
+              "source": "FROM scratch\nCOPY --from=example.org/tools:1 /bin/tool /bin/\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "Dockerfile",
+          "id": "tagged-copy",
+          "outcome": "reject",
+          "scenarioId": "copy",
+          "title": "An external COPY can fetch a different binary when its tag moves"
         },
         {
           "expectedCount": 1,

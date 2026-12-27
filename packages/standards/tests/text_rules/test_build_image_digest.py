@@ -51,6 +51,33 @@ def test_joins_continued_from_lines(lines: Callable[[str, str], list[int]]) -> N
     assert lines("app.Dockerfile", "FROM \\\n  python:3.14-slim\n") == [1]
 
 
+def test_reports_external_copy_sources_on_the_instruction_line(lines: Callable[[str, str], list[int]]) -> None:
+    source = (
+        "FROM scratch\n"
+        "COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /bin/\n"
+        "copy --link \\\n"
+        '  --from="nginx:alpine" --chown=1000 /etc/nginx /etc/nginx\n'
+    )
+
+    assert lines("Dockerfile", source) == [2, 3]
+
+
+def test_copy_skips_stages_and_non_image_sources(lines: Callable[[str, str], list[int]]) -> None:
+    source = (
+        "FROM scratch AS Python\n"
+        "FROM scratch\n"
+        "COPY --from=python /bin/tool /bin/\n"
+        "COPY --from=0 /bin/tool /bin/\n"
+        "COPY --from=assets /static /static\n"
+        "COPY --from=$REGISTRY/tool:1 /bin/tool /bin/\n"
+        f"COPY --from=ghcr.io/astral-sh/uv:0.13.13{_DIGEST} /uv /bin/\n"
+        "COPY file --from=example.com/tool:1 /data/\n"
+        "RUN echo COPY --from=nginx:alpine /etc/nginx /etc/nginx\n"
+    )
+
+    assert lines("Dockerfile", source) == []
+
+
 @pytest.mark.parametrize(
     "image",
     [

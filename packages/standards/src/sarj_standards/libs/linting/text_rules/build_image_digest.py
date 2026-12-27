@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 _CODE = "SARJ331"
 _DIGEST = "@sha256:"
 _FROM = re.compile(r"^\s*FROM\s+(?:--\S+\s+)*(?P<image>\S+)(?:\s+AS\s+(?P<stage>\S+))?", re.IGNORECASE)
+_COPY = re.compile(r"^\s*COPY\s+(?:--\S+\s+)*?--from=(?P<image>\S+)", re.IGNORECASE)
 _ARG = re.compile(r"^\s*ARG\s+(?P<name>\w+)=(?P<value>\S+)", re.IGNORECASE)
 _VARIABLE = re.compile(r"^\$\{?(?P<name>\w+)\}?$")
 _OFFICIAL = frozenset(
@@ -35,14 +36,32 @@ class BuildImageDigest(Rule):
     documentation = RuleMeta(
         code=_CODE,
         default_level=DefaultLevel.WARNING,
-        summary="Pin Cloud Build step images and Dockerfile base images by digest.",
+        summary="Pin Cloud Build steps, Dockerfile bases and external COPY images by digest.",
         rationale="A tag can be moved or rebuilt upstream, so the same source builds a different image: a cloud-sdk:slim release that dropped python3 broke every deploy build that used the tag.",
-        remediation="Reference the image as name@sha256:<digest>, keeping the tag before the digest for readers, and let the dependency updater move the digest.",
+        remediation="Append @sha256:<digest> to the image name. Keep the tag for readers and refresh the digest when upgrading.",
         category=RuleCategory.CORRECTNESS,
         languages=frozenset({Language.CONFIG}),
         file_patterns=("**/Dockerfile*", "**/*.Dockerfile", "**/cloudbuild*.yaml", "**/cloudbuild*.yml"),
-        references=("https://docs.docker.com/reference/dockerfile/#from",),
+        references=("https://docs.docker.com/reference/dockerfile/#from", "https://docs.docker.com/reference/dockerfile/#copy---from"),
         examples={
+            "tagged-copy": RuleExample(
+                title="An external COPY can fetch a different binary when its tag moves",
+                outcome=ExpectedOutcome.MATCH,
+                files={"Dockerfile": "FROM scratch\nCOPY --from=example.org/tools:1 /bin/tool /bin/\n"},
+                focus_path="Dockerfile",
+                expected_count=1,
+                public=True,
+                scenario="copy",
+            ),
+            "pinned-copy": RuleExample(
+                title="Copy binaries from a digest-pinned image",
+                outcome=ExpectedOutcome.NO_MATCH,
+                files={"Dockerfile": f"FROM scratch\nCOPY --from=example.org/tools:1@sha256:{'0' * 64} /bin/tool /bin/\n"},
+                focus_path="Dockerfile",
+                expected_count=0,
+                public=True,
+                scenario="copy",
+            ),
             "tagged-base": RuleExample(
                 title="A Dockerfile base image by tag can change between builds",
                 outcome=ExpectedOutcome.MATCH,
@@ -89,7 +108,7 @@ class BuildImageDigest(Rule):
         },
         limitations=(
             "Checks Cloud Build files named or placed under cloudbuild and Dockerfiles. A FROM argument resolves through a global ARG default; an argument without a default, or a substituted step image, is left to the build that supplies it.",
-            "A FROM without a registry or namespace is checked only for common Docker Hub official images, so a locally built tag such as app-runtime:test passes.",
+            "FROM and COPY --from check unqualified names only for common Docker Hub official images. COPY skips prior stages, numeric indexes and variables. Named build contexts that resemble images cannot be distinguished from them.",
         ),
     )
 
@@ -138,15 +157,18 @@ def _dockerfile_images(source: str) -> Iterator[_Located]:
         if (argument := _ARG.match(reference.text)) is not None and global_scope:
             arguments[argument["name"]] = argument["value"].strip("\"'")
             continue
-        if (match := _FROM.match(reference.text)) is None:
+        if (match := _FROM.match(reference.text)) is not None:
+            global_scope = False
+            image = match["image"]
+            if (variable := _VARIABLE.match(image)) is not None:
+                image = arguments.get(variable["name"], "$")
+        elif not global_scope and (copy := _COPY.match(reference.text)) is not None:
+            image = copy["image"].strip("\"'")
+        else:
             continue
-        global_scope = False
-        image = match["image"]
-        if (variable := _VARIABLE.match(image)) is not None:
-            image = arguments.get(variable["name"], "$")
         if image.lower() not in stages and "$" not in image and _is_registry_image(image):
             yield _Located(reference.line, image)
-        if match["stage"]:
+        if match is not None and match["stage"]:
             stages.add(match["stage"].lower())
 
 
