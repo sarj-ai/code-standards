@@ -13776,7 +13776,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-server-data-in-handler": {
-      "sourceSha256": "dc164564727569f4940a5105f4900c7ffe18c0cefe436d4dea771b629368afca",
+      "sourceSha256": "007a196caf261a588f0cc2993b8efaaa7c82bf1a385238a4472af146e555f327",
       "examples": [
         {
           "expectedCount": 1,

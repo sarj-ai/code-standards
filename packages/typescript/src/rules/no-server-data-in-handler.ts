@@ -7,7 +7,7 @@ import { forEachOwnAstChild, outerExpression, parentOf, unwrapExpression } from 
 import { docsUrl } from "../utils/docs-url.js";
 import { reactHook, renderFunction } from "../utils/react-prop-bindings.js";
 import { hookTupleElement, transitionStarter } from "../utils/react-transition.js";
-import { enclosingFunction } from "../utils/stable-value-binding.js";
+import { enclosingFunction, stableValueBinding } from "../utils/stable-value-binding.js";
 import { getPropertyName } from "../utils/static-string.js";
 import {
   calledName, canUseQuery, type FunctionNode, functionNode, isArrayCallback, namedAsRead, readName, type ServerReads, ServerReadTrace, type StoredRead, words,
@@ -57,7 +57,7 @@ class Handlers {
       const reached = this.#trace.reach([handler, fn]);
       const bodies = [...reached];
       const own = bodies.flatMap((body) => loads.get(body) ?? []).filter(({ read }) => reached.has(enclosingFunction(read) ?? handler));
-      const stored = own.find(({ isPageData }) => isPageData);
+      const stored = own.find((load) => load.isPageData && !this.#returnsAnswer(handler, load));
       if (stored === undefined || own.some(({ isEdited }) => isEdited) || bodies.some((body) => remembered(this.#otherUses, body, (node) => this.#writes(node) || this.#usesAnswer(node)))) continue;
       if (bodies.some((body) => remembered(this.#progress, body, (node) => this.#tracksProgress(node)))) found.set(stored.setter, stored);
     }
@@ -170,6 +170,33 @@ class Handlers {
     if (WRITE_VERB.test(name) && (isFetchCall(node) || this.#trace.origin(callee) !== null || name.startsWith("mutate"))) return true;
     if (!isAwaited(node) || namedAsRead(node)) return false;
     return callee.type !== "MemberExpression" || !isPromiseStep(callee) && this.#trace.carried(callee.object) === null;
+  }
+
+  /** A caller can await the handler for the same answer, even when the selection hasn't changed. */
+  #returnsAnswer(handler: FunctionNode, { setter }: StoredRead): boolean {
+    const call = parentOf(outerExpression(setter));
+    const stored = call?.type === "CallExpression" && unwrapExpression(call.callee) === setter ? call.arguments[0] : undefined;
+    if (stored === undefined) return false;
+    const binding = this.#answerBinding(stored);
+    return binding !== null && stableValueBinding(binding) && some(handler, (node) =>
+      node.type === "ReturnStatement" && node.argument !== null && enclosingFunction(node) === handler &&
+      this.#answerBinding(node.argument) === binding) && this.#exposes(handler);
+  }
+
+  #answerBinding(input: Node): TsVariable | null {
+    let value = unwrapExpression(input);
+    while (value.type === "MemberExpression" && (!value.computed || value.property.type === "Literal")) value = unwrapExpression(value.object);
+    return this.#trace.variable(value);
+  }
+
+  /** Only a returned handler has a result contract outside the component or hook. */
+  #exposes(handler: FunctionNode): boolean {
+    return some(this.#component, (node) => {
+      if (node.type !== "ReturnStatement" || node.argument === null || enclosingFunction(node) !== this.#component) return false;
+      const result = unwrapExpression(node.argument);
+      if (result.type !== "ObjectExpression") return this.#trace.functionOf(result) === handler;
+      return result.properties.some((property) => property.type === "Property" && property.kind === "init" && this.#trace.functionOf(property.value) === handler);
+    });
   }
 
   /** Whether the answer also goes to a form, a player, the router, a message or the parent. */

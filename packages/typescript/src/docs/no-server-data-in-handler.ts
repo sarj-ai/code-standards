@@ -17,6 +17,7 @@ export const NO_SERVER_DATA_IN_HANDLER_DOCUMENTATION = {
   limitations: [
     "Which calls count as a server read is the same as in `no-server-data-in-effect`: the name starts with `get`, `list`, `load` or the like, and the function comes from another module of the project or from a prop.",
     "Reported only when the handler also keeps a loading or error state, compares a `useRef(0)` counter, or runs the read in `useTransition`.",
+    "A hook can return a handler directly or as a property of an object. Callers may await a fresh result or a failure even for an unchanged selection. The rule skips a read when the handler stores and returns the same local answer or fields of it. This exception does not cover wrapped setter values, dynamic keys, internal helpers or button clicks.",
     "Not reported: handlers that also write, wait for something else, or pass the answer to a form, player, router, message or parent. The same goes for state that starts from a prop, that people edit afterwards, or that grows with each answer, such as `load more`.",
     "Loaders that an effect, a query or a mutation of the component starts are left to `no-server-data-in-effect`, even when a handler calls them too.",
     "Reported although a plain query doesn't fit: a snapshot that must stay as it was, a paid read that must run once per click (use `useMutation`), and an answer that also moves a wizard to the next step. Disable the rule there with a reason.",
