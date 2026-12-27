@@ -37,7 +37,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Measure pull-request size
-        uses: sarj-ai/repo-standards@6d52085ff1946c789ccfbf7bc3843f5139be6155 # v8.31.0
+        uses: sarj-ai/repo-standards@2dd9cc4957575364306b3cbd0d6316f6764c0dab # v8.31.1
         # The action's own uv settings name a Python list on raw.githubusercontent.com,
         # which often answers 503. Without them uv uses the list it contains.
         env:
