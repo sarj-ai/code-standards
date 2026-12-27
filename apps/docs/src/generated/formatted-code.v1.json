@@ -30013,7 +30013,7 @@
       "optionsSchemaSource": null
     },
     "python:no-mutable-field-on-frozen-model": {
-      "sourceSha256": "ec4f79b0c65a70dfd49e9b2914b6709f24ceea186a53b00c23fde73cca310231",
+      "sourceSha256": "82bd58bd591dfbfcbe6664a145a9278445d5a3cbafb2197e528dbb887ddb5ef1",
       "examples": [
         {
           "expectedCount": 0,
