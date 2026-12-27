@@ -8,8 +8,8 @@ import { outerExpression, parentOf } from "../utils/ast.js";
 import { functionNode, nativeTypes, type NativeTypes, unionMembers } from "../utils/checked-native-source.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile } from "../utils/paths.js";
-import { stableValueBinding, typeOnlyReference, writtenMember } from "../utils/stable-value-binding.js";
-import { getPropertyName } from "../utils/static-string.js";
+import { stableConstInitializer, stableValueBinding, typeOnlyReference, writtenMember } from "../utils/stable-value-binding.js";
+import { getPropertyName, staticString } from "../utils/static-string.js";
 import { lookupTypeStaysLocal, tableTypeStaysLocal } from "../utils/table-type-uses.js";
 import { tsrsServices } from "../utils/tsrs-services.js";
 import { findTypeBinding } from "../utils/type-binding.js";
@@ -44,7 +44,17 @@ interface PartialTable {
   readonly valueTypeNode: ESTree.TSType;
 }
 
-type Candidate = Registry | PartialTable;
+interface MapTable {
+  readonly kind: "map";
+  readonly annotation: ESTree.TSTypeAnnotation;
+  readonly mapName: ESTree.IdentifierReference;
+  readonly readonlyName: ESTree.IdentifierReference;
+  readonly keyTypeNode: ESTree.TSType;
+  readonly entries: ReadonlySet<string>;
+  readonly lookups: readonly ESTree.Expression[];
+}
+
+type Candidate = Registry | PartialTable | MapTable;
 
 interface TextReplacement {
   readonly target: Node;
@@ -53,7 +63,7 @@ interface TextReplacement {
 
 interface ReportFinding {
   readonly node: ESTree.TSTypeAnnotation | ESTree.TSType;
-  readonly messageId: "total" | "partial";
+  readonly messageId: "total" | "partial" | "map";
   readonly data: { readonly domain: string; readonly missing: string };
   readonly replacement: TextReplacement | null;
 }
@@ -118,13 +128,16 @@ function unwrapReadonly(node: ESTree.TSType): { readonly type: ESTree.TSType; re
   return { type: node, readonlyName: null };
 }
 
+function withoutConstAssertion(expression: Node): Node {
+  return expression.type === "TSAsExpression" && expression.typeAnnotation.type === "TSTypeReference" &&
+    expression.typeAnnotation.typeName.type === "Identifier" && expression.typeAnnotation.typeName.name === "const"
+    ? expression.expression : expression;
+}
+
 /** The object and type of `{ ... } satisfies T`, also when the object is written `{ ... } as const`. */
 function satisfiesTable(init: ESTree.Expression | null) {
   if (init?.type !== "TSSatisfiesExpression") return null;
-  const { expression } = init;
-  const value = expression.type === "TSAsExpression" && expression.typeAnnotation.type === "TSTypeReference" &&
-      expression.typeAnnotation.typeName.type === "Identifier" && expression.typeAnnotation.typeName.name === "const"
-    ? expression.expression : expression;
+  const value = withoutConstAssertion(init.expression);
   return value.type === "ObjectExpression" ? { initializer: value, type: init.typeAnnotation } : null;
 }
 
@@ -175,6 +188,83 @@ function registryLookups(reads: readonly ESTree.MemberExpression[]) {
     }
   }
   return indices.length > 0 ? { staticKeys, indices, lookupsStayLocal: reads.every(lookupTypeStaysLocal) } : undefined;
+}
+
+/** A private lookup table must not rely on Map identity, order, membership tests or mutation. */
+function mapTable(node: ESTree.VariableDeclarator, annotation: ESTree.TSTypeAnnotation, source: SourceCode): MapTable | undefined {
+  const { id, init } = node;
+  const declared = annotation.typeAnnotation;
+  if (id.type !== "Identifier" || declared.type !== "TSTypeReference" || declared.typeName.type !== "Identifier" ||
+    declared.typeName.name !== "ReadonlyMap" || declared.typeArguments?.params.length !== 2 ||
+    init?.type !== "NewExpression" || init.callee.type !== "Identifier" || init.callee.name !== "Map" ||
+    init.arguments.length !== 1 || init.arguments[0] === undefined) return undefined;
+  const params = declared.typeArguments.params;
+  const explicit = init.typeArguments?.params;
+  if (explicit !== undefined && (explicit.length !== params.length || explicit.some((argument, index) => {
+    const parameter = params[index];
+    return parameter === undefined || source.getText(argument) !== source.getText(parameter);
+  }))) return undefined;
+  const keyTypeNode = params[0];
+  const array = withoutConstAssertion(init.arguments[0]);
+  if (keyTypeNode === undefined || array.type !== "ArrayExpression" || array.elements.length > MAX_KEYS) return undefined;
+  const entries = new Set<string>();
+  for (const entry of array.elements) {
+    if (entry === null) return undefined;
+    const pair = withoutConstAssertion(entry);
+    if (pair.type !== "ArrayExpression" || pair.elements.length !== 2 || pair.elements[0] == null ||
+      pair.elements[1] == null || pair.elements[1].type === "SpreadElement") return undefined;
+    const key = mapEntryKey(pair.elements[0], source);
+    if (key === null || key === "__proto__" || entries.has(key)) return undefined;
+    entries.add(key);
+  }
+  const found = source.getDeclaredVariables(node).find((candidate) => candidate.identifiers.includes(id));
+  if (found === undefined || hasIdentifierNamed(source, "eval") || findTypeBinding(source.getScope(annotation), "Record") !== null) return undefined;
+  const lookups: ESTree.Expression[] = [];
+  const readsOnly = stableValueBinding(tsVariable(found), ({ identifier }) => {
+    const member = parentOf(identifier);
+    if (member?.type !== "MemberExpression" || member.object !== identifier || getPropertyName(member) !== "get") return false;
+    const call = parentOf(member);
+    if (call?.type !== "CallExpression" || call.callee !== member || call.arguments.length !== 1) return false;
+    const arg = call.arguments[0];
+    const fallback = parentOf(call);
+    if (arg === undefined || arg.type === "SpreadElement" || fallback?.type !== "LogicalExpression" ||
+      fallback.operator !== "??" ||
+      (fallback.right.type !== "Literal" && fallback.right.type !== "Identifier")) return false;
+    lookups.push(arg);
+    return true;
+  });
+  if (!readsOnly || lookups.length === 0) return undefined;
+  return { kind: "map", annotation, mapName: init.callee, readonlyName: declared.typeName, keyTypeNode, entries, lookups };
+}
+
+function mapEntryKey(node: Node, source: SourceCode): string | null {
+  if (node.type === "Identifier") {
+    const binding = stableConstInitializer(source, node);
+    if (binding === null || binding.declaration.id.typeAnnotation != null) return null;
+    node = binding.value;
+  }
+  const key = withoutConstAssertion(node);
+  return key.type === "Literal" || key.type === "TemplateLiteral" ? staticString(key) : null;
+}
+
+function mapAdvice(candidate: MapTable, native: NativeTypes): ReportFinding | undefined {
+  const { annotation, mapName, readonlyName, keyTypeNode, entries, lookups } = candidate;
+  const options = native.program.getCompilerOptions();
+  if (!(options.strictNullChecks ?? options.strict ?? false) ||
+    !native.file.symbolsOf([mapName, readonlyName]).every((symbol) => native.file.isDefaultLibrarySymbol(symbol))) return undefined;
+  const nodes = [keyTypeNode, ...lookups].map((node) => native.outerNode(node));
+  if (!nodes.every((node) => node !== undefined)) return undefined;
+  const [domain, ...indices] = native.checker.getTypeAtLocation(nodes);
+  if (domain === undefined || !indices.every((index) => index.id === domain.id)) return undefined;
+  const keys = finiteKeyUnion([domain], 0);
+  if (keys === undefined || keys.size !== entries.size || ![...keys].every((key) => entries.has(key)) ||
+    unionMembers(domain).some((part) => (part.flags & native.sync.TypeFlags.EnumLiteral) !== 0)) return undefined;
+  return {
+    node: annotation,
+    messageId: "map",
+    data: { domain: domain.getAliasSymbol()?.name ?? "the finite key union", missing: "" },
+    replacement: null,
+  };
 }
 
 function registryAdvice(candidate: Registry, native: NativeTypes, sourceCode: SourceCode): ReportFinding | undefined {
@@ -407,6 +497,7 @@ export default defineRule({
     docs: { description: "Declare a total record for closed registries indexed by a finite string union.", url: docsUrl(NAME) },
     schema: [],
     messages: {
+      map: "Declare a total record for {{domain}} so new keys require entries. Preserve missing-key fallbacks for untrusted inputs and keep extracted callbacks unbound.",
       total: "Declare a total record for {{domain}} so new keys require entries.{{missing}}",
       partial: "Declare a total `Record<{{domain}}, Value | undefined>` instead of `Partial<Record<...>>` so new keys require an explicit entry.{{missing}}",
     },
@@ -431,8 +522,13 @@ export default defineRule({
         if (!annotation) return;
         const checked = stringRecordAnnotation(annotation.typeAnnotation) ? satisfiesTable(node.init) : null;
         const initializer = checked?.initializer ?? node.init;
-        if (initializer?.type !== "ObjectExpression") return;
         const exported = parentOf(declaration)?.type === "ExportNamedDeclaration" || exportedNames.has(node.id.name);
+        if (initializer?.type === "NewExpression" && !exported) {
+          const table = mapTable(node, annotation, context.sourceCode);
+          if (table !== undefined) candidates.push(table);
+          return;
+        }
+        if (initializer?.type !== "ObjectExpression") return;
         const partial = partialRecordAnnotation(checked?.type ?? annotation.typeAnnotation);
         if (partial !== null) {
           const variable = staticObjectTableVariable(node, initializer, context.sourceCode);
@@ -457,6 +553,11 @@ export default defineRule({
           if (!native.ast.isExternalModule(native.source)) return [];
           const reported: ReportFinding[] = [];
           for (const candidate of candidates) {
+            if (candidate.kind === "map") {
+              const finding = mapAdvice(candidate, native);
+              if (finding !== undefined) reported.push(finding);
+              continue;
+            }
             const finding = candidate.kind === "partialRecord"
               ? partialTableAdvice(candidate, native, sourceCode, exportedNames)
               : registryAdvice(candidate, native, sourceCode);

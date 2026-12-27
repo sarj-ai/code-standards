@@ -9,10 +9,43 @@ const TABLE = "const labels: Record<string, string> = { failed: 'red', passed: '
 const DOMAIN = "type State = 'failed' | 'passed';";
 const LOOKUP = "export const label = (state: State) => labels[state];";
 const CLOSED_LOOKUP = `${DOMAIN} ${TABLE} ${LOOKUP}`;
+const MAP_ENTRIES = "[['failed', 'red'], ['passed', 'green']]";
+const MAP_TABLE = `const labels: ReadonlyMap<State, string> = new Map(${MAP_ENTRIES});`;
+const MAP_LOOKUP = "export const label = (state: State) => labels.get(state) ?? 'gray';";
+const CLOSED_MAP = `${DOMAIN} ${MAP_TABLE} ${MAP_LOOKUP}`;
 const LARGE_DOMAIN = Array.from({ length: 65 }, (_, key) => `'state${key}'`).join(" | ");
 
 ruleTester({ cwd: FIXTURES }).run("prefer-total-union-record", rule, typed({
   valid: [
+    { name: "respects a key binding that checks remaining states", code: `${DOMAIN} type Last<T extends 'passed'> = T; const last: Last<Exclude<State, 'failed'>> = 'passed'; const labels: ReadonlyMap<State, string> = new Map([['failed', 'red'], [last, 'green']]); ${MAP_LOOKUP}` },
+    { name: "respects a constructor value type that checks all states", code: `${DOMAIN} type Checked = Exclude<State, 'failed' | 'passed'> extends never ? string : never; const labels: ReadonlyMap<State, string> = new Map<State, Checked>(${MAP_ENTRIES}); ${MAP_LOOKUP}` },
+    { name: "respects a constructor key type that checks all states", code: `${DOMAIN} type Checked = Exclude<State, 'failed' | 'passed'> extends never ? State : never; const labels: ReadonlyMap<State, string> = new Map<Checked, string>(${MAP_ENTRIES}); ${MAP_LOOKUP}` },
+    { name: "respects a key that checks the whole domain", code: `${DOMAIN} type Last = Exclude<State, 'failed' | 'passed'> extends never ? 'passed' : never; const labels: ReadonlyMap<State, string> = new Map([['failed', 'red'], ['passed' satisfies Last, 'green']]); ${MAP_LOOKUP}` },
+    { name: "keeps a lookup backed by a total record", code: `${DOMAIN} ${MAP_TABLE} const spare: Record<State, string> = {failed: 'red', passed: 'green'}; export const label = (state: State) => labels.get(state) ?? spare[state];` },
+    { name: "keeps a map also read with an unchecked key", code: `${CLOSED_MAP} export const raw = (json: string) => labels.get(JSON.parse(json)) ?? 'gray';` },
+    { name: "keeps a map when Record is shadowed", code: `type Record<K, V> = [K, V]; ${CLOSED_MAP}` },
+    { name: "respects an explicit tuple contract on the entries", code: `${DOMAIN} type Exact<K> = Exclude<K, 'failed' | 'passed'> extends never ? [['failed', string], ['passed', string]] : never; const labels: ReadonlyMap<State, string> = new Map(${MAP_ENTRIES} satisfies Exact<State>); ${MAP_LOOKUP}` },
+    { name: "abstains on a hole in the table", code: `${DOMAIN} const labels: ReadonlyMap<State, string> = new Map([['failed', 'red'], , ['passed', 'green']]); ${MAP_LOOKUP}` },
+    { name: "abstains on a hole in an entry", code: `${DOMAIN} const labels: ReadonlyMap<State, string> = new Map([['failed',,], ['passed', 'green']]); ${MAP_LOOKUP}` },
+    { name: "keeps sparse defaults", code: `type State = 'failed' | 'passed' | 'pending'; ${MAP_TABLE} ${MAP_LOOKUP}` },
+    { name: "keeps a nullable key", code: `type State = 'failed' | 'passed' | null; ${MAP_TABLE} ${MAP_LOOKUP}` },
+    { name: "keeps enums", code: `enum State { Failed = 'failed', Passed = 'passed' } ${MAP_TABLE} ${MAP_LOOKUP}` },
+    { name: "keeps an open key", code: `type State = string; ${MAP_TABLE} ${MAP_LOOKUP}` },
+    { name: "keeps ordered overrides", code: `${DOMAIN} const labels: ReadonlyMap<State, string> = new Map([['failed', 'red'], ['passed', 'gray'], ['passed', 'green']]); ${MAP_LOOKUP}` },
+    { name: "keeps __proto__ entries", code: `type State = '__proto__' | 'passed'; const labels: ReadonlyMap<State, string> = new Map([['__proto__', 'red'], ['passed', 'green']]); ${MAP_LOOKUP}` },
+    { name: "keeps dynamic map keys", code: `${DOMAIN} declare const key: State; const labels: ReadonlyMap<State, string> = new Map([[key, 'red'], ['passed', 'green']]); ${MAP_LOOKUP}` },
+    { name: "keeps mutable maps", code: `${DOMAIN} const labels: Map<State, string> = new Map(${MAP_ENTRIES}); ${MAP_LOOKUP}` },
+    { name: "keeps exported maps", code: `${DOMAIN} export ${MAP_TABLE} ${MAP_LOOKUP}` },
+    { name: "keeps exposed map types", code: `${CLOSED_MAP} export type Labels = typeof labels;` },
+    { name: "keeps iterated maps", code: `${CLOSED_MAP} export const states = [...labels.keys()];` },
+    { name: "keeps escaped maps", code: `${CLOSED_MAP} export const alias = labels;` },
+    { name: "keeps maps used for membership", code: `${CLOSED_MAP} export const has = (state: State) => labels.has(state) ?? false;` },
+    { name: "keeps static-only reads", code: `${DOMAIN} ${MAP_TABLE} export const color = labels.get('passed') ?? 'gray';` },
+    { name: "keeps reads without a fallback", code: `${DOMAIN} ${MAP_TABLE} export const label = (state: State) => labels.get(state);` },
+    { name: "keeps reads with a falsy-value fallback", code: `${DOMAIN} ${MAP_TABLE} export const label = (state: State) => labels.get(state) || 'gray';` },
+    { name: "keeps a conditional map fallback", code: `${DOMAIN} ${MAP_TABLE} export const label = (state: State, text?: string) => text ?? labels.get(state);` },
+    { name: "keeps a custom constructor", code: `class Map extends globalThis.Map<State, string> {} ${CLOSED_MAP}` },
+    { name: "keeps a custom map type", code: `type ReadonlyMap<K, V> = Pick<Map<K, V>, 'get'>; ${CLOSED_MAP}` },
     { name: "keeps the open receipt reason", code: `${TABLE} export const adjustment = (reason: null | string | undefined) => reason == null ? null : labels[reason];` },
     { name: "keeps forward-compatible flag states from a string schema", code: `import { z } from 'zod'; const analysis = z.object({ flagsState: z.string() }); ${TABLE} export const display = (state: z.infer<typeof analysis>['flagsState'] | null) => state === null ? 'None' : labels[state] ?? 'Unavailable';` },
     { name: "keeps extensible server conflict codes", code: `import { z } from 'zod'; const detail = z.string(); ${TABLE} export const conflict = (input: unknown) => labels[detail.parse(input)] ?? 'Conflict';` },
@@ -43,6 +76,20 @@ ruleTester({ cwd: FIXTURES }).run("prefer-total-union-record", rule, typed({
     { name: "abstains with no compiler services", code: CLOSED_LOOKUP, settings: { sarj: { typeAware: false } } },
   ],
   invalid: [
+    {
+      name: "reports a complete private map with a fallback on its declaration",
+      code: [DOMAIN, MAP_TABLE, MAP_LOOKUP].join("\n"),
+      output: null,
+      errors: [{ messageId: "map", line: 2, data: { domain: "State", missing: "" }, suggestions: [] }],
+    },
+    {
+      name: "recognizes static keys and bracket lookups in a typed converter table",
+      code: `${DOMAIN} type Convert = (input: number) => string; const failed = 'failed';
+        const conversions: ReadonlyMap<State, Convert> = new Map<State, Convert>([[failed, String] as const, ['passed', input => String(input * 2)]] as const);
+        export const show = (state: State, input: number) => (conversions['get'](state) ?? String)(input);`,
+      output: null,
+      errors: [{ messageId: "map", data: { domain: "State", missing: "" }, suggestions: [] }],
+    },
     { name: "leaves code alone that the edit would stop from compiling: reactState", code: "type Kind = \"a\" | \"b\"; const T: Record<string, number> = { a: 1, b: 2 }; declare const React: { useState<S>(s: S): [S, (s: S) => void] }; export function f(k: Kind) { const [v, setV] = React.useState(T[k]); setV(undefined); return v; }", output: null, errors: [{ messageId: "total", suggestions: [] }] },
     { name: "leaves code alone that the edit would stop from compiling: letLookup", code: "type Kind = \"a\" | \"b\"; const T: Record<string, number> = { a: 1, b: 2 }; export function f(k: Kind, c: boolean) { let v = T[k]; if (c) v = undefined; return v; }", output: null, errors: [{ messageId: "total", suggestions: [] }] },
     { name: "leaves code alone that the edit would stop from compiling: partialLet", code: "type Kind = \"a\" | \"b\"; const T: Partial<Record<Kind, number>> = { a: 1, b: 2 }; export function f(k: Kind, c: boolean) { let v = T[k]; if (c) v = undefined; return v; }", output: null, errors: [{ messageId: "partial", suggestions: [] }] },
