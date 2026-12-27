@@ -285,6 +285,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-redeclared-shared-constant": RulePrefilter("prod"),
         "no-redundant-attribute-unpacking": RulePrefilter(None, ((False, ("def", "async")),)),
         "no-redundant-hypothesis-fixture-suppression": RulePrefilter(None, ((False, ("suppress_health_check",)),)),
+        "no-redundant-hypothesis-max-examples": RulePrefilter("test", ((False, ("max_examples",)),)),
         "no-redundant-module-alias-exports": RulePrefilter(None, ((False, ("=",)),)),
         "no-redundant-sql-alias": RulePrefilter(None, ((False, ("import",)),)),
         "no-repeated-isinstance-unwrap": RulePrefilter(None, ((False, ("Unset",)), (False, ("isinstance",)))),

@@ -32122,6 +32122,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-redundant-hypothesis-max-examples": {
+      "sourceSha256": "30777a5d5be81b8a14257db9cf64a1dceaefc5251d8af062d7fea3450ced8a42",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "tests/test_round_trip.py",
+              "source": "from hypothesis import given, settings, strategies as st\n\n\n@settings(deadline=None)\n@given(st.text())\ndef test_round_trip(text: str) -> None:\n    assert text.encode().decode() == text\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_round_trip.py",
+          "id": "default-inherited",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Default max_examples is inherited without hardcoding 100"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "tests/test_round_trip.py",
+              "source": "from hypothesis import given, settings, strategies as st\n\n\n@settings(max_examples=100, deadline=None)\n@given(st.text())\ndef test_round_trip(text: str) -> None:\n    assert text.encode().decode() == text\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "tests/test_round_trip.py",
+          "id": "redundant-default",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Redundant max_examples=100 alongside other settings"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-redundant-local-alias": {
       "sourceSha256": "4da966947460ede3bba2954338ce9b8eb1c896fed9dd65787f926457e1fc0395",
       "examples": [

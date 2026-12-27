@@ -51,7 +51,7 @@ def _decorator_attr(dec: ast.expr) -> str | None:
     return None
 
 
-def _opts_out(statements: Sequence[ast.stmt]) -> bool:
+def opts_out(statements: Sequence[ast.stmt]) -> bool:
     return any(
         isinstance(target, ast.Name)
         and target.id == "__test__"
@@ -93,7 +93,7 @@ def _safe_marks(decorators: Sequence[ast.expr], imports: ImportIndex) -> bool:
 
 
 def collected_unit_tests(tree: ast.Module, imports: ImportIndex) -> Iterator[_Function]:
-    if _opts_out(tree.body) or not _scope_marks(tree.body, imports):
+    if opts_out(tree.body) or not _scope_marks(tree.body, imports):
         return
     disabled = _disabled_tests(tree.body)
     for statement in tree.body:
@@ -120,7 +120,7 @@ def _test_function(node: _Function, disabled: frozenset[str], imports: ImportInd
 
 
 def _test_class(node: ast.ClassDef, imports: ImportIndex) -> bool:
-    if not node.name.startswith("Test") or node.bases or node.keywords or _opts_out(node.body):
+    if not node.name.startswith("Test") or node.bases or node.keywords or opts_out(node.body):
         return False
     if any(
         isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)) and child.name in {"__init__", "__new__"}

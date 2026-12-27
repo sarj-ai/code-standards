@@ -15,6 +15,15 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         enabled_by_default=True,
     ),
     RuleDescriptor(
+        rule_id=RuleId("no-redundant-hypothesis-max-examples"),
+        module="sarj_python_lint.rules.no_redundant_hypothesis_max_examples",
+        class_name="NoRedundantHypothesisMaxExamples",
+        code="SARJ822",
+        description="Leave out `max_examples=100` in Hypothesis `settings(...)` when it only restates the default example count.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("no-redundant-hypothesis-fixture-suppression"),
         module="sarj_python_lint.rules.no_redundant_hypothesis_fixture_suppression",
         class_name="NoRedundantHypothesisFixtureSuppression",

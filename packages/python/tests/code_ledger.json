@@ -572,5 +572,6 @@
   "SARJ819": "prefer-contextlib-closing",
   "SARJ820": "no-default-only-field",
   "SARJ821": "no-redundant-hypothesis-fixture-suppression",
+  "SARJ822": "no-redundant-hypothesis-max-examples",
   "SARJ823": "require-clickhouse-final-prewhere"
 }

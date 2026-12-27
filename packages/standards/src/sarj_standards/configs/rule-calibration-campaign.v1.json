@@ -2264,6 +2264,14 @@
       "outcome": "Introduce at WARNING with a suggestion. External plugins and wrappers may expose fixtures or inspect settings. Keep shared settings outside the rule."
     },
     {
+      "task": "rule-audit/python/no-redundant-hypothesis-max-examples",
+      "family": "python",
+      "ruleId": "no-redundant-hypothesis-max-examples",
+      "state": "pending",
+      "evidence": "Scanned 9,170 Python files across four consumer snapshots (lane-62). Reviewed all four findings across two test modules; every hit hardcodes Hypothesis's built-in default max_examples=100 alongside other settings without profile overrides, and the suggested edits remove only max_examples=100 cleanly. Consumer suites configuring Hypothesis profiles via conftest.py or local pytest_plugins stayed silent with zero false positives.",
+      "outcome": "Introduce SARJ822 at WARNING with a review-only suggestion. External CLI --hypothesis-profile flags or plugins can change the active default. Keep parent-inheriting settings, profile registrations, context managers, and non-direct state machine subclasses outside the rule."
+    },
+    {
       "task": "rule-audit/python/no-redundant-local-alias",
       "family": "python",
       "ruleId": "no-redundant-local-alias",
