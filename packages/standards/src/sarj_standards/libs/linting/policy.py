@@ -58,6 +58,13 @@ class Policy:
         resolved = root.resolve()
         if manifest is None:
             return cls(resolved, PathSpec.from_lines("gitignore", ()), frozenset(), ())
+        if cls is Policy:
+            return _compiled_policy(  # pyright: ignore[reportReturnType] -- exact Policy subclass guard above guarantees Self is Policy.
+                resolved,
+                manifest.excluded_paths,
+                manifest.excluded_rules,
+                manifest.exclusion_overrides,
+            )
         return cls(
             resolved,
             PathSpec.from_lines("gitignore", manifest.excluded_paths),
@@ -72,15 +79,7 @@ class Policy:
 
     @classmethod
     def observe_from_manifest(cls, root: Path, manifest: Manifest | None) -> Self:
-        resolved = root.resolve()
-        if manifest is None:
-            return cls(resolved, PathSpec.from_lines("gitignore", ()), frozenset(), ())
-        return cls(
-            resolved,
-            PathSpec.from_lines("gitignore", manifest.excluded_paths),
-            frozenset(manifest.excluded_rules),
-            tuple(_compile_override(item) for item in manifest.exclusion_overrides),
-        )
+        return cls.from_manifest(root, manifest)
 
     def allows_path(self, path: str | Path) -> bool:
         relative = self.relative(path)
@@ -146,6 +145,21 @@ class Policy:
         except ValueError as exc:
             msg = f"policy path is outside repository root: {path}"
             raise ValueError(msg) from exc
+
+
+@lru_cache(maxsize=16)
+def _compiled_policy(
+    resolved: Path,
+    excluded_paths: tuple[str, ...],
+    excluded_rules: tuple[str, ...],
+    exclusion_overrides: tuple[ExclusionOverride, ...],
+) -> Policy:
+    return Policy(
+        resolved,
+        PathSpec.from_lines("gitignore", excluded_paths),
+        frozenset(excluded_rules),
+        tuple(_compile_override(item) for item in exclusion_overrides),
+    )
 
 
 def _compile_override(value: ExclusionOverride) -> _Override:

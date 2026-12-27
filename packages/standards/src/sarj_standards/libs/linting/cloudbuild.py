@@ -17,6 +17,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Mapping, Sequence
     from pathlib import Path
 
+    from pydantic import JsonValue
+
 _CODE = "SARJ315"
 _ENV_WRAPPERS = frozenset({"env"})
 _SHELLS = frozenset({"sh", "bash", "dash", "ash", "zsh", "ksh"})
@@ -104,7 +106,9 @@ def check_cloudbuild(path: Path, source: str, *, selected: bool = False) -> list
         if path.suffix.lower() == ".json":
             from sarj_standards.libs.json_boundary import parse_unique_json  # ruff: ignore[import-outside-top-level] -- YAML checks do not need the JSON normalization runtime.
 
-            parse_unique_json(source)
+            parsed = parse_unique_json(source)
+            if not selected and not _json_looks_like_build(parsed):
+                return []
         documents = compose_documents(source)
     except (yaml.YAMLError, ValueError, RecursionError) as error:
         if selected:
@@ -114,6 +118,17 @@ def check_cloudbuild(path: Path, source: str, *, selected: bool = False) -> list
     for document in documents:
         findings.extend(_document_findings(path, document, selected=selected))
     return findings
+
+
+def _json_looks_like_build(value: JsonValue) -> bool:
+    if not isinstance(value, dict):
+        return False
+    if "<<" in value:
+        return True
+    steps = value.get("steps")
+    return isinstance(steps, list) and any(
+        isinstance(step, dict) and ("name" in step or "<<" in step) for step in steps
+    )
 
 
 def _document_findings(path: Path, document: Node | None, *, selected: bool) -> list[Finding]:

@@ -49,7 +49,7 @@ def required_tools(
     capabilities = manifest.DEVOPS_ANALYZERS if capabilities is None else capabilities
     selected = frozenset(capabilities)
     names: set[str] = set()
-    for path in files:
+    for path in sorted(files, key=lambda path: path.suffix.casefold() == ".json"):
         names.update(_file_tools(path, path.relative_to(root).as_posix(), selected, probe_shell="shfmt" not in names))
     if "compose" in selected:
         if compose_projects is None:
