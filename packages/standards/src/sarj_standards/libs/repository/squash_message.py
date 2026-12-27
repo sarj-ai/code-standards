@@ -12,16 +12,25 @@ MAXIMUM_MESSAGE_BYTES: Final = _CLOUD_BUILD_VALUE_BYTES - _SUBJECT_BYTES
 _MINIMUM_PROSE_BYTES: Final = 1_000
 _SHORTENED: Final = "(Shortened: the pull request has the rest.)"
 
+_RATING: Final = "low|small|medium|good|decent|n/a"
+_CATEGORIES: Final = "alignment|impact|verification|rollback cost|error detection"
+_TABLE_HEADER: Final = r"\| Category \| Verdict \|\n\| --- \| --- \|\n"
+_RISK_TABLE = re.compile(
+    rf"(?:\*\*(?:low|medium)\*\*\n\n{_TABLE_HEADER}|{_TABLE_HEADER}\| Overall \| (?:low|medium) \|\n)"
+    rf"(?:\| (?:{_CATEGORIES}) \| (?:{_RATING})(?: [✅👀])? \|(?:\n|\Z))+",
+    re.IGNORECASE,
+)
+
 
 def _score(labels: str) -> str:
-    rating = "low|small|medium|good|decent|n/a"
-    return rf"(?i:(?:- )?\**(?:{labels})[:*]*[ \t]+(?:{rating})\**(?:[ \t]*[✅👀])?[ \t]*$)"
+    return rf"(?i:(?:- )?\**(?:{labels})[:*]*[ \t]+(?:{_RATING})\**(?:[ \t]*[✅👀])?[ \t]*$)"
 
 
+_RISK_CARD = re.compile(rf"{_score('merge risk')}(?:\n+{_score(_CATEGORIES)})*", re.MULTILINE)
 _CODE_OR_NOISE = re.compile(
     r"(?P<fence>^ {0,3}(?P<mark>`{3,}|~{3,})(?P<language>[^\n`]*)\n.*?(?:^ {0,3}(?P=mark)[`~]*[ \t]*$|\Z))"
     r"|(?P<inline>`[^`\n]+`)|<!--(?:(?!<!--|-->).)*-->"
-    rf"|^{_score('merge risk')}(?:\n+{_score('alignment|impact|verification|rollback cost|error detection')})*(?=\n\n|\n?\Z)",
+    rf"|^{_RISK_CARD.pattern}(?=\n?\Z|\n\n(?!\n*[ \t]*(?i:(?:[-*+] )?\**(?:{_CATEGORIES})\b)))",
     re.MULTILINE | re.DOTALL,
 )
 _BOT_FOOTER = re.compile(r"^<!-- codesmith:footer -->.*?(?:^<!-- /codesmith:footer -->|\Z)", re.MULTILINE | re.DOTALL)
@@ -139,7 +148,8 @@ def _sections(body: str) -> Iterator[str]:
 def _section(title: str, content: str) -> str:
     text = re.sub(r"\n{3,}", "\n\n", _IMAGE.sub("", content)).strip().removesuffix("\n---").strip("\n")
     name = title.casefold()
-    if not text or text == "---" or _EMPTY_ANSWER.fullmatch(text) or name in _REVIEW_ONLY_TITLES:
+    rating_card = name == "merge risk" and (_RISK_CARD.fullmatch(text) or _RISK_TABLE.fullmatch(text))
+    if not text or text == "---" or _EMPTY_ANSWER.fullmatch(text) or name in _REVIEW_ONLY_TITLES or rating_card:
         return ""
     return text if not title or name in _LEAD_TITLES else f"{title}:\n{text}"
 
