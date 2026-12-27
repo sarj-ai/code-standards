@@ -200,6 +200,166 @@ async def test_search(store):
     assert results[0].name == "شاي"
     assert results[0].metadata["region"] is None
 """
+_GUARDED: Final = """\
+def test_words(store):
+    words = store.fetch()
+    assert isinstance(words, list)
+    assert len(words) == 1
+    assert words[0].startswith("e")
+    assert words[0].endswith("t")
+"""
+
+
+@pytest.mark.parametrize(
+    ("source", "line"),
+    [
+        (_GUARDED, 4),
+        (
+            """\
+async def test_words(store):
+    client = store.client(error=AssertionError("unexpected call"))
+    if client.ready:
+        words = store.requests[0].contents
+        assert isinstance(words, list)
+        assert len(words) == 1
+        assert isinstance(words[0], str)
+        assert "east" in words[0]
+""",
+            6,
+        ),
+        (
+            """\
+class TestSearch:
+    def test_words(self):
+        words = self.store.fetch()
+        assert isinstance(words, list)
+        assert len(words) == 1
+        assert words[0]["text"] == "east"
+        assert words[0]["language"] == "en"
+""",
+            5,
+        ),
+    ],
+)
+def test_keeps_the_list_guard_without_suggesting_an_edit(tmp_path: Path, source: str, line: int) -> None:
+    [finding] = _analyze(tmp_path, source)
+    assert (finding.line, finding.severity, finding.fixes) == (line, Severity.WARNING, ())
+    assert finding.message == (
+        "keep the list check and unpack `words` only if the list stays stable, length, iteration "
+        "and indexing behave normally, and a wrong size may raise ValueError instead of AssertionError"
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        pytest.param(
+            _GUARDED.replace("assert len(words) == 1", "[word] = words").replace("words[0]", "word"),
+            id="already-unpacked",
+        ),
+        pytest.param(_GUARDED.replace("words, list", "store, list"), id="guard-other-object"),
+        pytest.param(_GUARDED.replace("words, list", "words, tuple"), id="guard-tuple"),
+        pytest.param(_GUARDED.replace("words, list", "words, (list, tuple)"), id="guard-union"),
+        pytest.param(_GUARDED.replace("words, list", "words, list, **options"), id="extra-keywords"),
+        pytest.param(_GUARDED.replace("list)", "list), store"), id="guard-message"),
+        pytest.param(_GUARDED.replace("isinstance", "store.isinstance"), id="custom-predicate"),
+        pytest.param(_GUARDED.replace("store):", "store, list):"), id="list-parameter"),
+        pytest.param(
+            _GUARDED.replace("words = ", "from custom import isinstance\n    words = "),
+            id="local-isinstance-import",
+        ),
+        pytest.param("from .custom import List as list\n" + _GUARDED, id="list-alias"),
+        pytest.param("from custom import *\n" + _GUARDED, id="wildcard-import"),
+        pytest.param(_GUARDED.replace("store):", "store, len):"), id="len-parameter"),
+        pytest.param(_GUARDED.replace("store):", "store, words):"), id="existing-parameter"),
+        pytest.param(_GUARDED.replace("store.fetch()", "{0: 'east'}"), id="mapping"),
+        pytest.param(_GUARDED.replace("list)", "list)\n    words.sort()"), id="intervening-mutation"),
+        pytest.param(_GUARDED.replace("== 1", "== 2"), id="more-than-one"),
+        pytest.param(_GUARDED.replace("== 1", "== 1, words"), id="length-message"),
+        pytest.param(_GUARDED.replace("words[0].endswith", "words[-1].endswith"), id="negative-index"),
+        pytest.param(_GUARDED.replace("words[0].endswith", "store.endswith"), id="single-read"),
+        pytest.param(_GUARDED.replace("words[0].endswith", "words.pop() and words[0].endswith"), id="list-pop"),
+        pytest.param(_GUARDED.replace("words[0].endswith", "store.clear() or words[0].endswith"), id="external-call"),
+        pytest.param(_GUARDED.replace("words[0].endswith", "words[0].pop"), id="item-pop"),
+        pytest.param(_GUARDED.replace('words[0].startswith("e")', "words[0].ack()"), id="item-callback"),
+        pytest.param(
+            _GUARDED.replace('words[0].endswith("t")', 'f"{words[0]=}" == store.expected'),
+            id="debug-expression",
+        ),
+        pytest.param(_GUARDED.replace('endswith("t")', 'endswith("t"), f"{words[0]=}"'), id="debug-message"),
+        pytest.param(
+            _GUARDED.replace("words[0].endswith", "all(word for word in words[0]) and words[0].endswith"),
+            id="comprehension",
+        ),
+        pytest.param(_GUARDED + "    consume(words)\n", id="later-use"),
+        pytest.param(
+            _GUARDED + "    with pytest.raises(AssertionError):\n        store.run()\n",
+            id="expected-assertion",
+        ),
+        pytest.param(_GUARDED + "    store.reject(AssertionError)\n", id="assertion-reference"),
+        pytest.param("@pytest.mark.xfail(raises=type(AssertionError()), strict=True)\n" + _GUARDED, id="xfail-marker"),
+        pytest.param(
+            _GUARDED.replace("    words = ", "    with expect_failure(AssertionError()):\n        words = ").replace(
+                "    assert", "        assert"
+            ),
+            id="exception-manager",
+        ),
+        pytest.param(
+            """\
+class Reversed(list):
+    def __iter__(self):
+        return iter(["west"])
+
+"""
+            + _GUARDED.replace("store.fetch()", "Reversed(['east'])"),
+            id="custom-iterator",
+        ),
+        pytest.param(
+            """\
+class Counted(list):
+    def __len__(self):
+        return self.reported_size
+
+"""
+            + _GUARDED.replace("store.fetch()", "Counted(['east'])"),
+            id="custom-length",
+        ),
+    ],
+)
+def test_requires_an_unshadowed_list_guard_and_stable_reads(tmp_path: Path, source: str) -> None:
+    assert _analyze(tmp_path, source) == []
+
+
+@pytest.mark.parametrize("name", ["list", "isinstance", "len"])
+def test_skips_guarded_reads_after_a_global_rebinding(tmp_path: Path, name: str) -> None:
+    setup = f"""\
+def configure(replacement):
+    global {name}
+    {name} = replacement
+
+configure(custom.{name})
+
+"""
+    assert _analyze(tmp_path, setup + _GUARDED) == []
+
+
+def test_constructing_an_assertion_error_still_prevents_other_edits(tmp_path: Path) -> None:
+    source = (
+        _GUARDED.replace("store.fetch()", 'store.fetch(AssertionError("unexpected call"))')
+        + """\
+    assert len(store.items) == 1
+    item = store.items[0]
+    assert len(item.tags) == 1
+    assert item.tags[0].active
+    assert item.tags[0].score == 1
+    rows = store.rows
+    assert len(rows) == 1
+    assert rows[0].active
+    assert rows[0].score == 1
+"""
+    )
+    [finding] = _analyze(tmp_path, source)
+    assert (finding.line, finding.fixes) == (4, ())
 
 
 @pytest.mark.parametrize(
