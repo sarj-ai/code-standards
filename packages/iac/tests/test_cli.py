@@ -17,10 +17,11 @@ if TYPE_CHECKING:
 _RULE = "no-environment-conditional"
 
 
-@pytest.mark.parametrize("rule_id", ["no-project-secret-access-for-service-account", "no-plaintext-secret-env"])
-def test_promoted_security_findings_block_the_cli(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], rule_id: RuleId
-) -> None:
+@pytest.mark.parametrize(
+    "rule_id",
+    ["no-project-secret-access-for-service-account", "no-plaintext-secret-env", "no-timeout-on-serverless-backend"],
+)
+def test_promoted_findings_block_the_cli(tmp_path: Path, capsys: pytest.CaptureFixture[str], rule_id: RuleId) -> None:
     rule_type = REGISTRY[rule_id]
     example = next(
         case for case in rule_type.public_examples().values() if case.expected_count and len(case.files) == 1

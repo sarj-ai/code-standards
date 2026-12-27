@@ -372,9 +372,9 @@
       "task": "rule-audit/iac/no-timeout-on-serverless-backend",
       "family": "iac",
       "ruleId": "no-timeout-on-serverless-backend",
-      "state": "pending",
-      "evidence": "A historical change to 600 seconds passed planning and failed during apply. SARJ290 reports it once and accepts the corrected file. Isolated scans of 791 Terraform files across three consumers returned no findings, including five serverless backends with an explicit value of 30.",
-      "outcome": "Introduce SARJ290 at WARNING without autofix. Check direct group references and literal timeouts only. Review computed values and deployment state separately."
+      "state": "complete",
+      "evidence": "A historical 600-second timeout passed planning and failed during apply. The published warning allowed the same configuration through lint. At error level the CLI exits 1 with one finding and accepts the correction. Isolated scans of 793 Terraform files across three consumers found no violations. Five serverless backends explicitly set 30 seconds and remain accepted.",
+      "outcome": "Promote SARJ290 to ERROR without autofix. Retain the direct reference and literal timeout checks. Review computed values and deployment state separately."
     },
     {
       "task": "rule-audit/iac/no-unreachable-environment-default",

@@ -3074,7 +3074,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-timeout-on-serverless-backend": {
-      "sourceSha256": "afb8155cedf5e35b9c5936e82d2561d079643aa4aaf0c3eb2efe58bd70cbca53",
+      "sourceSha256": "9522407d4cca53bc79d00edbd7ab827ff253f746b2d853f67332d0b98eacb0d7",
       "examples": [
         {
           "expectedCount": 1,

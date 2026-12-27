@@ -34,7 +34,7 @@ def test_reports_direct_and_indexed_references(timeout_rule: Rule, suffix: str) 
     source = _NEG + _service("600 # budget", f"({_ADDRESS}{suffix})")
     (finding,) = timeout_rule.check(_MAIN, source)
     assert (finding.line, finding.col, finding.code) == (5, 3, "SARJ290")
-    assert finding.severity is DefaultLevel.WARNING
+    assert finding.severity is DefaultLevel.ERROR
     assert "timeout_sec" in finding.message
 
 
