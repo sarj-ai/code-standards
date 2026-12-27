@@ -71,7 +71,9 @@ function resolvedDeclaration(signature: Signature | undefined): SignatureDeclara
   return signature?.declaration?.resolve();
 }
 
-function booleanContract(authority: Authority, type: Type | undefined, independentlyAnnotated = false): boolean {
+type ContractSource = "contextual" | "annotated";
+
+function booleanContract(authority: Authority, type: Type | undefined, origin: ContractSource = "contextual"): boolean {
   const { ast, checker, sync } = authority.native;
   return (type === undefined ? [] : checker.getNonNullableType(type).getCallSignatures()).some((signature) => {
     const declaration = resolvedDeclaration(signature);
@@ -81,7 +83,7 @@ function booleanContract(authority: Authority, type: Type | undefined, independe
     // Contextual inference alone must not take ownership from our implementation.
     if ((checker.getTypeFromTypeNode(parameter.type).flags & sync.TypeFlags.BooleanLike) !== 0) return true;
     const instantiated = signature.getParameters()[authority.index];
-    return independentlyAnnotated && instantiated !== undefined &&
+    return origin === "annotated" && instantiated !== undefined &&
       (checker.getTypeOfSymbolAtLocation(instantiated, declaration).flags & sync.TypeFlags.BooleanLike) !== 0;
   });
 }
@@ -95,7 +97,7 @@ function callbackContract(authority: Authority, expression: TsNode): boolean {
     const index = parent.arguments.indexOf(value as TsrsAst.Expression);
     const parameter = index < 0 ? undefined : resolvedDeclaration(checker.getResolvedSignature(parent))?.parameters?.[index];
     return parameter !== undefined && ast.isParameterDeclaration(parameter) && isPresent(parameter.type) &&
-      booleanContract(authority, checker.getTypeFromTypeNode(parameter.type), true);
+      booleanContract(authority, checker.getTypeFromTypeNode(parameter.type), "annotated");
   }
   if (!ast.isJsxExpression(parent) || !ast.isJsxAttribute(parent.parent)) return false;
   const attribute = parent.parent;
@@ -104,14 +106,14 @@ function callbackContract(authority: Authority, expression: TsNode): boolean {
     if (handle.kind !== ast.SyntaxKind.PropertyDeclaration && handle.kind !== ast.SyntaxKind.PropertySignature) return false;
     const declaration = handle.resolve() as ParameterView | undefined;
     return declaration !== undefined && isPresent(declaration.type) &&
-      booleanContract(authority, checker.getTypeFromTypeNode(declaration.type as TsrsAst.TypeNode), true);
+      booleanContract(authority, checker.getTypeFromTypeNode(declaration.type as TsrsAst.TypeNode), "annotated");
   })) return true;
   if (!ast.isIdentifier(attribute.name)) return false;
   const propertyName = attribute.name.text;
   const opening = attribute.parent.parent;
   const propContract = (type: Type): boolean => {
     const property = checker.getPropertyOfType(type, propertyName);
-    return property !== undefined && booleanContract(authority, checker.getTypeOfSymbolAtLocation(property, attribute), true);
+    return property !== undefined && booleanContract(authority, checker.getTypeOfSymbolAtLocation(property, attribute), "annotated");
   };
   // Resolve original annotations; instantiated JSX inference may originate in our callback.
   const props = resolvedDeclaration(checker.getResolvedSignature(opening))?.parameters?.[0];
@@ -140,7 +142,7 @@ function hasDeclaredContract(authority: Authority): boolean {
     if (callbackContract(authority, node)) return true;
     const binding = outerTypedExpression(authority.native, node).parent;
     if ((ast.isVariableDeclaration(binding) || ast.isPropertyDeclaration(binding)) && isPresent(binding.type) &&
-      booleanContract(authority, checker.getTypeFromTypeNode(binding.type), true)) return true;
+      booleanContract(authority, checker.getTypeFromTypeNode(binding.type), "annotated")) return true;
     return ast.isPropertyDeclaration(binding) && memberContract(authority, binding);
   }
   if (ast.isMethodDeclaration(node)) return memberContract(authority, node);
@@ -158,21 +160,21 @@ function memberContract(authority: Authority, member: TsrsAst.MethodDeclaration 
   const owner = member.parent;
   const symbol = checker.getSymbolAtLocation(member.name);
   if (symbol === undefined || ast.isPrivateIdentifier(member.name)) return false;
-  const matches = (type: Type, independentlyAnnotated = false): boolean => {
+  const matches = (type: Type, origin: ContractSource = "contextual"): boolean => {
     const property = type.getProperties().find((candidate) => candidate.escapedName === symbol.escapedName);
-    return property !== undefined && booleanContract(authority, checker.getTypeOfSymbolAtLocation(property, member), independentlyAnnotated);
+    return property !== undefined && booleanContract(authority, checker.getTypeOfSymbolAtLocation(property, member), origin);
   };
   if (ast.isObjectLiteralExpression(owner)) {
     const contextual = checker.getContextualType(owner);
     const binding = outerTypedExpression(authority.native, owner).parent;
-    if (ast.isVariableDeclaration(binding) && isPresent(binding.type) && matches(checker.getTypeFromTypeNode(binding.type), true)) return true;
+    if (ast.isVariableDeclaration(binding) && isPresent(binding.type) && matches(checker.getTypeFromTypeNode(binding.type), "annotated")) return true;
     return contextual !== undefined && matches(contextual);
   }
   if (!ast.isClassDeclaration(owner) && !ast.isClassExpression(owner)) return false;
   const modifiers = ast.getCombinedModifierFlags(member);
   if ((modifiers & ast.ModifierFlags.Private) !== 0) return false;
   return owner.heritageClauses?.some((clause) => clause.types.some((heritage) =>
-    matches(checker.getTypeAtLocation((modifiers & ast.ModifierFlags.Static) !== 0 ? (heritage as TsrsAst.ExpressionWithTypeArguments).expression : heritage), true))) === true;
+    matches(checker.getTypeAtLocation((modifiers & ast.ModifierFlags.Static) !== 0 ? (heritage as TsrsAst.ExpressionWithTypeArguments).expression : heritage), "annotated"))) === true;
 }
 
 function callableBinding(owner: FunctionNode, sourceCode: SourceCode): TsVariable | null {

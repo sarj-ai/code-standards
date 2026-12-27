@@ -1062,6 +1062,7 @@ const RULES = {
   "@sarj/no-outline-none-without-focus-visible": "error",
   "@sarj/no-partial-type-predicate": "error",
   "@sarj/no-per-call-client": "warn",
+  "@sarj/no-positional-boolean-option": "warn",
   "@sarj/no-positional-tuple-return": "error",
   "@sarj/no-production-browser-source-maps": "error",
   "@sarj/no-raw-env": "error",
