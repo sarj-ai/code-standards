@@ -22170,7 +22170,7 @@
       "optionsSchemaSource": null
     },
     "python:async-mock-call-without-await-assertion": {
-      "sourceSha256": "fc57d2a2830b08dc38a9531b776a219694e17c106afb72a31687d7543cd44da1",
+      "sourceSha256": "4ec834127d39d06368f52492befaf8b6e88601d73c918ac31a0cdf02560f65e8",
       "examples": [
         {
           "expectedCount": 0,

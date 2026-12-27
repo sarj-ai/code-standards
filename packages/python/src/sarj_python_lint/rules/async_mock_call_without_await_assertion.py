@@ -96,7 +96,8 @@ class AsyncMockCallWithoutAwaitAssertion(Rule):
             "Requires a fresh local unittest.mock.AsyncMock constructor with unshadowed imports; aliases, reassignment, reset, and ambiguous configuration are excluded.",
             "Visible provider replacement, escape or unresolved lexical ownership retains WARNING; only the closed canonical AsyncMock provider proof blocks.",
             "Only the mock itself and unchanged immediate children of unspecced, unwrapped mocks are inferred; spec children, return values, and deeper chains are excluded.",
-            "Positive call evidence includes direct assertion methods and literal numeric or boolean call-state checks; unresolved call expectations are excluded.",
+            "Positive call evidence includes direct assertion methods and literal numeric or boolean call-state checks.",
+            "Direct equality assertions on the constructed mock's call_args.args or a subscript of it also count. These checks skip mocks with a nested await assertion or await state read outside an assert condition, where the test may verify execution indirectly.",
             "Await evidence excludes provably vacuous checks, including non-None count/list state, zero or nonnegative numeric bounds, and empty expected await sequences; unresolved expectations are accepted without inferring their values.",
             "Length comparisons over await_args_list use count semantics only for an unshadowed builtin len without visible builtin namespace access; custom length functions remain unresolved.",
             "Conjunctions need one accepted await branch; disjunctions need accepted evidence for the same mock in every branch. Argument equality and assertion strength are not compared.",
@@ -213,7 +214,7 @@ class AsyncMockCallWithoutAwaitAssertion(Rule):
         if (
             path.suffix != ".py"
             or "AsyncMock" not in signals
-            or not any(token in signals for token in ("called", "call_count"))
+            or not any(token in signals for token in ("called", "call_count", "call_args"))
             or not (path.stem.startswith("test_") or path.stem.endswith("_test"))
             or context.generated
         ):
@@ -298,8 +299,10 @@ def _test_imports(module: ImportIndex, test: _TestFunction) -> ImportIndex:
 def _uncovered_calls(
     imports: ImportIndex, test: _TestFunction, writes: set[_Reference], *, builtin_len: bool
 ) -> Iterator[ast.Call | ast.Attribute]:
-    nodes = tuple(walk_ast(test))
     bindings = _mock_bindings(imports, test.body, writes)
+    if not bindings:
+        return
+    nodes = tuple(walk_ast(test))
     builtin_len = builtin_len and imports.builtin_is_unshadowed("len")
     covered = _await_oracles(test.body, builtin_len=builtin_len)
     branch_covered = covered | _await_oracles(
@@ -307,20 +310,28 @@ def _uncovered_calls(
         builtin_len=builtin_len,
     )
     reported: set[_Reference] = set()
-    for statements in (test.body, _branch_statements(test.body)):
-        for reference, oracle in chain.from_iterable(_call_oracles(statement) for statement in statements):
+    for oracles in (
+        chain.from_iterable(_call_oracles(statement) for statement in test.body),
+        chain.from_iterable(_call_oracles(statement) for statement in _branch_statements(test.body)),
+        ((_reference(call.value), call) for call in _positional_oracles(test, nodes)),
+    ):
+        for reference, oracle in oracles:
             if not reference or reference in covered or reference in reported:
                 continue
             binding = bindings.get(reference[0])
-            if (
-                binding is None
-                or not _is_async_reference(reference, binding[1])
-                or any(_invalidates_reference(node, reference, binding[0]) for node in nodes)
-            ):
+            if binding is None or not _unchanged_async_reference(reference, nodes, *binding):
                 continue
             reported.add(reference)
             yield oracle
         covered = branch_covered
+
+
+def _unchanged_async_reference(
+    reference: _Reference, nodes: tuple[ast.AST, ...], target: ast.Name, constructor: ast.Call
+) -> bool:
+    return _is_async_reference(reference, constructor) and not any(
+        _invalidates_reference(node, reference, target) for node in nodes
+    )
 
 
 def _branch_statements(statements: list[ast.stmt]) -> Iterator[ast.stmt]:
@@ -352,6 +363,64 @@ def _call_oracles(statement: ast.stmt) -> Iterator[tuple[_Reference, ast.Call | 
                 yield reference, oracle
         case _:
             pass
+
+
+def _positional_oracles(test: _TestFunction, nodes: tuple[ast.AST, ...]) -> Iterator[ast.Attribute]:
+    excluded: set[str] | None = None
+    for statement in chain(test.body, _branch_statements(test.body)):
+        match statement:
+            case ast.Assert(test=ast.Compare(left=left, ops=[ast.Eq()], comparators=[right])):
+                operands = (left, right)
+            case _:
+                continue
+        for operand in operands:
+            match operand.value if isinstance(operand, ast.Subscript) else operand:
+                case ast.Attribute(value=ast.Attribute(value=ast.Name(id=name), attr="call_args") as call, attr="args"):
+                    if excluded is None:
+                        excluded = _positional_exclusions(nodes)
+                    if name not in excluded:
+                        yield call
+                case _:
+                    pass
+
+
+def _positional_exclusions(nodes: tuple[ast.AST, ...]) -> set[str]:
+    asserted = {child for node in nodes if isinstance(node, ast.Assert) for child in walk_ast(node.test)}
+    return {
+        node.value.id
+        for node in nodes
+        if isinstance(node, ast.Attribute)
+        and isinstance(node.value, ast.Name)
+        and (
+            (node.attr in {"call_args", "_mock_call_args"} and isinstance(node.ctx, (ast.Store, ast.Del)))
+            or (node.attr in _AWAIT_STATE and node not in asserted)
+        )
+    } | _indirect_mock_uses(nodes)
+
+
+def _indirect_mock_uses(nodes: tuple[ast.AST, ...]) -> set[str]:
+    vacuous = {
+        node.func
+        for node in nodes
+        if isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Attribute)
+        and node.func.attr == "assert_has_awaits"
+        and _calls_evidence(node) is _Evidence.INSUFFICIENT
+    }
+    excluded: set[str] = set()
+    for node in nodes:
+        match node:
+            case ast.withitem(context_expr=context, optional_vars=ast.expr()):
+                excluded.update(child.id for child in walk_ast(context) if isinstance(child, ast.Name))
+            case ast.Call(func=ast.Attribute(attr="setattr" | "delattr"), args=[ast.Name(id=name), *_]):
+                excluded.add(name)
+            case ast.Attribute(value=ast.Name(id=name), attr=method) if (
+                method in _AWAIT_ASSERTIONS and node not in vacuous
+            ):
+                excluded.add(name)
+            case _:
+                pass
+    return excluded
 
 
 def _mock_bindings(
