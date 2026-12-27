@@ -185,6 +185,7 @@ import { NO_TAILWIND_IMPORTANT_DOCUMENTATION } from "./no-tailwind-important.js"
 import { NO_TAUTOLOGICAL_EXPECT_DOCUMENTATION } from "./no-tautological-expect.js";
 import { NO_TEST_COMMENTS_DOCUMENTATION } from "./no-test-comments.js";
 import { NO_TEST_METHOD_GRAFTING_DOCUMENTATION } from "./no-test-method-grafting.js";
+import { NO_THREE_DEEP_CONDITIONAL_DOCUMENTATION } from "./no-three-deep-conditional.js";
 import { NO_TIME_DERIVED_LIST_KEY_DOCUMENTATION } from "./no-time-derived-list-key.js";
 import { NO_TRAILING_VALUE_NARRATION_DOCUMENTATION } from "./no-trailing-value-narration.js";
 import { NO_TRANSITION_ALL_DOCUMENTATION } from "./no-transition-all.js";
@@ -511,6 +512,7 @@ export const RULE_DOCUMENTATION = {
   "no-tautological-expect": NO_TAUTOLOGICAL_EXPECT_DOCUMENTATION,
   "no-test-comments": NO_TEST_COMMENTS_DOCUMENTATION,
   "no-test-method-grafting": NO_TEST_METHOD_GRAFTING_DOCUMENTATION,
+  "no-three-deep-conditional": NO_THREE_DEEP_CONDITIONAL_DOCUMENTATION,
   "no-time-derived-list-key": NO_TIME_DERIVED_LIST_KEY_DOCUMENTATION,
   "no-trailing-value-narration": NO_TRAILING_VALUE_NARRATION_DOCUMENTATION,
   "no-transition-all": NO_TRANSITION_ALL_DOCUMENTATION,

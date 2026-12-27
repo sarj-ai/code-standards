@@ -1093,6 +1093,7 @@ const RULES = {
   "@sarj/no-swap-prone-positional-parameters": "error",
   "@sarj/no-tautological-expect": "error",
   "@sarj/no-test-comments": ["error", {}],
+  "@sarj/no-three-deep-conditional": "warn",
   "@sarj/no-time-derived-list-key": "error",
   "@sarj/no-trailing-value-narration": "error",
   "@sarj/no-transition-all": "error",

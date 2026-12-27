@@ -1072,6 +1072,9 @@
     "@sarj/no-server-data-in-handler": {
       "level": "warn"
     },
+    "@sarj/no-three-deep-conditional": {
+      "level": "warn"
+    },
     "@sarj/no-query-error-before-data": {
       "level": "error"
     },

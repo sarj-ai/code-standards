@@ -14968,6 +14968,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "oxlint:no-three-deep-conditional": {
+      "sourceSha256": "b1b09c574070f3ced253c68cfc47ab3fcd50423960cd59666c694fc393cfdb63",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/inbox.tsx",
+              "source": "function Inbox({\n  loading,\n  error,\n  count,\n}: {\n  loading: boolean;\n  error: boolean;\n  count: number;\n}) {\n  if (loading) return <p>Loading…</p>;\n  if (error) return <p>Try again</p>;\n  if (count === 0) return <p>No messages</p>;\n  return <p>{count} messages</p>;\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/inbox.tsx",
+          "id": "early-returns",
+          "outcome": "accept",
+          "scenarioId": "inbox",
+          "title": "The first matching state returns its view"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/inbox.tsx",
+              "source": "function Inbox({\n  loading,\n  error,\n  count,\n}: {\n  loading: boolean;\n  error: boolean;\n  count: number;\n}) {\n  return loading ? (\n    <p>Loading…</p>\n  ) : error ? (\n    <p>Try again</p>\n  ) : count === 0 ? (\n    <p>No messages</p>\n  ) : (\n    <p>{count} messages</p>\n  );\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/inbox.tsx",
+          "id": "nested-views",
+          "outcome": "reject",
+          "scenarioId": "inbox",
+          "title": "Four inbox states share one expression"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "oxlint:no-time-derived-list-key": {
       "sourceSha256": "3b2516e6482f4607e877edee8fe291b02ab8a93910ca1bf74e3a0ec27bd0a767",
       "examples": [
