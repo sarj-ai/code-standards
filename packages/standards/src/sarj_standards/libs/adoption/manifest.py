@@ -60,9 +60,9 @@ class _UpstreamRuleEngine(StrEnum):
 LINT_CONFIGS: Final = "code-standards"
 _PYTHON_LINT: Final = "sarj-python-lint"
 SIBLING_PACKAGES: Final = (_PYTHON_LINT, "sarj-sql-lint", "sarj-iac-lint")
-REPO_STANDARDS_VERSION: Final = "8.31.0"
-REPO_STANDARDS_ACTION_VERSION: Final = "8.31.0"
-REPO_STANDARDS_REVISION: Final = "6d52085ff1946c789ccfbf7bc3843f5139be6155"
+REPO_STANDARDS_VERSION: Final = "8.31.1"
+REPO_STANDARDS_ACTION_VERSION: Final = "8.31.1"
+REPO_STANDARDS_REVISION: Final = "2dd9cc4957575364306b3cbd0d6316f6764c0dab"
 
 
 def adopted_version() -> str:

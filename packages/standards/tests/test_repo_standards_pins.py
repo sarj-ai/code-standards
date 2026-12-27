@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-_REVISION = "6d52085ff1946c789ccfbf7bc3843f5139be6155"
+_REVISION = "2dd9cc4957575364306b3cbd0d6316f6764c0dab"
 
 
 def test_repo_standards_dependency_pin_tracks_the_installed_package() -> None:
@@ -29,8 +29,14 @@ def test_repo_standards_pin_does_not_match_another_package_suffix() -> None:
     assert doctor.rewrite_version_pins(original, {"repo-standards": "6.4.2"}).contents == original
 
 
-@pytest.mark.parametrize("action", ["", "/documentation", "/pull-request-commits", "/pull-request-review-policy"])
-@pytest.mark.parametrize("quote", ["", "'", '"'])
+@pytest.mark.parametrize(
+    ("quote", "action"),
+    [
+        (quote, action)
+        for quote in ["", "'", '"']
+        for action in ["", "/documentation", "/pull-request-commits", "/pull-request-review-policy"]
+    ],
+)
 def test_existing_workflow_actions_preserve_options_and_quotes(tmp_path: Path, action: str, quote: str) -> None:
     workflow = tmp_path / ".github" / "workflows" / "policy.yml"
     workflow.parent.mkdir(parents=True)
@@ -43,7 +49,7 @@ def test_existing_workflow_actions_preserve_options_and_quotes(tmp_path: Path, a
 
     [update] = doctor.plan_version_pin_updates(tmp_path, {"repo-standards": "6.4.2"})
 
-    expected = original.replace("@v6.0.1", f"@{_REVISION}").replace("# v6.0.1", "# v8.31.0")
+    expected = original.replace("@v6.0.1", f"@{_REVISION}").replace("# v6.0.1", "# v8.31.1")
     assert update.contents == expected
     assert update.packages == ("repo-standards",)
     workflow.write_text(update.contents, encoding="utf-8")
@@ -88,7 +94,7 @@ def test_action_update_respects_doctor_exclusions_and_workflow_boundary(tmp_path
 def test_generated_commit_policy_uses_the_published_repo_standards_identity() -> None:
     assert manifest.installed_versions()["repo-standards"] == manifest.REPO_STANDARDS_VERSION
     assert (
-        f"sarj-ai/repo-standards/pull-request-commits@{_REVISION} # v8.31.0" in scaffold.commit_policy_github_workflow()
+        f"sarj-ai/repo-standards/pull-request-commits@{_REVISION} # v8.31.1" in scaffold.commit_policy_github_workflow()
     )
 
 
@@ -116,7 +122,7 @@ def test_upgrade_composes_action_pins_with_a_legacy_workflow_migration(tmp_path:
 
     expected = original.replace(" verify", " check --trust-repository-code")
     if not excluded:
-        expected = expected.replace("@v6.0.1", f"@{_REVISION}").replace("# v6.0.1", "# v8.31.0")
+        expected = expected.replace("@v6.0.1", f"@{_REVISION}").replace("# v6.0.1", "# v8.31.1")
     assert workflow.read_text(encoding="utf-8") == expected
     assert workflow not in {update.path for update in doctor.plan_version_pin_updates(tmp_path)}
     assert upgrade.apply(upgrade.build_plan(tmp_path), install=False) == 0
