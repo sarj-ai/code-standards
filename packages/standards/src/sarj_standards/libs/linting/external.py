@@ -1163,7 +1163,7 @@ def _checkov_reports(
         if framework == "kubernetes":
             checks = checks.intersection(security_tools.KUBERNETES_CHECKS)
         else:
-            checks = checks.difference({"CKV_K8S_26"})
+            checks = checks.difference(security_tools.YAML_ONLY_CHECKS)
         if not checks:
             continue
         for batch_number, batch in enumerate(batched(paths, _SECURITY_BATCH_SIZE, strict=False), start=1):
@@ -3068,7 +3068,7 @@ def _invoke_unchecked(
     if (
         output.returncode == 1
         and not diagnostics
-        and not (name == "checkov" and security_tools.only_host_port_failures(output.stdout))
+        and not (name == "checkov" and security_tools.only_yaml_policy_failures(output.stdout))
     ):
         message = redact_message(output.stderr.strip() or f"{name} exited 1 but reported no diagnostics", root)
         issue = ExecutionIssue(name, "protocol-mismatch", message, output.returncode)

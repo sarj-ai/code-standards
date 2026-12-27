@@ -24,11 +24,13 @@ SecurityTool = Literal["zizmor", "checkov"]
 VERSIONS: Final[Mapping[SecurityTool, str]] = MappingProxyType({"zizmor": "1.33.1", "checkov": "3.4.16"})
 TOOLS: Final[tuple[SecurityTool, ...]] = ("zizmor", "checkov")
 TERRAFORM_CHECKS: Final = ("CKV_GCP_114", "CKV_GCP_41", "CKV_GCP_95", "CKV_GCP_97")
-CHECKOV_ERROR_CHECKS: Final = frozenset(
-    {"CKV_K8S_16", "CKV_K8S_17", "CKV_K8S_18", "CKV_K8S_26", "CKV_K8S_27", "CKV_K8S_39", "CKV_K8S_42", "CKV_K8S_49"}
+YAML_ONLY_CHECKS: Final = frozenset({"CKV_K8S_25", "CKV_K8S_26"})
+CHECKOV_ERROR_CHECKS: Final = YAML_ONLY_CHECKS | frozenset(
+    {"CKV_K8S_16", "CKV_K8S_17", "CKV_K8S_18", "CKV_K8S_27", "CKV_K8S_39", "CKV_K8S_42", "CKV_K8S_49"}
 )
 _CHECKOV_HELP: Final = MappingProxyType(
     {
+        "CKV_K8S_25": "Drop ALL capabilities and add back only NET_BIND_SERVICE if the container needs a low port.",
         "CKV_K8S_26": "Remove hostPort and route traffic to the pod through a Service.",
         "CKV_K8S_42": "Bind the role to a dedicated ServiceAccount and assign it to the pods that need it.",
     }
@@ -363,9 +365,7 @@ def parse_checkov(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
             if finding.file_line_range[1] < finding.file_line_range[0]:
                 msg = "Checkov returned a reversed line range"
                 raise ValueError(msg)
-            if report.check_type == "kubernetes" and _skip_kubernetes_finding(
-                finding.check_id, path, finding.resource
-            ):
+            if report.check_type == "kubernetes" and _skip_kubernetes_finding(finding.check_id, path, finding.resource):
                 continue
             diagnostics.append(
                 _diagnostic(
@@ -385,10 +385,10 @@ def parse_checkov(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
     return tuple(diagnostics)
 
 
-def only_host_port_failures(payload: str) -> bool:
+def only_yaml_policy_failures(payload: str) -> bool:
     reports = _checkov_reports(payload)
     return any(report.results.failed_checks for report in reports) and all(
-        report.check_type == "kubernetes" and finding.check_id == "CKV_K8S_26"
+        report.check_type == "kubernetes" and finding.check_id in YAML_ONLY_CHECKS
         for report in reports
         for finding in report.results.failed_checks
     )
@@ -503,8 +503,12 @@ def _has_image_placeholder(path: Path, resource: str) -> bool:
 
 
 def _skip_kubernetes_finding(check: str, path: Path, resource: str) -> bool:
+    if check == "CKV_K8S_25":
+        return not any(_adds_capability(container) for container in _linux_containers(path, resource))
     if check == "CKV_K8S_26":
-        return not _has_host_port(path, resource)
+        return not any(
+            _reserves_port(container) for spec in _pod_specs(path, resource) for container in _containers(spec)
+        )
     if check not in _COMPLETE_POD_CHECKS:
         return False
     documents = tuple(_named_resources(path, resource))
@@ -542,46 +546,61 @@ def _kubernetes_resources(
             yield document
 
 
-def _has_host_port(path: Path, resource: str) -> bool:
+def _pod_specs(path: Path, resource: str) -> Iterable[dict[object, object]]:
     for document in _named_resources(path, resource):
         api = document.get("apiVersion")
         kind = document.get("kind")
         if not isinstance(api, str) or not isinstance(kind, str) or (api, kind) not in POD_SPEC_PATHS:
             continue
-        if any(_reserves_port(container) for container in _containers(document)):
-            return True
-    return False
+        yield _container_spec(document)
+
+
+def _linux_containers(path: Path, resource: str) -> Iterable[dict[object, object]]:
+    for spec in _pod_specs(path, resource):
+        pod_os = spec.get("os")
+        if is_object_mapping(pod_os) and pod_os.get("name") == "windows":
+            continue
+        yield from _containers(spec)
+
+
+def _adds_capability(container: Mapping[object, object]) -> bool:
+    context = container.get("securityContext")
+    capabilities = context.get("capabilities") if is_object_mapping(context) else None
+    added = capabilities.get("add") if is_object_mapping(capabilities) else None
+    return is_object_list(added) and any(
+        isinstance(name, str) and name not in {"NET_BIND_SERVICE", "SYS_ADMIN"} and not _PLACEHOLDER.search(name)
+        for name in added
+    )
 
 
 def _reserves_port(container: Mapping[object, object]) -> bool:
     ports = container.get("ports")
     if not is_object_list(ports):
         return False
-    return any(
-        is_object_mapping(port) and type(value := port.get("hostPort")) is int and value > 0
-        for port in ports
-    )
+    return any(is_object_mapping(port) and type(value := port.get("hostPort")) is int and value > 0 for port in ports)
 
 
 def _container_images(document: dict[object, object]) -> tuple[str | None, ...]:
     return tuple(
         image if isinstance(image, str) else None
-        for container in _containers(document)
+        for container in _containers(_container_spec(document))
         for image in (container.get("image"),)
     )
 
 
-def _containers(document: dict[object, object]) -> Iterable[dict[object, object]]:
+def _container_spec(document: dict[object, object]) -> dict[object, object]:
     kind = document.get("kind")
     if not isinstance(kind, str) or kind not in _CONTAINER_SPEC_PATHS:
-        return
+        return {}
     spec: object = document
     for key in _CONTAINER_SPEC_PATHS[kind]:
         if not is_object_mapping(spec):
-            return
+            return {}
         spec = spec.get(key)
-    if not is_object_mapping(spec):
-        return
+    return spec if is_object_mapping(spec) else {}
+
+
+def _containers(spec: Mapping[object, object]) -> Iterable[dict[object, object]]:
     for key in ("containers", "initContainers"):
         values = spec.get(key)
         if is_object_list(values):

@@ -301,6 +301,61 @@ def test_host_access_is_an_error(tmp_path: Path, code: str, severity: Severity) 
 
 
 @pytest.mark.parametrize("field", ["containers", "initContainers"])
+def test_extra_capabilities_after_a_low_port_exception(tmp_path: Path, field: str) -> None:
+    path = _write(
+        tmp_path / "pod.yaml",
+        "apiVersion: v1\nkind: Pod\nmetadata: {name: app, namespace: team}\nspec:\n"
+        "  containers:\n    - name: web\n      image: web:1\n"
+        "      securityContext: {capabilities: {add: [NET_BIND_SERVICE]}}\n"
+        + ("  initContainers:\n" if field == "initContainers" else "")
+        + "    - name: helper\n      image: helper:1\n"
+        "      securityContext: {capabilities: {drop: [ALL], add: [NET_BIND_SERVICE, NET_RAW]}}\n",
+    )
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert "CKV_K8S_25" in argv[argv.index("--check") + 1].split(",")
+        return ProcessOutput(1, json.dumps(_checkov(path, code="CKV_K8S_25", resource="Pod.team.app")), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    (finding,) = result.diagnostics
+    assert finding.severity is Severity.ERROR
+    assert finding.help is not None
+    assert "NET_BIND_SERVICE" in finding.help
+
+
+@pytest.mark.parametrize(
+    ("api", "os_name", "added"),
+    [
+        ("batch/v1", "linux", "[NET_BIND_SERVICE]"),
+        ("batch/v1", "linux", "[SYS_ADMIN]"),
+        ("batch/v1", "linux", '["${CAP}"]'),
+        ("batch/v1", "linux", "null"),
+        ("batch/v1", "windows", "[NET_RAW]"),
+        ("run.googleapis.com/v1", "linux", "[NET_RAW]"),
+    ],
+)
+def test_only_extra_linux_capabilities_on_the_reported_workload_fail(
+    tmp_path: Path, api: str, os_name: str, added: str
+) -> None:
+    job = _workload(api, f"securityContext: {{capabilities: {{add: {added}}}}}").replace(
+        "      containers:", f"      os: {{name: {os_name}}}\n      containers:"
+    )
+    other = _workload(container="securityContext: {capabilities: {add: [NET_RAW]}}").replace("name: app", "name: other")
+    path = _write(tmp_path / "jobs.yaml", f"{job}---\n{other}")
+    report = _checkov(path, code="CKV_K8S_25", resource="Job.default.app")
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert "checkov" in argv
+        return ProcessOutput(1, json.dumps(report), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    assert result.completion is Completion.COMPLETE
+    assert not result.diagnostics
+
+
+@pytest.mark.parametrize("field", ["containers", "initContainers"])
 def test_host_port_blocks_even_after_a_zero_port(tmp_path: Path, field: str) -> None:
     main = "  containers: [{name: main, image: main:1}]\n" if field == "initContainers" else ""
     path = _write(
@@ -527,7 +582,7 @@ def test_security_routing_uses_actual_selected_source_and_offline_managed_config
             assert "--no-ignores" in argv
             return ProcessOutput(0, json.dumps(_zizmor(workflow)), "")
         assert argv[argv.index("--framework") + 1] == "terraform"
-        assert "CKV_K8S_26" not in argv[argv.index("--check") + 1].split(",")
+        assert {"CKV_K8S_25", "CKV_K8S_26"}.isdisjoint(argv[argv.index("--check") + 1].split(","))
         assert "--skip-download" in argv
         return ProcessOutput(1, json.dumps(_checkov(terraform)), "")
 
