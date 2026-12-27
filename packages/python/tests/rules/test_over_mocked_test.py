@@ -649,6 +649,130 @@ def test_a_chained_assignment_binds_one_collaborator():
     assert _check(src) == []
 
 
+@pytest.mark.parametrize(
+    "factory",
+    [
+        pytest.param('patch("app.storage.Client", return_value=stub)', id="dotted-target"),
+        pytest.param('mock.patch.object(storage, "Client", return_value=stub) as make', id="object-handle"),
+        pytest.param('replace("app.storage.Client", return_value=stub)', id="aliased-patch"),
+    ],
+)
+def test_a_local_stub_returned_by_the_patched_factory_is_one_collaborator(factory: str):
+    source = f"""
+        from unittest.mock import MagicMock as Double, patch as replace
+
+        def test_fetch():
+            stub = Double()
+            stub.read.return_value = "value"
+            with (
+                patch("app.events.send"),
+                patch("app.audit.send"),
+                patch("app.billing.send"),
+                patch("app.dispatch.send"),
+                {factory},
+            ):
+                assert fetch("item") == "value"
+            stub.read.assert_called_once_with("item")
+    """
+    assert _check(source) == []
+
+
+@pytest.mark.parametrize(
+    ("setup", "factory"),
+    [
+        pytest.param("stub = other", 'patch("app.storage.Client", return_value=stub)', id="rebound"),
+        pytest.param("inject(stub)", 'patch("app.storage.Client", return_value=stub)', id="shared-input"),
+        pytest.param("pass", 'patch("app.storage.Client", side_effect=stub)', id="side-effect"),
+        pytest.param("pass", 'patch("app.storage.Client", stub)', id="replacement"),
+        pytest.param("pass", 'patch("app.storage.Client", return_value=wrap(stub))', id="indirect"),
+        pytest.param("pass", 'patch("app.storage.Client", new_callable=build, return_value=stub)', id="custom"),
+        pytest.param("pass", 'patch.multiple("app.storage", return_value=stub)', id="multiple"),
+    ],
+)
+def test_uncertain_patch_ownership_keeps_the_sixth_double(setup: str, factory: str):
+    source = f"""
+        def test_fetch():
+            stub = MagicMock()
+            {setup}
+            with (
+                patch("app.events.send"),
+                patch("app.audit.send"),
+                patch("app.billing.send"),
+                patch("app.dispatch.send"),
+                {factory},
+            ):
+                assert fetch("item") == "value"
+    """
+    [diagnostic] = _check(source)
+    assert "uses 6 independently rooted" in diagnostic.message
+
+
+@pytest.mark.parametrize(
+    ("setup", "inside"),
+    [
+        pytest.param("parent.child = child", "pass", id="already-wired"),
+        pytest.param("pass", "parent.child = child", id="wired-inside-patch"),
+        pytest.param("parent.branch = branch", "branch.child = child", id="transitive"),
+    ],
+)
+def test_returning_the_owning_mock_does_not_split_its_graph(setup: str, inside: str):
+    source = f"""
+        def test_fetch():
+            parent = Mock()
+            child = Mock()
+            branch = parent.branch
+            parent.title = "root"
+            {setup}
+            with (
+                patch("app.events.send"),
+                patch("app.audit.send"),
+                patch("app.billing.send"),
+                patch("app.dispatch.send"),
+                patch.object(child, "get_parent", return_value=parent),
+            ):
+                {inside}
+                assert root_title(child) == "root"
+    """
+    assert _check(source) == []
+
+
+def test_patch_on_a_module_with_the_same_name_as_the_stub_keeps_its_own_root():
+    source = """
+        def test_fetch():
+            redis = Mock()
+            redis.get.return_value = "value"
+            with (
+                patch("app.events.send"),
+                patch("app.audit.send"),
+                patch("app.billing.send"),
+                patch("app.dispatch.send"),
+                patch("redis.from_url"),
+                patch("app.clients.build_redis", return_value=redis),
+            ):
+                assert fetch("item") == "value"
+    """
+    [diagnostic] = _check(source)
+    assert "uses 6 independently rooted" in diagnostic.message
+
+
+def test_two_factories_sharing_a_result_still_have_distinct_owners():
+    source = """
+        def test_fetch():
+            stub = Mock()
+            with (
+                patch("app.events.send"),
+                patch("app.audit.send"),
+                patch("app.billing.send"),
+                patch("app.dispatch.send"),
+                patch("app.storage.Client", return_value=stub),
+                patch("app.analytics.Client", return_value=stub),
+            ):
+                assert fetch("item") == "value"
+    """
+    [diagnostic] = _check(source)
+    assert "uses 7 independently rooted" in diagnostic.message
+
+
 def test_a_patch_handle_belongs_to_the_object_it_patched():
     # mlflow/tests/store/_unity_catalog/model_registry/ test_unity_catalog_rest_store.py:900 — six `patch.object(store, ...)` handles, each carrying a response object.
     src = """

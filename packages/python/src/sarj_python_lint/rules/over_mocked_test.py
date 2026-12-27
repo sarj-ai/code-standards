@@ -14,8 +14,9 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import children as child_nodes
+from sarj_python_lint.rules._ast_index import children as child_nodes, walk as walk_ast
 from sarj_python_lint.rules._ast_names import dotted_name as _dotted
+from sarj_python_lint.rules._binding_inventory import binding_names
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -478,6 +479,7 @@ class _MockNames:
 class _BodyScan(NamedTuple):
     subs: set[_SubstitutionKey]
     facets: dict[str, str]
+    factory_results: dict[str, str]
 
 
 def _substitutions(
@@ -500,6 +502,9 @@ def _substitutions(
     parametrized = _parametrized_arguments(func, names)
     subs.update(_SubstitutionKey(name, name) for name in _mock_parameters(func, len(injected), parametrized))
     facets = scan.facets | _injected_facets(func, injected)
+    for stub, factory in scan.factory_results.items():
+        if _resolve(factory, facets) != stub and not any(key.owner == stub and key.target != stub for key in subs):
+            facets.setdefault(stub, factory)
     return frozenset(names.qualify(_resolve(owning, facets)) for target, owning in subs if not _is_infra_target(target))
 
 
@@ -558,7 +563,7 @@ def _body_substitutions(func: ast.FunctionDef | ast.AsyncFunctionDef, names: _Mo
         allow_mocker=_MOCKER in parameters and _MOCKER not in local_bindings,
         allow_monkeypatch=_MONKEYPATCH in parameters and _MONKEYPATCH not in local_bindings,
     )
-    scan = _BodyScan(subs=set(), facets={})
+    scan = _BodyScan(subs=set(), facets={}, factory_results={})
     for node in _lexical_body_nodes(func):
         match node:
             case ast.Call():
@@ -570,12 +575,57 @@ def _body_substitutions(func: ast.FunctionDef | ast.AsyncFunctionDef, names: _Mo
             case ast.AnnAssign() if node.value is not None:
                 scan.subs.update(_binding_keys(node.target, node.value, scoped_names))
                 _record_facets([node.target], node.value, scoped_names, scan.facets)
-            case ast.withitem() if node.optional_vars is not None:
-                scan.subs.update(_binding_keys(node.optional_vars, node.context_expr, scoped_names))
-                _record_handle_facet([node.optional_vars], node.context_expr, scoped_names, scan.facets)
+            case ast.withitem():
+                if node.optional_vars is not None:
+                    scan.subs.update(_binding_keys(node.optional_vars, node.context_expr, scoped_names))
+                    _record_handle_facet([node.optional_vars], node.context_expr, scoped_names, scan.facets)
+                _record_factory_result(func, node.context_expr, scoped_names, scan.factory_results)
             case _:
                 pass
     return scan
+
+
+def _record_factory_result(
+    func: ast.FunctionDef | ast.AsyncFunctionDef, expression: ast.expr, names: _MockNames, results: dict[str, str]
+) -> None:
+    match expression:
+        case ast.Call(keywords=[ast.keyword(arg="return_value", value=ast.Name() as stub)]):
+            pass
+        case _:
+            return
+    subform = names.patch_subform(expression.func)
+    if subform not in {_PATCH, "object"} or _has_replacement(expression, subform):
+        return
+    keys = _patch_keys(expression, subform, names)
+    if len(keys) != 1 or _is_infra_target(keys[0].target) or "?" in keys[0].target:
+        return
+    if _unshared_local_mock(func, stub, names):
+        results[stub.id] = keys[0].owner
+
+
+def _unshared_local_mock(func: ast.FunctionDef | ast.AsyncFunctionDef, stub: ast.Name, names: _MockNames) -> bool:
+    for statement in func.body:
+        match statement:
+            case ast.Assign(targets=[ast.Name(id=name)], value=ast.Call() as value) if name == stub.id:
+                if statement.lineno >= stub.lineno or names.factory(value.func) is None:
+                    return False
+                break
+            case _:
+                pass
+    else:
+        return False
+    bindings = 0
+    for node in walk_ast(func):
+        bindings += stub.id in binding_names(node)
+        if not isinstance(node, ast.Attribute) and any(
+            isinstance(child, ast.Name)
+            and child.id == stub.id
+            and isinstance(child.ctx, ast.Load)
+            and child is not stub
+            for child in child_nodes(node)
+        ):
+            return False
+    return bindings == 1
 
 
 def _lexical_body_nodes(func: ast.FunctionDef | ast.AsyncFunctionDef) -> Iterator[ast.AST]:
