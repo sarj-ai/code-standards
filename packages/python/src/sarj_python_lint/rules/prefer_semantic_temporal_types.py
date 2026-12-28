@@ -70,6 +70,7 @@ class PreferSemanticTemporalTypes(ProjectRule):
             "Parameters declared as Typer or Click options or arguments are skipped because those parsers read numbers, not timedelta. Numeric durations are errors; numeric instants and ISO string instants are warnings, because their names are weaker evidence. A numeric timestamp in milliseconds is not reported: in practice it counts from the start of a call or recording, not from an epoch. Convert numeric or ISO datetime values at external boundaries or use an explained local exception where the primitive is required. The rule has no autofix because a change can affect accepted values, timezone semantics, or JSON representation.",
             "An UPPER_CASE module or class constant is a warning when its name ends in cooldown, deadline, delay, duration, grace, timeout, ttl or poll_interval, names no unit, and its value is a bare positive number. A product such as 24 * 60 * 60 is silent because its factors show the unit. So is a constant whose unit stands in a comment on its line, in the comment above it or above its group, or in a string directly below it. Names with a counting word (steps, retries, share) are skipped. A weight, a probability or a network hop count under such a name can still be reported.",
             "Names that a framework may fix are skipped: modules called conf or celeryconfig or ending in settings, and classes ending in Config or Settings, enum members, Pydantic models and annotated class fields. An integer is taken for a code, not a span, when it is hexadecimal, differs by one from the constant beside it, or stands in an ascending run of three integers with one prefix (EXIT_USAGE, EXIT_TIMEOUT) or is a bare word such as TIMEOUT in one. Any other code (CURL_EXIT_TIMEOUT = 28), an IP time to live in hops, a note length in beats and a unit stated only in the module docstring are still reported.",
+            "The same warning applies to constants ending in RETRY_DELAYS, BACKOFF_DELAYS or RETRY_BACKOFF with a tuple of bare nonnegative numbers and at least one positive delay. The rule skips lists, computed values, hexadecimal codes and tuple annotations with custom or qualified element types. Comments can identify multipliers or give a unit, including in a type name such as RetrySeconds. The rule cannot infer the unit from callers.",
             "When selected together, this temporal advice supersedes the generic SARJ530 numeric-domain warning at the same field. Exact-code suppressions retain the generic warning when temporal advice is suppressed.",
         ),
         examples={
@@ -195,14 +196,18 @@ class PreferSemanticTemporalTypes(ProjectRule):
         return [
             Diagnostic(
                 context.path,
-                target.lineno,
-                target.col_offset + 1,
+                constant.target.lineno,
+                constant.target.col_offset + 1,
                 self.code,
-                f"`{target.id}` does not say its unit. Use a timedelta, or name its unit, for example `{target.id}_SECONDS`.",
+                (
+                    f"`{constant.target.id}` does not say the delays' unit. Name the unit or use a tuple of timedelta values."
+                    if constant.schedule
+                    else f"`{constant.target.id}` does not say its unit. Use a timedelta, or name its unit, for example `{constant.target.id}_SECONDS`."
+                ),
                 severity=Severity.WARNING,
             )
-            for target in unnamed_time_units(context)
-            if not context.suppressions.is_suppressed(target.lineno, self.code)
+            for constant in unnamed_time_units(context)
+            if not context.suppressions.is_suppressed(constant.target.lineno, self.code)
         ]
 
     def _annotation_findings(self, context: PythonFileContext) -> list[Diagnostic]:

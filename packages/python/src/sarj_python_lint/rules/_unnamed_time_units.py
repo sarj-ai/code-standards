@@ -1,9 +1,11 @@
 import ast
+from dataclasses import dataclass
 from itertools import pairwise
 import re
 from typing import TYPE_CHECKING, NamedTuple
 
 from sarj_python_lint.rules._ast_names import terminal_name
+from sarj_python_lint.rules._comments import split_identifier
 from sarj_python_lint.rules._declared_contracts import MODEL_BASES, SETTINGS_BASES, DeclaredClass, DeclaredContracts
 from sarj_python_lint.rules._suppression_comments import comment_lines
 
@@ -15,6 +17,7 @@ if TYPE_CHECKING:
 
 
 _SPANS = frozenset({"cooldown", "deadline", "delay", "duration", "grace", "timeout", "ttl"})
+_SCHEDULES = frozenset({"retry_delays", "backoff_delays", "retry_backoff"})
 _UNITS = frozenset(
     [
         "s",
@@ -73,6 +76,8 @@ _COUNTS = frozenset(
         "turns",
     ]
 )
+_SCHEDULE_UNITS = _UNITS | {"msec", "msecs", "usecs", "nsec", "nsecs"}
+_SCHEDULE_HINTS = (_SCHEDULE_UNITS - {"s", "h"}) | {"multiplier", "multipliers"}
 _STATED_UNIT = re.compile(
     r"\d\s?[smh]\b|^# \(?s\)?$|\(s\)|(?:\b|\d)(?:m?secs?|seconds?|ms|[uµμ]s|(?:milli|micro|nano)s(?:econds?)?|"
     r"mins?|minutes?|hrs?|hours?|days?|weeks?|months?|years?|beats|frames|hops|steps|ticks)\b",
@@ -96,7 +101,13 @@ class _Constant(NamedTuple):
     value: float
 
 
-def unnamed_time_units(context: PythonFileContext) -> Iterator[ast.Name]:
+@dataclass(frozen=True, slots=True)
+class UnitlessConstant:
+    target: ast.Name
+    schedule: bool
+
+
+def unnamed_time_units(context: PythonFileContext) -> Iterator[UnitlessConstant]:
     stem = context.path.stem
     if (
         context.tree is None
@@ -111,19 +122,28 @@ def unnamed_time_units(context: PythonFileContext) -> Iterator[ast.Name]:
             yield from targets
 
 
-def _unitless_targets(owner: ast.Module | ast.ClassDef, context: PythonFileContext) -> Iterator[ast.Name]:
+def _unitless_targets(owner: ast.Module | ast.ClassDef, context: PythonFileContext) -> Iterator[UnitlessConstant]:
+    in_class = isinstance(owner, ast.ClassDef)
     statements = [statement for statement in owner.body if _docstring(statement) is None]
-    constants = [_constant(statement, in_class=isinstance(owner, ast.ClassDef)) for statement in statements]
+    constants = [_constant(statement, in_class=in_class) for statement in statements]
     texts = {before: text for before, after in pairwise(owner.body) if (text := _docstring(after)) is not None}
     for index, (statement, constant) in enumerate(zip(statements, constants, strict=True)):
-        if (
-            constant is not None
-            and constant.value > 0
+        if constant is None:
+            target = _delay_schedule(statement, context, in_class=in_class)
+        elif (
+            constant.value > 0
             and _is_unitless_span(constant.target.id)
             and not _is_listed_code(index, constants, context)
-            and not _states_unit([texts.get(statement, ""), *_comments(statement, statements[:index], context)])
         ):
-            yield constant.target
+            target = constant.target
+        else:
+            continue
+        if target is None:
+            continue
+        schedule = constant is None
+        notes = [texts.get(statement, ""), *_comments(statement, statements[:index], context)]
+        if not _states_unit(notes, schedule=schedule):
+            yield UnitlessConstant(target=target, schedule=schedule)
 
 
 def _docstring(statement: ast.stmt) -> str | None:
@@ -142,19 +162,64 @@ def _constant(statement: ast.stmt, *, in_class: bool) -> _Constant | None:
             target=ast.Name() as target,
             annotation=annotation,
             value=ast.Constant(value=int() | float() as value) as number,
-        ) if _is_plain_number(annotation, in_class=in_class):
+        ) if _plain_annotation(annotation, in_class=in_class, schedule=False):
             pass
         case _:
             return None
     return _Constant(target, number, value) if target.id.isupper() and not isinstance(value, bool) else None
 
 
-def _is_plain_number(annotation: ast.expr, *, in_class: bool) -> bool:
+def _delay_schedule(statement: ast.stmt, context: PythonFileContext, *, in_class: bool) -> ast.Name | None:
+    match statement:
+        case ast.Assign(targets=[ast.Name() as target], value=ast.Tuple(elts=items)):
+            pass
+        case ast.AnnAssign(target=ast.Name() as target, annotation=annotation, value=ast.Tuple(elts=items)):
+            if not _plain_annotation(annotation, in_class=in_class, schedule=True):
+                return None
+        case _:
+            return None
+    tokens = target.id.lower().split("_")
+    if (
+        not target.id.isupper()
+        or "_".join(tokens[-2:]) not in _SCHEDULES
+        or not (_SCHEDULE_UNITS | _COUNTS).isdisjoint(tokens)
+    ):
+        return None
+    positive = False
+    line_number = 0
+    line = b""
+    for item in items:
+        if (
+            not isinstance(item, ast.Constant)
+            or not isinstance(item.value, int | float)
+            or isinstance(item.value, bool)
+        ):
+            return None
+        if line_number != item.lineno:
+            line_number = item.lineno
+            line = context.source_lines[line_number - 1].encode("utf-8")
+        if line.startswith((b"0x", b"0X"), item.col_offset):
+            return None
+        positive = positive or item.value > 0
+    return target if positive else None
+
+
+def _plain_annotation(annotation: ast.expr, *, in_class: bool, schedule: bool) -> bool:
     match annotation:
-        case ast.Subscript(value=ast.Name(id=wrapper) | ast.Attribute(attr=wrapper), slice=inner):
-            return wrapper in ({"ClassVar"} if in_class else {"Final"}) and _is_plain_number(inner, in_class=False)
+        case ast.Subscript(value=wrapper, slice=inner):
+            name = terminal_name(wrapper)
+            if schedule and not in_class and name in {"tuple", "Tuple"}:
+                types = inner.elts if isinstance(inner, ast.Tuple) else [inner]
+                return all(
+                    (isinstance(item, ast.Name) and item.id in _NUMBERS)
+                    or (isinstance(item, ast.Constant) and item.value is ...)
+                    for item in types
+                )
+            return name == ("ClassVar" if in_class else "Final") and _plain_annotation(
+                inner, in_class=False, schedule=schedule
+            )
         case ast.Name(id=name) | ast.Attribute(attr=name):
-            return not in_class and name in _NUMBERS | {"Final"}
+            return not in_class and (name == "Final" or (not schedule and name in _NUMBERS))
         case _:
             return False
 
@@ -198,8 +263,10 @@ def _declares_members(owner: ast.ClassDef, context: PythonFileContext) -> bool:
     return contracts.unit is not None and contracts.inherits(DeclaredClass(contracts.unit, owner), _MEMBER_BASES)
 
 
-def _states_unit(texts: Sequence[str]) -> bool:
-    return any(_STATED_UNIT.search(text) for text in texts)
+def _states_unit(texts: Sequence[str], *, schedule: bool) -> bool:
+    return any(_STATED_UNIT.search(text) for text in texts) or (
+        schedule and any(not _SCHEDULE_HINTS.isdisjoint(split_identifier(text)) for text in texts)
+    )
 
 
 def _comments(statement: ast.stmt, before: Sequence[ast.stmt], context: PythonFileContext) -> list[str]:
