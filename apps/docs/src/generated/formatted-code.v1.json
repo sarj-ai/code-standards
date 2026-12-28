@@ -28427,14 +28427,14 @@
       "optionsSchemaSource": null
     },
     "python:no-generic-json-parser": {
-      "sourceSha256": "afab091d52770ee62dd8d93281f2517e7108ac841307dff1d0c33791d5f5a05b",
+      "sourceSha256": "30f2ebef8c43bc40e679a25eefcbceb49dd8870383e24fcea24d613b9724d10e",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "scripts/environment.py",
-              "source": "# /// script\n# dependencies = [\"pydantic>=2\"]\n# ///\nfrom pydantic import BaseModel\n\n\nclass Environment(BaseModel):\n    name: str\n\n\ndef environment_name(source: str) -> str:\n    return Environment.model_validate_json(source).name\n"
+              "source": "# /// script\n# dependencies = [\"pydantic>=2\"]\n# ///\nfrom typing import ClassVar\n\nfrom pydantic import BaseModel, ConfigDict\n\n\nclass Environment(BaseModel):\n    model_config: ClassVar[ConfigDict] = ConfigDict(\n        strict=True, frozen=True, extra=\"ignore\"\n    )\n    name: str\n\n\ndef environment_name(source: str) -> str:\n    return Environment.model_validate_json(source).name\n"
             }
           ],
           "fixedFiles": [],
@@ -28448,31 +28448,31 @@
           "expectedCount": 1,
           "files": [
             {
-              "path": "tests/test_api.py",
-              "source": "from pydantic import JsonValue, RootModel\n\n\nclass Response(RootModel[dict[str, JsonValue]]):\n    pass\n"
+              "path": "app/api.py",
+              "source": "from typing import ClassVar\n\nfrom pydantic import ConfigDict, JsonValue, RootModel\n\n\nclass ActionResponse(RootModel[dict[str, JsonValue]]):\n    model_config: ClassVar[ConfigDict] = ConfigDict(strict=True, frozen=True)\n\n\ndef action_succeeded(raw: bytes) -> bool:\n    ok = ActionResponse.model_validate_json(raw).root.get(\"ok\")\n    if isinstance(ok, bool):\n        return ok\n    msg = \"Expected a boolean response flag\"\n    raise ValueError(msg)\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "tests/test_api.py",
+          "focusPath": "app/api.py",
           "id": "generic-response-parser",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "An open JSON mapping does not declare the response fields"
+          "title": "An open JSON mapping leaves the caller to validate the response flag"
         },
         {
           "expectedCount": 0,
           "files": [
             {
-              "path": "tests/test_api.py",
-              "source": "from pydantic import BaseModel\n\n\nclass Response(BaseModel):\n    version: int\n"
+              "path": "app/api.py",
+              "source": "from typing import ClassVar\n\nfrom pydantic import BaseModel, ConfigDict\n\n\nclass ActionResponse(BaseModel):\n    model_config: ClassVar[ConfigDict] = ConfigDict(\n        strict=True, frozen=True, extra=\"ignore\"\n    )\n    ok: bool\n\n\ndef action_succeeded(raw: bytes) -> bool:\n    return ActionResponse.model_validate_json(raw).ok\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "tests/test_api.py",
+          "focusPath": "app/api.py",
           "id": "partial-declarative-response",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "Declare just the field this consumer needs"
+          "title": "Validate the response flag and discard unrelated fields"
         },
         {
           "expectedCount": 1,

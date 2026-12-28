@@ -1,6 +1,8 @@
 from pathlib import Path
+import runpy
 from typing import TYPE_CHECKING
 
+from pydantic import ValidationError
 import pytest
 
 from sarj_python_lint.rules.no_generic_json_parser import NoGenericJsonParser
@@ -13,6 +15,82 @@ if TYPE_CHECKING:
 @pytest.fixture
 def rule() -> Rule:
     return NoGenericJsonParser()
+
+
+def test_remediation_distinguishes_projection_closed_inputs_and_forwarding() -> None:
+    documentation = NoGenericJsonParser.documentation
+    assert documentation is not None
+    advice = documentation.remediation
+    assert "`extra='ignore'` to discard" in advice
+    assert "`extra='forbid'` to reject" in advice
+    assert "`extra='allow'` only when you must retain" in advice
+    assert "model_dump()" in advice
+
+
+_RESPONSE_EXAMPLES = ("generic-response-parser", "partial-declarative-response")
+
+
+def _response_script(tmp_path: Path, example_id: str, operation: str = "result = action_succeeded(raw)") -> Path:
+    source = NoGenericJsonParser.public_examples()[example_id].focus_source
+    path = tmp_path / "api.py"
+    path.write_text(source + f"\n{operation}\n", encoding="utf-8")
+    return path
+
+
+@pytest.mark.parametrize("example_id", _RESPONSE_EXAMPLES)
+def test_response_examples_read_the_same_flag(tmp_path: Path, example_id: str) -> None:
+    path = _response_script(tmp_path, example_id)
+    assert runpy.run_path(str(path), init_globals={"raw": b'{"ok": false, "meta": {"count": 1}}'})["result"] is False
+    assert runpy.run_path(str(path), init_globals={"raw": b'{"ok": true}'})["result"] is True
+
+
+@pytest.mark.parametrize("example_id", _RESPONSE_EXAMPLES)
+@pytest.mark.parametrize(
+    "raw",
+    [b"{}", b'{"ok": null}', b'{"ok": 0}', b'{"ok": 1}', b'{"ok": "true"}', b'{"ok": true'],
+    ids=["missing", "null", "zero", "one", "string", "malformed"],
+)
+def test_response_examples_require_a_boolean(tmp_path: Path, example_id: str, raw: bytes) -> None:
+    path = _response_script(tmp_path, example_id)
+    with pytest.raises(ValueError, match=r"Expected a boolean response flag|type=(?:missing|bool_type|json_invalid),"):
+        runpy.run_path(str(path), init_globals={"raw": raw})
+
+
+@pytest.mark.parametrize(
+    ("example_id", "model", "field", "value"),
+    [
+        ("partial-declarative-response", "ActionResponse", "ok", True),
+        ("declarative-decoder-record", "Environment", "name", "staging"),
+    ],
+    ids=["response-flag", "environment-name"],
+)
+def test_partial_models_discard_unrelated_fields(
+    tmp_path: Path, example_id: str, model: str, field: str, value: bool | str
+) -> None:
+    path = _response_script(tmp_path, example_id, f"result = {model}.model_validate_json(raw).model_dump()")
+    raw = b'{"ok": true, "name": "staging", "meta": {"count": 1}}'
+    assert runpy.run_path(str(path), init_globals={"raw": raw})["result"] == {field: value}
+
+
+@pytest.mark.parametrize(
+    ("example_id", "model"),
+    [
+        ("generic-response-parser", "ActionResponse"),
+        ("partial-declarative-response", "ActionResponse"),
+        ("declarative-decoder-record", "Environment"),
+    ],
+    ids=["open-response", "typed-response", "environment"],
+)
+def test_example_models_are_strict_and_frozen(tmp_path: Path, example_id: str, model: str) -> None:
+    operation = f"config = {model}.model_config\nresult = (config.get('strict'), config.get('frozen'))"
+    path = _response_script(tmp_path, example_id, operation)
+    assert runpy.run_path(str(path))["result"] == (True, True)
+
+
+def test_environment_example_requires_a_name(tmp_path: Path) -> None:
+    path = _response_script(tmp_path, "declarative-decoder-record", "environment_name('{}')")
+    with pytest.raises(ValidationError, match="missing"):
+        runpy.run_path(str(path))
 
 
 @pytest.mark.parametrize(
