@@ -114,6 +114,7 @@ from sarj_python_lint.rules.no_psycopg_execution_outside_injected_owner import (
     NoPsycopgExecutionOutsideInjectedOwner,
 )
 from sarj_python_lint.rules.no_quadratic_lookup_in_loop import NoQuadraticLookupInLoop
+from sarj_python_lint.rules.no_raise_in_result_function import NoRaiseInResultFunction
 from sarj_python_lint.rules.no_raising_abc_method_without_abstractmethod import (
     NoRaisingAbcMethodWithoutAbstractmethod,
 )
@@ -501,6 +502,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoRaiseInResultFunction.id: NoRaiseInResultFunction,
         NoEmptyUpdateModel.id: NoEmptyUpdateModel,
         PreferCallbackProtocol.id: PreferCallbackProtocol,
         StaleDocstringParameter.id: StaleDocstringParameter,

@@ -213,6 +213,7 @@
       "no-pydantic-validation-opt-out",
       "no-pydantic-validator-decorator",
       "no-quadratic-lookup-in-loop",
+      "no-raise-in-result-function",
       "no-raising-abc-method-without-abstractmethod",
       "no-raising-protocol-method",
       "no-random-uuid-in-sql",
@@ -1375,7 +1376,8 @@
       "SARJ825",
       "SARJ826",
       "SARJ827",
-      "SARJ828"
+      "SARJ828",
+      "SARJ829"
     ],
     "sql": [
       "SARJ101",

@@ -279,6 +279,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         ),
         "no-pydantic-validation-opt-out": RulePrefilter("prod"),
         "no-pydantic-validator-decorator": RulePrefilter(None, ((False, ("pydantic",)),)),
+        "no-raise-in-result-function": RulePrefilter("prod", ((False, ("raise",)),)),
         "no-raising-protocol-method": RulePrefilter(
             None, ((False, ("class",)), (False, ("Protocol",)), (False, ("raise",)))
         ),
