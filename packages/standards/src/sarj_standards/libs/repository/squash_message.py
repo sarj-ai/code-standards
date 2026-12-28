@@ -85,10 +85,27 @@ def squash_message(pull_request: PullRequestText) -> str:
     if not prose:
         return ""
     trailers = tuple(_unique_trailers((*_commit_trailers(pull_request), *_trailers(body))))
+    prose = _without_duplicate_session_link(prose, trailers)
     room = MAXIMUM_MESSAGE_BYTES - len("\n".join(trailers).encode())
     kept = _whole_paragraphs(prose, max(room, _MINIMUM_PROSE_BYTES))
     missing = "\n".join(trailer for trailer in trailers if f"\n{trailer}\n" not in f"\n{kept}\n")
     return "\n\n".join(part for part in (kept, missing) if part) + "\n"
+
+
+def _without_duplicate_session_link(prose: str, trailers: tuple[str, ...]) -> str:
+    before, _, link = prose.rpartition("\n\n")
+    if (
+        not re.fullmatch(r"https://claude\.ai/code/session_[a-zA-Z0-9]+", link)
+        or f"Claude-Session: {link}" not in trailers
+        or "https://claude.ai/code/session_" in before
+        or not _complete_prose(before)
+    ):
+        return prose
+    return before if _CODE_OR_NOISE.sub(_without_fence, prose).endswith(link) else prose
+
+
+def _complete_prose(text: str) -> bool:
+    return bool(text) and not text.rstrip("*_").endswith(":") and not _footer(text) and _section("", text) == text
 
 
 def _clean(text: str) -> str:

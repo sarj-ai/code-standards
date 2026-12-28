@@ -16,6 +16,8 @@ if TYPE_CHECKING:
 
 
 _CLAUDE = "Co-Authored-By: Claude Code <noreply@example.invalid>"
+_SESSION_URL = "https://claude.ai/code/session_Example123"
+_SESSION = f"Claude-Session: {_SESSION_URL}"
 
 
 def _message(body: str, commit_bodies: Sequence[str] = (), *, commit_author: str = "octo") -> str:
@@ -142,6 +144,44 @@ def test_each_trailer_appears_once_after_the_text() -> None:
     assert _message("Reason.", commits) == (
         f"Reason.\n\nBREAKING CHANGE: the old key is gone\nRefs: ABC-1\n{_CLAUDE}\n"
     )
+
+
+def test_a_duplicate_session_link_costs_no_prose_or_trailer_space() -> None:
+    reason = "x" * (MAXIMUM_MESSAGE_BYTES - len(_SESSION) - 10)
+    body = f"{reason}\n\n{_SESSION_URL}"
+    message = _message(body, (_SESSION,))
+
+    assert message == f"{reason}\n\n{_SESSION}\n"
+    assert _message(message, (_SESSION,)) == message
+    assert _message(f"Reason.\n\n{_SESSION_URL}\n\n{_SESSION}\n{_CLAUDE}") == f"Reason.\n\n{_SESSION}\n{_CLAUDE}\n"
+    assert _message(f"Reason.\n\n{_SESSION_URL}") == f"Reason.\n\n{_SESSION_URL}\n"
+
+
+def test_keeps_session_links_used_in_the_explanation(subtests: pytest.Subtests) -> None:
+    for body in [
+        f"Reason.\n\n{_SESSION_URL}x",
+        f"See {_SESSION_URL}",
+        f"Reason.\n\n{_SESSION_URL}\n\nMore.",
+        f"Reason.\n\n```text\n\n{_SESSION_URL}",
+        f"Evidence:\n\n{_SESSION_URL}",
+        f"**Evidence:**\n\n{_SESSION_URL}",
+        f"Reason.  \n\n{_SESSION_URL}",
+        f"Reason.\n\n---\n\n{_SESSION_URL}",
+        f"N/A\n\n{_SESSION_URL}",
+        f"Reason.\n\nCloses ABC-1\n\n{_SESSION_URL}",
+        f"Reason.\n\n{_SESSION_URL}\n\n{_SESSION_URL}",
+    ]:
+        with subtests.test(body=body):
+            assert _message(body, (_SESSION,)) == f"{body}\n\n{_SESSION}\n"
+
+
+def test_distinct_session_links_stay_together_on_rerun() -> None:
+    body = f"Reason.\n\n{_SESSION_URL}x\n\n{_SESSION_URL}"
+    trailers = f"{_SESSION}x\n{_SESSION}"
+    message = _message(body, (trailers,))
+
+    assert message == f"{body}\n\n{trailers}\n"
+    assert _message(message) == message
 
 
 def test_credits_a_commit_author_who_did_not_open_the_pull_request() -> None:
