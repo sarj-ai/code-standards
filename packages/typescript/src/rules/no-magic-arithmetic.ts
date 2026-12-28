@@ -17,12 +17,20 @@ const TIMER_NAMES: ReadonlySet<string> = new Set(["setTimeout", "setInterval"]);
 function timingExpression(expression: Node, source: Readonly<SourceCode>): boolean {
   let value = expression;
   let parent = parentOf(value);
-  while (parent !== null && multiplication(parent)) {
+  let conditional = false;
+  while (parent !== null) {
+    if (parent.type === "ConditionalExpression") {
+      if (parent.test === value) return false;
+      conditional = true;
+    } else if (!multiplication(parent)) break;
     value = outerExpression(parent);
     parent = parentOf(value);
   }
-  if (parent?.type === "CallExpression") return timerDelay(parent, source) === value;
-  if (value.type !== "BinaryExpression" ||
+  if (parent?.type === "CallExpression") {
+    if (conditional && parent.arguments[0]?.type === "SpreadElement") return false;
+    return timerDelay(parent, source) === value;
+  }
+  if (conditional || value.type !== "BinaryExpression" ||
     !(multiplication(unwrapExpression(value.left)) || multiplication(unwrapExpression(value.right))) ||
     parent?.type !== "BinaryExpression" || (parent.operator !== "+" && parent.operator !== "-")) return false;
   const timestamp = outerExpression(parent);
