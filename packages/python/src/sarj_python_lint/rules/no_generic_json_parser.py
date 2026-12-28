@@ -17,7 +17,7 @@ from sarj_python_lint.rule_base import (
 from sarj_python_lint.rules._annotation_origins import AnnotationOrigins
 from sarj_python_lint.rules._ast_index import walk as walk_ast
 from sarj_python_lint.rules._ast_names import parameters_with_defaults
-from sarj_python_lint.rules._closed_helpers import has_member_import, stable_class
+from sarj_python_lint.rules._closed_helpers import dynamic_namespace, has_member_import, stable_class
 from sarj_python_lint.rules._local_source import unshadowed_import_namespace
 from sarj_python_lint.rules._suite_flow import following_statements, statement_dominates
 from sarj_python_lint.rules._test_composition import call_arguments, direct_nodes
@@ -79,6 +79,7 @@ class NoGenericJsonParser(Rule):
             "Reports import-proven TypeAdapter construction and RootModel bases containing JsonValue, Json, Any or object, including module-local explicit type aliases. Inline RootModel validation is checked only for the optional open record described below; ordinary inline JSON plumbing remains unchanged. Tests remain in scope; generated files are excluded.",
             "Skips a TypeAdapter used directly for dump_json or dump_python, including a private module-level assignment when every visible use directly calls one of those methods. Possible indirect references and ambiguous bindings keep the warning. Any explicit assignment to or deletion of a TypeAdapter, dump_json or dump_python attribute in the file also keeps the warning, even on unrelated objects. This file-local check cannot infer dynamic modification or use, or imports of private names in other files.",
             "A private module-level InstanceOf guard for Mapping[object, object], MutableMapping[object, object] or list[object] can check an existing Python container. Every visible use must read model_validate(value).root from a required, unreassigned parameter or a literal-key member narrowed by an explicit mapping check. For the latter, the function must have no recognized decoder calls. This file-local check does not trace arguments through callers.",
+            "A private TypeAdapter(list[object]) may check a required parameter with validate_python(..., strict=True) before separate row validation. Each result must feed a single local for loop, directly or via enumerate. The raw row must go straight to model_validate on a local BaseModel declaring a required str, bool, int or float. Inherited attributes can supply defaults, so mro, register and names starting with model_ cannot establish a required field. Field annotations must be inert, and explicit defaults must be constants or direct Pydantic Field calls with constant options and built-in container factories. Additional raw uses, named exception handlers or context managers in that function keep the warning. So do any .model_config, .model_rebuild or .__pydantic_* attribute references in the file, even on unrelated objects, escaped Pydantic imports, and directly imported sys exception access. This check cannot follow arbitrary callees, dynamic changes or uses in other modules.",
             "A direct stable total=False TypedDict whose nonempty field set is entirely JsonValue, Any or object also leaves every value open. Required, mixed/domain-valued, inherited, decorated and configured records remain allowed, as do ordinary annotations and arbitrary-JSON model fields.",
             "Also reports stable module-local recursive unions used in an import-resolved JSON or TOML decoder's return contract. Direct calls, callable bindings, functools.partial and local loader wrappers with a proven decoder default are recognized. The alias must recurse through a string-keyed mapping. The rule follows explicit local result aliases through string-keyed mapping values and the return slot of an imported Callable. For an indirect function result, it recognizes a returned decoder call, a single local assignment or a module helper declaring the same recursive input and result alias. Imported aliases and unresolved decoder configurations abstain.",
             "Generic schema infrastructure may need a reasoned local suppression. No model or complete request schema is synthesized automatically.",
@@ -501,7 +502,7 @@ def _open_parser_nodes(
         if (
             schema is not None
             and _open_schema(schema, imports, aliases, context=context, records=records)
-            and not _serialization_only(call, context)
+            and not _closed_adapter_use(call, context)
         ):
             candidates.append(call)
     for owner in context.nodes(ast.ClassDef):
@@ -595,9 +596,20 @@ def _guard_member(member: ast.stmt, facts: AnnotationOrigins) -> bool:
     match member:
         case ast.Pass() | ast.Expr(value=ast.Constant()):
             return True
-        case ast.Assign(targets=[ast.Name(id="model_config")], value=ast.Call(func=func, args=[], keywords=options)):
+        case ast.Assign(targets=[ast.Name(id="model_config")], value=value):
+            return _literal_config(value, facts)
+        case _:
+            return False
+
+
+def _literal_config(value: ast.expr | None, facts: AnnotationOrigins, *, allow_extra: bool = True) -> bool:
+    match value:
+        case ast.Call(func=func, args=[], keywords=options):
             return facts.qualified(func, func) in {"pydantic.ConfigDict", "pydantic.config.ConfigDict"} and all(
-                option.arg is not None and isinstance(option.value, ast.Constant) for option in options
+                option.arg is not None
+                and isinstance(option.value, ast.Constant)
+                and (allow_extra or option.arg != "extra" or option.value.value != "allow")
+                for option in options
             )
         case _:
             return False
@@ -754,7 +766,7 @@ def _parser_schema(
     return next((keyword.value for keyword in call.keywords if keyword.arg == "type"), None)
 
 
-def _serialization_only(call: ast.Call, context: PythonFileContext) -> bool:
+def _closed_adapter_use(call: ast.Call, context: PythonFileContext) -> bool:
     facts = AnnotationOrigins(context)
     provenance = facts.provenance
     if (
@@ -781,11 +793,276 @@ def _serialization_only(call: ast.Call, context: PythonFileContext) -> bool:
     if not name.startswith("_") or "__" in name or name in provenance.external_bindings:
         return False
     reads = provenance.reads.get(name, ())
+    if not reads or not all(facts.binding(name, read) is target for read in reads):
+        return False
+    if all(_direct_dump(read, context) for read in reads):
+        return _direct_references_only(name, context)
     return (
-        bool(reads)
-        and all(facts.binding(name, read) is target and _direct_dump(read, context) for read in reads)
+        _row_adapter(call, facts)
+        and all(_validates_rows(read, facts) for read in reads)
         and _direct_references_only(name, context)
     )
+
+
+def _row_adapter(call: ast.Call, facts: AnnotationOrigins) -> bool:
+    match call:
+        case ast.Call(args=[ast.Subscript(value=container, slice=item)], keywords=[]):
+            return (
+                facts.builtin(container, "list", call)
+                and facts.builtin(item, "object", call)
+                and not dynamic_namespace(facts.context)
+                and not _row_validation_hazards(facts.context)
+            )
+        case _:
+            return False
+
+
+def _row_validation_hazards(context: PythonFileContext) -> bool:
+    if _has_sys_exception_access(context):
+        return True
+    return any(
+        node.attr in {"model_config", "model_rebuild"}
+        or node.attr.startswith("__pydantic_")
+        or (
+            isinstance(node.ctx, ast.Store | ast.Del)
+            and node.attr in {"BaseModel", "validate_python", "model_validate"}
+        )
+        for node in context.nodes(ast.Attribute)
+    )
+
+
+def _has_sys_exception_access(context: PythonFileContext) -> bool:
+    for statement in context.nodes(ast.ImportFrom):
+        if (
+            statement.module == "sys"
+            and statement.level == 0
+            and any(alias.name in {"exception", "exc_info"} for alias in statement.names)
+        ):
+            return True
+    sys_modules = {
+        alias.asname or alias.name
+        for statement in context.nodes(ast.Import)
+        for alias in statement.names
+        if alias.name == "sys"
+    }
+    if not sys_modules:
+        return False
+    return any(
+        node.attr in {"exception", "exc_info"} and isinstance(node.value, ast.Name) and node.value.id in sys_modules
+        for node in context.nodes(ast.Attribute)
+    )
+
+
+def _validates_rows(read: ast.Name, facts: AnnotationOrigins) -> bool:
+    parents = facts.context.parents
+    method = parents.get(read)
+    if not isinstance(method, ast.Attribute) or method.attr != "validate_python":
+        return False
+    call = parents.get(method)
+    match call:
+        case ast.Call(
+            func=func, args=[ast.Name() as source], keywords=[ast.keyword(arg="strict", value=ast.Constant(value=True))]
+        ) if func is method and _guard_parameter(source, facts):
+            assignment = parents.get(call)
+        case _:
+            return False
+    scope = facts.provenance.scope(read)
+    if not isinstance(scope, ast.FunctionDef | ast.AsyncFunctionDef) or not _closed_row_input(source, scope, facts):
+        return False
+    match assignment:
+        case ast.Assign(targets=[ast.Name() as rows], value=value) if value is call:
+            use = _single_local_read(rows, scope, facts)
+            return use is not None and _validates_loop(use, scope, facts)
+        case _:
+            return False
+
+
+def _closed_row_input(source: ast.Name, scope: Function, facts: AnnotationOrigins) -> bool:
+    if source.id not in facts.provenance.bindings.get(scope, {}) or any(
+        isinstance(node, ast.With | ast.AsyncWith) or (isinstance(node, ast.ExceptHandler) and node.name)
+        for node in walk_ast(scope)
+    ):
+        return False
+    for read in facts.provenance.reads.get(source.id, ()):
+        if read is source or not facts.provenance.contains(scope, read):
+            continue
+        match facts.context.parents.get(read):
+            case ast.Compare(left=left, ops=[ast.Is() | ast.IsNot()], comparators=[ast.Constant(value=None)]) if (
+                left is read
+            ):
+                continue
+            case _:
+                return False
+    return True
+
+
+def _single_local_read(target: ast.Name, scope: Function, facts: AnnotationOrigins) -> ast.Name | None:
+    provenance = facts.provenance
+    if "__" in target.id or target.id in provenance.external_bindings:
+        return None
+    match [read for read in provenance.reads.get(target.id, ()) if provenance.contains(scope, read)]:
+        case [read] if provenance.scope(read) is scope and facts.binding(read.id, read) is target:
+            return read
+        case _:
+            return None
+
+
+def _validates_loop(use: ast.Name, scope: Function, facts: AnnotationOrigins) -> bool:
+    parents = facts.context.parents
+    iterator: ast.expr = use
+    match parents.get(use):
+        case ast.Call(func=func, args=[arg], keywords=[]) as call if arg is use and facts.builtin(
+            func, "enumerate", call
+        ):
+            iterator = call
+        case _:
+            pass
+    loop = parents.get(iterator)
+    if not isinstance(loop, ast.For) or loop.iter is not iterator:
+        return False
+    match loop.target:
+        case ast.Name() as row if iterator is use:
+            read = _single_local_read(row, scope, facts)
+        case ast.Tuple(elts=[ast.Name(), ast.Name() as row]) if iterator is not use:
+            read = _single_local_read(row, scope, facts)
+        case _:
+            return False
+    return (
+        read is not None
+        and any(facts.provenance.contains(statement, read) for statement in loop.body)
+        and _validates_row(read, facts)
+    )
+
+
+def _validates_row(read: ast.Name, facts: AnnotationOrigins) -> bool:
+    match facts.context.parents.get(read):
+        case ast.Call(
+            func=ast.Attribute(value=ast.Name() as model, attr="model_validate"), args=[arg], keywords=[]
+        ) if arg is read:
+            owner = facts.binding(model.id, model)
+        case _:
+            return False
+    if not (
+        isinstance(owner, ast.ClassDef)
+        and stable_class(facts.context, owner, facts.provenance)
+        and "__" not in owner.name
+        and owner.name not in facts.provenance.mutated | facts.provenance.external_bindings
+        and not owner.type_params
+        and len(owner.bases) == 1
+    ):
+        return False
+    base_qualified = facts.qualified(owner.bases[0], owner)
+    return (
+        base_qualified in {"pydantic.BaseModel", "pydantic.main.BaseModel"}
+        and facts.provenance.imported(owner.bases[0], base_qualified)
+        and _declares_row_fields(owner, facts)
+    )
+
+
+def _declares_row_fields(owner: ast.ClassDef, facts: AnnotationOrigins) -> bool:
+    required = False
+    fields: set[str] = set()
+    for member in owner.body:
+        match member:
+            case (
+                ast.Assign(targets=[ast.Name(id="model_config")], value=value)
+                | ast.AnnAssign(target=ast.Name(id="model_config"), value=value)
+            ):
+                if not _literal_config(value, facts, allow_extra=False):
+                    return False
+            case ast.AnnAssign(target=ast.Name(id=name), annotation=annotation, value=default, simple=1):
+                if (
+                    name in fields
+                    or name.startswith("_")
+                    or name == "model_validate"
+                    or not _inert_row_annotation(annotation)
+                    or not _row_default(default, facts)
+                ):
+                    return False
+                fields.add(name)
+                required |= _is_required_scalar_field(name, annotation, default, facts)
+            case _:
+                if not _guard_member(member, facts):
+                    return False
+    return required
+
+
+def _is_required_scalar_field(
+    name: str, annotation: ast.expr, default: ast.expr | None, facts: AnnotationOrigins
+) -> bool:
+    return (
+        default is None
+        and not name.startswith("model_")
+        and name not in {"mro", "register"}
+        and isinstance(annotation, ast.Name)
+        and annotation.id in {"str", "bool", "int", "float"}
+        and facts.builtin(annotation, annotation.id, annotation)
+    )
+
+
+def _row_default(value: ast.expr | None, facts: AnnotationOrigins) -> bool:
+    if value is None or isinstance(value, ast.Constant):
+        return True
+    if not isinstance(value, ast.Call):
+        return False
+    qualified = facts.qualified(value.func, value)
+    if qualified not in {"pydantic.Field", "pydantic.fields.Field"} or not facts.provenance.imported(
+        value.func, qualified
+    ):
+        return False
+    return all(isinstance(arg, ast.Constant) for arg in value.args) and all(
+        keyword.arg is not None
+        and (
+            isinstance(keyword.value, ast.Constant)
+            or (keyword.arg == "default_factory" and _safe_row_default_factory(keyword.value, facts))
+        )
+        for keyword in value.keywords
+    )
+
+
+def _safe_row_default_factory(node: ast.expr, facts: AnnotationOrigins) -> bool:
+    match node:
+        case ast.Name(id=name) if name in {"list", "tuple", "frozenset", "set", "dict"}:
+            return facts.builtin(node, name, node)
+        case ast.Subscript(value=ast.Name(id=name) as container, slice=item) if name in {
+            "list",
+            "tuple",
+            "frozenset",
+            "set",
+            "dict",
+        }:
+            return facts.builtin(container, name, node) and _inert_row_annotation(item)
+        case _:
+            return False
+
+
+def _inert_row_annotation(node: ast.expr) -> bool:
+    for item in walk_ast(node):
+        match item:
+            case (
+                ast.NamedExpr()
+                | ast.Call()
+                | ast.Lambda()
+                | ast.Starred()
+                | ast.Await()
+                | ast.Yield()
+                | ast.YieldFrom()
+                | ast.ListComp()
+                | ast.SetComp()
+                | ast.DictComp()
+                | ast.GeneratorExp()
+            ):
+                return False
+            case ast.Constant(value=str() as text):
+                try:
+                    parsed = ast.parse(text, mode="eval").body
+                except SyntaxError, UnicodeError:
+                    return False
+                if not _inert_row_annotation(parsed):
+                    return False
+            case _:
+                pass
+    return True
 
 
 def _direct_dump(receiver: ast.expr, context: PythonFileContext) -> bool:
@@ -834,23 +1111,34 @@ def _open_schema(
             "typing.Any",
             "typing_extensions.Any",
             "builtins.object",
-        }:
+        } or (
+            isinstance(item, ast.Name)
+            and _open_schema_name(item, imports, aliases, seen, facts=facts, context=context, records=records)
+        ):
             return True
-        if isinstance(item, ast.Name):
-            record = records.get(item.id)
-            if record is not None and _open_optional_record(record, item, context):
-                return True
-            if facts.builtin(item, "object", item):
-                return True
-            if (
-                item.id in aliases
-                and item.id not in seen
-                and not facts.shadowed(item.id, item)
-                and facts.alias_value(item, item) is aliases[item.id]
-                and _open_schema(aliases[item.id], imports, aliases, seen | {item.id}, context=context, records=records)
-            ):
-                return True
     return False
+
+
+def _open_schema_name(
+    item: ast.Name,
+    imports: ImportIndex,
+    aliases: Mapping[str, ast.expr],
+    seen: frozenset[str],
+    *,
+    facts: AnnotationOrigins,
+    context: PythonFileContext,
+    records: Mapping[str, ast.ClassDef],
+) -> bool:
+    record = records.get(item.id)
+    if (record is not None and _open_optional_record(record, item, context)) or facts.builtin(item, "object", item):
+        return True
+    return (
+        item.id in aliases
+        and item.id not in seen
+        and not facts.shadowed(item.id, item)
+        and facts.alias_value(item, item) is aliases[item.id]
+        and _open_schema(aliases[item.id], imports, aliases, seen | {item.id}, context=context, records=records)
+    )
 
 
 def _inline_root_schema(call: ast.Call, context: PythonFileContext) -> ast.expr | None:

@@ -28522,7 +28522,7 @@
       "optionsSchemaSource": null
     },
     "python:no-generic-json-parser": {
-      "sourceSha256": "30f2ebef8c43bc40e679a25eefcbceb49dd8870383e24fcea24d613b9724d10e",
+      "sourceSha256": "850ec50f0d29bb63697ec87c767d828b0e2411bcfbf962efe67d6d3a21ab6903",
       "examples": [
         {
           "expectedCount": 0,
