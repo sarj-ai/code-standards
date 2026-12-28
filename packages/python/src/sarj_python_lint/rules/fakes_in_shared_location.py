@@ -16,7 +16,9 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import parent_map, walk as walk_ast
+from sarj_python_lint.rules._ast_names import dotted_parts
+from sarj_python_lint.rules._binding_inventory import binding_names, enclosing_scope
 from sarj_python_lint.rules._paths import is_test_path
 
 
@@ -28,7 +30,7 @@ if TYPE_CHECKING:
     from sarj_python_lint.rules._project_index import ProjectIndexSet, SourceUnit
 
 
-_DOUBLE_NAME_RE = re.compile(r"^(?:Fake|Stub|Mock|InMemory|Recording|Scripted)[A-Z0-9]")
+_DOUBLE_NAME_RE = re.compile(r"^_?(?:Fake|Stub|Mock|InMemory|Recording|Scripted)[A-Z0-9]")
 _SHARED_SUPPORT_NAMES = frozenset(
     {
         "doubles",
@@ -74,7 +76,8 @@ class FakesInSharedLocation(ProjectRule):
         limitations=(
             "Only top-level classes in test files with an explicit Fake, Stub, Mock, InMemory, Recording, or Scripted prefix are classified as doubles.",
             "conftest.py and conventional shared-support paths are already shared locations and are excluded.",
-            "Another module of the analyzed project must define a class with the same name, import the double from its module, or read that name as an attribute of any object. When both classes define public methods, a same-name definition counts only if they share a public method name or a double-underscore method name other than __init__.",
+            "Another module must define a class with the same name, import the double from its module, or read it through its module name or import alias. Import paths must match the end of the file path. Short or relative imports can be ambiguous between packages. When both classes define public methods, a same-name definition counts only if they share a public method name or a double-underscore method name other than __init__.",
+            "For names with a leading underscore, only an explicit use or an identical class with at least two nontrivial method statements counts. A star import does not imply use of a private name.",
             "A copy under another name is matched when it is a class in a test, testing, fakes, stubs, mocks, or doubles module, has a public method in common, and at least two and more than half of the method statements of the larger class are the same. Compound statements are compared with their bodies. Nested statements also count individually. Attribute names on self and annotations are ignored; renamed parameters are not.",
             "Names built at runtime, names inside strings, and imports of a name that a package re-exports with a star import are not followed.",
         ),
@@ -156,7 +159,7 @@ def _message(project: ProjectIndexSet, owner: SourceUnit, double: ast.ClassDef) 
             f"another module also defines or uses the test double `{double.name}`; keep one in shared test support and "
             "import it from there"
         )
-    if (twin := _renamed_copy(project, owner, double)) is not None:
+    if not double.name.startswith("_") and (twin := _renamed_copy(project, owner, double)) is not None:
         return (
             f"the test double `{double.name}` repeats most of `{twin}` in another module; keep one in shared test "
             "support and import it from there"
@@ -166,7 +169,7 @@ def _message(project: ProjectIndexSet, owner: SourceUnit, double: ast.ClassDef) 
 
 def _is_shared(project: ProjectIndexSet, owner: SourceUnit, double: ast.ClassDef) -> bool:
     return any(
-        _defines_or_uses(other.tree, double, owner.path.stem)
+        _defines_or_uses(other.tree, double, owner.path)
         for other in project.source_units
         if other.path != owner.path and project.unit_may_contain_any(other, (double.name,)) and other.tree is not None
     )
@@ -271,20 +274,65 @@ class _StatementNormalizer(ast.NodeTransformer):
         return node
 
 
-def _defines_or_uses(tree: ast.Module, double: ast.ClassDef, owner_module: str) -> bool:
+def _defines_or_uses(tree: ast.Module, double: ast.ClassDef, owner: Path) -> bool:
     name = double.name
+    imported_names = {name} if name.startswith("_") else {name, "*"}
     for node in walk_ast(tree):
         match node:
-            case ast.ClassDef(name=defined) if defined == name and _compatible_methods(double, node):
+            case ast.ClassDef(name=defined) if defined == name and _matching_class(double, node):
                 return True
-            case ast.Attribute(attr=attribute) if attribute == name:
+            case ast.Attribute(attr=attribute, ctx=ast.Load()) if attribute == name and _matches_owner(
+                owner, _module_name(tree, node.value)
+            ):
                 return True
-            case ast.ImportFrom(module=str(module), names=names) if module.rpartition(".")[2] == owner_module:
-                if any(imported.name in {name, "*"} for imported in names):
-                    return True
+            case ast.ImportFrom(module=module, names=names) if _matches_owner(owner, module) and any(
+                alias.name in imported_names for alias in names
+            ):
+                return True
             case _:
                 continue
     return False
+
+
+def _matching_class(double: ast.ClassDef, other: ast.ClassDef) -> bool:
+    if double.name.startswith("_"):
+        return ast.compare(double, other) and _method_statements(double).total() >= _MIN_SHARED_STATEMENTS
+    return _compatible_methods(double, other)
+
+
+def _matches_owner(owner: Path, module: str | None) -> bool:
+    if not module or module.rpartition(".")[2] != owner.stem:
+        return False
+    parts = tuple(module.split("."))
+    return owner.with_suffix("").parts[-len(parts) :] == parts
+
+
+def _module_name(tree: ast.Module, receiver: ast.expr) -> str | None:
+    parts = dotted_parts(receiver)
+    if not parts:
+        return None
+    root, *tail = parts
+    parents = parent_map(tree)
+    scope = enclosing_scope(parents, receiver)
+    while scope is not None:
+        bindings = {
+            _imported_name(node, parents.get(node))
+            for node in walk_ast(scope)
+            if root in binding_names(node) and enclosing_scope(parents, node) is scope
+        }
+        if bindings:
+            imported = bindings.pop()
+            return ".".join((imported, *tail)) if imported and not bindings else None
+        scope = enclosing_scope(parents, scope)
+    return ".".join(parts)
+
+
+def _imported_name(node: ast.AST, parent: ast.AST | None) -> str | None:
+    if not isinstance(node, ast.alias):
+        return None
+    if isinstance(parent, ast.ImportFrom):
+        return f"{parent.module}.{node.name}" if parent.module else node.name
+    return node.name if node.asname else node.name.partition(".")[0]
 
 
 def _is_shared_support(path: Path) -> bool:

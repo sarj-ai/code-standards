@@ -58,6 +58,21 @@ def test_reports_every_copy_of_a_recreated_double(tmp_path: Path, name: str) -> 
             id="module-attribute",
         ),
         pytest.param("tests/fakes/clock.py", _CLOCK, id="copy-of-the-shared-fake"),
+        pytest.param("tests/test_use.py", "import tests.test_checkout as cart\ncart.FakeClock()", id="module-alias"),
+        pytest.param(
+            "tests/test_use.py",
+            "import tests.test_checkout as cart\nimport tests.test_checkout as cart\ncart.FakeClock()",
+            id="repeated-alias",
+        ),
+        pytest.param(
+            "tests/test_use.py", "import tests.test_checkout\ntests.test_checkout.FakeClock()", id="qualified"
+        ),
+        pytest.param("tests/test_use.py", "from . import test_checkout as cart\ncart.FakeClock()", id="relative-alias"),
+        pytest.param(
+            "tests/test_use.py",
+            "def test_cart():\n    from . import test_checkout as cart\n    cart.FakeClock()",
+            id="local-alias",
+        ),
         pytest.param("app/testing.py", _CLOCK, id="copy-of-a-shipped-fake"),
         pytest.param(
             "tests/test_refund.py", "def test_refund():\n    class FakeClock:\n        pass\n", id="nested-copy"
@@ -158,6 +173,17 @@ def test_a_shared_special_method_counts_only_for_same_name_doubles(
         pytest.param("# FakeClock lives in test_checkout\n", id="name-in-a-comment"),
         pytest.param("class FakeClockFactory:\n    pass\n", id="longer-name"),
         pytest.param("from vendor_clock import FakeClock\n", id="same-name-from-another-module"),
+        pytest.param("import vendor_clock\nclock = vendor_clock.FakeClock()", id="unrelated-attribute"),
+        pytest.param("import vendor_clock as test_checkout\ntest_checkout.FakeClock()", id="unrelated-alias"),
+        pytest.param("def test_time(obj):\n    obj.FakeClock()", id="unrelated-object"),
+        pytest.param("def test_time(obj):\n    obj.test_checkout.FakeClock()", id="unrelated-chain"),
+        pytest.param(
+            "import tests.test_checkout as cart\nimport vendor_clock as cart\ncart.FakeClock()", id="conflicting-alias"
+        ),
+        pytest.param(
+            "import tests.test_checkout as cart\ndef test_time(cart):\n    cart.FakeClock()", id="shadowed-module"
+        ),
+        pytest.param("test_checkout.FakeClock = replacement", id="attribute-write"),
         pytest.param("from tests.test_checkout import make_order\n", id="other-name-from-the-module"),
     ],
 )
@@ -197,6 +223,34 @@ _RECORDER = """
         def publish(self, row: str) -> None:
             self.rows.append(row)
 """
+
+
+_PRIVATE_RECORDER = _RECORDER.replace("RecordingClient", "_RecordingClient")
+
+
+@pytest.mark.parametrize(
+    ("other", "expected"),
+    [
+        pytest.param(_PRIVATE_RECORDER, 2, id="identical-behaviour"),
+        pytest.param(_PRIVATE_RECORDER.replace("append(row)", "extend(row)"), 0, id="different-behaviour"),
+        pytest.param("from .test_checkout import _RecordingClient", 1, id="explicit-import"),
+        pytest.param("import tests.test_checkout as cart\ncart._RecordingClient()", 1, id="private-alias"),
+        pytest.param("from vendor.test_checkout import _RecordingClient", 0, id="other-package"),
+        pytest.param("import vendor.test_checkout as cart\ncart._RecordingClient()", 0, id="other-package-alias"),
+        pytest.param("def test_use(obj):\n    obj.test_checkout._RecordingClient()", 0, id="private-object-chain"),
+        pytest.param("from .test_checkout import *\n_RecordingClient = object", 0, id="private-name-not-exported"),
+    ],
+)
+def test_private_double_needs_a_copy_or_explicit_use(tmp_path: Path, other: str, expected: int) -> None:
+    modules = {"tests/test_checkout.py": _PRIVATE_RECORDER, "tests/test_refund.py": other}
+
+    assert len(_reported(tmp_path, modules)) == expected
+
+
+def test_two_private_placeholders_do_not_share_behaviour(tmp_path: Path) -> None:
+    placeholder = _CLOCK.replace("FakeClock", "_FakeClock")
+
+    assert not _reported(tmp_path, {"tests/test_a.py": placeholder, "tests/test_b.py": placeholder})
 
 
 @pytest.mark.parametrize(
