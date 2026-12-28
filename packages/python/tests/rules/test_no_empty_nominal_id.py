@@ -106,3 +106,19 @@ def test_part_of_a_file_cannot_prove_a_builtin(subtests: pytest.Subtests) -> Non
             context = PythonFileContext(Path("app/accounts.py"), f"import sys\nLOADED = {statement}\n")
 
             assert dynamic_namespace_access(context.nodes(ast.AST), context.imports, context.parents) is expected
+
+
+def test_union_with_an_empty_literal_is_an_empty_id(subtests: pytest.Subtests) -> None:
+    for case, annotation, expected in [
+        ("empty-literal", 'AccountId | Literal[""]', 1),
+        ("literal-first", 'Literal[""] | AccountId', 1),
+        ("optional-too", 'AccountId | Literal[""] | None', 1),
+        ("one-empty-choice", 'AccountId | Literal["all", ""]', 1),
+        ("optional-id", "AccountId | None", 0),
+        ("named-choice", 'AccountId | Literal["all"]', 0),
+        ("plain-string-choices", 'Literal["asc", ""] | None', 0),
+    ]:
+        with subtests.test(case):
+            source = f"from typing import Literal\n{_PREFIX}class Entry:\n    account_id: {annotation}\n"
+            assert len(NoEmptyNominalId().check(Path("app/accounts.py"), source)) == expected
+            assert NoEmptyNominalId().check(Path("tests/test_accounts.py"), source) == []
