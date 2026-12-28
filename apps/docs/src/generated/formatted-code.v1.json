@@ -47262,7 +47262,7 @@
       "optionsSchemaSource": null
     },
     "sql:no-migration-comments": {
-      "sourceSha256": "66424d42dd1be4b961c713ecfa462f028113863b6ea58e9933a37f840d6c61e5",
+      "sourceSha256": "77ada24bb87687bb1c7e382e1e995c8b13728c604d2bb84908c7c1a50ad53583",
       "examples": [
         {
           "expectedCount": 1,
@@ -47354,7 +47354,7 @@
           "files": [
             {
               "path": "migrations/001.sql",
-              "source": "-- migrate:up\nCREATE TABLE IF NOT EXISTS settings (retries INTEGER CHECK (retries > 0));\n\n-- migrate:down\nDROP TABLE IF EXISTS settings;\n"
+              "source": "-- migrate:up\nSET\n  LOCAL lock_timeout = '5s';\n\nCREATE TABLE IF NOT EXISTS settings (retries INTEGER CHECK (retries > 0));\n\n-- migrate:down\nSET\n  LOCAL lock_timeout = '5s';\n\nDROP TABLE IF EXISTS settings;\n"
             }
           ],
           "fixedFiles": [],
@@ -47362,7 +47362,7 @@
           "id": "enforced-range",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "SQL enforces the bound while runner directives remain executable"
+          "title": "Enforce a bound and set a lock timeout with SQL"
         },
         {
           "expectedCount": 1,
