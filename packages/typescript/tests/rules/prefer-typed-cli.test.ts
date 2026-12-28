@@ -48,7 +48,14 @@ ruleTester().run("prefer-typed-cli", rule, {
   "const args = process.argv.slice(2); args[0] = 'internal'; consume(args[0]);",
   "const args = process.argv.slice(2); configure(args); consume(args[0]);",
   "const args = process.argv.slice(2); args.shift(); consume(args[0]);",
-  "import { argv } from 'node:process'; Object.defineProperty(argv, '2', { value: 'internal' }); consume(argv[2]);"
+  "import { argv } from 'node:process'; Object.defineProperty(argv, '2', { value: 'internal' }); consume(argv[2]);",
+  "const [nodeBin, scriptPath] = process.argv; console.log(nodeBin, scriptPath);",
+  "const [scriptPath] = process.argv.slice(1); console.log(scriptPath);",
+  "const [, , ...rest] = process.argv; forward(rest);",
+  "const args = process.argv.slice(2); args[0] = 'internal'; const [first] = args; consume(first);",
+  "let bin: string | undefined; configure(([bin] = process.argv)); consume(process.argv[2]);",
+  "const args = process.argv.slice(2); let first: string | undefined; const alias = ([first] = args); alias[0] = 'internal'; consume(args[0]);",
+  "function run(args: string[]) { const [first] = args; consume(first); }"
 ],
   invalid: [
   { code: "Schema.parse('input', process.argv[2]);", errors: [{ messageId: "preferTypedCli" }] },
@@ -114,6 +121,14 @@ ruleTester().run("prefer-typed-cli", rule, {
     ]
   },
   { code: "import { z } from 'zod'; z.string().parse(process.argv[2]); use(process.argv[3]);", errors: [{ messageId: "preferTypedCli" }] },
+  { code: "const [inputPath, outputPath] = process.argv.slice(2); deploy(inputPath, outputPath);", errors: [{ messageId: "preferTypedCli" }] },
+  { code: "const [, , service] = process.argv; deploy(service);", errors: [{ messageId: "preferTypedCli" }] },
+  { code: "const [, service = 'web'] = process.argv.slice(1); deploy(service);", errors: [{ messageId: "preferTypedCli" }] },
+  { code: "const args = process.argv.slice(2); const [service] = args; deploy(service);", errors: [{ messageId: "preferTypedCli" }] },
+  { code: "import { argv } from 'node:process'; const [, , service] = argv; deploy(service);", errors: [{ messageId: "preferTypedCli" }] },
+  { code: "let service: string | undefined; [service] = process.argv.slice(2); deploy(service);", errors: [{ messageId: "preferTypedCli" }] },
+  { code: "const [, , service, ...rest] = process.argv; deploy(service, rest);", errors: [{ messageId: "preferTypedCli" }] },
+  { code: "const [nodeBin, scriptPath] = process.argv; deploy(process.argv[2]);", errors: [{ messageId: "preferTypedCli" }] },
 
 ],
 });
