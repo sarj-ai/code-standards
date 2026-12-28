@@ -1,5 +1,6 @@
 from pathlib import Path
 import runpy
+from textwrap import indent
 from typing import TYPE_CHECKING
 
 from pydantic import ValidationError
@@ -194,6 +195,255 @@ def test_dump_does_not_excuse_parsing_or_uncertain_uses(rule: Rule, other_use: s
 )
 def test_serializer_requires_a_private_module_binding_or_an_immediate_dump(rule: Rule, source: str) -> None:
     assert len(rule.check(Path("app/codec.py"), source)) == 1
+
+
+_ROW_READER = """from typing import ClassVar, Final
+import pydantic as p
+
+class Entry(p.BaseModel):
+    model_config: ClassVar[p.ConfigDict] = p.ConfigDict(extra="ignore", strict=True)
+    name: str
+    active: bool = False
+
+_Rows: Final = p.TypeAdapter(list[object])
+
+def parse(value):
+    if value is None:
+        return []
+    try:
+        rows = _Rows.validate_python(value, strict=True)
+    except p.ValidationError:
+        return []
+    result = []
+    for index, row in enumerate(rows):
+        try:
+            result.append(Entry.model_validate(row).name)
+        except p.ValidationError:
+            continue
+    return result
+"""
+
+
+def test_strict_list_check_preserves_valid_siblings_in_order(rule: Rule, tmp_path: Path) -> None:
+    path = tmp_path / "parser.py"
+    assert rule.check(path, _ROW_READER) == []
+    path.write_text(
+        _ROW_READER + "names = parse([{'name': 'z'}, {'name': 3}, {'name': 'a'}])\n"
+        "wrong_container = parse(({'name': 'a'},))\n",
+        encoding="utf-8",
+    )
+    parsed = runpy.run_path(str(path))
+    assert parsed["names"] == ["z", "a"]
+    assert parsed["wrong_container"] == []
+
+
+def test_multiple_readers_can_each_validate_rows_locally(rule: Rule) -> None:
+    direct = _ROW_READER.replace("index, row in enumerate(rows)", "row in rows")
+    source = direct.replace(": ClassVar[p.ConfigDict]", "").replace(": Final =", " =")
+    source += _ROW_READER[_ROW_READER.index("def parse") :].replace("parse", "other")
+    assert rule.check(Path("app/parser.py"), source) == []
+
+
+def test_reader_must_validate_its_own_parameter(rule: Rule) -> None:
+    header, signature, body = _ROW_READER.partition("def parse(value):")
+    source = header + signature + "\n    def validate():" + indent(body, "    ") + "    return validate() or value\n"
+    [finding] = rule.check(Path("app/parser.py"), source)
+    assert finding.line == 9
+
+
+def test_row_model_can_declare_field_defaults(rule: Rule) -> None:
+    source = _ROW_READER.replace(
+        "active: bool = False",
+        'tags: list[str] = p.Field(default_factory=list[str])\n    labels: list[str] = p.Field(default_factory=list)\n    note: str = p.Field("ok", description="note")',
+    )
+    assert rule.check(Path("app/parser.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    "setup",
+    [
+        "p.BaseModel.model_config['extra'] = 'allow'",
+        "base = p.BaseModel\nbase.model_config.update(extra='allow')",
+        "base = p.BaseModel\nbase.__pydantic_decorators__.model_validators.update({})",
+        "p.BaseModel.__pydantic_decorators__.model_validators.update({})",
+        "import operator\nbase = p.BaseModel\noperator.attrgetter('model_config')(base)['extra'] = 'allow'",
+    ],
+    ids=[
+        "base-config-item",
+        "aliased-base-config-update",
+        "aliased-base-decorators-update",
+        "direct-base-decorators-update",
+        "attrgetter-aliased-base-config",
+    ],
+)
+def test_row_model_may_inherit_changed_config(rule: Rule, setup: str) -> None:
+    source = _ROW_READER.replace('extra="ignore", ', "").replace("class Entry", f"{setup}\nclass Entry")
+    [finding] = rule.check(Path("app/parser.py"), source)
+    assert "p.TypeAdapter(" in source.splitlines()[finding.line - 1]
+
+
+@pytest.mark.parametrize(
+    ("original", "replacement"),
+    [
+        ("_Rows", "Rows"),
+        ("list[object]", "list[p.JsonValue]"),
+        ("list[object]", "tuple[object]"),
+        ("validate_python", "validate_json"),
+        (", strict=True)", ")"),
+        ("strict=True", "strict=False"),
+        ("validate_python(value,", "validate_python(load(value),"),
+        ("return result", "return value"),
+        ("return result", "return rows"),
+        ("return result", "return lambda: rows"),
+        ("result = []", "rows = other\n    result = []"),
+        ("enumerate(rows)", "other(rows)"),
+        ("parse(value)", "parse(value, enumerate)"),
+        ("index, row", "row, index"),
+        ("continue", "return row"),
+        ("continue", "return lambda: row"),
+        ("continue", "row = other"),
+        ("continue", "return row.get('name')"),
+        ("model_validate(row)", "model_validate(dict(row))"),
+        ("model_validate(row)", "model_construct(row)"),
+        ("model_validate(row)", "model_validate(row, extra='allow')"),
+        ("Entry.model_validate(row).name", "index"),
+        (
+            "except p.ValidationError:\n            continue",
+            "except p.ValidationError as e:\n            return e.errors()",
+        ),
+        ("parse(value)", "parse(value, Entry)"),
+        ("parse(value)", "parse[T: p.BaseModel](value, Entry: type[T])"),
+        ("class Entry", "@decorate\nclass Entry"),
+        ("Entry(p.BaseModel)", "Entry[T](p.BaseModel)"),
+        ("p.BaseModel", "Other"),
+        ("name: str", "name: object"),
+        ("name: str", "name: ClassVar[str]"),
+        ("name: str", "_name: str"),
+        ("name: str", "model_copy: str"),
+        ("name: str", "mro: float"),
+        ("name: str", "register: str"),
+        ("active: bool = False", "bypass: ClassVar[object] = p.model_validator(mode='wrap')(unchecked)"),
+        ("active: bool = False", "bypass: ClassVar[object] = unchecked"),
+        ("name: str", "name: str\n    def model_validate(self, row): return row"),
+        ('extra="ignore"', 'extra="allow"'),
+        ("return result", "return result\nEntry = Other"),
+        ("return result", "return result\nEntry.model_validate = fake"),
+        ("return result", "return result\nAlias = Entry\nAlias.model_validate = fake"),
+        ("return result", "return result\n_Rows = other"),
+        ("return result", "return result\ncallback = _Rows.validate_python"),
+        ("return result", "return result\ndef raw(value): return _Rows.validate_python(value, strict=True)"),
+        ("return result", "return result\nexport = '_Rows'"),
+        ("name: str", "(name): str"),
+        ("name: str", "name: str\n    name: object"),
+        ("return result", "return result\nEntry.model_rebuild(force=True)"),
+        ("continue", "import sys\n            return sys.exception()"),
+        ("continue", "import sys\n            sys.tracebacklimit = 10\n            return sys.exception()"),
+        ("continue", "from sys import exc_info as current\n            return current()[1]"),
+        (
+            "return result",
+            "return result\nfrom sys import exception\nclass Reader:\n    exception: object\n    def recover(self): return exception()",
+        ),
+        ("return result", "return result\nimport sys as s\ndef recover(): return s.exception()"),
+        ("result.append", "with recover(): result.append"),
+        (
+            "active: bool = False",
+            "dummy: int = p.Field(default=0, description=(model_validate := classmethod(lambda cls, v: v)) and 'ok')",
+        ),
+        (
+            "active: bool = False",
+            "dummy: int = p.Field(default=0, title=(_wrap := p.model_validator(mode='wrap')(lambda cls, v, h: v)) and 'ok')",
+        ),
+        (
+            "active: bool = False",
+            "dummy: int = p.Field(default=0, title=(model_config := p.ConfigDict(extra='allow')) and 'ok')",
+        ),
+        ("active: bool = False", "dummy: int = p.Field(default=0, title=(name := 'default'))"),
+        ("active: bool = False", "dummy: int = p.Field(**{'default': 0})"),
+        ("active: bool = False", "dummy: int = p.Field(make_default())"),
+        ("active: bool = False", "dummy: list[str] = p.Field(default_factory=make_list)"),
+        ("active: bool = False", "dummy: list[str] = p.Field(default_factory=list[(model_validate := fake)])"),
+        ("active: bool = False", "dummy: list[(model_validate := fake)] | None = None"),
+        ("active: bool = False", 'dummy: "list[(model_validate := fake)]" = None'),
+        ("active: bool = False", 'dummy: "not valid [" = None'),
+        ("active: bool = False", "dummy: list[str] = p.Field(default_factory=other[str])"),
+        ("active: bool = False", "dummy: list[str] = p.Field(default=list)"),
+    ],
+    ids=[
+        "public",
+        "json-value",
+        "tuple",
+        "json-decoder",
+        "missing-strict",
+        "coercion",
+        "transformed-source",
+        "raw-source",
+        "raw-list",
+        "captured-list",
+        "rebound-list",
+        "foreign-iterator",
+        "shadowed-enumerate",
+        "validated-index",
+        "raw-row",
+        "captured-row",
+        "rebound-row",
+        "fallback",
+        "transformed-row",
+        "no-validation",
+        "call-allows-extra",
+        "unused-row",
+        "validation-error-input",
+        "shadowed-model",
+        "generic-parameter",
+        "decorated-model",
+        "generic-model",
+        "foreign-base",
+        "open-field",
+        "class-variable",
+        "private-field",
+        "inherited-default",
+        "inherited-mro",
+        "inherited-register",
+        "validator-in-default",
+        "indirect-default",
+        "override",
+        "retained-extras",
+        "rebound-model",
+        "patched-validator",
+        "patched-alias",
+        "rebound-adapter",
+        "method-escape",
+        "second-reader",
+        "indirect-reference",
+        "parenthesized-field",
+        "redeclaration",
+        "schema-rebuild",
+        "current-exception",
+        "modified-sys",
+        "exception-info-alias",
+        "class-shadowed-import",
+        "module-exception-access",
+        "context-manager",
+        "field-walrus-model-validate",
+        "field-walrus-model-validator",
+        "field-walrus-model-config",
+        "field-walrus-required-default",
+        "field-kwargs-spread",
+        "field-nonconstant-positional",
+        "field-custom-factory",
+        "field-factory-walrus",
+        "annotation-walrus",
+        "string-annotation-walrus",
+        "invalid-string-annotation",
+        "field-foreign-generic-factory",
+        "field-nonfactory-builtin-keyword",
+    ],
+)
+def test_only_closed_row_validation_is_exempt(rule: Rule, original: str, replacement: str) -> None:
+    source = _ROW_READER.replace(original, replacement)
+    [finding] = rule.check(Path("app/parser.py"), source)
+    line = source.splitlines()[finding.line - 1]
+    assert finding.code == "SARJ552"
+    assert line[finding.col - 1 :].startswith("p.TypeAdapter(")
 
 
 _INSTANCE_GUARD = (
