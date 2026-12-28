@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 
 _MIN_ROWS = 8
-_MIN_ASSERT_ROWS = 6
+_MIN_ASSERT_ROWS = 5
 _MAX_STATEMENTS = 3
 _PYTEST_WITH_SUBTESTS = (9, 1)
 _BUILTINS = frozenset(dir(builtins))
@@ -125,12 +125,12 @@ class PytestLargeTableAsCases(Rule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             f"Reports synchronous default-collected tests whose only decorator is one parametrize with a literal table, whose only parameters are the table's columns, and whose body is at most {_MAX_STATEMENTS} straight-line statements.",
-            f"The limit is {_MIN_ASSERT_ROWS} rows for a single assertion on constants or tuples of constants, and {_MIN_ROWS} rows otherwise.",
+            f"The limit is {_MIN_ASSERT_ROWS} rows for one assert or one call under pytest.raises on constants or tuples of constants, including rows named with pytest.param. Other tables use {_MIN_ROWS} rows.",
             "The nearest pyproject.toml must require pytest 9.1 or later. Pytest 9.0 added the subtests fixture but fails under pytest-xdist when a row value, such as an enum member, cannot be serialized.",
             "Tests with loops, branches, nested functions, attribute or item assignment, returns or awaits are not reported. Neither are modules or classes with autouse fixtures, setup or teardown functions, or pytestmark, or decorated classes.",
             "The fix is withheld when a conftest.py up to the pytest configuration holds an autouse fixture or a per-test hook, or when that configuration sets `usefixtures`: these would run once for the whole table. A pytest-timeout limit then covers the whole table. Autouse fixtures and hooks of plugins or imported from another module are not visible to the rule. Suppress the finding when a row needs state they reset.",
             "Tables built at runtime and rows carrying marks are not reported.",
-            "The fix keeps distinct literal row ids as subtest names. It is withheld for other ids, for tests that use self or inspect local variables, and for visible overrides of the subtests fixture.",
+            "The fix keeps distinct literal row ids as subtest names. It is withheld for other ids, aliases of pytest.param, tests that use self or inspect local variables, and visible overrides of the subtests fixture.",
             "The fix also skips comments it would move, names the table and the test share, a name assigned inside a with statement that later statements could read, assignment expressions, multi-line strings in the body, and column annotations that hold the only use of a name in the module, such as an import.",
             "After the fix the table is evaluated when the test runs, not at import. The fix is withheld when the module binds or deletes a name used in the table again below the test; changes made to such an object elsewhere are not detected.",
             "The fix drops the column annotations, so it is also withheld when a type checker would infer another type from the rows: list, dict and set displays or constructor calls, and plain values for an alias or a named type.",
@@ -276,7 +276,7 @@ def _table(test: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileCont
     if (
         names is None
         or not isinstance(values, (ast.List, ast.Tuple))
-        or not _large_table(test, values.elts)
+        or not _large_table(test, values.elts, context)
         or not _takes_only(test, names, context)
         or any(isinstance(row, ast.Starred) or _has_marks(row, context) for row in values.elts)
     ):
@@ -288,16 +288,35 @@ def _table(test: ast.FunctionDef | ast.AsyncFunctionDef, context: PythonFileCont
     return _Table(test, decorator, names, unpacks, values, arguments.get("ids"))
 
 
-def _large_table(test: ast.FunctionDef, rows: Sequence[ast.expr]) -> bool:
+def _large_table(test: ast.FunctionDef, rows: Sequence[ast.expr], context: PythonFileContext) -> bool:
     if len(rows) >= _MIN_ROWS:
         return True
     if len(rows) < _MIN_ASSERT_ROWS:
         return False
     match without_docstring(test.body):
         case [ast.Assert()]:
-            return all(isinstance(node, (ast.Constant, ast.Tuple, ast.Load)) for row in rows for node in walk_ast(row))
+            pass
+        case [
+            ast.With(
+                items=[ast.withitem(context_expr=ast.Call(func=check), optional_vars=None)],
+                body=[ast.Expr(value=ast.Call())],
+            )
+        ] if context.imports.resolved_qualified_name(check) == "pytest.raises":
+            pass
         case _:
             return False
+    return all(_literal_row(row, context) for row in rows)
+
+
+def _literal_row(row: ast.expr, context: PythonFileContext) -> bool:
+    values = [row]
+    if isinstance(row, ast.Call) and _is_param(row, context):
+        match row.keywords:
+            case [ast.keyword(arg="id", value=ast.Constant(value=str()))] if row.args:
+                values = row.args
+            case _:
+                return False
+    return all(isinstance(node, (ast.Constant, ast.Tuple, ast.Load)) for value in values for node in walk_ast(value))
 
 
 def _straight_line(test: ast.FunctionDef) -> bool:
@@ -560,6 +579,8 @@ def _named_rows(table: _Table, context: PythonFileContext) -> list[str] | None:
 
 def _row_names(table: _Table, context: PythonFileContext) -> list[ast.expr] | None:
     params = [row for row in table.rows if isinstance(row, ast.Call) and _is_param(row, context)]
+    if any(ast.unparse(row.func) != "pytest.param" for row in params):
+        return None
     match table.ids:
         case None if params:
             names = [keyword.value for row in params for keyword in row.keywords]
