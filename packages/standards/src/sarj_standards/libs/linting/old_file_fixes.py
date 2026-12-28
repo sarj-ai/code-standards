@@ -173,8 +173,8 @@ def _checked_fixes(
         except (OSError, SyntaxError, ValueError) as exc:
             refused.append(RefusedFile(item.path, f"the fix could not be checked: {exc}"))
             continue
-        if cleaned is None:
-            refused.append(RefusedFile(item.path, "the fix would leave a new Ruff finding"))
+        if isinstance(cleaned, RefusedFile):
+            refused.append(cleaned)
         elif cleaned.changed:
             pending.append(cleaned)
     return pending
@@ -321,7 +321,7 @@ def _edited_lines(item: _Candidate) -> baseline.KnownChangedLines:
     )
 
 
-def _with_ruff(root: Path, item: _Candidate, *, policy: Policy) -> _Candidate | None:
+def _with_ruff(root: Path, item: _Candidate, *, policy: Policy) -> _Candidate | RefusedFile:
     from sarj_standards.libs.adoption import (  # ruff: ignore[import-outside-top-level] -- adoption loads the lifecycle, which plans these fixes.
         manifest,
     )
@@ -354,6 +354,11 @@ def _with_ruff(root: Path, item: _Candidate, *, policy: Policy) -> _Candidate | 
 
     fixed = formatted(item.fixed) if formatted(item.source) == item.source else item.fixed
     if fixed is None:
-        return None
+        return RefusedFile(item.path, "Ruff could not format the proposed edit")
     before, after = findings(item.source), findings(fixed)
-    return None if before is None or after is None or after - before else replace(item, fixed=fixed)
+    if before is None or after is None:
+        return RefusedFile(item.path, "Ruff could not compare findings before and after the edit")
+    if introduced := after - before:
+        codes = ", ".join(sorted({finding.code or "uncoded finding" for finding in introduced}))
+        return RefusedFile(item.path, f"the fix would introduce Ruff {codes}")
+    return replace(item, fixed=fixed)

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -580,7 +580,9 @@ def _held_files(unlimited: _FixPlan, plan: _FixPlan) -> tuple[RefusedFile, ...]:
 
 class _NewFindingsError(ValueError):
     def __init__(self, introduced: Counter[_Finding]) -> None:
-        self.paths = frozenset(finding.path for finding in introduced)
+        self.rules_by_path: defaultdict[str, set[str]] = defaultdict(set)
+        for finding in introduced:
+            self.rules_by_path[finding.path].add(finding.rule)
         names = ", ".join(sorted({f"{finding.path}: {finding.rule}" for finding in introduced}))
         super().__init__(f"the fix would leave {introduced.total()} new finding(s) ({names}); fix these files by hand")
 
@@ -598,7 +600,7 @@ def _apply_unspoiled(plan: _FixPlan, apply: Callable[[_FixPlan], int], *, policy
         try:
             return _Applied(len(plan.changes), apply(plan), tuple(refused))
         except _NewFindingsError as exc:
-            spoiled = _refused_changes(plan, exc.paths, policy=policy)
+            spoiled = _refused_changes(plan, exc.rules_by_path, policy=policy)
             if whole or not spoiled:
                 raise
             refused.extend(spoiled)
@@ -607,13 +609,15 @@ def _apply_unspoiled(plan: _FixPlan, apply: Callable[[_FixPlan], int], *, policy
     return _Applied(0, 0, tuple(refused))
 
 
-def _refused_changes(plan: _FixPlan, paths: Collection[str], *, policy: Policy) -> tuple[RefusedFile, ...]:
+def _refused_changes(
+    plan: _FixPlan, rules_by_path: Mapping[str, set[str]], *, policy: Policy
+) -> tuple[RefusedFile, ...]:
     from .old_file_fixes import RefusedFile  # ruff: ignore[import-outside-top-level] -- only a refused file needs this type.
 
     return tuple(
-        RefusedFile(change.path, "the fix would leave a new finding")
+        RefusedFile(change.path, f"the fix would introduce {', '.join(sorted(rules))}")
         for change in plan.changes
-        if policy.relative(change.path) in paths
+        if (rules := rules_by_path.get(policy.relative(change.path)))
     )
 
 

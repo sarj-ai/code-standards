@@ -318,7 +318,7 @@ def test_baseline_fix_leaves_only_the_file_whose_fix_creates_an_unaccepted_findi
 
     output = capsys.readouterr()
     assert "Fixed 1 file(s) and removed 1 accepted diagnostic(s)." in output.out
-    assert "not fixed: batch/chain.py: the fix would leave a new finding" in output.err
+    assert "skipped fix: batch/chain.py: the fix would introduce inline-single-use-local" in output.err
     assert _texts(git_root / "batch") == {
         "chain.py": _CHAIN,
         "single.py": "def show(value):\n    print(str(value))\n",
@@ -376,7 +376,7 @@ def test_baseline_fix_leaves_an_edit_on_the_line_of_another_accepted_error(
 
     output = capsys.readouterr()
     assert "Fixed 1 file(s) and removed 1 accepted diagnostic(s)." in output.out
-    assert "not fixed: batch/module.py: an edit would touch a line with another accepted error" in output.err
+    assert "skipped fix: batch/module.py: an edit would touch a line with another accepted error" in output.err
     assert module.read_text(encoding="utf-8") == f"def limit(value):\n    wait(1_000_000)\n{held}"
     assert _accepted_rules(git_root) == {"no-dynamic-builtins", "numeric-literal-separators"}
 
@@ -413,7 +413,7 @@ def test_baseline_fix_leaves_accepted_ruff_errors_and_fixes_an_independent_line(
     assert cli_main(command) == 0
     output = capsys.readouterr()
     assert "Fixed 1 file(s) and removed 1 accepted diagnostic(s)." in output.out
-    assert "not fixed: module.py: an edit would touch a line with another accepted error" in output.err
+    assert "skipped fix: module.py: an edit would touch a line with another accepted error" in output.err
     expected = _RUFF_SOURCE.replace("2000000", "2_000_000")
     assert (git_root / "module.py").read_text(encoding="utf-8") == expected
     ledger = git_root / "diagnostic-baseline.json"
@@ -449,7 +449,7 @@ def test_baseline_fix_keeps_dependent_parameter_edits_together(
     ledger = git_root / "diagnostic-baseline.json"
     original = ledger.read_bytes()
     assert cli_main(command) == 0
-    assert "not fixed: module.py: an edit would touch a line with another accepted error" in capsys.readouterr().err
+    assert "skipped fix: module.py: an edit would touch a line with another accepted error" in capsys.readouterr().err
     assert (git_root / "module.py").read_text(encoding="utf-8") == source
     assert ledger.read_bytes() == original
 
@@ -478,7 +478,7 @@ def test_baseline_fix_keeps_a_parameter_line_with_one_unfixable_error(
     assert cli_main(command) == 0
     output = capsys.readouterr()
     assert "Fixed 1 file(s) and removed 2 accepted diagnostic(s)." in output.out
-    assert "not fixed: batch/partial.py: an edit would touch a line with another accepted error" in output.err
+    assert "skipped fix: batch/partial.py: an edit would touch a line with another accepted error" in output.err
     fixed = "from collections.abc import Sequence\n\n\n" + _SEPARATE.replace("list[int]", "Sequence[int]")
     expected = {"partial.py": _PARTIAL, "separate.py": fixed}
     assert _texts(git_root / "batch") == expected
@@ -562,7 +562,10 @@ def test_baseline_fix_refuses_a_file_whose_fix_adds_an_error_of_another_accepted
 
     assert cli_main(["--root", str(git_root), "baseline", "fix", "--rule", rule, "batch"]) == 1
 
-    assert "not fixed: batch/module.py: the fix would leave a new finding" in capsys.readouterr().err
+    assert (
+        "skipped fix: batch/module.py: the fix would introduce merge-converging-adjacent-guards"
+        in capsys.readouterr().err
+    )
     assert module.read_text(encoding="utf-8") == source
 
 
