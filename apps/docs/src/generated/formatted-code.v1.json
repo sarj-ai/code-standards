@@ -18322,7 +18322,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-nominal-id-types": {
-      "sourceSha256": "691ec64dcf9f9f3f3bba332c9c747ac6c03f1dad77715f286a0b044a78d1f478",
+      "sourceSha256": "83f195dc3a0339900d70c5c98d2f11d65419c462d66cda24b379ad4cf18789b1",
       "examples": [
         {
           "expectedCount": 0,
