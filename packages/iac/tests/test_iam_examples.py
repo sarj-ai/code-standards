@@ -1,6 +1,8 @@
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import pytest
+
 from sarj_iac_lint.__main__ import analyze
 from sarj_iac_lint._hcl import blocks, tokens
 from sarj_iac_lint.rule_base import DefaultLevel
@@ -80,3 +82,35 @@ def test_self_token_creator(tmp_path: Path) -> None:
         role='"roles/iam.serviceAccountTokenCreator"',
         member="google_service_account.runtime.member",
     )
+
+
+def test_static_role_principal_examples(tmp_path: Path, subtests: pytest.Subtests) -> None:
+    cases = (
+        ("joined-project-secret-accessor", True, '"serviceAccount:worker@example.com"'),
+        ("transformed-human-member", False, 'replace("serviceAccount:eng@example.com", "serviceAccount:", "group:")'),
+    )
+    for example_id, project_error, member in cases:
+        with subtests.test(example_id=example_id):
+            case_dir = tmp_path / example_id
+            case_dir.mkdir()
+            [grant] = _example(NoProjectSecretAccessForServiceAccount, example_id, case_dir, project=project_error)
+            assert (grant.type, grant.labels[0]) == ("resource", "google_project_iam_member")
+            _assert_attributes(
+                grant,
+                project="var.project",
+                role='join("", ["roles/secret", "manager.secretAccessor"])',
+                member=member,
+            )
+
+
+def test_all_public_iam_examples_are_covered() -> None:
+    assert set(NoProjectSecretAccessForServiceAccount.public_examples()) == {
+        "project-secret-accessor",
+        "joined-project-secret-accessor",
+        "transformed-human-member",
+        "per-secret-accessor",
+    }
+    assert set(NoProjectPrivilegedRoleForServiceAccount.public_examples()) == {
+        "project-token-creator",
+        "self-token-creator",
+    }
