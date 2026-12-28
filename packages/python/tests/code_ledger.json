@@ -574,5 +574,6 @@
   "SARJ821": "no-redundant-hypothesis-fixture-suppression",
   "SARJ822": "no-redundant-hypothesis-max-examples",
   "SARJ823": "require-clickhouse-final-prewhere",
-  "SARJ824": "duplicate-branch-tail"
+  "SARJ824": "duplicate-branch-tail",
+  "SARJ825": "duplicate-branch-prefix"
 }

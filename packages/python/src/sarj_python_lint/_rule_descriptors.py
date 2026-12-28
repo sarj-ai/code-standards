@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("duplicate-branch-prefix"),
+        module="sarj_python_lint.rules.duplicate_branch_prefix",
+        class_name="DuplicateBranchPrefix",
+        code="SARJ825",
+        description="Every branch of an if statement starts with the same work.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("duplicate-branch-tail"),
         module="sarj_python_lint.rules.duplicate_branch_tail",
         class_name="DuplicateBranchTail",

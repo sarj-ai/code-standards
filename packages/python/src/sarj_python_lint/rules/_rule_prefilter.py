@@ -86,6 +86,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
             None, ((False, ("FastAPI", "APIRouter")), (False, ("delete", "api_route")), (False, ("@",)))
         ),
         "duplicate-adjacent-exception-handler": RulePrefilter(None, ((False, ("except",)), (False, ("try",)))),
+        "duplicate-branch-prefix": RulePrefilter(None, ((False, ("if",)), (False, ("else",)))),
         "duplicate-branch-tail": RulePrefilter(None, ((False, ("if",)), (False, ("else",)))),
         "duplicate-closed-pure-helper": RulePrefilter(None, ((False, (".group",)),)),
         "duplicate-module-helper": RulePrefilter("prod"),

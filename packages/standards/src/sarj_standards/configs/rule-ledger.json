@@ -36,6 +36,7 @@
       "docstring-args-restate-signature",
       "docstring-returns-restate-signature",
       "duplicate-adjacent-exception-handler",
+      "duplicate-branch-prefix",
       "duplicate-branch-tail",
       "duplicate-closed-pure-helper",
       "duplicate-module-helper",
@@ -1366,7 +1367,8 @@
       "SARJ821",
       "SARJ822",
       "SARJ823",
-      "SARJ824"
+      "SARJ824",
+      "SARJ825"
     ],
     "sql": [
       "SARJ101",
