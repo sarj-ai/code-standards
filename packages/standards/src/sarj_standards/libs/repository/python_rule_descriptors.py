@@ -23,6 +23,8 @@ if TYPE_CHECKING:
     from sarj_standards.libs.repository.rule_inventory_artifact import RuleInventoryEntry
 
 
+__run_by__ = "packages/standards/src/sarj_standards/libs/repository/rule_authoring.py"
+
 DESCRIPTOR_PATH: Final = Path("packages/python/src/sarj_python_lint/_rule_descriptors.py")
 _REGISTRY_PATH: Final = Path("packages/python/src/sarj_python_lint/rules/_registry.py")
 _RUNTIME_PATH: Final = Path("packages/python/src/sarj_python_lint/rules/_runtime_registry.py")
