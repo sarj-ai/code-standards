@@ -67,8 +67,9 @@ class NoProjectSecretAccessForServiceAccount(Rule):
                     ExampleOutcome.MATCH,
                     (
                         'resource "google_project_iam_member" "api" {\n'
-                        '  role   = "roles/secretmanager.secretAccessor"\n'
-                        '  member = "serviceAccount:${google_service_account.api.email}"\n'
+                        "  project = google_secret_manager_secret.api_key.project\n"
+                        '  role    = "roles/secretmanager.secretAccessor"\n'
+                        "  member  = google_service_account.api.member\n"
                         "}\n"
                     ),
                     1,
@@ -79,8 +80,9 @@ class NoProjectSecretAccessForServiceAccount(Rule):
                     ExampleOutcome.MATCH,
                     (
                         'resource "google_project_iam_member" "api" {\n'
-                        '  role = join("", ["roles/secret", "manager.secretAccessor"])\n'
-                        '  member = "serviceAccount:worker@example.com"\n}\n'
+                        "  project = var.project\n"
+                        '  role    = join("", ["roles/secret", "manager.secretAccessor"])\n'
+                        '  member  = "serviceAccount:worker@example.com"\n}\n'
                     ),
                     1,
                 ),
@@ -90,8 +92,9 @@ class NoProjectSecretAccessForServiceAccount(Rule):
                     ExampleOutcome.NO_MATCH,
                     (
                         'resource "google_project_iam_member" "api" {\n'
-                        '  role = join("", ["roles/secret", "manager.secretAccessor"])\n'
-                        '  member = replace("serviceAccount:eng@example.com", "serviceAccount:", "group:")\n}\n'
+                        "  project = var.project\n"
+                        '  role    = join("", ["roles/secret", "manager.secretAccessor"])\n'
+                        '  member  = replace("serviceAccount:eng@example.com", "serviceAccount:", "group:")\n}\n'
                     ),
                     0,
                 ),
@@ -103,7 +106,7 @@ class NoProjectSecretAccessForServiceAccount(Rule):
                         'resource "google_secret_manager_secret_iam_member" "api" {\n'
                         "  secret_id = google_secret_manager_secret.api_key.id\n"
                         '  role      = "roles/secretmanager.secretAccessor"\n'
-                        '  member    = "serviceAccount:${google_service_account.api.email}"\n'
+                        "  member    = google_service_account.api.member\n"
                         "}\n"
                     ),
                     0,
