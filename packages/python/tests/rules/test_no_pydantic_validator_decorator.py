@@ -536,3 +536,61 @@ def test_only_predicates_over_two_collections_stay_silent(subtests: pytest.Subte
             with subtests.test(name):
                 findings = NoPydanticValidatorDecorator().check(Path("app/models.py"), _relation_hook(body))
                 assert [finding.severity for finding in findings] == [Severity.ERROR] * expected
+
+
+_EMPTY_UPDATE = """\
+from pydantic import MISSING, BaseModel, model_validator
+class UpdateProject(BaseModel):
+    name: str | MISSING = MISSING
+    @model_validator(mode="after")
+    def check(self):
+        if all(value is MISSING for _, value in self):
+            message = "Set at least one field"
+            raise ValueError(message)
+        return self
+"""
+_ALL_MISSING = "all(value is MISSING for _, value in self)"
+
+
+@pytest.mark.parametrize(
+    "test",
+    [
+        pytest.param(_ALL_MISSING, id="every-value-missing"),
+        pytest.param("not self.model_fields_set", id="no-field-set"),
+        pytest.param("self.model_fields_set == set()", id="equals-empty-set"),
+        pytest.param("len(self.model_fields_set) == 0", id="zero-fields-set"),
+    ],
+)
+def test_validator_that_only_refuses_an_empty_update_stays_silent(test: str) -> None:
+    source = _EMPTY_UPDATE.replace(_ALL_MISSING, test)
+    assert NoPydanticValidatorDecorator().check(Path("app/models.py"), source) == []
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        pytest.param(_ALL_MISSING, "not self.model_dump()", id="serialized-output"),
+        pytest.param(_ALL_MISSING, "self.name is MISSING", id="one-field"),
+        pytest.param(_ALL_MISSING, "not self.model_fields_set - {'version'}", id="some-fields-do-not-count"),
+        pytest.param(_ALL_MISSING, "not self.model_fields_set or self.name == ''", id="second-condition"),
+        pytest.param(_ALL_MISSING, "all(value is None for _, value in self)", id="nulls"),
+        pytest.param(_ALL_MISSING, "all(name is MISSING for name, value in self)", id="field-names"),
+        pytest.param(_ALL_MISSING, "all(value is MISSING for _, value in self if value)", id="filtered"),
+        pytest.param("import MISSING, BaseModel", "import BaseModel", id="unknown-sentinel"),
+        pytest.param('mode="after"', 'mode="before"', id="before"),
+        pytest.param(
+            "        return self",
+            "        if self.name == '':\n            raise ValueError\n        return self",
+            id="and-more",
+        ),
+        pytest.param("        return self", "        self.name = 'x'\n        return self", id="rewrites"),
+        pytest.param(
+            "        return self", "        else:\n            raise TypeError\n        return self", id="else"
+        ),
+    ],
+)
+def test_validator_that_checks_more_than_emptiness_is_reported(old: str, new: str) -> None:
+    source = _EMPTY_UPDATE.replace(old, new)
+    assert source != _EMPTY_UPDATE
+    findings = NoPydanticValidatorDecorator().check(Path("app/models.py"), source)
+    assert [finding.severity for finding in findings] == [Severity.ERROR]

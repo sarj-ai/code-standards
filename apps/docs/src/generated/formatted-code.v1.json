@@ -27297,6 +27297,80 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:no-empty-update-model": {
+      "sourceSha256": "e66213b525e4d473e72ea386d04a2681a71888236fa9aeb5136497ead51b09e2",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/projects.py",
+              "source": "from typing import Self\n\nfrom pydantic import MISSING, BaseModel, ConfigDict, model_validator\n\n\nclass NonEmptyUpdate(BaseModel):\n    model_config = ConfigDict(\n        frozen=True, extra=\"forbid\", json_schema_extra={\"minProperties\": 1}\n    )\n\n    @model_validator(mode=\"after\")\n    def _require_change(self) -> Self:\n        if all(value is MISSING for _, value in self):\n            raise ValueError(\"Set at least one field\")\n        return self\n\n\nclass UpdateProject(NonEmptyUpdate):\n    name: str | MISSING = MISSING\n    description: str | MISSING | None = MISSING\n\n\nclass ProjectStore:\n    async def update(self, project_id: str, changes: UpdateProject) -> None: ...\n"
+            },
+            {
+              "path": "app/routes.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Body, Path\n\nfrom app.projects import ProjectStore, UpdateProject\n\n\nclass ProjectRouter:\n    def __init__(self, store: ProjectStore) -> None:\n        self.store = store\n\n    def build(self) -> APIRouter:\n        router = APIRouter()\n\n        @router.patch(\"/projects/{project_id}\", status_code=204)\n        async def update_project(\n            project_id: Annotated[str, Path()],\n            changes: Annotated[UpdateProject, Body()],\n        ) -> None:\n            await self.store.update(project_id, changes)\n\n        return router\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "handler-receives-a-change",
+          "outcome": "accept",
+          "scenarioId": "handler",
+          "title": "The handler receives an update that changes something"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/projects.py",
+              "source": "from pydantic import MISSING, BaseModel, ConfigDict\n\n\nclass UpdateProject(BaseModel):\n    model_config = ConfigDict(frozen=True, extra=\"forbid\")\n\n    name: str | MISSING = MISSING\n    description: str | MISSING | None = MISSING\n\n\nclass ProjectStore:\n    async def update(self, project_id: str, changes: UpdateProject) -> None: ...\n"
+            },
+            {
+              "path": "app/routes.py",
+              "source": "from typing import Annotated\n\nfrom fastapi import APIRouter, Body, HTTPException, Path\n\nfrom app.projects import ProjectStore, UpdateProject\n\n\nclass ProjectRouter:\n    def __init__(self, store: ProjectStore) -> None:\n        self.store = store\n\n    def build(self) -> APIRouter:\n        router = APIRouter()\n\n        @router.patch(\"/projects/{project_id}\", status_code=204)\n        async def update_project(\n            project_id: Annotated[str, Path()],\n            changes: Annotated[UpdateProject, Body()],\n        ) -> None:\n            if not changes.model_fields_set:\n                raise HTTPException(status_code=422, detail=\"empty_update\")\n            await self.store.update(project_id, changes)\n\n        return router\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "handler-refuses-empty-update",
+          "outcome": "reject",
+          "scenarioId": "handler",
+          "title": "A handler repeats the check its model should make"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/projects.py",
+              "source": "from pydantic import MISSING, BaseModel, ConfigDict\n\n\nclass UpdateProject(BaseModel):\n    model_config = ConfigDict(frozen=True, extra=\"forbid\")\n\n    name: str | MISSING = MISSING\n    description: str | MISSING | None = MISSING\n\n\nclass ProjectStore:\n    async def update(self, project_id: str, changes: UpdateProject) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/projects.py",
+          "id": "update-model-accepts-nothing",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "An update that changes nothing is a valid value"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/projects.py",
+              "source": "from typing import Self\n\nfrom pydantic import MISSING, BaseModel, ConfigDict, model_validator\n\n\nclass NonEmptyUpdate(BaseModel):\n    model_config = ConfigDict(\n        frozen=True, extra=\"forbid\", json_schema_extra={\"minProperties\": 1}\n    )\n\n    @model_validator(mode=\"after\")\n    def _require_change(self) -> Self:\n        if all(value is MISSING for _, value in self):\n            raise ValueError(\"Set at least one field\")\n        return self\n\n\nclass UpdateProject(NonEmptyUpdate):\n    name: str | MISSING = MISSING\n    description: str | MISSING | None = MISSING\n\n\nclass ProjectStore:\n    async def update(self, project_id: str, changes: UpdateProject) -> None: ...\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/projects.py",
+          "id": "update-model-requires-a-change",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A shared base rejects the empty update once"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:no-enum-literal-comparison": {
       "sourceSha256": "f78c3137b1de3afff0365716f8f59bb995efd83b80935580d99b0bc8edc89449",
       "examples": [
@@ -31686,7 +31760,7 @@
       "optionsSchemaSource": null
     },
     "python:no-pydantic-validator-decorator": {
-      "sourceSha256": "d4e0ef199d5fb4784464da0ffa4bb36ef8082304fa1dd0b790546384453a3d9b",
+      "sourceSha256": "566da52b59dfcf145f2687f39969c56a01105e88acc6bcbe87306d5016f43799",
       "examples": [
         {
           "expectedCount": 1,

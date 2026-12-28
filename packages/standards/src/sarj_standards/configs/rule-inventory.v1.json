@@ -181,6 +181,7 @@
 {"code":"SARJ706","family":"python","id":"no-empty-nominal-id","source":"packages/python/src/sarj_python_lint/rules/no_empty_nominal_id.py","test":"packages/python/tests/rules/test_no_empty_nominal_id.py"},
 {"code":"SARJ785","family":"python","id":"no-empty-string-absence-default","source":"packages/python/src/sarj_python_lint/rules/no_empty_string_absence_default.py","test":"packages/python/tests/rules/test_no_empty_string_absence_default.py"},
 {"code":"SARJ681","family":"python","id":"no-empty-string-default","source":"packages/python/src/sarj_python_lint/rules/no_empty_string_default.py","test":"packages/python/tests/rules/test_no_empty_string_default.py"},
+{"code":"SARJ828","family":"python","id":"no-empty-update-model","source":"packages/python/src/sarj_python_lint/rules/no_empty_update_model.py","test":"packages/python/tests/rules/test_no_empty_update_model.py"},
 {"code":"SARJ612","family":"python","id":"no-enum-literal-comparison","source":"packages/python/src/sarj_python_lint/rules/no_enum_literal_comparison.py","test":"packages/python/tests/rules/test_no_enum_literal_comparison.py"},
 {"code":"SARJ784","family":"python","id":"no-enum-value-bridge","source":"packages/python/src/sarj_python_lint/rules/no_enum_value_bridge.py","test":"packages/python/tests/rules/test_no_enum_value_bridge.py"},
 {"code":"SARJ776","family":"python","id":"no-erased-enum-argument","source":"packages/python/src/sarj_python_lint/rules/no_erased_enum_argument.py","test":"packages/python/tests/rules/test_no_erased_enum_argument.py"},

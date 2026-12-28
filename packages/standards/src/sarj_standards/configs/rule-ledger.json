@@ -117,6 +117,7 @@
       "no-empty-nominal-id",
       "no-empty-string-absence-default",
       "no-empty-string-default",
+      "no-empty-update-model",
       "no-enum-literal-comparison",
       "no-enum-value-bridge",
       "no-erased-enum-argument",
@@ -1373,7 +1374,8 @@
       "SARJ824",
       "SARJ825",
       "SARJ826",
-      "SARJ827"
+      "SARJ827",
+      "SARJ828"
     ],
     "sql": [
       "SARJ101",
