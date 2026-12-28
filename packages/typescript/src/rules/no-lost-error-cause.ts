@@ -8,7 +8,8 @@ import { forEachOwnAstChild, parentOf, unconditionallyTerminates, unwrapExpressi
 import { docsUrl } from "../utils/docs-url.js";
 import { calleeName } from "../utils/logging.js";
 import { isGeneratedFile, isStoryFile, isTestFile } from "../utils/paths.js";
-import { findVariable, getPropertyName } from "../utils/static-string.js";
+import { stableConstInitializer, stableValueBinding } from "../utils/stable-value-binding.js";
+import { findVariable, getPropertyName, staticString } from "../utils/static-string.js";
 
 const NAME = "no-lost-error-cause";
 const ERROR_NAME = /(?:Error|Exception)$/u;
@@ -50,7 +51,7 @@ export default defineRule({
   meta: {
     type: "problem",
     docs: {
-      description: "Keep the caught error as the `cause` of the error that replaces it.",
+      description: "Keep the caught error as the `cause` of its replacement when callers may safely receive it.",
       url: docsUrl(NAME),
     },
     schema: [],
@@ -73,7 +74,7 @@ export default defineRule({
         for (const error of created) {
           if (
             !hasUnclearFailure(node, error, traced, source) || isKept(error, node, traced) ||
-            isNamed(error, node, traced, source)
+            isNamed(error, node, traced, source) || (classifiesFailure(error, node, source) && !quotesMessage(error, traced))
           ) continue;
           context.report({ node: error, messageId: "lostCause", data: { name: source.getText(error.callee) } });
         }
@@ -273,6 +274,96 @@ function isOnOtherPath(statement: Node, error: Node, clause: ESTree.CatchClause)
 
 function leavesFunction(node: Node): boolean {
   return node.type !== "BreakStatement" && unconditionallyTerminates(node);
+}
+
+/** A constructor can distinguish failures by code without disclosing the original error. */
+function classifiesFailure(
+  error: ESTree.NewExpression | ESTree.CallExpression,
+  clause: ESTree.CatchClause,
+  source: SourceCode,
+): boolean {
+  if (error.type !== "NewExpression" || error.callee.type !== "Identifier" || isBuiltInError(error.callee, source)) return false;
+  const localValue = (node: Node): Node => {
+    const value = unwrapExpression(node);
+    if (value.type !== "Identifier") return value;
+    const initializer = stableConstInitializer(source, value);
+    return initializer !== null && contains(clause.body, initializer.declaration)
+      ? unwrapExpression(initializer.value)
+      : value;
+  };
+  return error.arguments.some((argument) => {
+    const choice = localValue(argument);
+    if (choice.type !== "ConditionalExpression") return false;
+    const yes = failureCode(choice.consequent);
+    const no = failureCode(choice.alternate);
+    if (yes === null || no === null) return false;
+    return checksCaughtField(localValue(choice.test), [yes, no], clause, source);
+  });
+}
+
+function failureCode(node: Node): string | null {
+  const code = staticString(node);
+  return code !== null && /^[a-z][a-z0-9_]*$/iu.test(code) ? code : null;
+}
+
+/** Accept a literal comparison, optionally guarded by an abort check and an Error type guard. */
+function checksCaughtField(
+  test: Node,
+  codes: readonly [string, string],
+  clause: ESTree.CatchClause,
+  source: SourceCode,
+): boolean {
+  const caught = (node: Node) => {
+    if (node.type !== "Identifier") return false;
+    const binding = findVariable(source.getScope(node), node.name);
+    return binding !== null && binding.identifiers[0] === clause.param && stableValueBinding(binding);
+  };
+  let comparison = test;
+  const abortCheck = test.type === "LogicalExpression" && test.operator === "||";
+  if (abortCheck) {
+    if (!checksAbortSignal(test.left, source)) return false;
+    comparison = unwrapExpression(test.right);
+  }
+  if (comparison.type === "LogicalExpression" && comparison.operator === "&&") {
+    const guard = comparison.left;
+    if (guard.type !== "BinaryExpression" || guard.operator !== "instanceof" ||
+      !caught(guard.left) || !isBuiltInErrorBase(guard.right) || !isBuiltInError(guard.right, source)) return false;
+    comparison = unwrapExpression(comparison.right);
+  }
+  if (comparison.type !== "BinaryExpression" || comparison.operator !== "===" ||
+    comparison.left.type !== "MemberExpression" || !caught(comparison.left.object)) return false;
+  return matchesFailureCode(getPropertyName(comparison.left), failureCode(comparison.right), codes, abortCheck);
+}
+
+function checksAbortSignal(node: Node, source: SourceCode): boolean {
+  if (node.type !== "MemberExpression" || getPropertyName(node) !== "aborted" || node.object.type !== "Identifier") return false;
+  const signal = node.object;
+  const binding = findVariable(source.getScope(signal), signal.name);
+  if (binding === null || !stableValueBinding(binding)) return false;
+  const definition = binding.defs[0];
+  if (definition?.type === "Parameter" && definition.name.type === "Identifier") {
+    const type = definition.name.typeAnnotation?.typeAnnotation;
+    return type?.type === "TSTypeReference" && type.typeName.type === "Identifier" && type.typeName.name === "AbortSignal" &&
+      (findVariable(source.getScope(type.typeName), "AbortSignal")?.defs.length ?? 0) === 0;
+  }
+  const call = stableConstInitializer(source, signal)?.value;
+  if (call?.type !== "CallExpression" || call.callee.type !== "MemberExpression" || getPropertyName(call.callee) !== "timeout") return false;
+  const owner = call.callee.object;
+  return owner.type === "Identifier" && owner.name === "AbortSignal" && (findVariable(source.getScope(owner), owner.name)?.defs.length ?? 0) === 0;
+}
+
+/** Only the positive branch may name the tested failure, optionally prefixed by its phase. */
+function matchesFailureCode(
+  field: string | null,
+  value: string | null,
+  [yes, no]: readonly [string, string],
+  abortCheck: boolean,
+): boolean {
+  if (value === null || (field !== "code" && field !== "name") ||
+    (abortCheck && (field !== "name" || (value !== "TimeoutError" && value !== "AbortError")))) return false;
+  const reason = (field === "name" ? value.replace(/Error$/u, "") : value).toLowerCase();
+  const namesReason = (code: string) => code === reason || code.endsWith(`_${reason}`);
+  return reason !== "" && namesReason(yes.toLowerCase()) && !namesReason(no.toLowerCase());
 }
 
 /** Whether the new error stands behind a condition that already says what failed. */
