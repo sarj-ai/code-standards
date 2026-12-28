@@ -45563,7 +45563,7 @@
       "optionsSchemaSource": null
     },
     "python:store-field-update-reuses-upsert": {
-      "sourceSha256": "72271358dd5f70224727fc79a943fedc748de8722ca4ba3d49a8c91bdfc0256d",
+      "sourceSha256": "6cf703d0120dd16956204a58aebb4a0183039be63f3a7c4f71c07a5e33ce7653",
       "examples": [
         {
           "expectedCount": 1,
@@ -45611,6 +45611,21 @@
           "title": "Consolidate an ordinary field write"
         },
         {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/item_store.py",
+              "source": "from psycopg import AsyncConnection\n\n\nclass ItemStore:\n    def __init__(self, connection: AsyncConnection):\n        self.connection = connection\n\n    async def set_name(self, item_id, name):\n        await self.connection.execute(\n            \"UPDATE item SET name = %s WHERE id = %s\", (name, item_id)\n        )\n\n    async def set_policy(self, item_id, policy):\n        await self.connection.execute(\n            \"UPDATE item SET policy = %s WHERE id = %s\", (policy, item_id)\n        )\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/item_store.py",
+          "id": "field-setters-without-upsert",
+          "outcome": "reject",
+          "scenarioId": "field-setter-fanout",
+          "title": "Replace one setter per field"
+        },
+        {
           "expectedCount": 0,
           "files": [
             {
@@ -45624,6 +45639,21 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Keep an update with a distinct concurrency contract"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/item_store.py",
+              "source": "from typing import Self\nfrom psycopg import AsyncConnection\nfrom psycopg.types.json import Jsonb\nfrom pydantic import MISSING, BaseModel, ConfigDict, model_validator\n\n\nclass UpdateItem(BaseModel):\n    model_config = ConfigDict(frozen=True, extra=\"forbid\")\n    name: str | MISSING = MISSING\n    policy: str | MISSING | None = MISSING\n\n    @model_validator(mode=\"after\")\n    def _require_change(self) -> Self:\n        if all(value is MISSING for _, value in self):\n            raise ValueError(\"Set at least one field\")\n        return self\n\n\nclass ItemStore:\n    def __init__(self, connection: AsyncConnection):\n        self.connection = connection\n\n    async def update(self, item_id: str, changes: UpdateItem) -> bool:\n        updated = await self.connection.execute(\n            \"UPDATE item SET (name, policy) = (SELECT patch.name, patch.policy FROM jsonb_populate_record(item, %s) AS patch) WHERE id = %s\",\n            (Jsonb(changes.model_dump(mode=\"json\")), item_id),\n        )\n        return updated.rowcount == 1\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/item_store.py",
+          "id": "typed-update-command",
+          "outcome": "accept",
+          "scenarioId": "field-setter-fanout",
+          "title": "Update existing rows through one typed command"
         }
       ],
       "optionsSchemaSource": null
