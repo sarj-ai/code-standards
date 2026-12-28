@@ -76,11 +76,10 @@ function timerDelay(call: ESTree.CallExpression, source: Readonly<SourceCode>): 
     const index = timerArgument(callee, source);
     return index === undefined ? undefined : call.arguments[index];
   }
-  if (callee.type !== "MemberExpression" || callee.optional || callee.object.type !== "Identifier" ||
-    hasLocalValueBinding(source, callee.object)) return undefined;
+  if (callee.type !== "MemberExpression" || callee.optional) return undefined;
   const method = getPropertyName(callee);
-  if (callee.object.name === "AbortSignal" && method === "timeout") return call.arguments[0];
-  if (callee.object.name === "globalThis" && method !== null && TIMER_NAMES.has(method)) return call.arguments[1];
+  if (method === "timeout" && isAbortSignalConstructor(callee.object, source)) return call.arguments[0];
+  if (method !== null && TIMER_NAMES.has(method) && isGlobalThis(callee.object, source)) return call.arguments[1];
   return undefined;
 }
 
@@ -95,6 +94,17 @@ function timerArgument(callee: Extract<Node, { type: "Identifier" }>, source: Re
   if (declaration.source.value === "node:timers/promises" || declaration.source.value === "timers/promises") return 0;
   if (declaration.source.value === "node:timers" || declaration.source.value === "timers") return 1;
   return undefined;
+}
+
+function isAbortSignalConstructor(input: Node, source: Readonly<SourceCode>): boolean {
+  const owner = unwrapExpression(input);
+  if (owner.type === "Identifier") return owner.name === "AbortSignal" && !hasLocalValueBinding(source, owner);
+  return owner.type === "MemberExpression" && !owner.optional && getPropertyName(owner) === "AbortSignal" &&
+    isGlobalThis(unwrapExpression(owner.object), source);
+}
+
+function isGlobalThis(node: Node, source: Readonly<SourceCode>): boolean {
+  return node.type === "Identifier" && node.name === "globalThis" && !hasLocalValueBinding(source, node);
 }
 
 function runtimeUse(expression: Node): boolean {

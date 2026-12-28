@@ -10,6 +10,7 @@ import { validateCatalog } from "../src/lib/catalog-validation.ts";
 import { array, record, text } from "./_json.ts";
 import { LEGACY_HOSTNAME, SITE_URL, siteHref } from "../src/lib/site.ts";
 
+const PROBE_TIMEOUT_MS = 10_000;
 const expectedCommit = text(process.env["EXPECTED_COMMIT"], "EXPECTED_COMMIT");
 assert.ok(expectedCommit, "EXPECTED_COMMIT is required");
 const base = new URL(
@@ -214,7 +215,7 @@ async function verify() {
   );
   const legacy = await globalThis.fetch(`https://${LEGACY_HOSTNAME}/cli/?migration=1&keep=two`, {
     redirect: "manual",
-    signal: globalThis.AbortSignal.timeout(10_000),
+    signal: globalThis.AbortSignal.timeout(PROBE_TIMEOUT_MS),
   });
   assert.equal(legacy.status, 301);
   assert.equal(legacy.headers.get("location"), new URL("cli/?migration=1&keep=two", SITE_URL).href);
@@ -229,7 +230,7 @@ async function response(path: string, init: RequestInit = {}) {
   target.searchParams.set("commit", expectedCommit);
   return globalThis.fetch(target, {
     cache: "no-store",
-    signal: globalThis.AbortSignal.timeout(10_000),
+    signal: globalThis.AbortSignal.timeout(PROBE_TIMEOUT_MS),
     ...init,
   });
 }
