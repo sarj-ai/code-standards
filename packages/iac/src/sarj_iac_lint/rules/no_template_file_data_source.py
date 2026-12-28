@@ -29,7 +29,7 @@ class NoTemplateFileDataSource(Rule):
     id = "no-template-file-data-source"
     code = "SARJ285"
     documentation = RuleDocumentation(
-        default_level=DefaultLevel.WARNING,
+        default_level=DefaultLevel.ERROR,
         summary="Use the built-in templatefile() function instead of the template_file data source.",
         rationale=(
             'The data "template_file" data source requires the archived hashicorp/template provider, which has been '
@@ -50,7 +50,7 @@ class NoTemplateFileDataSource(Rule):
         limitations=(
             "Checks top-level data blocks and data blocks scoped inside top-level check blocks of type template_file in .tf and .tf.json files. Override files are read separately.",
             "Does not report hashicorp/template entries in required_providers or other hashicorp/template data sources such as template_cloudinit_config.",
-            "Does not evaluate count or for_each; a template_file declaration with zero active instances still warns. The parser can miss unquoted non-ASCII block labels.",
+            "Does not evaluate count or for_each; a template_file declaration with zero active instances is still reported. The parser can miss unquoted non-ASCII block labels.",
         ),
         examples={
             "template-file-data-source": RuleExample(
@@ -113,7 +113,7 @@ class NoTemplateFileDataSource(Rule):
                 block.col,
                 self.code,
                 _message(block.labels[1]),
-                severity=DefaultLevel.WARNING,
+                severity=DefaultLevel.ERROR,
             )
             for block in _candidate_data_blocks(top)
             if len(block.labels) == _ADDRESS_PARTS and block.labels[0] == "template_file"

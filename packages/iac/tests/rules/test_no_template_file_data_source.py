@@ -20,7 +20,7 @@ def test_documented_examples() -> None:
     verify_native_rule(NoTemplateFileDataSource, analyze)
 
 
-def test_warns_on_template_file_data_blocks(template_file_rule: Rule) -> None:
+def test_reports_template_file_data_blocks(template_file_rule: Rule) -> None:
     source = (
         'data "template_file" "init" {\n'
         '  template = file("${path.module}/init.sh.tftpl")\n'
@@ -32,8 +32,8 @@ def test_warns_on_template_file_data_blocks(template_file_rule: Rule) -> None:
     )
     findings = template_file_rule.check(_MAIN, source)
     assert [(item.line, item.col, item.code, item.severity) for item in findings] == [
-        (1, 1, "SARJ285", DefaultLevel.WARNING),
-        (6, 1, "SARJ285", DefaultLevel.WARNING),
+        (1, 1, "SARJ285", DefaultLevel.ERROR),
+        (6, 1, "SARJ285", DefaultLevel.ERROR),
     ]
     assert findings[0].message == (
         "data.template_file.init requires the archived hashicorp/template provider; "
@@ -57,7 +57,7 @@ def test_handles_label_syntax_comments_and_overrides(template_file_rule: Rule, s
         with subtests.test(path=path, expected_name=expected_name):
             (finding,) = template_file_rule.check(Path(path), source)
             assert finding.code == "SARJ285"
-            assert finding.severity is DefaultLevel.WARNING
+            assert finding.severity is DefaultLevel.ERROR
             assert f"data.template_file.{expected_name}" in finding.message
 
 
@@ -94,7 +94,7 @@ def test_reads_terraform_json_standard_and_ordered_forms(template_file_rule: Rul
     ]
 
 
-def test_warns_on_check_scoped_template_file_blocks(template_file_rule: Rule) -> None:
+def test_reports_check_scoped_template_file_blocks(template_file_rule: Rule) -> None:
     hcl_source = (
         'check "template_probe" {\n'
         '  data "template_file" "init" {\n'
