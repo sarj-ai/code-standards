@@ -1621,7 +1621,7 @@ def _select_pull_request_check(args: _Args, root: Path, scope: _CheckScope, base
         args.files = [
             path for path in _safe_staged_paths(root, changed_names) if runner.accepts_hook_path(Path(path), root=root)
         ]
-        scope.type_peers = _type_peers(policy, args.files) if args.typescript else ()
+        scope.type_peers = _pull_request_peers(policy, changed_names, args.files, base=base, typescript=args.typescript)
     except (OSError, subprocess.SubprocessError) as exc:
         if args.output_format != "text":
             return _emit_analysis_report(
@@ -1633,6 +1633,29 @@ def _select_pull_request_check(args: _Args, root: Path, scope: _CheckScope, base
         return 2
     scope.pull_request_scoped = True
     return None
+
+
+def _pull_request_peers(
+    policy: Policy,
+    changed_names: Sequence[str],
+    selected_files: Sequence[str],
+    *,
+    base: str,
+    typescript: bool,
+) -> tuple[str, ...]:
+    from sarj_standards.libs.linting import (  # ruff: ignore[import-outside-top-level] -- only PR checks need source routing.
+        python_nominal_peers,
+    )
+
+    typescript_peers = _type_peers(policy, selected_files) if typescript else ()
+    python_peers = python_nominal_peers.nominal_peers(
+        policy,
+        changed_names,
+        selected_files,
+        base=base,
+        git_environment=_git_environment(),
+    )
+    return tuple(dict.fromkeys((*typescript_peers, *python_peers)))
 
 
 _BRAND = re.compile(rb"""\.\s*brand\s*<\s*(['"])([^'"\r\n]+)\1\s*>\s*\(""")
