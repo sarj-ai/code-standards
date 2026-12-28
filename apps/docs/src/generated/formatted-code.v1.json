@@ -37116,7 +37116,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-email-field-type": {
-      "sourceSha256": "260f65b301cac79ff685a96ec64078f9a328cc19b93c23afa87b3b39bed3ea36",
+      "sourceSha256": "65b4d4e35e6cd13719f6a383bced504fefd89c5a8e071e3cc9caa76f309cc880",
       "examples": [
         {
           "expectedCount": 1,
