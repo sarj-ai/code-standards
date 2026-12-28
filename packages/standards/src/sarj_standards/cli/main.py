@@ -26,7 +26,7 @@ import typer
 
 from sarj_standards import __version__
 from sarj_standards._meta import CONFIGS_DIR
-from sarj_standards.libs.filesystem import is_link_like
+from sarj_standards.libs.filesystem import is_link_like, read_prefix
 
 
 _TEXT_DIAGNOSTIC_LIMIT: Final = 50
@@ -1211,6 +1211,7 @@ def _run_check(args: _Args, root: Path, scope: _CheckScope) -> int:
         args.files = []
         scope.repository_wide = True
     if args.tools_only:
+        args.files.extend(scope.brand_peers)
         return _check_needed_tools(args, root, scope)
     if args.selected_rules:
         return _apply_check_fixes(args, root, scope) or _check_selected_rules(args, root, scope)
@@ -1304,6 +1305,7 @@ def _apply_check_fixes(args: _Args, root: Path, scope: _CheckScope) -> int | Non
                 else _emit_fix_review_required(args, root)
             )
             return _with_missing_fix_tools(review_status, scope)
+    args.files.extend(scope.brand_peers)
     return None
 
 
@@ -1516,6 +1518,7 @@ class _CheckScope:
     repository_wide: bool
     git_environment: dict[str, str] | None = None
     pull_request_scoped: bool = False
+    brand_peers: tuple[str, ...] = ()
     react_doctor_triggered: bool = False
     missing_fix_tools: tuple[str, ...] = ()
     unproven_guards: bool = False
@@ -1613,13 +1616,12 @@ def _select_pull_request_check(args: _Args, root: Path, scope: _CheckScope, base
 
     try:
         changed_names = _changed_file_names(root, base)
-        scope.react_doctor_triggered = _react_doctor_triggered_by(
-            changed_names, policy=Policy.from_manifest(root, _declared_manifest(args))
-        )
+        policy = Policy.from_manifest(root, _declared_manifest(args))
+        scope.react_doctor_triggered = _react_doctor_triggered_by(changed_names, policy=policy)
         args.files = [
             path for path in _safe_staged_paths(root, changed_names) if runner.accepts_hook_path(Path(path), root=root)
         ]
-        scope.pull_request_scoped = True
+        scope.brand_peers = _brand_peers(policy, args.files) if args.typescript else ()
     except (OSError, subprocess.SubprocessError) as exc:
         if args.output_format != "text":
             return _emit_analysis_report(
@@ -1629,7 +1631,51 @@ def _select_pull_request_check(args: _Args, root: Path, scope: _CheckScope, base
             )
         print(f"error: cannot read pull-request changes: {exc}", file=sys.stderr)
         return 2
+    scope.pull_request_scoped = True
     return None
+
+
+_BRAND = re.compile(rb"""\.\s*brand\s*<\s*(['"])([^'"\r\n]+)\1\s*>\s*\(""")
+_MAX_SOURCE_BYTES: Final = 2 * 1024 * 1024
+_BRAND_SUFFIXES = (".ts", ".tsx", ".cts", ".mts")
+
+
+def _brand_peers(policy: Policy, files: Sequence[str]) -> tuple[str, ...]:
+    from sarj_standards.libs.linting import runner  # ruff: ignore[import-outside-top-level] -- only PR checks need source routing.
+
+    root = policy.root
+    names = {
+        name for path in policy.filter_paths(files) if path.endswith(_BRAND_SUFFIXES) for name in _brand_names(path)
+    }
+    if not names:
+        return ()
+    if (git := shutil.which("git")) is None:
+        msg = "git is required for pull-request change scoping"
+        raise OSError(msg)
+    result = subprocess.run(  # ruff: ignore[subprocess-without-shell-equals-true] -- fixed Git search over committed TypeScript.
+        [git, "grep", "-lzF", "-e", "brand", "HEAD", "--", *(f"*{suffix}" for suffix in _BRAND_SUFFIXES)],
+        cwd=root,
+        capture_output=True,
+        env=_git_environment(),
+        check=False,
+    )
+    if result.returncode == 1:
+        return ()
+    result.check_returncode()
+    paths = (os.fsdecode(raw.removeprefix(b"HEAD:")) for raw in result.stdout.split(b"\0") if raw)
+    changed = frozenset(files)
+    return tuple(
+        path
+        for path in _safe_staged_paths(root, paths)
+        if path not in changed
+        and policy.allows_path(path)
+        and runner.accepts_hook_path(Path(path), root=root)
+        and not names.isdisjoint(_brand_names(path))
+    )
+
+
+def _brand_names(path: str) -> set[bytes]:
+    return {match[2] for match in _BRAND.finditer(read_prefix(Path(path), _MAX_SOURCE_BYTES))}
 
 
 def _check_machine_output(args: _Args, root: Path, scope: _CheckScope) -> int:

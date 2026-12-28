@@ -16,6 +16,7 @@ import sarj_standards.cli.main as cli
 from sarj_standards.libs.adoption import lifecycle
 from sarj_standards.libs.diagnostics import Completion, Diagnostic, ExecutionIssue, Location, Severity, ToolReport
 from sarj_standards.libs.diagnostics.unfinished import has_findings_to_fix, unfinished_steps_text
+from sarj_standards.libs.linting import autofix
 from sarj_standards.libs.linting.analysis import report_from_tools
 
 
@@ -597,6 +598,13 @@ def test_pull_request_scope_ignores_the_pending_index(adopted_git_repo: Path, mo
     monkeypatch.setenv("GIT_INDEX_FILE", str(repository / "missing-index"))
     monkeypatch.setenv("GIT_DIR", str(repository / "unrelated-git-state"))
     monkeypatch.setenv("SARJ_STANDARDS_BASE", base)
+    routed = _record_committed_checks(monkeypatch, repository)
+
+    assert cli.main(["--root", str(repository), "check"]) == 0
+    assert routed == [(str(repository / "source.py"),)]
+
+
+def _record_committed_checks(monkeypatch: pytest.MonkeyPatch, repository: Path) -> list[tuple[str, ...]]:
     routed: list[tuple[str, ...]] = []
 
     def record_check(root: Path, paths: Sequence[str] | None, **options: bool | int) -> int:
@@ -609,8 +617,52 @@ def test_pull_request_scope_ignores_the_pending_index(adopted_git_repo: Path, mo
         cli, "_run_canonical_check", record_check
     )
 
-    assert cli.main(["--root", str(repository), "check"]) == 0
-    assert routed == [(str(repository / "source.py"),)]
+    return routed
+
+
+def test_pull_request_checks_but_never_fixes_unchanged_brand_peers(
+    adopted_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repository = adopted_git_repo
+    paths = _commit_brand_owner(repository)
+    monkeypatch.setenv("SARJ_STANDARDS_BASE", "HEAD^")
+    routed = _record_committed_checks(monkeypatch, repository)
+    fixed: list[tuple[str, ...]] = []
+
+    def record_fix(root: Path, files: Sequence[str], **options: bool | _Args) -> autofix.FixResult:
+        assert root == repository
+        assert options["scoped"]
+        fixed.append(tuple(files))
+        return autofix.FixResult(0, ())
+
+    monkeypatch.setattr(  # sarj-noqa: SARJ445 -- record exactly which paths can reach a mutating tool.
+        cli, "_apply_safe_fixes", record_fix
+    )
+    command = ["--root", str(repository), "check"]
+    assert cli.main([*command, "--fix"]) == 0
+    assert cli.main([*command, str(paths.owner)]) == 0
+    assert fixed == [(str(paths.owner),)]
+    assert routed == [(str(paths.owner), str(paths.peer)), (str(paths.owner),)]
+
+
+@dataclass(frozen=True, slots=True)
+class _BrandPaths:
+    owner: Path
+    peer: Path
+
+
+def _commit_brand_owner(repository: Path) -> _BrandPaths:
+    peer = _write(repository / "service/private.ts", "const InviteSchema = z.string().brand<'InviteId'>();\n")
+    _write(repository / "other.ts", "const OtherSchema = z.string().brand<'OtherId'>();\n")
+    _write(repository / "generated/output.ts", peer.read_text(encoding="utf-8"))
+    commit = ("git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture")
+    subprocess.run(("git", "add", "."), cwd=repository, check=True)
+    subprocess.run(commit, cwd=repository, check=True)
+    owner = _write(repository / "web/new.tsx", 'export const InviteSchema = z.string().brand<"InviteId">();\n')
+    subprocess.run(("git", "add", "."), cwd=repository, check=True)
+    subprocess.run(commit, cwd=repository, check=True)
+    _write(repository / "untracked.ts", peer.read_text(encoding="utf-8"))
+    return _BrandPaths(owner=owner, peer=peer)
 
 
 def test_native_partial_commit_checks_only_its_pending_requirements(adopted_git_repo: Path) -> None:
