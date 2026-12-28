@@ -42641,7 +42641,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-zoneinfo-type": {
-      "sourceSha256": "0f1ab4703ee15d12844c4ca32ecf3034dc95ff92a45d6ba2c1420371ab853608",
+      "sourceSha256": "cedf382fcf31b1ccecf43d7ad80ee940f8b1cee84ccb95be8a19a3fff37b994d",
       "examples": [
         {
           "expectedCount": 1,
