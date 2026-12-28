@@ -291,6 +291,7 @@ from sarj_python_lint.rules.async_subprocess_cancellation_cleanup import AsyncSu
 from sarj_python_lint.rules.cancel_owned_task_without_join import CancelOwnedTaskWithoutJoin
 from sarj_python_lint.rules.delete_route_returns_no_content import DeleteRouteReturnsNoContent
 from sarj_python_lint.rules.duplicate_adjacent_exception_handler import DuplicateAdjacentExceptionHandler
+from sarj_python_lint.rules.duplicate_branch_prefix import DuplicateBranchPrefix
 from sarj_python_lint.rules.duplicate_branch_tail import DuplicateBranchTail
 from sarj_python_lint.rules.duplicate_closed_pure_helper import DuplicateClosedPureHelper
 from sarj_python_lint.rules.duplicate_module_helper import DuplicateModuleHelper
@@ -497,6 +498,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        DuplicateBranchPrefix.id: DuplicateBranchPrefix,
         DuplicateBranchTail.id: DuplicateBranchTail,
         RequireClickhouseFinalPrewhere.id: RequireClickhouseFinalPrewhere,
         NoRedundantHypothesisMaxExamples.id: NoRedundantHypothesisMaxExamples,

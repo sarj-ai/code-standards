@@ -22613,6 +22613,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:duplicate-branch-prefix": {
+      "sourceSha256": "3e3609833a67b1c200081df0865ebb84bbdd975b954a3ccf52b5e8cf151916fc",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/service.py",
+              "source": "def notify(urgent, order):\n    if urgent:\n        receipt = make_receipt(order)\n        page(receipt)\n    else:\n        receipt = make_receipt(order)\n        email(receipt)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/service.py",
+          "id": "repeated-receipt",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Both branches build the same receipt"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/service.py",
+              "source": "def notify(urgent, order):\n    send_now = bool(urgent)\n    receipt = make_receipt(order)\n    if send_now:\n        page(receipt)\n    else:\n        email(receipt)\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/service.py",
+          "id": "shared-receipt",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Choose the delivery mode before building the receipt once"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:duplicate-branch-tail": {
       "sourceSha256": "ba7fbfc4c142c82cfc2c43c9ef09bc6b62a35d4f742158040b09f43b17c476fc",
       "examples": [
