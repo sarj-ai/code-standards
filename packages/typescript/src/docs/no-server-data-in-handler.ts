@@ -10,9 +10,9 @@ export const NO_SERVER_DATA_IN_HANDLER_DOCUMENTATION = {
   defaultLevel: "warning",
   summary: "Let a handler store what was selected and load the server data for it with a query.",
   rationale:
-    "A click handler that reads server data into state rebuilds a query by hand: a loading flag, an error state, and a counter so that a slow old answer doesn't replace a newer one. That counter is easy to forget. Nothing is cached, so opening the same row twice loads it twice.",
+    "A click handler that reads server data into state needs to track loading, errors and request order. Without an ordering guard a late answer can replace the current one.",
   remediation:
-    "Let the handler store only what was selected or opened, such as an id. Load the data with `useQuery`, with the selection in `queryKey` and in `enabled`. Read `isFetching`, `error` and `data` from the query. When each row keeps its own answer, move the row into a component with its own query. After a write, call `invalidateQueries` instead of the loader. If an old answer would be wrong, for example in a check before a deletion, set `staleTime: 0` and `gcTime: 0`, and keep the button disabled while `isFetching` or `error`. If each read hands out something new, such as the next card, set `staleTime: Infinity` so that only the user asks for another one.",
+    "Keep the handler if callers await completion or failure. Otherwise store the selection and give `useQuery` a serializable `queryKey` covering all inputs. Use `enabled` to control reads. Guard the output separately if cached data must be hidden. For a fresh check on every opening, increment an opening number in the key, even for the same id. Scope that counter to a private client. Neither `staleTime: 0` nor `gcTime: 0` separates active requests. For one attempt per opening, turn off retries and background refresh. Block while checking. If the read resolves with an error object, throw in `queryFn` so the query reports failure. On advisory failure, show a warning and let the user continue. For a required check, wait for explicit approval from the current request and enforce it on the server. After a write, invalidate affected shared queries. For independent requests per click, consider a mutation.",
   category: "correctness",
   limitations: [
     "Which calls count as a server read is the same as in `no-server-data-in-effect`: the name starts with `get`, `list`, `load` or the like, and the function comes from another module of the project or from a prop.",
@@ -27,76 +27,90 @@ export const NO_SERVER_DATA_IN_HANDLER_DOCUMENTATION = {
   examples: [
     {
       id: "answer-kept-by-hand",
-      title: "The handler loads the calls and keeps the order of answers itself",
+      title: "The handler guards the check against late replies",
       outcome: "match",
       files: [
         PACKAGE,
         {
-          path: "src/recent-calls.tsx",
+          path: "src/use-review.ts",
           source: `"use client";
 import { useRef, useState } from "react";
 
-import { listCalls } from "./call-actions";
+import { getApproval } from "./approval-actions";
 
-export function RecentCalls({ numbers }: { numbers: readonly string[] }) {
-  const [calls, setCalls] = useState<readonly string[]>([]);
+export function useReview(required: boolean) {
+  const [answer, setAnswer] = useState<boolean | "failed" | null>(null);
   const newest = useRef(0);
-  const show = async (number: string) => {
+  const open = (id: string) => {
     newest.current += 1;
     const request = newest.current;
-    const found = await listCalls(number);
-    if (request === newest.current) setCalls(found);
+    setAnswer(null);
+    const load = async () => {
+      const approved = await getApproval(id);
+      if (approved !== true && approved !== false) throw new TypeError("Check unavailable");
+      if (request === newest.current) setAnswer(approved);
+    };
+    load().catch(() => {
+      if (request === newest.current) setAnswer("failed");
+    });
   };
-  return (
-    <>
-      {numbers.map((number) => (
-        <button key={number} onClick={() => show(number)} type="button">{number}</button>
-      ))}
-      <p>{calls.join(", ")}</p>
-    </>
-  );
+  return {
+    open,
+    disabled: answer === null || (required && answer !== true),
+    warning: answer === "failed" ? "Check unavailable" : null,
+  };
 }
 `,
         },
       ],
-      focusPath: "src/recent-calls.tsx",
+      focusPath: "src/use-review.ts",
       expectedCount: 1,
       public: true,
     },
     {
       id: "query-for-the-selection",
-      title: "The handler stores the number, and a query loads its calls",
+      title: "Each opening gets its own check and preserves the failure policy",
       outcome: "no-match",
       files: [
         PACKAGE,
         {
-          path: "src/recent-calls.tsx",
+          path: "src/use-review.ts",
           source: `"use client";
-import { useQuery } from "@tanstack/react-query";
+import { QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { listCalls } from "./call-actions";
+import { getApproval } from "./approval-actions";
 
-export function RecentCalls({ numbers }: { numbers: readonly string[] }) {
-  const [selected, setSelected] = useState("");
-  const { data: calls = [] } = useQuery({
-    queryKey: ["calls", selected],
-    queryFn: () => listCalls(selected),
-    enabled: selected !== "",
-  });
-  return (
-    <>
-      {numbers.map((number) => (
-        <button key={number} onClick={() => { setSelected(number); }} type="button">{number}</button>
-      ))}
-      <p>{calls.join(", ")}</p>
-    </>
-  );
+export function useReview(required: boolean) {
+  const [client] = useState(() => new QueryClient());
+  const [selection, select] = useState({ id: "", opening: 0 });
+  const open = (id: string) => select((last) => ({ id, opening: last.opening + 1 }));
+  const { id, opening } = selection;
+  const check = useQuery(queryOptions({
+    queryKey: ["approval", id, opening],
+    queryFn: async () => {
+      const approved = await getApproval(id);
+      if (approved !== true && approved !== false) throw new TypeError("Check unavailable");
+      return approved;
+    },
+    enabled: opening > 0,
+    gcTime: 0,
+    networkMode: "always",
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+    retry: false,
+    staleTime: Infinity,
+  }), client);
+  return {
+    open,
+    disabled: check.isPending || check.isFetching || (required && !(check.isSuccess && check.data)),
+    warning: check.isError ? "Check unavailable" : null,
+  };
 }
 `,
         },
       ],
-      focusPath: "src/recent-calls.tsx",
+      focusPath: "src/use-review.ts",
       expectedCount: 0,
       public: true,
     },

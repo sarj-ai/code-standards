@@ -12,7 +12,7 @@ export const NO_SERVER_DATA_IN_EFFECT_DOCUMENTATION = {
   rationale:
     "An effect that awaits server data and stores the answer rebuilds a query by hand. It needs its own guard against old answers, error state and retry, and without the guard a slow old answer replaces a newer one. Nothing is cached, so every mount loads again, and the request only starts after the first render.",
   remediation:
-    "Use `useQuery` with the inputs in `queryKey`, and pass the `signal` of `queryFn` to the read if it takes one. Put the condition that starts the effect into `enabled`. If the page needs the data at once, load it in the server component and pass it as a prop. For polling, use `refetchInterval` instead of `setInterval`. When every read hands out something new, such as the next task to rate, set `staleTime: Infinity`, so that a refetch doesn't swap it. If the answer fills a form or other state people edit, do the same, and render a child with the data as its first state once it is there.",
+    "Consider a server component for initial data. In `useQuery`, `enabled` controls automatic reads but leaves cached data visible. Guard the output too if it must disappear. Pass `signal` to cancellable reads. Use `refetchInterval` for polling. Represent every input in a serializable `queryKey`. Functions in array keys serialize as null. Keep the reader stable between changes and advance a revision when the reader or snapshot changes at the same id. Keep sensitive data out of keys and scope local revisions to a private client. Keep the effect if you cannot represent the change safely. For manual retry or immediate fallback, set `retry: false`, disable focus and reconnect refetches, and use `networkMode: \"always\"` if the read must run even offline. Seed editable state in a child once. `staleTime: Infinity` keeps a successful result fresh until invalidated, but cannot guarantee a read runs only once.",
   category: "correctness",
   limitations: [
     "A call counts as a server read when its name says so (`get`, `list`, `load`, `fetch`, `find`, `read`, `query` or `search` first, or `Fetch` last) and it comes from another module of the project or from a prop. A helper in the same file that calls `fetch` counts too.",
@@ -27,63 +27,86 @@ export const NO_SERVER_DATA_IN_EFFECT_DOCUMENTATION = {
   examples: [
     {
       id: "action-answer-in-state",
-      title: "The effect loads the approvers and stores them",
+      title: "The effect guards against late previews and lets the user retry",
       outcome: "match",
       files: [
         PACKAGE,
         {
-          path: "src/approvers.tsx",
+          path: "src/use-preview.ts",
           source: `"use client";
 import { useEffect, useState } from "react";
 
-import { listApprovers } from "./approver-actions";
+type Reader = (id: string) => Promise<string>;
 
-export function Approvers({ scenarioId }: { scenarioId: string }) {
-  const [names, setNames] = useState<readonly string[]>([]);
+export function usePreview({ id, readPreview }: { id: string; readPreview: Reader }) {
+  const [result, setResult] = useState<{ attempt: number; text: string } | null>(null);
+  const [last, setLast] = useState({ id, readPreview, attempt: 0 });
+  const changed = last.id !== id || last.readPreview !== readPreview;
+  const attempt = changed ? last.attempt + 1 : last.attempt;
+  if (changed) setLast({ id, readPreview, attempt });
   useEffect(() => {
     let current = true;
     const load = async () => {
-      const found = await listApprovers(scenarioId);
-      if (current) setNames(found);
+      const preview = await readPreview(id);
+      if (current) setResult({ attempt, text: preview });
     };
-    load().catch(console.error);
+    load().catch(() => {
+      if (current) setResult({ attempt, text: "Unavailable" });
+    });
     return () => {
       current = false;
     };
-  }, [scenarioId]);
-  return <p>{names.join(", ")}</p>;
+  }, [id, readPreview, attempt]);
+  const text = result?.attempt === attempt ? result.text : "Loading…";
+  const retry = () => setLast((previous) => ({ ...previous, attempt: previous.attempt + 1 }));
+  return { text, retry };
 }
 `,
         },
       ],
-      focusPath: "src/approvers.tsx",
+      focusPath: "src/use-preview.ts",
       expectedCount: 1,
       public: true,
     },
     {
       id: "query-loads-the-answer",
-      title: "A query loads them, once per scenario",
+      title: "A new reader gets a fresh preview even at the same id",
       outcome: "no-match",
       files: [
         PACKAGE,
         {
-          path: "src/approvers.tsx",
+          path: "src/use-preview.ts",
           source: `"use client";
-import { useQuery } from "@tanstack/react-query";
+import { QueryClient, queryOptions, useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 
-import { listApprovers } from "./approver-actions";
+type Reader = (id: string) => Promise<string>;
 
-export function Approvers({ scenarioId }: { scenarioId: string }) {
-  const { data: names = [] } = useQuery({
-    queryKey: ["approvers", scenarioId],
-    queryFn: () => listApprovers(scenarioId),
-  });
-  return <p>{names.join(", ")}</p>;
+export function usePreview({ id, readPreview }: { id: string; readPreview: Reader }) {
+  const [client] = useState(() => new QueryClient());
+  const [last, setLast] = useState({ id, readPreview, revision: 0 });
+  const changed = last.id !== id || last.readPreview !== readPreview;
+  const revision = changed ? last.revision + 1 : last.revision;
+  if (changed) setLast({ id, readPreview, revision });
+
+  const preview = useQuery(queryOptions({
+    queryKey: ["preview", id, revision],
+    queryFn: async () => await readPreview(id),
+    gcTime: 0,
+    networkMode: "always",
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+    retry: false,
+    staleTime: Infinity,
+  }), client);
+  const text = preview.isPending ? "Loading…" : preview.data ?? "Unavailable";
+  const retry = () => setLast((previous) => ({ ...previous, revision: previous.revision + 1 }));
+  return { text, retry };
 }
 `,
         },
       ],
-      focusPath: "src/approvers.tsx",
+      focusPath: "src/use-preview.ts",
       expectedCount: 0,
       public: true,
     },
