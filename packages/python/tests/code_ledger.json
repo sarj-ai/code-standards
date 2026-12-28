@@ -576,5 +576,6 @@
   "SARJ823": "require-clickhouse-final-prewhere",
   "SARJ824": "duplicate-branch-tail",
   "SARJ825": "duplicate-branch-prefix",
-  "SARJ826": "stale-docstring-parameter"
+  "SARJ826": "stale-docstring-parameter",
+  "SARJ827": "prefer-callback-protocol"
 }

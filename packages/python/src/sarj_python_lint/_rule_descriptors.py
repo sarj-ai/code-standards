@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("prefer-callback-protocol"),
+        module="sarj_python_lint.rules.prefer_callback_protocol",
+        class_name="PreferCallbackProtocol",
+        code="SARJ827",
+        description="Declare a callback Protocol for an injected async function that takes arguments and returns a value.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("stale-docstring-parameter"),
         module="sarj_python_lint.rules.stale_docstring_parameter",
         class_name="StaleDocstringParameter",

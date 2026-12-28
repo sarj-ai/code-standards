@@ -36236,6 +36236,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:prefer-callback-protocol": {
+      "sourceSha256": "7a7f15c3c63fbe261a7841655068d97c753984ee05356538be4136f53d60596c",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/webhooks.py",
+              "source": "from enum import StrEnum\nfrom typing import Protocol\n\n\nclass Enforcement(StrEnum):\n    ON = \"on\"\n    OFF = \"off\"\n    UNKNOWN = \"unknown\"\n\n\nclass EnforcementLookup(Protocol):\n    async def __call__(self, organization_id: OrganizationId, /) -> Enforcement: ...\n\n\nclass WebhookPolicies:\n    def __init__(self, enforcement: EnforcementLookup) -> None:\n        self._enforcement = enforcement\n\n    async def blocks(self, organization_id: OrganizationId) -> bool:\n        return await self._enforcement(organization_id) is Enforcement.ON\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/webhooks.py",
+          "id": "callback-protocol",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "A callback Protocol names the argument and every result"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/webhooks.py",
+              "source": "from collections.abc import Awaitable, Callable\n\n\nclass WebhookPolicies:\n    def __init__(\n        self, enforced: Callable[[OrganizationId], Awaitable[bool | None]]\n    ) -> None:\n        self._enforced = enforced\n\n    async def blocks(self, organization_id: OrganizationId) -> bool:\n        return await self._enforced(organization_id) is True\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/webhooks.py",
+          "id": "inline-async-lookup",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The constructor hides what the lookup takes and what None means"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:prefer-class-row": {
       "sourceSha256": "2130251fb92304e991fddf0c79f492cc40427b5b095770aadf6eca0c53452635",
       "examples": [

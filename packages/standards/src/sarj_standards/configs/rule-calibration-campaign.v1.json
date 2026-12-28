@@ -2840,6 +2840,14 @@
       "outcome": "Ship the supported source-proven contract at WARNING without autofix. Preserve transaction, tenant, duplicate-key, update-only, omission/null and guarded-operation behavior. No error promotion or universal SQL-service precision claim. The stable selector now advises on declared compatible singleton reads and create/insert/update/delete/upsert writes, including narrow eager fanout. Reconstruct missing rows, duplicates and ordering deliberately; source-compatible signatures do not prove atomicity or backend equivalence."
     },
     {
+      "task": "rule-audit/python/prefer-callback-protocol",
+      "family": "python",
+      "ruleId": "prefer-callback-protocol",
+      "state": "pending",
+      "evidence": "34 focused cases cover Awaitable and Coroutine results, generic adapters, optional parameters, qualified imports, dataclass fields, effect-only and zero-argument callables, erased signatures, registries, aliases, ordinary functions, tests, suppressions, generated and malformed input. One production corpus produced 41 findings and every site was read: all are inline async callables with arguments and a result, injected through a constructor or dataclass field. 17 take a single nominal ID and return bool, where a shared alias is also a sufficient repair.",
+      "outcome": "Stage SARJ827 at WARNING. Keep the edit manual because the author chooses the argument names and whether a Protocol, a shared alias or an ABC fits."
+    },
+    {
       "task": "rule-audit/python/prefer-class-row",
       "family": "python",
       "ruleId": "prefer-class-row",

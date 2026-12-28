@@ -352,6 +352,9 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "prefer-application-model-joins": RulePrefilter("prod", ((True, ("join",)),)),
         "prefer-autospec-for-callable-mock": RulePrefilter("test", ((False, ("Mock",)),)),
         "prefer-aware-datetime-input": RulePrefilter("prod"),
+        "prefer-callback-protocol": RulePrefilter(
+            "prod", ((False, ("Callable",)), (False, ("Awaitable", "Coroutine")))
+        ),
         "prefer-class-row": RulePrefilter("prod", ((False, ("psycopg",)),)),
         "prefer-configured-cloud-scope": RulePrefilter("prod"),
         "prefer-connection-execute": RulePrefilter(None, ((False, ("psycopg",)), (False, ("cursor",)))),
