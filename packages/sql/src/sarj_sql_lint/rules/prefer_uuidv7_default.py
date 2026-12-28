@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left
+from collections.abc import Sequence
 import re
 from typing import TYPE_CHECKING, final, override
 
@@ -50,7 +51,7 @@ _MESSAGE = (
 _COLUMN_SEPARATORS = frozenset(",;")
 
 
-def _replaced_defaults(path: Path, source: str, calls: list[int]) -> set[int]:
+def _replaced_defaults(path: Path, source: str, calls: Sequence[int]) -> set[int]:
     if not calls or not is_authored_postgres_migration(path, source):
         return set()
     replaced: set[int] = set()
