@@ -13869,7 +13869,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"logFunctions\": { \"items\": { \"type\": \"string\" }, \"type\": \"array\" },\n    \"loggerNames\": { \"items\": { \"type\": \"string\" }, \"type\": \"array\" }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-server-data-in-effect": {
-      "sourceSha256": "3c2f386bdcc9698bb20a56ac4049f34f1d9c257ce26bd7f95e0dbe578ff3c357",
+      "sourceSha256": "3c44308b7e93a7e75a496ca5578b7ca67b2624b9a5f49958aad4eff670be1416",
       "examples": [
         {
           "expectedCount": 1,
@@ -13879,16 +13879,16 @@
               "source": "{\n  \"private\": true,\n  \"dependencies\": { \"@tanstack/react-query\": \"5.90.0\", \"react\": \"19.2.0\" }\n}\n"
             },
             {
-              "path": "src/approvers.tsx",
-              "source": "\"use client\";\nimport { useEffect, useState } from \"react\";\n\nimport { listApprovers } from \"./approver-actions\";\n\nexport function Approvers({ scenarioId }: { scenarioId: string }) {\n  const [names, setNames] = useState<readonly string[]>([]);\n  useEffect(() => {\n    let current = true;\n    const load = async () => {\n      const found = await listApprovers(scenarioId);\n      if (current) setNames(found);\n    };\n    load().catch(console.error);\n    return () => {\n      current = false;\n    };\n  }, [scenarioId]);\n  return <p>{names.join(\", \")}</p>;\n}\n"
+              "path": "src/use-preview.ts",
+              "source": "\"use client\";\nimport { useEffect, useState } from \"react\";\n\ntype Reader = (id: string) => Promise<string>;\n\nexport function usePreview({ id, readPreview }: { id: string; readPreview: Reader }) {\n  const [result, setResult] = useState<{ attempt: number; text: string } | null>(null);\n  const [last, setLast] = useState({ id, readPreview, attempt: 0 });\n  const changed = last.id !== id || last.readPreview !== readPreview;\n  const attempt = changed ? last.attempt + 1 : last.attempt;\n  if (changed) setLast({ id, readPreview, attempt });\n  useEffect(() => {\n    let current = true;\n    const load = async () => {\n      const preview = await readPreview(id);\n      if (current) setResult({ attempt, text: preview });\n    };\n    load().catch(() => {\n      if (current) setResult({ attempt, text: \"Unavailable\" });\n    });\n    return () => {\n      current = false;\n    };\n  }, [id, readPreview, attempt]);\n  const text = result?.attempt === attempt ? result.text : \"Loading…\";\n  const retry = () =>\n    setLast((previous) => ({ ...previous, attempt: previous.attempt + 1 }));\n  return { text, retry };\n}\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "src/approvers.tsx",
+          "focusPath": "src/use-preview.ts",
           "id": "action-answer-in-state",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "The effect loads the approvers and stores them"
+          "title": "The effect guards against late previews and lets the user retry"
         },
         {
           "expectedCount": 0,
@@ -13898,22 +13898,22 @@
               "source": "{\n  \"private\": true,\n  \"dependencies\": { \"@tanstack/react-query\": \"5.90.0\", \"react\": \"19.2.0\" }\n}\n"
             },
             {
-              "path": "src/approvers.tsx",
-              "source": "\"use client\";\nimport { useQuery } from \"@tanstack/react-query\";\n\nimport { listApprovers } from \"./approver-actions\";\n\nexport function Approvers({ scenarioId }: { scenarioId: string }) {\n  const { data: names = [] } = useQuery({\n    queryKey: [\"approvers\", scenarioId],\n    queryFn: () => listApprovers(scenarioId),\n  });\n  return <p>{names.join(\", \")}</p>;\n}\n"
+              "path": "src/use-preview.ts",
+              "source": "\"use client\";\nimport { QueryClient, queryOptions, useQuery } from \"@tanstack/react-query\";\nimport { useState } from \"react\";\n\ntype Reader = (id: string) => Promise<string>;\n\nexport function usePreview({ id, readPreview }: { id: string; readPreview: Reader }) {\n  const [client] = useState(() => new QueryClient());\n  const [last, setLast] = useState({ id, readPreview, revision: 0 });\n  const changed = last.id !== id || last.readPreview !== readPreview;\n  const revision = changed ? last.revision + 1 : last.revision;\n  if (changed) setLast({ id, readPreview, revision });\n\n  const preview = useQuery(\n    queryOptions({\n      queryKey: [\"preview\", id, revision],\n      queryFn: async () => await readPreview(id),\n      gcTime: 0,\n      networkMode: \"always\",\n      refetchOnReconnect: false,\n      refetchOnWindowFocus: false,\n      retry: false,\n      staleTime: Infinity,\n    }),\n    client,\n  );\n  const text = preview.isPending ? \"Loading…\" : (preview.data ?? \"Unavailable\");\n  const retry = () =>\n    setLast((previous) => ({ ...previous, revision: previous.revision + 1 }));\n  return { text, retry };\n}\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "src/approvers.tsx",
+          "focusPath": "src/use-preview.ts",
           "id": "query-loads-the-answer",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "A query loads them, once per scenario"
+          "title": "A new reader gets a fresh preview even at the same id"
         }
       ],
       "optionsSchemaSource": null
     },
     "oxlint:no-server-data-in-handler": {
-      "sourceSha256": "007a196caf261a588f0cc2993b8efaaa7c82bf1a385238a4472af146e555f327",
+      "sourceSha256": "f3da9967d10a76802083aa01dc5ff5496b628170f0e7681e78ab48b478f74b2a",
       "examples": [
         {
           "expectedCount": 1,
@@ -13923,16 +13923,16 @@
               "source": "{\n  \"private\": true,\n  \"dependencies\": { \"@tanstack/react-query\": \"5.90.0\", \"react\": \"19.2.0\" }\n}\n"
             },
             {
-              "path": "src/recent-calls.tsx",
-              "source": "\"use client\";\nimport { useRef, useState } from \"react\";\n\nimport { listCalls } from \"./call-actions\";\n\nexport function RecentCalls({ numbers }: { numbers: readonly string[] }) {\n  const [calls, setCalls] = useState<readonly string[]>([]);\n  const newest = useRef(0);\n  const show = async (number: string) => {\n    newest.current += 1;\n    const request = newest.current;\n    const found = await listCalls(number);\n    if (request === newest.current) setCalls(found);\n  };\n  return (\n    <>\n      {numbers.map((number) => (\n        <button key={number} onClick={() => show(number)} type=\"button\">\n          {number}\n        </button>\n      ))}\n      <p>{calls.join(\", \")}</p>\n    </>\n  );\n}\n"
+              "path": "src/use-review.ts",
+              "source": "\"use client\";\nimport { useRef, useState } from \"react\";\n\nimport { getApproval } from \"./approval-actions\";\n\nexport function useReview(required: boolean) {\n  const [answer, setAnswer] = useState<boolean | \"failed\" | null>(null);\n  const newest = useRef(0);\n  const open = (id: string) => {\n    newest.current += 1;\n    const request = newest.current;\n    setAnswer(null);\n    const load = async () => {\n      const approved = await getApproval(id);\n      if (approved !== true && approved !== false)\n        throw new TypeError(\"Check unavailable\");\n      if (request === newest.current) setAnswer(approved);\n    };\n    load().catch(() => {\n      if (request === newest.current) setAnswer(\"failed\");\n    });\n  };\n  return {\n    open,\n    disabled: answer === null || (required && answer !== true),\n    warning: answer === \"failed\" ? \"Check unavailable\" : null,\n  };\n}\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "src/recent-calls.tsx",
+          "focusPath": "src/use-review.ts",
           "id": "answer-kept-by-hand",
           "outcome": "reject",
           "scenarioId": "primary",
-          "title": "The handler loads the calls and keeps the order of answers itself"
+          "title": "The handler guards the check against late replies"
         },
         {
           "expectedCount": 0,
@@ -13942,16 +13942,16 @@
               "source": "{\n  \"private\": true,\n  \"dependencies\": { \"@tanstack/react-query\": \"5.90.0\", \"react\": \"19.2.0\" }\n}\n"
             },
             {
-              "path": "src/recent-calls.tsx",
-              "source": "\"use client\";\nimport { useQuery } from \"@tanstack/react-query\";\nimport { useState } from \"react\";\n\nimport { listCalls } from \"./call-actions\";\n\nexport function RecentCalls({ numbers }: { numbers: readonly string[] }) {\n  const [selected, setSelected] = useState(\"\");\n  const { data: calls = [] } = useQuery({\n    queryKey: [\"calls\", selected],\n    queryFn: () => listCalls(selected),\n    enabled: selected !== \"\",\n  });\n  return (\n    <>\n      {numbers.map((number) => (\n        <button\n          key={number}\n          onClick={() => {\n            setSelected(number);\n          }}\n          type=\"button\"\n        >\n          {number}\n        </button>\n      ))}\n      <p>{calls.join(\", \")}</p>\n    </>\n  );\n}\n"
+              "path": "src/use-review.ts",
+              "source": "\"use client\";\nimport { QueryClient, queryOptions, useQuery } from \"@tanstack/react-query\";\nimport { useState } from \"react\";\n\nimport { getApproval } from \"./approval-actions\";\n\nexport function useReview(required: boolean) {\n  const [client] = useState(() => new QueryClient());\n  const [selection, select] = useState({ id: \"\", opening: 0 });\n  const open = (id: string) => select((last) => ({ id, opening: last.opening + 1 }));\n  const { id, opening } = selection;\n  const check = useQuery(\n    queryOptions({\n      queryKey: [\"approval\", id, opening],\n      queryFn: async () => {\n        const approved = await getApproval(id);\n        if (approved !== true && approved !== false)\n          throw new TypeError(\"Check unavailable\");\n        return approved;\n      },\n      enabled: opening > 0,\n      gcTime: 0,\n      networkMode: \"always\",\n      refetchOnReconnect: false,\n      refetchOnWindowFocus: false,\n      retry: false,\n      staleTime: Infinity,\n    }),\n    client,\n  );\n  return {\n    open,\n    disabled:\n      check.isPending ||\n      check.isFetching ||\n      (required && !(check.isSuccess && check.data)),\n    warning: check.isError ? \"Check unavailable\" : null,\n  };\n}\n"
             }
           ],
           "fixedFiles": [],
-          "focusPath": "src/recent-calls.tsx",
+          "focusPath": "src/use-review.ts",
           "id": "query-for-the-selection",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "The handler stores the number, and a query loads its calls"
+          "title": "Each opening gets its own check and preserves the failure policy"
         }
       ],
       "optionsSchemaSource": null
