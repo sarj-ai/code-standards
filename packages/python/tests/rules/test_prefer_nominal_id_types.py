@@ -1853,6 +1853,18 @@ def test_keeps_typed_private_and_unrelated_fields(tmp_path: Path, field: str) ->
     assert _indexed_check(tmp_path, files) == []
 
 
+@pytest.mark.parametrize("path", ["app/audit/entry.py", "app/logging.py", "app/telemetry/events.py"])
+def test_operational_records_use_the_project_id_types(tmp_path: Path, path: str) -> None:
+    files = {
+        "app/types.py": (
+            "from typing import NewType\nApiKeyId = NewType('ApiKeyId', str)\nRequestId = NewType('RequestId', str)\n"
+        ),
+        path: _RECORDS["pydantic"] + "    api_key_id: str\n    request_id: str\n    span_id: str\n",
+    }
+    findings = _indexed_check(tmp_path, files, path, every=True)
+    assert [(finding.line, finding.severity) for finding in findings] == [(3, Severity.ERROR)]
+
+
 def test_settings_and_test_modules_keep_their_raw_fields(tmp_path: Path) -> None:
     types = "from typing import NewType\nSipTrunkId = NewType('SipTrunkId', str)\n"
     settings = "from pydantic_settings import BaseSettings\nclass Settings(BaseSettings):\n    sip_trunk_id: str\n"
