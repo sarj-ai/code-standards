@@ -811,7 +811,7 @@
       "family": "python",
       "ruleId": "duplicate-branch-prefix",
       "state": "pending",
-      "evidence": "19 tests and 32 subtests cover leading work, mixed ladders, evaluation order, suppressions, generated code and malformed input. Three consumer exports produced no findings among 7,070 files within the size limit. In 115 candidate files from external applications and libraries, 50 findings included 22 in applications. Of 30 sampled with seed 4718, 29 supported sharing the prefix. One timer may belong next to the operation it measures. On 40 files containing else, three runs per mode with SARJ488, SARJ615 and SARJ824 gave median CPU times of 492.5 to 504.5 ms cold and 420.3 to 437.6 ms warm after adding SARJ825. Median peak RSS stayed at 51,744 KiB.",
+      "evidence": "19 tests and 32 subtests cover leading work, mixed ladders, evaluation order, suppressions, generated code and malformed input. Three consumer exports produced no findings among 7,123 files within the size limit. In 115 candidate files from external applications and libraries, 50 findings included 22 in applications. Of 30 sampled with seed 4718, 29 supported sharing the prefix. One timer may belong next to the operation it measures. On 40 files containing else, three runs per mode with SARJ488, SARJ615 and SARJ824 gave median CPU times of 391.5 to 432.0 ms cold and 353.0 to 373.4 ms warm after adding SARJ825. Median peak RSS rose from 47,988 to 48,092 KiB. The timings varied across runs.",
       "outcome": "Warn once per conditional. Leave the edit to the author because moving work ahead of a decision can change evaluation order or remove type narrowing."
     },
     {

@@ -11,7 +11,7 @@ from sarj_python_lint.rule_base import (
     RuleExample,
     Severity,
 )
-from sarj_python_lint.rules._ast_index import walk as walk_ast
+from sarj_python_lint.rules._ast_index import children, walk as walk_ast
 from sarj_python_lint.rules._ast_names import dotted_name
 from sarj_python_lint.rules._paths import is_generated_source
 
@@ -184,7 +184,7 @@ def _independent(conditions: Sequence[ast.expr], prefix: Sequence[ast.stmt]) -> 
                     return False
                 tested.add(name)
             case ast.BoolOp() | ast.UnaryOp() | ast.Compare() | ast.List() | ast.Tuple() | ast.Set():
-                pending.extend(child for child in ast.iter_child_nodes(condition) if isinstance(child, ast.expr))
+                pending.extend(child for child in children(condition) if isinstance(child, ast.expr))
             case ast.Constant():
                 continue
             case _:
