@@ -1205,7 +1205,7 @@ const RULES = {
   "@sarj/no-unguarded-async-transition": "warn",
   "@sarj/no-form-get-values-in-render": "error",
   "@sarj/no-query-error-before-data": "error",
-  "@sarj/no-filler-toast": "warn",
+  "@sarj/no-filler-toast": "error",
   "@sarj/agree-noun-with-count": "warn",
   "@sarj/no-lost-error-cause": "warn",
   "@sarj/no-independent-await-in-loop": "warn",

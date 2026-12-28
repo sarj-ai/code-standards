@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const NO_FILLER_TOAST_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Name what happened in a toast title, without a bare status word or \"successfully\".",
   rationale:
     "A toast is on screen for a few seconds and its title is what people read. \"Success\" says nothing about which action worked, so the fact moves to the smaller description. \"Successfully\" after \"deleted\" or \"saved\" adds a word and no information, because the action would not be reported as deleted otherwise.",

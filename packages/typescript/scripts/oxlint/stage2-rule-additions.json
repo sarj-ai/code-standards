@@ -1039,7 +1039,7 @@
       "level": "error"
     },
     "@sarj/no-filler-toast": {
-      "level": "warn"
+      "level": "error"
     },
     "@sarj/agree-noun-with-count": {
       "level": "warn"
