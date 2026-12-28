@@ -20017,7 +20017,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-zod-discriminated-union": {
-      "sourceSha256": "789d124c7a2ecf54756b8c8ca9b939721d5812a9fc94f5ee856c1d8c74557f47",
+      "sourceSha256": "d9c60ceb9d6a26bd83e3b69b2ca4e1c64c0652da1e14d58fe8fcd61278d034da",
       "examples": [
         {
           "expectedCount": 0,
