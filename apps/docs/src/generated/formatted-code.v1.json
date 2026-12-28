@@ -8404,7 +8404,7 @@
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"max\": {\n      \"description\": \"Maximum number of statements allowed in one try body.\",\n      \"minimum\": 1,\n      \"type\": \"integer\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
     },
     "oxlint:no-filler-toast": {
-      "sourceSha256": "092561fe7bc33452aa7b8f52980b5a259b6b64b4430ebf5ac5328351c4449046",
+      "sourceSha256": "116cc2ba56c01458e89c87c9b42e70ab659e3f8e4cd04260dfeb2aab930dfb91",
       "examples": [
         {
           "expectedCount": 0,

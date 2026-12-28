@@ -5142,9 +5142,9 @@
       "task": "rule-audit/typescript/no-filler-toast",
       "family": "typescript",
       "ruleId": "no-filler-toast",
-      "state": "pending",
-      "evidence": "Three consumer web apps, about 1,750 component files: 45 findings, all read and all true. 23 toast titles were a bare status with the fact in the description, 22 success messages said successfully after a verb such as updated or deleted. Not reported and read as near misses: 2 tooltips where the adverb limits a count, and a message kept in a property named message. The rule does not run on test files, whose copies of these texts change with the source.",
-      "outcome": "Introduce at WARNING with editor suggestions and no autofix, because tests assert these texts. Promotion to error follows in a separate change once the consumers are clean. Project toast wrappers, titles from variables and languages other than English remain known false negatives."
+      "state": "complete",
+      "evidence": "Initial audit over three consumer web apps (~1,750 component files) found 45 real sites (23 bare status titles, 22 redundant successfully adverbs), all fixed. Follow-up scan at @sarj/eslint-plugin 19.286.0 across three consumer TypeScript roots (3,867 + 522 + 388 = 4,777 files) and this repository including apps/docs (841 files) found 0 warnings, 0 errors, 0 baseline rows, and 0 inline suppressions.",
+      "outcome": "Promote @sarj/no-filler-toast from WARNING to ERROR with existing editor suggestions and no autofix. Detection, wording, and scope remain unchanged; project toast wrappers, dynamic titles, and non-English copy remain documented boundaries."
     },
     {
       "task": "rule-audit/typescript/no-first-party-module-mock",
