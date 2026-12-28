@@ -4,6 +4,7 @@ import ast
 from collections import defaultdict, deque
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
+import re
 from typing import TYPE_CHECKING, ClassVar, Final, final, override
 
 from sarj_python_lint.rule_base import (
@@ -51,11 +52,14 @@ class RequireExplicitServiceContract(ProjectRule):
         summary="Require an explicit contract for services that invoke collaborators or perform HTTP operations.",
         rationale=(
             "A one-operation service can orchestrate other services without declaring "
-            "the contract that callers consume and implementations and fakes satisfy."
+            "the contract that callers consume and implementations and fakes satisfy. "
+            "A class that owns a PostgreSQL pool makes every consumer and fake depend on PostgreSQL."
         ),
         remediation=(
             "Declare a focused ABC or Protocol covering the service operations and make that contract explicit "
-            "on the implementation; reuse an existing contract instead of adding a nominal duplicate."
+            "on the implementation; reuse an existing contract instead of adding a nominal duplicate. "
+            "For a PostgreSQL class, keep its name on the `abc.ABC`, which existing annotations already use, and "
+            "move the SQL to a `Psql` implementation built at the composition root."
         ),
         category=RuleCategory.ARCHITECTURE,
         autofix=AutofixPolicy.NONE,
@@ -69,6 +73,7 @@ class RequireExplicitServiceContract(ProjectRule):
             "HTTP client construction and request calls require stable native imports and an unescaped local client binding. An awaited typed callback invoked with a locally constructed first-party wrapper also qualifies when its active constructor or entered lifecycle reaches a source-proven native HTTP client factory. This establishes a resource dispatch boundary; the callback's network behavior is not inferred.",
             "First-party wrapper source may be generated, but must belong to the owning distribution or a declared workspace dependency. Unknown third-party wrappers, conditional or decorated lifecycle/helper dispatch, mere construction or cleanup without callback dispatch, mutated or escaped clients, and non-HTTP values abstain.",
             "A class retaining a psycopg connection, cursor or pool (dataclass field or stored constructor parameter) and calling it from a public operation is a PostgreSQL I/O boundary whatever its name, directory or dataclass decorator; it is reported at warning unless an inherited ABC or Protocol covers those operations. Router, middleware and script modules are excluded.",
+            "A pool also counts when its type is imported only for type checking, or when it is passed to an awaited call or a context manager instead of being called. A connection or cursor does not, because such a class usually groups statements inside a transaction its caller owns.",
             "Method signatures are checked by the type checker. This explicit-contract policy has no automatic rewrite; preserve required framework boundaries with a reasoned exact-code exception.",
         ),
         examples={
@@ -169,6 +174,55 @@ class RequireExplicitServiceContract(ProjectRule):
                 expected_count=0,
                 public=True,
             ),
+            "postgres-pool-without-contract": RuleExample(
+                scenario="postgres-pool",
+                title="Consumers depend on the PostgreSQL implementation",
+                outcome=ExampleOutcome.MATCH,
+                files={
+                    "app/policies.py": "from typing import TYPE_CHECKING, final\n"
+                    "from app.postgres import read_only\n"
+                    "if TYPE_CHECKING:\n"
+                    "    from psycopg_pool import AsyncConnectionPool\n"
+                    "@final\n"
+                    "class HostPolicies:\n"
+                    "    def __init__(self, pool: AsyncConnectionPool) -> None:\n"
+                    "        self._pool = pool\n"
+                    "    async def blocks(self, host: str) -> bool:\n"
+                    "        async with read_only(self._pool) as connection:\n"
+                    '            cursor = await connection.execute("SELECT 1 FROM blocked_host WHERE host = %s", (host,))\n'
+                    "            return await cursor.fetchone() is not None\n"
+                },
+                focus_path="app/policies.py",
+                expected_count=1,
+                public=True,
+            ),
+            "postgres-pool-with-contract": RuleExample(
+                scenario="postgres-pool",
+                title="The ABC keeps the name; the PostgreSQL implementation is separate",
+                outcome=ExampleOutcome.NO_MATCH,
+                files={
+                    "app/policies.py": "from abc import ABC, abstractmethod\n"
+                    "from typing import TYPE_CHECKING, final, override\n"
+                    "from app.postgres import read_only\n"
+                    "if TYPE_CHECKING:\n"
+                    "    from psycopg_pool import AsyncConnectionPool\n"
+                    "class HostPolicies(ABC):\n"
+                    "    @abstractmethod\n"
+                    "    async def blocks(self, host: str) -> bool: ...\n"
+                    "@final\n"
+                    "class PsqlHostPolicies(HostPolicies):\n"
+                    "    def __init__(self, pool: AsyncConnectionPool) -> None:\n"
+                    "        self._pool = pool\n"
+                    "    @override\n"
+                    "    async def blocks(self, host: str) -> bool:\n"
+                    "        async with read_only(self._pool) as connection:\n"
+                    '            cursor = await connection.execute("SELECT 1 FROM blocked_host WHERE host = %s", (host,))\n'
+                    "            return await cursor.fetchone() is not None\n"
+                },
+                focus_path="app/policies.py",
+                expected_count=0,
+                public=True,
+            ),
             "explicit-single-operation-contract": RuleExample(
                 title="The service declares its operation",
                 outcome=ExampleOutcome.NO_MATCH,
@@ -235,6 +289,7 @@ def _diagnostic(
     node: ast.ClassDef, operations: frozenset[str], context: PythonFileContext, *, legacy: bool
 ) -> Diagnostic:
     listed = ", ".join(sorted(operations))
+    contract = _POSTGRES_PREFIX.sub("", node.name)
     return Diagnostic(
         path=context.path,
         line=node.lineno,
@@ -246,7 +301,9 @@ def _diagnostic(
             "Protocol covering its service operations."
             if legacy
             else f"`{node.name}` runs PostgreSQL I/O from {listed} without an interface: declare an "
-            "`abc.ABC` with these abstract operations and implement it (`class PsqlXStore(XStore)`)."
+            "`abc.ABC` with these abstract operations and implement it (`class PsqlXStore(XStore)`). "
+            f"Name the ABC `{contract}` and the implementation `Psql{contract}`, so consumers and fakes depend only "
+            "on the ABC."
         ),
     )
 
@@ -262,7 +319,8 @@ def _legacy_operations(node: ast.ClassDef, context: PythonFileContext) -> frozen
 
 
 def _psycopg_operations(node: ast.ClassDef, context: PythonFileContext) -> frozenset[str]:
-    handles = psycopg_handle_fields(node, context.imports)
+    pools = psycopg_handle_fields(node, context.annotation_imports, kinds=_PSYCOPG_POOLS)
+    handles = pools | psycopg_handle_fields(node, context.imports)
     if (
         not handles
         or not _NON_SERVICE_DIRECTORIES.isdisjoint(context.path.parts)
@@ -273,16 +331,19 @@ def _psycopg_operations(node: ast.ClassDef, context: PythonFileContext) -> froze
         )
     ):
         return frozenset()
-    return operations_for_fields(node, handles, context.imports, context=context)
+    return operations_for_fields(node, handles, context.imports, handed_off=pools, context=context)
 
 
-def psycopg_handle_fields(node: ast.ClassDef, imports: ImportIndex) -> frozenset[str]:
+def psycopg_handle_fields(
+    node: ast.ClassDef, imports: ImportIndex, *, kinds: Mapping[str, frozenset[str]] | None = None
+) -> frozenset[str]:
+    kinds = _PSYCOPG_HANDLES if kinds is None else kinds
     fields = {
         item.target.id
         for item in node.body
         if isinstance(item, ast.AnnAssign)
         and isinstance(item.target, ast.Name)
-        and _psycopg_handle(item.annotation, imports)
+        and _psycopg_handle(item.annotation, imports, kinds)
     }
     constructor = next((method for method in class_methods(node) if method.name == "__init__"), None)
     if constructor is not None:
@@ -290,18 +351,18 @@ def psycopg_handle_fields(node: ast.ClassDef, imports: ImportIndex) -> frozenset
         fields.update(
             field
             for parameter in (*constructor.args.posonlyargs, *constructor.args.args, *constructor.args.kwonlyargs)
-            if _psycopg_handle(parameter.annotation, imports)
+            if _psycopg_handle(parameter.annotation, imports, kinds)
             for field in stored.get(parameter.arg, ())
         )
     return frozenset(fields)
 
 
-def _psycopg_handle(annotation: ast.expr | None, imports: ImportIndex) -> bool:
+def _psycopg_handle(annotation: ast.expr | None, imports: ImportIndex, kinds: Mapping[str, frozenset[str]]) -> bool:
     reference = annotation.value if isinstance(annotation, ast.Subscript) else annotation
     if reference is None:
         return False
     module, _, name = (imports.resolved_qualified_name(reference) or "").rpartition(".")
-    return name in _PSYCOPG_HANDLES.get(module, ())
+    return name in kinds.get(module, ())
 
 
 def _dataclass_decorator(decorator: ast.expr, imports: ImportIndex) -> bool:
@@ -331,13 +392,17 @@ BOUNDARY_SUFFIXES = (
     "DAO",
 )
 _NON_SERVICE_SUFFIXES = ("Router", "Middleware", "Builder", "Factory")
+_POSTGRES_PREFIX = re.compile(r"^(?:Psql|Postgres)(?=[A-Z])")
+_PSYCOPG_POOLS: Final[Mapping[str, frozenset[str]]] = {
+    "psycopg_pool": frozenset(
+        {"AsyncConnectionPool", "ConnectionPool", "AsyncNullConnectionPool", "NullConnectionPool"}
+    ),
+}
 _PSYCOPG_HANDLES: Final[Mapping[str, frozenset[str]]] = {
     "psycopg": frozenset(
         {"AsyncConnection", "Connection", "AsyncCursor", "Cursor", "AsyncServerCursor", "ServerCursor"}
     ),
-    "psycopg_pool": frozenset(
-        {"AsyncConnectionPool", "ConnectionPool", "AsyncNullConnectionPool", "NullConnectionPool"}
-    ),
+    **_PSYCOPG_POOLS,
 }
 BOUNDARY_DIRECTORIES = frozenset({"services", "stores", "providers", "repositories"})
 _NON_SERVICE_DIRECTORIES = frozenset({"routers", "middleware", "scripts"})
@@ -527,6 +592,7 @@ def operations_for_fields(
     *,
     typed_fields: frozenset[str] | None = None,
     boundary_only: bool = False,
+    handed_off: frozenset[str] = frozenset(),
     context: PythonFileContext | None = None,
 ) -> frozenset[str]:
     if not fields and (context is None or not any(marker in context.source for marker in ("httpx", "Callable"))):
@@ -540,6 +606,7 @@ def operations_for_fields(
             imports,
             typed_fields=fields if typed_fields is None else typed_fields,
             boundary_only=boundary_only,
+            handed_off=handed_off,
             context=context,
         )
         visitor.visit_statements(method.body)
@@ -576,12 +643,14 @@ class _CollaboratorCalls(ast.NodeVisitor):
         *,
         typed_fields: frozenset[str],
         boundary_only: bool,
+        handed_off: frozenset[str],
         context: PythonFileContext | None,
     ) -> None:
         self.fields = fields
         self.typed_fields = typed_fields
         self.imports = imports
         self.boundary_only = boundary_only
+        self.handed_off = handed_off
         self.context = context
         self.found = False
         self.invalidated = False
@@ -644,6 +713,19 @@ class _CollaboratorCalls(ast.NodeVisitor):
             return field in self.typed_fields
         return True
 
+    def visit_Await(self, node: ast.Await) -> None:
+        self.found |= self._hands_off_field(node.value)
+        self.generic_visit(node)
+
+    def _hands_off_field(self, node: ast.expr) -> bool:
+        return isinstance(node, ast.Call) and any(
+            isinstance(argument, ast.Attribute)
+            and isinstance(argument.value, ast.Name)
+            and argument.value.id == "self"
+            and argument.attr in self.handed_off
+            for argument in (*node.args, *(keyword.value for keyword in node.keywords))
+        )
+
     def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
         pass
 
@@ -664,6 +746,7 @@ class _CollaboratorCalls(ast.NodeVisitor):
 
     def visit_With(self, node: ast.With | ast.AsyncWith) -> None:
         for item in node.items:
+            self.found |= self._hands_off_field(item.context_expr)
             self.visit(item.context_expr)
             if item.optional_vars is not None:
                 self.visit(item.optional_vars)

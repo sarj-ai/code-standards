@@ -93,6 +93,7 @@ _PUBLIC_MATCH_SEVERITIES: dict[tuple[str, str], Severity] = {
     ("prefer-collection-comprehension", "counting-accumulator-loop"): Severity.WARNING,
     ("prefer-defaultdict", "manual-frequency-counter"): Severity.WARNING,
     ("prefer-defaultdict", "set-grouping"): Severity.WARNING,
+    ("require-explicit-service-contract", "postgres-pool-without-contract"): Severity.WARNING,
 }
 
 _RENAMED_RULES = {

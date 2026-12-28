@@ -21,6 +21,7 @@ from sarj_standards.libs.diagnostics import (
     Severity,
     ToolReport,
     baseline,
+    diagnostic_fingerprint,
 )
 from sarj_standards.libs.linting.analysis import baseline_alternates, report_from_tools
 
@@ -415,6 +416,33 @@ def test_direct_json_advice_added_later_keeps_the_recorded_rows() -> None:
     }
 
     visible = api._without_baselined_diagnostics(_report(dumped, loaded), written).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
+
+    assert visible == ()
+
+
+def test_interface_naming_advice_added_later_keeps_the_recorded_row() -> None:
+    recorded = (
+        "`HostPolicies` runs PostgreSQL I/O from get without an interface: declare an `abc.ABC` with these abstract "
+        "operations and implement it (`class PsqlXStore(XStore)`)."
+    )
+
+    def interface(message: str) -> Diagnostic:
+        return Diagnostic(
+            "SARJ465",
+            message,
+            Severity.WARNING,
+            "sarj-python-lint",
+            Location("app/policies.py"),
+            rule_id="require-explicit-service-contract",
+        )
+
+    advised = interface(
+        f"{recorded} Name the ABC `HostPolicies` and the implementation `PsqlHostPolicies`, so consumers and fakes "
+        "depend only on the ABC."
+    )
+    written = {diagnostic_fingerprint(interface(recorded), anchor=recorded): 1}
+
+    visible = api._without_baselined_diagnostics(_report(advised), written).diagnostics  # ruff: ignore[private-member-access]  # pyright: ignore[reportPrivateUsage] -- exercise the internal baseline filter with controlled fixture data.
 
     assert visible == ()
 

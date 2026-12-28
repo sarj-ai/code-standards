@@ -43814,7 +43814,7 @@
       "optionsSchemaSource": null
     },
     "python:require-explicit-service-contract": {
-      "sourceSha256": "dbf46d30f29021d1d02b17e24a86dca4bbae5a7bc5e714a6d679f63c6d537778",
+      "sourceSha256": "9d91efef1055d16114d3924de43821b56652104d090f85b192e6d2dafcc4e60e",
       "examples": [
         {
           "expectedCount": 0,
@@ -43830,6 +43830,36 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "The service declares its operation"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/policies.py",
+              "source": "from abc import ABC, abstractmethod\nfrom typing import TYPE_CHECKING, final, override\nfrom app.postgres import read_only\n\nif TYPE_CHECKING:\n    from psycopg_pool import AsyncConnectionPool\n\n\nclass HostPolicies(ABC):\n    @abstractmethod\n    async def blocks(self, host: str) -> bool: ...\n\n\n@final\nclass PsqlHostPolicies(HostPolicies):\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    @override\n    async def blocks(self, host: str) -> bool:\n        async with read_only(self._pool) as connection:\n            cursor = await connection.execute(\n                \"SELECT 1 FROM blocked_host WHERE host = %s\", (host,)\n            )\n            return await cursor.fetchone() is not None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/policies.py",
+          "id": "postgres-pool-with-contract",
+          "outcome": "accept",
+          "scenarioId": "postgres-pool",
+          "title": "The ABC keeps the name; the PostgreSQL implementation is separate"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/policies.py",
+              "source": "from typing import TYPE_CHECKING, final\nfrom app.postgres import read_only\n\nif TYPE_CHECKING:\n    from psycopg_pool import AsyncConnectionPool\n\n\n@final\nclass HostPolicies:\n    def __init__(self, pool: AsyncConnectionPool) -> None:\n        self._pool = pool\n\n    async def blocks(self, host: str) -> bool:\n        async with read_only(self._pool) as connection:\n            cursor = await connection.execute(\n                \"SELECT 1 FROM blocked_host WHERE host = %s\", (host,)\n            )\n            return await cursor.fetchone() is not None\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/policies.py",
+          "id": "postgres-pool-without-contract",
+          "outcome": "reject",
+          "scenarioId": "postgres-pool",
+          "title": "Consumers depend on the PostgreSQL implementation"
         },
         {
           "expectedCount": 0,
