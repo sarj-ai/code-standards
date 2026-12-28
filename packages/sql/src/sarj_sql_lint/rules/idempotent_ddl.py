@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
 
 _DDL_START = rf"(?<!{POSTGRES_IDENTIFIER_CONTINUATION})"
+_DDL_END = rf"(?!{POSTGRES_IDENTIFIER_CONTINUATION})"
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +66,7 @@ _CHECKS = (
     ),
     DdlCheck(
         re.compile(
-            rf"{_DDL_START}CREATE\s+(?:UNIQUE\s+)?INDEX(?>\s+)(?!CONCURRENTLY\b|IF\s+NOT\s+EXISTS\b)",
+            rf"{_DDL_START}CREATE\s+(?:UNIQUE\s+)?INDEX(?>\s+)(?!CONCURRENTLY{_DDL_END}|IF\s+NOT\s+EXISTS\b)",
             re.ASCII | re.IGNORECASE,
         ),
         "`CREATE INDEX` without `IF NOT EXISTS` — use the supported existence guard.",
@@ -145,8 +146,9 @@ _ALTER_TABLE = re.compile(
 )
 _IMPLICIT_COLUMN = re.compile(
     r"(?P<operation>ADD|DROP)\s+"
-    r"(?!COLUMN\b|CONSTRAINT\b|IF\b|CHECK\b|UNIQUE\b|PRIMARY\b|FOREIGN\b|EXCLUDE\b)"
-    rf"{POSTGRES_IDENTIFIER_PART}(?![\w$])",
+    rf"(?!(?:COLUMN|CONSTRAINT|CHECK|UNIQUE|PRIMARY|FOREIGN|NOT\s+NULL|IF\s+(?:NOT\s+)?EXISTS){_DDL_END})"
+    rf"(?!EXCLUDE(?:\s*\(|\s+USING{_DDL_END}))"
+    rf"{POSTGRES_IDENTIFIER_PART}",
     re.ASCII | re.IGNORECASE,
 )
 _DROP_GENERATED = re.compile(

@@ -13,6 +13,7 @@ from sarj_sql_lint._autofix_index_name import repair_index_name
 from sarj_sql_lint._autofix_literals import literal_edits
 from sarj_sql_lint._postgres import parse_postgres
 from sarj_sql_lint.rule_base import (
+    POSTGRES_IDENTIFIER_CONTINUATION,
     SQL_WHITESPACE,
     dollar_quoted_spans,
     has_file_comment_match,
@@ -58,8 +59,8 @@ _PRESERVED_COMMENT = re.compile(
     re.IGNORECASE,
 )
 _STRING_CONTINUATION_GAP = re.compile(r"(?=(?P<gap>'[ \t\r\n\f\v]+'))")
-_CONCURRENTLY = re.compile(r"\s+CONCURRENTLY\b", re.IGNORECASE)
-_UNNAMED_INDEX = re.compile(r"\s+ON(?![\w$])", re.IGNORECASE)
+_CONCURRENTLY = re.compile(rf"\s+CONCURRENTLY(?!{POSTGRES_IDENTIFIER_CONTINUATION})", re.IGNORECASE)
+_UNNAMED_INDEX = re.compile(rf"\s+ON(?!{POSTGRES_IDENTIFIER_CONTINUATION})", re.IGNORECASE)
 _PROCEDURAL_SQL = re.compile(r"\b(?:DO|FUNCTION|PROCEDURE)\b", re.IGNORECASE)
 
 
