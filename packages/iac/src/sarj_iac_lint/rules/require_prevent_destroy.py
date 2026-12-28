@@ -108,7 +108,13 @@ class RequirePreventDestroyOnIrreplaceable(Rule):
             "unguarded-bucket": RuleExample(
                 title="Durable-data bucket without a deletion guard",
                 outcome=ExampleOutcome.MATCH,
-                files={"storage.tf": 'resource "google_storage_bucket" "records" {\n  name = "records"\n}\n'},
+                files={
+                    "storage.tf": 'resource "google_storage_bucket" "records" {\n'
+                    '  name                        = "records"\n'
+                    "  location                    = var.region\n"
+                    "  uniform_bucket_level_access = true\n"
+                    "}\n"
+                },
                 focus_path="storage.tf",
                 expected_count=1,
                 public=True,
@@ -118,8 +124,10 @@ class RequirePreventDestroyOnIrreplaceable(Rule):
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
                     "storage.tf": 'resource "google_storage_bucket" "records" {\n'
-                    '  name = "records"\n'
-                    '  deletion_policy = "PREVENT"\n'
+                    '  name                        = "records"\n'
+                    "  location                    = var.region\n"
+                    "  uniform_bucket_level_access = true\n"
+                    '  deletion_policy             = "PREVENT"\n'
                     "}\n"
                 },
                 focus_path="storage.tf",
@@ -160,8 +168,10 @@ class RequirePreventDestroyOnIrreplaceable(Rule):
                 outcome=ExampleOutcome.MATCH,
                 files={
                     "storage.tf": 'resource "google_storage_bucket" "records" {\n'
-                    '  name          = "records"\n'
-                    "  force_destroy = true\n"
+                    '  name                        = "records"\n'
+                    "  location                    = var.region\n"
+                    "  uniform_bucket_level_access = true\n"
+                    "  force_destroy               = true\n"
                     "}\n"
                 },
                 focus_path="storage.tf",
@@ -174,9 +184,11 @@ class RequirePreventDestroyOnIrreplaceable(Rule):
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
                     "storage.tf": 'resource "google_storage_bucket" "records" {\n'
-                    '  name            = "records"\n'
-                    "  force_destroy   = true\n"
-                    '  deletion_policy = "PREVENT"\n'
+                    '  name                        = "records"\n'
+                    "  location                    = var.region\n"
+                    "  uniform_bucket_level_access = true\n"
+                    "  force_destroy               = true\n"
+                    '  deletion_policy             = "PREVENT"\n'
                     "}\n"
                 },
                 focus_path="storage.tf",
