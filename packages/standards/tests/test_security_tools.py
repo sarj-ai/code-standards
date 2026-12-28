@@ -300,6 +300,92 @@ def test_host_access_is_an_error(tmp_path: Path, code: str, severity: Severity) 
     assert security_tools.parse_checkov(json.dumps(report), root=tmp_path)[0].severity is severity
 
 
+@pytest.mark.parametrize(
+    ("resource", "source"),
+    [
+        (
+            "Pod.team.app",
+            (
+                "apiVersion: v1\nkind: Pod\nmetadata: {name: app, namespace: team}\n"
+                "spec:\n  hostNetwork: true\n  containers: [{name: web, image: web:1}]\n"
+            ),
+        ),
+        (
+            "Deployment.team.app",
+            (
+                "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: app, namespace: team}\n"
+                "spec:\n  template:\n    spec:\n      hostNetwork: true\n"
+                "      containers: [{name: web, image: web:1}]\n"
+            ),
+        ),
+        (
+            "CronJob.team.app",
+            (
+                "apiVersion: batch/v1\nkind: CronJob\nmetadata: {name: app, namespace: team}\n"
+                "spec:\n  jobTemplate:\n    spec:\n      template:\n        spec:\n"
+                "          hostNetwork: true\n          containers: [{name: job, image: job:1}]\n"
+            ),
+        ),
+        (
+            "Deployment.team.app",
+            (
+                "apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: app, namespace: team}\n"
+                "spec:\n  template:\n    spec:\n      hostNetwork: true\n      containers: [{name: web}]\n"
+            ),
+        ),
+    ],
+    ids=["pod", "deployment", "cronjob", "merge-patch"],
+)
+def test_host_network_blocks_stable_kubernetes_workloads(tmp_path: Path, resource: str, source: str) -> None:
+    path = _write(tmp_path / "workload.yaml", source)
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert "CKV_K8S_19" in argv[argv.index("--check") + 1].split(",")
+        return ProcessOutput(1, json.dumps(_checkov(path, code="CKV_K8S_19", resource=resource)), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    (finding,) = result.diagnostics
+    assert finding.code == "CKV_K8S_19"
+    assert finding.severity is Severity.ERROR
+    assert finding.help is not None
+    assert "hostNetwork" in finding.help
+    assert "Service" in finding.help
+
+
+@pytest.mark.parametrize(
+    ("api", "value"),
+    [
+        ("batch/v1", "false"),
+        ("batch/v1", "null"),
+        ("batch/v1", '"false"'),
+        ("batch/v1", '"${HOST_NETWORK}"'),
+        ("batch/v1", "1"),
+        ("run.googleapis.com/v1", "true"),
+    ],
+)
+def test_host_network_requires_literal_true_on_reported_kubernetes_workload(
+    tmp_path: Path, api: str, value: str
+) -> None:
+    job = _workload(api).replace("      containers:", f"      hostNetwork: {value}\n      containers:")
+    other = (
+        _workload()
+        .replace("name: app", "name: other")
+        .replace("      containers:", "      hostNetwork: true\n      containers:")
+    )
+    path = _write(tmp_path / "jobs.yaml", f"{job}---\n{other}")
+    report = _checkov(path, code="CKV_K8S_19", resource="Job.default.app")
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert "checkov" in argv
+        return ProcessOutput(1, json.dumps(report), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    assert result.completion is Completion.COMPLETE
+    assert not result.diagnostics
+
+
 @pytest.mark.parametrize("field", ["containers", "initContainers"])
 def test_extra_capabilities_after_a_low_port_exception(tmp_path: Path, field: str) -> None:
     path = _write(
@@ -693,7 +779,7 @@ def test_security_routing_uses_actual_selected_source_and_offline_managed_config
             assert "--no-ignores" in argv
             return ProcessOutput(0, json.dumps(_zizmor(workflow)), "")
         assert argv[argv.index("--framework") + 1] == "terraform"
-        assert {"CKV_K8S_25", "CKV_K8S_26"}.isdisjoint(argv[argv.index("--check") + 1].split(","))
+        assert {"CKV_K8S_19", "CKV_K8S_25", "CKV_K8S_26"}.isdisjoint(argv[argv.index("--check") + 1].split(","))
         assert "--skip-download" in argv
         return ProcessOutput(1, json.dumps(_checkov(terraform)), "")
 
