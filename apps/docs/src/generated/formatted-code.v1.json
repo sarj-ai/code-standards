@@ -16343,7 +16343,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-cn-class-composition": {
-      "sourceSha256": "61c31297a149fd7f61ec5614171abc5be072ed0004453db0bd3a718be8cba239",
+      "sourceSha256": "1b1d1b4181205ee53c0a4af3797ff0496b5446e30b9427c4d449c0bd4270439e",
       "examples": [
         {
           "expectedCount": 0,
@@ -16359,6 +16359,41 @@
           "outcome": "accept",
           "scenarioId": "primary",
           "title": "Compose conditional classes with cn"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/panel.tsx",
+              "source": "import { cn } from \"./cn\";\nimport styles from \"./panel.module.css\";\nconst panel = <div className={cn(styles.panel, styles.active)} />;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/panel.tsx",
+          "id": "css-module-arguments",
+          "outcome": "accept",
+          "scenarioId": "css-modules",
+          "title": "Keep both CSS module classes"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/panel.tsx",
+              "source": "import { cn } from \"./cn\";\nimport styles from \"./panel.module.css\";\nconst panel = <div className={`${styles.panel} ${styles.active}`} />;\n"
+            }
+          ],
+          "fixedFiles": [
+            {
+              "path": "src/panel.tsx",
+              "source": "import { cn } from \"./cn\";\nimport styles from \"./panel.module.css\";\nconst panel = <div className={cn(styles.panel, styles.active)} />;\n"
+            }
+          ],
+          "focusPath": "src/panel.tsx",
+          "id": "css-module-fix",
+          "outcome": "reject",
+          "scenarioId": "css-modules",
+          "title": "Pass CSS module classes to cn"
         },
         {
           "expectedCount": 2,
