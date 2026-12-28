@@ -19806,7 +19806,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:prefer-typed-cli": {
-      "sourceSha256": "65ba8a37fa30c636e39785b4ddccbe19f8fab8faea9817d3d9a6f32841caec43",
+      "sourceSha256": "9d17d7948f6cec9eeaab2d438506ea2d58b95b7c95a21a104ada408ff6a34705",
       "examples": [
         {
           "expectedCount": 0,
