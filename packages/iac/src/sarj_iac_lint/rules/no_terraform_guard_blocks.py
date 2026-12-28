@@ -11,6 +11,7 @@ from sarj_iac_lint._hcl import (
     strip_outer_parentheses,
     tokens,
 )
+from sarj_iac_lint.guard_contracts import owned_guards
 from sarj_iac_lint.rule_base import (
     AutofixPolicy,
     DefaultLevel,
@@ -32,7 +33,6 @@ if TYPE_CHECKING:
     from sarj_iac_lint.guard_contracts import GuardContracts
 
 
-_RESOURCE_LABEL_COUNT = 2
 _OPENERS = frozenset("([{")
 _CLOSERS = frozenset(")]}")
 
@@ -235,23 +235,6 @@ def guard_blocks(path: Path, source: str) -> tuple[Block, ...]:
 
 def banned_guards(owner: Block) -> Iterator[Block]:
     return (guard for guard in owned_guards(owner) if not closes_variable_input(owner, guard))
-
-
-def owned_guards(owner: Block) -> Iterator[Block]:
-    if owner.type == "check" and len(owner.labels) == 1:
-        yield owner
-        return
-    if owner.type in {"variable", "output"} and len(owner.labels) == 1:
-        kind = "validation" if owner.type == "variable" else "precondition"
-        yield from _unlabelled_children(owner, kind)
-        return
-    if owner.type in {"resource", "data", "ephemeral"} and len(owner.labels) == _RESOURCE_LABEL_COUNT:
-        for lifecycle in _unlabelled_children(owner, "lifecycle"):
-            yield from _unlabelled_children(lifecycle, "precondition", "postcondition")
-
-
-def _unlabelled_children(owner: Block, *kinds: str) -> Iterator[Block]:
-    return (child for child in owner.blocks if child.type in kinds and not child.labels)
 
 
 def _retained_validations(path: Path, source: str, contracts: GuardContracts, code: str) -> list[Diagnostic]:

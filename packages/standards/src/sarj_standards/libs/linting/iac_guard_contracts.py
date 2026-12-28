@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
     from pathlib import Path
 
+    from pydantic import PositiveInt
     from sarj_iac_lint.guard_contracts import GuardContract, GuardContracts
 
 
@@ -47,8 +48,10 @@ _WORKTREE = "worktree"
 _PENDING = "pending"
 _PROMOTION_PARENT_COUNT = 2
 _TREE_BATCH_SIZE = 64
+_HISTORY_BATCH_SIZES = (1, 8, 16, 32, 64)
 _PARSE_CACHE_SIZE = 128
 _PARSE_CACHE_SLOTS_PER_PATH = 3
+_PLAIN_LABEL = re.compile(r"[A-Za-z0-9_-]+")
 
 type _Sources = Callable[[str], Mapping[str, str]]
 type _ParseContracts = Callable[[str, str], tuple[GuardContract, ...]]
@@ -108,6 +111,12 @@ class _PrefetchedDeleted:
     future: Future[Mapping[str, str]]
 
 
+@dataclass(frozen=True, slots=True)
+class _BlobKey:
+    path: str
+    blob: str
+
+
 class CoreIAC:
     def __init__(self, root: Path, *, staged: bool = False) -> None:
         self.root = root.resolve()
@@ -115,6 +124,10 @@ class CoreIAC:
         self.environment = staged_environment(self.root) if staged else isolated_environment()
         self._readers: dict[str, _Sources] = {}
         self._fetched: dict[str, str] = {}
+        self._history_cache: dict[str, tuple[_PathVersion, ...]] = {}
+        self._history_blobs: dict[str, str] = {}
+        self._blob_contracts: dict[_BlobKey, frozenset[GuardContract] | None] = {}
+        self._next_relocation: dict[GuardContract, GuardContract | None] = {}
 
     def initialize(self, paths: Sequence[str], *, original_revision: str) -> str:
         self._revision(original_revision)
@@ -568,60 +581,116 @@ class CoreIAC:
         return last.path in final and last not in parse(last.path, final[last.path])
 
     def _relocations(self, entry: GuardContract) -> Iterator[GuardContract]:
-        from sarj_iac_lint.guard_contracts import relocated_contract  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
-
         seen = {entry}
         current = entry
         for _ in range(_MAX_RELOCATIONS):
-            evidence = self._removal_evidence(current)
-            target = (
-                None
-                if evidence is None
-                else relocated_contract(current, evidence.before, evidence.after, evidence.directories)
-            )
+            target = self._single_relocation(current)
             if target is None or target in seen:
                 return
             yield target
             seen.add(target)
             current = target
 
-    def _removal_evidence(self, entry: GuardContract) -> _Evidence | None:
-        if not self._git("rev-parse", "--verify", "--quiet", "HEAD", absent_ok=True):
-            return None
-        history = self._git(
-            "log",
-            "--first-parent",
-            "--raw",
-            "--no-abbrev",
-            "--no-renames",
-            f"-n{_MAX_HISTORY}",
-            "--format=%H",
-            "HEAD",
-            "--",
-            entry.path,
+    def _single_relocation(self, current: GuardContract) -> GuardContract | None:
+        if current in self._next_relocation:
+            return self._next_relocation[current]
+        from sarj_iac_lint.guard_contracts import relocated_contract  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
+
+        evidence = self._removal_evidence(current)
+        target = (
+            None
+            if evidence is None
+            else relocated_contract(current, evidence.before, evidence.after, evidence.directories)
         )
-        versions = _path_versions(history)
-        contains = self._blobs_containing(entry, sorted({version.blob for version in versions if version.blob}))
-        if versions and versions[0].blob in contains:
-            return self._pending_evidence(entry)
-        newer = None
-        for version in versions:
-            if version.blob in contains:
-                return None if newer is None else self._commit_evidence(newer, entry)
+        self._next_relocation[current] = target
+        return target
+
+    @cached_property
+    def _has_head(self) -> bool:
+        return bool(self._git("rev-parse", "--verify", "--quiet", "HEAD", absent_ok=True))
+
+    def _removal_evidence(self, entry: GuardContract) -> _Evidence | None:
+        if not self._has_head or not (versions := self._path_history(entry.path)):
+            return None
+        checked: dict[str, bool] = {}
+        batch_step = 0
+        newer: str | None = None
+        for index, version in enumerate(versions):
+            blob = version.blob
+            if blob is not None:
+                if blob not in checked:
+                    batch_step = self._ensure_history_blob(entry.path, blob, versions[index:], batch_step)
+                    checked[blob] = self._blob_contains(entry, blob)
+                if checked[blob]:
+                    return self._evidence_at(entry, index=index, newer=newer)
             newer = version.commit
         return None
 
-    def _blobs_containing(self, entry: GuardContract, blobs: Sequence[str]) -> frozenset[str]:
+    def _path_history(self, path: str) -> tuple[_PathVersion, ...]:
+        if path not in self._history_cache:
+            history = self._git(
+                "log",
+                "--first-parent",
+                "--raw",
+                "--no-abbrev",
+                "--no-renames",
+                f"-n{_MAX_HISTORY}",
+                "--format=%H",
+                "HEAD",
+                "--",
+                path,
+            )
+            self._history_cache[path] = tuple(_path_versions(history))
+        return self._history_cache[path]
+
+    def _ensure_history_blob(self, path: str, blob: str, remaining: Sequence[_PathVersion], batch_step: int) -> int:
+        if blob in self._history_blobs or _BlobKey(path, blob) in self._blob_contracts:
+            return batch_step
+        limit = _HISTORY_BATCH_SIZES[min(batch_step, len(_HISTORY_BATCH_SIZES) - 1)]
+        self._prefetch_history_blobs(path, remaining, limit=limit)
+        return batch_step + 1
+
+    def _evidence_at(self, entry: GuardContract, *, index: int, newer: str | None) -> _Evidence | None:
+        if index == 0:
+            return self._pending_evidence(entry)
+        return None if newer is None else self._commit_evidence(newer, entry)
+
+    def _prefetch_history_blobs(self, path: str, versions: Sequence[_PathVersion], *, limit: PositiveInt) -> None:
+        pending: list[str] = []
+        seen: set[str] = set()
+        for version in versions:
+            blob = version.blob
+            if (
+                blob is None
+                or blob in seen
+                or blob in self._history_blobs
+                or _BlobKey(path, blob) in self._blob_contracts
+            ):
+                continue
+            seen.add(blob)
+            pending.append(blob)
+            if len(pending) == limit:
+                break
+        if pending:
+            for blob, source in zip(pending, self._blobs(pending), strict=True):
+                self._history_blobs[blob] = source
+
+    def _blob_contains(self, entry: GuardContract, blob: str) -> bool:
+        key = _BlobKey(entry.path, blob)
+        if key in self._blob_contracts:
+            cached = self._blob_contracts[key]
+            return cached is not None and entry in cached
+        source = self._history_blobs[blob]
+        if not _may_contain_entry(entry, source):
+            return False
         from sarj_iac_lint.guard_contracts import contracts_for_source  # ruff: ignore[import-outside-top-level] -- load only for selected IaC contract analysis.
 
-        found: set[str] = set()
-        for blob, source in zip(blobs, self._blobs(blobs) if blobs else (), strict=True):
-            try:
-                if entry in contracts_for_source(entry.path, source):
-                    found.add(blob)
-            except ValueError, TypeError:
-                continue
-        return frozenset(found)
+        try:
+            contracts: frozenset[GuardContract] | None = frozenset(contracts_for_source(entry.path, source))
+        except ValueError, TypeError:
+            contracts = None
+        self._blob_contracts[key] = contracts
+        return contracts is not None and entry in contracts
 
     def _commit_evidence(self, commit: str, entry: GuardContract) -> _Evidence:
         changed = self._git("diff-tree", "-r", "-z", "--name-only", "--no-renames", f"{commit}^1", commit)
@@ -855,6 +924,15 @@ def _path_versions(history: str) -> list[_PathVersion]:
 def _evidence_directories(entry: GuardContract, changed: str) -> frozenset[str]:
     directories = {posixpath.dirname(path) for path in changed.split("\0") if path.endswith(".tf")}
     return frozenset({posixpath.dirname(entry.path), *directories})
+
+
+def _may_contain_entry(entry: GuardContract, source: str) -> bool:
+    owner_type, *labels = entry.owner
+    if owner_type not in source:
+        return False
+    if "\\u" in source or "\\U" in source:
+        return True
+    return all(label in source for label in labels if _PLAIN_LABEL.fullmatch(label) is not None)
 
 
 def _module_guard_identity(entry: GuardContract) -> str:

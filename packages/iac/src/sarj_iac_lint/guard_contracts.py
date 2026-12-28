@@ -11,17 +11,18 @@ from sarj_iac_lint._hcl import (
     Attribute,
     Block,
     ParsedDocument,
+    RejectedDocument,
+    analysis_session,
     document_result,
     literal_string,
     literal_token,
     template_expressions,
     tokens,
 )
-from sarj_iac_lint.rules.no_terraform_guard_blocks import owned_guards
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Iterator, Mapping
 
 
 type _GuardShape = tuple[str, tuple[str, ...], tuple[tuple[str, tuple[str, ...]], ...], tuple[_GuardShape, ...]]
@@ -29,8 +30,10 @@ type ModuleSources = Callable[[str], Mapping[str, str]]
 
 _IDENTIFIER = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
 _RESOURCE_OWNER_LENGTH = 3
+_RESOURCE_LABEL_COUNT = 2
 _RESOURCE_SEGMENTS = 2
 _LITERALS = frozenset({"true", "false", "null"})
+_PARSE_CACHE_SIZE = 512
 
 
 @dataclass(frozen=True, slots=True)
@@ -55,6 +58,23 @@ class GuardContracts:
         return self.relocations is not None and self.relocations(contract)
 
 
+def owned_guards(owner: Block) -> Iterator[Block]:
+    if owner.type == "check" and len(owner.labels) == 1:
+        yield owner
+        return
+    if owner.type in {"variable", "output"} and len(owner.labels) == 1:
+        kind = "validation" if owner.type == "variable" else "precondition"
+        yield from _unlabelled_children(owner, kind)
+        return
+    if owner.type in {"resource", "data", "ephemeral"} and len(owner.labels) == _RESOURCE_LABEL_COUNT:
+        for lifecycle in _unlabelled_children(owner, "lifecycle"):
+            yield from _unlabelled_children(lifecycle, "precondition", "postcondition")
+
+
+def _unlabelled_children(owner: Block, *kinds: str) -> Iterator[Block]:
+    return (child for child in owner.blocks if child.type in kinds and not child.labels)
+
+
 def relative_tf_path(value: str) -> str:
     path = PurePosixPath(value)
     if not value or path.is_absolute() or path.as_posix() != value or path.suffix != ".tf":
@@ -66,11 +86,17 @@ def relative_tf_path(value: str) -> str:
     return value
 
 
-@lru_cache(maxsize=128)
+@lru_cache(maxsize=_PARSE_CACHE_SIZE)
+def _parsed_document_result(source: str) -> ParsedDocument | RejectedDocument:
+    return document_result(source)
+
+
+@lru_cache(maxsize=_PARSE_CACHE_SIZE)
 def contracts_for_source(path: str, source: str) -> tuple[GuardContract, ...]:
     relative_tf_path(path)
-    _complete_structure(path=path, source=source)
-    parsed = document_result(source)
+    with analysis_session((source,)):
+        _complete_structure(path=path, source=source)
+        parsed = document_result(source)
     if not isinstance(parsed, ParsedDocument):
         message = f"cannot contract malformed HCL: {path}"
         raise TypeError(message)
@@ -172,7 +198,7 @@ class _Carried:
 def _blocks(sources: Mapping[str, str], block_type: str) -> tuple[_Located, ...]:
     found: list[_Located] = []
     for path, source in sorted(sources.items()):
-        parsed = document_result(source)
+        parsed = _parsed_document_result(source)
         if not isinstance(parsed, ParsedDocument):
             message = f"cannot establish a guard relocation from malformed HCL: {path}"
             raise TypeError(message)
