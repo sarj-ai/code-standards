@@ -652,8 +652,8 @@ class _Facts:
         match self.context.parents.get(assignment):
             case ast.With() | ast.AsyncWith():
                 return assignment.value
-            case ast.If() | ast.Try() | ast.TryStar() if (
-                assignment.value is not None and _is_cursor_fetch(assignment.value)
+            case ast.If() | ast.Try() | ast.TryStar() if assignment.value is not None and _is_cursor_fetch(
+                assignment.value
             ):
                 return assignment.value
             case _:
