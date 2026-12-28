@@ -24,12 +24,13 @@ SecurityTool = Literal["zizmor", "checkov"]
 VERSIONS: Final[Mapping[SecurityTool, str]] = MappingProxyType({"zizmor": "1.33.1", "checkov": "3.4.16"})
 TOOLS: Final[tuple[SecurityTool, ...]] = ("zizmor", "checkov")
 TERRAFORM_CHECKS: Final = ("CKV_GCP_114", "CKV_GCP_41", "CKV_GCP_95", "CKV_GCP_97")
-YAML_ONLY_CHECKS: Final = frozenset({"CKV_K8S_25", "CKV_K8S_26"})
+YAML_ONLY_CHECKS: Final = frozenset({"CKV_K8S_19", "CKV_K8S_25", "CKV_K8S_26"})
 CHECKOV_ERROR_CHECKS: Final = YAML_ONLY_CHECKS | frozenset(
     {"CKV_K8S_16", "CKV_K8S_17", "CKV_K8S_18", "CKV_K8S_27", "CKV_K8S_39", "CKV_K8S_42", "CKV_K8S_49"}
 )
 _CHECKOV_HELP: Final = MappingProxyType(
     {
+        "CKV_K8S_19": "Remove hostNetwork or set it to false and route traffic through pod networking and a Service.",
         "CKV_K8S_25": "Drop ALL capabilities and add back only NET_BIND_SERVICE if the container needs a low port.",
         "CKV_K8S_26": "Remove hostPort and route traffic to the pod through a Service.",
         "CKV_K8S_42": "Bind the role to a dedicated ServiceAccount and assign it to the pods that need it.",
@@ -573,6 +574,8 @@ def _has_image_placeholder(path: Path, resource: str) -> bool:
 
 
 def _skip_kubernetes_finding(check: str, path: Path, resource: str) -> bool:
+    if check == "CKV_K8S_19":
+        return not any(spec.get("hostNetwork") is True for spec in _pod_specs(path, resource))
     if check == "CKV_K8S_25":
         return not any(_adds_capability(container) for container in _linux_containers(path, resource))
     if check == "CKV_K8S_26":
