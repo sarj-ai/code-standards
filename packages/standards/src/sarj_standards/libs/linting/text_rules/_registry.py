@@ -8,6 +8,7 @@ from sarj_standards.libs.linting.text_rules.baseline_gate_regeneration_command i
 from sarj_standards.libs.linting.text_rules.build_image_digest import BuildImageDigest
 from sarj_standards.libs.linting.text_rules.cloudbuild_contract import CloudBuildContract
 from sarj_standards.libs.linting.text_rules.cloudbuild_explicit_logging import CloudBuildExplicitLogging
+from sarj_standards.libs.linting.text_rules.compose_port_address import ComposePortAddress
 from sarj_standards.libs.linting.text_rules.curl_without_fail import CurlWithoutFail
 from sarj_standards.libs.linting.text_rules.gh_list_filter_without_limit import GhListFilterWithoutLimit
 from sarj_standards.libs.linting.text_rules.no_bare_python_script_launch import NoBarePythonScriptLaunch
@@ -34,6 +35,7 @@ if TYPE_CHECKING:
 
 REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        ComposePortAddress.id: ComposePortAddress,
         WorkflowArtifactMissingFiles.id: WorkflowArtifactMissingFiles,
         WorkflowArtifactRetention.id: WorkflowArtifactRetention,
         WorkflowPullRequestConcurrency.id: WorkflowPullRequestConcurrency,

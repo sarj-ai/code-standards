@@ -48593,6 +48593,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "text:compose-port-address": {
+      "sourceSha256": "60b5ce6013d0f21701f10664c6349be2044d3fca81dc96f541e9edf4533ff0a6",
+      "examples": [
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "compose.yaml",
+              "source": "services:\n  web:\n    image: example/web\n    ports: [\"8080:80\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "compose.yaml",
+          "id": "implicit-address",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "Publishing a port without a host address uses the Docker network default"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "compose.yaml",
+              "source": "services:\n  web:\n    image: example/web\n    ports: [\"127.0.0.1:8080:80\"]\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "compose.yaml",
+          "id": "local-address",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Choose loopback for a local service"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "text:config-comment-wall": {
       "sourceSha256": "9229a3bf4673f2fdaeccd65f3bae4154f4f8d83adcde588641a8976bb454c4d0",
       "examples": [
