@@ -196,18 +196,18 @@ class PreferSemanticTemporalTypes(ProjectRule):
         return [
             Diagnostic(
                 context.path,
-                target.lineno,
-                target.col_offset + 1,
+                constant.target.lineno,
+                constant.target.col_offset + 1,
                 self.code,
                 (
-                    f"`{target.id}` does not say the delays' unit. Name the unit or use a tuple of timedelta values."
-                    if schedule
-                    else f"`{target.id}` does not say its unit. Use a timedelta, or name its unit, for example `{target.id}_SECONDS`."
+                    f"`{constant.target.id}` does not say the delays' unit. Name the unit or use a tuple of timedelta values."
+                    if constant.schedule
+                    else f"`{constant.target.id}` does not say its unit. Use a timedelta, or name its unit, for example `{constant.target.id}_SECONDS`."
                 ),
                 severity=Severity.WARNING,
             )
-            for target, schedule in unnamed_time_units(context)
-            if not context.suppressions.is_suppressed(target.lineno, self.code)
+            for constant in unnamed_time_units(context)
+            if not context.suppressions.is_suppressed(constant.target.lineno, self.code)
         ]
 
     def _annotation_findings(self, context: PythonFileContext) -> list[Diagnostic]:

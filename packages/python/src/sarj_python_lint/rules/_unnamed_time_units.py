@@ -1,4 +1,5 @@
 import ast
+from dataclasses import dataclass
 from itertools import pairwise
 import re
 from typing import TYPE_CHECKING, NamedTuple
@@ -100,7 +101,13 @@ class _Constant(NamedTuple):
     value: float
 
 
-def unnamed_time_units(context: PythonFileContext) -> Iterator[tuple[ast.Name, bool]]:
+@dataclass(frozen=True, slots=True)
+class UnitlessConstant:
+    target: ast.Name
+    schedule: bool
+
+
+def unnamed_time_units(context: PythonFileContext) -> Iterator[UnitlessConstant]:
     stem = context.path.stem
     if (
         context.tree is None
@@ -115,7 +122,7 @@ def unnamed_time_units(context: PythonFileContext) -> Iterator[tuple[ast.Name, b
             yield from targets
 
 
-def _unitless_targets(owner: ast.Module | ast.ClassDef, context: PythonFileContext) -> Iterator[tuple[ast.Name, bool]]:
+def _unitless_targets(owner: ast.Module | ast.ClassDef, context: PythonFileContext) -> Iterator[UnitlessConstant]:
     in_class = isinstance(owner, ast.ClassDef)
     statements = [statement for statement in owner.body if _docstring(statement) is None]
     constants = [_constant(statement, in_class=in_class) for statement in statements]
@@ -136,7 +143,7 @@ def _unitless_targets(owner: ast.Module | ast.ClassDef, context: PythonFileConte
         schedule = constant is None
         notes = [texts.get(statement, ""), *_comments(statement, statements[:index], context)]
         if not _states_unit(notes, schedule=schedule):
-            yield target, schedule
+            yield UnitlessConstant(target=target, schedule=schedule)
 
 
 def _docstring(statement: ast.stmt) -> str | None:

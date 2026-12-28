@@ -396,9 +396,8 @@ def _constant_lines(source: str, path: str = "app/client.py") -> list[int]:
     return [finding.line for finding in findings]
 
 
-@pytest.mark.parametrize(
-    "constant",
-    [
+def test_constant_without_a_unit_is_a_warning(subtests: pytest.Subtests) -> None:
+    for constant in (
         "_PREVIEW_TTL = 90",
         "REQUEST_TIMEOUT: Final = 5.0",
         "REQUEST_TIMEOUT: typing.Final[float] = 5.0",
@@ -421,10 +420,9 @@ def _constant_lines(source: str, path: str = "app/client.py") -> list[int]:
         "LOGIN_ATTEMPT_TIMEOUT = 12.0",
         "RELOAD_TIMEOUT = 30  # the longest reload in room 7b",
         "SCREEN_TIMEOUT = 20  # limits how long the lamp stays on",
-    ],
-)
-def test_constant_without_a_unit_is_a_warning(constant: str) -> None:
-    assert _constant_lines(f"import typing\nfrom typing import Final\n{constant}\n") == [3]
+    ):
+        with subtests.test(constant=constant):
+            assert _constant_lines(f"import typing\nfrom typing import Final\n{constant}\n") == [3]
 
 
 def test_constant_message_names_both_answers() -> None:
@@ -444,9 +442,8 @@ def test_delay_tuple_advice_does_not_guess_a_unit() -> None:
     )
 
 
-@pytest.mark.parametrize(
-    "constant",
-    [
+def test_other_tuples_and_documented_schedules_are_skipped(subtests: pytest.Subtests) -> None:
+    for constant in (
         "RETRY_DELAYS_MS = (3, 9)",
         "MS_RETRY_DELAYS = (3, 9)",
         "MSEC_RETRY_DELAYS = (3, 9)",
@@ -480,10 +477,9 @@ def test_delay_tuple_advice_does_not_guess_a_unit() -> None:
         "# In seconds.\nRETRY_DELAYS = (3, 9)",
         "RETRY_DELAYS = (3, 9)\n'Pause in seconds.'",
         "RETRY_DELAYS = (3, 9)  # sarj-noqa: SARJ573 -- the printer driver fixes the name",
-    ],
-)
-def test_other_tuples_and_documented_schedules_are_skipped(constant: str) -> None:
-    assert _constant_lines(f"{constant}\n") == []
+    ):
+        with subtests.test(constant=constant):
+            assert _constant_lines(f"{constant}\n") == []
 
 
 @pytest.mark.parametrize(
