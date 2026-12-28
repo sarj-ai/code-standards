@@ -620,11 +620,28 @@ def _record_committed_checks(monkeypatch: pytest.MonkeyPatch, repository: Path) 
     return routed
 
 
-def test_pull_request_checks_but_never_fixes_unchanged_brand_peers(
-    adopted_git_repo: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(
+    ("owner", "peer", "other"),
+    [
+        pytest.param(
+            'export const InviteSchema = z.string().brand<"InviteId">();',
+            "const InviteSchema = z.string().brand<'InviteId'>();",
+            "const OtherSchema = z.string().brand<'OtherId'>();",
+            id="brand",
+        ),
+        pytest.param(
+            "export interface FilterOption { readonly label: string; readonly value: string; }",
+            "interface FilterOption {\n  readonly label: string,\n  readonly value: string\n}",
+            "interface FilterOption { label: string; value: string; }",
+            id="interface",
+        ),
+    ],
+)
+def test_pull_request_checks_but_never_fixes_unchanged_type_peers(
+    adopted_git_repo: Path, monkeypatch: pytest.MonkeyPatch, owner: str, peer: str, other: str
 ) -> None:
     repository = adopted_git_repo
-    paths = _commit_brand_owner(repository)
+    paths = _commit_type_owner(repository, owner, peer, other)
     monkeypatch.setenv("SARJ_STANDARDS_BASE", "HEAD^")
     routed = _record_committed_checks(monkeypatch, repository)
     fixed: list[tuple[str, ...]] = []
@@ -646,23 +663,23 @@ def test_pull_request_checks_but_never_fixes_unchanged_brand_peers(
 
 
 @dataclass(frozen=True, slots=True)
-class _BrandPaths:
+class _TypePaths:
     owner: Path
     peer: Path
 
 
-def _commit_brand_owner(repository: Path) -> _BrandPaths:
-    peer = _write(repository / "service/private.ts", "const InviteSchema = z.string().brand<'InviteId'>();\n")
-    _write(repository / "other.ts", "const OtherSchema = z.string().brand<'OtherId'>();\n")
+def _commit_type_owner(repository: Path, owner_source: str, peer_source: str, other_source: str) -> _TypePaths:
+    peer = _write(repository / "service/private.ts", peer_source + "\n")
+    _write(repository / "other.ts", other_source + "\n")
     _write(repository / "generated/output.ts", peer.read_text(encoding="utf-8"))
     commit = ("git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "fixture")
     subprocess.run(("git", "add", "."), cwd=repository, check=True)
     subprocess.run(commit, cwd=repository, check=True)
-    owner = _write(repository / "web/new.tsx", 'export const InviteSchema = z.string().brand<"InviteId">();\n')
+    owner = _write(repository / "web/new.tsx", owner_source + "\n")
     subprocess.run(("git", "add", "."), cwd=repository, check=True)
     subprocess.run(commit, cwd=repository, check=True)
     _write(repository / "untracked.ts", peer.read_text(encoding="utf-8"))
-    return _BrandPaths(owner=owner, peer=peer)
+    return _TypePaths(owner=owner, peer=peer)
 
 
 def test_native_partial_commit_checks_only_its_pending_requirements(adopted_git_repo: Path) -> None:
