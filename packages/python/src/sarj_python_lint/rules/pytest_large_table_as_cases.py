@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 
 _MIN_ROWS = 8
-_MIN_ASSERT_ROWS = 5
+_MIN_ASSERT_ROWS = 4
 _MAX_STATEMENTS = 3
 _PYTEST_WITH_SUBTESTS = (9, 1)
 _BUILTINS = frozenset(dir(builtins))
@@ -125,7 +125,7 @@ class PytestLargeTableAsCases(Rule):
         autofix=AutofixPolicy.SAFE,
         limitations=(
             f"Reports synchronous default-collected tests whose only decorator is one parametrize with a literal table, whose only parameters are the table's columns, and whose body is at most {_MAX_STATEMENTS} straight-line statements.",
-            f"The limit is {_MIN_ASSERT_ROWS} rows for one assert or one call under pytest.raises on constants or tuples of constants, including rows named with pytest.param. Other tables use {_MIN_ROWS} rows.",
+            f"The limit is {_MIN_ASSERT_ROWS} rows for one assert or one call under pytest.raises on constants or tuples of constants, including signed numbers and rows named with pytest.param. Other tables use {_MIN_ROWS} rows.",
             "The nearest pyproject.toml must require pytest 9.1 or later. Pytest 9.0 added the subtests fixture but fails under pytest-xdist when a row value, such as an enum member, cannot be serialized.",
             "Tests with loops, branches, nested functions, attribute or item assignment, returns or awaits are not reported. Neither are modules or classes with autouse fixtures, setup or teardown functions, or pytestmark, or decorated classes.",
             "The fix is withheld when a conftest.py up to the pytest configuration holds an autouse fixture or a per-test hook, or when that configuration sets `usefixtures`: these would run once for the whole table. A pytest-timeout limit then covers the whole table. Autouse fixtures and hooks of plugins or imported from another module are not visible to the rule. Suppress the finding when a row needs state they reset.",
@@ -316,7 +316,17 @@ def _literal_row(row: ast.expr, context: PythonFileContext) -> bool:
                 values = row.args
             case _:
                 return False
-    return all(isinstance(node, (ast.Constant, ast.Tuple, ast.Load)) for value in values for node in walk_ast(value))
+    return all(_literal_value(value) for value in values)
+
+
+def _literal_value(value: ast.expr) -> bool:
+    match value:
+        case ast.Tuple(elts=items):
+            return all(_literal_value(item) for item in items)
+        case ast.UnaryOp(op=ast.UAdd() | ast.USub(), operand=ast.Constant(value=number)):
+            return type(number) in {int, float, complex}
+        case _:
+            return isinstance(value, ast.Constant)
 
 
 def _straight_line(test: ast.FunctionDef) -> bool:

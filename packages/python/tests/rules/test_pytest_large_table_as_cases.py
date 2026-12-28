@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 _ROWS = ", ".join(str(number) for number in range(8))
 _PAIRS = ", ".join(f"({number}, 'v{number}')" for number in range(8))
-_SIX_PAIRS = "(0, False), (1, True), (2, True), (3, True), (4, True), (5, False)"
+_SIX_PAIRS = "(-1, False), (0, True), (+1.5, True), (2, True), (3, True), (4, False)"
 _FIVE_ROWS = "@pytest.mark.parametrize('value', [0, 1, 2, 3, 4])\n"
 _IDS = ", ".join(f"'n{number}'" for number in range(8))
 _PARAMS = ", ".join(f"pytest.param({number}, id='n{number}')" for number in range(8))
@@ -55,17 +55,17 @@ def _fixed(tmp_path: Path, body: str) -> str | None:
         ),
         pytest.param(
             f"@pytest.mark.parametrize(('value', 'valid'), [{_SIX_PAIRS}])\n"
-            "def test_value(value: int, valid: bool):\n    assert check(value) is valid\n",
+            "def test_value(value: float, valid: bool):\n    assert check(value) is valid\n",
             "def test_value(subtests: pytest.Subtests):\n"
             f"    for value, valid in [{_SIX_PAIRS}]:\n"
             "        with subtests.test(value=value, valid=valid):\n            assert check(value) is valid\n",
             id="single-assertion-on-six-literal-pairs",
         ),
         pytest.param(
-            _FIVE_ROWS + _CHECK,
-            "def test_value(subtests: pytest.Subtests):\n    for value in [0, 1, 2, 3, 4]:\n"
+            "@pytest.mark.parametrize('value', [0, 1, 2, 3])\n" + _CHECK,
+            "def test_value(subtests: pytest.Subtests):\n    for value in [0, 1, 2, 3]:\n"
             "        with subtests.test(value=value):\n            assert check(value)\n",
-            id="five-literal-values",
+            id="four-literal-values",
         ),
         pytest.param(
             "@pytest.mark.parametrize('value', ["
@@ -323,7 +323,8 @@ def test_reports_without_a_fix_when_the_rewrite_could_change_the_test(tmp_path: 
 @pytest.mark.parametrize(
     "body",
     [
-        pytest.param(f"@pytest.mark.parametrize('value', [0, 1, 2, 3])\n{_CHECK}", id="four-rows"),
+        pytest.param(f"@pytest.mark.parametrize('value', [0, 1, 2])\n{_CHECK}", id="three-rows"),
+        pytest.param(f"@pytest.mark.parametrize('value', [0, 1, 2, -limit])\n{_CHECK}", id="negated-name"),
         pytest.param(
             _FIVE_ROWS + "def test_value(value):\n    with other.raises(ValueError):\n        parse(value)\n",
             id="different-context-manager",
