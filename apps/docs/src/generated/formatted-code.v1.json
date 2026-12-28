@@ -36775,7 +36775,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-declarative-batch-validation": {
-      "sourceSha256": "ea77d2c3a376e4cca06d3b54a90181962d175721b692de1d3a4908bdd3fb7a6c",
+      "sourceSha256": "eb9502de2c7a1ad15390620cc618ca1ef3a857231d19223b0cc56733c6a1580b",
       "examples": [
         {
           "expectedCount": 0,
