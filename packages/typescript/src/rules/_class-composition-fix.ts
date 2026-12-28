@@ -3,8 +3,8 @@
 import type { FixFn } from "@oxlint/plugins";
 
 import type { Node, SourceCode } from "../types.js";
-import { unwrapExpression } from "../utils/ast.js";
-import { findVariable } from "../utils/static-string.js";
+import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
+import { findVariable, staticString } from "../utils/static-string.js";
 import { classTokens } from "../utils/tailwind.js";
 
 const HELPER = "cn";
@@ -14,6 +14,7 @@ const STYLESHEET_RE = /\.(?:css|less|sass|scss)$/u;
 const CSS_MODULE_RE =
   /(?:^|\/)(?!(?:accent|bg|border|caret|decoration|divide|fill|font|from|index|outline|placeholder|ring|shadow|stroke|text|to|via)\.)\w+\.module\.(?:css|less|sass|scss)$/u;
 const COMPARISON_RE = /^(?:[!=]==?|[<>]=?|in|instanceof)$/u;
+const NON_HTML_WHITESPACE = /[^\S\t\n\f\r ]/u;
 
 /** One static run of class names, or one expression that yields whole class names. */
 export type ClassPart = string | Node;
@@ -29,11 +30,13 @@ export function classCompositionFix(
   sourceCode: Readonly<SourceCode>,
   expression: Node,
   parts: readonly ClassPart[],
+  filtered: boolean,
 ): ClassCompositionFix | null {
-  if (!importsHelper(expression, sourceCode) || sourceCode.getCommentsInside(expression).length > 0) return null;
+  if (!importsHelper(expression, sourceCode) || sourceCode.getCommentsInside(expression).length > 0 || testsTruthiness(expression)) return null;
   const texts = parts.filter((part) => typeof part === "string");
   const nodes = parts.filter((part) => typeof part !== "string");
-  const values = nodes.map((node) => moduleClassCount(node, sourceCode));
+  if (texts.some((text) => NON_HTML_WHITESPACE.test(text))) return null;
+  const values = nodes.map((node) => moduleClassCount(node, sourceCode, filtered));
   const plainClasses = texts.reduce((count, text) => count + classTokens(text).length, 0);
   const args = parts.map((part) => argumentText(part, sourceCode)).filter((text) => text !== "");
   return {
@@ -43,9 +46,21 @@ export function classCompositionFix(
   };
 }
 
+/** An all-space class list is truthy but cn() normalizes it to an empty string. */
+function testsTruthiness(expression: Node): boolean {
+  let value = outerExpression(expression);
+  for (let parent = parentOf(value); parent !== null; parent = parentOf(value)) {
+    if (parent.type !== "LogicalExpression" && parent.type !== "ConditionalExpression") break;
+    if (parent.type === "LogicalExpression" && parent.operator !== "??" && parent.left === value) return true;
+    value = outerExpression(parent);
+  }
+  return false;
+}
+
 function importsHelper(expression: Node, sourceCode: Readonly<SourceCode>): boolean {
   const helper = findVariable(sourceCode.getScope(expression), HELPER)?.defs[0];
   return helper?.type === "ImportBinding" && helper.node.type === "ImportSpecifier" && helper.node.importKind !== "type" &&
+    helper.node.imported.type === "Identifier" && helper.node.imported.name === HELPER &&
     helper.parent?.type === "ImportDeclaration" && helper.parent.importKind !== "type" &&
     !STYLESHEET_RE.test(helper.parent.source.value);
 }
@@ -60,18 +75,21 @@ function argumentText(part: ClassPart, sourceCode: Readonly<SourceCode>): string
 }
 
 /** Count the plain class names an expression can yield beside CSS-module classes; null when its value is unknown. */
-function moduleClassCount(node: Node, sourceCode: Readonly<SourceCode>): number | null {
+function moduleClassCount(node: Node, sourceCode: Readonly<SourceCode>, filtered: boolean): number | null {
   const value = unwrapExpression(node);
-  if (value.type === "Literal") return typeof value.value === "string" ? classTokens(value.value).length : null;
+  if (value.type === "Literal") {
+    return typeof value.value === "string" && !NON_HTML_WHITESPACE.test(value.value) ? classTokens(value.value).length : null;
+  }
   if (value.type === "ConditionalExpression") {
-    return sum(moduleClassCount(value.consequent, sourceCode), moduleClassCount(value.alternate, sourceCode));
+    return sum(moduleClassCount(value.consequent, sourceCode, filtered), moduleClassCount(value.alternate, sourceCode, filtered));
   }
   if (value.type === "LogicalExpression") {
-    const right = moduleClassCount(value.right, sourceCode);
-    if (value.operator !== "&&") return sum(moduleClassCount(value.left, sourceCode), right);
-    return isBoolean(value.left) ? right : null;
+    const right = moduleClassCount(value.right, sourceCode, filtered);
+    if (value.operator !== "&&") return sum(moduleClassCount(value.left, sourceCode, filtered), right);
+    // Templates, concatenation and unfiltered joins stringify false. Only filter(Boolean) drops it like cn().
+    return filtered && isBoolean(value.left) ? right : null;
   }
-  if (value.type !== "MemberExpression" || value.object.type !== "Identifier") return null;
+  if (value.type !== "MemberExpression" || value.object.type !== "Identifier" || (value.computed && !staticString(value.property))) return null;
   const definition = findVariable(sourceCode.getScope(value.object), value.object.name)?.defs[0];
   const source = definition?.type === "ImportBinding" ? definition.parent : null;
   return source?.type === "ImportDeclaration" && CSS_MODULE_RE.test(source.source.value) ? 0 : null;

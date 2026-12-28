@@ -2,33 +2,21 @@
  * @fileoverview prefer-cn-class-composition — report JSX class names built from template literals or string concatenation, and dead class ternaries.
  */
 
-import { defineRule, type ESTree, type Node } from "../types.js";
-import { unwrapExpression } from "../utils/ast.js";
+import { twMerge } from "tailwind-merge";
+
+import { defineRule, type ESTree, type Node, type Scope, type SourceCode, tsVariable } from "../types.js";
+import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
 import { isGeneratedFile, isTestFile } from "../utils/paths.js";
+import { staticString } from "../utils/static-string.js";
 import { classCompositionFix, type ClassPart } from "./_class-composition-fix.js";
 
 const NAME = "prefer-cn-class-composition";
-const CLASS_MERGE_CALLEES: ReadonlySet<string> = new Set([
-  "cn",
-  "clsx",
-  "cx",
-  "twMerge",
-  "classnames",
-  "classNames",
-]);
+const MERGE_CALLEES: ReadonlySet<string> = new Set(["cn", "cx", "twMerge"]);
+const CLASS_MERGE_CALLEES: ReadonlySet<string> = new Set([...MERGE_CALLEES, "clsx", "classnames", "classNames"]);
 
 function isClassAttributeName(name: string): boolean {
   return name === "className" || name.endsWith("ClassName");
-}
-
-function staticString(node: Node): string | null {
-  const unwrapped = unwrapExpression(node);
-  if (unwrapped.type === "Literal") return typeof unwrapped.value === "string" ? unwrapped.value : null;
-  if (unwrapped.type === "TemplateLiteral" && unwrapped.expressions.length === 0) {
-    return unwrapped.quasis[0]?.value.cooked ?? null;
-  }
-  return null;
 }
 
 /**
@@ -55,7 +43,7 @@ function wholeClassParts(node: ESTree.BinaryExpression | ESTree.TemplateLiteral)
 
 /** Whether the text starts or ends with whitespace whenever it is not empty. */
 function hasSpaceAtEdge(part: ClassPart, edge: "end" | "start"): boolean {
-  if (typeof part === "string") return part === "" || (edge === "start" ? /^\s/u : /\s$/u).test(part);
+  if (typeof part === "string") return part === "" || (edge === "start" ? /^[\t\n\f\r ]/u : /[\t\n\f\r ]$/u).test(part);
   const value = unwrapExpression(part);
   if (value.type === "ConditionalExpression") return hasSpaceAtEdge(value.consequent, edge) && hasSpaceAtEdge(value.alternate, edge);
   if (value.type === "LogicalExpression") return value.operator === "&&" && hasSpaceAtEdge(value.right, edge);
@@ -94,9 +82,10 @@ function concatOperands(node: Node): Node[] {
 interface JoinedArray {
   readonly elements: readonly Node[];
   readonly hasSpread: boolean;
+  readonly filtered: boolean;
 }
 
-function arrayJoinElements(node: ESTree.CallExpression): JoinedArray | null {
+function arrayJoinElements(node: ESTree.CallExpression, sourceCode: Readonly<SourceCode>): JoinedArray | null {
   const callee = unwrapExpression(node.callee);
   if (
     callee.type !== "MemberExpression" ||
@@ -109,17 +98,17 @@ function arrayJoinElements(node: ESTree.CallExpression): JoinedArray | null {
   }
   const [separatorArg] = node.arguments;
   if (separatorArg === undefined || staticString(separatorArg) !== " ") return null;
-  const target = unwrapFilterBooleanCall(callee.object);
+  const receiver = unwrapExpression(callee.object);
+  const target = unwrapFilterBooleanCall(receiver, sourceCode);
   if (target.type !== "ArrayExpression") return null;
   const items: Node[] = [];
   for (const element of target.elements) {
     if (element !== null && element.type !== "SpreadElement") items.push(element);
   }
-  return { elements: items, hasSpread: target.elements.some((element) => element?.type === "SpreadElement") };
+  return { elements: items, hasSpread: target.elements.some((element) => element?.type === "SpreadElement"), filtered: receiver !== target };
 }
 
-function unwrapFilterBooleanCall(node: Node): Node {
-  const unwrapped = unwrapExpression(node);
+function unwrapFilterBooleanCall(unwrapped: Node, sourceCode: Readonly<SourceCode>): Node {
   if (unwrapped.type !== "CallExpression" || unwrapped.arguments.length !== 1) return unwrapped;
   const callee = unwrapExpression(unwrapped.callee);
   if (
@@ -133,22 +122,103 @@ function unwrapFilterBooleanCall(node: Node): Node {
   const [predicate] = unwrapped.arguments;
   if (predicate === undefined) return unwrapped;
   const unwrappedPred = unwrapExpression(predicate);
-  if (unwrappedPred.type === "Identifier" && unwrappedPred.name === "Boolean") {
-    return unwrapExpression(callee.object);
+  if (unwrappedPred.type !== "Identifier" || unwrappedPred.name !== "Boolean") return unwrapped;
+  for (let scope: Scope | null = sourceCode.getScope(unwrappedPred); scope !== null; scope = scope.upper) {
+    const binding = scope.set.get("Boolean");
+    if (binding !== undefined && tsVariable(binding).defs.some((definition) => definition.isVariableDefinition)) return unwrapped;
   }
-  return unwrapped;
+  return unwrapExpression(callee.object);
 }
 
 function isIdenticalClassTernary(node: Node): boolean {
-  const unwrapped = unwrapExpression(node);
-  if (unwrapped.type !== "ConditionalExpression") return false;
-  const consequent = staticString(unwrapped.consequent);
-  const alternate = staticString(unwrapped.alternate);
-  return consequent !== null && alternate !== null && classTokens(consequent) === classTokens(alternate);
+  const expression = unwrapExpression(node);
+  if (expression.type !== "ConditionalExpression") return false;
+  const left = staticString(expression.consequent);
+  const right = staticString(expression.alternate);
+  if (left === null || right === null) return false;
+  if (left === right) return true;
+  return sameClassValue(expression, left, right);
+}
+
+/** Follow the value through nested class helpers. Later arguments can change which utilities survive. */
+function sameClassValue(expression: ESTree.ConditionalExpression, left: string, right: string): boolean {
+  const suffix: (string | null)[] = [];
+  let value = outerExpression(expression);
+  for (let parent = parentOf(value); parent !== null; parent = parentOf(value)) {
+    if (parent.type === "TemplateLiteral") {
+      return classTokens(left) === classTokens(right) && sameTokenEdges(parent, value, left, right);
+    }
+    if (parent.type === "CallExpression") {
+      const callee = unwrapExpression(parent.callee);
+      if (callee.type !== "Identifier" || !CLASS_MERGE_CALLEES.has(callee.name)) break;
+      suffix.push(...followingClasses(parent.arguments, value));
+      if (MERGE_CALLEES.has(callee.name)) return sameMergedClasses(left, right, suffix);
+    } else if (parent.type === "ArrayExpression") {
+      suffix.push(...followingClasses(parent.elements, value));
+    } else if (parent.type !== "ConditionalExpression" && parent.type !== "LogicalExpression") {
+      break;
+    }
+    if (parent.type === "LogicalExpression" && parent.operator !== "??" && value === parent.left && Boolean(left) !== Boolean(right)) return false;
+    value = outerExpression(parent);
+  }
+  return classTokens(left) === classTokens(right);
+}
+
+/** Array holes contribute no class. A dynamic argument makes the suffix unknown. */
+function followingClasses(items: readonly (Node | null)[], value: Node): readonly (string | null)[] {
+  return items.slice(items.indexOf(value) + 1).flatMap(argumentClasses);
+}
+
+function argumentClasses(item: Node | null): (string | null)[] {
+  if (item === null) return [];
+  const value = unwrapExpression(item);
+  if (value.type === "ArrayExpression") return value.elements.flatMap(argumentClasses);
+  if (value.type === "Literal" && (value.value === null || typeof value.value === "boolean")) return [];
+  return [staticString(value)];
+}
+
+function sameMergedClasses(left: string, right: string, suffix: readonly (string | null)[]): boolean {
+  const first = lastOccurrences(left);
+  const second = lastOccurrences(right);
+  if (first === second) return true;
+  const classes = classTokens(first);
+  if (classes !== classTokens(second)) return false;
+  if (suffix.every((text) => text !== null)) return classTokens(twMerge(first, ...suffix)) === classTokens(twMerge(second, ...suffix));
+  // An unknown suffix could override the utility hiding a difference between the branches.
+  return classTokens(twMerge(first)) === classes && classTokens(twMerge(second)) === classes;
+}
+
+/** Tailwind resolves classes from right to left. Earlier copies cannot change which utility wins. */
+function lastOccurrences(value: string): string {
+  return [...new Set(value.trim().split(/\s+/u).reverse())].reverse().join(" ");
+}
+
+/** Only the first and last tokens can join text outside this interpolation. */
+function sameTokenEdges(template: ESTree.TemplateLiteral, value: Node, left: string, right: string): boolean {
+  const parts = templateParts(template);
+  const index = parts.indexOf(value);
+  const before = hasBoundary(parts, index, -1);
+  const after = hasBoundary(parts, index, 1);
+  const first = left.split(/[\t\n\f\r ]+/u);
+  const second = right.split(/[\t\n\f\r ]+/u);
+  if ((!before && first.shift() !== second.shift()) || (!after && first.pop() !== second.pop())) return false;
+  return classTokens(first.join(" ")) === classTokens(second.join(" "));
+}
+
+function hasBoundary(parts: readonly ClassPart[], index: number, step: -1 | 1): boolean {
+  for (let i = index + step; i >= 0 && i < parts.length; i += step) {
+    const part = parts[i];
+    if (part === undefined) break;
+    // A short-circuited guard can interpolate the word "false" beside the ternary.
+    if ((typeof part !== "string" && unwrapExpression(part).type === "LogicalExpression") ||
+      !hasSpaceAtEdge(part, step === 1 ? "start" : "end")) return false;
+    if (!canBeEmpty(part)) break;
+  }
+  return true;
 }
 
 function classTokens(value: string): string {
-  return [...new Set(value.split(/\s+/u).filter(Boolean))].sort().join(" ");
+  return [...new Set(value.split(/[\t\n\f\r ]+/u).filter(Boolean))].sort().join(" ");
 }
 
 export default defineRule({
@@ -230,9 +300,9 @@ export default defineRule({
         }
       }
       if (expression.type === "CallExpression") {
-        const joined = arrayJoinElements(expression);
+        const joined = arrayJoinElements(expression, context.sourceCode);
         if (joined !== null) {
-          reportComposition(expression, "concatClassName", attribute, joined.hasSpread ? null : joined.elements);
+          reportComposition(expression, "concatClassName", attribute, joined.hasSpread ? null : joined.elements, joined.filtered);
           reportDeadTernaries(joined.elements);
           return;
         }
@@ -245,8 +315,9 @@ export default defineRule({
       messageId: "concatClassName" | "templateClassName",
       attribute: string,
       parts: readonly ClassPart[] | null,
+      filtered = false,
     ): void {
-      const composition = parts === null ? null : classCompositionFix(context.sourceCode, node, parts);
+      const composition = parts === null ? null : classCompositionFix(context.sourceCode, node, parts, filtered);
       context.report({
         node,
         messageId,
