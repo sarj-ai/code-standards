@@ -8915,7 +8915,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-hand-rolled-sleep": {
-      "sourceSha256": "f87e2f85c258b636bce35095a3b468c1c53614b89340fe5e20bd133aa199a807",
+      "sourceSha256": "2b858002afef6d0966997e731ec574c56f6b69c87b053c3b15593d65466391ce",
       "examples": [
         {
           "expectedCount": 0,
@@ -8933,6 +8933,21 @@
           "title": "A standard-library timer accepts an abort signal"
         },
         {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/lib/fallback.ts",
+              "source": "export async function ready(work: Promise<boolean>) {\n  let timer: ReturnType<typeof setTimeout> | undefined;\n  try {\n    return await Promise.race([\n      work,\n      new Promise<boolean>((resolve) => {\n        timer = setTimeout(resolve, 500, false);\n      }),\n    ]);\n  } finally {\n    clearTimeout(timer);\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/lib/fallback.ts",
+          "id": "cleared-fallback",
+          "outcome": "accept",
+          "scenarioId": "resolving-race",
+          "title": "Clear the losing timer and preserve the fallback value"
+        },
+        {
           "expectedCount": 1,
           "files": [
             {
@@ -8946,6 +8961,21 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "A Promise wraps a timer without cancellation"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/lib/fallback.ts",
+              "source": "export async function ready(work: Promise<boolean>) {\n  return await Promise.race([\n    work,\n    new Promise<boolean>((resolve) => {\n      setTimeout(resolve, 500, false);\n    }),\n  ]);\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/lib/fallback.ts",
+          "id": "uncleared-fallback",
+          "outcome": "reject",
+          "scenarioId": "resolving-race",
+          "title": "The fallback timer survives a fast result or rejection"
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"allowIn\": {\n      \"description\": \"Glob patterns for modules exempt from the rule (e.g. a single sanctioned `sleep` utility). Matched against the ABSOLUTE file path, so anchor with a `**/` prefix (e.g. `**/lib/sleep.ts`).\",\n      \"items\": { \"type\": \"string\" },\n      \"type\": \"array\"\n    },\n    \"checkClientModules\": {\n      \"description\": \"Also report the sleep form in browser/React Native modules. Off by default: those bundles cannot import `node:timers/promises` and the web platform has no equivalent, so the fix is impossible to follow. Turn on only where every file can resolve `node:` builtins.\",\n      \"type\": \"boolean\"\n    }\n  },\n  \"type\": \"object\"\n}\n"
