@@ -10062,14 +10062,29 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-log-only-catch": {
-      "sourceSha256": "a18b4df12cf30c84158a3dcc903c78bfaa96331154788ac980b0969ad7c2b666",
+      "sourceSha256": "2dd3422f82874ed15a7dcceac36f7174e64c4984cbcd34fce7865582c1439e65",
       "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/task.ts",
+              "source": "export function showReport(drawChart: () => void, showTable: () => void): void {\n  try {\n    drawChart();\n  } catch {\n    showTable();\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/task.ts",
+          "id": "fallback-view",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "Show the data as a table when the chart fails"
+        },
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "src/task.ts",
-              "source": "try {\n  run();\n} catch (error) {\n  console.error(error);\n}\n"
+              "source": "try {\n  drawChart();\n} catch {\n  console.error(\"Chart failed\");\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -10078,21 +10093,6 @@
           "outcome": "reject",
           "scenarioId": "primary",
           "title": "Do not only log a failure"
-        },
-        {
-          "expectedCount": 0,
-          "files": [
-            {
-              "path": "src/task.ts",
-              "source": "try {\n  run();\n} catch (error) {\n  console.error(error);\n  throw error;\n}\n"
-            }
-          ],
-          "fixedFiles": [],
-          "focusPath": "src/task.ts",
-          "id": "rethrow-after-log",
-          "outcome": "accept",
-          "scenarioId": "primary",
-          "title": "Preserve failure after logging"
         }
       ],
       "optionsSchemaSource": "{\n  \"additionalProperties\": false,\n  \"properties\": {\n    \"logFunctions\": { \"items\": { \"type\": \"string\" }, \"type\": \"array\" },\n    \"loggerNames\": { \"items\": { \"type\": \"string\" }, \"type\": \"array\" }\n  },\n  \"type\": \"object\"\n}\n"
@@ -10200,7 +10200,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-lost-error-cause": {
-      "sourceSha256": "3e2b9fce45ed0fc9df16d73b22a7012c8da376f8da54af4d0ce1f5952ebb79fb",
+      "sourceSha256": "677defc645a159bb681cc7f20f811165cc380b626c4b966460decf5a02baa7fc",
       "examples": [
         {
           "expectedCount": 1,
@@ -10230,7 +10230,37 @@
           "id": "keeps-the-cause",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "The original error stays on the new one"
+          "title": "Keep the cause inside a trusted service"
+        },
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "src/read-report.ts",
+              "source": "export class ReportError extends Error {\n  override name = \"ReportError\";\n  readonly code: \"timeout\" | \"unavailable\";\n\n  constructor(code: \"timeout\" | \"unavailable\") {\n    super(\"Report unavailable\");\n    this.code = code;\n  }\n}\n\nexport async function readReport(load: () => Promise<string>): Promise<string> {\n  try {\n    return await load();\n  } catch (error) {\n    const timedOut = error instanceof Error && error.name === \"TimeoutError\";\n    throw new ReportError(timedOut ? \"timeout\" : \"unavailable\");\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/read-report.ts",
+          "id": "private-failure",
+          "outcome": "accept",
+          "scenarioId": "private-failure",
+          "title": "Expose only approved codes for private failures"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "src/read-report.ts",
+              "source": "export class ReportError extends Error {\n  override name = \"ReportError\";\n  readonly code: \"timeout\" | \"unavailable\";\n\n  constructor(code: \"timeout\" | \"unavailable\") {\n    super(\"Report unavailable\");\n    this.code = code;\n  }\n}\n\nexport async function readReport(load: () => Promise<string>): Promise<string> {\n  try {\n    return await load();\n  } catch {\n    throw new ReportError(\"unavailable\");\n  }\n}\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "src/read-report.ts",
+          "id": "unclassified-failure",
+          "outcome": "reject",
+          "scenarioId": "private-failure",
+          "title": "A constant code hides timeouts"
         }
       ],
       "optionsSchemaSource": null
@@ -13773,22 +13803,22 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-sentinel-return-on-catch": {
-      "sourceSha256": "005c1016ec7660d94f1ac2c7b516005dd6eeb76cfde6b3980e6fa778c649522f",
+      "sourceSha256": "32aa62f8b3fb01e1062428c5c4b2ee6afa99dcff0e3cc967391e2893d5edc5c4",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "src/load.ts",
-              "source": "function load() {\n  try {\n    return read();\n  } catch (error) {\n    logger.warn(\"load failed\", error);\n    return null;\n  }\n}\n"
+              "source": "type Result = { kind: \"loaded\"; value: string | null } | { kind: \"unavailable\" };\n\nexport function load(read: () => string | null): Result {\n  try {\n    return { kind: \"loaded\", value: read() };\n  } catch {\n    return { kind: \"unavailable\" };\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
           "focusPath": "src/load.ts",
-          "id": "reported-fallback",
+          "id": "explicit-failure",
           "outcome": "accept",
           "scenarioId": "primary",
-          "title": "Report an error before returning a fallback"
+          "title": "Distinguish a missing value from a failed read"
         },
         {
           "expectedCount": 1,

@@ -17,6 +17,30 @@ const lost = (name: string, code: string, ...names: readonly string[]) => ({
 
 ruleTester().run("no-lost-error-cause", rule, {
   valid: [
+    accepted("a direct failure code", caught("throw new StoreError(error.code === 'ENOENT' ? 'ENOENT' : 'unavailable');")),
+    accepted("a stored code passed to a failure handler", caught(`
+      const code = error instanceof Error && error.name === "TimeoutError" ? "endpoint_timeout" : "unreachable";
+      return fail(new StoreError(code, { host }));
+    `)),
+    accepted("a stored test and code", caught(`
+      const expired = error instanceof Error && error.name === "TimeoutError";
+      const reason = expired ? "body_timeout" : "body_read";
+      throw new StoreError(reason);
+    `)),
+    accepted("a timeout code chosen for each phase", `async function read() {
+      const signal = AbortSignal.timeout(500);
+      try { return await load(signal); } catch (error) {
+        const timedOut = signal.aborted || (error instanceof Error && error.name === "TimeoutError");
+        if (response) throw new StoreError(provider, timedOut ? "body_timeout" : "body_read");
+        throw new StoreError(provider, timedOut ? "timeout" : "transport");
+      }
+    }`),
+    accepted("an explicit signal parameter", `async function read(signal: AbortSignal) {
+      try { return await load(signal); } catch (error) {
+        const stopped = signal.aborted || error.name === "AbortError";
+        throw new StoreError(stopped ? "abort" : "transport");
+      }
+    }`),
     accepted("a cause", caught("throw new StoreError('unavailable', { cause: error });")),
     accepted("the error as an argument", caught("throw new StoreError(error);")),
     accepted("a field of the error", caught("throw new StoreError(error.code);")),
@@ -81,6 +105,65 @@ ruleTester().run("no-lost-error-cause", rule, {
     accepted("a test", caught("throw new StoreError();"), "src/read.test.ts"),
   ],
   invalid: [
+    ...[
+      "const timedOut = timeoutMs > 0;",
+      "const timedOut = error instanceof Error;",
+      "const timedOut = !!error;",
+      "const timedOut = error.name === 'Error';",
+      "const timedOut = error.name !== 'TimeoutError';",
+      "const timedOut = error.message === 'timeout';",
+      "const timedOut = error.code === setting;",
+      "const signal = { aborted: true }; const timedOut = signal.aborted || error.name === 'TimeoutError';",
+      "const AbortSignal = fake; const signal = AbortSignal.timeout(500); const timedOut = signal.aborted || error.name === 'TimeoutError';",
+      "const timedOut = ({ aborted: true }).aborted || error.name === 'TimeoutError';",
+      "const timedOut = enabled || error.name === 'TimeoutError';",
+      "const timedOut = enabled && error.name === 'TimeoutError';",
+      "class Error extends globalThis.Error {} const timedOut = error instanceof Error && error.name === 'TimeoutError';",
+      "const timedOut = other instanceof Error && error.name === 'TimeoutError';",
+      "const timedOut = other.name === 'TimeoutError';",
+      "let timedOut = error.name === 'TimeoutError'; timedOut = true;",
+      "error = other; const timedOut = error.name === 'TimeoutError';",
+    ].map((setup) => lost(`a code decided by an unreliable test: ${setup}`,
+      caught(`${setup} throw new StoreError(timedOut ? 'timeout' : 'transport');`), "StoreError")),
+    lost("a discarded classification", caught(`
+      const expired = error instanceof Error && error.name === "TimeoutError";
+      const reason = expired ? "body_timeout" : "body_read";
+      throw new StoreError(reason === "body_timeout" ? "unknown" : "unknown");
+    `), "StoreError"),
+    lost("a reassigned code", caught(`
+      let code = error.name === "TimeoutError" ? "timeout" : "unavailable";
+      code = "unavailable";
+      throw new StoreError(code);
+    `), "StoreError"),
+    lost("a second alias of a code", caught(`
+      const code = error.name === "TimeoutError" ? "timeout" : "unavailable";
+      const alias = code;
+      throw new StoreError(alias);
+    `), "StoreError"),
+    lost("a code from another error", `async function read(error: Error) {
+      const code = error.name === "TimeoutError" ? "timeout" : "unavailable";
+      try { return await load(); } catch (error) { throw new StoreError(code); }
+    }`, "StoreError"),
+    lost("a shadowed catch parameter", caught("{ const error = other; throw new StoreError(error.code === 'ENOENT' ? 'ENOENT' : 'read'); }"), "StoreError"),
+    lost("one code", caught("throw new StoreError(error.code === 'ENOENT' ? 'ENOENT' : 'ENOENT');"), "StoreError"),
+    lost("the same code in capitals", caught("throw new StoreError(error.name === 'TimeoutError' ? 'timeout' : 'TIMEOUT');"), "StoreError"),
+    lost("a reversed timeout", caught("throw new StoreError(error.name === 'TimeoutError' ? 'not_timeout' : 'timeout');"), "StoreError"),
+    lost("two timeout phases", caught("throw new StoreError(error.name === 'TimeoutError' ? 'timeout' : 'body_timeout');"), "StoreError"),
+    lost("an empty code", caught("throw new StoreError(error.code === 'ENOENT' ? 'ENOENT' : '');"), "StoreError"),
+    lost("a message", caught("throw new StoreError(error.code === 'ENOENT' ? 'ENOENT' : 'Read failed');"), "StoreError"),
+    lost("severity levels", caught("throw new StoreError(error.name === 'TimeoutError' ? 'warn' : 'error');"), "StoreError"),
+    lost("unrelated labels", caught("throw new StoreError(error.code === 'ENOENT' ? 'Failed' : 'Unavailable');"), "StoreError"),
+    lost("a partial match", caught("throw new StoreError(error.name === 'TimeoutError' ? 'nottimeout' : 'read');"), "StoreError"),
+    lost("a missing file cannot explain an abort", `async function read(signal: AbortSignal) {
+      try { return await load(signal); } catch (error) {
+        const missing = signal.aborted || error.code === "ENOENT";
+        throw new StoreError(missing ? "ENOENT" : "read");
+      }
+    }`, "StoreError"),
+    lost("a copied message alongside a code", caught("throw new StoreError(error.message, error.code === 'ENOENT' ? 'ENOENT' : 'read');"), "StoreError"),
+    lost("a qualified built-in", caught("throw new globalThis.Error('failed', error.code === 'ENOENT' ? 'ENOENT' : 'read');"), "globalThis.Error"),
+    lost("a built-in message", caught("reject(new Error(error.code === 'ENOENT' ? 'ENOENT' : 'read'));"), "Error"),
+    lost("a factory", caught("throw makeError(error.code === 'ENOENT' ? 'ENOENT' : 'read');"), "makeError"),
     lost("an awaited call", caught("throw new StoreError('unavailable');"), "StoreError"),
     lost("a catch without a binding", "async function read() { try { return await load(); } catch { throw new StoreError(); } }", "StoreError"),
     lost("a member class", caught("throw new errors.StoreError();"), "errors.StoreError"),
