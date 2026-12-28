@@ -2697,7 +2697,7 @@
       "optionsSchemaSource": null
     },
     "iac:no-template-file-data-source": {
-      "sourceSha256": "df063b557fb9c080af7500b3fe59ec2276910d1c534c096ebed59fd827a0c683",
+      "sourceSha256": "afba0fa190faa0b8d6c2ed62c5f355d4cb0dbea67d0cba47c68c8767db97145c",
       "examples": [
         {
           "expectedCount": 1,
