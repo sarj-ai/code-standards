@@ -59,7 +59,7 @@ def _checkov(
             "skipped_checks": [],
             "parsing_errors": [],
         },
-        "summary": {"checkov_version": "3.4.16", "parsing_errors": 0},
+        "summary": {"checkov_version": "3.4.16", "parsing_errors": 0, "failed": 1},
     }
 
 
@@ -163,7 +163,7 @@ def test_checkov_rejects_incomplete_or_invalid_reports(tmp_path: Path, failure: 
         case "parsing-errors":
             results["parsing_errors"] = ["main.tf"]
         case "version":
-            report["summary"] = {"checkov_version": "unexpected", "parsing_errors": 0}
+            report["summary"] = {"checkov_version": "unexpected", "parsing_errors": 0, "failed": 1}
         case "outside":
             finding["file_abs_path"] = str(tmp_path.parent / "outside.tf")
         case "unsupported-check":
@@ -524,6 +524,117 @@ def test_resources_and_digest_ignore_merge_patches_but_not_cloud_run(
     assert len(security_tools.parse_checkov(json.dumps(report), root=tmp_path)) == reported
 
 
+def _patch_scan(root: Path, path: Path, payload: JsonValue) -> ToolReport:
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == root
+        assert argv[argv.index("--framework") + 1] == "kubernetes"
+        return ProcessOutput(1, json.dumps(payload), "")
+
+    (result,) = _analyze(root, path, run, "checkov")
+    return result
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "CKV_K8S_10",
+        "CKV_K8S_12",
+        "CKV_K8S_13",
+        "CKV_K8S_20",
+        "CKV_K8S_30",
+        "CKV_K8S_31",
+        "CKV_K8S_37",
+        "CKV_K8S_43",
+    ],
+)
+def test_filtered_container_patch_explains_checkov_exit_one(tmp_path: Path, code: str) -> None:
+    path = _write(tmp_path / "update.yaml", _workload(container="name: worker\n          args: [start]"))
+    report = _checkov(path, code=code, resource="Job.default.app")
+    result = _patch_scan(tmp_path, path, report)
+    assert result.completion is Completion.COMPLETE
+    assert not result.diagnostics
+
+
+def test_suppressed_check_does_not_turn_other_patch_warnings_into_protocol_errors(tmp_path: Path) -> None:
+    patch = _workload(container="name: worker\n          securityContext: {privileged: true}")
+    path = _write(tmp_path / "job.yaml", patch)
+    report = _checkov(path, code="CKV_K8S_20", resource="Job.default.app")
+    _mapping(report["results"])["skipped_checks"] = [{"check_id": "CKV_K8S_16"}]
+    result = _patch_scan(tmp_path, path, report)
+    assert result.completion is Completion.COMPLETE
+    assert not result.diagnostics
+
+
+def test_patch_keeps_explicit_violations_and_full_workload_warnings(tmp_path: Path) -> None:
+    patch = _workload(container="name: worker\n          securityContext: {privileged: true}")
+    path = _write(tmp_path / "mixed.yaml", patch + "---\n" + _workload().replace("name: app", "name: full"))
+    reports: list[JsonValue] = [
+        _checkov(path, code="CKV_K8S_20", resource="Job.default.app"),
+        _checkov(path, code="CKV_K8S_16", resource="Job.default.app"),
+        _checkov(path, code="CKV_K8S_20", resource="Job.default.full"),
+    ]
+    result = _patch_scan(tmp_path, path, reports)
+    assert result.completion is Completion.COMPLETE
+    assert [(d.code, d.severity) for d in result.diagnostics] == [
+        ("CKV_K8S_16", Severity.ERROR),
+        ("CKV_K8S_20", Severity.WARNING),
+    ]
+
+
+@pytest.mark.parametrize(
+    "container",
+    [
+        "name: app\n          image: null",
+        "args: [start]",
+        "name: app\n          image: 1",
+        "name: app\n          securityContext: {allowPrivilegeEscalation: true}",
+        "name: app\n          securityContext: {seccompProfile: {type: Unconfined}}",
+        "name: app\n          securityContext: {capabilities: {drop: []}}",
+        "name: app\n          resources: {}",
+        "name: app\n      initContainers: {}",
+    ],
+)
+def test_only_inherited_container_settings_explain_checkov_exit_one(tmp_path: Path, container: str) -> None:
+    path = _write(tmp_path / "job.yaml", _workload(container=container))
+    report = _checkov(path, code="CKV_K8S_43", resource="Job.default.app")
+    assert _patch_scan(tmp_path, path, report).completion is Completion.FAILED
+
+
+@pytest.mark.parametrize(
+    ("fragment", "replacement"),
+    [
+        ("spec:", "spec:\n  $patch: replace"),
+        ("containers:", "$patch: replace\n      containers:"),
+        ("name: worker", "name: worker\n          $patch: replace"),
+        ("runAsNonRoot: true", "$patch: replace, runAsNonRoot: true"),
+        ("runAsNonRoot: true", "$retainKeys: [runAsNonRoot], runAsNonRoot: true"),
+    ],
+)
+def test_patch_directives_can_remove_inherited_settings(tmp_path: Path, fragment: str, replacement: str) -> None:
+    patch = _workload(container="name: worker\n          securityContext: {runAsNonRoot: true}")
+    path = _write(tmp_path / "job.yaml", patch.replace(fragment, replacement, 1))
+    report = _checkov(path, code="CKV_K8S_20", resource="Job.default.app")
+    assert _patch_scan(tmp_path, path, report).completion is Completion.FAILED
+
+
+@pytest.mark.parametrize(("key", "value"), [("parsing_errors", 1), ("failed", 2), ("checkov_version", "unexpected")])
+def test_filtered_patch_cannot_explain_incomplete_reports(tmp_path: Path, key: str, value: int | str) -> None:
+    path = _write(tmp_path / "job.yaml", _workload(container="name: app"))
+    report = _checkov(path, code="CKV_K8S_20", resource="Job.default.app")
+    _mapping(report["summary"])[key] = value
+    assert _patch_scan(tmp_path, path, report).completion is Completion.FAILED
+
+
+@pytest.mark.parametrize("lines", [[0, 1], [1, 999]], ids=["before-start", "past-end"])
+def test_filtered_patch_requires_valid_source_lines(tmp_path: Path, lines: list[int]) -> None:
+    path = _write(tmp_path / "job.yaml", _workload(container="name: app"))
+    report = _checkov(path, code="CKV_K8S_20", resource="Job.default.app")
+    findings = _mapping(report["results"])["failed_checks"]
+    assert is_object_list(findings)
+    _mapping(findings[0])["file_line_range"] = lines
+    assert _patch_scan(tmp_path, path, report).completion is Completion.FAILED
+
+
 def test_terraform_pod_hardening_findings_are_always_reported(tmp_path: Path) -> None:
     path = _write(tmp_path / "main.tf", 'resource "kubernetes_deployment_v1" "app" {}\n')
     report = _checkov(path, code="CKV_K8S_30", resource="kubernetes_deployment_v1.app")
@@ -685,6 +796,7 @@ def test_public_analysis_retains_only_the_selected_upstream_rule(
         findings = results["failed_checks"]
         assert is_object_list(findings)
         findings.append({**_mapping(findings[0]), "check_id": "CKV_GCP_95"})
+        _mapping(payload["summary"])["failed"] = 2
         rule = "CKV_GCP_41"
     else:
         path = _write(tmp_path / ".github" / "workflows" / "ci.yml", "on: push\n")

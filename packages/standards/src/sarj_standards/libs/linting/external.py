@@ -3068,7 +3068,7 @@ def _invoke_unchecked(
     if (
         output.returncode == 1
         and not diagnostics
-        and not (name == "checkov" and security_tools.only_yaml_policy_failures(output.stdout))
+        and not (name == "checkov" and security_tools.only_yaml_policy_failures(output.stdout, root=root))
     ):
         message = redact_message(output.stderr.strip() or f"{name} exited 1 but reported no diagnostics", root)
         issue = ExecutionIssue(name, "protocol-mismatch", message, output.returncode)
