@@ -3608,7 +3608,7 @@
       "optionsSchemaSource": null
     },
     "iac:prefer-write-only-secret": {
-      "sourceSha256": "16f701324e00170f1f1af916b35506040159d71e2825ffa09889f6179a3971c2",
+      "sourceSha256": "c5e065c6611383b7d04daf440796fb46d5ab8c66dab866406f7d29c22d35794a",
       "examples": [
         {
           "expectedCount": 2,
