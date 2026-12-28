@@ -157,9 +157,8 @@ def test_a_duplicate_session_link_costs_no_prose_or_trailer_space() -> None:
     assert _message(f"Reason.\n\n{_SESSION_URL}") == f"Reason.\n\n{_SESSION_URL}\n"
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
+def test_keeps_session_links_used_in_the_explanation(subtests: pytest.Subtests) -> None:
+    for body in [
         f"Reason.\n\n{_SESSION_URL}x",
         f"See {_SESSION_URL}",
         f"Reason.\n\n{_SESSION_URL}\n\nMore.",
@@ -171,10 +170,9 @@ def test_a_duplicate_session_link_costs_no_prose_or_trailer_space() -> None:
         f"N/A\n\n{_SESSION_URL}",
         f"Reason.\n\nCloses ABC-1\n\n{_SESSION_URL}",
         f"Reason.\n\n{_SESSION_URL}\n\n{_SESSION_URL}",
-    ],
-)
-def test_keeps_session_links_used_in_the_explanation(body: str) -> None:
-    assert _message(body, (_SESSION,)) == f"{body}\n\n{_SESSION}\n"
+    ]:
+        with subtests.test(body=body):
+            assert _message(body, (_SESSION,)) == f"{body}\n\n{_SESSION}\n"
 
 
 def test_distinct_session_links_stay_together_on_rerun() -> None:
