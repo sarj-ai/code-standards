@@ -2242,7 +2242,7 @@ DESCRIPTORS: tuple[RuleDescriptor, ...] = (
         module="sarj_python_lint.rules.store_field_update_reuses_upsert",
         class_name="StoreFieldUpdateReusesUpsert",
         code="SARJ517",
-        description="Review per-field store setters beside the store's upsert command; a plain field UPDATE duplicates fields it already writes.",
+        description="Write ordinary fields through one typed store command instead of one setter per field.",
         aliases=("store-mutation-command-fanout",),
         enabled_by_default=True,
     ),

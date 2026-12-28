@@ -498,7 +498,9 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "stable-retry-idempotency-key": RulePrefilter("prod"),
         "stale-docstring-parameter": RulePrefilter(None, ((False, (":param", ":arg", ":kw", ":keyword")),)),
         "stepdown": RulePrefilter("prod"),
-        "store-field-update-reuses-upsert": RulePrefilter(None, ((False, ("upsert",)), (False, ("class",)))),
+        "store-field-update-reuses-upsert": RulePrefilter(
+            None, ((False, ("upsert", "def set_", "def update_")), (False, ("class",)))
+        ),
         "store-get-delegates-to-bulk-read": RulePrefilter(None, ((False, ("class",)), (False, ("def",)))),
         "store-insert-requires-explicit-conflict-policy": RulePrefilter(None, ((True, ("insert",)),)),
         "store-method-repeats-entity": RulePrefilter("prod"),
