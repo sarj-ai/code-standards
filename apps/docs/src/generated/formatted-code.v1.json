@@ -3729,14 +3729,14 @@
       "optionsSchemaSource": null
     },
     "iac:require-artifact-registry-cleanup-mode": {
-      "sourceSha256": "9c092dd8418d0ee760a1cc0d8200c91de4a7e2354629af3486d1be3ade3711ab",
+      "sourceSha256": "afd630d89db369297b8ee0cf55153354d1ad1e73f56e4ed639f8fffa2466180f",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_artifact_registry_repository\" \"images\" {\n  repository_id = \"images\"\n  location      = \"us-central1\"\n  format        = \"DOCKER\"\n\n  cleanup_policies {\n    id     = \"old-untagged\"\n    action = \"DELETE\"\n\n    condition {\n      tag_state  = \"UNTAGGED\"\n      older_than = \"30d\"\n    }\n  }\n}\n"
+              "source": "resource \"google_artifact_registry_repository\" \"images\" {\n  repository_id   = \"images\"\n  location        = var.region\n  format          = \"DOCKER\"\n  deletion_policy = \"PREVENT\"\n\n  cleanup_policies {\n    id     = \"old-untagged\"\n    action = \"DELETE\"\n\n    condition {\n      tag_state  = \"UNTAGGED\"\n      older_than = \"2592000s\"\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -3751,7 +3751,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_artifact_registry_repository\" \"images\" {\n  repository_id = \"images\"\n  location      = \"us-central1\"\n  format        = \"DOCKER\"\n\n  cleanup_policy_dry_run = true\n\n  cleanup_policies {\n    id     = \"old-untagged\"\n    action = \"DELETE\"\n\n    condition {\n      tag_state  = \"UNTAGGED\"\n      older_than = \"30d\"\n    }\n  }\n}\n"
+              "source": "resource \"google_artifact_registry_repository\" \"images\" {\n  repository_id   = \"images\"\n  location        = var.region\n  format          = \"DOCKER\"\n  deletion_policy = \"PREVENT\"\n\n  cleanup_policy_dry_run = true\n\n  cleanup_policies {\n    id     = \"old-untagged\"\n    action = \"DELETE\"\n\n    condition {\n      tag_state  = \"UNTAGGED\"\n      older_than = \"2592000s\"\n    }\n  }\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4719,14 +4719,14 @@
       "optionsSchemaSource": null
     },
     "iac:require-prevent-destroy-on-irreplaceable": {
-      "sourceSha256": "42ef223a0f6c38215ed0f9c51a5eb3faa79e9833bc3b7f11dc4b025d40da8b5b",
+      "sourceSha256": "2696b134a0c2cb681f8460fcf21a938aaa3c38937937aef9086d8cf3e7896f3d",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "storage.tf",
-              "source": "resource \"google_storage_bucket\" \"records\" {\n  name            = \"records\"\n  force_destroy   = true\n  deletion_policy = \"PREVENT\"\n}\n"
+              "source": "resource \"google_storage_bucket\" \"records\" {\n  name                        = \"records\"\n  location                    = var.region\n  uniform_bucket_level_access = true\n  force_destroy               = true\n  deletion_policy             = \"PREVENT\"\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4741,7 +4741,7 @@
           "files": [
             {
               "path": "storage.tf",
-              "source": "resource \"google_storage_bucket\" \"records\" {\n  name          = \"records\"\n  force_destroy = true\n}\n"
+              "source": "resource \"google_storage_bucket\" \"records\" {\n  name                        = \"records\"\n  location                    = var.region\n  uniform_bucket_level_access = true\n  force_destroy               = true\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4756,7 +4756,7 @@
           "files": [
             {
               "path": "storage.tf",
-              "source": "resource \"google_storage_bucket\" \"records\" {\n  name            = \"records\"\n  deletion_policy = \"PREVENT\"\n}\n"
+              "source": "resource \"google_storage_bucket\" \"records\" {\n  name                        = \"records\"\n  location                    = var.region\n  uniform_bucket_level_access = true\n  deletion_policy             = \"PREVENT\"\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -4786,7 +4786,7 @@
           "files": [
             {
               "path": "storage.tf",
-              "source": "resource \"google_storage_bucket\" \"records\" {\n  name = \"records\"\n}\n"
+              "source": "resource \"google_storage_bucket\" \"records\" {\n  name                        = \"records\"\n  location                    = var.region\n  uniform_bucket_level_access = true\n}\n"
             }
           ],
           "fixedFiles": [],

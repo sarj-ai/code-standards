@@ -28,16 +28,17 @@ _ADDRESS_PARTS = 2
 def _example(mode: str) -> str:
     return (
         'resource "google_artifact_registry_repository" "images" {\n'
-        '  repository_id = "images"\n'
-        '  location      = "us-central1"\n'
-        '  format        = "DOCKER"\n\n'
+        '  repository_id   = "images"\n'
+        "  location        = var.region\n"
+        '  format          = "DOCKER"\n'
+        '  deletion_policy = "PREVENT"\n\n'
         f"{mode}"
         "  cleanup_policies {\n"
         '    id     = "old-untagged"\n'
         '    action = "DELETE"\n\n'
         "    condition {\n"
         '      tag_state  = "UNTAGGED"\n'
-        '      older_than = "30d"\n'
+        '      older_than = "2592000s"\n'
         "    }\n"
         "  }\n"
         "}\n"
