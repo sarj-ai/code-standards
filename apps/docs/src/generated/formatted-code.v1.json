@@ -39255,7 +39255,7 @@
       "optionsSchemaSource": null
     },
     "python:prefer-nominal-id-types": {
-      "sourceSha256": "f62399b682e9a59ffb10534da37853cfbfa79cd3b9deb2413ec5b2baa0836b51",
+      "sourceSha256": "c4ae83057891c54e1704681a50a744b94227b10fe42064dff6e80843f55091f0",
       "examples": [
         {
           "expectedCount": 1,

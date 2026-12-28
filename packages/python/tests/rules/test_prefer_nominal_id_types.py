@@ -1862,7 +1862,7 @@ def test_operational_records_use_the_project_id_types(tmp_path: Path, path: str)
         path: _RECORDS["pydantic"] + "    api_key_id: str\n    request_id: str\n    span_id: str\n",
     }
     findings = _indexed_check(tmp_path, files, path, every=True)
-    assert [(finding.line, finding.severity) for finding in findings] == [(3, Severity.ERROR), (4, Severity.ERROR)]
+    assert [(finding.line, finding.severity) for finding in findings] == [(3, Severity.ERROR)]
 
 
 def test_settings_and_test_modules_keep_their_raw_fields(tmp_path: Path) -> None:

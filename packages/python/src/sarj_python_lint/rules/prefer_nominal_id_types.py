@@ -427,7 +427,7 @@ class PreferNominalIdTypes(ProjectRule):
             "Non-ID role discovery uses exact snake-case names and proven matching carriers; it does not infer brands from names alone. Dependency discovery respects declared workspace members and exclusions, and excludes optional and transitive dependencies.",
             "Rebound aliases, generic aliases, carrier names shadowed by type parameters, and mutated or escaped canonical provider namespaces are skipped conservatively across the file.",
             "Provider paths and wire models under adapters or integrations are excluded. First-party integration packages use the ordinary boundary checks.",
-            "Files under audit, logging, observability, telemetry or tracing paths are checked only for record fields whose name has a project type, including request_id and the other operational IDs once the project declares a type for them.",
+            "Files under audit, logging, observability, telemetry or tracing paths are checked only for record fields whose name has a project type. Generic IDs such as request_id stay exempt everywhere, because one name covers unrelated requests.",
             "Generated code, migrations, operational context, settings models, SQLAlchemy Mapped fields, ambiguous imports, and unlike carrier shapes are excluded.",
             "TypedDict fields, Pydantic model fields, fields with Pydantic wire aliases, non-settings Config, Credentials, and Settings boundaries, and proven nested FastAPI route parameters are errors for newly visible swappable raw ID roles (platform sample: 36/37), with fields that have matching validated domains left to the validated-domain diagnostic. A name suffix alone does not establish a settings contract.",
             "Functions and properties receive a warning when a raw return erases a unique matching nominal ID. Return roles match exactly, optionally after one leading verb, and plural roles require a collection carrier. Methods of classes that inherit a non-marker base keep the inherited return contract and are skipped.",
@@ -810,6 +810,7 @@ class PreferNominalIdTypes(ProjectRule):
         for name, field in _effective_fields(node).items():
             if (
                 name.startswith("_")
+                or name in _OPERATIONAL_IDS
                 or field.lineno in occupied
                 or context.suppressions.is_suppressed(field.lineno, self.code)
             ):
