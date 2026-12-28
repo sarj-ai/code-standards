@@ -493,6 +493,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "service-singleton-delegates-to-bulk": RulePrefilter("prod"),
         "shared-mutable-pydantic-factory": RulePrefilter(None, ((False, ("default_factory",)),)),
         "stable-retry-idempotency-key": RulePrefilter("prod"),
+        "stale-docstring-parameter": RulePrefilter(None, ((False, (":param", ":arg", ":kw", ":keyword")),)),
         "stepdown": RulePrefilter("prod"),
         "store-field-update-reuses-upsert": RulePrefilter(None, ((False, ("upsert",)), (False, ("class",)))),
         "store-get-delegates-to-bulk-read": RulePrefilter(None, ((False, ("class",)), (False, ("def",)))),

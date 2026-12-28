@@ -487,6 +487,7 @@ from sarj_python_lint.rules.require_total_enum_mapping import RequireTotalEnumMa
 from sarj_python_lint.rules.server_proxied_file_upload import ServerProxiedFileUpload
 from sarj_python_lint.rules.service_singleton_delegates_to_bulk import ServiceSingletonDelegatesToBulk
 from sarj_python_lint.rules.stable_retry_idempotency_key import StableRetryIdempotencyKey
+from sarj_python_lint.rules.stale_docstring_parameter import StaleDocstringParameter
 from sarj_python_lint.rules.store_field_update_reuses_upsert import StoreFieldUpdateReusesUpsert
 from sarj_python_lint.rules.store_insert_requires_explicit_conflict_policy import (
     StoreInsertRequiresExplicitConflictPolicy,
@@ -498,6 +499,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        StaleDocstringParameter.id: StaleDocstringParameter,
         DuplicateBranchPrefix.id: DuplicateBranchPrefix,
         DuplicateBranchTail.id: DuplicateBranchTail,
         RequireClickhouseFinalPrewhere.id: RequireClickhouseFinalPrewhere,

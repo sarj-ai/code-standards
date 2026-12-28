@@ -3971,6 +3971,14 @@
       "outcome": "Stage SARJ625 at WARNING for proven HTTPX writes using a fresh UUID in a literal idempotency header under a proven Tenacity retry policy. Keep repair manual and broader corpus calibration pending."
     },
     {
+      "task": "rule-audit/python/stale-docstring-parameter",
+      "family": "python",
+      "ruleId": "stale-docstring-parameter",
+      "state": "pending",
+      "evidence": "40 focused cases cover renamed keywords, sole-argument signatures, inline types including quoted literals, indented blocks, example headings, variadics, decorators, HTTP request handlers, suppressions, generated code and malformed input. Three consumer exports produced no findings among 7,129 files within the size limit. Across 2,781 eligible files from external applications and libraries, 85 findings included 41 in applications (unchanged after hardening). All 30 sampled with seed 4720 documented a parameter absent from the signature. On 40 eligible external files, three alternating runs per mode with SARJ488, SARJ615 and SARJ825 gave median CPU times of 519.1 to 553.1 ms cold and 455.2 to 501.7 ms warm after adding SARJ826, with median peak RSS unchanged at 108,844 KiB.",
+      "outcome": "Warn once per function or method. Leave the edit to the author because fixing a stale parameter field requires choosing whether to update the name or remove the field."
+    },
+    {
       "task": "rule-audit/python/stepdown",
       "family": "python",
       "ruleId": "stepdown",
