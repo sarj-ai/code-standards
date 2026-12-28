@@ -64,7 +64,15 @@ class NoGenericJsonParser(Rule):
         default_level=Severity.WARNING,
         summary="Parse consumed JSON fields with a bespoke declarative model instead of an open JSON parser.",
         rationale="An open JSON domain validates syntax and value kinds without declaring required fields or their relationships; consumers must then reconstruct the contract manually.",
-        remediation="Declare only the fields the consumer needs in a named Pydantic model and use model_validate_json or model_validate. Allow unrelated fields when the wire contract permits them. Document an exact-code exception for genuinely schema-agnostic infrastructure.",
+        remediation=(
+            "Declare the fields you read in a named Pydantic model and call `model_validate_json` or "
+            "`model_validate`. Set `extra` on each `BaseModel` subclass, including nested models. "
+            "Use `extra='ignore'` to discard unrelated fields in partial responses and `extra='forbid'` "
+            "to reject unknown fields in closed inputs. Use `extra='allow'` only when you must retain "
+            "or forward unknown fields. It includes them in `model_dump()` by default. "
+            "For an exact relay, preserve the original bytes. `RootModel` does not support `extra`. "
+            "Document an exact-code exception for genuinely schema-agnostic infrastructure."
+        ),
         category=RuleCategory.CORRECTNESS,
         autofix=AutofixPolicy.NONE,
         limitations=(
@@ -77,22 +85,51 @@ class NoGenericJsonParser(Rule):
         ),
         examples={
             "generic-response-parser": RuleExample(
-                title="An open JSON mapping does not declare the response fields",
+                title="An open JSON mapping leaves the caller to validate the response flag",
                 outcome=ExampleOutcome.MATCH,
                 files={
-                    "tests/test_api.py": "from pydantic import JsonValue, RootModel\nclass Response(RootModel[dict[str, JsonValue]]):\n    pass\n"
+                    "app/api.py": """
+from typing import ClassVar
+
+from pydantic import ConfigDict, JsonValue, RootModel
+
+
+class ActionResponse(RootModel[dict[str, JsonValue]]):
+    model_config: ClassVar[ConfigDict] = ConfigDict(strict=True, frozen=True)
+
+
+def action_succeeded(raw: bytes) -> bool:
+    ok = ActionResponse.model_validate_json(raw).root.get("ok")
+    if isinstance(ok, bool):
+        return ok
+    msg = "Expected a boolean response flag"
+    raise ValueError(msg)
+"""
                 },
-                focus_path="tests/test_api.py",
+                focus_path="app/api.py",
                 expected_count=1,
                 public=True,
             ),
             "partial-declarative-response": RuleExample(
-                title="Declare just the field this consumer needs",
+                title="Validate the response flag and discard unrelated fields",
                 outcome=ExampleOutcome.NO_MATCH,
                 files={
-                    "tests/test_api.py": "from pydantic import BaseModel\nclass Response(BaseModel):\n    version: int\n"
+                    "app/api.py": """
+from typing import ClassVar
+
+from pydantic import BaseModel, ConfigDict
+
+
+class ActionResponse(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(strict=True, frozen=True, extra="ignore")
+    ok: bool
+
+
+def action_succeeded(raw: bytes) -> bool:
+    return ActionResponse.model_validate_json(raw).ok
+"""
                 },
-                focus_path="tests/test_api.py",
+                focus_path="app/api.py",
                 expected_count=0,
                 public=True,
             ),
@@ -129,10 +166,13 @@ def environment_name(source: str) -> str:
                     "scripts/environment.py": """# /// script
 # dependencies = ["pydantic>=2"]
 # ///
-from pydantic import BaseModel
+from typing import ClassVar
+
+from pydantic import BaseModel, ConfigDict
 
 
 class Environment(BaseModel):
+    model_config: ClassVar[ConfigDict] = ConfigDict(strict=True, frozen=True, extra="ignore")
     name: str
 
 
