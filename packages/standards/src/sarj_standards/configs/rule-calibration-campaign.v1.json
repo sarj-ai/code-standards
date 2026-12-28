@@ -4427,6 +4427,14 @@
       "outcome": "Kept SARJ301 and its canonical name stable, clarified its summary and executable UI examples, and retained warning severity. Analysis now requires two same-indent entries or an immediately adjacent same-key active alternative in YAML, TOML, or JSONC. Explanatory blocks, protected references, exact suppressions, and multiline scalar payloads are preserved. Ambiguous reference-config and shell dialects are out of scope; YAML sequence and collection-valued mappings remain conservative false negatives. No autofix or SARJ420 changes."
     },
     {
+      "task": "rule-audit/text/compose-port-address",
+      "family": "text",
+      "ruleId": "compose-port-address",
+      "state": "pending",
+      "evidence": "Of 27 published port entries in 20 Compose files across three adopter snapshots, 18 omit the host address and nine name loopback. All 67 entries in 39 files in docker/awesome-compose at 2fee7d3e736cd8a6576bdbc8ac8b85508b5f5959 omit it. All 30 randomly selected findings (seed 5025) were genuine omissions. These counts precede manifest exclusions. The tests cover short and long syntax, explicit IPv6 addresses, overrides, YAML merges and invalid input.",
+      "outcome": "Ship SARJ339 as a warning. Choose a host address for each fixed port pair before promotion. No autofix because changing the bind address can disconnect clients."
+    },
+    {
       "task": "rule-audit/text/config-comment-wall",
       "family": "text",
       "ruleId": "config-comment-wall",

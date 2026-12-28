@@ -559,6 +559,7 @@
 {"code":"SARJ315","family":"text","id":"cloudbuild-contract","source":"packages/standards/src/sarj_standards/libs/linting/text_rules/cloudbuild_contract.py","test":"packages/standards/tests/text_rules/test_cloudbuild_contract.py"},
 {"code":"SARJ337","family":"text","id":"cloudbuild-explicit-logging","source":"packages/standards/src/sarj_standards/libs/linting/text_rules/cloudbuild_explicit_logging.py","test":"packages/standards/tests/text_rules/test_cloudbuild_explicit_logging.py"},
 {"code":"SARJ301","family":"text","id":"commented-out-config","source":"packages/standards/src/sarj_standards/libs/linting/textlint.py","test":"packages/standards/tests/test_textlint.py"},
+{"code":"SARJ339","family":"text","id":"compose-port-address","source":"packages/standards/src/sarj_standards/libs/linting/text_rules/compose_port_address.py","test":"packages/standards/tests/text_rules/test_compose_port_address.py"},
 {"code":"SARJ300","family":"text","id":"config-comment-wall","source":"packages/standards/src/sarj_standards/libs/linting/textlint.py","test":"packages/standards/tests/test_textlint.py"},
 {"code":"SARJ327","family":"text","id":"curl-without-fail","source":"packages/standards/src/sarj_standards/libs/linting/text_rules/curl_without_fail.py","test":"packages/standards/tests/text_rules/test_curl_without_fail.py"},
 {"code":"SARJ309","family":"text","id":"declarative-deployment-boundary","source":"packages/standards/src/sarj_standards/libs/linting/textlint.py","test":"packages/standards/tests/test_textlint.py"},

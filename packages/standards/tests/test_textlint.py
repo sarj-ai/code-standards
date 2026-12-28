@@ -1600,6 +1600,7 @@ def test_registry_exposes_complete_neutral_rule_metadata() -> None:
         "commented-out-config",
         "cloudbuild-contract",
         "cloudbuild-explicit-logging",
+        "compose-port-address",
         "no-shell-comments",
         "config-comment-wall",
         "curl-without-fail",
