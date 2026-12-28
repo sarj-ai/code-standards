@@ -406,6 +406,14 @@ def _constant_lines(source: str, path: str = "app/client.py") -> list[int]:
         "TIMEOUT = 0.5",
         "EXPORT_DEADLINE = 45.0",
         "RETRY_DELAY = 2",
+        "RETRY_DELAYS: tuple[float, ...] = (0.3, 0.9)",
+        "_PRINT_BACKOFF_DELAYS = (3, 9)",
+        "SPOOL_RETRY_BACKOFF: Final[typing.Tuple[int, float]] = (3, 9.5)",
+        "RETRY_BACKOFF = (3, 0)",
+        "BACKOFF_DELAYS: tuple[float] = (0.3,)",
+        "RETRY_DELAYS = (3, 9)  # type: tuple[int, ...]",
+        "RETRY_DELAYS = (3, 9)  # type: ignore",
+        "ÉTÉ_RETRY_BACKOFF = (3, 9)",
         "_FADE_DURATION = 0.25",
         "REFRESH_COOLDOWN = 10",
         "DRAIN_GRACE = 30.0",
@@ -425,6 +433,57 @@ def test_constant_message_names_both_answers() -> None:
     assert finding.message == (
         "`_PREVIEW_TTL` does not say its unit. Use a timedelta, or name its unit, for example `_PREVIEW_TTL_SECONDS`."
     )
+
+
+def test_delay_tuple_advice_does_not_guess_a_unit() -> None:
+    source = "class Printer:\n    _INK_RETRY_DELAYS = (0, 3, 9)\n"
+    [finding] = PreferSemanticTemporalTypes().check(Path("app/printer.py"), source)
+    assert (finding.line, finding.col, finding.severity) == (2, 5, Severity.WARNING)
+    assert finding.message == (
+        "`_INK_RETRY_DELAYS` does not say the delays' unit. Name the unit or use a tuple of timedelta values."
+    )
+
+
+@pytest.mark.parametrize(
+    "constant",
+    [
+        "RETRY_DELAYS_MS = (3, 9)",
+        "MS_RETRY_DELAYS = (3, 9)",
+        "MSEC_RETRY_DELAYS = (3, 9)",
+        "NSEC_RETRY_BACKOFF = (3, 9)",
+        "STEPS_RETRY_BACKOFF = (3, 9)",
+        "PRINT_DELAYS = (3, 9)",
+        "PRERETRY_DELAYS = (3, 9)",
+        "retry_delays = (3, 9)",
+        "RETRY_DELAYS = (3,",
+        "RETRY_DELAYS = ()",
+        "RETRY_DELAYS = (0, 0)",
+        "RETRY_DELAYS = (3, -1)",
+        "RETRY_DELAYS = (3, True)",
+        "RETRY_DELAYS = (3, '9s')",
+        "RETRY_DELAYS = (3, 0x9)",
+        "ÉTÉ_RETRY_BACKOFF = (3, 0x9)",
+        "RETRY_DELAYS = (3,\n    0X9)",
+        "RETRY_DELAYS = (3, 3 * 3)",
+        "RETRY_DELAYS = [3, 9]",
+        "RETRY_DELAYS = OTHER = (3, 9)",
+        "RETRY_DELAYS: tuple[int, Seconds] = (3, 9)",
+        "RETRY_DELAYS: tuple[Seconds] = (3,)",
+        "RETRY_DELAYS: tuple[Microseconds.int, ...] = (3, 9)",
+        "RETRY_DELAYS: Final[tuple[Seconds, ...]] = (3, 9)",
+        "RETRY_DELAYS = (3, 9)  # seconds",
+        "RETRY_DELAYS = (3, 9)  # type: tuple[PrinterSeconds, ...]",
+        "RETRY_DELAYS = (3, 9)  # ns",
+        "RETRY_DELAYS = (3, 9)  # usec",
+        "RETRY_DELAYS = (3, 9)  # nsec",
+        "RETRY_BACKOFF = (3, 9)  # Multipliers of the spooler's pause.",
+        "# In seconds.\nRETRY_DELAYS = (3, 9)",
+        "RETRY_DELAYS = (3, 9)\n'Pause in seconds.'",
+        "RETRY_DELAYS = (3, 9)  # sarj-noqa: SARJ573 -- the printer driver fixes the name",
+    ],
+)
+def test_other_tuples_and_documented_schedules_are_skipped(constant: str) -> None:
+    assert _constant_lines(f"{constant}\n") == []
 
 
 @pytest.mark.parametrize(
@@ -525,6 +584,9 @@ def test_limits_beside_a_span_are_not_codes(source: str, lines: list[int]) -> No
     ("source", "lines"),
     [
         ("class Store:\n    TTL = 3600\n", [2]),
+        ("class Printer:\n    RETRY_DELAYS: ClassVar[tuple[int, ...]] = (3, 9)\n", [2]),
+        ("class Printer:\n    RETRY_DELAYS: tuple[int, ...] = (3, 9)\n", []),
+        ("class PrinterConfig:\n    RETRY_DELAYS = (3, 9)\n", []),
         ("class Store(Remote):\n    TTL: ClassVar[int] = 3600\n", [2]),
         ("class Store:\n    class Cache:\n        TTL = 3600\n", [3]),
         ("class Store:\n    TTL: typing.ClassVar[Final[int]] = 3600\n", [2]),
