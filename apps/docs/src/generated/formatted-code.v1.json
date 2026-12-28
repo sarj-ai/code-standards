@@ -31482,7 +31482,7 @@
       "optionsSchemaSource": null
     },
     "python:no-provably-dead-mock-configuration": {
-      "sourceSha256": "af6bb8231a96e34d68e283148e0344eb5e4e637fc3f6212c6adce541bcd5e211",
+      "sourceSha256": "93cda825bdf71922a87a9bb09b000d61ceb4c2c5d1c4e5790561d9f15a229444",
       "examples": [
         {
           "expectedCount": 0,

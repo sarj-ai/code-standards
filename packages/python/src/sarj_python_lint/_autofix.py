@@ -50,6 +50,7 @@ from sarj_python_lint.rules._enum_declarations import closed_enum_class
 from sarj_python_lint.rules._finite_literal_dispatch import declared_literal_values, parameter_annotation
 from sarj_python_lint.rules._pytest_config import conftest_trees, is_fixture_name
 from sarj_python_lint.rules._resource_provenance import ResourceProvenance
+from sarj_python_lint.rules.unused_mock_setup import ReviewOnlyMockSetup
 
 
 if TYPE_CHECKING:
@@ -148,7 +149,9 @@ class _Source:
             (diagnostic.line, diagnostic.col) for diagnostic in diagnostics if diagnostic.code == "SARJ551"
         )
         self.mock_setup_locations = frozenset(
-            (diagnostic.line, diagnostic.col) for diagnostic in diagnostics if diagnostic.code == "SARJ067"
+            (diagnostic.line, diagnostic.col)
+            for diagnostic in diagnostics
+            if diagnostic.code == "SARJ067" and not isinstance(diagnostic, ReviewOnlyMockSetup)
         )
 
     @cached_property
@@ -843,6 +846,8 @@ def _export_append_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit
 
 
 def _mock_fix(source: _Source, diagnostic: Diagnostic) -> list[TextEdit]:
+    if isinstance(diagnostic, ReviewOnlyMockSetup):
+        return []
     for assignment in source.context.nodes(ast.Assign, ast.AnnAssign):
         if not _at(assignment, diagnostic):
             continue
