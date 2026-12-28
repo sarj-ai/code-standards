@@ -19418,13 +19418,6 @@
       "count": 1
     },
     {
-      "fingerprint": "0aa6198cea944cd1d02f9a6352e0ab3b1be6aceffc2cfafbf519934be05ddc36",
-      "source": "sarj-python-lint",
-      "ruleId": "require-entry-point-lifecycle",
-      "path": "packages/standards/src/sarj_standards/libs/repository/python_rule_descriptors.py",
-      "count": 1
-    },
-    {
       "fingerprint": "344df10f3a34426baae5db16d82a722e7b53cc3400295da447f10a339bca9b6c",
       "source": "sarj-python-lint",
       "ruleId": "require-explicit-pydantic-model-config",
