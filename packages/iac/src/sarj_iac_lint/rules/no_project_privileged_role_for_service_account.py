@@ -69,8 +69,9 @@ class NoProjectPrivilegedRoleForServiceAccount(Rule):
                         'locals { runtime_roles = ["roles/cloudsql.client", "roles/iam.serviceAccountTokenCreator"] }\n'
                         'resource "google_project_iam_member" "runtime" {\n'
                         "  for_each = toset(local.runtime_roles)\n"
+                        "  project  = google_service_account.runtime.project\n"
                         "  role     = each.value\n"
-                        '  member   = "serviceAccount:${google_service_account.runtime.email}"\n'
+                        "  member   = google_service_account.runtime.member\n"
                         "}\n"
                     ),
                     1,
@@ -83,7 +84,7 @@ class NoProjectPrivilegedRoleForServiceAccount(Rule):
                         'resource "google_service_account_iam_member" "runtime_self" {\n'
                         "  service_account_id = google_service_account.runtime.name\n"
                         '  role               = "roles/iam.serviceAccountTokenCreator"\n'
-                        '  member             = "serviceAccount:${google_service_account.runtime.email}"\n'
+                        "  member             = google_service_account.runtime.member\n"
                         "}\n"
                     ),
                     0,

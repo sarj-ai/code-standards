@@ -2087,14 +2087,14 @@
       "optionsSchemaSource": null
     },
     "iac:no-project-privileged-role-for-service-account": {
-      "sourceSha256": "686b827dcb5e8aae4eb19129561aab26e62eaf2d2a0ec302c7be529b79259988",
+      "sourceSha256": "e9e1d5c7011b9ba5474f1590062c76498891b51dd8e77dd89777c89a3a4d3c2d",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "main.tf",
-              "source": "locals { runtime_roles = [\"roles/cloudsql.client\", \"roles/iam.serviceAccountTokenCreator\"] }\nresource \"google_project_iam_member\" \"runtime\" {\n  for_each = toset(local.runtime_roles)\n  role     = each.value\n  member   = \"serviceAccount:${google_service_account.runtime.email}\"\n}\n"
+              "source": "locals { runtime_roles = [\"roles/cloudsql.client\", \"roles/iam.serviceAccountTokenCreator\"] }\nresource \"google_project_iam_member\" \"runtime\" {\n  for_each = toset(local.runtime_roles)\n  project  = google_service_account.runtime.project\n  role     = each.value\n  member   = google_service_account.runtime.member\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2109,7 +2109,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_service_account_iam_member\" \"runtime_self\" {\n  service_account_id = google_service_account.runtime.name\n  role               = \"roles/iam.serviceAccountTokenCreator\"\n  member             = \"serviceAccount:${google_service_account.runtime.email}\"\n}\n"
+              "source": "resource \"google_service_account_iam_member\" \"runtime_self\" {\n  service_account_id = google_service_account.runtime.name\n  role               = \"roles/iam.serviceAccountTokenCreator\"\n  member             = google_service_account.runtime.member\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2123,14 +2123,14 @@
       "optionsSchemaSource": null
     },
     "iac:no-project-secret-access-for-service-account": {
-      "sourceSha256": "d63f012b11ec8db8fb39b95c3811edde5adef2f55ccde4a6627e3f05808573f3",
+      "sourceSha256": "62da026f4165cb27de65b6dec92686cda3fe88dbaad3c9027bae626cdb2e207f",
       "examples": [
         {
           "expectedCount": 1,
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_project_iam_member\" \"api\" {\n  role   = join(\"\", [\"roles/secret\", \"manager.secretAccessor\"])\n  member = \"serviceAccount:worker@example.com\"\n}\n"
+              "source": "resource \"google_project_iam_member\" \"api\" {\n  project = var.project\n  role    = join(\"\", [\"roles/secret\", \"manager.secretAccessor\"])\n  member  = \"serviceAccount:worker@example.com\"\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2145,7 +2145,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_secret_manager_secret_iam_member\" \"api\" {\n  secret_id = google_secret_manager_secret.api_key.id\n  role      = \"roles/secretmanager.secretAccessor\"\n  member    = \"serviceAccount:${google_service_account.api.email}\"\n}\n"
+              "source": "resource \"google_secret_manager_secret_iam_member\" \"api\" {\n  secret_id = google_secret_manager_secret.api_key.id\n  role      = \"roles/secretmanager.secretAccessor\"\n  member    = google_service_account.api.member\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2160,7 +2160,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_project_iam_member\" \"api\" {\n  role   = \"roles/secretmanager.secretAccessor\"\n  member = \"serviceAccount:${google_service_account.api.email}\"\n}\n"
+              "source": "resource \"google_project_iam_member\" \"api\" {\n  project = google_secret_manager_secret.api_key.project\n  role    = \"roles/secretmanager.secretAccessor\"\n  member  = google_service_account.api.member\n}\n"
             }
           ],
           "fixedFiles": [],
@@ -2175,7 +2175,7 @@
           "files": [
             {
               "path": "main.tf",
-              "source": "resource \"google_project_iam_member\" \"api\" {\n  role   = join(\"\", [\"roles/secret\", \"manager.secretAccessor\"])\n  member = replace(\"serviceAccount:eng@example.com\", \"serviceAccount:\", \"group:\")\n}\n"
+              "source": "resource \"google_project_iam_member\" \"api\" {\n  project = var.project\n  role    = join(\"\", [\"roles/secret\", \"manager.secretAccessor\"])\n  member  = replace(\"serviceAccount:eng@example.com\", \"serviceAccount:\", \"group:\")\n}\n"
             }
           ],
           "fixedFiles": [],
