@@ -281,12 +281,12 @@ def _defines_or_uses(tree: ast.Module, double: ast.ClassDef, owner: Path) -> boo
         match node:
             case ast.ClassDef(name=defined) if defined == name and _matching_class(double, node):
                 return True
-            case ast.Attribute(attr=attribute, ctx=ast.Load()) if (
-                attribute == name and _matches_owner(owner, _module_name(tree, node.value))
+            case ast.Attribute(attr=attribute, ctx=ast.Load()) if attribute == name and _matches_owner(
+                owner, _module_name(tree, node.value)
             ):
                 return True
-            case ast.ImportFrom(module=module, names=names) if (
-                _matches_owner(owner, module) and any(alias.name in imported_names for alias in names)
+            case ast.ImportFrom(module=module, names=names) if _matches_owner(owner, module) and any(
+                alias.name in imported_names for alias in names
             ):
                 return True
             case _:
