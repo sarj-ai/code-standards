@@ -8,6 +8,115 @@ const SERVER = "/repo/src/lib/queue.ts";
 
 RULE_TESTER.run("no-hand-rolled-sleep", rule, withDefaults({ filename: SERVER }, {
   valid: [
+    {
+      name: "retains the fallback and clears the timer on both outcomes",
+      code: `let timer: ReturnType<typeof setTimeout> | undefined;
+             try {
+               await Promise.race([work, new Promise(r => { timer = setTimeout(r, ms, false); })]);
+             } finally {
+               clearTimeout(timer);
+             }`,
+    },
+    { name: "allows a zero-delay fallback", code: "Promise.race([work, new Promise(r => setTimeout(r, 0, []))]);" },
+    { name: "allows a lone delay", code: "Promise.race([new Promise(r => setTimeout(r, ms, false))]);" },
+    { name: "ignores other combinators", code: "Promise.all([work, new Promise(r => setTimeout(r, ms, false))]);" },
+    { name: "ignores custom races", code: "scheduler.race([work, new Promise(r => setTimeout(r, ms, false))]);" },
+    { name: "ignores a secondary argument", code: "Promise.race([work], [other, new Promise(r => setTimeout(r, ms, false))]);" },
+    { name: "ignores nested values", code: "Promise.race([work, wrap(new Promise(r => setTimeout(r, ms, false)))]);" },
+    { name: "preserves injected timers in races", code: "function wait(setTimeout) { return Promise.race([work, new Promise(r => setTimeout(r, ms, false))]); }" },
+    { name: "resolves the actual executor parameter", code: "Promise.race([work, new Promise(r => setTimeout(() => other(false), ms))]);" },
+    { name: "preserves callback side effects", code: "Promise.race([work, new Promise(r => setTimeout(() => { log(); r(false); }, ms))]);" },
+    { name: "preserves a lazy fallback call", code: "Promise.race([work, new Promise(r => setTimeout(() => r(load()), ms))]);" },
+    { name: "preserves a possible lazy getter", code: "Promise.race([work, new Promise(r => setTimeout(() => r(state.value), ms))]);" },
+    { name: "excludes nonprimitive regex literals", code: "Promise.race([work, new Promise(r => setTimeout(r, ms, /fallback/))]);" },
+    {
+      name: "preserves a lazy thenable spread with the delay in a client timer",
+      code: `"use client";
+             function load(cache: Promise<boolean>, refresh: PromiseLike<boolean>, ms: number) {
+               const args = [ms, refresh] as const;
+               return Promise.race([cache, new Promise<boolean>(r => window.setTimeout(r, ...args))]);
+             }`,
+    },
+    {
+      name: "preserves a lazy thenable passed through the timer",
+      code: `function load(refresh: PromiseLike<string>) {
+               return Promise.race([cache, new Promise(r => setTimeout(r, ms, refresh))]);
+             }`,
+    },
+    {
+      name: "preserves a lazy thenable adopted by the callback",
+      code: `function load(refresh: PromiseLike<string>) {
+               return Promise.race([cache, new Promise(r => setTimeout(() => r(refresh), ms))]);
+             }`,
+    },
+    {
+      name: "preserves a shadowed undefined that can be a thenable",
+      code: "function load(undefined) { return Promise.race([cache, new Promise(r => setTimeout(r, ms, undefined))]); }",
+    },
+    {
+      name: "checks Promise binding at the race as well as at construction",
+      code: `const timeout = new Promise(r => setTimeout(r, ms, false));
+             function run(Promise) { return Promise.race([work, timeout]); }
+             run(other);`,
+    },
+    {
+      name: "ignores a different binding named timeout",
+      code: `const timeout = new Promise(r => setTimeout(r, ms, false));
+             function run(timeout) { return Promise.race([work, timeout]); }
+             run(other);`,
+    },
+    {
+      name: "preserves shared deadlines",
+      code: `const timeout = new Promise(r => setTimeout(r, ms, false));
+             await Promise.race([work, timeout]);
+             await timeout;`,
+    },
+    {
+      name: "preserves exported deadlines",
+      code: `export const timeout = new Promise(r => setTimeout(r, ms, false));
+             await Promise.race([work, timeout]);`,
+    },
+    {
+      name: "preserves deadlines exported separately",
+      code: `const timeout = new Promise(r => setTimeout(r, ms, false));
+             export { timeout as deadline };
+             await Promise.race([work, timeout]);`,
+    },
+    {
+      name: "preserves deadlines captured by a separately exported function",
+      code: `const timeout = new Promise(r => setTimeout(r, ms, false));
+             function run(task) { return Promise.race([task, timeout]); }
+             export { run as beforeDeadline };
+             await run(work);`,
+    },
+    {
+      name: "skips mutable timers",
+      code: `let timeout = new Promise(r => setTimeout(r, ms, false));
+             await Promise.race([work, timeout]);`,
+    },
+    {
+      name: "preserves deadlines across turns",
+      code: `const timeout = new Promise(r => setTimeout(r, ms, false));
+             for (const task of tasks) await Promise.race([task, timeout]);`,
+    },
+    {
+      name: "preserves deadlines in a reused closure",
+      code: `const timeout = new Promise(r => setTimeout(r, ms, false));
+             function run(task) { return Promise.race([task, timeout]); }
+             run(first); run(second);`,
+    },
+    {
+      name: "preserves deadlines in an escaping closure",
+      code: `const timeout = new Promise(r => setTimeout(r, ms, false));
+             function run(task) { return Promise.race([task, timeout]); }
+             tasks.map(run);`,
+    },
+    {
+      name: "preserves deadlines when a single call site runs repeatedly",
+      code: `const timeout = new Promise(r => setTimeout(r, ms, false));
+             function run(task) { return Promise.race([task, timeout]); }
+             for (const task of tasks) await run(task);`,
+    },
     { name: "preserves injected timer semantics", code: "function wait(setTimeout) { return new Promise(resolve => setTimeout(resolve, 100)); }" },
     { name: "preserves injected Promise constructor", code: "function wait(Promise) { return new Promise(resolve => setTimeout(resolve, 100)); }" },
     { name: "preserves shadowed global receiver", code: "function wait(globalThis) { return new Promise(resolve => globalThis.setTimeout(resolve, 100)); }" },
@@ -177,6 +286,46 @@ RULE_TESTER.run("no-hand-rolled-sleep", rule, withDefaults({ filename: SERVER },
   ],
 
   invalid: [
+    {
+      name: "reports a timer passing a tuple fallback to the resolver",
+      code: `await Promise.race([
+               Promise.allSettled([work()]),
+               new Promise<[]>((resolve) => { setTimeout(resolve, ms, []); }),
+             ]);`,
+      errors: [{ messageId: "unclearedRaceTimer" }],
+    },
+    {
+      name: "reports a browser delay in a race even with ordinary sleeps disabled",
+      code: "await Promise.race([ready, new Promise<void>(resolve => setTimeout(resolve, ms))]);",
+      filename: "/repo/src/components/Boundary.tsx",
+      errors: [{ messageId: "unclearedRaceTimer" }],
+    },
+    {
+      name: "reports a deadline used by one local closure",
+      code: `"use client";
+             function wait(work) {
+               const timeout = new Promise<void>(r => { window.setTimeout(r, ms); });
+               async function finish() { await Promise.race([work, timeout]); }
+               finish().catch(recover);
+             }`,
+      errors: [{ messageId: "unclearedRaceTimer" }],
+    },
+    {
+      name: "reports a literal fallback in a callback",
+      code: "Promise.race([new Promise(resolve => setTimeout(() => resolve(false), ms)), work]);",
+      errors: [{ messageId: "unclearedRaceTimer" }],
+    },
+    {
+      name: "sees through erased wrappers around a single-use const and its race",
+      code: `const timeout = new Promise(r => setTimeout(() => { r(undefined); }, ms)) as Promise<void>;
+             await Promise["race"]([operation, timeout!] as const);`,
+      errors: [{ messageId: "unclearedRaceTimer" }],
+    },
+    {
+      name: "retains a single existing Node diagnostic for a no-value sleep in a race",
+      code: "await Promise.race([work, new Promise(r => setTimeout(r, ms))]);",
+      errors: [{ messageId: "handRolledSleep" }],
+    },
     {
       name: "reports a typed block-bodied sleep",
       code: `export const defaultSleep: Sleep = async (milliseconds) => {

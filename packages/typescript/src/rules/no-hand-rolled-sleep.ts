@@ -5,11 +5,12 @@
  * covers all of it.
  */
 
-import { defineRule, type ESTree, type Node } from "../types.js";
-import { parentOf, unwrapExpression } from "../utils/ast.js";
+import { defineRule, type ESTree, type Node, type SourceCode } from "../types.js";
+import { outerExpression, parentOf, unwrapExpression } from "../utils/ast.js";
 import { docsUrl } from "../utils/docs-url.js";
+import { isFunction, isLoop } from "../utils/loop-flow.js";
 import { hasNodeRuntimeProof, isGeneratedFile, isScriptFile, isTestFile, matchesAnyPattern } from "../utils/paths.js";
-import { findVariable } from "../utils/static-string.js";
+import { findVariable, getPropertyName } from "../utils/static-string.js";
 
 const NAME = "no-hand-rolled-sleep";
 
@@ -86,6 +87,39 @@ function passesNoValue(callback: Node): boolean {
   return (value.type === "ArrowFunctionExpression" || value.type === "FunctionExpression") && soleCall(value)?.arguments.length === 0;
 }
 
+function timerUse(source: SourceCode, node: ESTree.NewExpression): Node | null {
+  const arm = outerExpression(node);
+  const declaration = parentOf(arm);
+  if (declaration?.type !== "VariableDeclarator") return arm;
+  const statement = parentOf(declaration);
+  if (statement?.type !== "VariableDeclaration" || statement.kind !== "const" || declaration.id.type !== "Identifier") return null;
+  const owner = parentOf(statement);
+  if (owner?.type !== "BlockStatement" && owner?.type !== "Program") return null;
+  const read = onlyUse(source, declaration);
+  if (read === null) return null;
+  const boundary = useBoundary(read, owner);
+  if (boundary === owner) return read;
+  if (boundary?.type !== "FunctionDeclaration" || parentOf(boundary) !== owner) return null;
+  const use = onlyUse(source, boundary);
+  const call = use && parentOf(use);
+  return call?.type === "CallExpression" && call.callee === use && useBoundary(call, owner) === owner ? read : null;
+}
+
+function onlyUse(source: SourceCode, declaration: ESTree.VariableDeclarator | ESTree.Function): Node | null {
+  const binding = source.getDeclaredVariables(declaration).find(variable => variable.identifiers.some(id => id === declaration.id));
+  const uses = binding?.references.filter(reference => reference.init !== true);
+  return uses?.length === 1 && uses[0]?.isReadOnly() ? outerExpression(uses[0].identifier) : null;
+}
+
+/** One syntactic read can share a deadline across loop turns or repeated calls. */
+function useBoundary(read: Node, owner: Node): Node | null {
+  for (let parent = parentOf(read); parent !== null; parent = parentOf(parent)) {
+    if (parent === owner || isFunction(parent)) return parent;
+    if (isLoop(parent) || parent.type === "ClassBody") return null;
+  }
+  return null;
+}
+
 function isRaceArm(node: ESTree.NewExpression): boolean {
   const array = node.parent;
   if (array?.type !== "ArrayExpression") {
@@ -136,6 +170,8 @@ export default defineRule({
         "Hand-rolled sleep: `new Promise((resolve) => setTimeout(resolve, ms))` cannot be cancelled, so an aborted request or a lost race still waits out the full delay. Use `import { setTimeout as sleep } from \"node:timers/promises\"` and pass `{ signal }`.",
       handRolledTimeoutRace:
         "Hand-rolled timeout arm: when the other promise wins, this timer is never cleared and keeps the event loop alive until it fires. Use `AbortSignal.timeout(ms)` and pass the signal to the operation.",
+      unclearedRaceTimer:
+        "This timer keeps running if another promise settles first. Preserve the fallback, retain the timer handle and await the race in a try block. Clear the timer in finally on both success and failure.",
     },
   },
   createOnce(context) {
@@ -145,6 +181,34 @@ export default defineRule({
 
     const bindingOf = (identifier: Node & { name: string }) => findVariable(context.sourceCode.getScope(identifier), identifier.name);
     const isGlobal = (identifier: Node & { name: string }): boolean => (bindingOf(identifier)?.defs.length ?? 0) === 0;
+    /** Cancelling a late callback must not skip other work such as adopting a lazy thenable. */
+    function simpleResolution(callback: Node, timer: ESTree.CallExpression): boolean {
+      if (timer.arguments[1]?.type === "SpreadElement") return false;
+      const value = unwrapExpression(callback);
+      const direct = value.type === "Identifier";
+      if (!direct && !((value.type === "ArrowFunctionExpression" || value.type === "FunctionExpression") &&
+        value.params.length === 0 && !value.generator && timer.arguments.length === 2)) return false;
+      const args = direct ? timer.arguments.slice(2) : soleCall(value)?.arguments;
+      if (args === undefined || args.length > 1) return false;
+      if (args[0] === undefined) return true;
+      const fallback = unwrapExpression(args[0]);
+      return fallback.type === "Literal" && !("regex" in fallback) ||
+        fallback.type === "Identifier" && fallback.name === "undefined" && isGlobal(fallback) ||
+        fallback.type === "ArrayExpression" && fallback.elements.length === 0;
+    }
+
+    function resolvingRace(node: ESTree.NewExpression): boolean {
+      const arm = timerUse(context.sourceCode, node);
+      const array = arm && parentOf(arm);
+      if (array?.type !== "ArrayExpression" || !array.elements.some(item => item !== null && item !== arm && item.type !== "SpreadElement")) return false;
+      const input = outerExpression(array);
+      const call = parentOf(input);
+      if (call?.type !== "CallExpression" || call.arguments[0] !== input) return false;
+      const callee = unwrapExpression(call.callee);
+      if (callee.type !== "MemberExpression" || getPropertyName(callee) !== "race") return false;
+      const receiver = unwrapExpression(callee.object);
+      return receiver.type === "Identifier" && receiver.name === "Promise" && isGlobal(receiver);
+    }
     /** `new Promise((settle) => setTimeout(callback, delay))` with a builtin timer and a nonzero delay. */
     function promisifiedTimer(node: ESTree.NewExpression): { executor: Executor; call: ESTree.CallExpression; callback: Node } | null {
       const callee = unwrapExpression(node.callee);
@@ -222,8 +286,12 @@ export default defineRule({
         const timer = promisifiedTimer(node);
         if (timer === null) return;
         const { executor, call, callback } = timer;
-        if (call.arguments.length === 2 && settlesParameter(callback, executor, 0) && passesNoValue(callback)) {
-          if (reportsSleepHere()) context.report({ node, messageId: "handRolledSleep" });
+        if (settlesParameter(callback, executor, 0)) {
+          if (call.arguments.length === 2 && passesNoValue(callback) && reportsSleepHere()) {
+            context.report({ node, messageId: "handRolledSleep" });
+          } else if (simpleResolution(callback, call) && resolvingRace(node)) {
+            context.report({ node, messageId: "unclearedRaceTimer" });
+          }
           return;
         }
         if (isRaceArm(node) && settlesParameter(callback, executor, 1)) {
