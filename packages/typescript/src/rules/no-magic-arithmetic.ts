@@ -13,8 +13,9 @@ const SUMMARY = "Name nontrivial numeric factors and timing limits.";
 const TRIVIAL: ReadonlySet<number> = new Set([-2, -1, 0, 1, 2]);
 const NAMED_CONSTANT = /^_?[A-Z][A-Z0-9_]*$/u;
 const TIMER_NAMES: ReadonlySet<string> = new Set(["setTimeout", "setInterval"]);
+const MILLISECONDS_PER_DAY = 86_400_000;
 
-function timingExpression(expression: Node, source: Readonly<SourceCode>): boolean {
+function timingExpression(expression: Node, factor: number, source: Readonly<SourceCode>): boolean {
   let value = expression;
   let parent = parentOf(value);
   let conditional = false;
@@ -30,13 +31,38 @@ function timingExpression(expression: Node, source: Readonly<SourceCode>): boole
     if (conditional && parent.arguments[0]?.type === "SpreadElement") return false;
     return timerDelay(parent, source) === value;
   }
-  if (conditional || value.type !== "BinaryExpression" ||
+  if (conditional || parent?.type !== "BinaryExpression") return false;
+  if (factor === MILLISECONDS_PER_DAY && dayConversion(expression, value, parent, source)) return true;
+  if (value.type !== "BinaryExpression" ||
     !(multiplication(unwrapExpression(value.left)) || multiplication(unwrapExpression(value.right))) ||
-    parent?.type !== "BinaryExpression" || (parent.operator !== "+" && parent.operator !== "-")) return false;
+    (parent.operator !== "+" && parent.operator !== "-")) return false;
   const timestamp = outerExpression(parent);
   const date = parentOf(timestamp);
   return date?.type === "NewExpression" && date.arguments[0] === timestamp &&
     date.callee.type === "Identifier" && date.callee.name === "Date" && !hasLocalValueBinding(source, date.callee);
+}
+
+function dayConversion(expression: Node, value: Node, parent: Extract<Node, { type: "BinaryExpression" }>, source: Readonly<SourceCode>): boolean {
+  if (parent.operator === "/" && parent.right === expression) {
+    const elapsed = unwrapExpression(parent.left);
+    return elapsed.type === "BinaryExpression" && elapsed.operator === "-" &&
+      timestampCall(elapsed.left, source) && timestampCall(elapsed.right, source);
+  }
+  if (parent.operator !== "+" && parent.operator !== "-") return false;
+  if (parent.right === value) return timestampCall(parent.left, source);
+  return parent.operator === "+" && timestampCall(parent.right, source);
+}
+
+function timestampCall(input: Node, source: Readonly<SourceCode>): boolean {
+  const call = unwrapExpression(input);
+  if (call.type !== "CallExpression" || call.optional) return false;
+  const callee = unwrapExpression(call.callee);
+  if (callee.type !== "MemberExpression" || callee.optional) return false;
+  const owner = unwrapExpression(callee.object);
+  if (owner.type !== "Identifier" || owner.name !== "Date" || hasLocalValueBinding(source, owner)) return false;
+  const method = getPropertyName(callee);
+  return method === "now" && call.arguments.length === 0 ||
+    method === "parse" && call.arguments.length === 1 && call.arguments[0]?.type !== "SpreadElement";
 }
 
 function multiplication(node: Node | null) {
@@ -118,7 +144,7 @@ export default defineRule({
         let expression = outerExpression(node);
         const unary = parentOf(expression);
         if (unary?.type === "UnaryExpression" && (unary.operator === "+" || unary.operator === "-")) expression = outerExpression(unary);
-        if (timingExpression(expression, context.sourceCode) && runtimeUse(expression)) {
+        if (timingExpression(expression, node.value, context.sourceCode) && runtimeUse(expression)) {
           context.report({ node: expression, messageId: "nameNumericFactor" });
         }
       },

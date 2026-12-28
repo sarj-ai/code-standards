@@ -10266,7 +10266,7 @@
       "optionsSchemaSource": null
     },
     "oxlint:no-magic-arithmetic": {
-      "sourceSha256": "23a948cb4259120fb6ea202f19e6cf7e2698c74fd9c8f84a5a6f4e774e36d840",
+      "sourceSha256": "8eccafa185467285b0392e93e7c8af6ab12ba50422581897d4115c057661d2ea",
       "examples": [
         {
           "expectedCount": 0,

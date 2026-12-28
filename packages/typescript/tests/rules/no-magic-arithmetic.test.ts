@@ -3,6 +3,16 @@ import { ruleTester } from "./_tester.js";
 
 ruleTester().run("no-magic-arithmetic", rule, {
   valid: [
+    "function shift(s) { const DAY_MS = 86_400_000; return Date.parse(s) + 14 * DAY_MS; }",
+    "function span(a, b) { return (Date.parse(b) - Date.parse(a)) / DAY_MS; }",
+    "function span(a, b) { return (b - a) / 86_400_000; }",
+    "function span(a) { return (Date.now() - clock.parse(a)) / 86_400_000; }",
+    "function span(a) { return (Date.parse(a) + Date.now()) / 86_400_000; }",
+    "function span(a) { return (Date.now() - Date.parse(a)) / (86_400_000 * count); }",
+    "function shift(Date, s) { return Date.parse(s) + 14 * 86_400_000; }",
+    "function shift(s) { return Date.parse(s) + 14 * 1000; }",
+    "function shift(s) { return 86_400_000 - Date.parse(s); }",
+    "function scale(s) { return 86_400_000 / (Date.now() - Date.parse(s)); }",
     "function earlier(now: Date, hours: number) { const MS_PER_HOUR = 60 * 60 * 1000; return new Date(now.getTime() - hours * MS_PER_HOUR); }",
     "function start() { return AbortSignal.timeout(TIMEOUT_MS); }",
     "function start(AbortSignal, fast) { return AbortSignal.timeout(fast ? 420 : 820); }",
@@ -18,6 +28,20 @@ ruleTester().run("no-magic-arithmetic", rule, {
     { filename: "src/clock.test.ts", code: "function run() { return AbortSignal.timeout(3000); }" },
   ],
   invalid: [
+    {
+      code: "function shift(s) { return Date.parse(s) + 14 * 86_400_000; }",
+      errors: [{ messageId: "nameNumericFactor", line: 1, column: 49 }],
+    },
+    { code: "function shift(n) { return n * 86400000 + Date.now(); }", errors: [{ messageId: "nameNumericFactor" }] },
+    { code: "function previous() { return Date.now() - 86_400_000; }", errors: [{ messageId: "nameNumericFactor" }] },
+    {
+      code: "function span(a, b) { return (Date.parse(b) - Date.parse(a)) / 86_400_000; }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
+    {
+      code: "function age(s) { return ((Date.now() - Date['parse'](s)) as number) / (86_400_000 as number); }",
+      errors: [{ messageId: "nameNumericFactor" }],
+    },
     { code: "function start() { return AbortSignal.timeout(5_000); }", errors: [{ messageId: "nameNumericFactor" }] },
     {
       code: "function start(fast) { return AbortSignal.timeout(fast ? 420 : 820); }",
