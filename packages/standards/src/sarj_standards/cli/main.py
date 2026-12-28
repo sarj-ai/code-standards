@@ -2998,7 +2998,7 @@ def _report_refused_modules(root: Path, modules: Sequence[Path]) -> None:
 
 def _report_refused_files(root: Path, files: Sequence[RefusedFile]) -> None:
     for refused in files:
-        print(f"not fixed: {refused.path.relative_to(root.resolve())}: {refused.reason}", file=sys.stderr)
+        print(f"skipped fix: {refused.path.relative_to(root.resolve())}: {refused.reason}", file=sys.stderr)
 
 
 def _report_kept_declarations(root: Path, declarations: Sequence[KeptDeclaration]) -> None:
