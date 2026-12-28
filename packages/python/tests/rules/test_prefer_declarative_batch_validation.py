@@ -734,3 +734,194 @@ def test_drop_loop_supports_list_call_annotated_local_and_single_tuple_handler()
             return result
     """
     assert len(_check(source)) == 1
+
+
+def test_annotated_local_sequence_assigned_from_call_is_reported() -> None:
+    header = "from collections.abc import Sequence\n" + _MODEL
+    source = """
+        def load(exc):
+            raw_errors: Sequence[object] = exc.errors()
+            return [Item.model_validate(error) for error in raw_errors]
+    """
+    [finding] = _check(source, header=header)
+    assert finding.severity is Severity.ERROR
+
+
+def test_annotated_local_cursor_fetch_still_defers_to_class_row() -> None:
+    source = _MODEL + textwrap.dedent("""
+        from psycopg.rows import dict_row
+        async def load(conn):
+            async with conn.cursor(row_factory=dict_row) as cur:
+                rows: list[dict[str, object]] = await cur.fetchall()
+                return [Item.model_validate(row) for row in rows]
+    """)
+    assert len(PreferClassRow().check(_PATH, source)) == 1
+    assert PreferDeclarativeBatchValidation().check(_PATH, source) == []
+
+
+def test_local_parameterized_generic_model_batch_is_reported() -> None:
+    local_header = "from pydantic import BaseModel\n\nclass Box[T](BaseModel):\n    value: T\n\n"
+    [local_finding] = _check(
+        "def load(rows: list[object]):\n    return [Box[int].model_validate(row) for row in rows]\n",
+        header=local_header,
+    )
+    assert local_finding.severity is Severity.ERROR
+
+
+def test_imported_parameterized_generic_model_batch_is_reported(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="sample"\nversion="0.1.0"\n')
+    package = tmp_path / "app"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    models = package / "models.py"
+    models.write_text("from pydantic import BaseModel\n\nclass Record[T](BaseModel):\n    values: T\n")
+    target = package / "handler.py"
+    source = (
+        "from collections.abc import Sequence\n"
+        "from app.models import Record\n\n"
+        "def load(records: Sequence[object]):\n"
+        "    return [Record[dict[str, str]].model_validate(r) for r in records]\n"
+    )
+    target.write_text(source)
+    files = {path: path.read_text() for path in (target, models)}
+    rule = PreferDeclarativeBatchValidation()
+    rule.prepare(ProjectIndexSet.build(list(files), files))
+    assert [finding.line for finding in rule.check(target, source)] == [5]
+
+
+def test_dynamic_or_custom_subscript_models_are_clean(subtests: pytest.Subtests) -> None:
+    box_header = "from pydantic import BaseModel\n\nclass Box[T](BaseModel):\n    value: T\n\n"
+    for case, header, source in [
+        (
+            "loop-target-type-argument",
+            box_header,
+            "def load(rows: list[object]):\n    return [Box[row].model_validate(row) for row in rows]\n",
+        ),
+        (
+            "call-in-type-argument",
+            box_header,
+            "def load(rows: list[object]):\n    return [Box[pick(row)].model_validate(row) for row in rows]\n",
+        ),
+        (
+            "parameter-type-argument",
+            box_header,
+            "def load(rows: list[object], item_type):\n    return [Box[item_type].model_validate(row) for row in rows]\n",
+        ),
+        (
+            "outer-loop-type-argument",
+            box_header,
+            "def load(rows: list[object], schemas):\n    return [[Box[schema].model_validate(row) for row in rows] for schema in schemas]\n",
+        ),
+        (
+            "function-type-param-argument",
+            box_header,
+            "def load[T](rows: list[object]):\n    return [Box[T].model_validate(row) for row in rows]\n",
+        ),
+        (
+            "runtime-mapping-lookup-argument",
+            f"{box_header}SCHEMAS = {{'a': int}}\n",
+            "def load(rows: list[object], kind):\n    return [Box[SCHEMAS[kind]].model_validate(row) for row in rows]\n",
+        ),
+        (
+            "runtime-attribute-argument",
+            box_header,
+            "def load(rows: list[object], cfg):\n    return [Box[cfg.item_type].model_validate(row) for row in rows]\n",
+        ),
+        (
+            "subscript-method-mutation",
+            f"{box_header}Box[int].model_validate = custom\n",
+            "def load(rows: list[object]):\n    return [Box[int].model_validate(row) for row in rows]\n",
+        ),
+        (
+            "nested-subscript",
+            box_header,
+            "def load(rows: list[object]):\n    return [Box[int][str].model_validate(row) for row in rows]\n",
+        ),
+        (
+            "custom-class-getitem",
+            (
+                "from pydantic import BaseModel\n\nclass Box(BaseModel):\n    value: int\n"
+                "    def __class_getitem__(cls, item):\n        return cls\n\n"
+            ),
+            "def load(rows: list[object]):\n    return [Box[int].model_validate(row) for row in rows]\n",
+        ),
+        (
+            "mapping-lookup",
+            _MODEL + "MODELS = {'a': Item}\n",
+            "def load(rows: list[object]):\n    return [MODELS['a'].model_validate(row) for row in rows]\n",
+        ),
+    ]:
+        with subtests.test(case):
+            assert _check(source, header=header) == []
+
+
+def test_imported_model_with_custom_class_getitem_is_clean(tmp_path: Path) -> None:
+    (tmp_path / "pyproject.toml").write_text('[project]\nname="sample"\nversion="0.1.0"\n')
+    package = tmp_path / "app"
+    package.mkdir()
+    (package / "__init__.py").write_text("")
+    models = package / "models.py"
+    models.write_text(
+        "from pydantic import BaseModel\n\n"
+        "class Registry(BaseModel):\n"
+        "    value: int\n"
+        "    def __class_getitem__(cls, key):\n"
+        "        return cls\n"
+    )
+    target = package / "handler.py"
+    source = (
+        "from app.models import Registry\n\n"
+        "def load(rows: list[object]):\n"
+        "    return [Registry[int].model_validate(row) for row in rows]\n"
+    )
+    target.write_text(source)
+    files = {path: path.read_text() for path in (target, models)}
+    rule = PreferDeclarativeBatchValidation()
+    rule.prepare(ProjectIndexSet.build(list(files), files))
+    assert rule.check(target, source) == []
+
+
+def test_typing_generic_and_same_file_model_argument_are_reported() -> None:
+    header = (
+        "from typing import Generic, TypeVar\n"
+        "from pydantic import BaseModel\n\n"
+        "T = TypeVar('T')\n"
+        "class Item(BaseModel):\n    value: int\n"
+        "class Box(BaseModel, Generic[T]):\n    item: T\n\n"
+    )
+    source = """
+        def load(rows: list[object]):
+            sample = Box[Item](item=Item(value=1))
+            return sample, [Box[Item].model_validate(row) for row in rows], [Item.model_validate(row) for row in rows]
+    """
+    assert len(_check(source, header=header)) == 2
+
+
+def test_annotated_local_in_if_under_dict_row_cursor_defers_to_class_row() -> None:
+    source = _MODEL + textwrap.dedent("""
+        from psycopg.rows import dict_row
+        async def load(conn, flag: bool):
+            async with conn.cursor(row_factory=dict_row) as cur:
+                if flag:
+                    rows: list[dict[str, object]] = await cur.fetchall()
+                    return [Item.model_validate(row) for row in rows]
+            return []
+    """)
+    assert len(PreferClassRow().check(_PATH, source)) == 1
+    assert PreferDeclarativeBatchValidation().check(_PATH, source) == []
+
+
+def test_annotated_local_and_generic_model_work_in_drop_loops() -> None:
+    header = "from collections.abc import Sequence\nfrom pydantic import BaseModel, ValidationError\nfrom loguru import logger\n\nclass Box[T](BaseModel):\n    value: T\n\n"
+    source = """
+        def load(exc):
+            raw: Sequence[object] = exc.errors()
+            result: list[Box[int]] = []
+            for row in raw:
+                try:
+                    result.append(Box[int].model_validate(row))
+                except ValidationError:
+                    logger.warning('invalid')
+            return result
+    """
+    assert len(_check(source, header=header)) == 1
