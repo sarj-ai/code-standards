@@ -332,6 +332,7 @@ from sarj_python_lint.rules.no_empty_before_validator_return import NoEmptyBefor
 from sarj_python_lint.rules.no_empty_nominal_id import NoEmptyNominalId
 from sarj_python_lint.rules.no_empty_string_absence_default import NoEmptyStringAbsenceDefault
 from sarj_python_lint.rules.no_empty_string_default import NoEmptyStringDefault
+from sarj_python_lint.rules.no_empty_update_model import NoEmptyUpdateModel
 from sarj_python_lint.rules.no_enum_literal_comparison import NoEnumLiteralComparison
 from sarj_python_lint.rules.no_enum_value_bridge import NoEnumValueBridge
 from sarj_python_lint.rules.no_exception_text_in_500_detail import NoExceptionTextIn500Detail
@@ -500,6 +501,7 @@ from sarj_python_lint.rules.validator_returns_witness import ValidatorReturnsWit
 
 _AUTHORING_REGISTRY: Mapping[str, type[Rule]] = MappingProxyType(
     {
+        NoEmptyUpdateModel.id: NoEmptyUpdateModel,
         PreferCallbackProtocol.id: PreferCallbackProtocol,
         StaleDocstringParameter.id: StaleDocstringParameter,
         DuplicateBranchPrefix.id: DuplicateBranchPrefix,

@@ -180,6 +180,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-empty-before-validator-return": RulePrefilter("prod", ((False, ("model_validator",)),)),
         "no-empty-nominal-id": RulePrefilter("prod"),
         "no-empty-string-default": RulePrefilter("prod"),
+        "no-empty-update-model": RulePrefilter("prod", ((False, ("MISSING", "model_fields_set", "exclude_unset")),)),
         "no-erased-enum-argument": RulePrefilter("prod"),
         "no-erased-literal-argument": RulePrefilter("prod"),
         "no-erased-nominal-argument": RulePrefilter("prod"),

@@ -1451,6 +1451,14 @@
       "outcome": "Promoted to ERROR after calibrated corpus audit (12/12 sampled TP across 58 hits, 0 FP)."
     },
     {
+      "task": "rule-audit/python/no-empty-update-model",
+      "family": "python",
+      "ruleId": "no-empty-update-model",
+      "state": "pending",
+      "evidence": "On 4,280 Python files of one consumer the rule reports 3 findings, all true: two update models whose fields all default to MISSING, and one handler that refuses the empty value by hand. Twelve public repositories yield 21 findings, all true: 13 update models in one application and 8 handler checks. Five event-payload models in another application also default every field to MISSING; none is reported, because no update function receives them.",
+      "outcome": "Ship SARJ828 at WARNING without autofix. Report a model only when an update function or PATCH handler receives it, and accept in SARJ618 the after validator that the remedy asks for."
+    },
+    {
       "task": "rule-audit/python/no-enum-literal-comparison",
       "family": "python",
       "ruleId": "no-enum-literal-comparison",
