@@ -45350,6 +45350,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "python:stale-docstring-parameter": {
+      "sourceSha256": "2d79000586bc731fb4b2058d2de98b113ae76e3b9b81801803987986fcdeaf3f",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "app/routes.py",
+              "source": "def render_routes(routes, *, queue_slug):\n    \"\"\"Build the routing report.\n\n    :param routes: Destinations in failover order.\n    :param str queue_slug: Queue identifier for the heading.\n    \"\"\"\n    return f\"{queue_slug} -> {' / '.join(routes)}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "current-keyword",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The documented keyword matches the signature"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "app/routes.py",
+              "source": "def render_routes(routes, *, queue_slug):\n    \"\"\"Build the routing report.\n\n    :param routes: Destinations in failover order.\n    :param str queue_name: Queue identifier for the heading.\n    \"\"\"\n    return f\"{queue_slug} -> {' / '.join(routes)}\"\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "app/routes.py",
+          "id": "obsolete-keyword",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "The routing report still advertises the old keyword"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "python:stepdown": {
       "sourceSha256": "4687a6fabc50e4003f0bd478a09216c2ff3078d6bc6f5462524c425441c056e0",
       "examples": [

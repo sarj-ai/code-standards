@@ -436,6 +436,7 @@
       "service-singleton-delegates-to-bulk",
       "shared-mutable-pydantic-factory",
       "stable-retry-idempotency-key",
+      "stale-docstring-parameter",
       "stepdown",
       "store-field-update-reuses-upsert",
       "store-get-delegates-to-bulk-read",
@@ -1368,7 +1369,8 @@
       "SARJ822",
       "SARJ823",
       "SARJ824",
-      "SARJ825"
+      "SARJ825",
+      "SARJ826"
     ],
     "sql": [
       "SARJ101",

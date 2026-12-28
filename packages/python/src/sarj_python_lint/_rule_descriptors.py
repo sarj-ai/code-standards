@@ -6,6 +6,15 @@ from sarj_python_lint.rule_metadata import RuleDescriptor
 SCHEMA_VERSION = 1
 DESCRIPTORS: tuple[RuleDescriptor, ...] = (
     RuleDescriptor(
+        rule_id=RuleId("stale-docstring-parameter"),
+        module="sarj_python_lint.rules.stale_docstring_parameter",
+        class_name="StaleDocstringParameter",
+        code="SARJ826",
+        description="A Sphinx parameter field names an argument absent from the function signature.",
+        aliases=(),
+        enabled_by_default=True,
+    ),
+    RuleDescriptor(
         rule_id=RuleId("duplicate-branch-prefix"),
         module="sarj_python_lint.rules.duplicate_branch_prefix",
         class_name="DuplicateBranchPrefix",
