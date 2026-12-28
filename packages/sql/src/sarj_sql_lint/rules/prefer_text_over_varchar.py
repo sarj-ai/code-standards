@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left, bisect_right
+from collections.abc import Sequence
 from functools import lru_cache
 from itertools import chain
 import re
@@ -69,7 +70,7 @@ def _non_type_name_spans(source: str) -> tuple[tuple[int, int], ...] | None:
     return tuple(sorted(spans))
 
 
-def _retired_types(path: Path, source: str, types: list[int]) -> set[int]:
+def _retired_types(path: Path, source: str, types: Sequence[int]) -> set[int]:
     if not types or not is_authored_postgres_migration(path, source):
         return set()
     retired: set[int] = set()

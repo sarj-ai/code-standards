@@ -97,26 +97,21 @@ _READ_METHODS: Final[Mapping[_ReadOnlyType, frozenset[str]]] = {
     _ReadOnlyType.MAPPING: frozenset({"get", "items", "keys", "values"}),
     _ReadOnlyType.COLLECTION: frozenset(),
 }
-_READING_CALLS: Final = frozenset(
+_MAPPING_VIEWS: Final = frozenset({"items", "keys", "values"})
+_FIRST_ARG_READING_CALLS: Final = frozenset(
     {
         "builtins.all",
         "builtins.any",
         "builtins.bool",
         "builtins.dict",
         "builtins.enumerate",
-        "builtins.filter",
         "builtins.frozenset",
-        "builtins.iter",
         "builtins.len",
         "builtins.list",
-        "builtins.map",
-        "builtins.max",
-        "builtins.min",
         "builtins.set",
         "builtins.sorted",
         "builtins.sum",
         "builtins.tuple",
-        "builtins.zip",
         "collections.Counter",
         "itertools.chain.from_iterable",
         "math.fsum",
@@ -126,26 +121,62 @@ _READING_CALLS: Final = frozenset(
             for name in (
                 "accumulate",
                 "batched",
-                "chain",
                 "combinations",
                 "combinations_with_replacement",
                 "cycle",
-                "dropwhile",
-                "filterfalse",
                 "groupby",
                 "islice",
                 "pairwise",
                 "permutations",
-                "product",
-                "starmap",
-                "takewhile",
-                "zip_longest",
+            )
+        ),
+        *(
+            f"statistics.{name}"
+            for name in (
+                "fmean",
+                "geometric_mean",
+                "harmonic_mean",
+                "mean",
+                "median",
+                "median_grouped",
+                "median_high",
+                "median_low",
+                "mode",
+                "multimode",
+                "pstdev",
+                "pvariance",
+                "quantiles",
+                "stdev",
+                "variance",
             )
         ),
     }
 )
-_SEQUENCE_READING_CALLS: Final = frozenset({"builtins.reversed", "random.choice", "random.choices", "random.sample"})
-_COMPARING_CALLS: Final = frozenset({"builtins.max", "builtins.min"})
+_SECOND_ARG_READING_CALLS: Final = frozenset(
+    {
+        "builtins.filter",
+        "heapq.nlargest",
+        "heapq.nsmallest",
+        "itertools.dropwhile",
+        "itertools.filterfalse",
+        "itertools.starmap",
+        "itertools.takewhile",
+    }
+)
+_ALL_ARGS_READING_CALLS: Final = frozenset(
+    {"builtins.zip", "itertools.chain", "itertools.product", "itertools.zip_longest"}
+)
+_FIRST_ARG_SEQUENCE_CALLS: Final = frozenset(
+    {
+        "bisect.bisect",
+        "bisect.bisect_left",
+        "bisect.bisect_right",
+        "builtins.reversed",
+        "random.choice",
+        "random.sample",
+    }
+)
+_SINGLE_ARG_READING_CALLS: Final = frozenset({"builtins.iter", "builtins.max", "builtins.min"})
 _SET_READ_METHODS: Final = frozenset(
     {"difference", "intersection", "isdisjoint", "issubset", "issuperset", "symmetric_difference", "union"}
 )
@@ -300,10 +331,12 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                 "optionally `| None` or `Optional[...]`) in production code when every load of it in the function, "
                 "nested scopes included, is a read: iteration, an index or slice that is itself only read, a "
                 "membership or identity test, truthiness, `*`/`**` unpacking, a read-only method "
-                "(`get`/`items`/`keys`/`values`, "
+                "(`get`/`items`/`keys`/`values`, except a view passed directly to `reversed`, "
                 "`index`/`count`), an argument to a reading builtin (`bool`, `len`, `sorted`, `any`, `tuple`, ...) or to "
                 "`str.join`, an argument to a reading standard-library call (`dict.fromkeys`, `collections.Counter`, "
-                "most `itertools` functions, `math.fsum`, `math.prod`, and for a `Sequence` `random.choice`, `random.choices` and "
+                "most `itertools` functions, `math.fsum`, `math.prod`, `heapq.nlargest`, `heapq.nsmallest`, "
+                "`statistics` summary functions, and for a `Sequence` `bisect.bisect`/`bisect_left`/`bisect_right`, "
+                "`random.choice`, `random.choices` and "
                 "`random.sample`), tuple unpacking (`first, second = items`), the subject of a `match` whose cases are "
                 "sequence or mapping patterns followed by `case _`, an argument to a read-only set method "
                 "(`isdisjoint`, `issubset`, `issuperset`, `union`, `intersection`, `difference`, `symmetric_difference`) "
@@ -326,7 +359,7 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                 "`@abstractmethod` are allowed on such a method."
             ),
             (
-                "Any other use keeps the rule silent: passing it to any other function, comparing it in a many-argument `max` or `min`, returning or storing it, "
+                "Any other use keeps the rule silent: passing it to any other function, comparing it in a many-argument `max` or `min`, passing it as the `start` of `sum` or the sentinel of two-argument `iter`, reversing a mapping view, returning or storing it, "
                 "equality tests (a tuple never equals a list), formatting it, rebinding it, or an unused parameter. "
                 "Functions with other decorators (routes, validators, tool registrations that read annotations), "
                 "Protocol members, stubs, and parameters with a non-None default are skipped."
@@ -372,8 +405,7 @@ class PreferReadOnlyContainerParameter(ProjectRule):
                 "method as a value. `set` becomes `Collection` only when no file of the "
                 "checkout uses the function, or the class of a constructor, as a value, because FastAPI rejects a `Collection` "
                 "parameter of a dependency when the app starts. A private name counts there only when another file imports it or reads it from something other than `self` or `cls`, so `Depends(self._load)` on an inherited method is not seen. Code that receives an object and reads its methods by a computed name is not seen. The fixer bails out when replacing an imported container would leave an unused "
-                "import, when the container is forwarded to a parameter that this run leaves mutable, when a class in the module overrides the method, when a view of the "
-                "mapping is reversed, when a type argument "
+                "import, when the container is forwarded to a parameter that this run leaves mutable, when a class in the module overrides the method, when a type argument "
                 "is a bare `dict` or `list`, when `__annotations__`, `get_type_hints`, `get_annotations`, or `inspect.signature` is "
                 "referenced in the module, or when comments appear inside the container head span."
             ),
@@ -937,7 +969,7 @@ def _read(node: ast.expr, kind: _ReadOnlyType, reader: _Reader) -> bool:
     parent = reader.parents.get(node)
     match parent:
         case ast.Attribute(value=value) if value is node:
-            return _read_method(parent, kind, reader.parents)
+            return _read_method(parent, kind, reader)
         case ast.Subscript(value=value, slice=index, ctx=ast.Load()) if value is node:
             return not isinstance(index, ast.Slice) or _read(parent, kind, reader)
         case (
@@ -982,9 +1014,22 @@ def _container_shape(pattern: ast.pattern) -> bool:
             return isinstance(pattern, ast.MatchSequence | ast.MatchMapping)
 
 
-def _read_method(attribute: ast.Attribute, kind: _ReadOnlyType, parents: Mapping[ast.AST, ast.AST]) -> bool:
-    call = parents.get(attribute)
-    return attribute.attr in _READ_METHODS[kind] and isinstance(call, ast.Call) and call.func is attribute
+def _read_method(attribute: ast.Attribute, kind: _ReadOnlyType, reader: _Reader) -> bool:
+    call = reader.parents.get(attribute)
+    if not (attribute.attr in _READ_METHODS[kind] and isinstance(call, ast.Call) and call.func is attribute):
+        return False
+    if kind is _ReadOnlyType.MAPPING and attribute.attr in _MAPPING_VIEWS:
+        return not _is_reversed_call(reader.parents.get(call), call, reader.names)
+    return True
+
+
+def _is_reversed_call(parent: ast.AST | None, value: ast.expr, names: RuntimeNames) -> bool:
+    if not isinstance(parent, ast.Call) or not any(argument is value for argument in parent.args):
+        return False
+    callee = parent.func
+    if isinstance(callee, ast.Name) and names.builtin(callee):
+        return callee.id == "reversed"
+    return names.qualified(callee) == "builtins.reversed"
 
 
 def _membership_or_identity(node: ast.expr, compare: ast.Compare) -> bool:
@@ -1005,18 +1050,34 @@ def _reading_call(call: ast.Call, value: ast.expr, kind: _ReadOnlyType, reader: 
         case ast.Name(id=builtin) if names.builtin(callee):
             qualified = f"builtins.{builtin}"
         case ast.Attribute(value=ast.Constant(value=str()), attr="join"):
-            return True
+            return bool(call.args) and call.args[0] is value
         case ast.Attribute(value=receiver, attr=method) if method in _SET_READ_METHODS and reader.set_valued(receiver):
             return True
         case ast.Attribute(value=ast.Name(id="dict") as builtin_dict, attr="fromkeys") if names.builtin(builtin_dict):
-            return call.args[0] is value
+            return bool(call.args) and call.args[0] is value
         case _:
             qualified = names.qualified(callee)
-    if qualified in _COMPARING_CALLS and len(call.args) > 1:
-        return False
-    if qualified in _SEQUENCE_READING_CALLS:
-        return kind is _ReadOnlyType.SEQUENCE
-    return qualified in _READING_CALLS or reader.forwarded(call, value, kind)
+    if qualified is not None and _stdlib_reading_slot(qualified, call, value, kind):
+        return True
+    return reader.forwarded(call, value, kind)
+
+
+def _stdlib_reading_slot(qualified: str, call: ast.Call, value: ast.expr, kind: _ReadOnlyType) -> bool:
+    if qualified in _SINGLE_ARG_READING_CALLS:
+        return len(call.args) == 1 and call.args[0] is value
+    if qualified in _FIRST_ARG_READING_CALLS:
+        return bool(call.args) and call.args[0] is value
+    if qualified in _SECOND_ARG_READING_CALLS:
+        return len(call.args) > 1 and call.args[1] is value
+    if qualified == "builtins.map":
+        return any(argument is value for argument in call.args[1:])
+    if qualified in _ALL_ARGS_READING_CALLS:
+        return True
+    if qualified in _FIRST_ARG_SEQUENCE_CALLS:
+        return kind is _ReadOnlyType.SEQUENCE and bool(call.args) and call.args[0] is value
+    if qualified == "random.choices":
+        return kind is _ReadOnlyType.SEQUENCE and any(argument is value for argument in call.args[:2])
+    return False
 
 
 def _truth_test(node: ast.AST, parents: Mapping[ast.AST, ast.AST]) -> bool:
@@ -1448,7 +1509,7 @@ def _overridden_in_module(
 
 
 def _rejected_by_the_type_checker(target: _FindingTarget) -> bool:
-    return _reverses_a_view(target) or _has_bare_generic(target.candidate.parameter.annotation)
+    return _has_bare_generic(target.candidate.parameter.annotation)
 
 
 def _has_bare_generic(annotation: ast.expr | None) -> bool:
@@ -1457,20 +1518,6 @@ def _has_bare_generic(annotation: ast.expr | None) -> bool:
     found = list(walk_ast(annotation))
     applied = {id(node.value) for node in found if isinstance(node, ast.Subscript)}
     return any(isinstance(node, ast.Name) and node.id in _BARE_GENERICS and id(node) not in applied for node in found)
-
-
-def _reverses_a_view(target: _FindingTarget) -> bool:
-    name = target.candidate.parameter.arg
-    for node in walk_ast(target.function):
-        match node:
-            case ast.Call(
-                func=ast.Name(id="reversed") | ast.Attribute(attr="reversed"),
-                args=[ast.Call(func=ast.Attribute(value=ast.Name(id=found)))],
-            ) if found == name:
-                return True
-            case _:
-                pass
-    return False
 
 
 def _is_staticmethod_decorator(decorator: ast.expr, names: RuntimeNames) -> bool:
