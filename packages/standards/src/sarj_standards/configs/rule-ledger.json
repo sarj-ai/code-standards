@@ -293,6 +293,7 @@
       "prefer-autospec-for-callable-mock",
       "prefer-aware-datetime-input",
       "prefer-bulk-upsert",
+      "prefer-callback-protocol",
       "prefer-class-row",
       "prefer-collection-comprehension",
       "prefer-configured-cloud-scope",
@@ -1371,7 +1372,8 @@
       "SARJ823",
       "SARJ824",
       "SARJ825",
-      "SARJ826"
+      "SARJ826",
+      "SARJ827"
     ],
     "sql": [
       "SARJ101",
