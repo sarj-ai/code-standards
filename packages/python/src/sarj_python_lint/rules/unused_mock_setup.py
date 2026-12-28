@@ -8,6 +8,7 @@ from typing import (
     TYPE_CHECKING,
     ClassVar,
     NamedTuple,
+    final,
     override,
 )
 
@@ -28,7 +29,7 @@ from sarj_python_lint.rules._paths import is_test_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
 
     from sarj_python_lint._file_context import PythonFileContext
     from sarj_python_lint.rules._resource_provenance import ResourceProvenance
@@ -106,9 +107,20 @@ _FUNC_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
 _NESTED_SCOPES = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
 
 
+@final
+class ReviewOnlyMockSetup(Diagnostic):
+    __slots__ = ()
+
+    @override
+    def format(self) -> str:
+        return f"{super().format()} (no fix because an import, patch, or other code may observe this mock setup)"
+
+
 class _Finding(NamedTuple):
     node: ast.stmt | ast.expr
     message: str
+    overwrite: ast.stmt | None = None
+    patched: bool = False
 
 
 class _MockOrigin(NamedTuple):
@@ -173,7 +185,7 @@ class UnusedMockSetup(Rule):
         category=RuleCategory.TESTING,
         autofix=AutofixPolicy.SAFE,
         limitations=(
-            "Safe fixes remove only proven inert standalone configuration assignments; proven inert constructor keywords are removed while preserving the constructor, binding and annotation. Commented, annotated, `configure_mock(...)`, and `with patch(...)` or `@patch(...)` keyword configurations remain review-only, as does the setup of a `mocker` mock that is only proven unused by a never-called assertion: later code can still reach the patched name.",
+            "Safe fixes remove only proven inert standalone configuration assignments; proven inert constructor keywords are removed while preserving the constructor, binding and annotation. Commented, annotated, `configure_mock(...)`, and `with patch(...)` or `@patch(...)` keyword configurations remain review-only, as do setups separated from an overwrite by an import or patch call, and setups on patched mocks (`@patch`, `with patch`, or `mocker.patch`) that are only proven unused by a never-called assertion: imports or other code can still observe the patched name.",
             "Only non-generated test paths and stable local names initialized from unittest.mock constructors, `with patch(...) as ...` / `patch.object(...)` context managers, conservative `@patch(...)` / `@patch.object(...)` decorator parameters, or an unshadowed pytest-mock fixture, plus unassigned dotted auto-children rooted at those mocks, are analyzed. Dotted stores, assigned children, configured return-value chains, `wraps`/replacement/unpacked options, parameterizing or unknown decorators, dynamic namespace access, and direct constructor-root or builtin namespace mutation are excluded. Unseen external mutations are not resolved.",
             "Only same-block overwrites and exact-path terminal never-called assertions are checked; defensive fail-fast builtin exception (or exception-sequence) `side_effect` guards on never-called assertions, assertions inside non-patch `with` or `try...finally` blocks, mocks passed as call arguments or otherwise escaped to cross-module helpers or teardown callbacks, trailing property/subscript/operator reads on active patches, uncertain evaluation, native setter/iteration effects, custom hash/equality, control flow, and reads are excluded. Configuration values require literal, unary-literal, builtin `frozenset`, or native primitive provenance.",
         ),
@@ -241,13 +253,18 @@ class UnusedMockSetup(Rule):
         seen: set[tuple[int, int]] = set()
         diags: list[Diagnostic] = []
         for fn in functions:
-            for finding in _dead_setups(fn, provenance):
+            findings = list(_dead_setups(fn, provenance))
+            if not findings:
+                continue
+            observers = _intervening_imports_or_patches(fn, provenance)
+            for finding in findings:
                 position = (finding.node.lineno, finding.node.col_offset + 1)
                 if position in seen:
                     continue
                 seen.add(position)
+                diagnostic = ReviewOnlyMockSetup if _requires_review(finding, observers) else Diagnostic
                 diags.append(
-                    Diagnostic(
+                    diagnostic(
                         path=path,
                         line=position[0],
                         col=position[1],
@@ -258,6 +275,27 @@ class UnusedMockSetup(Rule):
                 )
         diags.sort(key=lambda d: (d.line, d.col))
         return diags
+
+
+def _intervening_imports_or_patches(
+    fn: ast.FunctionDef | ast.AsyncFunctionDef, provenance: ResourceProvenance
+) -> list[ast.stmt | ast.Call]:
+    has_mocker_fixture = _has_unshadowed_mocker_fixture(fn)
+    return [
+        node
+        for node in _owned_nodes(fn)
+        if isinstance(node, ast.Import | ast.ImportFrom)
+        or (isinstance(node, ast.Call) and _is_patch_call(node, provenance, has_mocker_fixture=has_mocker_fixture))
+    ]
+
+
+def _requires_review(finding: _Finding, observers: Sequence[ast.stmt | ast.Call]) -> bool:
+    if finding.overwrite is None:
+        return finding.patched
+    setup = finding.node
+    end = (setup.end_lineno or setup.lineno, setup.end_col_offset or setup.col_offset)
+    limit = (finding.overwrite.lineno, finding.overwrite.col_offset)
+    return any(end <= (node.lineno, node.col_offset) < limit for node in observers)
 
 
 def _has_mock_origin_candidate(fn: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
@@ -637,6 +675,7 @@ def _unused_assign_target_setup(
         ctx.effect_limits[origin.name],
         strict_within_end=_with_end_line(origin),
         strict_last_effect=ctx.strict_last_effect,
+        patched=_is_patched_origin(origin, ctx),
     )
 
 
@@ -661,6 +700,7 @@ def _unused_configure_mock_setups(
             ctx.effect_limits[origin.name],
             strict_within_end=_with_end_line(origin),
             strict_last_effect=ctx.strict_last_effect,
+            patched=_is_patched_origin(origin, ctx),
         )
 
 
@@ -668,6 +708,14 @@ def _with_end_line(origin: _MockOrigin) -> int | None:
     if isinstance(origin.owner, ast.With | ast.AsyncWith):
         return origin.owner.end_lineno or origin.owner.lineno
     return None
+
+
+def _is_patched_origin(origin: _MockOrigin, ctx: _AssertedContext) -> bool:
+    return (
+        origin.owner is ctx.fn
+        or isinstance(origin.owner, ast.With | ast.AsyncWith)
+        or _is_patch_call(origin.call, ctx.provenance, has_mocker_fixture=ctx.has_mocker_fixture)
+    )
 
 
 def _requires_strict_terminal_check(
@@ -774,6 +822,7 @@ def _unused_call_keyword_setups(
             min_line=min_assert_line,
             strict_within_end=strict_within_end,
             strict_last_effect=strict_last_effect,
+            patched=_is_patched_origin(origin, ctx),
         )
 
 
@@ -1320,7 +1369,7 @@ def _overwritten_block_setups(
             pending.clear()
         previous = pending.get(target)
         if previous is not None:
-            yield _overwritten_finding(previous, target, stmt.lineno)
+            yield _overwritten_finding(previous, target, stmt)
         pending[target] = stmt
 
 
@@ -1338,18 +1387,18 @@ def _apply_configure_mock_pending(
             continue
         previous = pending.get(entry.target)
         if previous is not None:
-            yield _overwritten_finding(previous, entry.target, stmt.lineno)
+            yield _overwritten_finding(previous, entry.target, stmt)
         pending[entry.target] = stmt
 
 
-def _overwritten_finding(previous: ast.stmt | ast.expr, target: str, overwrite_line: int) -> _Finding:
+def _overwritten_finding(previous: ast.stmt | ast.expr, target: str, overwrite: ast.stmt) -> _Finding:
     is_constructor_keyword = isinstance(previous, ast.Call) or (
         isinstance(previous, ast.Assign | ast.AnnAssign) and isinstance(previous.value, ast.Call)
     )
     return _Finding(
         previous,
         (
-            f"`{target}` is set here and overwritten on line {overwrite_line} with nothing in "
+            f"`{target}` is set here and overwritten on line {overwrite.lineno} with nothing in "
             "between that could call the mock, so this value is never used. "
             + (
                 "Remove the overwritten constructor keyword, retaining the mock constructor and binding"
@@ -1357,6 +1406,7 @@ def _overwritten_finding(previous: ast.stmt | ast.expr, target: str, overwrite_l
                 else "Delete the dead setup, or move the code under test between the two configurations"
             )
         ),
+        overwrite,
     )
 
 
@@ -1387,6 +1437,7 @@ def _unused_asserted_setup(
     min_line: int | None = None,
     strict_within_end: int | None = None,
     strict_last_effect: int | None = None,
+    patched: bool = False,
 ) -> Iterator[_Finding]:
     threshold = node.lineno if min_line is None else min_line
     for asserted, line in not_called.items():
@@ -1402,6 +1453,7 @@ def _unused_asserted_setup(
                     f"`{target}` is configured here, but the test ends by proving `{asserted}` was never "
                     "called, so its behavior cannot affect the test. Delete this inert configuration; retain the mock constructor and binding"
                 ),
+                patched=patched,
             )
             break
 
