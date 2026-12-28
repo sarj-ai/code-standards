@@ -8,7 +8,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, ClassVar, Final, Literal
 from urllib.parse import unquote, urlparse
 
-from pydantic import BaseModel, ConfigDict, Field, RootModel
+from pydantic import BaseModel, ConfigDict, Field, NonNegativeInt, RootModel
 import yaml
 
 from sarj_standards.libs.diagnostics import Diagnostic, Location, Severity, SourceDocument
@@ -143,6 +143,7 @@ class _CheckovResults(_ProtocolModel):
 
 
 class _CheckovSummary(_ProtocolModel):
+    failed: NonNegativeInt
     checkov_version: str
     parsing_errors: int = Field(ge=0)
 
@@ -357,11 +358,7 @@ def parse_checkov(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
             if finding.check_id not in CHECKOV_CHECKS:
                 msg = "Checkov returned a check outside the managed selection"
                 raise ValueError(msg)
-            path = (
-                _contained_path(finding.file_abs_path, root)
-                if finding.file_abs_path is not None
-                else _contained_path(finding.file_path.removeprefix("/"), root)
-            )
+            path = _checkov_path(finding, root)
             if finding.file_line_range[1] < finding.file_line_range[0]:
                 msg = "Checkov returned a reversed line range"
                 raise ValueError(msg)
@@ -385,12 +382,82 @@ def parse_checkov(payload: str, *, root: Path) -> tuple[Diagnostic, ...]:
     return tuple(diagnostics)
 
 
-def only_yaml_policy_failures(payload: str) -> bool:
+def _checkov_path(finding: _CheckovFinding, root: Path) -> Path:
+    raw = finding.file_abs_path if finding.file_abs_path is not None else finding.file_path.removeprefix("/")
+    return _contained_path(raw, root)
+
+
+def only_yaml_policy_failures(payload: str, *, root: Path) -> bool:
     reports = _checkov_reports(payload)
     return any(report.results.failed_checks for report in reports) and all(
-        report.check_type == "kubernetes" and finding.check_id in YAML_ONLY_CHECKS
+        report.check_type == "kubernetes"
+        and (finding.check_id in YAML_ONLY_CHECKS or _inherited_pod_settings(finding, root))
         for report in reports
         for finding in report.results.failed_checks
+    )
+
+
+def _inherited_pod_settings(finding: _CheckovFinding, root: Path) -> bool:
+    if finding.check_id not in _COMPLETE_POD_CHECKS:
+        return False
+    path = _checkov_path(finding, root)
+    first, last = finding.file_line_range
+    if first < 1 or last > len(_source(path).splitlines()):
+        return False
+    documents = tuple(_named_resources(path, finding.resource))
+    return bool(documents) and all(_is_container_patch(document) for document in documents)
+
+
+def _is_container_patch(document: Mapping[object, object]) -> bool:
+    api, kind = document.get("apiVersion"), document.get("kind")
+    metadata = document.get("metadata")
+    name = metadata.get("name") if is_object_mapping(metadata) else None
+    if (
+        not isinstance(api, str)
+        or not isinstance(kind, str)
+        or (api, kind) not in POD_SPEC_PATHS
+        or not isinstance(name, str)
+        or not name.strip()
+    ):
+        return False
+    spec = document
+    for key in POD_SPEC_PATHS[api, kind]:
+        child = spec.get(key)
+        if _has_merge_directive(spec) or not is_object_mapping(child):
+            return False
+        spec = child
+    containers = tuple(_containers(spec))
+    return (
+        bool(containers)
+        and not _has_merge_directive(spec)
+        and all(is_object_list(spec[key]) for key in ("containers", "initContainers") if key in spec)
+        and "securityContext" not in spec
+        and all(_inherits_container_settings(container) for container in containers)
+    )
+
+
+def _has_merge_directive(node: Mapping[object, object]) -> bool:
+    return "$patch" in node or "$retainKeys" in node
+
+
+def _inherits_container_settings(container: Mapping[object, object]) -> bool:
+    name = container.get("name")
+    if (
+        not isinstance(name, str)
+        or not name.strip()
+        or "image" in container
+        or "resources" in container
+        or _has_merge_directive(container)
+    ):
+        return False
+    if "securityContext" not in container:
+        return True
+    context = container["securityContext"]
+    return (
+        is_object_mapping(context)
+        and bool(context)
+        and not _has_merge_directive(context)
+        and not {"allowPrivilegeEscalation", "capabilities", "seccompProfile"}.intersection(context)
     )
 
 
@@ -412,6 +479,9 @@ def _checkov_reports(payload: str) -> tuple[_CheckovReport, ...]:
     for report in reports:
         if report.summary.checkov_version != VERSIONS["checkov"]:
             msg = "Checkov reported an unexpected version"
+            raise ValueError(msg)
+        if report.summary.failed != len(report.results.failed_checks):
+            msg = "Checkov returned an inconsistent failure count"
             raise ValueError(msg)
         if report.results.parsing_errors or report.summary.parsing_errors:
             msg = "Checkov could not parse all selected inputs"
