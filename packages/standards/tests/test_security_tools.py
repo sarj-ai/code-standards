@@ -386,6 +386,211 @@ def test_host_network_requires_literal_true_on_reported_kubernetes_workload(
     assert not result.diagnostics
 
 
+@pytest.mark.parametrize(
+    ("code", "resource", "help_needle", "source"),
+    [
+        (
+            "CKV_K8S_155",
+            "ClusterRole.default.webhook-mgr",
+            "webhook",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\n"
+                "metadata: {name: webhook-mgr}\nrules:\n"
+                "  - apiGroups: ['']\n    resources: [pods]\n    verbs: [get]\n"
+                "  - apiGroups: [admissionregistration.k8s.io]\n"
+                "    resources: [validatingwebhookconfigurations]\n    verbs: [patch]\n"
+            ),
+        ),
+        (
+            "CKV_K8S_156",
+            "ClusterRole.default.csr-approver",
+            "certificatesigningrequests/approval",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\n"
+                "metadata: {name: csr-approver}\nrules:\n"
+                "  - apiGroups: [certificates.k8s.io]\n"
+                "    resources: ['*/approval']\n    verbs: [update]\n"
+                "  - apiGroups: [certificates.k8s.io]\n"
+                "    resources: [signers]\n    verbs: [approve]\n"
+            ),
+        ),
+        (
+            "CKV_K8S_158",
+            "Role.team.role-escalator",
+            "escalate",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\n"
+                "metadata: {name: role-escalator, namespace: team}\nrules:\n"
+                "  - apiGroups: ['']\n    resources: [pods]\n    verbs: [get]\n"
+                "  - apiGroups: [rbac.authorization.k8s.io]\n"
+                "    resources: [roles]\n    verbs: [escalate]\n"
+            ),
+        ),
+        (
+            "CKV_K8S_158",
+            "ClusterRole.default.listed-escalator",
+            "escalate",
+            (
+                "apiVersion: v1\nkind: List\nitems:\n"
+                "  - apiVersion: rbac.authorization.k8s.io/v1\n    kind: ClusterRole\n"
+                "    metadata: {name: listed-escalator}\n    rules:\n"
+                "      - apiGroups: [rbac.authorization.k8s.io]\n"
+                "        resources: [clusterroles]\n        verbs: [escalate]\n"
+            ),
+        ),
+        (
+            "CKV_K8S_155",
+            "ClusterRole.default.wildcard-admin",
+            "webhook",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\n"
+                "metadata: {name: wildcard-admin}\nrules:\n"
+                "  - apiGroups: ['*']\n    resources: ['*']\n    verbs: ['*']\n"
+            ),
+        ),
+        (
+            "CKV_K8S_158",
+            "Role.team.mixed-list-entries",
+            "escalate",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\n"
+                "metadata: {name: mixed-list-entries, namespace: team}\nrules:\n"
+                "  - apiGroups: [rbac.authorization.k8s.io]\n"
+                "    resources: [[roles], roles]\n    verbs: [true, [escalate], escalate]\n"
+            ),
+        ),
+    ],
+    ids=[
+        "webhooks",
+        "csr-split-wildcard-subresource",
+        "role-escalate",
+        "listed-clusterrole-escalate",
+        "wildcard-admin",
+        "mixed-list-entries",
+    ],
+)
+def test_rbac_privilege_escalation_blocks_stable_kubernetes_roles(
+    tmp_path: Path, code: str, resource: str, help_needle: str, source: str
+) -> None:
+    path = _write(tmp_path / "rbac.yaml", source)
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert code in argv[argv.index("--check") + 1].split(",")
+        return ProcessOutput(1, json.dumps(_checkov(path, code=code, resource=resource)), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    (finding,) = result.diagnostics
+    assert finding.code == code
+    assert finding.severity is Severity.ERROR
+    assert finding.help is not None
+    assert help_needle in finding.help
+
+
+@pytest.mark.parametrize(
+    ("code", "resource", "source"),
+    [
+        (
+            "CKV_K8S_155",
+            "ClusterRole.default.custom-role",
+            (
+                "apiVersion: custom.example.com/v1\nkind: ClusterRole\n"
+                "metadata: {name: custom-role}\nrules:\n"
+                "  - apiGroups: [admissionregistration.k8s.io]\n"
+                "    resources: [mutatingwebhookconfigurations]\n    verbs: [create]\n"
+            ),
+        ),
+        (
+            "CKV_K8S_155",
+            "Role.team.namespaced-webhooks",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\n"
+                "metadata: {name: namespaced-webhooks, namespace: team}\nrules:\n"
+                "  - apiGroups: [admissionregistration.k8s.io]\n"
+                "    resources: [mutatingwebhookconfigurations]\n    verbs: [create]\n"
+            ),
+        ),
+        (
+            "CKV_K8S_156",
+            "ClusterRole.default.csr-only-approval",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\n"
+                "metadata: {name: csr-only-approval}\nrules:\n"
+                "  - apiGroups: [certificates.k8s.io]\n"
+                "    resources: [certificatesigningrequests/approval]\n    verbs: [update]\n"
+            ),
+        ),
+        (
+            "CKV_K8S_156",
+            "ClusterRole.default.csr-only-signers",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\n"
+                "metadata: {name: csr-only-signers}\nrules:\n"
+                "  - apiGroups: [certificates.k8s.io]\n"
+                "    resources: [signers]\n    verbs: [approve]\n"
+            ),
+        ),
+        (
+            "CKV_K8S_158",
+            "Role.team.string-verbs",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\n"
+                "metadata: {name: string-verbs, namespace: team}\nrules:\n"
+                "  - apiGroups: [rbac.authorization.k8s.io]\n"
+                "    resources: [roles]\n    verbs: 'get *'\n"
+            ),
+        ),
+        (
+            "CKV_K8S_158",
+            "ClusterRole.default.beta-role",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1beta1\nkind: ClusterRole\n"
+                "metadata: {name: beta-role}\nrules:\n"
+                "  - apiGroups: [rbac.authorization.k8s.io]\n"
+                "    resources: [clusterroles]\n    verbs: [escalate]\n"
+            ),
+        ),
+        (
+            "CKV_K8S_158",
+            "Role.team.safe-role",
+            (
+                "apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\n"
+                "metadata: {name: safe-role, namespace: team}\nrules:\n"
+                "  - apiGroups: [rbac.authorization.k8s.io]\n"
+                "    resources: [roles]\n    verbs: [get, list]\n"
+                "---\napiVersion: rbac.authorization.k8s.io/v1\nkind: Role\n"
+                "metadata: {name: other-role, namespace: team}\nrules:\n"
+                "  - apiGroups: [rbac.authorization.k8s.io]\n"
+                "    resources: [roles]\n    verbs: [escalate]\n"
+            ),
+        ),
+    ],
+    ids=[
+        "crd-clusterrole",
+        "namespaced-webhooks",
+        "csr-half-grant",
+        "csr-only-signers",
+        "non-list-verbs",
+        "beta-rbac",
+        "other-doc-isolated",
+    ],
+)
+def test_rbac_privilege_escalation_skips_non_matching_or_non_rbac_resources(
+    tmp_path: Path, code: str, resource: str, source: str
+) -> None:
+    path = _write(tmp_path / "rbac.yaml", source)
+    report = _checkov(path, code=code, resource=resource)
+
+    def run(argv: Sequence[str], *, cwd: Path) -> ProcessOutput:
+        assert cwd == tmp_path
+        assert "checkov" in argv
+        return ProcessOutput(1, json.dumps(report), "")
+
+    (result,) = _analyze(tmp_path, path, run, "checkov")
+    assert result.completion is Completion.COMPLETE
+    assert not result.diagnostics
+
+
 @pytest.mark.parametrize("field", ["containers", "initContainers"])
 def test_extra_capabilities_after_a_low_port_exception(tmp_path: Path, field: str) -> None:
     path = _write(
@@ -779,7 +984,9 @@ def test_security_routing_uses_actual_selected_source_and_offline_managed_config
             assert "--no-ignores" in argv
             return ProcessOutput(0, json.dumps(_zizmor(workflow)), "")
         assert argv[argv.index("--framework") + 1] == "terraform"
-        assert {"CKV_K8S_19", "CKV_K8S_25", "CKV_K8S_26"}.isdisjoint(argv[argv.index("--check") + 1].split(","))
+        assert {"CKV_K8S_19", "CKV_K8S_25", "CKV_K8S_26", "CKV_K8S_155", "CKV_K8S_156", "CKV_K8S_158"}.isdisjoint(
+            argv[argv.index("--check") + 1].split(",")
+        )
         assert "--skip-download" in argv
         return ProcessOutput(1, json.dumps(_checkov(terraform)), "")
 

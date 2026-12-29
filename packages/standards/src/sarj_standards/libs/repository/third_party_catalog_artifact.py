@@ -40,6 +40,18 @@ _CHECKOV_POLICIES: Final[Mapping[str, tuple[str, str]]] = MappingProxyType(
         "CKV_K8S_10": ("Declare container CPU requests", "k8s/CPURequests"),
         "CKV_K8S_12": ("Declare container memory requests", "k8s/MemoryRequests"),
         "CKV_K8S_13": ("Declare container memory limits", "k8s/MemoryLimits"),
+        "CKV_K8S_155": (
+            "Do not grant ClusterRoles write control over admission webhook configurations in YAML",
+            "k8s/RbacControlWebhooks",
+        ),
+        "CKV_K8S_156": (
+            "Do not grant ClusterRoles permission to approve CertificateSigningRequests in YAML",
+            "k8s/RbacApproveCertificateSigningRequests",
+        ),
+        "CKV_K8S_158": (
+            "Do not grant Roles or ClusterRoles the escalate verb in YAML",
+            "k8s/RbacEscalateRoles",
+        ),
         "CKV_K8S_16": ("Do not run privileged containers", "k8s/PrivilegedContainers"),
         "CKV_K8S_17": ("Do not share the host's process namespace", "k8s/ShareHostPID"),
         "CKV_K8S_18": ("Do not share the host's IPC namespace", "k8s/ShareHostIPC"),
