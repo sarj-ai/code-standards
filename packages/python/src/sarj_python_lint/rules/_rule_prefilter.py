@@ -208,6 +208,7 @@ RULE_PREFILTERS: Mapping[str, RulePrefilter] = MappingProxyType(
         "no-fixed-sleep-in-loop": RulePrefilter("prod", ((False, ("sleep",)),)),
         "no-folded-bad-request-not-found": RulePrefilter("prod"),
         "no-formatted-error-return": RulePrefilter("prod"),
+        "no-forwarding-service": RulePrefilter("prod", ((False, ("class",)), (False, ("self",)))),
         "no-frozen-after-validator-field-write": RulePrefilter("prod", ((False, ("model_validator",)),)),
         "no-future-annotations-py314": RulePrefilter(None, ((False, ("__future__",)), (False, ("annotations",)))),
         "no-gather-first-exception-reraise": RulePrefilter("prod", ((False, ("return_exceptions",)),)),
