@@ -129,19 +129,42 @@ def _no_field_given(test: ast.expr, context: PythonFileContext) -> bool:
             args=[
                 ast.GeneratorExp(
                     elt=ast.Compare(left=ast.Name(id=compared), ops=[ast.Is()], comparators=[sentinel]),
-                    generators=[
-                        ast.comprehension(
-                            target=ast.Tuple(elts=[ast.Name(), ast.Name(id=value)]), iter=ast.Name(id="self"), ifs=[]
-                        )
-                    ],
+                    generators=[ast.comprehension(ifs=[]) as fields],
                 )
             ],
             keywords=[],
         ):
-            return compared == value and context.imports.resolved_qualified_name(sentinel) in MISSING_SENTINELS
+            return (
+                compared == _own_field_value(fields)
+                and context.imports.resolved_qualified_name(sentinel) in MISSING_SENTINELS
+            )
         case _:
             tested = tested_for_emptiness(test)
             return tested is not None and dotted_parts(tested) == ("self", "model_fields_set")
+
+
+def _own_field_value(fields: ast.comprehension) -> str | None:
+    match fields:
+        case ast.comprehension(target=ast.Tuple(elts=[ast.Name(), ast.Name(id=value)]), iter=ast.Name(id="self")):
+            return value
+        case ast.comprehension(
+            target=ast.Name(id=value),
+            iter=ast.Call(
+                func=ast.Attribute(
+                    value=ast.Call(
+                        func=ast.Name(id="dict") | ast.Subscript(value=ast.Name(id="dict")),
+                        args=[ast.Name(id="self")],
+                        keywords=[],
+                    ),
+                    attr="values",
+                ),
+                args=[],
+                keywords=[],
+            ),
+        ):
+            return value
+        case _:
+            return None
 
 
 def raises(bodies: tuple[Hook, ...]) -> bool:

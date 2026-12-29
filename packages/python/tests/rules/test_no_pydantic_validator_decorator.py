@@ -556,6 +556,8 @@ _ALL_MISSING = "all(value is MISSING for _, value in self)"
     "test",
     [
         pytest.param(_ALL_MISSING, id="every-value-missing"),
+        pytest.param("all(value is MISSING for value in dict[str, object](self).values())", id="typed-values"),
+        pytest.param("all(value is MISSING for value in dict(self).values())", id="untyped-values"),
         pytest.param("not self.model_fields_set", id="no-field-set"),
         pytest.param("self.model_fields_set == set()", id="equals-empty-set"),
         pytest.param("len(self.model_fields_set) == 0", id="zero-fields-set"),
@@ -575,6 +577,8 @@ def test_validator_that_only_refuses_an_empty_update_stays_silent(test: str) -> 
         pytest.param(_ALL_MISSING, "not self.model_fields_set or self.name == ''", id="second-condition"),
         pytest.param(_ALL_MISSING, "all(value is None for _, value in self)", id="nulls"),
         pytest.param(_ALL_MISSING, "all(name is MISSING for name, value in self)", id="field-names"),
+        pytest.param(_ALL_MISSING, "all(name is MISSING for name in dict(self).keys())", id="field-name-keys"),
+        pytest.param(_ALL_MISSING, "all(value is MISSING for value in dict(self.name).values())", id="other-mapping"),
         pytest.param(_ALL_MISSING, "all(value is MISSING for _, value in self if value)", id="filtered"),
         pytest.param("import MISSING, BaseModel", "import BaseModel", id="unknown-sentinel"),
         pytest.param('mode="after"', 'mode="before"', id="before"),

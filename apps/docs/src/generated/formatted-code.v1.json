@@ -27298,14 +27298,14 @@
       "optionsSchemaSource": null
     },
     "python:no-empty-update-model": {
-      "sourceSha256": "e66213b525e4d473e72ea386d04a2681a71888236fa9aeb5136497ead51b09e2",
+      "sourceSha256": "9f944258d9ef49b67bc0c65d1cfe583a3f89c4ca08e7c8568a78d6f0ba09f233",
       "examples": [
         {
           "expectedCount": 0,
           "files": [
             {
               "path": "app/projects.py",
-              "source": "from typing import Self\n\nfrom pydantic import MISSING, BaseModel, ConfigDict, model_validator\n\n\nclass NonEmptyUpdate(BaseModel):\n    model_config = ConfigDict(\n        frozen=True, extra=\"forbid\", json_schema_extra={\"minProperties\": 1}\n    )\n\n    @model_validator(mode=\"after\")\n    def _require_change(self) -> Self:\n        if all(value is MISSING for _, value in self):\n            raise ValueError(\"Set at least one field\")\n        return self\n\n\nclass UpdateProject(NonEmptyUpdate):\n    name: str | MISSING = MISSING\n    description: str | MISSING | None = MISSING\n\n\nclass ProjectStore:\n    async def update(self, project_id: str, changes: UpdateProject) -> None: ...\n"
+              "source": "from typing import Self\n\nfrom pydantic import MISSING, BaseModel, ConfigDict, model_validator\n\n\nclass NonEmptyUpdate(BaseModel):\n    model_config = ConfigDict(\n        frozen=True, extra=\"forbid\", json_schema_extra={\"minProperties\": 1}\n    )\n\n    @model_validator(mode=\"after\")\n    def _require_change(self) -> Self:\n        if all(value is MISSING for value in dict[str, object](self).values()):\n            raise ValueError(\"Set at least one field\")\n        return self\n\n\nclass UpdateProject(NonEmptyUpdate):\n    name: str | MISSING = MISSING\n    description: str | MISSING | None = MISSING\n\n\nclass ProjectStore:\n    async def update(self, project_id: str, changes: UpdateProject) -> None: ...\n"
             },
             {
               "path": "app/routes.py",
@@ -27358,7 +27358,7 @@
           "files": [
             {
               "path": "app/projects.py",
-              "source": "from typing import Self\n\nfrom pydantic import MISSING, BaseModel, ConfigDict, model_validator\n\n\nclass NonEmptyUpdate(BaseModel):\n    model_config = ConfigDict(\n        frozen=True, extra=\"forbid\", json_schema_extra={\"minProperties\": 1}\n    )\n\n    @model_validator(mode=\"after\")\n    def _require_change(self) -> Self:\n        if all(value is MISSING for _, value in self):\n            raise ValueError(\"Set at least one field\")\n        return self\n\n\nclass UpdateProject(NonEmptyUpdate):\n    name: str | MISSING = MISSING\n    description: str | MISSING | None = MISSING\n\n\nclass ProjectStore:\n    async def update(self, project_id: str, changes: UpdateProject) -> None: ...\n"
+              "source": "from typing import Self\n\nfrom pydantic import MISSING, BaseModel, ConfigDict, model_validator\n\n\nclass NonEmptyUpdate(BaseModel):\n    model_config = ConfigDict(\n        frozen=True, extra=\"forbid\", json_schema_extra={\"minProperties\": 1}\n    )\n\n    @model_validator(mode=\"after\")\n    def _require_change(self) -> Self:\n        if all(value is MISSING for value in dict[str, object](self).values()):\n            raise ValueError(\"Set at least one field\")\n        return self\n\n\nclass UpdateProject(NonEmptyUpdate):\n    name: str | MISSING = MISSING\n    description: str | MISSING | None = MISSING\n\n\nclass ProjectStore:\n    async def update(self, project_id: str, changes: UpdateProject) -> None: ...\n"
             }
           ],
           "fixedFiles": [],
@@ -31760,7 +31760,7 @@
       "optionsSchemaSource": null
     },
     "python:no-pydantic-validator-decorator": {
-      "sourceSha256": "566da52b59dfcf145f2687f39969c56a01105e88acc6bcbe87306d5016f43799",
+      "sourceSha256": "e0e46b388079375dcb559ef5a04cd87bb24d1161e0a23c0d1b75e977edea5ded",
       "examples": [
         {
           "expectedCount": 1,
@@ -45703,7 +45703,7 @@
       "optionsSchemaSource": null
     },
     "python:store-field-update-reuses-upsert": {
-      "sourceSha256": "6cf703d0120dd16956204a58aebb4a0183039be63f3a7c4f71c07a5e33ce7653",
+      "sourceSha256": "1a779948e90916db2d58c06512fea6fdddc0eb82fa4bc4418649a0c213a7b44e",
       "examples": [
         {
           "expectedCount": 1,
@@ -45785,7 +45785,7 @@
           "files": [
             {
               "path": "app/item_store.py",
-              "source": "from typing import Self\nfrom psycopg import AsyncConnection\nfrom psycopg.types.json import Jsonb\nfrom pydantic import MISSING, BaseModel, ConfigDict, model_validator\n\n\nclass UpdateItem(BaseModel):\n    model_config = ConfigDict(frozen=True, extra=\"forbid\")\n    name: str | MISSING = MISSING\n    policy: str | MISSING | None = MISSING\n\n    @model_validator(mode=\"after\")\n    def _require_change(self) -> Self:\n        if all(value is MISSING for _, value in self):\n            raise ValueError(\"Set at least one field\")\n        return self\n\n\nclass ItemStore:\n    def __init__(self, connection: AsyncConnection):\n        self.connection = connection\n\n    async def update(self, item_id: str, changes: UpdateItem) -> bool:\n        updated = await self.connection.execute(\n            \"UPDATE item SET (name, policy) = (SELECT patch.name, patch.policy FROM jsonb_populate_record(item, %s) AS patch) WHERE id = %s\",\n            (Jsonb(changes.model_dump(mode=\"json\")), item_id),\n        )\n        return updated.rowcount == 1\n"
+              "source": "from typing import Self\nfrom psycopg import AsyncConnection\nfrom psycopg.types.json import Jsonb\nfrom pydantic import MISSING, BaseModel, ConfigDict, model_validator\n\n\nclass UpdateItem(BaseModel):\n    model_config = ConfigDict(frozen=True, extra=\"forbid\")\n    name: str | MISSING = MISSING\n    policy: str | MISSING | None = MISSING\n\n    @model_validator(mode=\"after\")\n    def _require_change(self) -> Self:\n        if all(value is MISSING for value in dict[str, object](self).values()):\n            raise ValueError(\"Set at least one field\")\n        return self\n\n\nclass ItemStore:\n    def __init__(self, connection: AsyncConnection):\n        self.connection = connection\n\n    async def update(self, item_id: str, changes: UpdateItem) -> bool:\n        updated = await self.connection.execute(\n            \"UPDATE item SET (name, policy) = (SELECT patch.name, patch.policy FROM jsonb_populate_record(item, %s) AS patch) WHERE id = %s\",\n            (Jsonb(changes.model_dump(mode=\"json\")), item_id),\n        )\n        return updated.rowcount == 1\n"
             }
           ],
           "fixedFiles": [],
