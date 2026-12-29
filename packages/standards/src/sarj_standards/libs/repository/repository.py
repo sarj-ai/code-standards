@@ -12,7 +12,9 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess  # ruff: ignore[suspicious-subprocess-import] -- fixed-argument git queries are required repository inputs.
+import sys
 import tomllib
 from typing import Final, NamedTuple, override
 
@@ -25,6 +27,7 @@ from sarj_standards.libs.yaml_boundary import parse_yaml
 
 
 _COMMIT_MESSAGE_BATCH_SIZE = 128
+MAX_EXTRA_TEXT_BYTES: Final = 4 * 1024 * 1024
 _PYPROJECT_VERSION_SCAN_CHARS = 2_000
 
 
@@ -190,15 +193,19 @@ def check(
     commits: str | None = None,
     policy_root: Path | None = None,
     private_refs_path: Path | None = None,
+    text_files: Sequence[Path] = (),
 ) -> list[Finding]:
     if policy_root is not None and policy_root.resolve() != root.resolve() and selected != frozenset({"private-refs"}):
         msg = "a separate policy root is restricted to the private-refs check"
+        raise ValueError(msg)
+    if text_files and selected != frozenset({"private-refs"}):
+        msg = "extra text files are restricted to the private-refs check"
         raise ValueError(msg)
     policy = load_policy(policy_root or root, private_refs_path=private_refs_path)
     checks = {
         "ci-history": lambda: check_ci_history(root),
         "file-conventions": lambda: check_file_conventions(root, policy),
-        "private-refs": lambda: check_private_refs(root, policy, commits=commits),
+        "private-refs": lambda: check_private_refs(root, policy, commits=commits, text_files=text_files),
         "versions": lambda: check_versions(root, policy),
     }
     unknown = selected.difference(checks)
@@ -213,7 +220,13 @@ def check(
     return sorted(findings, key=lambda item: (item.check, item.where, item.message))
 
 
-def check_private_refs(root: Path, policy: RepositoryPolicy, *, commits: str | None) -> list[Finding]:
+def check_private_refs(
+    root: Path,
+    policy: RepositoryPolicy,
+    *,
+    commits: str | None,
+    text_files: Sequence[Path] = (),
+) -> list[Finding]:
     if not any((policy.distinctive, policy.contextual)):
         msg = "private-reference policy is unavailable"
         raise ValueError(msg)
@@ -232,7 +245,44 @@ def check_private_refs(root: Path, policy: RepositoryPolicy, *, commits: str | N
             findings.append(Finding("private-refs", commits, "commit range does not resolve; fetch full history"))
         else:
             findings.extend(_commit_findings(root, revisions.stdout.splitlines(), policy, broad, scoped))
+    for text_path in text_files:
+        text = _read_extra_text(text_path)
+        label = text_path.name or "text-file"
+        findings.extend(_private_text_findings(label, text, broad, scoped))
+        if "\0" in text:
+            findings.extend(_private_text_findings(label, text.replace("\0", ""), broad, scoped))
     return list(dict.fromkeys(findings))
+
+
+def _read_extra_text(path: Path) -> str:
+    label = path.name or "text-file"
+    try:
+        before = path.lstat()
+    except OSError as exc:
+        msg = f"cannot read text file {label}: {exc.strerror or exc}"
+        raise ValueError(msg) from exc
+    if path.is_symlink() or path.is_junction() or not stat.S_ISREG(before.st_mode):
+        msg = f"text file {label} must be a regular file"
+        raise ValueError(msg)
+    if before.st_size > MAX_EXTRA_TEXT_BYTES:
+        msg = f"text file {label} exceeds {MAX_EXTRA_TEXT_BYTES} bytes"
+        raise ValueError(msg)
+    flags = os.O_RDONLY | ((os.O_NOFOLLOW | os.O_NONBLOCK) if sys.platform != "win32" else 0)
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as exc:
+        msg = f"cannot open text file {label}: {exc.strerror or exc}"
+        raise ValueError(msg) from exc
+    with os.fdopen(descriptor, "rb") as stream:
+        opened = os.fstat(stream.fileno())
+        if not stat.S_ISREG(opened.st_mode) or (opened.st_dev, opened.st_ino) != (before.st_dev, before.st_ino):
+            msg = f"text file {label} changed while opening"
+            raise ValueError(msg)
+        raw = stream.read(MAX_EXTRA_TEXT_BYTES + 1)
+    if len(raw) > MAX_EXTRA_TEXT_BYTES:
+        msg = f"text file {label} exceeds {MAX_EXTRA_TEXT_BYTES} bytes"
+        raise ValueError(msg)
+    return raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
 
 
 def _commit_findings(

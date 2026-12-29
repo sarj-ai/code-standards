@@ -1970,6 +1970,17 @@
             {
               "choices": [],
               "kind": "option",
+              "metavar": "TEXT_FILES",
+              "names": [
+                "--text-file"
+              ],
+              "repeatable": true,
+              "required": false,
+              "summary": "extra text file to scan for private references"
+            },
+            {
+              "choices": [],
+              "kind": "option",
               "metavar": null,
               "names": [
                 "--quiet"
@@ -1984,7 +1995,7 @@
             "check"
           ],
           "summary": "run repository policy gates",
-          "usage": "code-standards maintain check [-h] [--only REPO_ONLY ...] [--commits COMMITS] [--policy-root POLICY_DEST] [--private-refs-file PRIVATE_REFS_FILE] [--quiet]"
+          "usage": "code-standards maintain check [-h] [--only REPO_ONLY ...] [--commits COMMITS] [--policy-root POLICY_DEST] [--private-refs-file PRIVATE_REFS_FILE] [--text-file TEXT_FILES ...] [--quiet]"
         },
         {
           "commands": [],

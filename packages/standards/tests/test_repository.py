@@ -448,6 +448,107 @@ def test_private_reference_check_scans_generated_github_merge_body(tmp_path: Pat
     assert findings[0].where == _head(tmp_path)
 
 
+def test_private_reference_check_scans_extra_text_files(tmp_path: Path) -> None:
+    _git_repo(tmp_path, {"clean.py": "value = 1\n"})
+    clean_text = _write(tmp_path / "clean-pr.txt", "fix(standards): tighten docs\n\nHeading\n=======\n")
+    leaked_text = _write(tmp_path / "pull-request-message.txt", "fix: note\r\n\r\nsecret-repo/api\r\n")
+    cr_text = _write(tmp_path / "cr-pr.txt", "fix: title\r\r| quartzscope | col |\r<<<<<<< ours\r")
+    nul_text = tmp_path / "nul-pr.txt"
+    nul_text.write_bytes(b"fix: title\n\nsec\x00ret-repo/api\n<<<\x00<<<< ours\n")
+    policy = _policy(private_excludes=("*.txt", "pull-request-message.txt"))
+
+    assert repository.check_private_refs(tmp_path, policy, commits=None, text_files=(clean_text,)) == []
+    assert [
+        (finding.where, finding.message)
+        for finding in repository.check_private_refs(tmp_path, policy, commits=None, text_files=(leaked_text, cr_text))
+    ] == [
+        ("pull-request-message.txt", "private repository or client reference"),
+        ("cr-pr.txt", "private repository or client reference"),
+        ("cr-pr.txt", "unresolved conflict marker"),
+    ]
+    assert [
+        (finding.where, finding.message)
+        for finding in repository.check_private_refs(tmp_path, policy, commits=None, text_files=(nul_text,))
+    ] == [
+        ("nul-pr.txt", "private repository or client reference"),
+        ("nul-pr.txt", "unresolved conflict marker"),
+    ]
+
+
+def test_private_reference_check_restricts_extra_text_files_to_private_refs(tmp_path: Path) -> None:
+    _git_repo(tmp_path, {"clean.py": "value = 1\n"})
+    _write(tmp_path / ".sarj-standards.toml", "[repository.private_refs]\ndistinctive = ['secret-repo']\n")
+    real_file = _write(tmp_path / "note.txt", "clean\n")
+
+    with pytest.raises(ValueError, match="restricted to the private-refs check"):
+        repository.check(tmp_path, text_files=(real_file,))
+    with pytest.raises(ValueError, match="restricted to the private-refs check"):
+        repository.check(tmp_path, selected=frozenset({"private-refs", "ci-history"}), text_files=(real_file,))
+
+
+def test_private_reference_check_rejects_invalid_extra_text_files(tmp_path: Path) -> None:
+    _git_repo(tmp_path, {"clean.py": "value = 1\n"})
+    real_file = _write(tmp_path / "note.txt", "clean\n")
+    symlink_file = tmp_path / "link.txt"
+    symlink_file.symlink_to(real_file)
+    oversized = tmp_path / "huge.txt"
+    oversized.write_bytes(b"a" * (repository.MAX_EXTRA_TEXT_BYTES + 1))
+
+    with pytest.raises(ValueError, match=r"cannot read text file missing\.txt"):
+        repository.check_private_refs(tmp_path, _policy(), commits=None, text_files=(tmp_path / "missing.txt",))
+    with pytest.raises(ValueError, match="must be a regular file"):
+        repository.check_private_refs(tmp_path, _policy(), commits=None, text_files=(tmp_path,))
+    with pytest.raises(ValueError, match="must be a regular file"):
+        repository.check_private_refs(tmp_path, _policy(), commits=None, text_files=(symlink_file,))
+    with pytest.raises(ValueError, match="exceeds"):
+        repository.check_private_refs(tmp_path, _policy(), commits=None, text_files=(oversized,))
+
+
+def test_private_reference_cli_scans_text_file(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    _git_repo(tmp_path, {"clean.py": "value = 1\n"})
+    _write(tmp_path / ".sarj-standards.toml", "[repository.private_refs]\ndistinctive = ['secret-repo']\n")
+    clean_file = _write(tmp_path / "pull-request-message.txt", "fix: public description\n")
+    leaked_file = _write(tmp_path / "leaked-pr.txt", "fix: mentions secret-repo in body\n")
+    symlink_file = tmp_path / "symlink-pr.txt"
+    symlink_file.symlink_to(clean_file)
+
+    assert (
+        cli.main(
+            ["--root", str(tmp_path), "maintain", "check", "--only", "private-refs", "--text-file", str(clean_file)]
+        )
+        == 0
+    )
+    capsys.readouterr()
+
+    assert (
+        cli.main(
+            [
+                "--root",
+                str(tmp_path),
+                "maintain",
+                "check",
+                "--only",
+                "private-refs",
+                "--text-file",
+                str(clean_file),
+                "--text-file",
+                str(leaked_file),
+            ]
+        )
+        == 1
+    )
+    captured = capsys.readouterr()
+    assert "error[private-refs]: leaked-pr.txt: private repository or client reference" in captured.out
+    assert "secret-repo" not in captured.out + captured.err
+    assert (
+        cli.main(
+            ["--root", str(tmp_path), "maintain", "check", "--only", "private-refs", "--text-file", str(symlink_file)]
+        )
+        == 2
+    )
+    assert cli.main(["--root", str(tmp_path), "maintain", "check", "--text-file", str(clean_file)]) == 2
+
+
 def test_private_reference_cli_can_redact_findings(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     _git_repo(tmp_path, {"secret-repo.txt": "public\n"})
     _write(tmp_path / ".sarj-standards.toml", "[repository.private_refs]\ndistinctive = ['secret-repo']\n")
