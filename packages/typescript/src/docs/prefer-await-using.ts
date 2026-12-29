@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const PREFER_AWAIT_USING_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Declare a disposable resource with `await using` or `using` instead of closing it in `finally`.",
   rationale: "An error thrown in `finally` replaces the one from the `try`, so when the work and the close both fail, the log shows only the failed close. The declaration throws a `SuppressedError` that holds both. It also closes the resource when a statement between opening it and the `try` throws.",
   remediation: "Write `await using resource = await open();` and unwrap the `try` block; rename a variable that now clashes. Check that the disposer does the same as the call you remove. Use `using` when the close is not awaited. If both fail, the `SuppressedError` has a generic message: log its `error` and `suppressed`, not only `message`.",
