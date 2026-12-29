@@ -474,6 +474,7 @@
       "no-file-metadata-outside-files-table",
       "no-migration-comment-cruft",
       "no-migration-comments",
+      "no-narrow-one-to-one-table",
       "no-noop-migration-down",
       "no-null-comparison",
       "no-offset-pagination",
@@ -1421,7 +1422,8 @@
       "SARJ145",
       "SARJ146",
       "SARJ147",
-      "SARJ148"
+      "SARJ148",
+      "SARJ149"
     ],
     "iac": [
       "SARJ201",

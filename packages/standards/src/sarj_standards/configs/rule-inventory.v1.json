@@ -536,6 +536,7 @@
 {"code":"SARJ141","family":"sql","id":"no-file-metadata-outside-files-table","source":"packages/sql/src/sarj_sql_lint/rules/no_file_metadata_outside_files_table.py","test":"packages/sql/tests/rules/test_no_file_metadata_outside_files_table.py"},
 {"code":"SARJ113","family":"sql","id":"no-migration-comment-cruft","source":"packages/sql/src/sarj_sql_lint/rules/no_comment_cruft.py","test":"packages/sql/tests/rules/test_no_comment_cruft.py"},
 {"code":"SARJ128","family":"sql","id":"no-migration-comments","source":"packages/sql/src/sarj_sql_lint/rules/no_migration_comments.py","test":"packages/sql/tests/rules/test_no_migration_comments.py"},
+{"code":"SARJ149","family":"sql","id":"no-narrow-one-to-one-table","source":"packages/sql/src/sarj_sql_lint/rules/no_narrow_one_to_one_table.py","test":"packages/sql/tests/rules/test_no_narrow_one_to_one_table.py"},
 {"code":"SARJ127","family":"sql","id":"no-noop-migration-down","source":"packages/sql/src/sarj_sql_lint/rules/no_noop_migration_down.py","test":"packages/sql/tests/rules/test_no_noop_migration_down.py"},
 {"code":"SARJ124","family":"sql","id":"no-null-comparison","source":"packages/sql/src/sarj_sql_lint/rules/no_null_comparison.py","test":"packages/sql/tests/rules/test_no_null_comparison.py"},
 {"code":"SARJ107","family":"sql","id":"no-offset-pagination","source":"packages/sql/src/sarj_sql_lint/rules/no_offset_pagination.py","test":"packages/sql/tests/rules/test_no_offset_pagination.py"},

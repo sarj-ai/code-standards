@@ -47722,6 +47722,42 @@
       ],
       "optionsSchemaSource": null
     },
+    "sql:no-narrow-one-to-one-table": {
+      "sourceSha256": "0b46d08c35ed2d70b16f0b6f610e46057f7b3c1662745421a048182c7511196e",
+      "examples": [
+        {
+          "expectedCount": 0,
+          "files": [
+            {
+              "path": "migrations/001_invoice_reminder.sql",
+              "source": "-- migrate:up\nALTER TABLE invoice\nADD COLUMN reminded_at TIMESTAMPTZ;\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_invoice_reminder.sql",
+          "id": "column-on-the-parent",
+          "outcome": "accept",
+          "scenarioId": "primary",
+          "title": "The reminder timestamp is a column on the invoice"
+        },
+        {
+          "expectedCount": 1,
+          "files": [
+            {
+              "path": "migrations/001_invoice_reminder.sql",
+              "source": "-- migrate:up\nCREATE TABLE invoice_reminder (\n  invoice_id UUID PRIMARY KEY REFERENCES invoice (id) ON DELETE CASCADE,\n  reminded_at TIMESTAMPTZ NOT NULL\n);\n"
+            }
+          ],
+          "fixedFiles": [],
+          "focusPath": "migrations/001_invoice_reminder.sql",
+          "id": "flag-in-its-own-table",
+          "outcome": "reject",
+          "scenarioId": "primary",
+          "title": "A reminder timestamp gets its own one-to-one table"
+        }
+      ],
+      "optionsSchemaSource": null
+    },
     "sql:no-noop-migration-down": {
       "sourceSha256": "045c944a4efae82bb8591ca97fbb91570bc53815dd41eb3e55c1b3959baca9d9",
       "examples": [
