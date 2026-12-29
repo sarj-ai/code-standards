@@ -3,7 +3,7 @@
 import type { RuleDocumentation } from "../documentation.js";
 
 export const AGREE_NOUN_WITH_COUNT_DOCUMENTATION = {
-  defaultLevel: "warning",
+  defaultLevel: "error",
   summary: "Let the noun after a count agree with it, so that one item does not read \"1 rules\".",
   rationale:
     "`${rules.length} rules` looks right in every demo and reads \"1 rules\" for the first person who has one rule. Writing the plural by hand with `count === 1 ? \"\" : \"s\"` avoids that, but each copy gets it right or wrong on its own: `count > 1 ? \"s\" : \"\"` prints \"0 rule\", and the trick breaks as soon as the word changes to one such as \"reply\".",

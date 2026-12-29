@@ -1206,7 +1206,7 @@ const RULES = {
   "@sarj/no-form-get-values-in-render": "error",
   "@sarj/no-query-error-before-data": "error",
   "@sarj/no-filler-toast": "error",
-  "@sarj/agree-noun-with-count": "warn",
+  "@sarj/agree-noun-with-count": "error",
   "@sarj/no-lost-error-cause": "warn",
   "@sarj/no-independent-await-in-loop": "warn",
   "@sarj/no-async-reduce": "warn",
