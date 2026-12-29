@@ -200,8 +200,11 @@ def _guard_ban_precedence(
         if isinstance(guard_rule, NoTerraformGuardBlocks)
         else guard_blocks(path, source)
     )
+    suppressible = not isinstance(guard_rule, NoTerraformGuardBlocks) or guard_rule.contracts is None
     banned_guards = tuple(
-        block for block in guards if not is_suppressed(lines, block.line, guard_rule.code, comments=comments)
+        block
+        for block in guards
+        if not (suppressible and is_suppressed(lines, block.line, guard_rule.code, comments=comments))
     )
     if not banned_guards:
         return diagnostics
